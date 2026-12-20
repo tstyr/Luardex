@@ -268,10 +268,12 @@ private:
     ServiceSnapshot snapshot;
     Panel panel{Panel::closed};
     Panel requestedPanel{Panel::closed};
-    DropdownMotion dropdownMotion;
-    DropdownPose dropdownPose;
-    RECT dropdownBounds{};
-    int dropdownRadius{-1};
+    struct DropdownVisualState {
+        DropdownMotion motion;
+        DropdownPose pose;
+        RECT bounds{};
+        int radius{-1};
+    } dropdownVisual;
     int selectedModule{};
     ULONGLONG taskViewAt{};
     int panelModule{};
@@ -429,7 +431,7 @@ private:
     void presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample=nullptr);
     void startDropdown(bool opening,bool changingTab=false);
     void animateDropdown(long long now);
-    BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownPose.opacity*255));}
+    BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
     int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray?0:p(26);}
