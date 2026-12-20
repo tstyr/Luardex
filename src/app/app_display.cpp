@@ -159,6 +159,8 @@ void App::unreserveDock() {
 }
 
 void App::taskbar(bool hide,bool explicitlyRequested) {
+    // Any other show or hide, recovery included, takes over from a temporary show.
+    trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
     if (!hide) {
         restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; layoutDock();
         if(trayStarted)trayApps.refresh();

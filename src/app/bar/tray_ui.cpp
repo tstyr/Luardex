@@ -114,10 +114,51 @@ void App::updateTrayApps() {
     if(panel==Panel::tray)layoutDropdown();
 }
 
+namespace {
+// The overflow list, a menu, or a shell flyout such as notifications, quick settings, Start or search.
+bool trayFlyout(HWND window) {
+    if(!window)return false;
+    wchar_t name[96]{};
+    GetClassNameW(window,name,static_cast<int>(std::size(name)));
+    const std::wstring_view type{name};
+    if(type==L"#32768"||type==L"NotifyIconOverflowWindow"||type==L"TopLevelWindowForOverflowXamlIsland")return true;
+    const auto path=processPath(window);
+    const auto file=std::wstring_view(path).substr(path.find_last_of(L'\\')+1);
+    return equal(file,L"ShellExperienceHost.exe")||equal(file,L"ShellHost.exe")||
+        equal(file,L"StartMenuExperienceHost.exe")||equal(file,L"SearchHost.exe");
+}
+// Whether the standard taskbar is still being used. The taskbar keeping the focus does not count, or a
+// click on its empty space would keep it for good.
+bool taskbarInUse() {
+    POINT cursor{};
+    if(!GetCursorPos(&cursor))return true;
+    for(const auto name:{L"Shell_TrayWnd",L"Shell_SecondaryTrayWnd"})
+        for(HWND tray=nullptr;(tray=FindWindowExW(nullptr,tray,name,nullptr))!=nullptr;){
+            RECT bounds{};
+            if(GetWindowRect(tray,&bounds)&&PtInRect(&bounds,cursor))return true;
+        }
+    if(const HWND under=WindowFromPoint(cursor);under&&trayFlyout(GetAncestor(under,GA_ROOT)))return true;
+    GUITHREADINFO thread{sizeof(thread)};
+    if(GetGUIThreadInfo(0,&thread)&&(thread.flags&(GUI_INMENUMODE|GUI_POPUPMENUMODE|GUI_SYSTEMMENUMODE)))return true;
+    return trayFlyout(GetForegroundWindow());
+}
+}
+
 void App::showSystemTray() {
     setPanel(Panel::closed);
+    // Only a taskbar that this app hid is hidden again, so one that was visible anyway stays.
+    const bool hideAgain=shellHidden||trayPeek.active();
     if(shellHidden||!taskbarVisible())taskbar(false,true);
     else trayApps.refresh();
+    if(hideAgain){trayPeek.start(ticks());SetTimer(bar,trayPeekTimer,400,nullptr);}
+}
+
+void App::updateTrayPeek() {
+    if(!trayPeek.active()||exiting){KillTimer(bar,trayPeekTimer);return;}
+    // Full-screen apps and a locked session are left alone until they are gone.
+    if(!trayPeek.update(full||taskbarInUse(),ticks()))return;
+    KillTimer(bar,trayPeekTimer);
+    taskbar(true);
 }
 
 void App::activateTrayItem(const TrayItem& item) {

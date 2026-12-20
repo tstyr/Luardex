@@ -153,6 +153,14 @@ if(BUILD_TESTING)
   target_link_libraries(ControlInputScenario PRIVATE user32 comctl32 gdi32)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
+
+  add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
+  target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)
+  target_compile_definitions(TaskbarPeekScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(TaskbarPeekScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET TaskbarPeekScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME taskbar-peek COMMAND TaskbarPeekScenario)
+  set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
 endif()
 
 
