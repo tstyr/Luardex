@@ -217,10 +217,10 @@ void App::drawWeather(HDC dc,RECT area) {
             ui::card(dc,tile,stripRadius-tileInset,
                 contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
         }
-        label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,159,178,smallFont,hour?c.quiet:c.text,DT_CENTER);
-        condition(reading.code,reading.daylight,(x+r)/2,178,25);
-        label(weatherValue(reading.temperature,L"°"),x,r,203,222,bold,c.text,DT_CENTER);
-        rainLabel(reading.rain,x,r,222,240);
+        label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,165,183,smallFont,hour?c.quiet:c.text,DT_CENTER);
+        condition(reading.code,reading.daylight,(x+r)/2,181,25);
+        label(weatherValue(reading.temperature,L"°"),x,r,202,221,bold,c.text,DT_CENTER);
+        rainLabel(reading.rain,x,r,219,237);
     }
 
     const int headingLeft=row.left+inset+tileGap;
