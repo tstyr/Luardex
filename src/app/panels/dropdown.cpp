@@ -44,7 +44,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,227};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size={430,controlPage==ControlPage::overview?411-(GetDlgItem(dropdown,detail+33)?0:controlRowStep):340};
+        size=controlOverview()?controlCenterSize():SIZE{430,340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -53,7 +53,7 @@ void App::layoutDropdown() {
         break;
     }
     case Panel::wallpaper:size={480,312};break;
-    case Panel::weather:size={508,forecast.current.empty()?138:weatherPanelHeight};break;
+    case Panel::weather:size={508,forecast.current.empty()?138:weatherPanelHeight+weatherHeaderHeight};break;
     case Panel::fresh:size={328,94};break;
     case Panel::tray:
         size={330,100+34*std::clamp(traySnapshot?static_cast<int>(traySnapshot->items.size()):0,1,trayRows)};
@@ -72,7 +72,6 @@ void App::layoutDropdown() {
     GetWindowRect(dropdown,&old);
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
-        syncSurface(dropdown);
     }
     if(panel==Panel::weather||panel==Panel::tray){
         moveDropdownContent(0);
@@ -93,6 +92,7 @@ void App::layoutDropdown() {
         dropdownVisual.radius=radius;
     }
     moveDropdownContent(static_cast<int>(std::lround(dropdownVisual.pose.contentOffset*p(96)/96.0)));
+    syncSurface(dropdown); // A page change can keep the size and still change the plates.
     if(dropdownVisual.contentOffset)RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     else InvalidateRect(dropdown,nullptr,FALSE);
 }
@@ -126,9 +126,10 @@ void App::moveDropdownContent(int offset) {
 
 void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     if(!dropdown||IsRectEmpty(&dropdownVisual.bounds))return;
-    const BYTE previous=dropdownAlpha();
+    const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
+    if(controlOverview())pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){
@@ -144,12 +145,13 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const int offset=static_cast<int>(std::lround(pose.offset*p(96)/96.0));
     const int contentOffset=static_cast<int>(std::lround(pose.contentOffset*p(96)/96.0));
     const bool contentMoved=contentOffset!=dropdownVisual.contentOffset;
-    if(visible&&previous==alpha&&oldOffset==offset&&!contentMoved)return;
+    const BYTE content=contentAlpha(dropdownGlass);
+    if(visible&&previous==alpha&&previousContent==content&&oldOffset==offset&&!contentMoved)return;
     moveDropdownContent(contentOffset);
     RECT bounds=dropdownVisual.bounds;
     OffsetRect(&bounds,0,offset);
-    if(alpha!=previous||!visible)
-        SetLayeredWindowAttributes(dropdown,paintKey,alpha,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
+    if(content!=previousContent||!visible)
+        SetLayeredWindowAttributes(dropdown,paintKey,content,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
     if(offset!=oldOffset||!visible)
         SetWindowPos(dropdown,nullptr,bounds.left,bounds.top,0,0,
             SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOREDRAW);
@@ -160,7 +162,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
         RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         if(panel!=Panel::fresh)SetForegroundWindow(dropdown);
-    }else if(dropdownGlass){
+    }else if(dropdownGlass&&(alpha!=previous||offset!=oldOffset)){
         const auto before=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
         const bool presented=dropdownSurface.present(bounds,alpha);
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
@@ -189,7 +191,7 @@ void App::startDropdown(bool opening,bool changingTab) {
     }
     if(opening&&!IsWindowVisible(dropdown)){
         const auto before=now.QuadPart;
-        presentDropdown({1.0/255,changingTab?0.0:-6.0,8.0});
+        presentDropdown(ui::panelEntrance(changingTab));
         // Let the full fade run after the first layout and its synchronous paint have finished.
         QueryPerformanceCounter(&now);
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");
@@ -256,7 +258,7 @@ void App::changePanel(bool changingTab) {
         weatherHourOffset=weatherWheelRemainder=0;
         SetWindowTextW(dropdown,L"DesktopExtension 天気");
         if(weather){weather->update(cfg.city);forecast=weather->values();}
-    }else if(weatherAccessibility)describeWeather();
+    }else if(dropdownAccessibility)describeWeather();
     if(panel==Panel::tray){
         trayPage=0;
         SetWindowTextW(dropdown,L"DesktopExtension 常駐アプリ");

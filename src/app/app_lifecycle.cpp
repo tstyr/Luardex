@@ -106,7 +106,7 @@ void App::shutdown() {
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     audio.clear();
-    if(weatherAccessibility){panel=Panel::closed;describeWeather();weatherAccessibility.Reset();}
+    if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
@@ -119,6 +119,7 @@ void App::shutdown() {
     saveDirtyConfig();
     if(tool)DestroyWindow(tool);
     if(dropdown)DestroyWindow(dropdown);
+    dropdownAccessibility.Reset();
     if(preview)DestroyWindow(preview); // Also destroys the owned thumbnail window.
     if(dock)DestroyWindow(dock);
     if(dockIndicator)DestroyWindow(dockIndicator);

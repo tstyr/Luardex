@@ -45,6 +45,7 @@ Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` �
 3. PR テンプレートに変更理由、影響範囲、実施した確認・未検証項目を書きます。関連 Issue は `関連 #42` などで記載し、Issue の完了条件をすべて満たした場合に `Closes #42` を使います。
 4. もう一人の開発者が範囲、設定互換、Windows API の失敗時の動作、復旧、該当する CI と実機結果を確認します。Windows 実機試験が残る場合は Issue で担当・条件を明示し、必要な試験の結果を確認してから取り込みます。
 5. main への直接 push と force push は禁止です。PR で Squash Merge を基本とし、依存 PR のないマージ済み作業ブランチを削除します。 [管理者ガイド](docs/github-maintenance.md)
+6. PR のベースは原則 `main` にします。依存する PR を積む場合は本文に親 PR を書き、親がマージされたら子 PR のベースを `main` に変更してから取り込みます。子 PR を親ブランチへマージすると、画面では Merged でも `main` には届きません。マージ後は `git merge-base --is-ancestor <マージコミット> origin/main` で反映を確認します。Squash Merge ではマージコミットが一致しないため、内容を `git diff` で確認します。
 
 ```powershell
 git switch main

@@ -10,7 +10,7 @@ inline constexpr int dockIconHover=52;
 inline constexpr int panelRadius=26;
 inline constexpr int cardRadius=14;
 inline constexpr int dockPreviewInset=8, dockPreviewHeader=36, dockPreviewClose=20;
-inline constexpr int widthDuration=180;
+inline constexpr int widthDuration=220;
 inline constexpr int fadeDuration=150;
 inline constexpr int dockDuration=195;
 inline constexpr int dockDismissDuration=115;
@@ -19,7 +19,7 @@ enum class Glyph {
     search, workspaces, music, chart, clock, bell, controls, wallpaper, cloud, grid, wifi, bluetooth, sound,
     brightness, chevron, back, play, pause, previous, next, close, check, palette, settings, shield, info,
     apps, folder, battery, keyboard, pin, trash, plus, heart, monitor, minus, power,
-    droplet, ethernet
+    droplet, ethernet, moon
 };
 struct Theme {
     COLORREF base,card,sidebar,text,quiet,line,accent,hover,raised,focus,track;

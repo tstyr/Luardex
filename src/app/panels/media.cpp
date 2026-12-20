@@ -107,6 +107,7 @@ void App::updateMediaProgress(bool timelineChanged) {
 void App::drawMediaDetails(HDC dc,RECT area) {
     const auto c=palette();
     const auto& media=snapshot.media;
+    drawPanelTitle(dc,L"メディア",area.right-p(20));
     const int x=p(20),y=p(44)-dropdownInset(),side=p(80);
     const auto artArea=symbolAt(x,y,side);
     if(art)drawArtwork(dc,artArea);

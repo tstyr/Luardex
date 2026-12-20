@@ -37,9 +37,9 @@ std::wstring_view weatherMessage(const Forecast& forecast,const std::wstring& ci
 
 int App::weatherY(int position,int panelHeight) const {
     constexpr int top=130,bottom=411,span=bottom-top;
-    if(position<=top)return p(position);
-    const int available=std::clamp(panelHeight-p(weatherPanelHeight-span),1,p(span));
-    return p(top)+MulDiv(position-top,available,span);
+    if(position<=top)return p(weatherHeaderHeight)+p(position);
+    const int available=std::clamp(panelHeight-p(weatherPanelHeight+weatherHeaderHeight-span),1,p(span));
+    return p(weatherHeaderHeight)+p(top)+MulDiv(position-top,available,span);
 }
 
 RECT App::weatherHours(RECT area) const {
@@ -122,14 +122,14 @@ bool App::weatherWheel(UINT message,WPARAM value,LPARAM position) {
 void App::describeWeather() {
     constexpr DWORD clientObject=static_cast<DWORD>(OBJID_CLIENT);
     if(panel!=Panel::weather){
-        if(weatherAccessibility){
+        if(dropdownAccessibility){
             const MSAAPROPID properties[]{PROPID_ACC_NAME,PROPID_ACC_DESCRIPTION};
-            weatherAccessibility->ClearHwndProps(dropdown,clientObject,CHILDID_SELF,properties,2);
+            dropdownAccessibility->ClearHwndProps(dropdown,clientObject,CHILDID_SELF,properties,2);
         }
         return;
     }
-    if(!weatherAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&weatherAccessibility))))return;
+    if(!dropdownAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&dropdownAccessibility))))return;
     std::wstring description;
     if(forecast.current.empty())description=weatherMessage(forecast,cfg.city);
     else {
@@ -151,8 +151,8 @@ void App::describeWeather() {
         }
         description+=(forecast.stale?L"前回 ":L"更新 ")+forecast.updated;
     }
-    weatherAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_NAME,L"天気");
-    weatherAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_DESCRIPTION,description.c_str());
+    dropdownAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_NAME,L"天気");
+    dropdownAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_DESCRIPTION,description.c_str());
     NotifyWinEvent(EVENT_OBJECT_DESCRIPTIONCHANGE,dropdown,OBJID_CLIENT,CHILDID_SELF);
 }
 
@@ -169,8 +169,8 @@ void App::drawWeather(HDC dc,RECT area) {
     const int left=p(weatherPanelInset),right=area.right-p(weatherPanelInset);
     const int dayCount=static_cast<int>(std::min<size_t>(7,forecast.days.size()));
     if(forecast.current.empty()){
-        label(L"天気",left,right,16,47,heading,c.text);
-        label(weatherMessage(forecast,cfg.city),left,right,53,89,font,c.quiet);
+        drawPanelTitle(dc,L"天気",area.right-p(20));
+        label(weatherMessage(forecast,cfg.city),left,right,21,57,font,c.quiet);
         return;
     }
     const auto row=weatherHours(area);
@@ -179,10 +179,11 @@ void App::drawWeather(HDC dc,RECT area) {
     const bool hasToday=dayCount&&forecast.updated.compare(0,10,forecast.days.front().date)==0;
     if(!weatherArt)weatherArt=std::make_unique<WeatherArt>();
     if(!hoursOnly){
+        drawPanelTitle(dc,L"天気",area.right-p(20));
         const auto current=weatherIcon(forecast.observation.code,forecast.observation.daylight);
         const bool sunny=current==WeatherIcon::clear||current==WeatherIcon::partlyCloudy;
         const auto wash=ui::mix(ui::mix(c.base,c.card,.60),ui::mix(sunny?warm:cool,c.accent,.22),light?.10:.13);
-        if(!contrast)ui::card(dc,{left,p(13),right,p(121)},p(23),wash);
+        if(!contrast)ui::card(dc,{left,y(13),right,y(121)},p(23),wash);
         const int artSize=std::min(p(96),std::max(p(28),(right-left)/3));
         const int artLeft=right-artSize-p(18);
         const int textLeft=left+p(15),textRight=artLeft-p(9);
@@ -203,7 +204,7 @@ void App::drawWeather(HDC dc,RECT area) {
             }
         }
         label(details,textLeft,textRight,89,110,smallFont,c.quiet);
-        weatherArt->draw(dc,symbolAt(artLeft,p(19)+(p(96)-artSize)/2,artSize),current,c,light,contrast);
+        weatherArt->draw(dc,symbolAt(artLeft,y(19)+(p(96)-artSize)/2,artSize),current,c,light,contrast);
     }
 
     const auto rainLabel=[&](std::optional<int> rain,int x,int r,int top,int bottom){

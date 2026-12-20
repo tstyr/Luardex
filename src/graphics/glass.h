@@ -10,6 +10,8 @@ inline constexpr COLORREF clearInk = RGB(17, 29, 25);
 inline constexpr wchar_t immediateSurfaceClick[] = L"DesktopExtension.ImmediateSurfaceClick";
 inline constexpr wchar_t surfaceHoverControl[] = L"DesktopExtension.SurfaceHoverControl";
 inline constexpr UINT WM_SURFACE_HOVER = WM_APP + 31;
+// A slider that takes the wheel over its keyed pixels, which reaches the input window behind it.
+inline constexpr wchar_t surfaceWheelControl[] = L"DesktopExtension.SurfaceWheelControl";
 struct Material {
     COLORREF tone{}, shade{}, rim{}, tint{};
     bool light{}, frost{}, opaque{};

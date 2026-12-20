@@ -35,6 +35,7 @@ HICON App::icon(const std::wstring& path) {
 bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
+    // The control centre overview shows hover as a plate (updateControlHover).
     if(parent==dropdown)return panel!=Panel::media&&panel!=Panel::control;
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
@@ -74,6 +75,13 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
+    if((msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE)&&GetParent(hwnd)==app.dropdown&&app.controlOverview()){
+        if(msg==WM_MOUSEMOVE){
+            TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
+            TrackMouseEvent(&tracking);
+        }
+        app.updateControlHover();
+    }
     if(GetPropW(hwnd,ui::surfaceHoverControl)){
         if(msg==WM_MOUSEMOVE&&app.trayHoverTarget!=hwnd){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
@@ -106,13 +114,21 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     auto& app=*reinterpret_cast<App*>(context);
     const bool mediaTrack=app.panel==Panel::media&&hwnd==app.slider;
     if(msg==WM_ERASEBKGND)return 1;
+    const bool centerSlider=GetParent(hwnd)==app.dropdown&&GetPropW(hwnd,ui::surfaceWheelControl);
+    if(centerSlider){
+        if(msg==WM_PAINT){
+            PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
+            app.paintControlSlider(hwnd,dc);
+            EndPaint(hwnd,&ps);return 0;
+        }
+        if(app.controlSliderInput(hwnd,msg,w,l))return 0;
+    }
     if(msg==WM_PAINT){
         PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         const auto& c=app.palette();
         const auto parent=GetParent(hwnd);
-        const bool controlRow=parent==app.dropdown&&app.panel==Panel::control&&app.controlPage==ControlPage::overview;
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
-            ui::fill(output,area,controlRow||parent==app.settingsBody.window?c.card:
+            ui::fill(output,area,parent==app.settingsBody.window?c.card:
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);
             const auto min=SendMessageW(hwnd,TBM_GETRANGEMIN,0,0),max=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0);
             const int value=static_cast<int>(100*(SendMessageW(hwnd,TBM_GETPOS,0,0)-min)/std::max<LRESULT>(1,max-min));
@@ -234,6 +250,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
             symbolAt((width(rect) - size) / 2, (height(rect) - size) / 2, size), RGB(255, 255, 255));
         return;
     }
+    if(parent==dropdown&&drawControlCenterButton(item))return;
     const auto& c=palette();
     auto r=item.rcItem;
     auto dc=item.hDC;
@@ -250,10 +267,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     const bool disabled=(item.itemState&ODS_DISABLED)!=0;
     const auto tint=disabled?c.quiet:c.text;
-    const bool controlRow=onDropdown&&panel==Panel::control&&controlPage==ControlPage::overview&&
-        (id==detail+8||id==detail+9||id==detail+17||id==detail+controlWallpaper);
     const bool sample=onSettingsBody&&page==1&&(id==setting+6||id==setting+7);
-    const auto background=controlRow||onSettingsBody&&!sample?c.card:
+    const auto background=onSettingsBody&&!sample?c.card:
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;

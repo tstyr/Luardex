@@ -55,6 +55,7 @@ struct IAccPropServices;
 
 namespace dx {
 inline constexpr int tooltipHeight=29;
+inline constexpr int weatherHeaderHeight=32;
 inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
@@ -146,9 +147,6 @@ void bufferedPaint(HDC target,const RECT& dirty,Paint paint) {
     EndBufferedPaint(buffer,TRUE);
 }
 inline constexpr int mediaSliderMax=1000;
-inline constexpr int controlRowLeft=20,controlRowRight=410;
-inline constexpr int controlVolumeTop=152,controlRowStep=51,controlRowHeight=44;
-inline constexpr int controlSliderLeft=151,controlSliderWidth=211;
 inline int mediaSliderValue(long long position,long long length) {
     return length>0?static_cast<int>(std::lround(mediaSliderMax*(static_cast<double>(position)/length))):0;
 }
@@ -292,7 +290,7 @@ private:
     std::optional<WeatherHourSlide> weatherHourSlide;
     std::unique_ptr<WeatherArt> weatherArt;
     std::unique_ptr<WeatherChart> weatherChart;
-    ComPtr<IAccPropServices> weatherAccessibility;
+    ComPtr<IAccPropServices> dropdownAccessibility;
     Index index;
     std::jthread indexWorker;
     ServiceSnapshot snapshot;
@@ -501,10 +499,33 @@ private:
     void startDropdown(bool opening,bool changingTab=false);
     void animateDropdown(long long now);
     BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
+    // The content window over the material fades on its own. Without the material it is the whole panel.
+    BYTE contentAlpha(bool keyed) const {
+        if(!keyed||!dropdownAlpha())return dropdownAlpha();
+        return static_cast<BYTE>(std::max(1L,std::lround(dropdownVisual.pose.content*255)));
+    }
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
-    int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray?0:p(26);}
+    int dropdownInset() const {
+        return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||controlOverview()?0:p(26);
+    }
+    // The control centre overview (panels/control_center.cpp).
+    bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    SIZE controlCenterSize() const;
+    void controlCenterWidgets();
+    std::vector<ui::Plate> controlCenterPlates() const;
+    void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    void drawControlCenter(HDC dc,RECT area);
+    bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
+    void paintControlSlider(HWND control,HDC target);
+    bool controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l);
+    void updateControlHover();
+    bool volumeMuted{};
+    std::array<int,2> controlWheelRemainder{};
+    HWND brightnessDrag{};
+    int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right) const;
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);

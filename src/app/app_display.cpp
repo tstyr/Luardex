@@ -21,6 +21,7 @@ void App::syncSurface(HWND target) {
             log(L"Capsule backing unavailable; clipped opaque fallback");
         }
     }else if(target==dropdown&&dropdownGlass&&IsWindowVisible(dropdown)){
+        dropdownSurface.setPlates(controlOverview()?controlCenterPlates():std::vector<ui::Plate>{});
         if(!dropdownSurface.sync(dropdown,p(cfg.corner),p(9),materialFor(false,panel==Panel::media,panel==Panel::weather?.90f:1.f),ui::SurfaceInput::behindContent,dropdownAlpha())){
             dropdownGlass=false;dropdownSurface.hide();SetLayeredWindowAttributes(dropdown,0,dropdownAlpha(),LWA_ALPHA);
             RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
@@ -46,7 +47,7 @@ void App::material() {
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
-    auto set=[&](HWND surface) {
+    auto set=[&](HWND surface,BYTE alpha=255) {
         if(!surface)return false;
         auto styles=GetWindowLongPtrW(surface,GWL_EXSTYLE);
         SetWindowLongPtrW(surface,GWL_EXSTYLE,styles|WS_EX_LAYERED);
@@ -56,13 +57,16 @@ void App::material() {
         DwmSetWindowAttribute(surface,DWMWA_SYSTEMBACKDROP_TYPE,&backdrop,sizeof(backdrop));
         const MARGINS margins{};
         DwmExtendFrameIntoClientArea(surface,&margins);
-        const bool keyed=SetLayeredWindowAttributes(surface,paintKey,0,LWA_COLORKEY)!=FALSE;
+        const bool keyed=SetLayeredWindowAttributes(surface,paintKey,alpha,LWA_COLORKEY|LWA_ALPHA)!=FALSE;
         SetWindowPos(surface,nullptr,0,0,0,0,SWP_NOZORDER|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_FRAMECHANGED);
         RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
         return keyed;
     };
-    barGlass=set(bar);dropdownGlass=set(dropdown);dockGlass=set(dock);
-    if(dropdownGlass)SetLayeredWindowAttributes(dropdown,paintKey,dropdownAlpha(),LWA_COLORKEY|LWA_ALPHA);
+    barGlass=set(bar);dropdownGlass=set(dropdown,contentAlpha(true));dockGlass=set(dock);
+    if(dropdown&&!dropdownGlass){
+        dropdownSurface.hide();
+        SetLayeredWindowAttributes(dropdown,0,dropdownAlpha(),LWA_ALPHA);
+    }
     if(dockIndicator){
         SetLayeredWindowAttributes(dockIndicator,0,contrast?255:150,LWA_ALPHA);
         InvalidateRect(dockIndicator,nullptr,FALSE);
