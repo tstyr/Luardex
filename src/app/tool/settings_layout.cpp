@@ -20,7 +20,10 @@ SettingsCell settingsCell(const SettingsRowLayout& row, int index, bool isEdit,
     const SettingsRowMetrics& metrics) {
     const int column = index % row.columns;
     const int line = index / row.columns;
-    const bool grid = row.kind == SettingsColumns::equal || row.kind == SettingsColumns::gallery;
+    const bool segmented = row.kind == SettingsColumns::segmented;
+    const bool grid = segmented || row.kind == SettingsColumns::equal || row.kind == SettingsColumns::gallery;
+    // Segments touch, so that their pieces of the track join.
+    const int gutter = segmented ? 0 : metrics.gutter;
     // Ungrouped equal rows are material cards, which span the full row width.
     const bool materialCards = !row.grouped && row.kind == SettingsColumns::equal;
     const int padding = materialCards ? 0 :
@@ -29,9 +32,9 @@ SettingsCell settingsCell(const SettingsRowLayout& row, int index, bool isEdit,
         row.width - padding * 2, row.rowHeight - metrics.verticalPadding};
 
     if (grid) {
-        const int step = (cell.width + metrics.gutter) / row.columns;
+        const int step = (cell.width + gutter) / row.columns;
         cell.x += step * column;
-        cell.width = step - metrics.gutter;
+        cell.width = step - gutter;
     } else if (row.kind == SettingsColumns::action) {
         const int right = std::clamp(cell.width * 43 / 100, metrics.actionMinWidth, metrics.actionMaxWidth);
         if (column == 0) cell.width -= right + metrics.gutter;

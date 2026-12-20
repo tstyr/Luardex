@@ -2,7 +2,14 @@
 
 namespace dx::ui {
 
-enum class SettingsColumns { single, equal, action, slider, gallery };
+// segmented: the choices of one value, side by side in one track.
+enum class SettingsColumns { single, equal, action, slider, gallery, segmented };
+inline constexpr int segmentSlideMs = 160;
+// Where the selection is, in segments, while it slides from one choice to another.
+inline double segmentPosition(double from, int to, unsigned long long elapsed) {
+    const double left = 1.0 - (elapsed >= segmentSlideMs ? 1.0 : static_cast<double>(elapsed) / segmentSlideMs);
+    return to - (to - from) * left * left * left;
+}
 
 struct SettingsRowMetrics {
     int equalColumnWidth;   // minimum column width of a grouped equal row

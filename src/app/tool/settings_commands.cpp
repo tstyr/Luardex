@@ -187,7 +187,10 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
 
 bool App::handleDockSettings(int id,SettingsChange& change) {
     switch(id){
-    case 16:case 17:cfg.dockAlways=id==17;change.changed=true;break;
+    case 16:case 17:
+        cfg.dockAlways=id==17;change.changed=true;
+        change.rebuild=updateSettingsSelection({{16,!cfg.dockAlways},{17,cfg.dockAlways}});
+        break;
     case 65:cfg.dockWorkArea=!cfg.dockWorkArea;applyDockSpace();change.changed=true;break;
     case dockIndicatorSetting:cfg.dockIndicator=!cfg.dockIndicator;change.changed=true;break;
     default:return false;
@@ -224,7 +227,10 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     case 33:cfg.statsWidget=!cfg.statsWidget;change.changed=true;break;
     case 34:cfg.weatherWidget=!cfg.weatherWidget;change.changed=true;break;
     case 35:cfg.widgetTransparent=!cfg.widgetTransparent;change.changed=true;break;
-    case 36:case 37:case 38:case 39:cfg.widgetCorner=id-36;change.changed=true;break;
+    case 36:case 37:case 38:case 39:
+        cfg.widgetCorner=id-36;change.changed=true;
+        change.rebuild=updateSettingsSelection({{36,id==36},{37,id==37},{38,id==38},{39,id==39}});
+        break;
     case 40:case 41:cfg.widgetOpacity=std::clamp(cfg.widgetOpacity+(id==40?-10:10),35,100);change.changed=true;break;
     default:return false;
     }
@@ -286,8 +292,42 @@ bool App::updateSettingsSelection(std::initializer_list<std::pair<int,bool>> cho
         if(!control)return true;
         if(on)SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
         else RemovePropW(control,L"DesktopExtension.SettingSelected");
+        if(on)selectSegment(control);
     }
     return false;
+}
+
+void App::invalidateSegments(HWND row) {
+    for(auto child=GetWindow(settingsBody.window,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+        if(GetPropW(child,segmentRow)==row)InvalidateRect(child,nullptr,FALSE);
+}
+
+void App::selectSegment(HWND control) {
+    const auto row=static_cast<HWND>(GetPropW(control,segmentRow));
+    if(!row)return;
+    const int to=(static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(control,segmentPlace)))&0xff)-1;
+    const int was=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row,segmentChosen)))-1;
+    if(to==was)return;
+    SetPropW(row,segmentChosen,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(to+1)));
+    // A slide under way turns from where it is.
+    const double from=segmentSlide.start&&segmentSlide.row==row?
+        ui::segmentPosition(segmentSlide.from,segmentSlide.to,ticks()-segmentSlide.start):was;
+    const auto left=segmentSlide.row;
+    segmentSlide={row,from,to,0};
+    // A selection still sliding in another row is left where it was drawn.
+    if(left&&left!=row&&IsWindow(left))invalidateSegments(left);
+    if(was>=0&&animationsEnabled()&&SetTimer(bar,segmentTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
+        segmentSlide.start=ticks();
+    invalidateSegments(row);
+}
+
+void App::animateSegments() {
+    if(!segmentSlide.start||!IsWindow(segmentSlide.row)||!settingsBody.window){
+        KillTimer(bar,segmentTimer);segmentSlide={};return;
+    }
+    const auto row=segmentSlide.row;
+    if(ticks()-segmentSlide.start>=ui::segmentSlideMs){KillTimer(bar,segmentTimer);segmentSlide={};}
+    invalidateSegments(row);
 }
 
 void App::finishSettingsChange(int id,const SettingsChange& change) {

@@ -604,6 +604,12 @@ private:
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
+    void selectSegment(HWND control);
+    void animateSegments();
+    void invalidateSegments(HWND row);
+    void drawSettingSegment(const ButtonPaint& paint,HWND row);
+    // The one selection that is sliding between segments, if any.
+    struct SegmentSlide {HWND row{}; double from{}; int to{}; ULONGLONG start{};} segmentSlide;
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);
     void fillResults();

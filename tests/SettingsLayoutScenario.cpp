@@ -46,6 +46,24 @@ int main() {
     row = measureSettingsRow(SettingsColumns::action, 2, true, 740, 38, normal);
     cellIs(settingsCell(row, 1, false, normal), 521, 4, 210, 30, "maximum action width");
 
+    row = measureSettingsRow(SettingsColumns::segmented, 3, true, 200, 38, normal);
+    require(row.columns == 3 && row.height() == 38, "segments stay on one line");
+    const auto first = settingsCell(row, 0, false, normal), last = settingsCell(row, 2, false, normal);
+    cellIs(first, 9, 4, 60, 30, "first segment");
+    require(last.x == first.x + 2 * first.width && last.width == first.width, "segments touch and are equal");
+
+    require(segmentPosition(0, 2, 0) == 0 && segmentPosition(0, 2, segmentSlideMs) == 2 &&
+        segmentPosition(0, 2, 100000) == 2, "a slide starts and ends on its choices");
+    double previous = 0;
+    for (unsigned long long at = 8; at <= segmentSlideMs; at += 8) {
+        const double now = segmentPosition(0, 2, at);
+        require(now >= previous && now <= 2, "a slide moves one way without overshoot");
+        previous = now;
+    }
+    // Turning back part of the way starts from where the selection is.
+    const double part = segmentPosition(0, 2, 40);
+    require(segmentPosition(part, 0, 0) == part, "an interrupted slide does not jump");
+
     // At 150%, p(9) rounds to 14, p(29) to 44, and p(57) to 86.
     const SettingsRowMetrics scaled{153, 225, 630, 12, 8, 14, 6, 12, 153, 315, 86, 44};
     row = measureSettingsRow(SettingsColumns::slider, 3, true, 600, 60, scaled);
