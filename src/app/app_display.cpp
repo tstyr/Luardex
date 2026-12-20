@@ -63,6 +63,10 @@ void App::material() {
     };
     barGlass=set(bar);dropdownGlass=set(dropdown);dockGlass=set(dock);
     if(dropdownGlass)SetLayeredWindowAttributes(dropdown,paintKey,dropdownAlpha(),LWA_COLORKEY|LWA_ALPHA);
+    if(dockIndicator){
+        SetLayeredWindowAttributes(dockIndicator,0,contrast?255:150,LWA_ALPHA);
+        InvalidateRect(dockIndicator,nullptr,FALSE);
+    }
     syncSurface(bar); syncSurface(dropdown); syncSurface(dock); syncSurface(tool);
     log(barGlass?L"Glass PBGRA surface; keyed Win32 content":L"Glass surface unavailable; opaque content fallback");
     if(baseBrush)DeleteObject(baseBrush);

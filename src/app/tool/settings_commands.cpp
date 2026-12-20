@@ -171,6 +171,7 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
     switch(id){
     case 16:case 17:cfg.dockAlways=id==17;change.changed=true;break;
     case 65:cfg.dockWorkArea=!cfg.dockWorkArea;applyDockSpace();change.changed=true;break;
+    case dockIndicatorSetting:cfg.dockIndicator=!cfg.dockIndicator;change.changed=true;break;
     default:return false;
     }
     return true;

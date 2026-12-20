@@ -14,6 +14,18 @@ constexpr bool dockVisible(DockState state) { return state==DockState::peek||sta
 // Whether the work area should hold room for the Dock. No answer while the Dock is hidden: the reservation
 // stays as it is, so that a full-screen app never sees the work area change underneath it.
 std::optional<bool> dockSpaceWanted(DockState state);
+inline constexpr ULONGLONG dockDismissDelay=150;
+constexpr bool dockPeekExpired(ULONGLONG now,ULONGLONG lastInteraction,ULONGLONG holdUntil) {
+    return now>=holdUntil&&now-lastInteraction>=dockDismissDelay;
+}
+
+// The bottom indicator sits inside the Dock's lower margin, using the same screen edge.
+constexpr RECT dockIndicatorRect(RECT monitor,LONG edge,int width,int height,int inset) {
+    const LONG w=std::min<LONG>(width,monitor.right-monitor.left);
+    const LONG x=monitor.left+(monitor.right-monitor.left-w)/2;
+    const LONG bottom=edge-inset;
+    return {x,bottom-height,x+w,bottom};
+}
 
 // Holds a change back until the wish has stayed the same for settleMs with nothing in progress, so that
 // quick Dock toggling and window drags do not resize maximized windows again and again.

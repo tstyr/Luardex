@@ -40,10 +40,12 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.modules == std::vector<int>{3, 1}, "module order, filtering or deduplication changed");
     require(legacy.showTrayApps, "previous settings should get the notification area indicator");
     require(!legacy.dockWorkArea, "previous settings must keep the Dock overlaid");
+    require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     legacy.plugins = {L"test.plugin.one"};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
+    legacy.dockIndicator = false;
     legacy.city = L"テスト";
     require(legacy.exportTo(exported), "could not export settings");
 
@@ -51,7 +53,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(dx::Config::importFrom(exported, roundTrip), "could not reimport exported settings");
     require(roundTrip.light && roundTrip.uiScale == legacy.uiScale &&
         roundTrip.surfaceOpacity == legacy.surfaceOpacity && roundTrip.modules == legacy.modules &&
-        roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea &&
+        roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea && !roundTrip.dockIndicator &&
         roundTrip.plugins == legacy.plugins,
         "settings changed during export and import");
 

@@ -3,6 +3,7 @@
 
 namespace dx {
 inline constexpr wchar_t dockClass[] = L"DesktopExtension.Dock";
+inline constexpr wchar_t dockIndicatorClass[] = L"DesktopExtension.DockIndicator";
 inline constexpr wchar_t dropdownClass[] = L"DesktopExtension.Dropdown";
 inline constexpr wchar_t reserveClass[] = L"DesktopExtension.Reserve";
 inline constexpr wchar_t tipClass[]=L"DesktopExtension.Tooltip";
@@ -34,6 +35,7 @@ inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=10
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginToggle=120, pluginListLimit=32;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
+inline constexpr int dockIndicatorSetting=66;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;

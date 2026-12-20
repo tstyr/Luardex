@@ -65,6 +65,12 @@ void checkGeometry() {
     require(dockBottomEdge(monitor, work, false, std::nullopt) == 1528, "visible taskbar: the Dock stands on it");
     const RECT reservedWork{0, 81, 2560, 1409};
     require(dockBottomEdge(monitor, reservedWork, false, 1528) == 1528, "the Dock climbed on its own reservation");
+    const RECT indicator{1226,1591,1334,1597};
+    auto marker=dockIndicatorRect(monitor,1600,108,6,3);
+    require(EqualRect(&marker,&indicator), "indicator must be centered at 150% DPI and fit in the Dock margin");
+    marker=dockIndicatorRect({-1920,-200,0,880},810,72,4,2);
+    const RECT secondary{-996,804,-924,808};
+    require(EqualRect(&marker,&secondary), "indicator must follow the actual edge on a negative-origin display");
 
     // 150%: Dock 101 high, 12 margin, 6 gap.
     auto strip = dockReservation({0, 1600, 2560, 1600}, 1600, 101, 12, 6);
@@ -77,6 +83,13 @@ void checkGeometry() {
     strip = dockReservation({0, 1400, 2560, 1400}, 1600, 101, 12, 6);
     require(strip.top == strip.bottom, "nothing to reserve must give an empty strip");
 }
+
+void checkDismissal() {
+    require(!dockPeekExpired(1149,1000,0), "brief pointer movement must not dismiss the Dock");
+    require(dockPeekExpired(1150,1000,0), "an ordinary peek should dismiss after 150 ms");
+    require(!dockPeekExpired(5199,1000,5200), "an explicitly opened Dock keeps its available hold time");
+    require(dockPeekExpired(5200,1000,5200), "a peek should dismiss after the explicit hold expires");
+}
 }
 
 int main() {
@@ -84,5 +97,6 @@ int main() {
     checkWishes();
     checkSettling();
     checkGeometry();
+    checkDismissal();
     return failures ? 1 : 0;
 }

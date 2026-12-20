@@ -110,15 +110,22 @@ void App::timer(UINT_PTR id) {
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
         const auto now=ticks();
-        const bool inside=dockUi.shown&&PtInRect(&dockRect,mouse);
-        if(inside)dockUi.insideAt=now;
         const int edge=dockEdge();
-        const bool atEdge=mouse.y>=edge-p(3)&&mouse.y<edge&&mouse.x>=dockRect.left&&mouse.x<dockRect.right;
+        RECT dockInteraction=dockRect;
+        dockInteraction.bottom=std::max<LONG>(edge,dockRect.bottom);
+        const bool inside=dockUi.shown&&PtInRect(&dockInteraction,mouse);
+        if(dockUi.shown&&PtInRect(&dockRect,mouse))dockUi.visibleUntil=0;
+        const bool atEdge=(mouse.y>=edge-p(3)&&mouse.y<edge&&mouse.x>=dockRect.left&&mouse.x<dockRect.right)||
+            PtInRect(&dockIndicatorBounds,mouse);
+        const bool interacting=inside||atEdge||dockUi.menuOpen||dockUi.dragActive;
+        if(interacting)dockUi.insideAt=now;
         if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
             if(!dockUi.edgeSince)dockUi.edgeSince=now;
             if(now-dockUi.edgeSince>=120&&!dockUi.forced){dockUi.forced=true;dockUi.insideAt=now;refreshDockVisibility();}
         }else dockUi.edgeSince=0;
-        if(dockUi.forced&&!atEdge&&!inside&&!dockUi.menuOpen&&now>=dockUi.visibleUntil&&now-dockUi.insideAt>=400){dockUi.forced=false;refreshDockVisibility();}
+        if(dockUi.forced&&!interacting&&dockPeekExpired(now,dockUi.insideAt,dockUi.visibleUntil)){
+            dockUi.forced=false;refreshDockVisibility();
+        }
         if(requestedPanel!=Panel::closed&&requestedPanel!=Panel::fresh&&now>dismissAfter&&(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!GetCapture()){
             RECT bounds{};GetWindowRect(bar,&bounds);
             if(!PtInRect(&bounds,mouse)&&!overDropdown(mouse)&&IsWindowEnabled(dropdown))
@@ -182,6 +189,10 @@ LRESULT App::handlePaint(HWND hwnd) {
         if(sample)sample->paintMs+=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
     }
     if(hwnd==dock)drawDock(dc,rect);
+    if(hwnd==dockIndicator){
+        const auto& colors=palette();
+        ui::fill(dc,rect,contrast?GetSysColor(COLOR_WINDOWTEXT):ui::mix(colors.quiet,colors.accent,.20));
+    }
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
     if(hwnd==dockTip.window||hwnd==trayTip.window)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){
         const auto& tip=hwnd==trayTip.window?trayTip:dockTip;
@@ -428,7 +439,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         break;
     case WM_MOUSEACTIVATE:
-        if(hwnd==preview||hwnd==previewImage||hwnd==dock||hwnd==bar||hwnd==dropdown)return MA_NOACTIVATE;
+        if(hwnd==preview||hwnd==previewImage||hwnd==dock||hwnd==dockIndicator||hwnd==bar||hwnd==dropdown)return MA_NOACTIVATE;
         break;
     case WM_MOUSEMOVE:
         if(hwnd==dock){
@@ -442,7 +453,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==dock){updateDockHover();return 0;}
         break;
     case WM_NCHITTEST:
-        if(hwnd==preview||hwnd==previewImage||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
+        if(hwnd==preview||hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             if(position.y>=0&&position.y<p(45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
