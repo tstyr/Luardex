@@ -172,6 +172,14 @@ void checkImeLabels() {
         "ordinary tray applications must not be read as the system indicator");
 }
 
+void checkImeInputTimes() {
+    require(dx::imeInputRecent(5000, 5000) && dx::imeInputRecent(5999, 5000),
+        "input within the last second keeps the quick reading");
+    require(!dx::imeInputRecent(6000, 5000), "a second without input ends the quick reading");
+    require(dx::imeInputRecent(200, 0xFFFFFF00u), "the tick counter may wrap between the input and now");
+    require(!dx::imeInputRecent(1000, 0xFFFFFF00u), "old input stays old across the wrap");
+}
+
 void checkControlSliderWheel() {
     int volume{},brightness{};
     require(dx::controlSliderWheelStep(12,volume)==0,"a fractional notch waits");
@@ -223,6 +231,7 @@ int main() {
     checkSeekRequests(parent);
     checkControlSliderWheel();
     checkImeLabels();
+    checkImeInputTimes();
     checkChildAtPoint(parent);
     DestroyWindow(parent);
     checkGlassPresses(type.lpszClassName);
