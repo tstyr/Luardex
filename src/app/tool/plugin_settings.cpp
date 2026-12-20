@@ -15,11 +15,11 @@ void App::syncPlugins() {
 
 void App::pluginsChanged() {
     if(!plugins)return;
-    auto status=plugins->status();
-    for(const auto& plugin:status)
+    auto next=plugins->status();
+    for(const auto& plugin:next)
         if(plugin.state==PluginState::failed&&std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
             log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
-    pluginSeen=std::move(status);
+    pluginSeen=std::move(next);
     if(tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
