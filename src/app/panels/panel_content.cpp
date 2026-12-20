@@ -154,11 +154,12 @@ void App::drawPanelContent(HDC dc,RECT area) {
             };
             levelRow(controlVolumeTop,Glyph::sound,L"音量",slider);
             if(brightness)levelRow(controlVolumeTop+controlRowStep,Glyph::brightness,L"明るさ",brightness);
-            ui::card(dc,dropdownContent({p(controlRowLeft),p(outputTop),p(controlRowRight),p(outputTop+81)}),p(12),c.card);
+            ui::card(dc,dropdownContent({p(controlRowLeft),p(outputTop),p(controlRowRight),p(outputTop+121)}),p(12),c.card);
             ui::fill(dc,dropdownContent({p(37),p(outputTop+40),p(392),p(outputTop+40)+1}),c.line);
+            ui::fill(dc,dropdownContent({p(37),p(outputTop+80),p(392),p(outputTop+80)+1}),c.line);
             if(!radio.battery.empty()){
-                ui::icon(dc,Glyph::battery,dropdownContent(symbolAt(p(23),p(outputTop+89),p(16))),c.quiet);
-                text(radio.battery,48,outputTop+84,190,28,smallFont,c.quiet);
+                ui::icon(dc,Glyph::battery,dropdownContent(symbolAt(p(23),p(outputTop+129),p(16))),c.quiet);
+                text(radio.battery,48,outputTop+124,190,28,smallFont,c.quiet);
             }
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
@@ -298,6 +299,7 @@ void App::panelWidgets(bool refresh) {
             }
             add(L"オーディオ出力",9,24,outputTop+3,382,36);
             add(L"アプリ別音量",17,24,outputTop+41,382,36);
+            add(L"壁紙",controlWallpaper,24,outputTop+81,382,36);
             add(L"設定",13,375,45,34,31);
         }else if(controlPage==ControlPage::output){
             selection(42,20,100,387,171,L"出力デバイス");
@@ -330,6 +332,7 @@ void App::panelWidgets(bool refresh) {
         add(L"今日",calendarToday,217,253,80,30);
         break;
     case Panel::wallpaper:
+        add(L"戻る",25,423,38,37,32);
         add(L"追加",14,20,110,113);add(L"ギャラリー",15,143,110,136);add(L"動画停止",16,289,110,142);
         selection(41,18,154,437,140,L"最近使った壁紙");
         for(const auto& path:cfg.gallery)row(filename(path));
@@ -342,6 +345,8 @@ void App::panelWidgets(bool refresh) {
 
 void App::panelCommand(int id,int event) {
     if(panel==Panel::tray){trayPanelCommand(id,event);return;}
+    if(panel==Panel::control&&id==controlWallpaper){setPanel(Panel::wallpaper);return;}
+    if(panel==Panel::wallpaper&&id==25){setPanel(Panel::control);return;}
     if(panel==Panel::weather&&(id==weatherEarlier||id==weatherLater)){
         scrollWeatherHours(id==weatherEarlier?-1:1);
         return;
@@ -517,9 +522,10 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
         ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:c.card,focused?c.focus:c.line);
         paint.centered(Glyph::back,p(19),tint);return true;
     }
-    if(panel==Panel::control&&controlPage==ControlPage::overview&&(choice==9||choice==17)){
+    if(panel==Panel::control&&controlPage==ControlPage::overview&&(choice==9||choice==17||choice==controlWallpaper)){
         if(pressed||focused)ui::card(dc,cardBox,p(7),pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-        ui::icon(dc,choice==9?Glyph::sound:Glyph::controls,symbolAt(p(12),p(10),p(17)),c.quiet);
+        const auto glyph=choice==9?Glyph::sound:choice==17?Glyph::controls:Glyph::wallpaper;
+        ui::icon(dc,glyph,symbolAt(p(12),p(10),p(17)),c.quiet);
         surfaceText(dc,caption,{p(38),0,r.right-p(34),r.bottom},font,tint);
         ui::icon(dc,Glyph::chevron,symbolAt(r.right-p(26),p(10),p(15)),c.quiet);return true;
     }

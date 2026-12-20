@@ -57,12 +57,12 @@ inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=24, gridInset=20, gridTop=118, gridSearchTop=60;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
-    Panel::notice,Panel::control,Panel::wallpaper,Panel::weather};
+    Panel::notice,Panel::control,Panel::closed,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
 // New pages go at the end: the others are referred to by number.
 inline const std::array<const wchar_t*,15> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン"};
 inline constexpr int pluginsPage=14;
-inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"壁紙",L"天気"};
+inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
 inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,

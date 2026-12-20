@@ -72,7 +72,7 @@ Config interpret(const JsonObject& json) {
         c.modules.clear();
         for (auto value : json.GetNamedArray(L"modules")) {
             double num = value.GetNumber();
-            if (num < 1 || num > 9 || std::floor(num) != num) continue;
+            if (num < 1 || num > 9 || num == retiredWallpaperModule || std::floor(num) != num) continue;
             int item = static_cast<int>(num);
             if (std::find(c.modules.begin(), c.modules.end(), item) == c.modules.end()) c.modules.push_back(item);
         }

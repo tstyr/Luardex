@@ -44,7 +44,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,227};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size={430,controlPage==ControlPage::overview?371-(GetDlgItem(dropdown,detail+33)?0:controlRowStep):340};
+        size={430,controlPage==ControlPage::overview?411-(GetDlgItem(dropdown,detail+33)?0:controlRowStep):340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -239,6 +239,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     }
     if(next==Panel::closed)module=0;
     else if(next==Panel::tray)module=trayModule;
+    else if(next==Panel::wallpaper)module=7;
     else if(!module){
         const auto tab=std::find(modulePanels.begin()+2,modulePanels.end(),next);
         if(tab!=modulePanels.end())module=static_cast<int>(tab-modulePanels.begin())+1;

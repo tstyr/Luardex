@@ -4,6 +4,8 @@
 namespace dx {
 // Explorer and Notepad. Used for first run, reset and files without a pins key; a saved [] stays empty.
 std::vector<std::wstring> defaultPins();
+// Keep the old ID reserved so saved module orders retain all other IDs.
+inline constexpr int retiredWallpaperModule=8;
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
     bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{}, widgetTransparent{};
@@ -16,7 +18,7 @@ struct Config {
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites;
-    std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7, 8};
+    std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
     static Config load(bool safe);
     // Reads settings.json or its backup from directory; load() logs the reported problem.

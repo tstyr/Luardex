@@ -29,7 +29,10 @@ void App::init() {
     refreshAdditionalClocks();
     display();
     clock=clockText();
-    for(size_t i=0;i<modules.size();++i)barItems[i].button=button(bar,modules[i],static_cast<int>(i)+1,0,0,0);
+    for(size_t i=0;i<modules.size();++i){
+        const int id=static_cast<int>(i)+1;
+        if(id!=retiredWallpaperModule)barItems[i].button=button(bar,modules[i],id,0,0,0);
+    }
     createTrayButtons();
     syncTrayApps();
     material();
