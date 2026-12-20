@@ -3,6 +3,7 @@
 namespace dx {
 namespace {
 constexpr int dockPreviewDelay=280;
+constexpr int dockPreviewPollMs=45;
 
 std::wstring dockAppName(const std::wstring& path) {
     ComPtr<IPropertyStore> properties;
@@ -278,6 +279,22 @@ void App::closePreview() {
     if(thumbnail){DwmUnregisterThumbnail(thumbnail);thumbnail=nullptr;}
     previewSource=nullptr;
 }
+bool App::overDockPreview(POINT point) const {
+    if (!previewSource || !IsWindowVisible(preview)) return false;
+    const auto slot = dockUi.hovered;
+    if (slot < 0 || static_cast<size_t>(slot) >= dockChildren.size()) return false;
+    RECT bounds{}, anchor{};
+    return GetWindowRect(preview, &bounds) && GetWindowRect(dockChildren[slot], &anchor) &&
+        dockPreviewContains(bounds, anchor.top, point);
+}
+
+void App::closeDockPreviewWindow() {
+    const auto target = previewSource;
+    if (!IsWindowVisible(preview) || !target || dockPreviewSource() != target) return;
+    hoverDock(-1);
+    if (!PostMessageW(target, WM_CLOSE, 0, 0)) log(L"Could not close the Dock preview window");
+}
+
 HWND App::dockPreviewSource() const {
     if(dockUi.hovered<=0||static_cast<size_t>(dockUi.hovered)>dockItems.size())return nullptr;
     const auto& windows=dockItems[dockUi.hovered-1].windows;
@@ -298,49 +315,55 @@ void App::showDockPreview() {
         previewImage=window(previewClass,L"Dock キャプチャ",WS_POPUP,WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST);
         if(previewImage)SetWindowLongPtrW(previewImage,GWLP_HWNDPARENT,reinterpret_cast<LONG_PTR>(preview));
     }
+    if (preview && !previewClose)
+        previewClose = button(preview, L"プレビューのウィンドウを閉じる", previewCloseId, 0, 0, ui::dockPreviewClose, ui::dockPreviewClose);
     previewSource=source;
     dockTip.lines[0]=windowText(dockChildren[dockUi.hovered]);
     const int availableWidth=width(screen.rcMonitor)-2*p(9);
-    const int inset=p(5),outerRadius=p(11),innerRadius=std::max(0,outerRadius-inset);
-    const int w=std::min(p(244),availableWidth),imageHeight=p(116),h=imageHeight+2*inset;
-    const int centerX=anchor.left+width(anchor)/2;
-    RECT capture{};
-    if(source&&previewImage&&w>2*inset&&SUCCEEDED(DwmRegisterThumbnail(previewImage,source,&thumbnail))){
+    const int inset = p(ui::dockPreviewInset), header = p(ui::dockPreviewHeader), gap = p(13);
+    const int outerRadius = p(ui::cardRadius), innerRadius = std::max(0, outerRadius - inset);
+    const int centerX = anchor.left + width(anchor) / 2;
+    const SIZE imageLimit{std::min(p(250), availableWidth - 2 * inset),
+        std::min<LONG>(p(166), anchor.top - screen.rcMonitor.top - gap - header - inset)};
+    std::optional<DockPreviewLayout> layout;
+    if (source && previewImage && SUCCEEDED(DwmRegisterThumbnail(previewImage, source, &thumbnail))) {
         SIZE natural{};
-        if(SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail,&natural))&&natural.cx>0&&natural.cy>0){
-            const auto ratio=std::min(static_cast<double>(w-2*inset)/natural.cx,
-                static_cast<double>(imageHeight)/natural.cy);
-            const int iw=std::max(1,static_cast<int>(natural.cx*ratio)),ih=std::max(1,static_cast<int>(natural.cy*ratio));
-            const int left=(w-iw)/2,top=inset+(imageHeight-ih)/2;
-            capture={left,top,left+iw,top+ih};
+        if (SUCCEEDED(DwmQueryThumbnailSourceSize(thumbnail, &natural)))
+            layout = dockPreviewLayout(natural, imageLimit, std::min(p(126), availableWidth), inset, header);
+        if (layout) {
             DWM_THUMBNAIL_PROPERTIES props{};
-            props.dwFlags=DWM_TNP_RECTDESTINATION|DWM_TNP_VISIBLE|DWM_TNP_OPACITY;
-            props.fVisible=TRUE;props.opacity=255;props.rcDestination={0,0,iw,ih};
-            if(FAILED(DwmUpdateThumbnailProperties(thumbnail,&props))){
-                DwmUnregisterThumbnail(thumbnail);
-                thumbnail=nullptr;
-            }
-        }else{
+            props.dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY;
+            props.fVisible = TRUE;
+            props.opacity = 255;
+            props.rcDestination = {0, 0, width(layout->image), height(layout->image)};
+            if (FAILED(DwmUpdateThumbnailProperties(thumbnail, &props))) layout.reset();
+        }
+        if (!layout) {
             DwmUnregisterThumbnail(thumbnail);
-            thumbnail=nullptr;
+            thumbnail = nullptr;
         }
     }
-    if(!thumbnail){
-        placeTip(dockTip,centerX,anchor.top-p(tooltipHeight)-p(13),availableWidth);
+    if (!layout) {
+        placeTip(dockTip, centerX, anchor.top - p(tooltipHeight) - gap, availableWidth);
         return;
     }
+    const auto& capture = layout->image;
+    const int w = layout->card.cx, h = layout->card.cy;
     const int x=std::clamp(centerX-w/2,static_cast<int>(screen.rcMonitor.left)+p(9),
         static_cast<int>(screen.rcMonitor.right)-w-p(9));
-    const int y=anchor.top-h-p(13);
+    const int y = anchor.top - h - gap;
     const int iw=width(capture),ih=height(capture);
     crop(preview,w,h,outerRadius);
+    if (previewClose) {
+        const int margin = inset, size = p(ui::dockPreviewClose);
+        SetWindowPos(previewClose, nullptr, w - margin - size, margin, size, size,
+            SWP_NOACTIVATE | SWP_NOZORDER);
+    }
     SetWindowPos(preview,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     crop(previewImage,iw,ih,std::min(innerRadius,std::min(iw,ih)/2));
     SetWindowPos(previewImage,HWND_TOPMOST,x+capture.left,y+capture.top,iw,ih,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     InvalidateRect(preview,nullptr,FALSE);
-    // The compositor draws the thumbnail above the host's paint surface.
-    const int labelY=y+std::max(p(5),static_cast<int>(capture.bottom)-p(5)-p(tooltipHeight));
-    placeTip(dockTip,x+w/2,labelY,w-p(16));
+    SetTimer(bar,dockPreviewTimer,dockPreviewPollMs,nullptr);
 }
 void App::drawDock(HDC dc,RECT rect) {
     fill(dc,rect,dockGlass?paintKey:palette().base);
@@ -365,6 +388,7 @@ void App::updateDockHover() {
             }
         }
     }
+    if (at < 0 && (overDockPreview(point) || (previewClose && GetCapture() == previewClose))) return;
     hoverDock(at);
 }
 void App::hoverDock(int at) {

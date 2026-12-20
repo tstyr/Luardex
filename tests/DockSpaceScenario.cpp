@@ -58,6 +58,25 @@ void checkSettling() {
     require(!change.update(true, true, false, 10'000) && !change.pending(), "nothing to change must clear the wish");
 }
 
+void checkPreviewLayout() {
+    const auto wide = dockPreviewLayout({1920, 540}, {250, 166}, 126, 8, 36);
+    require(wide && wide->card.cx == 266 && wide->card.cy == 114, "wide sources use a shallow card");
+    const auto tall = dockPreviewLayout({600, 1000}, {250, 166}, 126, 8, 36);
+    require(tall && tall->card.cx == 126 && tall->card.cy == 210, "portrait sources use a narrow card");
+    require(tall && tall->image.top == 36 && tall->image.bottom + 8 == tall->card.cy,
+        "the title and button occupy a separate row above the thumbnail");
+    require(!dockPreviewLayout({0, 100}, {250, 166}, 126, 8, 36), "invalid source geometry has no layout");
+}
+
+void checkPreviewInteraction() {
+    const RECT preview{-600, 600, -330, 760};
+    require(dockPreviewContains(preview, 780, {-470, 700}), "the preview itself keeps the Dock open");
+    require(dockPreviewContains(preview, 780, {-450, 772}), "crossing the gap keeps the preview open");
+    require(!dockPreviewContains(preview, 780, {-300, 772}), "beside the preview is outside the gap");
+    require(!dockPreviewContains(preview, 780, {-450, 780}), "the gap ends where the Dock begins");
+    require(!dockPreviewContains({}, 780, {0, 740}), "a missing preview has no interactive gap");
+}
+
 void checkGeometry() {
     const RECT monitor{0, 0, 2560, 1600}, work{0, 81, 2560, 1528};
     require(dockBottomEdge(monitor, work, true, std::nullopt) == 1600, "hidden taskbar: the Dock stands on the screen");
@@ -97,6 +116,8 @@ int main() {
     checkWishes();
     checkSettling();
     checkGeometry();
+    checkPreviewInteraction();
+    checkPreviewLayout();
     checkDismissal();
     return failures ? 1 : 0;
 }

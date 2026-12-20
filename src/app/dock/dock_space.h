@@ -47,4 +47,11 @@ LONG dockBottomEdge(RECT monitor,RECT work,bool taskbarHidden,std::optional<LONG
 
 // The strip to reserve, inside the one Windows offers: from a gap above the Dock down to the offer's bottom.
 RECT dockReservation(RECT offered,LONG dockEdge,int height,int margin,int gap);
+
+// Includes the vertical gap between a live preview and its Dock anchor.
+bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point);
+
+struct DockPreviewLayout { SIZE card; RECT image; };
+std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit, int minWidth,
+                                                    int inset, int header);
 }
