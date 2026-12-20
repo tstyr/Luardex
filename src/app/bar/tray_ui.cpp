@@ -243,7 +243,7 @@ void App::drawTrayPanel(HDC dc,RECT area) {
     const auto color=palette();
     const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
     const int pages=trayPageRows?std::max(1,(count+trayPageRows-1)/trayPageRows):1;
-    surfaceText(dc,L"常駐アプリ",{p(20),p(8),area.right-p(pages>1?146:20),p(40)},heading,color.text);
+    drawPanelTitle(dc,L"常駐アプリ",area.right-p(pages>1?146:20));
     if(pages>1){
         const auto page=std::to_wstring(trayPage+1)+L" / "+std::to_wstring(pages);
         ui::label(dc,page,{area.right-p(145),p(8),area.right-p(91),p(37)},smallFont,color.quiet,

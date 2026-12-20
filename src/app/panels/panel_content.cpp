@@ -132,15 +132,14 @@ void App::audioChanged(HWND ctrl) {
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
 }
 
+void App::drawPanelTitle(HDC dc,std::wstring_view title,int right) const {
+    surfaceText(dc,title,{p(20),p(12),right,p(43)},heading,palette().text);
+}
+
 void App::drawPanelContent(HDC dc,RECT area) {
     const auto& c=palette();
     auto text=[&](std::wstring_view value,int x,int y,int w,int h,HFONT f,COLORREF tint) {
         surfaceText(dc,value,dropdownContent({p(x),p(y),std::min(area.right-p(12),static_cast<LONG>(p(x+w))),p(y+h)}),f,tint);
-    };
-    auto section=[&](Glyph mark,std::wstring_view headingText,std::wstring_view description={}) {
-        ui::icon(dc,mark,dropdownContent(symbolAt(p(22),p(53),p(20))),c.accent);
-        text(headingText,50,47,340,31,heading,c.text);
-        if(!description.empty())text(description,22,79,390,25,smallFont,c.quiet);
     };
     if(panel==Panel::control){
         if(controlPage==ControlPage::overview){
@@ -148,7 +147,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
-            text(caption,69,51,322,31,heading,c.text);
+            drawPanelTitle(dc,caption,area.right-p(64));
             if(controlPage==ControlPage::mixer&&audio.empty())text(L"現在の出力にアプリ セッションはありません。",24,113,380,32,font,c.quiet);
             if(controlPage==ControlPage::network||controlPage==ControlPage::radio){
                 const bool network=controlPage==ControlPage::network;
@@ -167,13 +166,18 @@ void App::drawPanelContent(HDC dc,RECT area) {
             ui::progress(dc,dropdownContent({p(69),p(194),p(332),p(199)}),mediaSliderValue(mediaPosition(),m.length)/10,c,false);
     }
     if(panel==Panel::notice){
-        section(Glyph::bell,L"通知センター",snapshot.notificationEnabled&&snapshot.access==1?
-            std::to_wstring(history?snapshot.recent.size():snapshot.notices.size())+L" 件":L"通知の表示はオンにしたときに始まります。");
+        drawPanelTitle(dc,L"通知センター",area.right-p(20));
+        text(snapshot.notificationEnabled&&snapshot.access==1?
+            std::to_wstring(history?snapshot.recent.size():snapshot.notices.size())+L" 件":L"通知の表示はオンにしたときに始まります。",
+            22,72,390,25,smallFont,c.quiet);
         if(!snapshot.notificationEnabled)text(L"許可した Windows 通知をこのデバイスで表示します。",22,112,410,28,font,c.text);
         else if(snapshot.access!=1)text(L"Windows の通知アクセスを確認してください。",22,112,410,28,font,c.text);
         else if(visibleNotices.empty())text(L"ここに表示する通知はありません。",22,129,420,30,font,c.quiet);
     }
-    if(panel==Panel::wallpaper)section(Glyph::wallpaper,L"壁紙",status.empty()?L"最近使った壁紙":status);
+    if(panel==Panel::wallpaper){
+        drawPanelTitle(dc,L"壁紙",area.right-p(64));
+        text(status.empty()?L"最近使った壁紙":status,22,72,390,25,smallFont,c.quiet);
+    }
     if(panel==Panel::fresh){
         ui::card(dc,{p(12),p(12),p(45),p(45)},p(10),c.card,c.line);
         ui::icon(dc,Glyph::bell,symbolAt(p(20),p(20),p(17)),c.accent);
@@ -270,7 +274,7 @@ void App::panelWidgets(bool refresh) {
     }
     case Panel::control:{
         auto home=controlPage==ControlPage::overview;
-        if(!home)add(L"戻る",25,21,51,37,32);
+        if(!home)add(L"戻る",25,372,38,37,32);
         if(home){
             controlCenterWidgets();
         }else if(controlPage==ControlPage::output){
@@ -434,7 +438,7 @@ void App::drawDropdownContent(HDC dc,RECT area) {
     if(panel==Panel::media)drawMediaDetails(dc,area);
     drawPanelContent(dc,area);
     if(panel==Panel::monitor){
-        surfaceText(dc,L"システム監視",dropdownContent({p(22),p(54),area.right-p(20),p(81)}),heading,c.text);
+        drawPanelTitle(dc,L"システム監視",area.right-p(20));
         const std::array<std::pair<std::wstring,std::wstring>,3> values{{{L"CPU",pct(metrics.cpu)},
             {L"メモリ",pct(metrics.ram)},{L"GPU 3D",pct(telemetry.gpu)}}};
         for(int i=0;i<3;++i){

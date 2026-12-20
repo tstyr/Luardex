@@ -14,7 +14,7 @@ struct Box {
     int x{},y{},w{},h{};
 };
 struct Layout {
-    Box title{22,14,290,30},settings{328,12,36,36},network{16,62,168,60},bluetooth{196,62,168,60},
+    Box title{20,12,290,31},settings{328,12,36,36},network{16,62,168,60},bluetooth{196,62,168,60},
         quick{16,134,348,84},volume{16,230,300,capsule},mute{324,230,capsule,capsule},
         brightness{16,280,348,capsule},battery{22,0,336,20};
     std::array<Box,5> actions{};  // Click areas: a circle and its caption.
