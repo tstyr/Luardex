@@ -36,6 +36,7 @@ Config interpret(const JsonObject& json) {
     c.wallAccent=json.GetNamedBoolean(L"wallAccent",false);
     c.dockAlways = json.GetNamedBoolean(L"dockAlways", c.dockAlways);
     c.dockWorkArea = json.GetNamedBoolean(L"dockWorkArea", c.dockWorkArea);
+    c.dockIndicator = json.GetNamedBoolean(L"dockIndicator", c.dockIndicator);
     c.hideTaskbar = json.GetNamedBoolean(L"hideTaskbar", c.hideTaskbar);
     c.saver = json.GetNamedBoolean(L"powerSaver", c.saver);
     c.reserveTop = json.GetNamedBoolean(L"reserveTop", c.reserveTop);
@@ -86,6 +87,7 @@ std::string serialize(const Config& c) {
     flag(L"notificationAccess", c.notificationAccess);flag(L"persistNotices", c.persistNotices);
     flag(L"glass", c.glass); flag(L"light", c.light);flag(L"wallAccent",c.wallAccent); flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
+    flag(L"dockIndicator", c.dockIndicator);
     flag(L"systemTheme", c.systemTheme);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar); flag(L"clockWidget", c.clockWidget);

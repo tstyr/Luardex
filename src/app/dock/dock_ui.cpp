@@ -117,6 +117,21 @@ void App::layoutDock() {
         SetWindowPos(dockChildren[i],nullptr,p(11)+i*slot,p(3),slot,h-p(7),SWP_NOACTIVATE|SWP_NOZORDER);
     syncSurface(dock);
     InvalidateRect(dock,nullptr,FALSE);
+    layoutDockIndicator();
+}
+void App::layoutDockIndicator() {
+    if(!dockIndicator)return;
+    if(!cfg.dockIndicator||full||exiting||IsRectEmpty(&dockRect)){
+        if(IsWindowVisible(dockIndicator))ShowWindow(dockIndicator,SW_HIDE);
+        dockIndicatorBounds={};
+        return;
+    }
+    const auto bounds=dockIndicatorRect(screen.rcMonitor,dockRect.bottom+p(8),p(72),p(4),p(2));
+    if(EqualRect(&bounds,&dockIndicatorBounds)&&IsWindowVisible(dockIndicator))return;
+    const int w=width(bounds),h=height(bounds);
+    if(w!=width(dockIndicatorBounds)||h!=height(dockIndicatorBounds))crop(dockIndicator,w,h,h/2);
+    if(SetWindowPos(dockIndicator,HWND_TOPMOST,bounds.left,bounds.top,w,h,
+        SWP_NOACTIVATE|SWP_NOOWNERZORDER|SWP_SHOWWINDOW))dockIndicatorBounds=bounds;
 }
 void App::refreshDockVisibility() {
     if(!dock||!bar)return;
@@ -144,6 +159,7 @@ void App::refreshDockVisibility() {
         SetTimer(bar,edgeTimer,60,nullptr);
     else {KillTimer(bar,edgeTimer);dockUi.edgeSince=0;dockUi.forced=false;}
     updateDockSpace();
+    layoutDockIndicator();
 }
 LONG App::dockEdge() const {
     return dockBottomEdge(screen.rcMonitor,screen.rcWork,shellHidden,
@@ -389,8 +405,9 @@ void App::animateDock() {
     const auto now=ticks();
     if(dockUi.animationStarted){
         const auto age=now-dockUi.animationStarted;
-        dockUi.offset=dockUi.from+(dockUi.to-dockUi.from)*ui::ease(static_cast<double>(age)/ui::dockDuration);
-        if(age>=ui::dockDuration){
+        const int duration=dockUi.shown?ui::dockDuration:ui::dockDismissDuration;
+        dockUi.offset=dockUi.from+(dockUi.to-dockUi.from)*ui::ease(static_cast<double>(age)/duration);
+        if(age>=static_cast<ULONGLONG>(duration)){
             dockUi.animationStarted=0;
             if(!dockUi.shown){ShowWindow(dock,SW_HIDE);dockSurface.hide();}
         }

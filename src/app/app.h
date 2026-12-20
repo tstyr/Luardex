@@ -169,11 +169,12 @@ public:
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
     ~App();
 private:
-    HWND bar{},dropdown{},dock{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{};
+    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{};
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
     RECT dockReserved{};
+    RECT dockIndicatorBounds{};
     bool dockRegistered{},dockSpaceFailed{};
     bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed; }
     void updateDockSpace();
@@ -181,6 +182,7 @@ private:
     void reserveDock();
     void unreserveDock();
     LONG dockEdge() const;
+    void layoutDockIndicator();
     HPOWERNOTIFY displayNotice{};
     HWND dropdownHover{};
     Tooltip dockTip,trayTip;

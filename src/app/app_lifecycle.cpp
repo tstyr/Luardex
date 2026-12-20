@@ -19,6 +19,8 @@ void App::init() {
     bar=window(barClass,L"DesktopExtension トップバー",WS_POPUP|WS_CLIPCHILDREN,popup);
     dropdown=window(dropdownClass,L"DesktopExtension 詳細",WS_POPUP|WS_CLIPCHILDREN,popup);
     dock=window(dockClass,L"DesktopExtension Dock",WS_POPUP|WS_CLIPCHILDREN,popup);
+    if(!safe) dockIndicator=window(dockIndicatorClass,L"",WS_POPUP,
+        WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED|WS_EX_TOPMOST);
     reservedWindow=window(reserveClass,L"DesktopExtension 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
     dockReservedWindow=window(reserveClass,L"DesktopExtension Dock 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
     if(!bar||!dropdown||!dock||!reservedWindow||!dockReservedWindow){log(L"Required window creation failed");PostQuitMessage(2);return;}
@@ -114,6 +116,7 @@ void App::shutdown() {
     if(dropdown)DestroyWindow(dropdown);
     if(preview)DestroyWindow(preview); // Also destroys the owned thumbnail window.
     if(dock)DestroyWindow(dock);
+    if(dockIndicator)DestroyWindow(dockIndicator);
     if(reservedWindow)DestroyWindow(reservedWindow);
     if(dockReservedWindow)DestroyWindow(dockReservedWindow);
     if(indexWorker.joinable())indexWorker.join();
@@ -243,7 +246,7 @@ bool App::handleInput(const MSG& msg) {
 }
 
 int App::run() {
-    for(const auto cls:{barClass,dropdownClass,dockClass,panelClass,reserveClass,previewClass,tipClass,settingsPaneClass}){
+    for(const auto cls:{barClass,dropdownClass,dockClass,dockIndicatorClass,panelClass,reserveClass,previewClass,tipClass,settingsPaneClass}){
         WNDCLASSW c{};c.hInstance=instance();c.lpszClassName=cls;c.lpfnWndProc=callback;
         c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=LoadIconW(instance(),MAKEINTRESOURCEW(101));
         if(!RegisterClassW(&c))return 2;

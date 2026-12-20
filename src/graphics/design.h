@@ -12,6 +12,7 @@ inline constexpr int cardRadius=14;
 inline constexpr int widthDuration=180;
 inline constexpr int fadeDuration=150;
 inline constexpr int dockDuration=195;
+inline constexpr int dockDismissDuration=115;
 inline constexpr int hoverDuration=146;
 enum class Glyph {
     search, workspaces, music, chart, clock, bell, controls, wallpaper, cloud, grid, wifi, bluetooth, sound,
