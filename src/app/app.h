@@ -301,6 +301,8 @@ private:
         DropdownPose pose;
         RECT bounds{};
         int radius{-1};
+        int contentOffset{};
+        std::vector<std::pair<HWND,POINT>> restingControls;
     } dropdownVisual;
     int selectedModule{};
     ULONGLONG taskViewAt{};
@@ -456,6 +458,7 @@ private:
     RECT placeDropdown(int w,int h) const;
     void alignDropdown();
     void presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample=nullptr);
+    void moveDropdownContent(int offset);
     void startDropdown(bool opening,bool changingTab=false);
     void animateDropdown(long long now);
     BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
@@ -467,7 +470,8 @@ private:
     void mainCommand(int id);
     void panelCommand(int id,int event);
     void drawBar(HDC dc,RECT rect);
-    void drawDropdown(HDC dc,RECT rect);
+    void drawDropdown(HDC dc,RECT area,int contentOffset);
+    void drawDropdownContent(HDC dc,RECT area);
     void drawCalendar(HDC dc,RECT area);
     void changeCalendarMonth(int direction);
     void drawDock(HDC dc,RECT rect);

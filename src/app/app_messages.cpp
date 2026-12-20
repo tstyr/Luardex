@@ -185,7 +185,12 @@ LRESULT App::handlePaint(HWND hwnd) {
         auto* sample=trace?trace->currentFrame():nullptr;
         const auto before=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
         if(hwnd==bar)drawBar(dc,rect);
-        else bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawDropdown(output,rect);});
+        else{
+            const int offset=dropdownVisual.contentOffset;
+            bufferedPaint(dc,offset?rect:drawing.rcPaint,[&](HDC output){
+                drawDropdown(output,rect,output==dc?0:offset);
+            });
+        }
         if(sample)sample->paintMs+=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
     }
     if(hwnd==dock)drawDock(dc,rect);

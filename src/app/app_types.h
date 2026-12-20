@@ -62,7 +62,7 @@ struct SettingsPane {
     bool scrollHover{};
     std::vector<RECT> sections, rules;
 };
-struct DropdownPose {double opacity{},offset{};};
+struct DropdownPose {double opacity{},offset{},contentOffset{};};
 struct DropdownMotion {
     DropdownPose from,to;
     int duration{},updates{};
