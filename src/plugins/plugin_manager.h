@@ -18,11 +18,26 @@ struct PluginStatus {
     bool operator==(const PluginStatus&) const=default;
 };
 
+// How much of one plugin's log is kept: pluginLogLines a minute, then one note that the rest is dropped.
+inline constexpr unsigned pluginLogLines=200;
+struct PluginLogBudget {
+    enum class Verdict { keep, note, drop };
+    ULONGLONG from{};
+    unsigned used{};
+    Verdict admit(ULONGLONG now) {
+        if(!used||now-from>=60000){from=now;used=0;}
+        if(used>pluginLogLines)return Verdict::drop;
+        return ++used>pluginLogLines?Verdict::note:Verdict::keep;
+    }
+};
+// Receives what a plugin sent as "log", with control characters turned into spaces.
+using PluginLogSink=std::function<void(const std::wstring& id,const std::wstring& line)>;
+
 class PluginManager {
 public:
     // changed is called on the worker thread after status() would answer differently; it must only post
-    // a message or signal, not call back into the manager.
-    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={});
+    // a message or signal, not call back into the manager. logged is called on that thread too.
+    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={});
     ~PluginManager(); // Stops every plugin and waits for the worker.
     PluginManager(const PluginManager&)=delete;
     PluginManager& operator=(const PluginManager&)=delete;
@@ -38,6 +53,7 @@ private:
 
     const fs::path root_;
     const PluginLimits limits_;
+    const PluginLogSink logged_;
     HANDLE wake_{},arrival_{};
     mutable std::mutex mutex_;
     std::function<void()> changed_;

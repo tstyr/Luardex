@@ -21,6 +21,31 @@ fs::path ensureProfileDirectory(DataProfile profile) {
     fs::create_directories(folder, error);
     return error ? fs::path{} : folder;
 }
+// One file and its predecessor, each about 512 KiB at most.
+void appendLine(const wchar_t* name, const wchar_t* previous, std::wstring_view message) {
+    if (dataPath().empty()) return;
+    auto file = dataPath() / name;
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info) &&
+        (info.nFileSizeHigh || info.nFileSizeLow > 512 * 1024)) {
+        MoveFileExW(file.c_str(), (dataPath() / previous).c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
+    SYSTEMTIME time{}; GetLocalTime(&time);
+    wchar_t prefix[96]{};
+    swprintf_s(prefix, L"%04d-%02d-%02d %02d:%02d:%02d.%03d [%lu] ", time.wYear,
+        time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds, GetCurrentProcessId());
+    std::wstring line = prefix; line += message; line += L"\r\n";
+    int size = WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()), nullptr, 0, nullptr, nullptr);
+    std::string utf8(size, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()), utf8.data(), size, nullptr, nullptr);
+    HANDLE stream = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (stream != INVALID_HANDLE_VALUE) {
+        DWORD written{};
+        WriteFile(stream, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
+        CloseHandle(stream);
+    }
+}
 }
 const fs::path& profileDataPath(DataProfile profile) {
     if (profile == DataProfile::product) {
@@ -59,28 +84,6 @@ bool atomicWrite(const fs::path& path, const std::string& bytes, bool backup) {
     if (!ok) DeleteFileW(temp.c_str());
     return ok;
 }
-void log(std::wstring_view message) {
-    if (dataPath().empty()) return;
-    auto file = dataPath() / L"diagnostics.log";
-    WIN32_FILE_ATTRIBUTE_DATA info{};
-    if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info) &&
-        (info.nFileSizeHigh || info.nFileSizeLow > 512 * 1024)) {
-        MoveFileExW(file.c_str(), (dataPath() / L"diagnostics.previous.log").c_str(), MOVEFILE_REPLACE_EXISTING);
-    }
-    SYSTEMTIME time{}; GetLocalTime(&time);
-    wchar_t prefix[96]{};
-    swprintf_s(prefix, L"%04d-%02d-%02d %02d:%02d:%02d.%03d [%lu] ", time.wYear,
-        time.wMonth, time.wDay, time.wHour, time.wMinute, time.wSecond, time.wMilliseconds, GetCurrentProcessId());
-    std::wstring line = prefix; line += message; line += L"\r\n";
-    int size = WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()), nullptr, 0, nullptr, nullptr);
-    std::string utf8(size, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()), utf8.data(), size, nullptr, nullptr);
-    HANDLE stream = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (stream != INVALID_HANDLE_VALUE) {
-        DWORD written{};
-        WriteFile(stream, utf8.data(), static_cast<DWORD>(utf8.size()), &written, nullptr);
-        CloseHandle(stream);
-    }
-}
+void log(std::wstring_view message) { appendLine(L"diagnostics.log", L"diagnostics.previous.log", message); }
+void pluginLog(std::wstring_view message) { appendLine(L"plugins.log", L"plugins.previous.log", message); }
 }

@@ -262,6 +262,42 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
 }
 }
 
+void checkLogBudget() {
+    using Verdict = PluginLogBudget::Verdict;
+    PluginLogBudget budget;
+    for (unsigned line = 0; line < pluginLogLines; ++line) require(budget.admit(1000) == Verdict::keep, "a line within the budget");
+    require(budget.admit(1000) == Verdict::note, "the first line over the budget is replaced by a note");
+    require(budget.admit(60999) == Verdict::drop, "later lines in the same minute are dropped");
+    require(budget.admit(61000) == Verdict::keep, "the next minute starts again");
+}
+
+// What a plugin logs reaches the application as single lines, also when the plugin then fails.
+void checkManagerLog(const fs::path& testPlugin, const fs::path& root) {
+    for (const auto* mode : {"logs"}) {
+        fs::create_directories(root / mode);
+        fs::copy_file(testPlugin, root / mode / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / mode / "mode.txt", mode);
+        write(root / mode / "plugin.json", manifest(std::string("test.manager.") + mode));
+    }
+    std::mutex mutex;
+    std::vector<std::pair<std::wstring, std::wstring>> lines;
+    PluginManager manager(root, [] {}, quick(), [&](const std::wstring& id, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.emplace_back(id, line);
+    });
+    manager.setEnabled({L"test.manager.logs"});
+    for (int i = 0; i < 2000; ++i) {
+        {
+            std::lock_guard lock(mutex);
+            if (!lines.empty()) break;
+        }
+        Sleep(10);
+    }
+    std::lock_guard lock(mutex);
+    require(!lines.empty() && lines[0].first == L"test.manager.logs" && lines[0].second == L"drawn  second line",
+        "manager: a log line was lost or kept its control characters");
+}
+
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
 void checkManager(const fs::path& testPlugin, const fs::path& root) {
     for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan", "counting", "bad-items",
@@ -380,5 +416,7 @@ int wmain(int argc, wchar_t** argv) {
     checkFailures(fixture);
     checkSamples(argv[4], scratch / L"samples", argv[2], argv[3]);
     checkManager(argv[1], scratch / L"manager");
+    checkLogBudget();
+    checkManagerLog(argv[1], scratch / L"manager-log");
     return 0;
 }
