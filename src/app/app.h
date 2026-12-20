@@ -212,7 +212,7 @@ private:
     int currentBarRadius() const;
     HFONT hero{},mono{};
     HTHUMBNAIL thumbnail{};
-    HWND previewImage{};
+    HWND previewImage{}, previewClose{};
     HMONITOR monitor{};
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
@@ -560,6 +560,8 @@ private:
     void selectDock(int at);
     void contextDock(int at);
     HWND dockPreviewSource() const;
+    bool overDockPreview(POINT point) const;
+    void closeDockPreviewWindow();
     void showDockPreview();
     void closePreview();
     HICON icon(const std::wstring& path);

@@ -220,6 +220,16 @@ void App::ButtonPaint::centered(Glyph glyph,int size,COLORREF color) const {
 }
 
 void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
+    if (parent == preview && item.hwndItem == previewClose) {
+        const auto rect = item.rcItem;
+        ui::fill(item.hDC, rect, materialFor(true).tone);
+        const auto red = (item.itemState & ODS_SELECTED) ? RGB(151, 28, 42) : RGB(190, 35, 55);
+        ui::card(item.hDC, rect, std::max(0, p(ui::cardRadius) - p(ui::dockPreviewInset)), red, CLR_INVALID);
+        const int size = p(14);
+        ui::icon(item.hDC, Glyph::close,
+            symbolAt((width(rect) - size) / 2, (height(rect) - size) / 2, size), RGB(255, 255, 255));
+        return;
+    }
     const auto& c=palette();
     auto r=item.rcItem;
     auto dc=item.hDC;

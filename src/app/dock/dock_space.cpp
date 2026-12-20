@@ -1,6 +1,25 @@
 #include "app/dock/dock_space.h"
 
 namespace dx {
+bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point) {
+    if (IsRectEmpty(&preview)) return false;
+    preview.bottom = std::max(preview.bottom, anchorTop);
+    return PtInRect(&preview, point) != FALSE;
+}
+
+std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit, int minWidth,
+                                                    int inset, int header) {
+    if (natural.cx <= 0 || natural.cy <= 0 || imageLimit.cx <= 0 || imageLimit.cy <= 0)
+        return std::nullopt;
+    const auto scale = std::min({1.0, static_cast<double>(imageLimit.cx) / natural.cx,
+        static_cast<double>(imageLimit.cy) / natural.cy});
+    const auto w = std::max(1L, static_cast<LONG>(std::lround(natural.cx * scale)));
+    const auto h = std::max(1L, static_cast<LONG>(std::lround(natural.cy * scale)));
+    const auto cardWidth = std::max<LONG>(minWidth, w + 2 * inset);
+    const auto left = (cardWidth - w) / 2;
+    return DockPreviewLayout{{cardWidth, header + h + inset}, {left, header, left + w, header + h}};
+}
+
 DockState dockState(const DockSituation& now) {
     if(now.suppressed)return DockState::hidden;
     if(now.alwaysShown||!now.overlapped)return DockState::expanded;

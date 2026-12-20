@@ -117,7 +117,8 @@ void App::timer(UINT_PTR id) {
         if(dockUi.shown&&PtInRect(&dockRect,mouse))dockUi.visibleUntil=0;
         const bool atEdge=(mouse.y>=edge-p(3)&&mouse.y<edge&&mouse.x>=dockRect.left&&mouse.x<dockRect.right)||
             PtInRect(&dockIndicatorBounds,mouse);
-        const bool interacting=inside||atEdge||dockUi.menuOpen||dockUi.dragActive;
+        const bool interacting=inside||atEdge||dockUi.menuOpen||dockUi.dragActive||overDockPreview(mouse)||
+            (previewClose&&GetCapture()==previewClose);
         if(interacting)dockUi.insideAt=now;
         if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
             if(!dockUi.edgeSince)dockUi.edgeSince=now;
@@ -214,7 +215,12 @@ LRESULT App::handlePaint(HWND hwnd) {
     if(hwnd==preview){
         const auto material=materialFor(true);
         ui::fill(dc,rect,material.tone);
-        ui::card(dc,rect,p(11),CLR_INVALID,palette().line);
+        const auto& colors = palette();
+        ui::card(dc, rect, p(ui::cardRadius), CLR_INVALID, colors.line);
+        const int inset = p(ui::dockPreviewInset);
+        const int reserved = previewClose ? p(ui::dockPreviewClose) + inset : 0;
+        ui::label(dc, dockTip.lines[0], {inset, 0, rect.right - inset - reserved, p(ui::dockPreviewHeader)},
+            smallFont, colors.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     EndPaint(hwnd,&drawing);return 0;
 }
@@ -270,6 +276,10 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
     }
     if(hwnd==dropdown&&id>=detail&&id<detail+80){
         if((id<detail+40&&buttonPressed(event))||id>=detail+40)panelCommand(id-detail,event);
+        return 0;
+    }
+    if (hwnd == preview && id == previewCloseId && previewClose && reinterpret_cast<HWND>(l) == previewClose) {
+        if (event == BN_CLICKED) closeDockPreviewWindow();
         return 0;
     }
     if(hwnd==dock&&id>=dockId){if(event==BN_CLICKED)selectDock(id-dockId);return 0;}
@@ -458,7 +468,13 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==dock){updateDockHover();return 0;}
         break;
     case WM_NCHITTEST:
-        if(hwnd==preview||hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
+        if (hwnd == preview) {
+            RECT bounds{};
+            if (previewClose && GetWindowRect(previewClose, &bounds) &&
+                PtInRect(&bounds, {GET_X_LPARAM(l), GET_Y_LPARAM(l)})) return HTCLIENT;
+            return HTTRANSPARENT;
+        }
+        if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             if(position.y>=0&&position.y<p(45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
