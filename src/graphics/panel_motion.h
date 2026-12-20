@@ -4,13 +4,21 @@
 
 namespace dx::ui {
 
-// Where a dropdown panel is while it opens, closes or changes tab. Offsets are in DIP.
+// Where a dropdown panel is while it opens, closes or changes tab. opacity is the material's and
+// content is that of the text and icons over it, which arrive after the material and leave before it.
+// Offsets are in DIP.
 struct PanelPose {
-    double opacity{}, offset{}, contentOffset{};
+    double opacity{}, offset{}, contentOffset{}, content{};
 };
 
 constexpr PanelPose panelTarget(bool opening, bool changingTab) {
-    return {opening ? 1.0 : 0.0, opening || changingTab ? 0.0 : -4.0, 0};
+    return {opening ? 1.0 : 0.0, opening || changingTab ? 0.0 : -4.0, 0, opening ? 1.0 : 0.0};
+}
+
+// Begin just above the final position, with the controls at rest within the material.
+inline constexpr double panelEntranceOpacity = 1.0 / 255;
+constexpr PanelPose panelEntrance(bool changingTab) {
+    return {panelEntranceOpacity, changingTab ? 0.0 : -6.0, 0.0, 0.0};
 }
 
 // A request for the pose already being approached leaves the movement as it is.
