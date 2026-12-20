@@ -179,4 +179,4 @@ Windows SDK の C++/WinRT を使うため、C++20 でビルドし、`windowsapp.
 
 `src/plugins` の `discoverPlugins()` で一覧を作り、`PluginProcess` で 1 つずつ動かします。呼び出しは制限時間まで待つため、ウィンドウを持つ側は作業スレッドから呼びます。1 つの `PluginProcess` は 1 つのスレッドから使います。
 
-アプリは `PluginManager`（`src/plugins/plugin_manager.h`）を使います。1 つの作業スレッドがすべての `PluginProcess` を持ち、有効な `id` の一覧を受け取り、状態の写しを返します。定期的な確認はせず、プラグインが何か送ったときと出力を閉じたときに起きます（読み取りは 100 ミリ秒に 1 回まで）。
+アプリは `PluginManager`（`src/plugins/plugin_manager.h`）を使います。1 つの作業スレッドがすべての `PluginProcess` を持ち、有効な `id` の一覧を受け取り、状態の写しを返します。定期的な確認はせず、プラグインが何か送ったとき、出力を閉じたとき、プロセスが終了したときに起きます（読み取りは 100 ミリ秒に 1 回まで）。

@@ -260,7 +260,7 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
 
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
 void checkManager(const fs::path& testPlugin, const fs::path& root) {
-    for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown"}) {
+    for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan"}) {
         fs::create_directories(root / mode);
         fs::copy_file(testPlugin, root / mode / "plugin.exe", fs::copy_options::overwrite_existing);
         write(root / mode / "mode.txt", mode);
@@ -311,6 +311,11 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return is(L"test.manager.ok", PluginState::running); }) &&
             find(L"test.manager.ok")->pid != first, "manager: retry did not start it again");
         const DWORD second = find(L"test.manager.ok")->pid;
+
+        // Its child keeps the output open, so only the process itself tells that it has gone.
+        manager.setEnabled({L"test.manager.ok", L"test.manager.orphan"});
+        require(settled([&] { return is(L"test.manager.orphan", PluginState::failed); }),
+            "manager: an exit behind an open pipe was not noticed");
 
         manager.setEnabled({L"test.manager.ignore-shutdown"});
         require(settled([&] { return is(L"test.manager.ignore-shutdown", PluginState::running); }) &&

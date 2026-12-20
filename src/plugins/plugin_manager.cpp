@@ -33,7 +33,8 @@ PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginL
     :root_(std::move(root)),limits_(limits),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     arrival_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if(wake_&&arrival_)worker_=std::thread([this]{run();}); // Without them nothing is run.
+    if(wake_&&arrival_)worker_=std::thread([this]{run();});
+    else unavailable_=true;
 }
 PluginManager::~PluginManager() {
     quit();
@@ -52,6 +53,12 @@ void PluginManager::quit() {
 void PluginManager::setEnabled(std::vector<std::wstring> ids) {
     {
         std::lock_guard lock(mutex_);
+        if(unavailable_){ // Nothing will run them: say so instead of leaving them as starting.
+            status_.clear();
+            for(auto& id:ids)status_.push_back({std::move(id),PluginState::failed,L"the plugins could not be run"});
+            if(changed_)changed_();
+            return;
+        }
         wanted_=std::move(ids);
     }
     if(wake_)SetEvent(wake_);
@@ -146,17 +153,27 @@ void PluginManager::run() {
             publish();
         };
 
-        HANDLE events[2]{wake_,arrival_};
+        static_assert(2+pluginMaxRunning<=MAXIMUM_WAIT_OBJECTS);
         while(!quit_){
+            // The processes too: one that exits while a child of its holds the pipe sends nothing.
+            HANDLE events[2+pluginMaxRunning]{wake_,arrival_};
             DWORD timeout=INFINITE,count=2;
             if(arrived){ // Wait out the interval before reading again; only a command ends the wait early.
                 const auto due=drained+drainMs,now=GetTickCount64();
                 timeout=now<due?static_cast<DWORD>(due-now):0;
                 count=1;
-            }
+            }else for(const auto& plugin:plugins)
+                if(plugin.process&&count<std::size(events))events[count++]=plugin.process->processHandle();
             const auto result=WaitForMultipleObjects(count,events,FALSE,timeout);
-            if(result==WAIT_FAILED||quit_)break;
-            if(result==WAIT_OBJECT_0+1)arrived=true;
+            if(quit_)break;
+            if(result==WAIT_FAILED){
+                for(auto& plugin:plugins)fail(plugin,L"the plugins could not be watched");
+                publish();
+                std::lock_guard lock(mutex_);
+                unavailable_=true;
+                break;
+            }
+            if(result>WAIT_OBJECT_0&&result<WAIT_OBJECT_0+count)arrived=true;
 
             std::optional<std::vector<std::wstring>> wanted;
             bool again=false;

@@ -29,7 +29,8 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         if(folder.empty())return true;
         std::error_code error;
         fs::create_directories(folder,error);
-        launchTarget(folder.wstring());
+        if(error)MessageBoxW(tool,L"プラグインのフォルダーを作成できませんでした。",L"プラグイン",MB_OK|MB_ICONWARNING);
+        else launchTarget(folder.wstring());
         return true;
     }
     if(id==pluginReload){

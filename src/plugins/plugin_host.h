@@ -37,6 +37,7 @@ public:
     void signalOnArrival(HANDLE event) { arrival_=event; }
     void requestStop();     // Asks the plugin to leave without waiting; stop() then does not ask or wait again.
     bool waitForExit(DWORD ms) const;
+    HANDLE processHandle() const { return process_; } // Signaled once the plugin itself has exited.
     DWORD processId() const { return pid_; }
     bool takeInvalidated(); // The plugin asked to be rendered again.
     std::vector<std::wstring> takeLog();

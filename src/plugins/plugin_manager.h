@@ -41,7 +41,7 @@ private:
     std::function<void()> changed_;
     std::optional<std::vector<std::wstring>> wanted_;
     std::vector<PluginStatus> status_;
-    bool retry_{};
+    bool retry_{},unavailable_{};
     std::atomic<bool> quit_{};
     std::thread worker_;
 };
