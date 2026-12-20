@@ -67,7 +67,7 @@ void App::timer(UINT_PTR id) {
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
-        if(refreshRadioPanel&&!dropdownMotion.started&&!GetCapture()){
+        if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
             refreshRadioPanel=false;
             if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}
         }
@@ -81,7 +81,7 @@ void App::timer(UINT_PTR id) {
         }
         if(shellHidden&&dynamicDockSpace())recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
-        if(panel==Panel::monitor&&!dropdownMotion.started)telemetry.update(true);
+        if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget) updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
@@ -105,7 +105,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownMotion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
+        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -472,7 +472,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 if(networkChanged)SetDlgItemTextW(dropdown,detail+10,radio.networkName());
                 const bool hasBrightness=GetDlgItem(dropdown,detail+33)!=nullptr;
                 refreshRadioPanel=hasBrightness!=(radio.brightness>=0);
-                if(refreshRadioPanel&&!dropdownMotion.started&&!GetCapture()){
+                if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
                     refreshRadioPanel=false;
                     panelWidgets();
                     layoutDropdown();
