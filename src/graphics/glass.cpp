@@ -166,6 +166,19 @@ struct Shader {
         return premultiplied(value, cover, std::min(1.0f, body + edge * .20f), shadow);
     }
 };
+// Calls use(x, value) for x in [from, to) along a row of a rounded shape spanning [left, right). Farther
+// than margin from both sides every x has the same value, so that one is computed once.
+template <class Value, class Use>
+void alongRow(int from, int to, int left, int right, int margin, const Value& value, const Use& use) {
+    const int inner = left + margin, outer = std::max(inner, right - margin);
+    int x = from;
+    for (; x < std::min(to, inner); ++x) use(x, value(x));
+    if (x < std::min(to, outer)) {
+        const auto same = value(inner);
+        for (; x < std::min(to, outer); ++x) use(x, same);
+    }
+    for (; x < to; ++x) use(x, value(x));
+}
 }
 float Plate::coverage(int x, int y) const {
     const int w = width(area), h = height(area);
@@ -371,17 +384,39 @@ bool GlassSurface::underlay(const RECT& area, std::span<DWORD> out) const {
     if (!pixels_ || radius_ < 0 || w <= 0 || h <= 0 || out.size() < static_cast<size_t>(w) * h) return false;
     const SurfaceShape shape{width_ - fringe_ * 2, height_ - fringe_ * 2, radius_};
     const Shader shader(shape, fringe_, material_);
+    std::vector<const Plate*> crossing;
+    for (const auto& plate : plates_) {
+        RECT shared{};
+        if (IntersectRect(&shared, &plate.area, &area)) crossing.push_back(&plate);
+    }
+    // Every child of a keyed window asks for its underlay whenever it paints, so this works by the row.
+    // The result is what underPlates gives for each pixel over the rounded material colour.
+    const auto byte = [](float value) { return static_cast<BYTE>(value + .5f); };
+    std::vector<LinearColor> row(static_cast<size_t>(w));
     for (int y = 0; y < h; ++y) {
-        const int fromTop = area.top + y;
-        const auto at = shader.row(fromTop + .5f);
-        for (int x = 0; x < w; ++x) {
-            float edge{};
-            const auto value = shader.color(shape.distance(area.left + x + .5f, at.fy), at, edge);
-            const COLORREF color = underPlates(RGB(static_cast<BYTE>(value.r + .5f), static_cast<BYTE>(value.g + .5f),
-                static_cast<BYTE>(value.b + .5f)), plates_, area.left + x, fromTop);
-            out[static_cast<size_t>(y) * w + x] =
-                (static_cast<DWORD>(GetRValue(color)) << 16) | (GetGValue(color) << 8) | GetBValue(color);
+        const int top = area.top + y;
+        const auto at = shader.row(top + .5f);
+        alongRow(area.left, area.right, 0, shape.width, radius_ + 2,
+            [&](int x) {
+                float edge{};
+                const auto value = shader.color(shape.distance(x + .5f, at.fy), at, edge);
+                return LinearColor{static_cast<float>(byte(value.r)), static_cast<float>(byte(value.g)),
+                    static_cast<float>(byte(value.b))};
+            },
+            [&](int x, const LinearColor& value) { row[x - area.left] = value; });
+        for (const auto* plate : crossing) {
+            if (top < plate->area.top || top >= plate->area.bottom) continue;
+            const auto color = fromColor(plate->color);
+            alongRow(std::max(area.left, plate->area.left), std::min(area.right, plate->area.right),
+                plate->area.left, plate->area.right, plate->radius + 2,
+                [&](int x) { return plate->coverage(x, top); },
+                [&](int x, float share) {
+                    if (share > 0) row[x - area.left] = blend(row[x - area.left], color, share);
+                });
         }
+        for (int x = 0; x < w; ++x)
+            out[static_cast<size_t>(y) * w + x] =
+                (static_cast<DWORD>(byte(row[x].r)) << 16) | (byte(row[x].g) << 8) | byte(row[x].b);
     }
     return true;
 }
