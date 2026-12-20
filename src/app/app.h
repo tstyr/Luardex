@@ -53,6 +53,7 @@ struct IAccPropServices;
 
 namespace dx {
 inline constexpr int tooltipHeight=29;
+inline constexpr int weatherHeaderHeight=32;
 inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=24, gridInset=20, gridTop=118, gridSearchTop=60;
@@ -461,8 +462,9 @@ private:
     BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
-    int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray?0:p(26);}
+    int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media?0:p(26);}
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right) const;
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);
