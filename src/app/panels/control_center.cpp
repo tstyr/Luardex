@@ -2,6 +2,7 @@
 // that they stay translucent; the child windows draw accent fills, icons and text over them.
 // See docs/design/topbar-redesign.md.
 #include "app/app.h"
+#include "graphics/control_input.h"
 #include "services/audio_endpoint.h"
 #include <windowsx.h>
 
@@ -224,13 +225,16 @@ void App::paintControlSlider(HWND control,HDC target) {
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;
 // brightness, a slow DDC/CI request, on release. Keys stay with the trackbar.
 bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
-    const int id=GetDlgCtrlID(control)-detail;
+    const bool volume=GetDlgCtrlID(control)==detail+31;
+    auto& remainder=controlWheelRemainder[volume?0:1];
+    const auto position=[&]{return static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));};
     const auto move=[&](int value){
         value=std::clamp(value,0,100);
-        if(value==static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0)))return;
+        if(value==position())return false;
         SendMessageW(control,TBM_SETPOS,TRUE,value);
-        if(id==31)audioChanged(control);
+        if(volume)audioChanged(control);
         InvalidateRect(control,nullptr,FALSE);
+        return true;
     };
     const auto follow=[&]{
         RECT area{};
@@ -238,11 +242,10 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
         const int h=height(area);
         move(MulDiv(GET_X_LPARAM(l)-h/2,100,std::max(1,static_cast<int>(width(area))-h)));
     };
-    const auto commit=[&]{
-        SendMessageW(dropdown,WM_HSCROLL,MAKEWPARAM(TB_ENDTRACK,0),reinterpret_cast<LPARAM>(control));
-    };
     switch(msg){
     case WM_NCDESTROY:
+        if(brightnessDrag==control)brightnessDrag=nullptr;
+        remainder=0;
         RemovePropW(control,ui::surfaceWheelControl);
         return false;
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
@@ -251,7 +254,13 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
         if(IsWindowEnabled(control)){
             SetFocus(control);
             SetCapture(control);
-            if(GetCapture()==control)follow();
+            if(GetCapture()==control){
+                if(!volume&&brightnessDrag!=control){
+                    brightnessDrag=control;
+                    brightnessDragStart=position();
+                }
+                follow();
+            }
         }
         return true;
     case WM_MOUSEMOVE:
@@ -261,21 +270,25 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
     case WM_LBUTTONUP:
         if(GetCapture()!=control)return false;
         follow();
+        if(brightnessDrag==control){
+            brightnessDrag=nullptr;
+            if(position()!=brightnessDragStart)audioChanged(control);
+        }
         ReleaseCapture();
-        commit();
         return true;
     case WM_CANCELMODE:
         if(GetCapture()==control)ReleaseCapture();
         return false;
-    case WM_MOUSEWHEEL:{
-        // Wheel up raises the value, unlike the trackbar's own handling. Touchpads send fractions of a notch.
-        controlWheel+=GET_WHEEL_DELTA_WPARAM(w);
-        const int change=controlWheel*5/WHEEL_DELTA;
-        if(change&&IsWindowEnabled(control)){
-            controlWheel-=change*WHEEL_DELTA/5;
-            move(static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0))+change);
-            commit();
+    case WM_CAPTURECHANGED:
+        if(brightnessDrag==control){
+            brightnessDrag=nullptr;
+            move(brightnessDragStart);
         }
+        return false;
+    case WM_MOUSEWHEEL:{
+        if(!IsWindowEnabled(control)||GetCapture()==control)return true;
+        const int step=controlSliderWheelStep(GET_WHEEL_DELTA_WPARAM(w),remainder);
+        if(step&&move(position()+step)&&!volume)audioChanged(control);
         return true;
     }
     default:return false;

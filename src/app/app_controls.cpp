@@ -114,7 +114,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     auto& app=*reinterpret_cast<App*>(context);
     const bool mediaTrack=app.panel==Panel::media&&hwnd==app.slider;
     if(msg==WM_ERASEBKGND)return 1;
-    const bool centerSlider=GetParent(hwnd)==app.dropdown&&app.controlOverview();
+    const bool centerSlider=GetParent(hwnd)==app.dropdown&&GetPropW(hwnd,ui::surfaceWheelControl);
     if(centerSlider){
         if(msg==WM_PAINT){
             PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);

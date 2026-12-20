@@ -595,14 +595,18 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case slideFinished:if(hwnd==bar)audioChanged(reinterpret_cast<HWND>(l));return 0;
     case radiosReady:
         {
-        const bool wasEthernet=radio.usesEthernet();
+        const bool wasEthernet=radio.usesEthernet(),hadBattery=!radio.battery.empty();
         if(async){std::lock_guard lock(async->mutex);radio=async->radio;}
         const bool networkChanged=wasEthernet!=radio.usesEthernet();
         if(panel==Panel::control){
             if(controlPage==ControlPage::overview){
                 if(networkChanged)SetDlgItemTextW(dropdown,detail+10,radio.networkName());
-                const bool hasBrightness=GetDlgItem(dropdown,detail+33)!=nullptr;
-                refreshRadioPanel=hasBrightness!=(radio.brightness>=0);
+                const auto brightness=GetDlgItem(dropdown,detail+33);
+                const bool brightnessChanged=(brightness!=nullptr)!=(radio.brightness>=0);
+                const bool batteryChanged=hadBattery!=(!radio.battery.empty());
+                refreshRadioPanel=refreshRadioPanel||brightnessChanged||batteryChanged;
+                if(brightness&&radio.brightness>=0&&GetCapture()!=brightness)
+                    SendMessageW(brightness,TBM_SETPOS,TRUE,radio.brightness);
                 if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
                     refreshRadioPanel=false;
                     panelWidgets();

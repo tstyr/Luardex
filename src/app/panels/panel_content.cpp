@@ -121,7 +121,8 @@ void App::audioChanged(HWND ctrl) {
     }
     if(GetDlgCtrlID(ctrl)==detail+33&&async){
         std::thread([state=async,display=monitor,target=static_cast<int>(value)]{
-            const auto verified=monitorBrightness(display,target);
+            auto verified=monitorBrightness(display,target);
+            if(verified<0)verified=monitorBrightness(display);
             std::lock_guard lock(state->mutex);
             if(verified>=0)state->radio.brightness=verified;
             if(state->owner)PostMessageW(state->owner,radiosReady,1,0);

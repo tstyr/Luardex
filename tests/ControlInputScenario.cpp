@@ -172,6 +172,15 @@ void checkImeLabels() {
         "ordinary tray applications must not be read as the system indicator");
 }
 
+void checkControlSliderWheel() {
+    int volume{},brightness{};
+    require(dx::controlSliderWheelStep(12,volume)==0,"a fractional notch waits");
+    require(dx::controlSliderWheelStep(12,brightness)==0,"another slider starts with its own remainder");
+    require(dx::controlSliderWheelStep(12,volume)==1&&volume==0,"two fractional events add up to one step");
+    require(dx::controlSliderWheelStep(-12,brightness)==0&&brightness==0,"opposite input cancels the remainder");
+    require(dx::controlSliderWheelStep(-WHEEL_DELTA,volume)==-5&&volume==0,"a full notch is five points");
+}
+
 void checkSeekRequests(HWND parent) {
     const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_NOTICKS,
         0, 0, 280, 31, parent, reinterpret_cast<HMENU>(2), GetModuleHandleW(nullptr), nullptr);
@@ -212,6 +221,7 @@ int main() {
     require(parent != nullptr, "message-only window creation failed");
     checkButtonPresses(parent);
     checkSeekRequests(parent);
+    checkControlSliderWheel();
     checkImeLabels();
     checkChildAtPoint(parent);
     DestroyWindow(parent);

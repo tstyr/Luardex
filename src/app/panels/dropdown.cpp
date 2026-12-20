@@ -72,7 +72,6 @@ void App::layoutDropdown() {
     GetWindowRect(dropdown,&old);
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
-        syncSurface(dropdown);
     }
     if(panel==Panel::weather||panel==Panel::tray){
         moveDropdownContent(0);
@@ -130,6 +129,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha();
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
+    if(controlOverview())pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){
@@ -190,8 +190,7 @@ void App::startDropdown(bool opening,bool changingTab) {
     }
     if(opening&&!IsWindowVisible(dropdown)){
         const auto before=now.QuadPart;
-        // Plates in the material layer cannot slide with the controls, so that panel only fades in.
-        presentDropdown({1.0/255,changingTab?0.0:-6.0,controlOverview()?0.0:8.0});
+        presentDropdown({1.0/255,changingTab?0.0:-6.0,8.0});
         // Let the full fade run after the first layout and its synchronous paint have finished.
         QueryPerformanceCounter(&now);
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");

@@ -515,7 +515,9 @@ private:
     bool controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l);
     void updateControlHover();
     bool volumeMuted{};
-    int controlWheel{};
+    std::array<int,2> controlWheelRemainder{};
+    HWND brightnessDrag{};
+    int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
