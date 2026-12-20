@@ -10,7 +10,7 @@ add_executable(DesktopExtension WIN32
   src/app/app_wallpaper.cpp
   src/app/bar/bar.cpp
   src/app/main.cpp
-  src/app/panels/media.cpp
+  src/app/panels/media.cpp src/app/panels/control_center.cpp
   src/app/panels/panel_content.cpp
   src/app/tool/search.cpp
   src/app/tool/settings_commands.cpp

@@ -86,11 +86,12 @@ LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         return 0;
     }
     if (msg == WM_MOUSEWHEEL && content && !aboveContent) {
-        // The same applies to the wheel over a list row. Its position is in screen pixels.
+        // The same applies to the wheel over a list row or a marked slider. Its position is in screen pixels.
         const auto target = childAt(content, {GET_X_LPARAM(l), GET_Y_LPARAM(l)});
         wchar_t type[32]{};
         GetClassNameW(target, type, static_cast<int>(std::size(type)));
-        if (std::wstring_view(type) == WC_LISTBOXW) SendMessageW(target, msg, w, l);
+        if (std::wstring_view(type) == WC_LISTBOXW || GetPropW(target, surfaceWheelControl))
+            SendMessageW(target, msg, w, l);
         return 0;
     }
     if (msg == WM_CAPTURECHANGED || msg == WM_NCDESTROY) RemovePropW(hwnd, pressedButton);

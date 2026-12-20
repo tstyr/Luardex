@@ -20,6 +20,13 @@ inline HWND childAt(HWND parent, POINT screen) {
 // nothing on its release, so each code is one press. Focus notifications are not presses.
 constexpr bool buttonPressed(int code) { return code == BN_CLICKED || code == BN_DOUBLECLICKED; }
 
+// Five percentage points per notch. Keep the fractional part for high-resolution wheels.
+constexpr int controlSliderWheelStep(int delta,int& remainder) {
+    const int scaled=remainder+delta*5;
+    remainder=scaled%WHEEL_DELTA;
+    return scaled/WHEEL_DELTA;
+}
+
 // The media seek bar handles mouse drags itself and seeks on release. The native trackbar still
 // handles the keys and the wheel; a wheel notch sends TB_THUMBPOSITION and nothing else.
 constexpr bool seekRequested(int code) {

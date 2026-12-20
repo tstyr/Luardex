@@ -44,7 +44,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,227};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size={430,controlPage==ControlPage::overview?411-(GetDlgItem(dropdown,detail+33)?0:controlRowStep):340};
+        size=controlOverview()?controlCenterSize():SIZE{430,340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -72,7 +72,6 @@ void App::layoutDropdown() {
     GetWindowRect(dropdown,&old);
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
-        syncSurface(dropdown);
     }
     if(panel==Panel::weather||panel==Panel::tray){
         moveDropdownContent(0);
@@ -93,6 +92,7 @@ void App::layoutDropdown() {
         dropdownVisual.radius=radius;
     }
     moveDropdownContent(static_cast<int>(std::lround(dropdownVisual.pose.contentOffset*p(96)/96.0)));
+    syncSurface(dropdown); // A page change can keep the size and still change the plates.
     if(dropdownVisual.contentOffset)RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     else InvalidateRect(dropdown,nullptr,FALSE);
 }
@@ -129,6 +129,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha();
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
+    if(controlOverview())pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){
@@ -256,7 +257,7 @@ void App::changePanel(bool changingTab) {
         weatherHourOffset=weatherWheelRemainder=0;
         SetWindowTextW(dropdown,L"DesktopExtension 天気");
         if(weather){weather->update(cfg.city);forecast=weather->values();}
-    }else if(weatherAccessibility)describeWeather();
+    }else if(dropdownAccessibility)describeWeather();
     if(panel==Panel::tray){
         trayPage=0;
         SetWindowTextW(dropdown,L"DesktopExtension 常駐アプリ");
