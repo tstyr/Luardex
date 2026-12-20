@@ -79,12 +79,6 @@ inline void fill(HDC dc, RECT rect, COLORREF color) {
     FillRect(dc,&rect,brush);
     DeleteObject(brush);
 }
-inline void drawText(HDC dc, std::wstring_view value, RECT rect, HFONT font, COLORREF color, UINT flags) {
-    auto old=SelectObject(dc,font);
-    SetBkMode(dc,TRANSPARENT); SetTextColor(dc,color);
-    DrawTextW(dc,value.data(),static_cast<int>(value.size()),&rect,flags|DT_NOPREFIX);
-    SelectObject(dc,old);
-}
 inline void rounded(HDC dc,RECT r,int radius,COLORREF c,bool outline=false) {
     auto brush=CreateSolidBrush(c);
     auto pen=CreatePen(PS_SOLID,1,c);

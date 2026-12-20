@@ -561,13 +561,10 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
             area.left+=app.p(5);area.right-=app.p(3);
             const auto text=windowText(hwnd);
             const HFONT font=key?app.smallFont:app.font;
-            auto previous=SelectObject(output,font);
-            RECT measured=area;
-            DrawTextW(output,text.c_str(),-1,&measured,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
-            SelectObject(output,previous);
-            if(height(measured)<=app.p(25))surfaceText(output,text,area,font,key?c.quiet:c.text);
+            const int measured=ui::textSize(text,font,std::max(1,width(area))).cy;
+            if(measured<=app.p(25))surfaceText(output,text,area,font,key?c.quiet:c.text);
             else{
-                area.top+=std::max(0,(height(area)-height(measured))/2);
+                area.top+=std::max(0,(height(area)-measured)/2);
                 ui::label(output,text,area,font,key?c.quiet:c.text,DT_WORDBREAK|DT_END_ELLIPSIS);
             }
         });
@@ -669,7 +666,7 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     if(selected||isHover||pressed||focused)
         ui::card(dc,cardBox,p(7),selected?ui::mix(c.hover,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     ui::icon(dc,pageGlyphs[id-nav],symbolAt(p(12),(height(r)-p(17))/2,p(17)),selected?c.accent:c.quiet);
-    surfaceText(dc,caption,{p(40),0,r.right-p(7),r.bottom},selected?bold:font,tint);
+    surfaceText(dc,caption,{p(40),0,r.right-p(7),r.bottom},font,tint);
 }
 
 void App::drawSettingsBodyButton(const ButtonPaint& paint) {
@@ -695,6 +692,6 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     if(chosen||isHover||pressed||focused)
         ui::card(dc,cardBox,p(7),chosen?ui::mix(c.raised,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     r.left+=p(7);r.right-=p(7);
-    ui::label(dc,caption,r,chosen?bold:font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+    ui::label(dc,caption,r,font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 } // namespace dx
