@@ -56,7 +56,9 @@ struct IAccPropServices;
 namespace dx {
 inline constexpr int tooltipHeight=29;
 inline constexpr int weatherHeaderHeight=32;
-inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
+// Every module with text puts its icon in the same slot and starts the text at the same place.
+inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
+inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
