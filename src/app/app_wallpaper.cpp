@@ -38,12 +38,12 @@ void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
     std::wstring error;
     if (isVideo(path)) {
         startVideo(path);
-        if (wallpaper&&wallpaper->active()) cfg.video=path;
+        if (wallpaper&&wallpaper->active()) {cfg.video=path;refreshWallpaperTint();}
         else {
             error=wallpaper?status:L"動画壁紙を開始できませんでした。";
             video.clear();
             if (!cfg.video.empty()) {
-                cfg.video.clear();
+                cfg.video.clear();refreshWallpaperTint();
                 dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
             }
         }
@@ -70,6 +70,7 @@ void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
                 const auto position=favorite(path)?0:std::count_if(cfg.gallery.begin(),cfg.gallery.end(),favorite);
                 galleryPage=static_cast<int>(position/galleryPageSize);
                 galleryChoice=static_cast<int>(position%galleryPageSize);
+                galleryDisplayed.clear(); // So that galleryGrid keeps this place rather than the old selection.
             }
             buildTool();
         }

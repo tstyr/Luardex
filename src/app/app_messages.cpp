@@ -155,8 +155,13 @@ void App::timer(UINT_PTR id) {
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
-        for(size_t i=0;i<pages.size();++i)if(std::wstring_view(pages[i]).find(query)!=std::wstring_view::npos){
-            page=static_cast<int>(i);buildTool();break;
+        for(size_t i=0;i<pages.size();++i)if(matchesSearch(pages[i],query)){
+            if(page!=static_cast<int>(i)){
+                page=static_cast<int>(i);buildTool();
+                // The box was rebuilt with the page; put the query back so that typing can go on.
+                if(find){SetWindowTextW(find,query.c_str());SendMessageW(find,EM_SETSEL,query.size(),query.size());}
+            }
+            break;
         }
         break;
     }

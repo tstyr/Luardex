@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "graphics/control_input.h"
 
 namespace dx {
 namespace {
@@ -11,8 +12,8 @@ void App::settingsCommand(int id,int event) {
         else SetTimer(bar,searchTimer,125,nullptr);
         return;
     }
-    if(id==98&&event==BN_CLICKED){closeTool();return;}
-    if(id>=100&&id<100+galleryPageSize&&event==BN_CLICKED&&toolType==Tool::settings&&page==4){
+    if(id==98&&buttonPressed(event)){closeTool();return;}
+    if(id>=100&&id<100+galleryPageSize&&buttonPressed(event)&&toolType==Tool::settings&&page==4){
         const int at=id-100;
         if(static_cast<size_t>(at)<galleryDisplayed.size()){
             if(galleryChoice==at)applyWallpaper(std::wstring(galleryDisplayed[at]),tool);
@@ -20,7 +21,7 @@ void App::settingsCommand(int id,int event) {
         }
         return;
     }
-    if(toolType==Tool::apps&&event==BN_CLICKED){
+    if(toolType==Tool::apps&&buttonPressed(event)){
         if(id==95)leaveGridFolder();
         if(id==96||id==99)showGridPage(id==96?-1:1);
         return;
@@ -35,7 +36,8 @@ void App::settingsCommand(int id,int event) {
         if(at>=0&&static_cast<size_t>(at)<cfg.gallery.size())applyWallpaper(std::wstring(cfg.gallery[at]),tool);
         return;
     }
-    if(event!=BN_CLICKED)return;
+    // 90-93 are the search box and the lists, whose codes reuse the button ones.
+    if((id>=90&&id<=93)||!buttonPressed(event))return;
     SettingsChange change;
     const bool handled=handleGeneralSettings(id,change)||
         handleAppearanceSettings(id,change)||
@@ -56,7 +58,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
     case 2:showTool(Tool::apps);return true;
     case 3:{
         auto path=selectFile(tool,L"DesktopExtension 設定\0*.json\0",true);
-        if(!path.empty()&&!cfg.exportTo(path))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
+        if(!path.empty()&&!cfg.exportTo(path,false))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
         return true;
     }
     case 4:case 5:{
@@ -182,7 +184,7 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
 bool App::handleWallpaperSettings(int id,SettingsChange& change) {
     switch(id){
     case 18:addWallpaper(tool);return true;
-    case 19:cfg.video.clear();startVideo({});change.changed=true;break;
+    case 19:cfg.video.clear();startVideo({});refreshWallpaperTint();change.changed=true;break;
     case 20:cfg.saver=!cfg.saver;change.changed=true;break;
     case 21:cfg.game=filename(windowText(gameEdit));cfg.keepPlaying=filename(windowText(ruleEdit));change.changed=true;break;
     case 53:case 54:galleryPage+=id==53?-1:1;galleryChoice=-1;buildTool();return true;
@@ -296,6 +298,15 @@ void App::galleryGrid() {
     auto ordered=cfg.gallery;
     const auto favorite=[&](const auto& path){return std::find(cfg.favorites.begin(),cfg.favorites.end(),path)!=cfg.favorites.end();};
     std::stable_sort(ordered.begin(),ordered.end(),[&](const auto& a,const auto& b){return favorite(a)>favorite(b);});
+    // The selection belongs to a picture, not to a place in the grid: favorites and applying reorder the list.
+    if(galleryChoice>=0&&static_cast<size_t>(galleryChoice)<galleryDisplayed.size()){
+        const auto chosen=std::find(ordered.begin(),ordered.end(),galleryDisplayed[galleryChoice]);
+        galleryChoice=-1;
+        if(chosen!=ordered.end()){
+            const auto at=static_cast<int>(chosen-ordered.begin());
+            galleryPage=at/galleryPageSize;galleryChoice=at%galleryPageSize;
+        }
+    }
     galleryPage=std::clamp(galleryPage,0,std::max(0,(static_cast<int>(ordered.size())-1)/galleryPageSize));
     const auto first=static_cast<size_t>(galleryPage)*galleryPageSize;
     const auto last=std::min(first+galleryPageSize,ordered.size());
