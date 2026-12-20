@@ -10,6 +10,6 @@ struct AppItem {
 };
 std::vector<AppItem> startMenuApps(std::vector<AppItem> apps);
 std::vector<AppItem> installedApps();
-void launchTarget(const std::wstring& target);
+bool launchTarget(const std::wstring& target);
 HICON targetIcon(const std::wstring& target);
 }

@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/tool/launcher_layout.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
@@ -56,21 +57,21 @@ namespace dx {
 inline constexpr int tooltipHeight=29;
 inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=24, gridInset=20, gridTop=118, gridSearchTop=60;
+inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
 // New pages go at the end: the others are referred to by number.
-inline const std::array<const wchar_t*,15> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン"};
-inline constexpr int pluginsPage=14;
+inline const std::array<const wchar_t*,16> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー"};
+inline constexpr int pluginsPage=14, launcherPage=15;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
 inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
     Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,15> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
+inline constexpr std::array<Glyph,16> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
     Glyph::grid,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
-    Glyph::plus};
+    Glyph::plus,Glyph::grid};
 static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
 inline void fill(HDC dc, RECT rect, COLORREF color) {
     auto brush=CreateSolidBrush(color);
@@ -398,21 +399,42 @@ private:
     bool desktopMoved{};
     HWND fullscreenWindow{}; // The full-screen window that suppressed the bar on the primary monitor.
     void settleDesktop();
-    int page{},scenarioStep{},gridPage{},galleryPage{},gridColumns{};
-    int gridWheelRemainder{};
+    int page{},scenarioStep{},galleryPage{};
     struct GridFolder {
         AppItem item;
-        int parentPage{};
+        int parentOffset{};
         std::wstring parentQuery;
     };
+    HWND gridViewport{},gridScroll{},gridTooltip{};
+    std::array<HWND,4> gridRecentButtons{};
     std::vector<HWND> gridButtons;
-    std::vector<AppItem> gridMatches;
+    std::vector<AppItem> gridMatches,gridRecent;
     std::vector<GridFolder> gridFolders;
+    std::unordered_map<std::wstring,std::vector<std::wstring>> gridFolderIcons;
+    launcher::Layout gridLayout;
+    launcher::Filter gridFilter{};
+    launcher::Order gridOrder{};
+    size_t gridFirst{};
+    int gridOffset{},gridScrollFrom{},gridScrollTarget{},gridWheelRemainder{};
+    ULONGLONG gridScrollStarted{};
+    bool gridBindingsDirty{}, gridMenuOpen{};
+    double launcherAlpha{1.0},launcherAlphaFrom{1.0};
+    std::wstring gridTooltipText;
+    void buildLauncher();
     void filterGrid();
-    void showGridPage(int offset=0);
-    void showGridLocation(int targetPage,std::wstring query);
+    void showGridOffset(int offset);
+    void queueGridImages();
+    void scrollGrid(int offset,bool animate);
+    void animateGridScroll();
+    void showGridLocation(int offset,std::wstring query);
     void openGridItem(size_t at);
+    void launchGridApp(AppItem item);
     void leaveGridFolder();
+    void launcherCommand(int id);
+    bool contextLauncher(HWND item,POINT position);
+    bool gridMotionEnabled() const;
+    COLORREF launcherBackground() const;
+    void drawLauncher(HDC dc,RECT area);
     void drawGridItem(const DRAWITEMSTRUCT& item);
     void positionGrid();
     unsigned displayHz{60};

@@ -1,118 +1,300 @@
 #include "app/app.h"
+#include <span>
 
 namespace dx {
+namespace {
+constexpr int recentHeadingTop=116, recentTop=141, recentHeight=34, footerHeight=38;
+constexpr int controlsHeight=30, listHeight=50, gridHeight=96;
+constexpr std::array filters{L"すべて", L"フォルダ", L"お気に入り", L"最近使用"};
+constexpr std::array orders{L"名前順", L"最近使用順", L"お気に入り順"};
+
+bool sameTarget(const AppItem& item,std::wstring_view target) { return equal(item.target,target); }
+
+template<class List,class Predicate>
+int rank(const List& items,Predicate match) {
+    const auto found=std::find_if(items.begin(),items.end(),match);
+    return found==items.end()?INT_MAX:static_cast<int>(found-items.begin());
+}
+}
+
+COLORREF App::launcherBackground() const {
+    return opaque?palette().base:materialFor(true).tone;
+}
+
+bool App::gridMotionEnabled() const {
+    BOOL animations=TRUE;
+    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
+    return animations&&cfg.launcherMotion&&!cfg.reduceMotion&&!safe&&!cfg.saver&&!GetSystemMetrics(SM_REMOTESESSION);
+}
+
+void App::buildLauncher() {
+    const auto add=[&](const wchar_t* name,int id) {
+        const auto control=button(tool,name,id,0,0,0,0);
+        if(control)toolChildren.push_back(control);
+        return control;
+    };
+    add(L"上のフォルダーへ",gridBackId);
+    find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
+    if(find){
+        toolChildren.push_back(find);
+        SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
+        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリを検索"));
+        SetWindowTextW(find,latestSearch.c_str());
+    }
+    add(L"検索を消去",gridClearId);
+    for(int i=0;i<static_cast<int>(gridRecentButtons.size());++i)
+        gridRecentButtons[i]=add(L"",gridRecentId+i);
+    add(L"すべて",gridFilterId);
+    add(L"名前順",gridOrderId);
+    add(L"リスト",gridModeId);
+
+    gridViewport=CreateWindowExW(WS_EX_CONTROLPARENT,launcherViewportClass,L"アプリ一覧",
+        WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
+    if(gridViewport)toolChildren.push_back(gridViewport);
+    gridScroll=child(tool,L"SCROLLBAR",L"アプリ一覧のスクロール",gridScrollId,0,0,1,1,SBS_VERT,false);
+    if(gridScroll)toolChildren.push_back(gridScroll);
+    gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
+        CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,tool,nullptr,instance(),nullptr);
+    if(gridTooltip){
+        toolChildren.push_back(gridTooltip);
+        SendMessageW(gridTooltip,TTM_SETMAXTIPWIDTH,0,p(310));
+    }
+    indexApps();
+    filterGrid();
+}
+
 void App::positionGrid() {
+    if(!gridViewport||!find)return;
     RECT area{};GetClientRect(tool,&area);
-    const int availableWidth=std::max(1,width(area)-2*p(gridInset));
-    const int availableHeight=std::max(1,height(area)-p(gridTop)-p(48));
-    gridColumns=std::clamp(availableWidth/std::max(1,p(98)),1,6);
-    const int rows=std::clamp(availableHeight/std::max(1,p(82)),1,4);
-    const int rowHeight=std::min(p(110),availableHeight/rows);
-    for(int row=0;row<rows;++row){
-        for(int col=0;col<gridColumns;++col){
-            const int at=row*gridColumns+col;
-            auto tile=child(tool,L"BUTTON",L"",gridItemId+at,0,0,0,0,BS_OWNERDRAW|WS_TABSTOP,false);
-            SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
-            const int left=availableWidth*col/gridColumns,right=availableWidth*(col+1)/gridColumns;
-            SetWindowPos(tile,nullptr,p(gridInset)+left,p(gridTop)+row*rowHeight,right-left,rowHeight,
-                SWP_NOZORDER|SWP_NOACTIVATE);
-            gridButtons.push_back(tile);
-            toolChildren.push_back(tile);
+    const int left=p(gridInset),right=std::max(left+1,static_cast<int>(area.right)-left);
+    const int w=right-left, h=height(area);
+    const bool recent=!gridRecent.empty();
+    const int chrome=p(recent?198:124), row=p(controlsHeight);
+    const auto place=[&](HWND control,int x,int y,int width,int height,bool show=true) {
+        if(!control)return;
+        SetWindowPos(control,nullptr,x,y,std::max(1,width),std::max(1,height),
+            SWP_NOZORDER|SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+    };
+    const auto byId=[&](int id){return GetDlgItem(tool,id);};
+    place(byId(gridBackId),left,p(13),p(32),p(32),!gridFolders.empty());
+    TEXTMETRICW text{};
+    if(const auto dc=GetDC(find)){
+        const auto old=SelectObject(dc,font);
+        GetTextMetricsW(dc,&text);
+        SelectObject(dc,old);
+        ReleaseDC(find,dc);
+    }
+    const int editHeight=std::max(p(18),static_cast<int>(text.tmHeight));
+    place(find,left+p(34),p(gridSearchTop)+(p(42)-editHeight)/2,w-p(76),editHeight);
+    place(byId(gridClearId),right-p(36),p(gridSearchTop+6),p(30),p(30),!latestSearch.empty());
+    const int recentCount=static_cast<int>(gridRecent.size());
+    for(int i=0;i<static_cast<int>(gridRecentButtons.size());++i){
+        const auto button=gridRecentButtons[i];
+        if(i<recentCount&&button){
+            if(windowText(button)!=gridRecent[i].name)SetWindowTextW(button,gridRecent[i].name.c_str());
+            const int from=w*i/recentCount, to=w*(i+1)/recentCount;
+            place(button,left+from,p(recentTop),to-from-p(6),p(recentHeight));
+        }else if(button&&IsWindowVisible(button))ShowWindow(button,SW_HIDE);
+    }
+    const int filterWidth=std::min(p(150),w/3), orderWidth=std::min(p(150),w/3);
+    place(byId(gridFilterId),left,chrome,filterWidth,row);
+    place(byId(gridOrderId),left+filterWidth+p(6),chrome,orderWidth,row);
+    const int modeWidth=std::min(p(94),w/4);
+    place(byId(gridModeId),right-modeWidth,chrome,modeWidth,row);
+    SetDlgItemTextW(tool,gridFilterId,filters[static_cast<size_t>(gridFilter)]);
+    SetDlgItemTextW(tool,gridOrderId,orders[static_cast<size_t>(gridOrder)]);
+    SetDlgItemTextW(tool,gridModeId,cfg.launcherList?L"グリッドへ":L"リストへ");
+
+    const int viewportTop=chrome+row+p(7);
+    const int viewportHeight=std::max(p(18),h-viewportTop-p(footerHeight));
+    const int gutter=std::max(p(16),GetSystemMetricsForDpi(SM_CXVSCROLL,dpi));
+    const int viewportWidth=std::max(1,w-gutter-p(4));
+    const int rowHeight=p(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
+    gridLayout=launcher::measure(viewportWidth,viewportHeight,p(104),rowHeight,gridMatches.size(),cfg.launcherList);
+    place(gridViewport,left,viewportTop,viewportWidth,viewportHeight);
+    place(gridScroll,right-gutter,viewportTop,gutter,viewportHeight,gridLayout.maximum()>0);
+    while(gridButtons.size()<gridLayout.poolSize()){
+        const auto slot=gridButtons.size();
+        const auto tile=child(gridViewport,L"BUTTON",L"",gridItemId+static_cast<int>(slot),
+            0,0,1,1,BS_OWNERDRAW|WS_TABSTOP,false);
+        if(!tile)break;
+        SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
+        gridButtons.push_back(tile);
+        if(gridTooltip){
+            TTTOOLINFOW tip{sizeof(tip)};
+            tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+            tip.hwnd=gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
+            tip.lpszText=LPSTR_TEXTCALLBACKW;
+            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
+    scrollGrid(gridOffset,false);
+    InvalidateRect(gridViewport,nullptr,FALSE);
+    InvalidateRect(tool,nullptr,FALSE);
 }
+
 void App::filterGrid() {
-    if(gridButtons.empty())return;
-    gridWheelRemainder=0;
+    if(!gridViewport||!find)return;
     const auto query=windowText(find);
-    if(query!=latestSearch)gridPage=0;
+    if(query!=latestSearch){gridOffset=0;gridWheelRemainder=0;}
     latestSearch=query;
     const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
     const auto prefix=folder+L"\\";
-    gridMatches.clear();
+    const auto recentRank=[&](const AppItem& item){
+        return rank(recentApps,[&](const AppItem& prior){return sameTarget(prior,item.target);});
+    };
+    const auto favoriteRank=[&](const AppItem& item){
+        return rank(cfg.launcherFavorites,[&](const auto& saved){return sameTarget(item,saved);});
+    };
+    const bool root=folder.empty(), global=root&&(gridFilter==launcher::Filter::favorites||gridFilter==launcher::Filter::recent);
+    gridMatches.clear();gridRecent.clear();gridFolderIcons.clear();
     {
         std::lock_guard lock(index.mutex);
         indexReady=index.ready;
         for(const auto& item:index.menu){
             const bool inFolder=equal(item.group,folder);
-            const bool inSubfolder=!query.empty()&&(folder.empty()||
-                (item.group.size()>prefix.size()&&equal(item.group.substr(0,prefix.size()),prefix)));
-            if((inFolder||inSubfolder)&&matchesSearch(item.name,query))gridMatches.push_back(item);
-        }
-    }
-    showGridPage();
-}
-void App::showGridPage(int offset) {
-    const auto pageSize=gridButtons.size();
-    if(!pageSize)return;
-    const int pageCount=std::max(1,static_cast<int>((gridMatches.size()+pageSize-1)/pageSize));
-    const int nextPage=std::clamp(gridPage+offset,0,pageCount-1);
-    if(offset&&nextPage==gridPage)return;
-    gridPage=nextPage;
-    const auto first=static_cast<size_t>(gridPage)*pageSize;
-    const auto last=std::min(first+pageSize,gridMatches.size());
-    results.assign(gridMatches.begin()+first,gridMatches.begin()+last);
-    const auto focus=GetFocus();
-    constexpr UINT visibilityFlags=SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW;
-    for(size_t at=0;at<pageSize;++at){
-        const auto tile=gridButtons[at];
-        if(at<results.size()){
-            if(windowText(tile)!=results[at].name)SetWindowTextW(tile,results[at].name.c_str());
-            if(!IsWindowVisible(tile))SetWindowPos(tile,nullptr,0,0,0,0,visibilityFlags|SWP_SHOWWINDOW);
-            InvalidateRect(tile,nullptr,FALSE);
-        }else if(IsWindowVisible(tile)){
-            if(focus==tile)SetFocus(find);
-            RECT exposed{};
-            GetWindowRect(tile,&exposed);
-            MapWindowPoints(nullptr,tool,reinterpret_cast<POINT*>(&exposed),2);
-            SetWindowPos(tile,nullptr,0,0,0,0,visibilityFlags|SWP_HIDEWINDOW);
-            InvalidateRect(tool,&exposed,FALSE);
-        }
-    }
-    const auto back=GetDlgItem(tool,setting+95), previous=GetDlgItem(tool,setting+96),
-        indicator=GetDlgItem(tool,setting+97), next=GetDlgItem(tool,setting+99);
-    const bool inFolder=!gridFolders.empty();
-    if((IsWindowVisible(back)!=FALSE)!=inFolder)ShowWindow(back,inFolder?SW_SHOWNA:SW_HIDE);
-    if((focus==previous&&gridPage==0)||(focus==next&&gridPage==pageCount-1))SetFocus(find);
-    if((IsWindowEnabled(previous)!=FALSE)!=(gridPage>0))EnableWindow(previous,gridPage>0);
-    if((IsWindowEnabled(next)!=FALSE)!=(gridPage+1<pageCount))EnableWindow(next,gridPage+1<pageCount);
-    const auto pageLabel=std::to_wstring(gridPage+1)+L" / "+std::to_wstring(pageCount);
-    if(windowText(indicator)!=pageLabel)SetWindowTextW(indicator,pageLabel.c_str());
-    // Filtering or entering a folder can change the title and the empty state.
-    if(!offset)InvalidateRect(tool,nullptr,FALSE);
-
-    {
-        std::lock_guard lock(index.mutex);
-        index.pending.clear();
-        const auto queue=[&](size_t start,size_t end){
-            for(auto at=start;at<end;++at){
-                const auto& entry=gridMatches[at];
-                if(entry.kind==AppKind::folder)continue;
-                if(index.images.contains(entry.target)){
-                    std::erase(index.cachedOrder,entry.target);
-                    index.cachedOrder.push_back(entry.target);
-                }else index.pending.push_back(entry.target);
+            const bool inSubfolder=!query.empty()&&(root||
+                (item.group.size()>=prefix.size()&&equal(item.group.substr(0,prefix.size()),prefix)));
+            if(!(global||inFolder||inSubfolder)||!matchesSearch(item.name,query))continue;
+            if(root){
+                if(gridFilter==launcher::Filter::folders&&item.kind!=AppKind::folder)continue;
+                if(gridFilter==launcher::Filter::recent&&(item.kind!=AppKind::application||recentRank(item)==INT_MAX))continue;
+                if(gridFilter==launcher::Filter::favorites&&(item.kind!=AppKind::application||favoriteRank(item)==INT_MAX))continue;
             }
-        };
-        queue(first,last);
-        queue(last,std::min(last+pageSize,gridMatches.size()));
-        if(first>=pageSize)queue(first-pageSize,first);
+            gridMatches.push_back(item);
+        }
+        for(const auto& item:index.menu){
+            if(item.kind!=AppKind::application)continue;
+            auto group=std::wstring_view(item.group);
+            while(!group.empty()){
+                auto& children=gridFolderIcons[std::wstring(group)];
+                if(children.size()<4)children.push_back(item.target);
+                const auto delimiter=group.rfind(L'\\');
+                group=delimiter==std::wstring_view::npos?std::wstring_view{}:group.substr(0,delimiter);
+            }
+        }
     }
+    // The catalog is already ordered by the user's Windows collation. Equal ranks preserve that order.
+    if(gridOrder!=launcher::Order::name){
+        std::stable_sort(gridMatches.begin(),gridMatches.end(),[&](const auto& a,const auto& b){
+            return gridOrder==launcher::Order::recent?recentRank(a)<recentRank(b):favoriteRank(a)<favoriteRank(b);
+        });
+    }
+    RECT area{};GetClientRect(tool,&area);
+    if(root&&cfg.launcherRecent&&query.empty()&&gridFilter==launcher::Filter::all&&height(area)>=p(370)){
+        const auto capacity=static_cast<size_t>(std::clamp((width(area)-2*p(gridInset))/std::max(1,p(142)),1,4));
+        for(const auto& app:recentApps){
+            if(app.kind==AppKind::application)gridRecent.push_back(app);
+            if(gridRecent.size()>=capacity)break;
+        }
+    }
+    gridBindingsDirty=true;
+    positionGrid();
+}
+
+void App::showGridOffset(int offset) {
+    const auto priorFirst=gridFirst;
+    const auto oldFocus=GetFocus();
+    const auto focused=std::find(gridButtons.begin(),gridButtons.end(),oldFocus);
+    const auto logicalFocus=focused!=gridButtons.end()?
+        priorFirst+static_cast<size_t>(focused-gridButtons.begin()):SIZE_MAX;
+    gridOffset=gridLayout.offset(offset);
+    gridFirst=gridLayout.first(gridOffset);
+    const auto last=gridLayout.last(gridOffset);
+    const auto visible=std::min(last-gridFirst,gridButtons.size());
+    if(gridBindingsDirty||priorFirst!=gridFirst||results.size()!=visible){
+        if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport)
+            SendMessageW(capture,WM_CANCELMODE,0,0);
+        if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
+        results.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
+        for(size_t slot=0;slot<visible;++slot){
+            const auto tile=gridButtons[slot];
+            if(windowText(tile)!=results[slot].name)SetWindowTextW(tile,results[slot].name.c_str());
+            InvalidateRect(tile,nullptr,FALSE);
+        }
+        if(logicalFocus!=SIZE_MAX){
+            if(gridBindingsDirty||logicalFocus<gridFirst||logicalFocus>=gridFirst+visible)SetFocus(find);
+            else SetFocus(gridButtons[logicalFocus-gridFirst]);
+        }
+        gridBindingsDirty=false;
+        queueGridImages();
+    }
+    auto batch=BeginDeferWindowPos(static_cast<int>(gridButtons.size()));
+    for(size_t slot=0;slot<gridButtons.size();++slot){
+        const auto tile=gridButtons[slot];
+        const bool show=slot<visible;
+        const bool shown=(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE)!=0;
+        if(!show&&!shown)continue;
+        const auto bounds=gridLayout.bounds(gridFirst+slot,gridOffset);
+        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
+        if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
+        else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
+    }
+    if(batch)EndDeferWindowPos(batch);
+    if(gridScroll){
+        SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS,0,std::max(0,gridLayout.totalHeight()-1),
+            static_cast<UINT>(gridLayout.height),gridOffset};
+        SetScrollInfo(gridScroll,SB_CTL,&info,TRUE);
+    }
+}
+
+void App::queueGridImages() {
+    std::lock_guard lock(index.mutex);
+    index.pending.clear();
+    const auto queue=[&](const std::wstring& target){
+        if(const auto found=index.images.find(target);found!=index.images.end()){
+            std::erase(index.cachedOrder,target);
+            index.cachedOrder.push_back(target);
+        }else if(index.pending.size()<96&&std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
+            index.pending.push_back(target);
+    };
+    const auto add=[&](const AppItem& item){
+        if(item.kind!=AppKind::folder)queue(item.target);
+        else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
+            for(const auto& target:group->second)queue(target);
+    };
+    for(const auto& item:gridRecent)add(item);
+    for(const auto& item:results)add(item);
+    const auto first=gridFirst>static_cast<size_t>(gridLayout.columns)?gridFirst-gridLayout.columns:0;
+    const auto last=std::min(gridMatches.size(),gridFirst+results.size()+gridLayout.columns);
+    for(auto at=first;at<last;++at)add(gridMatches[at]);
     index.work.notify_one();
 }
-void App::showGridLocation(int targetPage,std::wstring query) {
-    gridPage=targetPage;
-    // Updating the edit box synchronously filters the grid through EN_CHANGE.
+
+void App::scrollGrid(int offset,bool animate) {
+    const auto target=gridLayout.offset(offset);
+    gridScrollTarget=target;
+    if(animate&&cfg.launcherSmooth&&target!=gridOffset&&gridMotionEnabled()){
+        gridScrollFrom=gridOffset;
+        gridScrollStarted=ticks();
+        if(SetTimer(bar,launcherScrollTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))return;
+    }
+    gridScrollStarted=0;
+    KillTimer(bar,launcherScrollTimer);
+    showGridOffset(target);
+}
+
+void App::animateGridScroll() {
+    if(!gridScrollStarted||!gridViewport){KillTimer(bar,launcherScrollTimer);return;}
+    const double duration=120.*100./cfg.launcherSpeed;
+    const auto fraction=std::min(1.,(ticks()-gridScrollStarted)/duration);
+    const auto position=gridScrollFrom+static_cast<int>(std::lround((gridScrollTarget-gridScrollFrom)*ui::ease(fraction)));
+    if(position!=gridOffset)showGridOffset(position);
+    if(fraction>=1){gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);}
+}
+
+void App::showGridLocation(int offset,std::wstring query) {
+    gridOffset=offset;
     latestSearch=std::move(query);
     if(windowText(find)!=latestSearch)SetWindowTextW(find,latestSearch.c_str());
     else filterGrid();
     SetFocus(find);
 }
+
 void App::openGridItem(size_t at) {
-    if(at>=results.size())return;
+    if(toolClosing||at>=results.size())return;
     const auto item=results[at];
     if(item.kind==AppKind::folder){
-        // A search can reach a folder several levels below the current view.
         const auto current=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
         std::vector<GridFolder> opened{{item}};
         auto parent=item.group;
@@ -127,53 +309,144 @@ void App::openGridItem(size_t at) {
                 parent=found->group;
             }
         }
-        opened.back().parentPage=gridPage;
+        opened.back().parentOffset=gridOffset;
         opened.back().parentQuery=latestSearch;
-        for(auto folder=opened.rbegin();folder!=opened.rend();++folder)gridFolders.push_back(std::move(*folder));
+        for(auto next=opened.rbegin();next!=opened.rend();++next)gridFolders.push_back(std::move(*next));
         showGridLocation(0,{});
         return;
     }
-    std::erase_if(recentApps,[&](const auto& prior){return equal(prior.target,item.target);});
-    recentApps.insert(recentApps.begin(),item);
+    launchGridApp(item);
+}
+
+void App::launchGridApp(AppItem item) {
+    if(toolClosing||!launchTarget(item.target))return;
+    std::erase_if(recentApps,[&](const auto& prior){return sameTarget(prior,item.target);});
+    recentApps.insert(recentApps.begin(),std::move(item));
     if(recentApps.size()>8)recentApps.pop_back();
-    launchTarget(item.target);
     closeTool();
 }
+
 void App::leaveGridFolder() {
     if(gridFolders.empty())return;
-    const int parentPage=gridFolders.back().parentPage;
-    auto parentQuery=std::move(gridFolders.back().parentQuery);
+    const auto offset=gridFolders.back().parentOffset;
+    auto query=std::move(gridFolders.back().parentQuery);
     gridFolders.pop_back();
-    showGridLocation(parentPage,std::move(parentQuery));
+    showGridLocation(offset,std::move(query));
 }
+
+void App::launcherCommand(int id) {
+    if(toolClosing)return;
+    if(id==gridBackId){leaveGridFolder();return;}
+    if(id==gridClearId){SetWindowTextW(find,L"");SetFocus(find);return;}
+    if(id==gridModeId){
+        cfg.launcherList=!cfg.launcherList;
+        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        gridOffset=0;positionGrid();return;
+    }
+    if(id!=gridFilterId&&id!=gridOrderId)return;
+    const bool filter=id==gridFilterId;
+    if(filter&&!gridFolders.empty())return;
+    const auto menu=CreatePopupMenu();
+    if(!menu)return;
+    const auto selected=filter?static_cast<size_t>(gridFilter):static_cast<size_t>(gridOrder);
+    const auto options=filter?std::span(filters.data(),filters.size()):std::span(orders.data(),orders.size());
+    for(size_t i=0;i<options.size();++i)
+        AppendMenuW(menu,MF_STRING|(i==selected?MF_CHECKED:MF_UNCHECKED),i+1,options[i]);
+    RECT anchor{};GetWindowRect(GetDlgItem(tool,id),&anchor);
+    gridMenuOpen=true;
+    const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,
+        anchor.left,anchor.bottom,0,tool,nullptr);
+    gridMenuOpen=false;
+    DestroyMenu(menu);
+    if(!command||!tool||toolType!=Tool::apps)return;
+    if(filter)gridFilter=static_cast<launcher::Filter>(command-1);
+    else gridOrder=static_cast<launcher::Order>(command-1);
+    gridOffset=0;
+    filterGrid();
+}
+
 void App::drawGridItem(const DRAWITEMSTRUCT& item) {
-    auto r=item.rcItem;
-    const auto c=palette();
-    ui::fill(item.hDC,r,c.base);
-    const auto at=static_cast<size_t>(item.CtlID-gridItemId);
-    if(at>=results.size())return;
+    const auto colors=palette();
+    const auto bounds=item.rcItem;
+    const auto dc=item.hDC;
+    const int id=static_cast<int>(item.CtlID);
+    const bool recent=id>=gridRecentId&&id<gridRecentId+static_cast<int>(gridRecentButtons.size());
+    const auto slot=static_cast<size_t>(id-(recent?gridRecentId:gridItemId));
+    const auto& entries=recent?gridRecent:results;
+    ui::fill(dc,bounds,launcherBackground());
+    if(slot>=entries.size())return;
+    const auto& entry=entries[slot];
     const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
     const bool pressed=(item.itemState&ODS_SELECTED)!=0;
     const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-    if(hover||pressed||focus){
-        InflateRect(&r,-p(3),-p(3));
-        ui::card(item.hDC,r,p(ui::cardRadius),pressed?c.hover:c.raised,focus?c.focus:CLR_INVALID);
-        r=item.rcItem;
+    if(recent||hover||pressed||focus){
+        RECT fill=bounds;InflateRect(&fill,-p(3),-p(2));
+        ui::card(dc,fill,p(12),pressed?colors.hover:hover?colors.raised:recent?colors.card:CLR_INVALID,
+            focus?colors.focus:CLR_INVALID);
     }
-    const auto& entry=results[at];
-    const int size=std::max(1,std::min({p(54),width(r)-p(14),height(r)-p(28)}));
-    const auto area=symbolAt(r.left+(width(r)-size)/2,r.top+std::max(0,(height(r)-size-p(21))/2),size);
-    std::shared_ptr<const DockImages::Image> image;
-    if(entry.kind!=AppKind::folder){
-        std::lock_guard lock(index.mutex);
-        if(const auto found=index.images.find(entry.target);found!=index.images.end())image=found->second;
+    const bool line=recent||cfg.launcherList;
+    const int size=p(recent?20:cfg.launcherIcon);
+    const int iconX=line?p(13):(width(bounds)-size)/2;
+    const int iconY=line?(height(bounds)-size)/2:p(11);
+    const auto iconArea=symbolAt(iconX,iconY,size);
+    const auto paintIcon=[&](const std::wstring& target,RECT area){
+        std::shared_ptr<const DockImages::Image> image;
+        {
+            std::lock_guard lock(index.mutex);
+            if(const auto found=index.images.find(target);found!=index.images.end())image=found->second;
+        }
+        if(!image||!DockImages::draw(dc,area,*image)){
+            InflateRect(&area,-width(area)/7,-height(area)/7);
+            ui::icon(dc,Glyph::apps,area,colors.quiet);
+        }
+    };
+    if(entry.kind==AppKind::folder){
+        ui::card(dc,iconArea,p(10),colors.card);
+        const auto children=gridFolderIcons.find(entry.target);
+        if(children==gridFolderIcons.end()||children->second.empty()){
+            auto glyph=iconArea;InflateRect(&glyph,-size/5,-size/5);
+            ui::icon(dc,Glyph::folder,glyph,colors.accent);
+        }else{
+            const int inset=p(4), gap=p(2), cell=std::max(1,(size-2*inset-gap)/2);
+            for(size_t i=0;i<children->second.size();++i){
+                const int x=iconX+inset+static_cast<int>(i%2)*(cell+gap);
+                const int y=iconY+inset+static_cast<int>(i/2)*(cell+gap);
+                paintIcon(children->second[i],symbolAt(x,y,cell));
+            }
+        }
+    }else paintIcon(entry.target,iconArea);
+    if(line){
+        ui::label(dc,entry.name,{iconArea.right+p(8),bounds.top,bounds.right-p(9),bounds.bottom},
+            recent?smallFont:font,colors.text,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }else{
+        const int labelTop=iconArea.bottom+p(6);
+        ui::label(dc,entry.name,{p(6),labelTop,bounds.right-p(6),std::min(bounds.bottom-p(2),static_cast<LONG>(labelTop+p(36)))},
+            smallFont,colors.text,DT_CENTER|DT_WORDBREAK|DT_END_ELLIPSIS|DT_EDITCONTROL|DT_NOPREFIX);
     }
-    if(!image||!DockImages::draw(item.hDC,area,*image)){
-        RECT glyph=area;
-        InflateRect(&glyph,-size/6,-size/6);
-        ui::icon(item.hDC,entry.kind==AppKind::folder?Glyph::folder:Glyph::apps,glyph,c.accent);
-    }
-    ui::label(item.hDC,entry.name,{r.left+p(6),area.bottom+p(3),r.right-p(6),area.bottom+p(24)},font,c.text,
-        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
-} // namespace dx
+
+void App::drawLauncher(HDC dc,RECT area) {
+    const auto colors=palette();
+    ui::fill(dc,area,launcherBackground());
+    const auto left=p(gridInset);
+    const bool folder=!gridFolders.empty();
+    if(!folder){
+        const auto logo=LoadIconW(instance(),MAKEINTRESOURCEW(101));
+        if(logo)DrawIconEx(dc,left,p(14),logo,p(28),p(28),0,nullptr,DI_NORMAL);
+        surfaceText(dc,L"Luardex",{left+p(38),p(9),left+p(118),p(48)},bold,colors.text);
+    }
+    const auto title=folder?gridFolders.back().item.name.c_str():L"アプリ一覧";
+    surfaceText(dc,title,{left+p(folder?42:120),p(9),area.right-p(62),p(48)},folder?heading:font,folder?colors.text:colors.quiet);
+    const auto y=p(gridSearchTop);
+    const RECT field{left,y,area.right-left,y+p(42)};
+    ui::card(dc,field,p(12),colors.card,GetFocus()==find?colors.quiet:CLR_INVALID);
+    ui::icon(dc,Glyph::search,symbolAt(left+p(11),y+p(12),p(18)),colors.quiet);
+    if(!gridRecent.empty()){
+        surfaceText(dc,L"最近使ったアプリ",{left,p(recentHeadingTop),area.right-left,p(recentTop)},smallFont,colors.quiet);
+    }
+    ui::fill(dc,{left,area.bottom-p(footerHeight),area.right-left,area.bottom-p(footerHeight)+1},colors.line);
+    surfaceText(dc,L"矢印で移動   Enterで開く   Ctrl+Fで検索   Escで戻る",
+        {left,area.bottom-p(footerHeight),area.right-left,area.bottom},smallFont,colors.quiet);
+    ui::card(dc,area,p(ui::panelRadius),CLR_INVALID,colors.line);
+}
+}
