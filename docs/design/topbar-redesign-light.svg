@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640" viewBox="0 0 720 480" font-family="Segoe UI, Meiryo, sans-serif">
+<defs><linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#a9c4ea"/><stop offset="1" stop-color="#e7c9d4"/></linearGradient><filter id="soft" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+<rect width="720" height="480" fill="url(#wall)"/>
+<rect x="112" y="13" width="496" height="38" rx="19" fill="#000000" fill-opacity="0.20" filter="url(#soft)"/>
+<rect x="112" y="10" width="496" height="38" rx="19" fill="#f4f6f9" fill-opacity="0.82"/>
+<rect x="112.5" y="10.5" width="495" height="37" rx="18.5" fill="none" stroke="#ffffff" stroke-opacity="0.30"/>
+<path transform="translate(135,20) scale(0.75)" d="M10.5 4.7a5.8 5.8 0 1 0 0 11.6a5.8 5.8 0 1 0 0-11.6M15 15l5 5" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(179,20) scale(0.75)" d="M3 7h14v10H3zM3 10h14M19 8h2v12H7" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(223,20) scale(0.75)" d="M9 17V6l10-2v11M9 9l10-2M6.5 15.7a2.6 1.9 0 1 0 .1 0M16.5 13.7a2.6 1.9 0 1 0 .1 0" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<path transform="translate(261,20) scale(0.708333333333333)" d="M3 4h18v16H3zM5 14h3l2-5 3 7 2-5h4" fill="none" stroke="#166a52" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="284" y="27" font-size="11" font-weight="400" fill="#20242a" text-anchor="start">CPU 12%</text>
+<text x="284" y="41" font-size="11" font-weight="400" fill="#5d6572" text-anchor="start">RAM 38%</text>
+<path transform="translate(353,20) scale(0.708333333333333)" d="M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16M12 7v5l3.5 2" fill="none" stroke="#166a52" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="376" y="34" font-size="13" font-weight="600" fill="#20242a" text-anchor="start">22:58</text>
+<rect x="428" y="14" width="40" height="30" rx="15" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(439,20) scale(0.75)" d="M5 17l2-3v-4l1-3 2-2h4l2 2 1 3v4l2 3z M10.5 19.5h3" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="458" cy="20" r="3" fill="#166a52"/>
+<rect x="476" y="14" width="40" height="30" rx="15" fill="#166a52" fill-opacity="0.22"/>
+<path transform="translate(487,20) scale(0.75)" d="M3 7h5M13 7h8M10.5 4.5a2.5 2.5 0 1 0 .1 0M3 17h8M16 17h5M13.5 14.5a2.5 2.5 0 1 0 .1 0" fill="none" stroke="#166a52" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="491" y="40" width="10" height="2.5" rx="1.25" fill="#166a52" fill-opacity="1"/>
+<text x="532" y="34" font-size="13" font-weight="400" fill="#5d6572" text-anchor="middle">あ</text>
+<path transform="translate(556,20) scale(0.75)" d="M6 12h.1M12 12h.1M18 12h.1" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="248" y="59" width="360" height="358" rx="30" fill="#000000" fill-opacity="0.20" filter="url(#soft)"/>
+<rect x="248" y="56" width="360" height="358" rx="30" fill="#f4f6f9" fill-opacity="0.82"/>
+<rect x="248.5" y="56.5" width="359" height="357" rx="29.5" fill="none" stroke="#ffffff" stroke-opacity="0.30"/>
+<text x="270" y="90" font-size="17" font-weight="600" fill="#20242a" text-anchor="start">コントロール</text>
+<rect x="556" y="68" width="36" height="36" rx="18" fill="#20242a" fill-opacity="0.055"/>
+<path transform="translate(565,77) scale(0.75)" d="M10.4 3h3.2l.4 2.5 1.2.5 2-1.5 2.3 2.3-1.5 2 .5 1.2 2.5.4v3.2l-2.5.4-.5 1.2 1.5 2-2.3 2.3-2-1.5-1.2.5-.4 2.5h-3.2l-.4-2.5-1.2-.5-2 1.5-2.3-2.3 1.5-2-.5-1.2-2.5-.4v-3.2l2.5-.4.5-1.2-1.5-2 2.3-2.3 2 1.5 1.2-.5zM12 9a3 3 0 1 0 .1 0" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="264" y="114" width="158" height="60" rx="30" fill="#20242a" fill-opacity="0.055"/>
+<rect x="274" y="124" width="40" height="40" rx="20" fill="#166a52" fill-opacity="1"/>
+<path transform="translate(284,134) scale(0.833333333333333)" d="M2.5 4.5h19v15h-19zM6 8h12v6h-3v2.5H9V14H6z" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="322" y="141" font-size="12.5" font-weight="600" fill="#20242a" text-anchor="start">イーサネット</text>
+<text x="322" y="158" font-size="11" font-weight="400" fill="#5d6572" text-anchor="start">接続済み</text>
+<rect x="434" y="114" width="158" height="60" rx="30" fill="#20242a" fill-opacity="0.055"/>
+<rect x="444" y="124" width="40" height="40" rx="20" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(454,134) scale(0.833333333333333)" d="M5.5 6l13 11-6.5 5V2l6.5 5-13 11" fill="none" stroke="#5d6572" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="492" y="141" font-size="12.5" font-weight="600" fill="#20242a" text-anchor="start">Bluetooth</text>
+<text x="492" y="158" font-size="11" font-weight="400" fill="#5d6572" text-anchor="start">オフ</text>
+<rect x="264" y="186" width="328" height="84" rx="24" fill="#20242a" fill-opacity="0.055"/>
+<rect x="278" y="196" width="44" height="44" rx="22" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(291,209) scale(0.75)" d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="300" y="258" font-size="10.5" font-weight="400" fill="#5d6572" text-anchor="middle">集中</text>
+<rect x="342" y="196" width="44" height="44" rx="22" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(355,209) scale(0.75)" d="M3 4h18v13H3zM12 17v4M7 21h10" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="364" y="258" font-size="10.5" font-weight="400" fill="#5d6572" text-anchor="middle">画面</text>
+<rect x="406" y="196" width="44" height="44" rx="22" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(419,209) scale(0.75)" d="M3 4h18v16H3zM4 17l5-4 3 3 4-5 4 4" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="428" y="258" font-size="10.5" font-weight="400" fill="#5d6572" text-anchor="middle">壁紙</text>
+<rect x="470" y="196" width="44" height="44" rx="22" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(483,209) scale(0.75)" d="M3 9h4l5-4v14l-5-4H3zM15 9l1.5 3-1.5 3M18 7l2.5 5-2.5 5" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="492" y="258" font-size="10.5" font-weight="400" fill="#5d6572" text-anchor="middle">出力</text>
+<rect x="534" y="196" width="44" height="44" rx="22" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(547,209) scale(0.75)" d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 8h4" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="556" y="258" font-size="10.5" font-weight="400" fill="#5d6572" text-anchor="middle">アプリ音量</text>
+<rect x="264" y="282" width="280" height="40" rx="20" fill="#20242a" fill-opacity="0.08"/>
+<rect x="264" y="282" width="182" height="40" rx="20" fill="#166a52" fill-opacity="1"/>
+<path transform="translate(276,293) scale(0.75)" d="M3 9h4l5-4v14l-5-4H3zM15 9l1.5 3-1.5 3M18 7l2.5 5-2.5 5" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="530" y="307" font-size="12" font-weight="600" fill="#20242a" text-anchor="end">64%</text>
+<rect x="552" y="282" width="40" height="40" rx="20" fill="#20242a" fill-opacity="0.10"/>
+<path transform="translate(563,293) scale(0.75)" d="M3 9h4l5-4v14l-5-4H3zM15 9l1.5 3-1.5 3M18 7l2.5 5-2.5 5" fill="none" stroke="#20242a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="264" y="332" width="328" height="40" rx="20" fill="#20242a" fill-opacity="0.08"/>
+<rect x="264" y="332" width="132" height="40" rx="20" fill="#166a52" fill-opacity="1"/>
+<path transform="translate(276,343) scale(0.75)" d="M12 7.9a4.1 4.1 0 1 0 .1 0M12 2.6v2.9M12 18.5v2.9M2.6 12h2.9M18.5 12h2.9M5.4 5.4l2 2M16.6 16.6l2 2M18.6 5.4l-2 2M7.4 16.6l-2 2" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="270" y="394" font-size="11" font-weight="400" fill="#5d6572" text-anchor="start">バッテリー 82%・電源に接続</text>
+</svg>
