@@ -257,8 +257,10 @@ void App::drawBarButton(const ButtonPaint& paint) {
     }else if(id==4||id==5||id==9){
         ui::icon(dc,glyph,symbolAt(p(7),top+p(8),p(17)),c.accent);
         if(id==4){
-            surfaceText(dc,L"CPU "+pct(metrics.cpu),{p(31),top+p(1),r.right-p(4),top+p(17)},smallFont,tint);
-            surfaceText(dc,L"RAM "+pct(metrics.ram),{p(31),top+p(17),r.right-p(4),top+p(33)},smallFont,c.quiet);
+            const int rowHeight=p(16);
+            const int middle=r.top+height(r)/2;
+            surfaceText(dc,L"CPU "+pct(metrics.cpu),{p(31),middle-rowHeight,r.right-p(4),middle},smallFont,tint);
+            surfaceText(dc,L"RAM "+pct(metrics.ram),{p(31),middle,r.right-p(4),middle+rowHeight},smallFont,c.quiet);
         }else if(id==5){
             std::wstring extra;
             for(const auto& entry:additionalClocks)if(!entry.time.empty()){
