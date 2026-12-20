@@ -1,46 +1,24 @@
 #include "app/app.h"
-#include <imm.h>
-
 namespace dx {
-namespace {
-std::optional<bool> foregroundJapaneseInput() {
-    const auto foreground = GetForegroundWindow();
-    DWORD process{};
-    const auto thread = foreground ? GetWindowThreadProcessId(foreground, &process) : 0;
-    if (!thread) return std::nullopt;
-    const auto keyboard = GetKeyboardLayout(thread);
-    if (PRIMARYLANGID(LOWORD(reinterpret_cast<ULONG_PTR>(keyboard))) != LANG_JAPANESE || !ImmIsIME(keyboard))
-        return std::nullopt;
-
-    GUITHREADINFO gui{sizeof(gui)};
-    const auto target = GetGUIThreadInfo(thread, &gui) && gui.hwndFocus ? gui.hwndFocus : foreground;
-    if (GetWindowThreadProcessId(target, &process) == GetCurrentThreadId()) {
-        const auto context = ImmGetContext(target);
-        if (!context) return std::nullopt;
-        DWORD conversion{}, sentence{};
-        const bool open = ImmGetOpenStatus(context) != FALSE;
-        const bool available = !open || ImmGetConversionStatus(context, &conversion, &sentence);
-        ImmReleaseContext(target, context);
-        if (!available) return std::nullopt;
-        return open && (conversion & IME_CMODE_NATIVE) != 0;
-    }
-
-    const auto ime = ImmGetDefaultIMEWnd(target);
-    if (!ime) return std::nullopt;
-    // IMM's status commands carry only a scalar. Do not attach input queues or send a mode change.
-    constexpr WPARAM getConversionMode = 0x0001, getOpenStatus = 0x0005;
-    constexpr auto flags = SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT;
-    DWORD_PTR open{}, conversion{};
-    if (!SendMessageTimeoutW(ime, WM_IME_CONTROL, getOpenStatus, 0, flags, 24, &open) ||
-        (open && !SendMessageTimeoutW(ime, WM_IME_CONTROL, getConversionMode, 0, flags, 24, &conversion)) ||
-        foreground != GetForegroundWindow()) return std::nullopt;
-    return open != 0 && (conversion & IME_CMODE_NATIVE) != 0;
-}
-}
-
 void App::updateImeIndicator() {
     if (!imeIndicator.button || !IsWindowVisible(bar)) return;
-    const auto next = foregroundJapaneseInput();
+    const auto focus = foregroundJapaneseIme();
+    if (focus && !imeReader && !imeReaderFailed) {
+        try {
+            imeReader = std::make_unique<ImeStatusReader>(bar, imeStatusReady);
+        } catch (const std::system_error&) {
+            imeReaderFailed = true;
+            log(L"IME status worker could not start");
+        }
+    }
+    if (focus && imeReader) imeReader->request(*focus);
+    applyImeIndicator();
+}
+
+void App::applyImeIndicator() {
+    if (!imeIndicator.button) return;
+    const auto focus = foregroundJapaneseIme();
+    const auto next = focus && imeReader ? imeReader->mode(*focus) : std::nullopt;
     if (imeJapanese == next) return;
     const bool visibilityChanged = imeJapanese.has_value() != next.has_value();
     imeJapanese = next;
@@ -48,6 +26,7 @@ void App::updateImeIndicator() {
     if (visibilityChanged) measureBar();
     InvalidateRect(imeIndicator.button, nullptr, FALSE);
 }
+
 int App::currentBarRadius() const {
     return p(ui::capsuleHeight)/2;
 }

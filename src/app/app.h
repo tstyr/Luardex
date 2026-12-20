@@ -20,6 +20,7 @@
 #include "graphics/design.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
+#include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
 #include "graphics/icon_images.h"
@@ -313,6 +314,8 @@ private:
     std::array<BarItem,9> barItems;
     BarItem imeIndicator;
     std::optional<bool> imeJapanese;
+    std::unique_ptr<ImeStatusReader> imeReader;
+    bool imeReaderFailed{};
     std::array<BarItem,trayIconSlots+1> trayButtons;
     std::array<int,trayIconSlots> traySlots{-1,-1,-1};
     TrayApps trayApps;
@@ -452,6 +455,7 @@ private:
     void reconnect();
     void measureBar();
     void updateImeIndicator();
+    void applyImeIndicator();
     void layoutBar(ui::CapsuleFrameSample* sample=nullptr);
     void animate();
     void scheduleFrame();

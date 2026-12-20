@@ -107,6 +107,7 @@ void App::shutdown() {
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     audio.clear();
     if(weatherAccessibility){panel=Panel::closed;describeWeather();weatherAccessibility.Reset();}
+    imeReader.reset();
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
