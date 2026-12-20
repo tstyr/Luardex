@@ -105,7 +105,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownMotion.started){KillTimer(bar,refreshTimer);refreshWindows();}
+        if(!dropdownMotion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -526,7 +526,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     }
     case WM_TRACK:
-        if(!exiting){SetTimer(bar,refreshTimer,100,nullptr);policy();}
+        if(!exiting){
+            if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
+            policy();
+        }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
     case WM_VIDEO:

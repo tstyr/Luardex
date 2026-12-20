@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
 #include "desktop/window_tracker.h"
@@ -315,6 +316,7 @@ private:
     std::vector<unsigned> noticeIds;
     IconCache icons;
     DockImages dockImages;
+    RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
     AudioSpectrum spectrum;
