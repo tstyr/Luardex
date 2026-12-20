@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "graphics/control_input.h"
 #include "services/audio_endpoint.h"
+#include <oleacc.h>
 #include <windowsx.h>
 
 namespace dx {
@@ -58,10 +59,17 @@ void App::controlCenterWidgets() {
     bool mute{};
     const bool audioAvailable=SUCCEEDED(defaultVolume(volume,mute));
     volumeMuted=audioAvailable&&mute;
+    static bool reportedAccessibilityFailure{};
+    if(!dropdownAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&dropdownAccessibility)))&&!std::exchange(reportedAccessibilityFailure,true))
+        log(L"Control slider accessibility unavailable");
     const auto level=[&](const wchar_t* name,int id,const Box& box,int value){
         const auto handle=child(dropdown,TRACKBAR_CLASSW,name,detail+id,box.x,box.y,box.w,box.h,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
         SetPropW(handle,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
+        if(handle&&dropdownAccessibility&&FAILED(dropdownAccessibility->SetHwndPropStr(handle,
+            static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,name))&&
+            !std::exchange(reportedAccessibilityFailure,true))log(L"Control slider accessibility name unavailable");
         SendMessageW(handle,TBM_SETRANGE,FALSE,MAKELPARAM(0,100));
         SendMessageW(handle,TBM_SETPOS,TRUE,value);
         panelChildren.push_back(handle);
@@ -246,6 +254,8 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
     case WM_NCDESTROY:
         if(brightnessDrag==control)brightnessDrag=nullptr;
         remainder=0;
+        if(dropdownAccessibility)dropdownAccessibility->ClearHwndProps(control,
+            static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,&PROPID_ACC_NAME,1);
         RemovePropW(control,ui::surfaceWheelControl);
         return false;
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:

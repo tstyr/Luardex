@@ -289,7 +289,7 @@ private:
     std::optional<WeatherHourSlide> weatherHourSlide;
     std::unique_ptr<WeatherArt> weatherArt;
     std::unique_ptr<WeatherChart> weatherChart;
-    ComPtr<IAccPropServices> weatherAccessibility;
+    ComPtr<IAccPropServices> dropdownAccessibility;
     Index index;
     std::jthread indexWorker;
     ServiceSnapshot snapshot;

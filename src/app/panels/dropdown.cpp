@@ -262,7 +262,7 @@ void App::changePanel(bool changingTab) {
         weatherHourOffset=weatherWheelRemainder=0;
         SetWindowTextW(dropdown,L"DesktopExtension 天気");
         if(weather){weather->update(cfg.city);forecast=weather->values();}
-    }else if(weatherAccessibility)describeWeather();
+    }else if(dropdownAccessibility)describeWeather();
     if(panel==Panel::tray){
         trayPage=0;
         SetWindowTextW(dropdown,L"DesktopExtension 常駐アプリ");
