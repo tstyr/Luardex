@@ -30,6 +30,7 @@ inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=10
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
+inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int weatherEarlier=28,weatherLater=29;
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";

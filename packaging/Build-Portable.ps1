@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Output
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $executable = Get-Item -LiteralPath $Binary

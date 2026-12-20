@@ -99,6 +99,8 @@ Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 
 
 配布の基準は Git タグと GitHub Releases のプレリリースです。ローカル生成物は `work/`、配布物は `outputs/` に置きます。リリース前に変更履歴、要求台帳、テスト結果と既知の問題を確認します。 [リリース手順](docs/github-maintenance.md#リリース)
 
+CI は、ビルドと CTest が通ると同じ ZIP と SHA-256 を成果物 `portable-x64-<コミット>` として 14 日間保存します（未署名の確認用で、リリースではありません。fork からの PR では作りません）。
+
 x64 Release をビルドした後、ポータブル ZIP と SHA-256 を生成します。
 
 ```powershell

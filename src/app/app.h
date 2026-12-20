@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
 #include "desktop/window_tracker.h"
@@ -10,6 +11,7 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "app/panels/notice_view.h"
+#include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
 #include "services/config_effects.h"
 #include "services/weather.h"
@@ -20,6 +22,7 @@
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
 #include "graphics/icon_images.h"
+#include "graphics/icon_cache.h"
 #include "services/system_data.h"
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
@@ -271,6 +274,8 @@ private:
     HWND trayHoverTarget{};
     bool trayStarted{};
     int trayPage{},trayPageRows{};
+    TaskbarPeek trayPeek; // The hidden taskbar shown for the notification area, hidden again afterwards.
+    void updateTrayPeek();
     HWND moduleButton(int module) const;
     void syncTrayApps();
     void updateTrayApps();
@@ -309,8 +314,9 @@ private:
     std::vector<DockItem> dockItems;
     std::vector<AppItem> results;
     std::vector<unsigned> noticeIds;
-    std::unordered_map<std::wstring,HICON> icons;
+    IconCache icons;
     DockImages dockImages;
+    RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
     AudioSpectrum spectrum;

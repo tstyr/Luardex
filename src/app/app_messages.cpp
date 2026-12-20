@@ -61,6 +61,7 @@ void App::timer(UINT_PTR id) {
     case toolTimer:animateTool();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
+    case trayPeekTimer:updateTrayPeek();break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
     case spectrumTimer:refreshSpectrum();break;
@@ -104,7 +105,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownMotion.started){KillTimer(bar,refreshTimer);refreshWindows();}
+        if(!dropdownMotion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -129,7 +130,16 @@ void App::timer(UINT_PTR id) {
         KillTimer(bar,saveTimer);
         if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
         break;
-    case frameTimer:if(wallpaper)wallpaper->render();break;
+    case frameTimer:
+        if(wallpaper){
+            wallpaper->render();
+            // Rendering closes the player when the GPU device is lost; no video event follows.
+            if(!wallpaper->active()){
+                KillTimer(bar,frameTimer);status=wallpaper->status();
+                if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+            }
+        }
+        break;
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
@@ -516,7 +526,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     }
     case WM_TRACK:
-        if(!exiting){SetTimer(bar,refreshTimer,100,nullptr);policy();}
+        if(!exiting){
+            if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
+            policy();
+        }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
     case WM_VIDEO:
@@ -570,6 +583,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_QUERYENDSESSION:
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
+            trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
             querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});
             if(wasHidden)layoutDock();
         }
