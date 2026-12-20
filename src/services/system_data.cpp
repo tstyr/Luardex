@@ -127,7 +127,7 @@ SystemTelemetry::~SystemTelemetry(){update(false);}
 void SystemTelemetry::update(bool visible) {
     if(!visible){
         if(query_)PdhCloseQuery(query_);
-        query_=nullptr;engine_=nullptr;gpu=-1;time_=read_=written_=0;networkAvailable=false;
+        query_=nullptr;engine_=nullptr;gpu=-1;time_=0;counters_.clear();networkAvailable=false;
         return;
     }
     if(!query_&&PdhOpenQueryW(nullptr,0,&query_)==ERROR_SUCCESS)
@@ -156,20 +156,27 @@ void SystemTelemetry::update(bool visible) {
     }
     PMIB_IF_TABLE2 table{};
     if(GetIfTable2(&table)!=NO_ERROR)return;
+    // Differences are taken per adapter: one that just connected brings its total since boot with it.
+    std::vector<Counter> counters;
     ULONGLONG inbound{},outbound{};
     for(ULONG i=0;i<table->NumEntries;++i){
         const auto& row=table->Table[i];
         if(row.OperStatus!=IfOperStatusUp||(row.Type!=IF_TYPE_ETHERNET_CSMACD&&row.Type!=IF_TYPE_IEEE80211)||
             !row.InterfaceAndOperStatusFlags.HardwareInterface)continue;
-        inbound+=row.InOctets;outbound+=row.OutOctets;
+        const Counter current{row.InterfaceLuid.Value,row.InOctets,row.OutOctets};
+        counters.push_back(current);
+        const auto previous=std::find_if(counters_.begin(),counters_.end(),
+            [&](const Counter& item){return item.interfaceId==current.interfaceId;});
+        if(previous==counters_.end()||current.read<previous->read||current.written<previous->written)continue;
+        inbound+=current.read-previous->read;outbound+=current.written-previous->written;
     }
     FreeMibTable(table);
     auto now=ticks();
-    networkAvailable=time_&&now>time_&&inbound>=read_&&outbound>=written_;
+    networkAvailable=time_&&now>time_;
     if(networkAvailable) {
-        received=(inbound-read_)*1000.0/(now-time_);sent=(outbound-written_)*1000.0/(now-time_);
+        received=inbound*1000.0/(now-time_);sent=outbound*1000.0/(now-time_);
     }
-    time_=now;read_=inbound;written_=outbound;
+    time_=now;counters_=std::move(counters);
 }
 FileQueryResult searchFiles(std::wstring_view text,FileSearchMode mode) {
     // Pass only an escaped literal to the local Windows Search provider.

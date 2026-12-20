@@ -33,7 +33,9 @@ public:
 private:
     PDH_HQUERY query_{};
     PDH_HCOUNTER engine_{};
-    ULONGLONG time_{},read_{},written_{};
+    ULONGLONG time_{};
+    struct Counter { ULONGLONG interfaceId{},read{},written{}; };
+    std::vector<Counter> counters_; // The previous sample, one per adapter.
 };
 struct FileMatch { std::wstring name,path; };
 struct FileQueryResult { std::vector<FileMatch> items; HRESULT status{}; };
