@@ -71,14 +71,14 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
     case 3:{
-        auto path=selectFile(tool,L"DesktopExtension 設定\0*.json\0",true);
+        auto path=selectFile(tool,L"Luardex 設定\0*.json\0",true);
         if(!path.empty()&&!cfg.exportTo(path,false))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
         return true;
     }
     case 4:case 5:{
         Config next;
         if(id==4){
-            auto path=selectFile(tool,L"DesktopExtension 設定\0*.json\0");
+            auto path=selectFile(tool,L"Luardex 設定\0*.json\0");
             if(path.empty())return true;
             if(!Config::importFrom(path,next,true)){
                 MessageBoxW(tool,L"設定ファイルを読み込めませんでした。",L"設定",MB_OK|MB_ICONWARNING);return true;
