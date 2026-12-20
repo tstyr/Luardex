@@ -96,7 +96,7 @@ void App::drawCalendar(HDC dc,RECT area) {
     const auto first=monthStart-days{offset};
     constexpr std::array<std::wstring_view,7> weekdays{L"日",L"月",L"火",L"水",L"木",L"金",L"土"};
 
-    surfaceText(dc,monthCaption(calendarMonth),{p(19),p(14),area.right-p(98),p(45)},heading,c.text);
+    drawPanelTitle(dc,monthCaption(calendarMonth),area.right-p(98));
     const int left=p(18),span=std::max(0,width(area)-2*left);
     const auto gridCell=[&](int column,int row){
         const int y=row<0?p(58):p(87+row*27);
