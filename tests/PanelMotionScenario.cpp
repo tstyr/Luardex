@@ -43,7 +43,7 @@ struct Dropdown {
             if (panelSwapDue(opening, shown, requested)) change();
             return;
         }
-        if (opening && !visible) present({1.0 / 255, changingTab ? 0.0 : -6.0, 8.0});
+        if (opening && !visible) present(panelEntrance(changingTab));
         from = pose;
         to = target;
         duration = panelDuration(opening, changingTab, pose.opacity, target.opacity);
@@ -82,6 +82,9 @@ void checkCurve() {
     auto pose = samplePanel(start, open, .5);
     require(about(pose.opacity, .875) && about(pose.offset, -.75) && about(pose.contentOffset, 1),
         "opening decelerates");
+    require(panelEntrance(false).offset == -6 && panelEntrance(true).offset == 0 &&
+        panelEntrance(false).contentOffset == 0 && panelEntrance(true).contentOffset == 0,
+        "material and content enter as one surface");
     pose = samplePanel(open, away, .5);
     require(about(pose.opacity, .6125) && about(pose.offset, -1.55), "closing accelerates");
     pose = samplePanel(start, open, 1);
@@ -101,6 +104,8 @@ void checkContent() {
     require(about(samplePanel(open, away, .2).content, .5), "the content leaves first");
     const auto folding = samplePanel(open, away, .4);
     require(folding.content == 0 && folding.opacity > .5, "gone while the material is still there");
+    require(samplePanel(folding, open, .1).content > folding.content,
+        "reopening a visible surface starts the content fade immediately");
 }
 
 void checkDurations() {
@@ -134,7 +139,8 @@ void checkReversal() {
     require(d.pose.opacity < partial.opacity, "heads back at once");
     const auto back = d.pose;
     d.request(Id::media);
-    require(d.shown == Id::media && d.from.opacity == back.opacity, "reopens from where it is");
+    require(d.shown == Id::media && d.from.opacity == back.opacity && d.from.content == back.content,
+        "both layers reopen from their current opacity");
     while (d.running) {
         d.advance(8);
         require(d.pose.opacity > 0, "reopening never passes through hidden");

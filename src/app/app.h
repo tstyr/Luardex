@@ -502,8 +502,8 @@ private:
     void animateDropdown(long long now);
     BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
     // The content window over the material fades on its own. Without the material it is the whole panel.
-    BYTE contentAlpha() const {
-        if(!dropdownGlass||!dropdownAlpha())return dropdownAlpha();
+    BYTE contentAlpha(bool keyed) const {
+        if(!keyed||!dropdownAlpha())return dropdownAlpha();
         return static_cast<BYTE>(std::max(1L,std::lround(dropdownVisual.pose.content*255)));
     }
     bool animationsEnabled() const;

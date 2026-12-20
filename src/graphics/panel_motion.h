@@ -15,6 +15,12 @@ constexpr PanelPose panelTarget(bool opening, bool changingTab) {
     return {opening ? 1.0 : 0.0, opening || changingTab ? 0.0 : -4.0, 0, opening ? 1.0 : 0.0};
 }
 
+// Begin just above the final position, with the controls at rest within the material.
+inline constexpr double panelEntranceOpacity = 1.0 / 255;
+constexpr PanelPose panelEntrance(bool changingTab) {
+    return {panelEntranceOpacity, changingTab ? 0.0 : -6.0, 0.0, 0.0};
+}
+
 // A request for the pose already being approached leaves the movement as it is.
 constexpr bool samePanelTarget(const PanelPose& a, const PanelPose& b) {
     return a.opacity == b.opacity && a.offset == b.offset;
