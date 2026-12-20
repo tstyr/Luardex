@@ -177,8 +177,9 @@ void App::animate() {
         }
     }
     if(hasCounter)animateDropdown(frame.QuadPart);
-    if(motion.active()||dropdownVisual.motion.started)scheduleFrame();
-    else frameDue=0;
+    animateWeatherHours();
+    if(motion.active()||dropdownVisual.motion.started||weatherHourSlide)scheduleFrame();
+    if(!frameArmed){frameDue=0;weatherHourSlide.reset();}
 }
 
 void App::mainCommand(int id) {
