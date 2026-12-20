@@ -40,6 +40,8 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.modules == std::vector<int>{3, 1}, "module order, filtering or deduplication changed");
     require(legacy.showTrayApps, "previous settings should get the notification area indicator");
     require(!legacy.dockWorkArea, "previous settings must keep the Dock overlaid");
+    require(legacy.plugins.empty(), "previous settings must not run any plugin");
+    legacy.plugins = {L"test.plugin.one"};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
     legacy.city = L"テスト";
@@ -49,8 +51,20 @@ void checkConfig(const dx::fs::path& directory) {
     require(dx::Config::importFrom(exported, roundTrip), "could not reimport exported settings");
     require(roundTrip.light && roundTrip.uiScale == legacy.uiScale &&
         roundTrip.surfaceOpacity == legacy.surfaceOpacity && roundTrip.modules == legacy.modules &&
-        roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea,
+        roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea &&
+        roundTrip.plugins == legacy.plugins,
         "settings changed during export and import");
+
+    // A file may name plugins, but importing it must not turn them on or off.
+    dx::Config current;
+    require(dx::configEffects(current, roundTrip).plugins, "a change of plugins needs to be applied");
+    dx::keepPluginChoice(current, roundTrip);
+    require(roundTrip.plugins.empty() && !dx::configEffects(current, roundTrip).plugins,
+        "an imported file turned a plugin on");
+    current.plugins = {L"test.plugin.two"};
+    dx::keepPluginChoice(current, roundTrip);
+    require(roundTrip.plugins == current.plugins, "an import changed which plugins run");
+    roundTrip.plugins = legacy.plugins;
 
     writeFixture(fixture, R"({"schemaVersion":99,"light":false})");
     require(!dx::Config::importFrom(fixture, roundTrip), "unsupported schema was accepted");

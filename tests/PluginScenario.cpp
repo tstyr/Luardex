@@ -1,7 +1,8 @@
 // Manifest, protocol and process-host checks. Arguments: test plugin, hello sample, counter sample,
 // the samples folder and a scratch folder.
-#include "plugins/plugin_host.h"
+#include "plugins/plugin_manager.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -257,6 +258,68 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
 }
 }
 
+// The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
+void checkManager(const fs::path& testPlugin, const fs::path& root) {
+    for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown"}) {
+        fs::create_directories(root / mode);
+        fs::copy_file(testPlugin, root / mode / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / mode / "mode.txt", mode);
+        write(root / mode / "plugin.json", manifest(std::string("test.manager.") + mode));
+    }
+    DWORD last = 0;
+    {
+        std::atomic<int> changes{};
+        PluginManager manager(root, [&] { ++changes; }, quick());
+        const auto find = [&](std::wstring_view id) -> std::optional<PluginStatus> {
+            for (const auto& status : manager.status())
+                if (status.id == id) return status;
+            return std::nullopt;
+        };
+        const auto is = [&](std::wstring_view id, PluginState state) {
+            const auto status = find(id);
+            return status && status->state == state;
+        };
+        const auto settled = [](auto done) { // A first start can be slow under a virus scanner.
+            for (int i = 0; i < 2000; ++i) {
+                if (done()) return true;
+                Sleep(10);
+            }
+            return false;
+        };
+        require(manager.status().empty() && changes == 0, "nothing runs until it is turned on");
+
+        manager.setEnabled({L"test.manager.ok", L"test.manager.crash", L"test.manager.init-error",
+            L"test.manager.absent", L"test.manager.ok"});
+        require(settled([&] {
+            return is(L"test.manager.ok", PluginState::running) && is(L"test.manager.crash", PluginState::failed) &&
+                is(L"test.manager.init-error", PluginState::failed) && is(L"test.manager.absent", PluginState::failed);
+        }), "manager: enabled plugins did not settle");
+        require(manager.status().size() == 4 && manager.status()[0].id == L"test.manager.ok" && changes > 0,
+            "manager: one status per id, in the enabled order");
+        require(!find(L"test.manager.crash")->error.empty() && !find(L"test.manager.absent")->error.empty(),
+            "manager: a failure has a reason");
+
+        // A plugin that dies on its own is noticed without anyone asking it for something.
+        const DWORD first = find(L"test.manager.ok")->pid;
+        const HANDLE victim = OpenProcess(PROCESS_TERMINATE, FALSE, first);
+        require(victim && TerminateProcess(victim, 9), "manager: could not end the test plugin");
+        CloseHandle(victim);
+        require(settled([&] { return is(L"test.manager.ok", PluginState::failed); }) &&
+            !find(L"test.manager.ok")->error.empty(), "manager: a dead plugin was not noticed");
+
+        manager.retry();
+        require(settled([&] { return is(L"test.manager.ok", PluginState::running); }) &&
+            find(L"test.manager.ok")->pid != first, "manager: retry did not start it again");
+        const DWORD second = find(L"test.manager.ok")->pid;
+
+        manager.setEnabled({L"test.manager.ignore-shutdown"});
+        require(settled([&] { return is(L"test.manager.ignore-shutdown", PluginState::running); }) &&
+            manager.status().size() == 1 && gone(second), "manager: turning a plugin off did not stop it");
+        last = find(L"test.manager.ignore-shutdown")->pid;
+    }
+    require(gone(last), "manager: a plugin outlived the manager");
+}
+
 int wmain(int argc, wchar_t** argv) {
     require(argc == 6, "expected: test-plugin hello counter samples-folder scratch-folder");
     winrt::init_apartment();
@@ -270,5 +333,6 @@ int wmain(int argc, wchar_t** argv) {
     checkWellBehaved(fixture);
     checkFailures(fixture);
     checkSamples(argv[4], scratch / L"samples", argv[2], argv[3]);
+    checkManager(argv[1], scratch / L"manager");
     return 0;
 }

@@ -17,6 +17,7 @@ struct Config {
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7, 8};
+    std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
     static Config load(bool safe);
     // Reads settings.json or its backup from directory; load() logs the reported problem.
     static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr);

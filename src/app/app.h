@@ -16,6 +16,7 @@
 #include "services/config_effects.h"
 #include "services/weather.h"
 #include "desktop/widget.h"
+#include "plugins/plugin_manager.h"
 #include "graphics/design.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
@@ -58,14 +59,18 @@ inline constexpr int gridMaxItems=24, gridInset=20, gridTop=118, gridSearchTop=6
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::wallpaper,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
-inline const std::array<const wchar_t*,14> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報"};
+// New pages go at the end: the others are referred to by number.
+inline const std::array<const wchar_t*,15> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン"};
+inline constexpr int pluginsPage=14;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"壁紙",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
 inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
     Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,14> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
-    Glyph::grid,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info};
+inline constexpr std::array<Glyph,15> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
+    Glyph::grid,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
+    Glyph::plus};
+static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
 inline void fill(HDC dc, RECT rect, COLORREF color) {
     auto brush=CreateSolidBrush(color);
     FillRect(dc,&rect,brush);
@@ -94,6 +99,7 @@ inline std::wstring clockText(const SYSTEMTIME* local=nullptr) {
 }
 inline std::wstring pct(int value) { return value<0?L"—":std::to_wstring(value)+L"%"; }
 inline std::wstring filename(const std::wstring& value) { return fs::path(value).filename().wstring(); }
+inline fs::path pluginFolder() { const auto data=dataPath(); return data.empty()?fs::path{}:data/L"plugins"; }
 inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false) {
     std::wstring value(32768,L'\0');
     OPENFILENAMEW of{sizeof(of)};
@@ -245,6 +251,12 @@ private:
     void galleryGrid();
     void refreshGalleryIcons();
     WidgetHost widgets;
+    // Exists only once a plugin has been turned on; its thread runs them.
+    std::unique_ptr<PluginManager> plugins;
+    std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
+    std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
+    void syncPlugins();
+    void pluginsChanged();
     Forecast forecast;
     HFONT weatherTemperatureFont{};
     int weatherHourOffset{},weatherWheelRemainder{};
@@ -499,6 +511,7 @@ private:
     bool handleNotificationsSettings(int id,SettingsChange& change);
     bool handleWeatherSettings(int id,SettingsChange& change);
     bool handleRecoverySettings(int id,SettingsChange& change);
+    bool handlePluginSettings(int id,SettingsChange& change);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);

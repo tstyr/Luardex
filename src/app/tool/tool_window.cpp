@@ -217,12 +217,13 @@ void App::drawTool(HDC dc,RECT rect) {
     surfaceText(dc,L"設定",{p(49),p(10),sidebar-p(13),p(48)},heading,c.text);
     drawSettingsEdit(dc,find,c);
     surfaceText(dc,pages[page],{sidebar+p(23),p(19),rect.right-p(51),p(59)},hero,c.text);
-    const std::array<const wchar_t*,14> descriptions{
+    constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{
         L"設定を保存、復元、初期化します。",L"表面の素材と表示の密度を調整します。",L"カプセルに表示する情報を整理します。",
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
         L"再生中の情報をカプセルで表示します。",L"アクセス許可と履歴を管理します。",L"予報を表示する場所を選びます。",
         L"システムの使用状況を表示します。",L"キーボードでの操作を確認します。",L"描画と再生の設定を確認します。",
-        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。"};
+        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。"};
+    static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
     surfaceText(dc,descriptions[page],{sidebar+p(23),p(61),rect.right-p(28),p(83)},smallFont,c.quiet);
     ui::fill(dc,{sidebar+p(23),p(91),rect.right-p(24),p(91)+1},c.line);
     ui::card(dc,rect,p(23),CLR_INVALID,c.line);

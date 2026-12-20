@@ -219,6 +219,48 @@ struct App::SettingsPageBuilder {
         note(L"DesktopExtension v0.1.0-alpha.5");
         note(L"Windows 11 x64");
     }
+
+    void plugins() {
+        group(L"プラグイン");
+        note(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",50);
+        app.pluginRows.clear();
+        if(app.safe){
+            note(L"セーフモードではプラグインを起動しません。",32);
+            return;
+        }
+        const auto folder=pluginFolder();
+        const auto found=folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
+        const auto running=app.plugins?app.plugins->status():std::vector<PluginStatus>{};
+        const auto listed=[&](const std::wstring& id){
+            return std::find(app.pluginRows.begin(),app.pluginRows.end(),id)!=app.pluginRows.end();
+        };
+        const auto row=[&](const std::wstring& name,const std::wstring& id){
+            if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
+            const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
+            std::wstring state=L"無効";
+            if(on){
+                state=L"起動中";
+                for(const auto& plugin:running){
+                    if(plugin.id!=id)continue;
+                    if(plugin.state==PluginState::running)state=L"実行中";
+                    if(plugin.state==PluginState::failed)state=L"停止しました: "+plugin.error;
+                }
+            }
+            toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
+            app.pluginRows.push_back(id);
+            note(state+L"\n"+id,52);
+        };
+        for(const auto& result:found)
+            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id);
+        // Turned on but no longer there: listed so that it can be turned off.
+        for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
+        for(const auto& result:found)
+            if(!result.manifest)note(result.folder.filename().wstring()+L"\n"+result.error,52);
+        if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
+        group(L"置き場所");
+        change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
+        change(L"一覧の更新と再試行",L"再読み込み",pluginReload);
+    }
 };
 
 void App::buildSettings() {
@@ -257,6 +299,7 @@ void App::buildSettings() {
     case 11:builder.performance();break;
     case 12:builder.recovery();break;
     case 13:builder.about();break;
+    case pluginsPage:builder.plugins();break;
     }
     layoutSettings();
 }

@@ -30,6 +30,8 @@ add_executable(DesktopExtension WIN32
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
   src/graphics/crossfade.cpp
+  src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
+  src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
 target_compile_definitions(DesktopExtension PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -180,9 +182,9 @@ if(BUILD_TESTING)
   set_property(TARGET TaskbarPeekScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME taskbar-peek COMMAND TaskbarPeekScenario)
   set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
-  # Plugin host library, sample plugins and their checks. Nothing here is part of the app yet.
+  # Plugin host and manager checks, and the sample plugins.
   add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
-    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp)
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_manager.cpp)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)

@@ -11,9 +11,13 @@ ConfigEffects configEffects(const Config& before, const Config& after) {
     effects.hideTaskbar = !before.hideTaskbar && after.hideTaskbar;
     effects.clocks = before.showAdditionalClocks != after.showAdditionalClocks;
     effects.dockSpace = before.dockWorkArea != after.dockWorkArea;
+    effects.plugins = before.plugins != after.plugins;
     return effects;
 }
 void keepSavedHistory(const Config& stored, Config& next) {
     if (stored.persistNotices) next.persistNotices = true;
+}
+void keepPluginChoice(const Config& current, Config& imported) {
+    imported.plugins = current.plugins;
 }
 }

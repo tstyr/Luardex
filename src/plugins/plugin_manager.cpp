@@ -1,0 +1,180 @@
+#include "plugins/plugin_manager.h"
+
+namespace dx {
+namespace {
+// Messages are read at most this often, so that a plugin that keeps talking fills its queue and is ended
+// instead of keeping the worker busy.
+constexpr DWORD drainMs=100;
+
+struct Running {
+    std::unique_ptr<PluginProcess> process; // Null once it has failed.
+    PluginStatus status;
+};
+void fail(Running& plugin,std::wstring reason) {
+    plugin.process.reset();
+    plugin.status.state=PluginState::failed;
+    plugin.status.error=std::move(reason);
+    plugin.status.pid=0;
+}
+// All are asked first and share one wait, so that stopping several does not add up.
+void stopTogether(std::vector<Running>& plugins,DWORD limit) {
+    for(auto& plugin:plugins)if(plugin.process)plugin.process->requestStop();
+    const auto deadline=GetTickCount64()+limit;
+    for(auto& plugin:plugins){
+        if(!plugin.process)continue;
+        const auto now=GetTickCount64();
+        plugin.process->waitForExit(now<deadline?static_cast<DWORD>(deadline-now):0);
+    }
+    plugins.clear();
+}
+}
+
+PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits)
+    :root_(std::move(root)),limits_(limits),changed_(std::move(changed)) {
+    wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    arrival_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    if(wake_&&arrival_)worker_=std::thread([this]{run();}); // Without them nothing is run.
+}
+PluginManager::~PluginManager() {
+    quit();
+    if(worker_.joinable())worker_.join();
+    if(wake_)CloseHandle(wake_);
+    if(arrival_)CloseHandle(arrival_);
+}
+void PluginManager::quit() {
+    {
+        std::lock_guard lock(mutex_);
+        changed_=nullptr;
+    }
+    quit_=true;
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setEnabled(std::vector<std::wstring> ids) {
+    {
+        std::lock_guard lock(mutex_);
+        wanted_=std::move(ids);
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::retry() {
+    {
+        std::lock_guard lock(mutex_);
+        retry_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+std::vector<PluginStatus> PluginManager::status() const {
+    std::lock_guard lock(mutex_);
+    return status_;
+}
+
+void PluginManager::run() {
+    winrt::init_apartment();
+    {
+        std::vector<Running> plugins;
+        std::vector<std::wstring> ids;
+        ULONGLONG drained=0;
+        bool arrived=false;
+
+        const auto publish=[&]{
+            std::vector<PluginStatus> next;
+            for(const auto& plugin:plugins)next.push_back(plugin.status);
+            std::lock_guard lock(mutex_);
+            if(next==status_)return;
+            status_=std::move(next);
+            if(changed_)changed_();
+        };
+        const auto find=[&](const std::wstring& id){
+            return std::find_if(plugins.begin(),plugins.end(),[&](const Running& p){return p.status.id==id;});
+        };
+        // Brings the processes to the enabled ids. Failed ones stay failed until retry().
+        const auto reconcile=[&](bool again){
+            std::vector<Running> leaving,kept;
+            for(auto& plugin:plugins){
+                const bool wanted=std::find(ids.begin(),ids.end(),plugin.status.id)!=ids.end();
+                const bool restart=again&&plugin.status.state==PluginState::failed;
+                (wanted&&!restart?kept:leaving).push_back(std::move(plugin));
+            }
+            plugins=std::move(kept);
+            stopTogether(leaving,limits_.stopMs);
+
+            std::vector<Running> ordered;
+            bool added=false;
+            for(const auto& id:ids){
+                if(std::any_of(ordered.begin(),ordered.end(),[&](const Running& p){return p.status.id==id;}))continue;
+                if(const auto at=find(id);at!=plugins.end()){
+                    ordered.push_back(std::move(*at));
+                    plugins.erase(at);
+                }else{
+                    Running plugin;plugin.status.id=id;
+                    ordered.push_back(std::move(plugin));
+                    added=true;
+                }
+            }
+            plugins=std::move(ordered);
+            publish();
+            if(!added)return;
+
+            const auto found=discoverPlugins(root_);
+            for(size_t at=0;at<plugins.size()&&!quit_;++at){
+                auto& plugin=plugins[at];
+                if(plugin.status.state!=PluginState::starting||plugin.process)continue;
+                const auto manifest=std::find_if(found.begin(),found.end(),[&](const PluginManifestResult& r){
+                    return r.manifest&&r.manifest->id==plugin.status.id;});
+                if(at>=pluginMaxRunning)fail(plugin,L"too many plugins are turned on");
+                else if(manifest==found.end())fail(plugin,L"the plugin was not found in the plugins folder");
+                else{
+                    plugin.process=std::make_unique<PluginProcess>(*manifest->manifest,limits_);
+                    plugin.process->signalOnArrival(arrival_);
+                    if(plugin.process->start()){
+                        plugin.status.state=PluginState::running;
+                        plugin.status.pid=plugin.process->processId();
+                    }else fail(plugin,plugin.process->error());
+                }
+                publish();
+            }
+        };
+        const auto check=[&]{
+            for(auto& plugin:plugins){
+                if(!plugin.process)continue;
+                plugin.process->takeInvalidated(); // Reads what arrived; nothing is drawn from it yet.
+                plugin.process->takeLog();
+                const auto error=plugin.process->error();
+                if(!error.empty())fail(plugin,error);
+                else if(!plugin.process->running()||!plugin.process->connected())fail(plugin,L"the plugin exited");
+            }
+            publish();
+        };
+
+        HANDLE events[2]{wake_,arrival_};
+        while(!quit_){
+            DWORD timeout=INFINITE,count=2;
+            if(arrived){ // Wait out the interval before reading again; only a command ends the wait early.
+                const auto due=drained+drainMs,now=GetTickCount64();
+                timeout=now<due?static_cast<DWORD>(due-now):0;
+                count=1;
+            }
+            const auto result=WaitForMultipleObjects(count,events,FALSE,timeout);
+            if(result==WAIT_FAILED||quit_)break;
+            if(result==WAIT_OBJECT_0+1)arrived=true;
+
+            std::optional<std::vector<std::wstring>> wanted;
+            bool again=false;
+            {
+                std::lock_guard lock(mutex_);
+                wanted.swap(wanted_);
+                again=std::exchange(retry_,false);
+            }
+            if(wanted)ids=std::move(*wanted);
+            if(wanted||again)reconcile(again);
+            if(arrived&&GetTickCount64()>=drained+drainMs){
+                arrived=false;
+                drained=GetTickCount64();
+                check();
+            }
+        }
+        stopTogether(plugins,limits_.stopMs);
+    }
+    winrt::uninit_apartment();
+}
+}

@@ -53,6 +53,16 @@ std::wstring PluginProcess::error() const {
     std::lock_guard lock(mutex_);
     return error_;
 }
+bool PluginProcess::connected() const {
+    std::lock_guard lock(mutex_);
+    return process_&&!readerDone_;
+}
+void PluginProcess::requestStop() {
+    if(job_&&running()&&send(pluginNotification(L"shutdown",JsonObject{})))asked_=true;
+}
+bool PluginProcess::waitForExit(DWORD ms) const {
+    return !process_||WaitForSingleObject(process_,ms)==WAIT_OBJECT_0;
+}
 void PluginProcess::fail(std::wstring reason) {
     {
         std::lock_guard lock(mutex_);
@@ -145,6 +155,7 @@ void PluginProcess::readLoop() {
         }
         buffer.erase(0,start);
         received_.notify_all();
+        if(arrival_)SetEvent(arrival_);
         if(flooded){fail(L"the plugin sent messages faster than they were read");break;}
         if(buffer.size()>pluginLineBytes){fail(L"the plugin sent a line that is too long");break;}
     }
@@ -153,6 +164,7 @@ void PluginProcess::readLoop() {
         readerDone_=true;
     }
     received_.notify_all();
+    if(arrival_)SetEvent(arrival_);
 }
 
 // Writing blocks when a plugin stops reading, so it has a thread of its own; ending the plugin frees it.
@@ -302,7 +314,7 @@ std::vector<std::wstring> PluginProcess::takeLog() {
 
 void PluginProcess::stop() {
     if(!job_)return;
-    if(running()&&send(pluginNotification(L"shutdown",JsonObject{})))WaitForSingleObject(process_,limits_.stopMs);
+    if(!asked_&&running()&&send(pluginNotification(L"shutdown",JsonObject{})))WaitForSingleObject(process_,limits_.stopMs);
     TerminateJobObject(job_,0); // Whatever is left, including anything the plugin started.
     {
         std::lock_guard lock(mutex_);

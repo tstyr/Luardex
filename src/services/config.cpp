@@ -66,6 +66,7 @@ Config interpret(const JsonObject& json) {
     c.gallery = readStrings(json, L"gallery", 80);
     c.favorites = readStrings(json,L"favorites",80);
     if (json.HasKey(L"pins")) c.pins = readStrings(json, L"pins", 24);
+    c.plugins = readStrings(json, L"enabledPlugins", 32);
     if (json.HasKey(L"modules")) {
         c.modules.clear();
         for (auto value : json.GetNamedArray(L"modules")) {
@@ -108,6 +109,7 @@ std::string serialize(const Config& c) {
     JsonArray modules;
     for (auto item : c.modules) modules.Append(JsonValue::CreateNumberValue(item));
     json.SetNamedValue(L"modules", modules);
+    json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
     return to_string(json.Stringify()) + "\n";
 }
 bool hasSettingsKey(const JsonObject& json) {
