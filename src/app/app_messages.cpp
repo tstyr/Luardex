@@ -84,6 +84,7 @@ void App::timer(UINT_PTR id) {
         if(shellHidden&&dynamicDockSpace())recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
+        if(desktopMoved)settleDesktop();
         if(cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget) updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
@@ -101,6 +102,14 @@ void App::timer(UINT_PTR id) {
         static unsigned counter{};
         if(++counter%5==0){
             reconnect();refreshWindows();
+            // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
+            // tray that was asked for, or a session end, is left alone.
+            if(cfg.hideTaskbar&&!shellHidden&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+                hideFailures>0&&hideFailures<4)taskbar(true);
+            if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
+                --videoRetries;
+                auto path=video;startVideo(path);
+            }else videoRetries=0;
             if(services)services->checkPermission();
             if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
         }
@@ -646,8 +655,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
         if(hwnd==bar&&!exiting){
-            // A work-area change, often our own reservation, needs no new material.
+            // A work-area change, often our own reservation, needs no new material. The monitor rectangle
+            // is left to display(), which compares it with the previous one.
             if(msg!=WM_SETTINGCHANGE||w!=SPI_SETWORKAREA)material();
+            else if(MONITORINFO latest{sizeof(latest)};GetMonitorInfoW(monitor,&latest))screen.rcWork=latest.rcWork;
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();
@@ -685,12 +696,14 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
             trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
+            sessionEnding=true;
             querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});
             if(wasHidden)layoutDock();
         }
         return TRUE;
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
+        sessionEnding=false;
         if(w)saveDirtyConfig(); // The process ends without shutdown().
         else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
         return 0;

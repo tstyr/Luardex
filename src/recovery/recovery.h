@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "recovery/recovery_journal.h"
 
 namespace dx {
 class Recovery {
@@ -48,5 +49,5 @@ constexpr void guardExited(bool shellHidden, bool sessionRehide, auto&& restore,
 }
 int runGuard(DWORD pid, ULONGLONG created);
 bool taskbarVisible();
-std::wstring shellFingerprint();
+ShellSnapshot shellSnapshot();
 }

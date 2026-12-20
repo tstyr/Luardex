@@ -68,8 +68,12 @@ void checkManifests(const fs::path& folder) {
         write(root / name / "plugin.json", manifest("test.same.id"));
     }
     const auto found = discoverPlugins(root);
-    require(found.size() == 3 && found[0].manifest && !found[1].manifest && !found[2].manifest,
-        "discovery: one plugin, one repeated id, one folder without a manifest");
+    require(found.size() == 3 && !found[0].manifest && !found[1].manifest && !found[2].manifest,
+        "discovery: neither folder of a repeated id runs, nor one without a manifest");
+    fs::remove_all(root / "b");
+    const auto single = discoverPlugins(root);
+    require(single.size() == 2 && single[0].manifest && !single[1].manifest,
+        "discovery: the id is usable again once one folder has it");
     require(discoverPlugins(folder / "nowhere").empty(), "a missing plugin folder is empty");
 }
 
