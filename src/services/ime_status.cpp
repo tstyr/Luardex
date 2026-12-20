@@ -2,6 +2,7 @@
 
 #include <imm.h>
 #include <uiautomation.h>
+#include <chrono>
 
 namespace dx {
 namespace {
@@ -67,15 +68,35 @@ public:
     }
 
     std::optional<bool> read(ImeFocus focus) {
-        bool meltype = false;
-        const auto shell = shellMode(meltype);
-        // A text service may keep its IMM context open in both modes (Meltype does this).
-        // Read the current provider from Explorer, not the profile of our own process.
-        return shell || meltype ? shell : immJapaneseMode(focus);
+        if (focus_ != focus) {
+            focus_ = focus;
+            rescanAt_ = 0;
+        }
+
+        // Finding Explorer's input-mode element is costlier than reading the retained element.
+        constexpr ULONGLONG shellRescanMs = 1000;
+        const auto now = ticks();
+        if (now >= rescanAt_) {
+            rescanAt_ = now + shellRescanMs;
+            if (const auto mode = shellMode()) return mode;
+        } else if (modeElement_) {
+            BSTR name{};
+            modeElement_->get_CurrentName(&name);
+            const auto mode = name ? shellJapaneseMode({name, SysStringLen(name)}) : std::nullopt;
+            SysFreeString(name);
+            if (mode) return mode;
+            modeElement_.Reset();
+            rescanAt_ = 0;
+        }
+
+        // Meltype may keep its IMM context open regardless of the mode shown in Explorer.
+        return meltype_ ? std::nullopt : immJapaneseMode(focus);
     }
 
 private:
-    std::optional<bool> shellMode(bool& meltype) {
+    std::optional<bool> shellMode() {
+        modeElement_.Reset();
+        meltype_ = false;
         if (!trayIcons_ || !names_) return std::nullopt;
         if (!root_ || !IsWindow(bridge_)) {
             bridge_ = trayBridge();
@@ -97,10 +118,15 @@ private:
             element->get_CachedName(&text);
             const auto label = text ? std::wstring_view{text, SysStringLen(text)} : std::wstring_view{};
             const auto status = shellJapaneseMode(label);
-            meltype |= shellUsesMeltype(label);
+            meltype_ |= shellUsesMeltype(label);
             SysFreeString(text);
-            if (status && mode && *mode != *status) return std::nullopt;
-            if (status) mode = status;
+            if (!status) continue;
+            if (mode && *mode != *status) {
+                modeElement_.Reset();
+                return std::nullopt;
+            }
+            mode = status;
+            modeElement_ = std::move(element);
         }
         return mode;
     }
@@ -108,8 +134,11 @@ private:
     ComPtr<IUIAutomation> automation_;
     ComPtr<IUIAutomationCondition> trayIcons_;
     ComPtr<IUIAutomationCacheRequest> names_;
-    ComPtr<IUIAutomationElement> root_;
+    ComPtr<IUIAutomationElement> root_, modeElement_;
     HWND bridge_{};
+    std::optional<ImeFocus> focus_;
+    ULONGLONG rescanAt_{};
+    bool meltype_{};
 };
 }
 
@@ -161,15 +190,24 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
     {
         ShellImeMode reader;
         std::unique_lock lock(mutex_);
-        while (wake_.wait(lock, stop, [this] { return pending_.has_value(); }) && !stop.stop_requested()) {
-            const auto focus = *pending_;
+        constexpr auto activeInterval = std::chrono::milliseconds(100);
+        const auto requested = [this] { return pending_.has_value(); };
+        bool active = false;
+        while (!stop.stop_requested()) {
+            if (active) wake_.wait_for(lock, stop, activeInterval, requested);
+            else wake_.wait(lock, stop, requested);
+            if (stop.stop_requested()) break;
             pending_.reset();
+
             lock.unlock();
-            const auto status = reader.read(focus);
-            const auto current = foregroundJapaneseIme();
+            const auto focus = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
+            const auto status = focus ? reader.read(*focus) : std::nullopt;
+            const auto current = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
             lock.lock();
+
+            active = current.has_value();
             if (current != focus || stop.stop_requested()) continue;
-            const Result next{focus, status};
+            const auto next = focus ? std::optional{Result{*focus, status}} : std::nullopt;
             if (result_ == next) continue;
             result_ = next;
             PostMessageW(owner, changed, 0, 0);
