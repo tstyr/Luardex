@@ -126,7 +126,7 @@ void App::moveDropdownContent(int offset) {
 
 void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     if(!dropdown||IsRectEmpty(&dropdownVisual.bounds))return;
-    const BYTE previous=dropdownAlpha();
+    const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
     dropdownVisual.pose=pose;
@@ -144,12 +144,13 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const int offset=static_cast<int>(std::lround(pose.offset*p(96)/96.0));
     const int contentOffset=static_cast<int>(std::lround(pose.contentOffset*p(96)/96.0));
     const bool contentMoved=contentOffset!=dropdownVisual.contentOffset;
-    if(visible&&previous==alpha&&oldOffset==offset&&!contentMoved)return;
+    const BYTE content=contentAlpha(dropdownGlass);
+    if(visible&&previous==alpha&&previousContent==content&&oldOffset==offset&&!contentMoved)return;
     moveDropdownContent(contentOffset);
     RECT bounds=dropdownVisual.bounds;
     OffsetRect(&bounds,0,offset);
-    if(alpha!=previous||!visible)
-        SetLayeredWindowAttributes(dropdown,paintKey,alpha,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
+    if(content!=previousContent||!visible)
+        SetLayeredWindowAttributes(dropdown,paintKey,content,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
     if(offset!=oldOffset||!visible)
         SetWindowPos(dropdown,nullptr,bounds.left,bounds.top,0,0,
             SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOREDRAW);
@@ -160,7 +161,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
         RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         if(panel!=Panel::fresh)SetForegroundWindow(dropdown);
-    }else if(dropdownGlass){
+    }else if(dropdownGlass&&(alpha!=previous||offset!=oldOffset)){
         const auto before=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
         const bool presented=dropdownSurface.present(bounds,alpha);
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
@@ -189,7 +190,7 @@ void App::startDropdown(bool opening,bool changingTab) {
     }
     if(opening&&!IsWindowVisible(dropdown)){
         const auto before=now.QuadPart;
-        presentDropdown({1.0/255,changingTab?0.0:-6.0,8.0});
+        presentDropdown(ui::panelEntrance(changingTab));
         // Let the full fade run after the first layout and its synchronous paint have finished.
         QueryPerformanceCounter(&now);
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");
