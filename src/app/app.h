@@ -11,6 +11,7 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
+#include "services/notice_timing.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -253,6 +254,9 @@ private:
     } dockUi;
     HWND dockForeground{},previewSource{};
     std::unique_ptr<Services> services;
+    bool noticePolling{};
+    NoticeArrival bannerArrival; // pending until the banner is painted once
+    LatencyWindow noticeLatency;
     std::unique_ptr<Wallpaper> wallpaper;
     std::unique_ptr<Weather> weather;
     std::unique_ptr<Thumbnails> thumbs;

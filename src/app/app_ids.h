@@ -36,7 +36,7 @@ inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
 inline constexpr int gridBackId=setting+95, gridClearId=680, gridFilterId=681,
     gridOrderId=682, gridModeId=683, gridScrollId=684, gridRecentId=700;
-inline constexpr UINT_PTR launcherScrollTimer=19;
+inline constexpr UINT_PTR launcherScrollTimer=19, noticeTimer=20;
 inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launcherMotionSetting=222,
     launcherSmoothSetting=223, launcherFavoritesSetting=224, launcherIconSetting=240,
     launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;

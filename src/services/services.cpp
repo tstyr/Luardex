@@ -1,6 +1,7 @@
 #include "services/services_state.h"
 #include "core/storage.h"
 #include <appmodel.h>
+#include <combaseapi.h>
 
 namespace dx {
 using namespace winrt;
@@ -14,8 +15,13 @@ bool packageIdentity() {
 }
 
 Services::State::State(HWND target) : owner(target) { values.identity = packageIdentity(); }
-Services::Services(HWND owner) : state_(std::make_shared<State>(owner)) {}
+Services::Services(HWND owner) : state_(std::make_shared<State>(owner)) {
+    // Notification reads continue on thread pool threads, which need the MTA to exist.
+    static CO_MTA_USAGE_COOKIE mta{};
+    if(!mta&&FAILED(CoIncrementMTAUsage(&mta)))log(L"MTA could not be kept alive");
+}
 Services::~Services() {
+    service_detail::flushHistory(*state_);
     std::lock_guard guard(state_->lock);
     state_->owner = nullptr;
     try {

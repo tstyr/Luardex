@@ -2,6 +2,7 @@
 #include "services/app_catalog.h"
 #include "services/config.h"
 #include "services/metrics.h"
+#include <chrono>
 #include <deque>
 #include <memory>
 #include <optional>
@@ -30,7 +31,14 @@ struct NowPlaying {
         return elapsed>=length-position?length:position+static_cast<long long>(elapsed);
     }
 };
+// Timing of the newest arrival, for the latency log. It holds no notification content.
+struct NoticeArrival {
+    unsigned long long sequence{};
+    long long waitMs{}, fetchMs{}; // creation to the read that found it, and the read itself
+    std::chrono::steady_clock::time_point posted{};
+};
 struct ServiceSnapshot {
+    NoticeArrival arrival;
     NowPlaying media;
     std::vector<std::wstring> mediaSources;
     std::vector<Notice> notices;
@@ -47,6 +55,9 @@ public:
     void requestNotifications();
     void stopNotifications();
     void checkPermission();
+    // Polling is needed without package identity, and to retry a failed read.
+    bool wantsNotificationPolling() const;
+    void pollNotifications(bool hidden);
     static int probeNotifications();
     void removeNotification(unsigned id);
     void removeFromHistory(const std::vector<NoticeKey>& keys);
