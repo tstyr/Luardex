@@ -122,14 +122,14 @@ bool App::weatherWheel(UINT message,WPARAM value,LPARAM position) {
 void App::describeWeather() {
     constexpr DWORD clientObject=static_cast<DWORD>(OBJID_CLIENT);
     if(panel!=Panel::weather){
-        if(weatherAccessibility){
+        if(dropdownAccessibility){
             const MSAAPROPID properties[]{PROPID_ACC_NAME,PROPID_ACC_DESCRIPTION};
-            weatherAccessibility->ClearHwndProps(dropdown,clientObject,CHILDID_SELF,properties,2);
+            dropdownAccessibility->ClearHwndProps(dropdown,clientObject,CHILDID_SELF,properties,2);
         }
         return;
     }
-    if(!weatherAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&weatherAccessibility))))return;
+    if(!dropdownAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&dropdownAccessibility))))return;
     std::wstring description;
     if(forecast.current.empty())description=weatherMessage(forecast,cfg.city);
     else {
@@ -151,8 +151,8 @@ void App::describeWeather() {
         }
         description+=(forecast.stale?L"前回 ":L"更新 ")+forecast.updated;
     }
-    weatherAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_NAME,L"天気");
-    weatherAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_DESCRIPTION,description.c_str());
+    dropdownAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_NAME,L"天気");
+    dropdownAccessibility->SetHwndPropStr(dropdown,clientObject,CHILDID_SELF,PROPID_ACC_DESCRIPTION,description.c_str());
     NotifyWinEvent(EVENT_OBJECT_DESCRIPTIONCHANGE,dropdown,OBJID_CLIENT,CHILDID_SELF);
 }
 
