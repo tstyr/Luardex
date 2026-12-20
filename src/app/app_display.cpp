@@ -62,7 +62,7 @@ void App::material() {
         return keyed;
     };
     barGlass=set(bar);dropdownGlass=set(dropdown);dockGlass=set(dock);
-    if(dropdownGlass)SetLayeredWindowAttributes(dropdown,paintKey,dropdownAlpha(),LWA_COLORKEY|LWA_ALPHA);
+    if(dropdownGlass)SetLayeredWindowAttributes(dropdown,paintKey,contentAlpha(),LWA_COLORKEY|LWA_ALPHA);
     if(dockIndicator){
         SetLayeredWindowAttributes(dockIndicator,0,contrast?255:150,LWA_ALPHA);
         InvalidateRect(dockIndicator,nullptr,FALSE);

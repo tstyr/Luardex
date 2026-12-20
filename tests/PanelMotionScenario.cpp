@@ -78,9 +78,9 @@ struct Dropdown {
 };
 
 void checkCurve() {
-    const PanelPose start{0, -6, 8}, open{1, 0, 0}, away{0, -4, 0};
+    const PanelPose start{0, -6, 8}, open{1, 0, 0, 1}, away{0, -4, 0};
     auto pose = samplePanel(start, open, .5);
-    require(about(pose.opacity, .66875) && about(pose.offset, -1.9875) && about(pose.contentOffset, 2.65),
+    require(about(pose.opacity, .875) && about(pose.offset, -.75) && about(pose.contentOffset, 1),
         "opening decelerates");
     pose = samplePanel(open, away, .5);
     require(about(pose.opacity, .6125) && about(pose.offset, -1.55), "closing accelerates");
@@ -93,10 +93,20 @@ void checkCurve() {
     require(samplePanel(start, open, -3).offset == -6, "time before the start stays at the start");
 }
 
+void checkContent() {
+    const PanelPose start{0, -6, 8}, open{1, 0, 0, 1}, away{0, -4, 0};
+    require(samplePanel(start, open, .3).content == 0, "the material arrives first");
+    require(about(samplePanel(start, open, .5).content, 1197.0 / 2197), "then the content fades in");
+    require(samplePanel(start, open, 1).content == 1, "and ends opaque");
+    require(about(samplePanel(open, away, .2).content, .5), "the content leaves first");
+    const auto folding = samplePanel(open, away, .4);
+    require(folding.content == 0 && folding.opacity > .5, "gone while the material is still there");
+}
+
 void checkDurations() {
-    require(panelDuration(true, false, 0, 1) == 170 && panelDuration(false, false, 1, 0) == 112, "open and close");
-    require(panelDuration(true, true, 0, 1) == 100 && panelDuration(false, true, 1, 0) == 72, "tab change");
-    require(panelDuration(true, false, .5, 1) == 85 && panelDuration(false, false, .5, 0) == 56,
+    require(panelDuration(true, false, 0, 1) == 240 && panelDuration(false, false, 1, 0) == 170, "open and close");
+    require(panelDuration(true, true, 0, 1) == 120 && panelDuration(false, true, 1, 0) == 80, "tab change");
+    require(panelDuration(true, false, .5, 1) == 120 && panelDuration(false, false, .5, 0) == 85,
         "the remaining distance sets the time");
     require(panelDuration(true, false, .99, 1) == 45, "never shorter than the floor");
 }
@@ -129,7 +139,7 @@ void checkReversal() {
         d.advance(8);
         require(d.pose.opacity > 0, "reopening never passes through hidden");
     }
-    require(d.pose.opacity == 1 && d.visible, "ends open");
+    require(d.pose.opacity == 1 && d.pose.content == 1 && d.visible, "ends open");
 }
 
 void checkRepeatedTarget() {
@@ -155,7 +165,7 @@ void checkSwitching() {
     d.advance(16);
     d.request(Id::closed);
     d.settle();
-    require(d.shown == Id::closed && !d.visible, "a close overtakes a switch");
+    require(d.shown == Id::closed && !d.visible && d.pose.content == 0, "a close overtakes a switch");
 
     d.request(Id::media);
     d.settle();
@@ -176,6 +186,7 @@ void checkRapidToggling() {
     const auto last = d.requested;
     d.settle();
     require(d.shown == last && d.visible == (last != Id::closed), "settles on the last request");
+    require(d.pose.content == (last != Id::closed ? 1 : 0), "with its content to match");
 }
 
 void checkWithoutMotion() {
@@ -192,6 +203,7 @@ void checkWithoutMotion() {
 
 int main() {
     checkCurve();
+    checkContent();
     checkDurations();
     checkTurns();
     checkReversal();

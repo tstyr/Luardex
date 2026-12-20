@@ -126,7 +126,7 @@ void App::moveDropdownContent(int offset) {
 
 void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     if(!dropdown||IsRectEmpty(&dropdownVisual.bounds))return;
-    const BYTE previous=dropdownAlpha();
+    const BYTE previous=dropdownAlpha(),previousContent=contentAlpha();
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
     dropdownVisual.pose=pose;
@@ -144,12 +144,13 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const int offset=static_cast<int>(std::lround(pose.offset*p(96)/96.0));
     const int contentOffset=static_cast<int>(std::lround(pose.contentOffset*p(96)/96.0));
     const bool contentMoved=contentOffset!=dropdownVisual.contentOffset;
-    if(visible&&previous==alpha&&oldOffset==offset&&!contentMoved)return;
+    const BYTE content=contentAlpha();
+    if(visible&&previous==alpha&&previousContent==content&&oldOffset==offset&&!contentMoved)return;
     moveDropdownContent(contentOffset);
     RECT bounds=dropdownVisual.bounds;
     OffsetRect(&bounds,0,offset);
-    if(alpha!=previous||!visible)
-        SetLayeredWindowAttributes(dropdown,paintKey,alpha,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
+    if(content!=previousContent||!visible)
+        SetLayeredWindowAttributes(dropdown,paintKey,content,LWA_ALPHA|(dropdownGlass?LWA_COLORKEY:0));
     if(offset!=oldOffset||!visible)
         SetWindowPos(dropdown,nullptr,bounds.left,bounds.top,0,0,
             SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOREDRAW);
