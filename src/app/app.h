@@ -234,13 +234,21 @@ private:
     std::wstring latestSearch;
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
-    ULONGLONG toolStart{},dockStart{};
+    ULONGLONG toolStart{};
     RECT toolFinal{};
-    double dockOffset{},dockFrom{},dockTo{};
-    std::vector<double> magnification, magnifyFrom;
-    ULONGLONG magnifyStart{};
-    int dockHover{-1};
-    ULONGLONG dockPreviewDue{};
+    struct DockUiState {
+        ULONGLONG animationStarted{};
+        double offset{},from{},to{};
+        std::vector<double> magnification, magnificationFrom;
+        ULONGLONG magnificationStarted{};
+        int hovered{-1};
+        ULONGLONG previewDue{};
+        int dragItem{-1};
+        POINT dragOrigin{};
+        bool dragActive{};
+        ULONGLONG edgeSince{},insideAt{},visibleUntil{};
+        bool shown{},overlap{},forced{},menuOpen{};
+    } dockUi;
     HWND dockForeground{},previewSource{};
     std::unique_ptr<Services> services;
     std::unique_ptr<Wallpaper> wallpaper;
@@ -281,10 +289,12 @@ private:
     ServiceSnapshot snapshot;
     Panel panel{Panel::closed};
     Panel requestedPanel{Panel::closed};
-    DropdownMotion dropdownMotion;
-    DropdownPose dropdownPose;
-    RECT dropdownBounds{};
-    int dropdownRadius{-1};
+    struct DropdownVisualState {
+        DropdownMotion motion;
+        DropdownPose pose;
+        RECT bounds{};
+        int radius{-1};
+    } dropdownVisual;
     int selectedModule{};
     ULONGLONG taskViewAt{};
     int panelModule{};
@@ -388,11 +398,10 @@ private:
     bool frameArmed{};
     int motionFrames{};
     double largestFrame{};
-    int dragDock{-1};POINT dragOrigin{};bool dragActive{};
     std::vector<std::wstring> galleryDisplayed;
-    ULONGLONG started{ticks()},edgeSince{},insideAt{},dismissAfter{},noticeUntil{},dockVisibleUntil{};
+    ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
-    bool dirtyConfig{},dockShown{},dockOverlap{},dockForced{},dockMenuOpen{},history{},exiting{},searchIndexStarted{};
+    bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
     bool lightTheme() const { return cfg.systemTheme?systemLight:cfg.light; }
@@ -442,7 +451,7 @@ private:
     void presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample=nullptr);
     void startDropdown(bool opening,bool changingTab=false);
     void animateDropdown(long long now);
-    BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownPose.opacity*255));}
+    BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
     int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray?0:p(26);}

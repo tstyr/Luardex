@@ -177,7 +177,7 @@ void App::animate() {
         }
     }
     if(hasCounter)animateDropdown(frame.QuadPart);
-    if(motion.active()||dropdownMotion.started)scheduleFrame();
+    if(motion.active()||dropdownVisual.motion.started)scheduleFrame();
     else frameDue=0;
 }
 
