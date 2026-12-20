@@ -41,8 +41,18 @@ void checkChanges() {
     require(changed.left == 30 && changed.right == 40, "only the changed plate is repainted");
     changed = changedPlates(before, std::vector<Plate>{second});
     require(changed.left == 0 && changed.right == 10, "a removed plate is repainted");
-    changed = changedPlates(before, std::vector<Plate>{second, first});
-    require(changed.left == 0 && changed.right == 40, "a new order repaints the plates");
+    // Overlapping plates of different colours: swapping them changes the shared pixels.
+    const Plate over{{0, 0, 10, 10}, 4, RGB(9, 9, 9), 20};
+    changed = changedPlates(std::vector<Plate>{first, over}, std::vector<Plate>{over, first});
+    require(changed.left == 0 && changed.right == 10, "a new order repaints the overlap");
+    // A veil equal to the plate under it is still a change, when it arrives and when it leaves.
+    changed = changedPlates(before, std::vector<Plate>{first, second, second});
+    require(changed.left == 30 && changed.right == 40, "an added copy of a plate is repainted");
+    changed = changedPlates(std::vector<Plate>{first, first, second}, before);
+    require(changed.left == 0 && changed.right == 10, "a removed copy of a plate is repainted");
+    // The veil moves from one plate to another: both places are repainted.
+    changed = changedPlates(std::vector<Plate>{first, first, second}, std::vector<Plate>{first, second, second});
+    require(changed.left == 0 && changed.right == 40, "both ends of a moved veil are repainted");
 }
 
 struct Canvas {
