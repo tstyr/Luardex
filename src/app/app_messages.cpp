@@ -130,7 +130,16 @@ void App::timer(UINT_PTR id) {
         KillTimer(bar,saveTimer);
         if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
         break;
-    case frameTimer:if(wallpaper)wallpaper->render();break;
+    case frameTimer:
+        if(wallpaper){
+            wallpaper->render();
+            // Rendering closes the player when the GPU device is lost; no video event follows.
+            if(!wallpaper->active()){
+                KillTimer(bar,frameTimer);status=wallpaper->status();
+                if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+            }
+        }
+        break;
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
