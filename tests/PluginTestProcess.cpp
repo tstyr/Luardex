@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
                 luardex::write(request);
             }
             if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
+            if (mode == "logs") luardex::log(L"drawn\r\nsecond\tline");
             luardex::Items items;
             if (mode == "bad-items") items.icon(L'A');
             else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
