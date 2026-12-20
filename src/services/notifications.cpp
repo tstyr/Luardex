@@ -34,7 +34,9 @@ fire_and_forget syncNotices(std::shared_ptr<S> state) {
                     if (!binding) continue;
                     auto words = binding.GetTextElements();
                     Notice notice{notification.Id(), notification.CreationTime().time_since_epoch().count(),
-                        std::wstring(notification.AppInfo().DisplayInfo().DisplayName()), {}, {}, {}};
+                        L"不明なアプリ", {}, {}, {}};
+                    // A removed app has no information left; its notification is still shown.
+                    try { notice.app=notification.AppInfo().DisplayInfo().DisplayName(); } catch(...) {}
                     try { notice.source=notification.AppInfo().AppUserModelId(); } catch(...) {}
                     for (uint32_t i = 0; i < words.Size(); ++i) {
                         auto text = words.GetAt(i).Text();
@@ -185,10 +187,13 @@ void Services::checkPermission() {
             if (!state_->listener || !state_->values.notificationEnabled) return;
             const auto access = static_cast<int>(state_->listener.GetAccessStatus());
             const auto now = ticks();
-            const bool polling = !state_->notification.value && now >= state_->pollAfter &&
-                access == static_cast<int>(UserNotificationListenerAccessStatus::Allowed);
+            const bool allowed = access == static_cast<int>(UserNotificationListenerAccessStatus::Allowed);
+            // -2 is a failed read while access stays allowed. It is retried at the polling interval.
+            const bool failed = allowed && state_->values.access == -2;
+            const bool due = allowed && now >= state_->pollAfter;
+            const bool polling = due && (!state_->notification.value || failed);
             if (polling) state_->pollAfter = now + 12000;
-            refresh = !state_->syncing && (state_->values.access != access || polling);
+            refresh = !state_->syncing && ((state_->values.access != access && !failed) || polling);
         } catch (...) {}
     }
     if (refresh) syncNotices(state_);
@@ -220,8 +225,9 @@ void Services::removeNotification(unsigned id) {
         { std::lock_guard guard(state_->lock); listener = state_->listener; }
         if (listener && listener.GetAccessStatus() == UserNotificationListenerAccessStatus::Allowed)
             listener.RemoveNotification(id);
-        syncNotices(state_);
     } catch (const hresult_error& e) { log(L"Remove notification failed " + errorHex(e.code())); }
+    // Also after a failure: the notification may already be gone, and the list still shows it.
+    syncNotices(state_);
 }
 void Services::persistHistory(bool enabled) {
     std::lock_guard lock(state_->lock);
@@ -231,7 +237,12 @@ void Services::persistHistory(bool enabled) {
         if(!state_->history.entries.empty())state_->history.save();
         else if(!state_->history.load()&&state_->history.unreadable)log(L"Notification history could not be read");
         if(state_->values.access==1)state_->values.recent=state_->history.entries;
-    }else NoticeHistory::eraseFile();
+    }else{
+        NoticeHistory::eraseFile();
+        // Also what was loaded or collected so far, or turning this on again would write it back.
+        state_->history.entries.clear();state_->values.recent.clear();
+        state_->changed(2);
+    }
 }
 // One call per user action: saving encrypts and flushes the whole file on the caller's thread.
 void Services::removeFromHistory(const std::vector<NoticeKey>& keys) {
