@@ -1,4 +1,8 @@
-# alpha.3 デザイン原画
+# デザイン資料
+
+現行の再設計: [トップバーと展開パネル](topbar-redesign.md) · [ランチャー（Lunar Glass）](launcher-lunar-glass.md)
+
+## alpha.3 デザイン原画
 
 [設計ボード](alpha3.html) · [レンダリングしたボード](alpha3-board.jpg)
 
