@@ -60,6 +60,7 @@ void App::init() {
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        syncPlugins(); // Their thread starts them, so input does not wait.
     }
     SetTimer(bar,tickTimer,1000,nullptr);
     if(exercise)SetTimer(bar,exerciseTimer,150,nullptr);
@@ -86,6 +87,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.request_stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
+    if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
@@ -101,6 +103,7 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();

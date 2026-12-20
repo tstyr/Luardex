@@ -45,7 +45,8 @@ void App::settingsCommand(int id,int event) {
         handleWidgetsSettings(id,change)||
         handleNotificationsSettings(id,change)||
         handleWeatherSettings(id,change)||
-        handleRecoverySettings(id,change);
+        handleRecoverySettings(id,change)||
+        handlePluginSettings(id,change);
     if(handled&&change.changed)finishSettingsChange(id,change);
 }
 
@@ -74,7 +75,13 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         // Safe mode never autosaves, so an explicit replacement (docs/recovery.md) is written here.
         const bool write=safe&&!exercise&&reviewAssets.empty();
         const auto file=dataPath()/L"settings.json";
-        if(write)keepSavedHistory(Config::stored(file),next);
+        // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode).
+        if(id==4)keepPluginChoice(cfg,next);
+        if(write){
+            const auto saved=Config::stored(file);
+            keepSavedHistory(saved,next);
+            if(id==4)keepPluginChoice(saved,next);
+        }
         if(exiting)return true;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
         syncTrayApps();
@@ -266,6 +273,7 @@ bool App::updateSettingsSelection(std::initializer_list<std::pair<int,bool>> cho
 
 void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(id==63||change.effects.clocks)updateCalendarClocks();
+    if(change.effects.plugins)syncPlugins(); // Before the page is rebuilt below.
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
     measureBar();refreshWindows();policy();updateWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);

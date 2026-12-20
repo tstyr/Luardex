@@ -32,6 +32,12 @@ public:
     void stop();
 
     bool running() const;
+    bool connected() const; // Its output is still open, so it can still say something.
+    // The event is signaled when the plugin has sent something or closed its output. Set it before start().
+    void signalOnArrival(HANDLE event) { arrival_=event; }
+    void requestStop();     // Asks the plugin to leave without waiting; stop() then does not ask or wait again.
+    bool waitForExit(DWORD ms) const;
+    HANDLE processHandle() const { return process_; } // Signaled once the plugin itself has exited.
     DWORD processId() const { return pid_; }
     bool takeInvalidated(); // The plugin asked to be rendered again.
     std::vector<std::wstring> takeLog();
@@ -52,7 +58,8 @@ private:
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};
     int nextId_{};
-    bool invalidated_{},started_{};
+    bool invalidated_{},started_{},asked_{};
+    HANDLE arrival_{};
     std::vector<std::wstring> log_;
     mutable std::mutex mutex_;
     std::condition_variable received_,queued_;

@@ -69,6 +69,8 @@ int main(int argc, char** argv) {
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
             if (mode == "deaf") Sleep(60000);
+            // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
+            if (mode == "orphan") return startSleeper() ? 0 : 5;
         } else if (method == L"render") {
             if (mode == "huge-number") {
                 raw(message, "{\"items\":[{\"type\":\"number\",\"value\":1e999}]}");

@@ -499,6 +499,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case filesReady:
         if(tool&&toolType==Tool::search)fillResults();
         return 0;
+    case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
@@ -623,8 +624,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 }
 
 void App::openRoute(unsigned route) {
-    if(route>=13&&route<13+pages.size()){
-        page=static_cast<int>(route-13);
+    // "settings-general" to "settings-about" name pages 0 to 13; later pages have their own route.
+    const bool pluginRoute=route==routeNumber(L"settings-plugins");
+    if(pluginRoute||(route>=routeNumber(L"settings-general")&&route<=routeNumber(L"settings-about"))){
+        page=pluginRoute?pluginsPage:static_cast<int>(route-routeNumber(L"settings-general"));
         if(tool&&toolType==Tool::settings)buildTool();
         else showTool(Tool::settings);
         return;
