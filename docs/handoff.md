@@ -1,4 +1,4 @@
-# DesktopExtension 共同開発の引き継ぎ
+# Luardex 共同開発の引き継ぎ
 
 Windows 11 x64 の標準デスクトップに、可変カプセル、Dock、壁紙、通知、検索、ウィジェットを加えるネイティブアプリです。`main` が共同開発の入口、`v0.1.0-alpha.5` が公開中の配布版（プレリリース）です。 [ソース](https://github.com/tstyr/Luardex) · [配布版](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.5) · [開発ガイド](../CONTRIBUTING.md)
 

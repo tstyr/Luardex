@@ -10,14 +10,14 @@ void App::showTool(Tool type) {
     const bool fresh=tool==nullptr;
     endToolFade(); // Its image belongs to what the window showed until now.
     toolType=type;
-    if(!tool)tool=window(panelClass,L"DesktopExtension",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
+    if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
     KillTimer(bar,searchTimer);
-    SetWindowTextW(tool,type==Tool::settings?L"DesktopExtension 設定":type==Tool::search?
-        L"DesktopExtension 検索":L"Luardex アプリ一覧");
+    SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
+        L"Luardex 検索":L"Luardex アプリ一覧");
     const auto style=GetWindowLongPtrW(tool,GWL_STYLE);
     SetWindowLongPtrW(tool,GWL_STYLE,type==Tool::settings?style|WS_THICKFRAME:style&~WS_THICKFRAME);
     const COLORREF border=DWMWA_COLOR_NONE;

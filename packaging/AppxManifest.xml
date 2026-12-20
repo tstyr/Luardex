@@ -10,8 +10,8 @@
     Publisher="CN=DesktopExtension Development, OID.2.25.311729368913984317654407730594956997722=1"
     Version="0.1.0.5" ProcessorArchitecture="x64" />
   <Properties>
-    <DisplayName>DesktopExtension Alpha</DisplayName>
-    <PublisherDisplayName>DesktopExtension Development</PublisherDisplayName>
+    <DisplayName>Luardex Alpha</DisplayName>
+    <PublisherDisplayName>Luardex Development</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Resources><Resource Language="ja-jp"/><Resource Language="en-us"/></Resources>
@@ -19,7 +19,7 @@
   <Applications>
     <Application Id="Shell" Executable="DesktopExtension.exe"
         uap10:RuntimeBehavior="win32App" uap10:TrustLevel="mediumIL">
-      <uap:VisualElements DisplayName="DesktopExtension Alpha"
+      <uap:VisualElements DisplayName="Luardex Alpha"
         Description="Windows デスクトップ拡張" BackgroundColor="#151924"
         Square150x150Logo="Assets\Square150.png" Square44x44Logo="Assets\Square44.png" />
     </Application>

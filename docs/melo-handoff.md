@@ -4,7 +4,7 @@
 2. 作業ブランチと対象 Issue を対応させます。途中で設計の前提が変わった場合は、変更理由と影響範囲を PR 本文に記録します。
 3. 停止・終了時には、ブランチとコミット、実施したテスト、未検証の条件、再現手順、次の作業を PR に残します。公開してよい画面やログだけを使います。
 
-メンバー向けの melo にアクセスできる場合は、接続先の `docs/mcp-setup.md` と、現在の Codex または Claude Code が実際に公開しているツールを確認してから共有コンテキストを参照します。melo の接続を利用できない場合は、GitHub の Issue、PR、[統合台帳](alpha5-integration.md) を引き継ぎに使います。DesktopExtension のビルドやテストに Bot のサービスや認証情報は必要ありません。 [メンバー向け melo リポジトリ](https://github.com/tstyr/melomelo)
+メンバー向けの melo にアクセスできる場合は、接続先の `docs/mcp-setup.md` と、現在の Codex または Claude Code が実際に公開しているツールを確認してから共有コンテキストを参照します。melo の接続を利用できない場合は、GitHub の Issue、PR、[統合台帳](alpha5-integration.md) を引き継ぎに使います。Luardex のビルドやテストに Bot のサービスや認証情報は必要ありません。 [メンバー向け melo リポジトリ](https://github.com/tstyr/melomelo)
 
 ## 共有メモの書式
 

@@ -82,7 +82,7 @@ void App::changeCalendarMonth(int direction) {
         const auto today=localDate();
         calendarMonth=today.year()/today.month();
     }
-    SetWindowTextW(dropdown,(L"DesktopExtension カレンダー "+monthCaption(calendarMonth)).c_str());
+    SetWindowTextW(dropdown,(L"Luardex カレンダー "+monthCaption(calendarMonth)).c_str());
     InvalidateRect(dropdown,nullptr,FALSE);
 }
 

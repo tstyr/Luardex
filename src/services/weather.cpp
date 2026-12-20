@@ -34,7 +34,7 @@ std::wstring queryEncode(std::wstring_view input) {
     return result;
 }
 JsonObject get(const wchar_t* server, const std::wstring& path) {
-    HttpHandle session{WinHttpOpen(L"DesktopExtension/0.1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HttpHandle session{WinHttpOpen(L"Luardex/0.1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
     WinHttpSetTimeouts(session.value, 4000, 4000, 4000, 6000);

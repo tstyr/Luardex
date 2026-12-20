@@ -9,7 +9,7 @@ body:
     id: environment
     attributes:
       label: "対象の Windows 環境"
-      description: "DesktopExtension の版、Windows ビルド、GPU、画面数、各画面の DPI・Hz を記載してください。"
+      description: "Luardex の版、Windows ビルド、GPU、画面数、各画面の DPI・Hz を記載してください。"
   - type: textarea
     id: steps
     attributes:

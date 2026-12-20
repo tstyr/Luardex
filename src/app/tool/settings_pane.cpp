@@ -240,12 +240,12 @@ struct App::SettingsPageBuilder {
         note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
         group(L"診断");
         change(L"ログと設定の保存先",L"フォルダーを開く",29);
-        change(L"DesktopExtension",L"終了",30);
+        change(L"Luardex",L"終了",30);
     }
 
     void about() {
         group(L"バージョン");
-        note(L"DesktopExtension v0.1.0-alpha.5");
+        note(L"Luardex v0.1.0-alpha.5");
         note(L"Windows 11 x64");
     }
 
