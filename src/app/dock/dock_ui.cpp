@@ -87,6 +87,9 @@ void App::refreshWindows() {
         dockUi.magnificationStarted=0;
         dockUi.magnification.clear();
         dockUi.magnificationFrom.clear();
+        // A pressed button goes away with the others and gets no release, and its index may name another app.
+        dockUi.dragItem=-1;
+        if(std::exchange(dockUi.dragActive,false))dockUi.menuOpen=false;
         for (HWND hwnd:dockChildren)DestroyWindow(hwnd);
         dockChildren.clear();
         dockChildren.push_back(button(dock,L"アプリ一覧",dockId,0,0,0));

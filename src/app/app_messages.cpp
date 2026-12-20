@@ -28,11 +28,14 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
-    if(reason==3&&requestedPanel==Panel::closed&&panel==Panel::closed&&!full&&cfg.showNotifications&&!snapshot.notices.empty()){
+    // A notice that arrives while the previous one is still shown replaces it.
+    const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
+    if(reason==3&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!snapshot.notices.empty()){
         newest=snapshot.notices.front();
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
         setPanel(Panel::fresh);
+        if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
     }
     if(panel==Panel::media){
         updateMediaControls();
@@ -40,7 +43,10 @@ void App::serviceChanged(WPARAM reason) {
         if(artChanged||mediaDetailsChanged)InvalidateRect(dropdown,nullptr,FALSE);
     }else if(panel==Panel::notice&&reason!=1){
         // Marking read or an unchanged sync only repaints; compare with what the controls actually show.
-        if(!GetCapture()&&(noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices))){
+        const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
+        // Rebuilding would destroy a pressed control; tickTimer does it after the release.
+        refreshNoticePanel=changed&&GetCapture();
+        if(changed&&!GetCapture()){
             panelWidgets(true);layoutDropdown();
         }else InvalidateRect(dropdown,nullptr,FALSE);
     }
@@ -71,6 +77,10 @@ void App::timer(UINT_PTR id) {
         if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
             refreshRadioPanel=false;
             if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}
+        }
+        if(refreshNoticePanel&&!GetCapture()){
+            refreshNoticePanel=false;
+            if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
         }
         if(guard){
             recovery.heartbeat();
@@ -128,10 +138,23 @@ void App::timer(UINT_PTR id) {
         if(dockUi.forced&&!interacting&&dockPeekExpired(now,dockUi.insideAt,dockUi.visibleUntil)){
             dockUi.forced=false;refreshDockVisibility();
         }
-        if(requestedPanel!=Panel::closed&&requestedPanel!=Panel::fresh&&now>dismissAfter&&(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!GetCapture()){
-            RECT bounds{};GetWindowRect(bar,&bounds);
-            if(!PtInRect(&bounds,mouse)&&!overDropdown(mouse)&&IsWindowEnabled(dropdown))
-                setPanel(Panel::closed);
+        if(requestedPanel!=Panel::closed&&requestedPanel!=Panel::fresh){
+            const auto front=GetForegroundWindow();
+            DWORD owner{};
+            if(front)GetWindowThreadProcessId(front,&owner);
+            if(front==dropdown)panelActivated=true;
+            // A click can be shorter than the polling interval (a touchpad tap), so losing the foreground
+            // to another program also counts. A tray icon's menu takes it while its panel has to stay.
+            const bool left=panelActivated&&panel!=Panel::tray&&front&&owner!=GetCurrentProcessId();
+            // Any button: these are the physical ones, which the user may have swapped.
+            const bool pressed=(GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON)|GetAsyncKeyState(VK_MBUTTON))&0x8000;
+            GUITHREADINFO gui{sizeof(gui)};
+            const bool menu=GetGUIThreadInfo(GetCurrentThreadId(),&gui)&&(gui.flags&GUI_INMENUMODE);
+            if(now>dismissAfter&&(left||pressed)&&!menu&&!GetCapture()){
+                RECT bounds{};GetWindowRect(bar,&bounds);
+                if((left||!PtInRect(&bounds,mouse)&&!overDropdown(mouse))&&IsWindowEnabled(dropdown))
+                    setPanel(Panel::closed);
+            }
         }
         break;
     }

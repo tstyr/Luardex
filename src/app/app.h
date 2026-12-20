@@ -309,7 +309,8 @@ private:
     ULONGLONG taskViewAt{};
     int panelModule{};
     std::chrono::year_month calendarMonth;
-    bool refreshRadioPanel{};
+    bool refreshRadioPanel{}, refreshNoticePanel{};
+    bool panelActivated{}; // The open panel has had the foreground.
     Tool toolType{Tool::settings};
     std::array<BarItem,9> barItems;
     BarItem imeIndicator;
