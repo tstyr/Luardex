@@ -1,4 +1,4 @@
-# DesktopExtension の開発ルール
+# Luardex の開発ルール
 
 Codex Cloud、Codex CLI、Claude Code などで共通に適用します。開発の入口は [引き継ぎガイド](docs/handoff.md) です。
 

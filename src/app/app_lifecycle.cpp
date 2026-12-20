@@ -16,13 +16,13 @@ void App::updateWidgets() {
 
 void App::init() {
     auto popup=(inspection?WS_EX_APPWINDOW:WS_EX_TOOLWINDOW)|WS_EX_TOPMOST|WS_EX_NOACTIVATE;
-    bar=window(barClass,L"DesktopExtension トップバー",WS_POPUP|WS_CLIPCHILDREN,popup);
-    dropdown=window(dropdownClass,L"DesktopExtension 詳細",WS_POPUP|WS_CLIPCHILDREN,popup);
-    dock=window(dockClass,L"DesktopExtension Dock",WS_POPUP|WS_CLIPCHILDREN,popup);
+    bar=window(barClass,L"Luardex トップバー",WS_POPUP|WS_CLIPCHILDREN,popup);
+    dropdown=window(dropdownClass,L"Luardex 詳細",WS_POPUP|WS_CLIPCHILDREN,popup);
+    dock=window(dockClass,L"Luardex Dock",WS_POPUP|WS_CLIPCHILDREN,popup);
     if(!safe) dockIndicator=window(dockIndicatorClass,L"",WS_POPUP,
         WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED|WS_EX_TOPMOST);
-    reservedWindow=window(reserveClass,L"DesktopExtension 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
-    dockReservedWindow=window(reserveClass,L"DesktopExtension Dock 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
+    reservedWindow=window(reserveClass,L"Luardex 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
+    dockReservedWindow=window(reserveClass,L"Luardex Dock 作業領域",WS_POPUP,WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE);
     if(!bar||!dropdown||!dock||!reservedWindow||!dockReservedWindow){log(L"Required window creation failed");PostQuitMessage(2);return;}
     async=std::make_shared<AsyncSurface>();async->owner=bar;
     thumbs=std::make_unique<Thumbnails>(bar);

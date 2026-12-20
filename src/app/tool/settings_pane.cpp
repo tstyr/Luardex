@@ -56,6 +56,19 @@ struct App::SettingsPageBuilder {
         return app.child(body,L"EDIT",value.c_str(),setting+id,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     }
 
+    void segments(std::initializer_list<HWND> controls) {
+        const auto row=controls.size()?*controls.begin():nullptr;
+        int place=0;
+        for(const auto control:controls){
+            ++place;
+            SetPropW(control,segmentRow,row);
+            SetPropW(control,segmentPlace,reinterpret_cast<HANDLE>(static_cast<INT_PTR>((controls.size()<<8)|place)));
+            if(GetPropW(control,L"DesktopExtension.SettingSelected"))
+                SetPropW(row,segmentChosen,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(place)));
+        }
+        add(48,SettingsColumns::segmented,true,controls);
+    }
+
     HWND selected(const wchar_t* name,int id,bool active) {
         auto control=action(name,id);
         if(active)SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
@@ -99,7 +112,7 @@ struct App::SettingsPageBuilder {
         group(L"マテリアル");
         add(102,SettingsColumns::equal,false,{selected(L"ガラス",6,app.cfg.glass),selected(L"ソフト半透明",7,!app.cfg.glass)});
         group(L"カラーモード");
-        add(48,SettingsColumns::equal,true,{selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
+        segments({selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
         group(L"アクセントカラー");
         const wchar_t* colors[]{L"ミント",L"青磁",L"アンバー",L"アイリス"};
@@ -134,7 +147,7 @@ struct App::SettingsPageBuilder {
 
     void dock() {
         group(L"表示方法");
-        add(50,SettingsColumns::equal,true,{selected(L"重なりで自動非表示",16,!app.cfg.dockAlways),selected(L"常時表示",17,app.cfg.dockAlways)});
+        segments({selected(L"重なりで自動非表示",16,!app.cfg.dockAlways),selected(L"常時表示",17,app.cfg.dockAlways)});
         toggle(L"下端のバーを表示",dockIndicatorSetting,app.cfg.dockIndicator);
         note(L"アイコンの右クリックメニューからピン留めを変更できます。");
         group(L"作業領域");
@@ -168,7 +181,7 @@ struct App::SettingsPageBuilder {
         toggle(L"天気",34,app.cfg.weatherWidget);
         group(L"マテリアルと位置");
         toggle(L"背景透過型",35,app.cfg.widgetTransparent);
-        add(46,SettingsColumns::equal,true,{selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
+        segments({selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
             selected(L"左上",38,app.cfg.widgetCorner==2),selected(L"右上",39,app.cfg.widgetCorner==3)});
         add(48,SettingsColumns::equal,true,{label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%"),action(L"下げる",40),action(L"上げる",41)});
     }
@@ -227,12 +240,12 @@ struct App::SettingsPageBuilder {
         note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
         group(L"診断");
         change(L"ログと設定の保存先",L"フォルダーを開く",29);
-        change(L"DesktopExtension",L"終了",30);
+        change(L"Luardex",L"終了",30);
     }
 
     void about() {
         group(L"バージョン");
-        note(L"DesktopExtension v0.1.0-alpha.5");
+        note(L"Luardex v0.1.0-alpha.5");
         note(L"Windows 11 x64");
     }
 
@@ -561,13 +574,10 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
             area.left+=app.p(5);area.right-=app.p(3);
             const auto text=windowText(hwnd);
             const HFONT font=key?app.smallFont:app.font;
-            auto previous=SelectObject(output,font);
-            RECT measured=area;
-            DrawTextW(output,text.c_str(),-1,&measured,DT_CALCRECT|DT_WORDBREAK|DT_NOPREFIX);
-            SelectObject(output,previous);
-            if(height(measured)<=app.p(25))surfaceText(output,text,area,font,key?c.quiet:c.text);
+            const int measured=ui::textSize(text,font,std::max(1,width(area))).cy;
+            if(measured<=app.p(25))surfaceText(output,text,area,font,key?c.quiet:c.text);
             else{
-                area.top+=std::max(0,(height(area)-height(measured))/2);
+                area.top+=std::max(0,(height(area)-measured)/2);
                 ui::label(output,text,area,font,key?c.quiet:c.text,DT_WORDBREAK|DT_END_ELLIPSIS);
             }
         });
@@ -669,7 +679,7 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     if(selected||isHover||pressed||focused)
         ui::card(dc,cardBox,p(7),selected?ui::mix(c.hover,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     ui::icon(dc,pageGlyphs[id-nav],symbolAt(p(12),(height(r)-p(17))/2,p(17)),selected?c.accent:c.quiet);
-    surfaceText(dc,caption,{p(40),0,r.right-p(7),r.bottom},selected?bold:font,tint);
+    surfaceText(dc,caption,{p(40),0,r.right-p(7),r.bottom},font,tint);
 }
 
 void App::drawSettingsBodyButton(const ButtonPaint& paint) {
@@ -684,6 +694,7 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
     const bool command=GetPropW(paint.window,L"DesktopExtension.SettingCommand")!=nullptr;
+    if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
     if(command){
         const int x=std::max(2L,r.right-p(150));
         RECT face{x,p(5),r.right-p(5),r.bottom-p(5)};
@@ -695,6 +706,29 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     if(chosen||isHover||pressed||focused)
         ui::card(dc,cardBox,p(7),chosen?ui::mix(c.raised,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     r.left+=p(7);r.right-=p(7);
-    ui::label(dc,caption,r,chosen?bold:font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+    ui::label(dc,caption,r,font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+}
+// Each segment draws its part of one track, and the part of the selection that is over it.
+void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
+    const auto& c=paint.colors;
+    const auto& r=paint.rect;
+    auto dc=paint.dc;
+    const int packed=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(paint.window,segmentPlace)));
+    const int index=(packed&0xff)-1,count=packed>>8,w=width(r);
+    const int chosen=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row,segmentChosen)))-1;
+    const double at=segmentSlide.start&&segmentSlide.row==row?
+        ui::segmentPosition(segmentSlide.from,segmentSlide.to,ticks()-segmentSlide.start):chosen;
+    const RECT track{-index*w,p(4),(count-index)*w,r.bottom-p(4)};
+    ui::card(dc,track,p(10),c.base,c.line);
+    const RECT inner{p(3),track.top+p(3),w-p(3),track.bottom-p(3)};
+    if(index!=chosen&&(paint.hover||paint.pressed))ui::card(dc,inner,p(7),paint.pressed?c.raised:c.hover);
+    if(chosen>=0){
+        const int left=static_cast<int>(std::lround((at-index)*w));
+        ui::card(dc,{left+inner.left,inner.top,left+inner.right,inner.bottom},p(7),
+            lightTheme()?c.card:ui::mix(c.raised,c.accent,.14),ui::mix(c.line,c.accent,.55));
+    }
+    if(paint.focused)ui::card(dc,inner,p(7),CLR_INVALID,c.focus);
+    ui::label(dc,paint.caption,inner,font,index==chosen?c.accent:paint.tint,
+        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 } // namespace dx

@@ -158,7 +158,7 @@ int checkAppGridIcons(const std::wstring& path) {
     std::wofstream result(path.c_str());
     if(!result)return 4;
     const auto panelClass=L"DesktopExtension.Panel";
-    const auto title=L"DesktopExtension アプリ一覧";
+    const auto title=L"Luardex アプリ一覧";
     HWND tile{};
     bool requested{};
     const auto deadline=GetTickCount64()+8000;
@@ -299,14 +299,14 @@ int checkDropdown(const std::wstring& path) {
     Sleep(35);
     const bool reverse=closing&&click(9)&&opened(9,120);
     result<<L"Reverse a closing panel: "<<(reverse?L"PASS\n":L"FAIL\n");
-    const bool clock=reverse&&click(5)&&opened(5,134,L"DesktopExtension カレンダー ");
+    const bool clock=reverse&&click(5)&&opened(5,134,L"Luardex カレンダー ");
     result<<L"Clock opens a calendar under the clock: "<<(clock?L"PASS\n":L"FAIL\n");
 
     using namespace std::chrono;
     SYSTEMTIME local{};GetLocalTime(&local);
     const auto current=year{local.wYear}/local.wMonth;
     const auto calendarTitle=[](year_month month){
-        return L"DesktopExtension カレンダー "+std::to_wstring(int(month.year()))+L"年 "+
+        return L"Luardex カレンダー "+std::to_wstring(int(month.year()))+L"年 "+
             std::to_wstring(unsigned(month.month()))+L"月";
     };
     const auto browseMonth=[&](int id,year_month month){
@@ -317,7 +317,7 @@ int checkDropdown(const std::wstring& path) {
         browseMonth(134,current)&&browseMonth(134,current-months{1})&&browseMonth(136,current);
     result<<L"Calendar month navigation and Today: "<<(navigation?L"PASS\n":L"FAIL\n");
     const bool metrics=navigation&&PostMessageW(bar,WM_APP+27,9,0)&&
-        opened(4,0,L"DesktopExtension システム監視")&&!GetDlgItem(detail,134);
+        opened(4,0,L"Luardex システム監視")&&!GetDlgItem(detail,134);
     result<<L"The monitor route opens system monitoring under CPU/RAM: "<<(metrics?L"PASS\n":L"FAIL\n");
     const bool media=metrics&&click(3)&&opened(3,102);
     const auto play=GetDlgItem(detail,102);
@@ -332,7 +332,7 @@ int checkDropdown(const std::wstring& path) {
     result<<L"Media, notifications and wallpaper open under their own tabs: "<<(remaining?L"PASS\n":L"FAIL\n");
     const bool escape=remaining&&PostMessageW(detail,WM_KEYDOWN,VK_ESCAPE,0)&&waitFor([&]{return !IsWindowVisible(detail);});
     result<<L"Close detail with Escape: "<<(escape?L"PASS\n":L"FAIL\n");
-    const bool reopenClock=escape&&click(5)&&opened(5,134,L"DesktopExtension カレンダー ");
+    const bool reopenClock=escape&&click(5)&&opened(5,134,L"Luardex カレンダー ");
     const bool closeClock=reopenClock&&click(5)&&waitFor([&]{return !IsWindowVisible(detail);});
     const bool reopenControl=closeClock&&click(7)&&opened(7,113);
     result<<L"Close the calendar with its clock tab and reopen Control Center: "
@@ -388,7 +388,7 @@ int locateSurface(const std::wstring& path, const wchar_t* className) {
     return 0;
 }
 int locateActiveSettings(const std::wstring& path) {
-    const auto window=FindWindowW(L"DesktopExtension.Panel",L"DesktopExtension 設定");
+    const auto window=FindWindowW(L"DesktopExtension.Panel",L"Luardex 設定");
     RECT bounds{};
     if(!window||GetForegroundWindow()!=window||!GetWindowRect(window,&bounds))return 9;
     std::wofstream result(path.c_str());
@@ -397,7 +397,7 @@ int locateActiveSettings(const std::wstring& path) {
     return 0;
 }
 int checkSettings(const std::wstring& path,const std::wstring& page) {
-    const auto settings=FindWindowW(L"DesktopExtension.Panel",L"DesktopExtension 設定");
+    const auto settings=FindWindowW(L"DesktopExtension.Panel",L"Luardex 設定");
     if(!settings||!IsWindowVisible(settings))return 7;
     std::wofstream result(path,std::ios::app);
     if(!result)return 4;

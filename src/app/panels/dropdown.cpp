@@ -247,7 +247,7 @@ void App::changePanel(bool changingTab) {
     refreshRadioPanel=refreshNoticePanel=panelActivated=false;
     if(panel!=Panel::control)audio.clear(); // Other apps' audio sessions are held only for the mixer.
     if(panel==Panel::calendar){refreshAdditionalClocks();changeCalendarMonth(0);}
-    else SetWindowTextW(dropdown,panel==Panel::monitor?L"DesktopExtension システム監視":L"DesktopExtension 詳細");
+    else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":L"Luardex 詳細");
     if(panel==Panel::control){
         controlPage=requestedControlPage;
         audio.clear();
@@ -256,12 +256,12 @@ void App::changePanel(bool changingTab) {
     }
     if(panel==Panel::weather){
         weatherHourOffset=weatherWheelRemainder=0;
-        SetWindowTextW(dropdown,L"DesktopExtension 天気");
+        SetWindowTextW(dropdown,L"Luardex 天気");
         if(weather){weather->update(cfg.city);forecast=weather->values();}
     }else if(dropdownAccessibility)describeWeather();
     if(panel==Panel::tray){
         trayPage=0;
-        SetWindowTextW(dropdown,L"DesktopExtension 常駐アプリ");
+        SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
         trayApps.refresh();
     }
     if(panel==Panel::notice&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}

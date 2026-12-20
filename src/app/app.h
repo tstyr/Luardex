@@ -57,7 +57,9 @@ struct IAccPropServices;
 namespace dx {
 inline constexpr int tooltipHeight=29;
 inline constexpr int weatherHeaderHeight=32;
-inline constexpr int mediaTitleLeftInset=34,mediaTitleRightInset=32;
+// Every module with text puts its icon in the same slot and starts the text at the same place.
+inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
+inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
@@ -79,12 +81,6 @@ inline void fill(HDC dc, RECT rect, COLORREF color) {
     auto brush=CreateSolidBrush(color);
     FillRect(dc,&rect,brush);
     DeleteObject(brush);
-}
-inline void drawText(HDC dc, std::wstring_view value, RECT rect, HFONT font, COLORREF color, UINT flags) {
-    auto old=SelectObject(dc,font);
-    SetBkMode(dc,TRANSPARENT); SetTextColor(dc,color);
-    DrawTextW(dc,value.data(),static_cast<int>(value.size()),&rect,flags|DT_NOPREFIX);
-    SelectObject(dc,old);
 }
 inline void rounded(HDC dc,RECT r,int radius,COLORREF c,bool outline=false) {
     auto brush=CreateSolidBrush(c);
@@ -409,6 +405,9 @@ private:
         std::wstring parentQuery;
     };
     HWND gridViewport{},gridScroll{},gridTooltip{};
+    int gridThumbGrab{-1}; // Where the pointer holds the scroll thumb, while it is dragged.
+    bool gridScrollHover{};
+    static LRESULT CALLBACK gridScrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::array<HWND,4> gridRecentButtons{};
     std::vector<HWND> gridButtons;
     std::vector<AppItem> gridMatches,gridRecent;
@@ -612,6 +611,12 @@ private:
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
+    void selectSegment(HWND control);
+    void animateSegments();
+    void invalidateSegments(HWND row);
+    void drawSettingSegment(const ButtonPaint& paint,HWND row);
+    // The one selection that is sliding between segments, if any.
+    struct SegmentSlide {HWND row{}; double from{}; int to{}; ULONGLONG start{};} segmentSlide;
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);
     void fillResults();

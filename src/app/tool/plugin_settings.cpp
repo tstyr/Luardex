@@ -8,7 +8,8 @@ void App::syncPlugins() {
     if(!plugins){
         if(cfg.plugins.empty())return;
         const HWND owner=bar;
-        plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);});
+        plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
+            [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);});
     }
     plugins->setEnabled(cfg.plugins);
 }

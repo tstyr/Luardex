@@ -1,7 +1,7 @@
-DesktopExtension v0.1.0-alpha.5 — Windows 11 x64
+Luardex v0.1.0-alpha.5 — Windows 11 x64
 候補ビルドは通常利用している配布版と別のフォルダーへ展開してください。
 
-起動前に稼働中の DesktopExtension を通常終了してください。
+起動前に稼働中の Luardex（DesktopExtension.exe）を通常終了してください。
 開発用データと標準タスクバーの表示を保った状態で確認できます。
 
   DesktopExtension.exe --dev-profile --keep-taskbar --settings

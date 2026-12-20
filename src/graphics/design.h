@@ -28,11 +28,22 @@ inline constexpr Theme night{RGB(32,34,40),RGB(43,46,53),RGB(25,27,32),RGB(241,2
     RGB(160,166,176),RGB(59,63,71),RGB(181,230,211),RGB(56,61,71),RGB(48,51,59),RGB(171,223,207),RGB(75,81,93)};
 inline constexpr Theme day{RGB(245,246,248),RGB(255,255,255),RGB(236,238,241),RGB(32,36,42),
     RGB(103,110,122),RGB(221,224,229),RGB(22,106,82),RGB(228,231,236),RGB(232,234,238),RGB(30,114,92),RGB(213,218,225)};
+// One type ramp for the shell, in DIPs. Selection is shown by colour and surface, never by weight,
+// so that a chosen item does not change width.
+struct TypeStyle {int size,weight;};
+namespace type {
+inline constexpr TypeStyle caption{12,FW_NORMAL},body{14,FW_NORMAL},strong{14,FW_SEMIBOLD},
+    title{20,FW_SEMIBOLD},hero{29,FW_SEMIBOLD},numeral{40,FW_SEMIBOLD},mono{13,FW_MEDIUM};
+}
+// The face itself when Windows can draw it, otherwise Segoe UI. The stored setting is left alone.
+std::wstring installedFace(const std::wstring& face);
 COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);
+// Sizes as label() draws them. textSize wraps at wrapWidth, or measures one line when it is 0.
+SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth=0);
 int textWidth(std::wstring_view value,HFONT font);
 void progress(HDC dc,RECT area,int pct,const Theme& theme,bool knob);
 void releaseResources();

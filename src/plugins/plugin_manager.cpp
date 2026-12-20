@@ -12,6 +12,7 @@ struct Running {
     PluginStatus status;
     bool stale{};          // Its items need to be asked for.
     ULONGLONG rendered{};  // When they last were.
+    PluginLogBudget logs;
 };
 void fail(Running& plugin,std::wstring reason) {
     plugin.process.reset();
@@ -34,8 +35,8 @@ void stopTogether(std::vector<Running>& plugins,DWORD limit) {
 }
 }
 
-PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits)
-    :root_(std::move(root)),limits_(limits),changed_(std::move(changed)) {
+PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged)
+    :root_(std::move(root)),limits_(limits),logged_(std::move(logged)),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     arrival_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(wake_&&arrival_)worker_=std::thread([this]{run();});
@@ -107,6 +108,18 @@ void PluginManager::run() {
         const auto find=[&](const std::wstring& id){
             return std::find_if(plugins.begin(),plugins.end(),[&](const Running& p){return p.status.id==id;});
         };
+        // Hands on what the plugin logged. Called before a failed one is dropped: that is when it matters.
+        const auto forward=[&](Running& plugin){
+            if(!plugin.process)return;
+            for(auto& line:plugin.process->takeLog()){
+                if(!logged_)continue;
+                const auto verdict=plugin.logs.admit(GetTickCount64());
+                if(verdict==PluginLogBudget::Verdict::drop)continue;
+                if(verdict==PluginLogBudget::Verdict::note)line=L"(more lines within this minute are not kept)";
+                for(auto& character:line)if(character<0x20||character==0x7F)character=L' ';
+                logged_(plugin.status.id,line);
+            }
+        };
         // Brings the processes to the enabled ids. Failed ones stay failed until retry().
         const auto reconcile=[&](bool again){
             std::vector<Running> leaving,kept;
@@ -150,7 +163,10 @@ void PluginManager::run() {
                         plugin.status.state=PluginState::running;
                         plugin.status.pid=plugin.process->processId();
                         plugin.stale=true;
-                    }else fail(plugin,plugin.process->error());
+                    }else{
+                        forward(plugin);
+                        fail(plugin,plugin.process->error());
+                    }
                 }
                 publish();
             }
@@ -159,7 +175,7 @@ void PluginManager::run() {
             for(auto& plugin:plugins){
                 if(!plugin.process)continue;
                 if(plugin.process->takeInvalidated())plugin.stale=true; // This reads what arrived.
-                plugin.process->takeLog();
+                forward(plugin);
                 const auto error=plugin.process->error();
                 if(!error.empty())fail(plugin,error);
                 else if(!plugin.process->running()||!plugin.process->connected())fail(plugin,L"the plugin exited");
@@ -172,6 +188,7 @@ void PluginManager::run() {
                 if(quit_||!plugin.process||!plugin.stale||now<plugin.rendered+renderMs)continue;
                 plugin.stale=false;plugin.rendered=now;
                 auto items=plugin.process->render(L"topbar"); // None, without an error: it has no top bar part.
+                forward(plugin);
                 const auto error=plugin.process->error();
                 if(!error.empty())fail(plugin,error);
                 else if(items)plugin.status.items=std::move(*items);
@@ -220,7 +237,7 @@ void PluginManager::run() {
             for(const auto& [id,button]:pressed)
                 if(const auto at=find(id);at!=plugins.end()&&at->process&&!at->process->sendAction(button)){
                     const auto error=at->process->error();
-                    if(!error.empty())fail(*at,error); // It no longer reads; a refusal alone changes nothing.
+                    if(!error.empty()){forward(*at);fail(*at,error);} // It no longer reads; a refusal alone changes nothing.
                 }
             if(arrived&&GetTickCount64()>=drained+drainMs){
                 arrived=false;

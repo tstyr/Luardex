@@ -84,7 +84,7 @@ bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     RegisterClassW(&wc);
     HWND desktopHost = findDesktopHost();
     if (!desktopHost) return fail(L"デスクトップ接続不可", HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
-    child_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, wc.lpszClassName, L"DesktopExtension Wallpaper",
+    child_ = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, wc.lpszClassName, L"Luardex Wallpaper",
         WS_CHILD | WS_CLIPSIBLINGS, 0, 0, width(monitor), height(monitor), desktopHost, nullptr, instance(), nullptr);
     if (!child_) return fail(L"壁紙ウィンドウ作成失敗", HRESULT_FROM_WIN32(GetLastError()));
     parent_ = DesktopHost::attach(child_, monitor);

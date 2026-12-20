@@ -34,7 +34,7 @@ body:
     id: environment
     attributes:
       label: "バージョンと動作環境"
-      description: "分かる範囲で DesktopExtension の版・コミット、Windows のバージョンとビルド、CPU・GPU、モニター数、各画面の DPI・Hz、ライト・ダーク・システム連動を記載してください。"
+      description: "分かる範囲で Luardex の版・コミット、Windows のバージョンとビルド、CPU・GPU、モニター数、各画面の DPI・Hz、ライト・ダーク・システム連動を記載してください。"
   - type: textarea
     id: evidence
     attributes:

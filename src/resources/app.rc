@@ -12,10 +12,10 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "DesktopExtension v0.1.0-alpha.5\0"
+   VALUE "FileDescription", "Luardex v0.1.0-alpha.5\0"
    VALUE "FileVersion", "0.1.0-alpha.5\0"
    VALUE "OriginalFilename", "DesktopExtension.exe\0"
-   VALUE "ProductName", "DesktopExtension\0"
+   VALUE "ProductName", "Luardex\0"
    VALUE "ProductVersion", "0.1.0-alpha.5\0"
   END
  END
