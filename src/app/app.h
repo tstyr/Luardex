@@ -311,6 +311,8 @@ private:
     bool refreshRadioPanel{};
     Tool toolType{Tool::settings};
     std::array<BarItem,9> barItems;
+    BarItem imeIndicator;
+    std::optional<bool> imeJapanese;
     std::array<BarItem,trayIconSlots+1> trayButtons;
     std::array<int,trayIconSlots> traySlots{-1,-1,-1};
     TrayApps trayApps;
@@ -449,6 +451,7 @@ private:
     void taskbar(bool hide,bool explicitlyRequested=false);
     void reconnect();
     void measureBar();
+    void updateImeIndicator();
     void layoutBar(ui::CapsuleFrameSample* sample=nullptr);
     void animate();
     void scheduleFrame();

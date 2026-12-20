@@ -33,6 +33,7 @@ void App::init() {
         const int id=static_cast<int>(i)+1;
         if(id!=retiredWallpaperModule)barItems[i].button=button(bar,modules[i],id,0,0,0);
     }
+    if (!safe) imeIndicator.button=child(bar,L"STATIC",L"",imeIndicatorId,0,0,0,0,SS_OWNERDRAW,false);
     createTrayButtons();
     syncTrayApps();
     material();

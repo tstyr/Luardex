@@ -244,6 +244,10 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
     ui::fill(dc,r,background);
+    if (onBar && id == imeIndicatorId) {
+        ui::label(dc, caption, r, font, c.quiet, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+        return;
+    }
     RECT cardBox=r;
     InflateRect(&cardBox,-p(2),-p(2));
     const ButtonPaint paint{c,dc,item.hwndItem,r,cardBox,caption,id,tint,isHover,pressed,focused,disabled};

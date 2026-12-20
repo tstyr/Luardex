@@ -67,6 +67,7 @@ void App::timer(UINT_PTR id) {
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
+        updateImeIndicator();
         if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
             refreshRadioPanel=false;
             if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}

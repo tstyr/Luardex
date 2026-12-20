@@ -38,6 +38,7 @@ inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
+inline constexpr int imeIndicatorId=1399;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
