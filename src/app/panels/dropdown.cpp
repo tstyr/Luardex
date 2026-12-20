@@ -44,7 +44,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,227};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size={430,controlPage==ControlPage::overview?411-(GetDlgItem(dropdown,detail+33)?0:controlRowStep):340};
+        size=controlOverview()?controlCenterSize():SIZE{430,340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -93,6 +93,7 @@ void App::layoutDropdown() {
         dropdownVisual.radius=radius;
     }
     moveDropdownContent(static_cast<int>(std::lround(dropdownVisual.pose.contentOffset*p(96)/96.0)));
+    syncSurface(dropdown); // A page change can keep the size and still change the plates.
     if(dropdownVisual.contentOffset)RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     else InvalidateRect(dropdown,nullptr,FALSE);
 }

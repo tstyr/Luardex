@@ -146,9 +146,6 @@ void bufferedPaint(HDC target,const RECT& dirty,Paint paint) {
     EndBufferedPaint(buffer,TRUE);
 }
 inline constexpr int mediaSliderMax=1000;
-inline constexpr int controlRowLeft=20,controlRowRight=410;
-inline constexpr int controlVolumeTop=152,controlRowStep=51,controlRowHeight=44;
-inline constexpr int controlSliderLeft=151,controlSliderWidth=211;
 inline int mediaSliderValue(long long position,long long length) {
     return length>0?static_cast<int>(std::lround(mediaSliderMax*(static_cast<double>(position)/length))):0;
 }
@@ -502,7 +499,22 @@ private:
     BYTE dropdownAlpha() const {return static_cast<BYTE>(std::lround(dropdownVisual.pose.opacity*255));}
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
-    int dropdownInset() const {return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray?0:p(26);}
+    int dropdownInset() const {
+        return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||controlOverview()?0:p(26);
+    }
+    // The control centre overview (panels/control_center.cpp).
+    bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    SIZE controlCenterSize() const;
+    void controlCenterWidgets();
+    std::vector<ui::Plate> controlCenterPlates() const;
+    void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    void drawControlCenter(HDC dc,RECT area);
+    bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
+    void paintControlSlider(HWND control,HDC target);
+    bool controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l);
+    void updateControlHover();
+    bool volumeMuted{};
+    int controlWheel{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);

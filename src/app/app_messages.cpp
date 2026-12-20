@@ -621,6 +621,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
         if(hwnd!=dropdown)return 0;
+        if(controlOverview()){updateControlHover();return 0;}
         auto next=reinterpret_cast<HWND>(w);
         if(!next||GetParent(next)!=dropdown||!tracksButtonHover(next))next=nullptr;
         if(next!=dropdownHover){

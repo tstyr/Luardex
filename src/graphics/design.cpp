@@ -201,6 +201,20 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     case Glyph::monitor:rect(3,4,18,13);line({12,17},{12,21});line({7,21},{17,21});break;
     case Glyph::minus:line({6,12},{18,12});break;
     case Glyph::power:line({12,3},{12,11});poly({{8,6},{5,9},{4,13},{6,17},{9,20},{15,20},{18,17},{20,13},{19,9},{16,6}});break;
+    case Glyph::moon:{
+        ComPtr<ID2D1PathGeometry> crescent;
+        ComPtr<ID2D1GeometrySink> sink;
+        if(SUCCEEDED(factory->CreatePathGeometry(&crescent))&&SUCCEEDED(crescent->Open(&sink))){
+            sink->BeginFigure(point(19,14.5f),D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(point(9.5f,5),D2D1::SizeF(7.5f*sx,7.5f*sy),0,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
+            sink->AddArc(D2D1::ArcSegment(point(19,14.5f),D2D1::SizeF(7.5f*sx,7.5f*sy),0,
+                D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,D2D1_ARC_SIZE_LARGE));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(crescent.Get(),brush.Get(),stroke);
+        }
+        break;
+    }
     }
     if(target->EndDraw()==D2DERR_RECREATE_TARGET)target.Reset();
 }
