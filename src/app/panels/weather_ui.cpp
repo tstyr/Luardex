@@ -5,6 +5,8 @@
 
 namespace dx {
 namespace {
+constexpr int weatherHoursTop=151,weatherHoursBottom=249;
+
 std::wstring weatherValue(std::optional<int> value,const wchar_t* unit) {
     return value?std::to_wstring(*value)+unit:L"—";
 }
@@ -41,7 +43,8 @@ int App::weatherY(int position,int panelHeight) const {
 }
 
 RECT App::weatherHours(RECT area) const {
-    return {p(weatherPanelInset),weatherY(151,height(area)),area.right-p(weatherPanelInset),weatherY(249,height(area))};
+    return {p(weatherPanelInset),weatherY(weatherHoursTop,height(area)),
+        area.right-p(weatherPanelInset),weatherY(weatherHoursBottom,height(area))};
 }
 
 int App::weatherHourCount(RECT area) const {
@@ -198,16 +201,22 @@ void App::drawWeather(HDC dc,RECT area) {
 
     const auto row=weatherHours(area);
     const auto strip=ui::mix(c.base,c.card,.62);
-    if(!contrast)ui::card(dc,row,p(19),strip);
+    const int stripRadius=p(19);
+    if(!contrast)ui::card(dc,row,stripRadius,strip);
     const int count=weatherHourCount(area);
     const int inset=p(7),tileGap=p(1),hourWidth=width(row)-2*inset;
-    label(L"時間別",row.left+inset+tileGap,right-p(58),128,151,bold,c.text);
+    const int tileInset=MulDiv(inset+tileGap,height(row),p(weatherHoursBottom)-p(weatherHoursTop));
+    label(L"時間別",row.left+inset+tileGap,right-p(58),128,weatherHoursTop,bold,c.text);
     for(int column=0;column<count;++column){
         const int hour=weatherHourOffset+column;
         const int x=row.left+inset+hourWidth*column/count,r=row.left+inset+hourWidth*(column+1)/count;
         const auto& reading=hour?forecast.hours[hour-1].reading:forecast.observation;
-        if(!hour)ui::card(dc,{x+tileGap,y(155),r-tileGap,y(245)},p(17),
-            contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
+        if(!hour){
+            const int tileRight=count==1?row.right-tileInset:r-tileGap;
+            const RECT tile{row.left+tileInset,row.top+tileInset,tileRight,row.bottom-tileInset};
+            ui::card(dc,tile,stripRadius-tileInset,
+                contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
+        }
         label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,159,178,smallFont,hour?c.quiet:c.text,DT_CENTER);
         condition(reading.code,reading.daylight,(x+r)/2,178,25);
         label(weatherValue(reading.temperature,L"°"),x,r,203,222,bold,c.text,DT_CENTER);
