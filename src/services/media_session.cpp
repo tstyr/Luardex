@@ -231,8 +231,8 @@ fire_and_forget sendSeeks(std::shared_ptr<S> state) {
                 target = media.start + std::clamp(request.position, media.minSeek, media.maxSeek);
             }
         }
+        bool success = false;
         if (session) {
-            bool success = false;
             try { success = co_await session.TryChangePlaybackPositionAsync(target); } catch (...) {}
             if (!success) log(L"GSMTC seek failed");
         }
@@ -240,6 +240,11 @@ fire_and_forget sendSeeks(std::shared_ptr<S> state) {
         auto& media = state->values.media;
         if (state->owner && media.item == request.item) {
             if (session) readPlayback(*state);
+            // The player publishes its new timeline later. Until then, show the position that was accepted.
+            if (success) {
+                media.position = target - media.start;
+                media.positionAt = ticks();
+            }
             if (!state->queuedSeek) media.pendingPosition.reset();
             state->changed(1);
         }
