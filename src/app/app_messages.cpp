@@ -244,6 +244,10 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(edit==find)InvalidateRect(edit,nullptr,FALSE);
     }
     if(hwnd==bar&&id>0&&id<=9){if(event==BN_CLICKED)mainCommand(id);return 0;}
+    if(hwnd==bar&&id>=pluginButtonBase&&id<pluginButtonBase+pluginBarSlots){
+        if(event==BN_CLICKED)pressPlugin(id-pluginButtonBase);
+        return 0;
+    }
     if(hwnd==bar&&id>=trayButtonBase&&id<=trayButtonBase+trayIconSlots){
         if(event==BN_CLICKED)trayBarCommand(id-trayButtonBase);
         return 0;

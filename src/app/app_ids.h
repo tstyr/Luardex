@@ -32,6 +32,8 @@ inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginToggle=120, pluginListLimit=32;
+// Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
+inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;

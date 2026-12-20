@@ -95,6 +95,7 @@ void App::shutdown() {
     services.reset();weather.reset();thumbs.reset();widgets.clear();wallpaper.reset();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
+    if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
     spectrum.setEnabled(false);
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.

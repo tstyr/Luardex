@@ -19,8 +19,12 @@ void App::pluginsChanged() {
     for(const auto& plugin:next)
         if(plugin.state==PluginState::failed&&std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
             log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
+    // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
+    const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
+        [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
     pluginSeen=std::move(next);
-    if(tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    updatePluginItems();
+    if(states&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
 bool App::handlePluginSettings(int id,SettingsChange& change) {

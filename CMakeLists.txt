@@ -31,7 +31,7 @@ add_executable(DesktopExtension WIN32
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp
+  src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
 target_compile_definitions(DesktopExtension PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

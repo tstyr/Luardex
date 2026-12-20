@@ -257,6 +257,19 @@ private:
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     void syncPlugins();
     void pluginsChanged();
+    // What each plugin button shows. The buttons are created once a plugin has something to show.
+    struct PluginSlot {
+        std::wstring plugin; // Empty: unused.
+        PluginItem item;
+        bool operator==(const PluginSlot&) const=default;
+    };
+    std::array<PluginSlot,pluginBarSlots> pluginSlots;
+    std::array<BarItem,pluginBarSlots> pluginButtons;
+    std::array<int,pluginBarSlots> pluginSpans{}; // Measured widths at 96 DPI; 0 until measured.
+    HFONT pluginIconFont{};
+    void updatePluginItems();
+    int measurePluginButtons(int total,int maximum);
+    void pressPlugin(int slot);
     Forecast forecast;
     HFONT weatherTemperatureFont{};
     int weatherHourOffset{},weatherWheelRemainder{};
@@ -456,6 +469,7 @@ private:
     void drawButton(const DRAWITEMSTRUCT& item,HWND parent);
     void drawDockButton(const ButtonPaint& paint);
     void drawBarButton(const ButtonPaint& paint);
+    void drawPluginButton(const ButtonPaint& paint);
     void drawWeatherButton(const ButtonPaint& paint);
     bool drawPanelButton(const ButtonPaint& paint);
     void drawGalleryButton(const ButtonPaint& paint);

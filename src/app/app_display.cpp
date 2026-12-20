@@ -88,13 +88,16 @@ void App::display() {
     auto found=GetDpiForWindow(bar); dpi=found?found:96;
     auto make=[&](int size,int weight) {return CreateFontW(-p(size),0,0,0,weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,cfg.face.empty()?L"Segoe UI":cfg.face.c_str());};
-    auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont};
+    auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont,pluginIconFont};
+    // Plugins name icons by their code in the Windows icon font.
+    pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+        CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
     font=make(14,FW_NORMAL);bold=make(14,FW_SEMIBOLD);smallFont=make(12,FW_NORMAL);
     heading=make(20,FW_SEMIBOLD);hero=make(29,FW_SEMIBOLD);
     weatherTemperatureFont=make(40,FW_SEMIBOLD);
     mono=CreateFontW(-p(13),0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
-    measuredMediaWidth=0;
+    measuredMediaWidth=0;pluginSpans.fill(0);
     for (auto& item:barItems) if(item.button) SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     for(const auto& item:trayButtons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     hoverTray(nullptr);

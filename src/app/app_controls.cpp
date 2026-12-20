@@ -250,6 +250,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     if(onDropdown&&panel==Panel::weather){drawWeatherButton(paint);return;}
     if(onDock){drawDockButton(paint);return;}
     if(onBar&&id>=1&&id<=9){drawBarButton(paint);return;}
+    if(onBar&&id>=pluginButtonBase&&id<pluginButtonBase+pluginBarSlots){drawPluginButton(paint);return;}
     if(onTool&&id>=setting+100&&id<setting+106&&page==4){drawGalleryButton(paint);return;}
     if(sample){drawMaterialChoice(paint);return;}
     if(onSettingsBody&&GetPropW(item.hwndItem,L"DesktopExtension.SettingToggle")){

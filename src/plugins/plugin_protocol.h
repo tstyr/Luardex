@@ -37,6 +37,7 @@ struct PluginItem {
     std::wstring id;   // Button only.
     double value{};    // Number only.
     std::optional<COLORREF> color;
+    bool operator==(const PluginItem&) const=default;
 };
 // The whole list is refused if one item is invalid, so that a mistake is not half drawn.
 std::optional<std::vector<PluginItem>> parsePluginItems(const winrt::Windows::Data::Json::JsonObject& result,
