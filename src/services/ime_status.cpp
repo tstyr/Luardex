@@ -35,6 +35,12 @@ std::optional<bool> immJapaneseMode(ImeFocus focus) {
     return open != 0 && (conversion & IME_CMODE_NATIVE) != 0;
 }
 
+bool recentInput() {
+    LASTINPUTINFO last{sizeof(last)};
+    // Without the answer, keep reading as if there was input.
+    return !GetLastInputInfo(&last) || imeInputRecent(GetTickCount(), last.dwTime);
+}
+
 HWND trayBridge() {
     const auto taskbar = FindWindowW(L"Shell_TrayWnd", nullptr);
     DWORD explorer{}, owner{};
@@ -67,17 +73,16 @@ public:
         if (SUCCEEDED(automation_->CreateCacheRequest(&names_))) names_->AddProperty(UIA_NamePropertyId);
     }
 
-    std::optional<bool> read(ImeFocus focus) {
+    std::optional<bool> read(ImeFocus focus, bool input) {
         if (focus_ != focus) {
             focus_ = focus;
-            rescanAt_ = 0;
+            scannedAt_ = 0;
         }
 
         // Finding Explorer's input-mode element is costlier than reading the retained element.
-        constexpr ULONGLONG shellRescanMs = 1000;
         const auto now = ticks();
-        if (now >= rescanAt_) {
-            rescanAt_ = now + shellRescanMs;
+        if (!scannedAt_ || now - scannedAt_ >= (input ? imeRescanMs : imeIdleRescanMs)) {
+            scannedAt_ = now;
             if (const auto mode = shellMode()) return mode;
         } else if (modeElement_) {
             BSTR name{};
@@ -86,7 +91,7 @@ public:
             SysFreeString(name);
             if (mode) return mode;
             modeElement_.Reset();
-            rescanAt_ = 0;
+            scannedAt_ = 0;
         }
 
         // Meltype may keep its IMM context open regardless of the mode shown in Explorer.
@@ -137,7 +142,7 @@ private:
     ComPtr<IUIAutomationElement> root_, modeElement_;
     HWND bridge_{};
     std::optional<ImeFocus> focus_;
-    ULONGLONG rescanAt_{};
+    ULONGLONG scannedAt_{};
     bool meltype_{};
 };
 }
@@ -193,20 +198,29 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
         constexpr auto activeInterval = std::chrono::milliseconds(100);
         const auto requested = [this] { return pending_.has_value(); };
         bool active = false;
+        std::optional<ImeFocus> readFocus; // What the last read was for.
         while (!stop.stop_requested()) {
             if (active) wake_.wait_for(lock, stop, activeInterval, requested);
             else wake_.wait(lock, stop, requested);
             if (stop.stop_requested()) break;
+            const bool asked = requested();
             pending_.reset();
 
             lock.unlock();
             const auto focus = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
-            const auto status = focus ? reader.read(*focus) : std::nullopt;
+            const bool input = recentInput();
+            if (!asked && !input && focus == readFocus) {
+                lock.lock();
+                active = focus.has_value();
+                continue;
+            }
+            const auto status = focus ? reader.read(*focus, input) : std::nullopt;
             const auto current = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
             lock.lock();
 
             active = current.has_value();
             if (current != focus || stop.stop_requested()) continue;
+            readFocus = focus;
             const auto next = focus ? std::optional{Result{*focus, status}} : std::nullopt;
             if (result_ == next) continue;
             result_ = next;
