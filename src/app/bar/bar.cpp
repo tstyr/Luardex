@@ -17,7 +17,7 @@ void App::measureBar() {
     const std::array<std::wstring,9> captions{L"検索",L"タスクビュー",
         media.title.empty()?L"メディア":media.title,
         L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram),clockCaption,
-        snapshot.notices.empty()?L"通知":L"通知 "+std::to_wstring(snapshot.notices.size()),L"操作",L"壁紙",forecast.current.empty()?L"天気":forecast.current};
+        snapshot.notices.empty()?L"通知":L"通知 "+std::to_wstring(snapshot.notices.size()),L"操作",L"",forecast.current.empty()?L"天気":forecast.current};
     if(!measuredMediaWidth||measuredMediaTitle!=media.title){
         measuredMediaTitle=media.title;
         const int titleWidth=MulDiv(ui::textWidth(media.title,font),96,std::max(1,p(96)));
@@ -25,7 +25,7 @@ void App::measureBar() {
             std::clamp(titleWidth+mediaTitleLeftInset+mediaTitleRightInset+2,79,207);
     }
     const int clockWidth=additionalClockCount()>1?114:86;
-    const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,measuredMediaWidth,99,clockWidth,48,iconButtonWidth,iconButtonWidth,108};
+    const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,measuredMediaWidth,99,clockWidth,48,iconButtonWidth,0,108};
     const int maximum=std::max(p(160),std::min(p(960),width(screen.rcMonitor)-p(32)));
     const bool reserveTray=trayStarted&&maximum>=p(clockWidth+iconButtonWidth+cfg.spacing*2+38);
     const int regularMaximum=maximum-(reserveTray?p(38):0);

@@ -152,7 +152,9 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
     }
     case 15:{
         HMENU menu=CreatePopupMenu();
-        for(int i=1;i<=9;++i)if(std::find(cfg.modules.begin(),cfg.modules.end(),i)==cfg.modules.end())AppendMenuW(menu,MF_STRING,i,modules[i-1]);
+        for(int i=1;i<=9;++i)
+            if(i!=retiredWallpaperModule&&std::find(cfg.modules.begin(),cfg.modules.end(),i)==cfg.modules.end())
+                AppendMenuW(menu,MF_STRING,i,modules[i-1]);
         POINT cursor{};GetCursorPos(&cursor);
         int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,tool,nullptr);
         DestroyMenu(menu);

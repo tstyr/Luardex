@@ -31,7 +31,7 @@ void checkConfig(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
     const auto fixture = directory / "input.json";
     const auto exported = directory / "exported.json";
-    writeFixture(fixture, R"({"light":true,"uiScale":600,"surfaceOpacity":20,"modules":[3,3,1,2.5,0,10]})");
+    writeFixture(fixture, R"({"light":true,"uiScale":600,"surfaceOpacity":20,"modules":[3,3,8,1,2.5,0,10]})");
 
     dx::Config legacy;
     require(dx::Config::importFrom(fixture, legacy), "could not read legacy settings without schemaVersion");
