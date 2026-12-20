@@ -38,4 +38,23 @@ std::string barStateRecord(UINT previous);
 bool restoreBarState(const fs::path& path, const BarState& bar);
 // An auto-hidden taskbar that is not slid out shows no more than `sliver` pixels on its monitor.
 bool taskbarTucked(RECT taskbar, RECT monitor, LONG sliver);
+
+// The shell as last seen: the process behind the primary taskbar, and every taskbar window in any order.
+struct ShellSnapshot {
+    DWORD pid{};
+    ULONGLONG created{};
+    std::vector<UINT_PTR> trays;
+};
+enum class ShellChange { none, trays, restarted };
+// restarted: another Explorer process, which knows none of our app bars. trays: the same process with other
+// taskbar windows, for example after a monitor change, so the app bars are still registered. Showing or
+// hiding the taskbars reorders them, which is no change at all.
+inline ShellChange shellChange(const ShellSnapshot& before, ShellSnapshot now) {
+    if (!now.pid) return ShellChange::none; // No primary taskbar to compare with yet.
+    if (before.pid != now.pid || before.created != now.created) return ShellChange::restarted;
+    auto old = before.trays;
+    std::sort(old.begin(), old.end());
+    std::sort(now.trays.begin(), now.trays.end());
+    return old == now.trays ? ShellChange::none : ShellChange::trays;
+}
 }

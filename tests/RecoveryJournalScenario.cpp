@@ -309,8 +309,20 @@ void checkAbsentAndUnreadable() {
 }
 }
 
+void checkShellChange() {
+    const ShellSnapshot before{5, 100, {10, 20}};
+    require(shellChange(before, {5, 100, {20, 10}}) == ShellChange::none, "reordered taskbars must be no change");
+    require(shellChange(before, {5, 100, {10, 30}}) == ShellChange::trays, "a replaced taskbar is not a restart");
+    require(shellChange(before, {5, 100, {10}}) == ShellChange::trays, "a removed taskbar is not a restart");
+    require(shellChange(before, {6, 200, {30}}) == ShellChange::restarted, "another process is a restart");
+    require(shellChange(before, {5, 200, {10, 20}}) == ShellChange::restarted, "a reused process id is a restart");
+    require(shellChange(before, {0, 0, {20}}) == ShellChange::none, "no primary taskbar decides nothing");
+    require(shellChange({}, before) == ShellChange::restarted, "the first taskbar ever seen is a new shell");
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 2;
+    checkShellChange();
     checkParsing();
     checkFiles(argv[1]);
     checkBarState(argv[1]);

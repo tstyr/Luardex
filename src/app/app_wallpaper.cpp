@@ -84,7 +84,15 @@ void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
 void App::policy() {
     auto active=GetForegroundWindow();
     const bool foregroundFull=tracker.fullscreen(active);
-    const bool monitorFull=foregroundFull&&MonitorFromWindow(active,MONITOR_DEFAULTTONULL)==monitor;
+    const auto activeMonitor=MonitorFromWindow(active,MONITOR_DEFAULTTONULL);
+    // Focus on another monitor leaves a full-screen window on the primary one as it was.
+    if(foregroundFull&&activeMonitor==monitor)fullscreenWindow=active;
+    else if(activeMonitor==monitor||!tracker.fullscreen(fullscreenWindow)||
+        MonitorFromWindow(fullscreenWindow,MONITOR_DEFAULTTONULL)!=monitor)fullscreenWindow=nullptr;
+    // A window on another virtual desktop is still "visible", but no longer on screen.
+    else if(int cloaked{};SUCCEEDED(DwmGetWindowAttribute(fullscreenWindow,DWMWA_CLOAKED,&cloaked,sizeof(cloaked)))&&cloaked)
+        fullscreenWindow=nullptr;
+    const bool monitorFull=fullscreenWindow!=nullptr;
     const bool suppress=monitorFull||locked||screenOff||sleeping;
     if (full!=suppress) {
         full=suppress;
