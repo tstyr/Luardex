@@ -60,7 +60,7 @@ void App::layoutWeatherHours(RECT area) {
     const auto earlier=GetDlgItem(dropdown,detail+weatherEarlier);
     const auto later=GetDlgItem(dropdown,detail+weatherLater);
     const int right=area.right-p(weatherPanelInset);
-    const int top=weatherY(126,height(area));
+    const int top=weatherY(126,height(area))+dropdownVisual.contentOffset;
     for(const auto& [button,x]:{std::pair{earlier,right-p(56)},std::pair{later,right-p(28)}}){
         SetWindowPos(button,nullptr,x,top,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
         ShowWindow(button,limit?SW_SHOWNA:SW_HIDE);

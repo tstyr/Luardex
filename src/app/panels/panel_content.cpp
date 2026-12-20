@@ -219,6 +219,8 @@ void App::panelWidgets(bool refresh) {
     }
     for(auto ctrl:panelChildren)DestroyWindow(ctrl);
     panelChildren.clear();list=nullptr;slider=nullptr;
+    dropdownVisual.restingControls.clear();
+    dropdownVisual.contentOffset=0;
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -432,10 +434,20 @@ void App::panelCommand(int id,int event) {
         EnableWindow(GetDlgItem(dropdown,detail+7),SendMessageW(list,LB_GETCURSEL,0,0)>=0);
 }
 
-void App::drawDropdown(HDC dc,RECT area) {
+void App::drawDropdown(HDC dc,RECT area,int contentOffset) {
     const auto& c=palette();
-    ui::fill(dc,area,dropdownGlass?paintKey:c.base);
+    const auto background=dropdownGlass?paintKey:c.base;
+    ui::fill(dc,area,background);
+    drawDropdownContent(dc,area);
+    if(contentOffset>0&&contentOffset<height(area)&&
+        BitBlt(dc,0,contentOffset,width(area),height(area)-contentOffset,dc,0,0,SRCCOPY)){
+        ui::fill(dc,{0,0,area.right,contentOffset},background);
+    }
     if(!dropdownGlass)ui::card(dc,area,p(cfg.corner),CLR_INVALID,c.line);
+}
+
+void App::drawDropdownContent(HDC dc,RECT area) {
+    const auto& c=palette();
     if(panel==Panel::closed)return;
     if(panel==Panel::calendar){drawCalendar(dc,area);return;}
     if(panel==Panel::weather){drawWeather(dc,area);return;}
