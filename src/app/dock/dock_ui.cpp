@@ -83,9 +83,9 @@ void App::refreshWindows() {
     dockItems=std::move(next);
     if(!sameSlots){
         hoverDock(-1);
-        magnifyStart=0;
-        magnification.clear();
-        magnifyFrom.clear();
+        dockUi.magnificationStarted=0;
+        dockUi.magnification.clear();
+        dockUi.magnificationFrom.clear();
         for (HWND hwnd:dockChildren)DestroyWindow(hwnd);
         dockChildren.clear();
         dockChildren.push_back(button(dock,L"アプリ一覧",dockId,0,0,0));
@@ -111,7 +111,7 @@ void App::layoutDock() {
     const int slot=std::clamp((width(screen.rcMonitor)-p(42))/count,p(25),p(58));
     const int w=2*p(11)+slot*count,h=p(67),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
     dockRect={x,bottom-h,x+w,bottom};
-    SetWindowPos(dock,HWND_TOPMOST,x,bottom-h+static_cast<int>(dockOffset),w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+    SetWindowPos(dock,HWND_TOPMOST,x,bottom-h+static_cast<int>(dockUi.offset),w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     crop(dock,w,h,p(22));
     for(int i=0;i<static_cast<int>(dockChildren.size());++i)
         SetWindowPos(dockChildren[i],nullptr,p(11)+i*slot,p(3),slot,h-p(7),SWP_NOACTIVATE|SWP_NOZORDER);
@@ -122,27 +122,27 @@ void App::refreshDockVisibility() {
     if(!dock||!bar)return;
     // With room reserved, maximized windows end above the Dock, so they do not collapse it.
     bool overlap=tracker.overlaps(dockRect,dynamicDockSpace());
-    if(overlap!=dockOverlap)log(overlap?L"Dock overlap":L"Dock clear");
-    dockOverlap=overlap;
-    dockPresence=dockState({full,cfg.dockAlways,dockOverlap,dockForced,dockMenuOpen});
+    if(overlap!=dockUi.overlap)log(overlap?L"Dock overlap":L"Dock clear");
+    dockUi.overlap=overlap;
+    dockPresence=dockState({full,cfg.dockAlways,dockUi.overlap,dockUi.forced,dockUi.menuOpen});
     const bool show=dockVisible(dockPresence);
-    if(show!=dockShown){
-        dockShown=show;
+    if(show!=dockUi.shown){
+        dockUi.shown=show;
         if(show){
-            if(!IsWindowVisible(dock))dockOffset=p(65);
+            if(!IsWindowVisible(dock))dockUi.offset=p(65);
             ShowWindow(dock,SW_SHOWNOACTIVATE);
             layoutDock();
         } else hoverDock(-1);
-        dockFrom=dockOffset;dockTo=show?0.0:static_cast<double>(p(68));dockStart=ticks();
+        dockUi.from=dockUi.offset;dockUi.to=show?0.0:static_cast<double>(p(68));dockUi.animationStarted=ticks();
         if(!dockMotionEnabled()||full){
-            dockOffset=dockTo;dockStart=0;
+            dockUi.offset=dockUi.to;dockUi.animationStarted=0;
             if(!show){ShowWindow(dock,SW_HIDE);dockSurface.hide();}else layoutDock();
         }else SetTimer(bar,dockTimer,10,nullptr);
         log(show?L"Dock shown":L"Dock hidden");
     }
-    if(!full&&((dockOverlap&&!cfg.dockAlways)||panel!=Panel::closed))
+    if(!full&&((dockUi.overlap&&!cfg.dockAlways)||panel!=Panel::closed))
         SetTimer(bar,edgeTimer,60,nullptr);
-    else {KillTimer(bar,edgeTimer);edgeSince=0;dockForced=false;}
+    else {KillTimer(bar,edgeTimer);dockUi.edgeSince=0;dockUi.forced=false;}
     updateDockSpace();
 }
 LONG App::dockEdge() const {
@@ -161,7 +161,7 @@ void App::updateDockSpace() {
     const auto wanted=dockSpaceWanted(dockPresence);
     if(!wanted){dockSpace.reset();KillTimer(bar,dockSpaceTimer);return;}
     // Either button, so that swapped mouse buttons count as a drag too.
-    const bool busy=dockStart!=0||((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000)!=0;
+    const bool busy=dockUi.animationStarted!=0||((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000)!=0;
     if(dockSpace.update(*wanted,dockRegistered,busy,ticks())){
         if(*wanted)reserveDock();else unreserveDock();
         layoutDock();
@@ -220,10 +220,10 @@ void App::selectDock(int at) {
         menu.add(static_cast<UINT>(1+i),windowText(item.windows[i]));
     POINT point{};GetCursorPos(&point);
     hoverDock(-1);
-    dockMenuOpen=true;SetForegroundWindow(dock);
+    dockUi.menuOpen=true;SetForegroundWindow(dock);
     const int choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
     PostMessageW(dock,WM_NULL,0,0);
-    dockMenuOpen=false;
+    dockUi.menuOpen=false;
     if(choice>0&&static_cast<size_t>(choice)<=item.windows.size())activate(item.windows[choice-1]);
     refreshDockVisibility();
 }
@@ -240,9 +240,9 @@ void App::contextDock(int at) {
     if(item.windows.size()==1)menu.add(3,L"ウィンドウを閉じる");
     if(pin!=cfg.pins.end()){menu.add(4,L"左へ移動");menu.add(5,L"右へ移動");}
     POINT point{};GetCursorPos(&point);
-    dockMenuOpen=true;SetForegroundWindow(dock);
+    dockUi.menuOpen=true;SetForegroundWindow(dock);
     const UINT choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
-    dockMenuOpen=false;
+    dockUi.menuOpen=false;
     if(choice==1){
         if(pin!=cfg.pins.end())cfg.pins.erase(pin);
         else if(cfg.pins.size()<24)cfg.pins.push_back(item.exe);
@@ -254,7 +254,7 @@ void App::contextDock(int at) {
     if(choice){dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();}
 }
 void App::closePreview() {
-    dockPreviewDue=0;
+    dockUi.previewDue=0;
     if(bar)KillTimer(bar,dockPreviewTimer);
     hideTip(dockTip);
     if(previewImage&&IsWindowVisible(previewImage))ShowWindow(previewImage,SW_HIDE);
@@ -263,8 +263,8 @@ void App::closePreview() {
     previewSource=nullptr;
 }
 HWND App::dockPreviewSource() const {
-    if(dockHover<=0||static_cast<size_t>(dockHover)>dockItems.size())return nullptr;
-    const auto& windows=dockItems[dockHover-1].windows;
+    if(dockUi.hovered<=0||static_cast<size_t>(dockUi.hovered)>dockItems.size())return nullptr;
+    const auto& windows=dockItems[dockUi.hovered-1].windows;
     const auto canPreview=[](HWND hwnd){return IsWindowVisible(hwnd)&&!IsIconic(hwnd);};
     if(previewSource&&std::find(windows.begin(),windows.end(),previewSource)!=windows.end()&&canPreview(previewSource))
         return previewSource;
@@ -272,9 +272,9 @@ HWND App::dockPreviewSource() const {
     return found==windows.end()?nullptr:*found;
 }
 void App::showDockPreview() {
-    if(dockHover<0||static_cast<size_t>(dockHover)>=dockChildren.size()||!dockShown||dockMenuOpen||GetCapture())return;
+    if(dockUi.hovered<0||static_cast<size_t>(dockUi.hovered)>=dockChildren.size()||!dockUi.shown||dockUi.menuOpen||GetCapture())return;
     RECT anchor{};
-    if(!GetWindowRect(dockChildren[dockHover],&anchor))return;
+    if(!GetWindowRect(dockChildren[dockUi.hovered],&anchor))return;
     const auto source=dockPreviewSource();
     closePreview();
     if(source&&!preview)preview=window(previewClass,L"Dock プレビュー",WS_POPUP,WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST);
@@ -283,7 +283,7 @@ void App::showDockPreview() {
         if(previewImage)SetWindowLongPtrW(previewImage,GWLP_HWNDPARENT,reinterpret_cast<LONG_PTR>(preview));
     }
     previewSource=source;
-    dockTip.lines[0]=windowText(dockChildren[dockHover]);
+    dockTip.lines[0]=windowText(dockChildren[dockUi.hovered]);
     const int availableWidth=width(screen.rcMonitor)-2*p(9);
     const int inset=p(5),outerRadius=p(11),innerRadius=std::max(0,outerRadius-inset);
     const int w=std::min(p(244),availableWidth),imageHeight=p(116),h=imageHeight+2*inset;
@@ -338,7 +338,7 @@ bool App::dockMotionEnabled() const {
 void App::updateDockHover() {
     int at=-1;
     POINT point{};
-    if(!exiting&&dockShown&&!dockMenuOpen&&GetCursorPos(&point)){
+    if(!exiting&&dockUi.shown&&!dockUi.menuOpen&&GetCursorPos(&point)){
         const auto hit=WindowFromPoint(point);
         if(hit&&(hit==dock||GetParent(hit)==dock||dockSurface.isInputWindow(hit))){
             // Not ChildWindowFromPointEx: the see-through part of an item counts as outside the Dock there.
@@ -352,65 +352,65 @@ void App::updateDockHover() {
     hoverDock(at);
 }
 void App::hoverDock(int at) {
-    if(at==dockHover)return;
+    if(at==dockUi.hovered)return;
     closePreview();
-    const auto old=dockHover;
-    dockHover=at;
+    const auto old=dockUi.hovered;
+    dockUi.hovered=at;
     if(old>=0)InvalidateRect(dockChildren[old],nullptr,FALSE);
     if(at>=0){
         InvalidateRect(dockChildren[at],nullptr,FALSE);
-        dockPreviewDue=ticks()+dockPreviewDelay;
+        dockUi.previewDue=ticks()+dockPreviewDelay;
         SetTimer(bar,dockPreviewTimer,dockPreviewDelay,nullptr);
     }
-    if(magnification.size()!=dockChildren.size())magnification.assign(dockChildren.size(),0);
+    if(dockUi.magnification.size()!=dockChildren.size())dockUi.magnification.assign(dockChildren.size(),0);
     if(full||!dockMotionEnabled()){
-        magnifyStart=0;
-        for(size_t i=0;i<magnification.size();++i){
+        dockUi.magnificationStarted=0;
+        for(size_t i=0;i<dockUi.magnification.size();++i){
             const auto target=dockMagnification(static_cast<int>(i),at);
-            if(magnification[i]==target)continue;
-            magnification[i]=target;
+            if(dockUi.magnification[i]==target)continue;
+            dockUi.magnification[i]=target;
             InvalidateRect(dockChildren[i],nullptr,FALSE);
         }
         return;
     }
     if(at>=0){
         // A new hover keeps only its own icon enlarged during the transition.
-        for(size_t i=0;i<magnification.size();++i){
-            if(i==static_cast<size_t>(at)||magnification[i]==0)continue;
-            magnification[i]=0;
+        for(size_t i=0;i<dockUi.magnification.size();++i){
+            if(i==static_cast<size_t>(at)||dockUi.magnification[i]==0)continue;
+            dockUi.magnification[i]=0;
             InvalidateRect(dockChildren[i],nullptr,FALSE);
         }
     }
-    magnifyFrom=magnification;
-    magnifyStart=ticks();
+    dockUi.magnificationFrom=dockUi.magnification;
+    dockUi.magnificationStarted=ticks();
     SetTimer(bar,dockTimer,10,nullptr);
 }
 void App::animateDock() {
     const auto now=ticks();
-    if(dockStart){
-        const auto age=now-dockStart;
-        dockOffset=dockFrom+(dockTo-dockFrom)*ui::ease(static_cast<double>(age)/ui::dockDuration);
+    if(dockUi.animationStarted){
+        const auto age=now-dockUi.animationStarted;
+        dockUi.offset=dockUi.from+(dockUi.to-dockUi.from)*ui::ease(static_cast<double>(age)/ui::dockDuration);
         if(age>=ui::dockDuration){
-            dockStart=0;
-            if(!dockShown){ShowWindow(dock,SW_HIDE);dockSurface.hide();}
+            dockUi.animationStarted=0;
+            if(!dockUi.shown){ShowWindow(dock,SW_HIDE);dockSurface.hide();}
         }
-        if(dockShown||dockStart)SetWindowPos(dock,nullptr,dockRect.left,dockRect.top+static_cast<int>(dockOffset),
+        if(dockUi.shown||dockUi.animationStarted)SetWindowPos(dock,nullptr,dockRect.left,dockRect.top+static_cast<int>(dockUi.offset),
             0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         syncSurface(dock);
     }
-    if(magnifyStart){
-        const auto age=now-magnifyStart;
+    if(dockUi.magnificationStarted){
+        const auto age=now-dockUi.magnificationStarted;
         const auto blend=ui::ease(static_cast<double>(age)/ui::hoverDuration);
-        for(size_t i=0;i<magnification.size()&&i<dockChildren.size();++i){
-            const double ending=dockMagnification(static_cast<int>(i),dockHover);
-            const auto value=magnifyFrom[i]+(ending-magnifyFrom[i])*blend;
-            if(std::abs(value-magnification[i])>.009||(age>=ui::hoverDuration&&value!=magnification[i])){
-                magnification[i]=value;InvalidateRect(dockChildren[i],nullptr,FALSE);
+        for(size_t i=0;i<dockUi.magnification.size()&&i<dockChildren.size();++i){
+            const double ending=dockMagnification(static_cast<int>(i),dockUi.hovered);
+            const auto value=dockUi.magnificationFrom[i]+(ending-dockUi.magnificationFrom[i])*blend;
+            if(std::abs(value-dockUi.magnification[i])>.009||(age>=ui::hoverDuration&&value!=dockUi.magnification[i])){
+                dockUi.magnification[i]=value;InvalidateRect(dockChildren[i],nullptr,FALSE);
             }
         }
-        if(age>=ui::hoverDuration)magnifyStart=0;
+        if(age>=ui::hoverDuration)dockUi.magnificationStarted=0;
     }
-    if(!dockStart&&!magnifyStart)KillTimer(bar,dockTimer);
+    if(!dockUi.animationStarted&&!dockUi.magnificationStarted)KillTimer(bar,dockTimer);
 }
 void App::reorderDock(int from,int to) {
     if(from<=0||to<=0||from==to||static_cast<size_t>(std::max(from,to))>dockItems.size())return;
@@ -431,7 +431,7 @@ void App::drawDockButton(const ButtonPaint& paint) {
     const auto id=paint.id;
     const auto isHover=paint.hover;
     const auto at=id-dockId;
-    const auto scale=at>=0&&static_cast<size_t>(at)<magnification.size()?magnification[at]:0.0;
+    const auto scale=at>=0&&static_cast<size_t>(at)<dockUi.magnification.size()?dockUi.magnification[at]:0.0;
     const int size=std::clamp(p(ui::dockIcon)+static_cast<int>(std::lround(p(ui::dockIconHover-ui::dockIcon)*scale)),p(14),std::max(p(14),width(r)-p(3)));
     const int mid=width(r)/2,bottom=height(r)-p(2);
     if(at==0){

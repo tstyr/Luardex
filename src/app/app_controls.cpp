@@ -51,26 +51,26 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         }
         if(msg==WM_MOUSELEAVE)app.updateDockHover();
         if(msg==WM_LBUTTONDOWN||msg==WM_RBUTTONDOWN)app.closePreview();
-        if(msg==WM_LBUTTONDOWN){app.dragDock=GetDlgCtrlID(hwnd)-dockId;GetCursorPos(&app.dragOrigin);app.dragActive=false;}
-        if(msg==WM_MOUSEMOVE&&app.dragDock>0&&(w&MK_LBUTTON)){
+        if(msg==WM_LBUTTONDOWN){app.dockUi.dragItem=GetDlgCtrlID(hwnd)-dockId;GetCursorPos(&app.dockUi.dragOrigin);app.dockUi.dragActive=false;}
+        if(msg==WM_MOUSEMOVE&&app.dockUi.dragItem>0&&(w&MK_LBUTTON)){
             POINT cursor{};GetCursorPos(&cursor);
-            if(!app.dragActive&&(std::abs(cursor.x-app.dragOrigin.x)>app.p(8)||std::abs(cursor.y-app.dragOrigin.y)>app.p(8))){
-                app.dragActive=true;app.dockMenuOpen=true;app.closePreview();
+            if(!app.dockUi.dragActive&&(std::abs(cursor.x-app.dockUi.dragOrigin.x)>app.p(8)||std::abs(cursor.y-app.dockUi.dragOrigin.y)>app.p(8))){
+                app.dockUi.dragActive=true;app.dockUi.menuOpen=true;app.closePreview();
             }
         }
         if(msg==WM_LBUTTONUP){
-            const int source=std::exchange(app.dragDock,-1);
-            if(std::exchange(app.dragActive,false)){
+            const int source=std::exchange(app.dockUi.dragItem,-1);
+            if(std::exchange(app.dockUi.dragActive,false)){
                 POINT cursor{};GetCursorPos(&cursor);
                 const auto hit=childAt(app.dock,cursor);
                 const int insertion=hit?GetDlgCtrlID(hit)-dockId:-1;
-                app.dockMenuOpen=false;
+                app.dockUi.menuOpen=false;
                 SendMessageW(hwnd,WM_CANCELMODE,0,0);
                 if(insertion>0)app.reorderDock(source,insertion);
                 return 0;
             }
         }
-        if(msg==WM_CAPTURECHANGED&&app.dragActive){app.dragActive=false;app.dockMenuOpen=false;app.dragDock=-1;}
+        if(msg==WM_CAPTURECHANGED&&app.dockUi.dragActive){app.dockUi.dragActive=false;app.dockUi.menuOpen=false;app.dockUi.dragItem=-1;}
         if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
@@ -229,7 +229,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const bool onSettingsBody=onTool&&ownParent==settingsBody.window;
     const bool isNav=onTool&&id>=nav&&id<nav+static_cast<int>(pages.size());
     const bool selected=isNav&&id==nav+page;
-    const bool isHover=onDock?id-dockId==dockHover:
+    const bool isHover=onDock?id-dockId==dockUi.hovered:
         tracksButtonHover(item.hwndItem)&&GetPropW(item.hwndItem,buttonHover)!=nullptr;
     const bool pressed=(item.itemState&ODS_SELECTED)!=0;
     const bool focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)&&
