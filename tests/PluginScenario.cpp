@@ -1,0 +1,274 @@
+// Manifest, protocol and process-host checks. Arguments: test plugin, hello sample, counter sample,
+// the samples folder and a scratch folder.
+#include "plugins/plugin_host.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+
+using namespace dx;
+using winrt::Windows::Data::Json::JsonObject;
+using winrt::Windows::Data::Json::JsonValue;
+
+namespace {
+void require(bool value, const std::string& message) {
+    if (value) return;
+    std::fprintf(stderr, "plugins: %s\n", message.c_str());
+    std::exit(1);
+}
+void write(const fs::path& path, std::string_view bytes) {
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    require(output.good(), "could not write a fixture");
+}
+std::string manifest(std::string_view id = "test.plugin.one", std::string_view entry = "plugin.exe",
+    std::string_view extra = "") {
+    return "{\"manifestVersion\":1,\"apiVersion\":0,\"name\":\"Test\",\"version\":\"1.2.3\",\"id\":\"" +
+        std::string(id) + "\",\"entry\":\"" + std::string(entry) + "\",\"contributes\":[\"topbar\"]" +
+        std::string(extra) + "}";
+}
+
+void checkManifests(const fs::path& folder) {
+    fs::create_directories(folder);
+    write(folder / "plugin.exe", "x");
+    const auto good = parsePluginManifest(manifest(), folder);
+    require(good.manifest && good.error.empty(), "a valid manifest was refused");
+    require(good.manifest->id == L"test.plugin.one" && good.manifest->offers(L"topbar") &&
+        !good.manifest->offers(L"widget") && !good.manifest->has(L"events:theme"), "manifest fields");
+    require(parsePluginManifest("\xEF\xBB\xBF" + manifest(), folder).manifest.has_value(), "a BOM was refused");
+
+    const auto refused = [&](const std::string& json, const char* what) {
+        const auto result = parsePluginManifest(json, folder);
+        require(!result.manifest && !result.error.empty(), std::string("accepted: ") + what);
+    };
+    refused("", "nothing");
+    refused("[1]", "a list");
+    refused("{\"manifestVersion\":2}", "a newer manifest");
+    refused(manifest() + std::string(pluginManifestBytes, ' '), "a huge file");
+    refused(manifest("test.plugin.one\xff"), "invalid UTF-8");
+    for (const auto* id : {"one", "Upper.case", "test..twice", ".test.a", "test.-a", "test.a-", "test.a b"})
+        refused(manifest(id), id);
+    for (const auto* entry : {"C:/Windows/System32/cmd.exe", "/plugin.exe", "../plugin.exe", "sub/../../x.exe",
+             "plugin.dll", "plugin.exe:stream.exe", "missing.exe", ""})
+        refused(manifest("test.plugin.one", entry), entry);
+    refused(manifest("test.plugin.one", "plugin.exe", ",\"permissions\":[\"files:read\"]"), "an unknown permission");
+    refused(manifest("test.plugin.one", "plugin.exe", ",\"permissions\":\"events:theme\""), "a permission text");
+    std::string other = manifest();
+    other.replace(other.find("\"apiVersion\":0"), 14, "\"apiVersion\":1");
+    refused(other, "a newer API");
+    other = manifest();
+    other.replace(other.find("1.2.3"), 5, "1.2");
+    refused(other, "a two-part version");
+
+    const auto root = folder / "discover";
+    for (const auto* name : {"a", "b", "c"}) fs::create_directories(root / name);
+    for (const auto* name : {"a", "b"}) {
+        write(root / name / "plugin.exe", "x");
+        write(root / name / "plugin.json", manifest("test.same.id"));
+    }
+    const auto found = discoverPlugins(root);
+    require(found.size() == 3 && found[0].manifest && !found[1].manifest && !found[2].manifest,
+        "discovery: one plugin, one repeated id, one folder without a manifest");
+    require(discoverPlugins(folder / "nowhere").empty(), "a missing plugin folder is empty");
+}
+
+void checkProtocol() {
+    using Kind = PluginMessage::Kind;
+    const auto kind = [](std::string_view line, Kind expected) {
+        const auto message = parsePluginMessage(line);
+        return message && message->kind == expected;
+    };
+    require(kind(R"({"jsonrpc":"2.0","id":1,"result":{}})", Kind::response), "response");
+    require(kind(R"({"jsonrpc":"2.0","id":1,"error":{"code":1}})", Kind::failure), "failure");
+    require(kind(R"({"jsonrpc":"2.0","method":"log","params":{}})", Kind::notification), "notification");
+    require(kind(R"({"jsonrpc":"2.0","id":7,"method":"x"})", Kind::request), "request");
+    for (const auto* line : {"", "x", "[]", R"({"id":1,"result":{}})", R"({"jsonrpc":"2.0"})",
+             R"({"jsonrpc":"2.0","id":1,"result":3})", R"({"jsonrpc":"2.0","method":5})"})
+        require(!parsePluginMessage(line), std::string("accepted: ") + line);
+    require(!parsePluginMessage(std::string(pluginLineBytes + 1, ' ')), "an oversized line");
+    require(!pluginJsonTooDeep(R"({"a":"[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[\"{{"})"), "brackets inside text");
+    require(pluginJsonTooDeep(std::string(pluginJsonDepth + 1, '[')), "deep nesting");
+    parsePluginMessage(R"({"jsonrpc":"2.0","id":1,"result":{"v":1e999}})"); // Must return, not throw.
+
+    const auto items = [](const wchar_t* json) {
+        std::wstring error;
+        return parsePluginItems(JsonObject::Parse(json), error);
+    };
+    const auto all = items(LR"({"items":[{"type":"text","text":"a","color":"#10A0ff"},
+        {"type":"icon","glyph":"\uE700"},{"type":"number","value":2.5,"unit":"%"},
+        {"type":"button","id":"go.now","label":"Go"}]})");
+    require(all && all->size() == 4 && (*all)[0].color == RGB(0x10, 0xa0, 0xff) && (*all)[2].value == 2.5 &&
+        (*all)[3].id == L"go.now", "the four item types");
+    for (const auto* json : {LR"({})", LR"({"items":{}})", LR"({"items":[1]})", LR"({"items":[{"type":"image"}]})",
+             LR"({"items":[{"type":"text","text":""}]})", LR"({"items":[{"type":"text","text":"a","color":"red"}]})",
+             LR"({"items":[{"type":"icon","glyph":"A"}]})", LR"({"items":[{"type":"number","value":"2"}]})",
+             LR"({"items":[{"type":"button","id":"Bad Id","label":"x"}]})",
+             LR"({"items":[{"type":"text","text":"a\nb"}]})",
+             LR"({"items":[{},{},{},{},{},{},{},{},{}]})"})
+        require(!items(json), "an invalid item list was accepted");
+}
+
+struct Fixture {
+    fs::path testPlugin, scratch;
+    PluginManifest make(const std::string& mode) const {
+        const auto folder = scratch / mode;
+        fs::create_directories(folder);
+        fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(folder / "mode.txt", mode);
+        write(folder / "plugin.json", manifest("test.plugin.one", "plugin.exe", ",\"permissions\":[\"events:window\"]"));
+        auto loaded = loadPluginManifest(folder);
+        require(loaded.manifest.has_value(), "fixture manifest");
+        return *loaded.manifest;
+    }
+};
+PluginLimits quick() {
+    PluginLimits limits;
+    limits.startMs = 5000; // A first start can be slow under a virus scanner.
+    limits.requestMs = 1500;
+    limits.stopMs = 300;
+    return limits;
+}
+bool gone(DWORD pid, DWORD wait = 3000) {
+    const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) return true;
+    const bool ended = WaitForSingleObject(process, wait) == WAIT_OBJECT_0;
+    CloseHandle(process);
+    return ended;
+}
+template <class Done> bool eventually(Done done) {
+    for (int i = 0; i < 300; ++i) {
+        if (done()) return true;
+        Sleep(10);
+    }
+    return false;
+}
+
+void checkWellBehaved(const Fixture& fixture) {
+    PluginProcess plugin(fixture.make("ok"), quick());
+    require(plugin.start() && plugin.running(), "start");
+    const auto items = plugin.render(L"topbar");
+    require(items && items->size() == 1 && (*items)[0].text == L"ok", "render");
+    require(!plugin.render(L"widget") && plugin.running(), "a target the manifest does not list is not asked for");
+    require(plugin.sendEvent(L"window.changed", JsonObject{}), "a permitted event");
+    require(!plugin.sendEvent(L"theme.changed", JsonObject{}) && !plugin.sendEvent(L"window", JsonObject{}),
+        "events without permission are not sent");
+    const DWORD pid = plugin.processId();
+    plugin.stop();
+    require(!plugin.running() && gone(pid) && plugin.error().empty(), "stop");
+    require(!plugin.render(L"topbar") && !plugin.start() && plugin.processId() == pid,
+        "a stopped plugin is not launched again");
+
+    PluginProcess asks(fixture.make("asks"), quick());
+    require(asks.start() && asks.render(L"topbar") && asks.running(), "a request from the plugin is declined");
+}
+
+void checkFailures(const Fixture& fixture) {
+    for (const auto* mode : {"crash", "wrong-api", "init-error", "init-type"}) {
+        PluginProcess plugin(fixture.make(mode), quick());
+        require(!plugin.start() && !plugin.error().empty(), std::string("started: ") + mode);
+        require(eventually([&] { return !plugin.running(); }), std::string("still running: ") + mode);
+    }
+    {
+        // Nesting past the limit and a number that does not fit end the plugin, not the host.
+        PluginProcess deep(fixture.make("deep"), quick());
+        require(deep.start() && !deep.render(L"topbar") && !deep.error().empty(), "deep nesting from a plugin");
+    }
+    {
+        PluginProcess plugin(fixture.make("leak-output"), quick());
+        SetEnvironmentVariableW(L"LUARDEX_TEST_HOST_PID", std::to_wstring(GetCurrentProcessId()).c_str());
+        require(plugin.start(), "leak-output start");
+        const auto lines = plugin.takeLog();
+        require(lines.size() == 1, "the plugin copied its output pipe into the host");
+        const ULONGLONG before = ticks();
+        plugin.stop(); // Would never return if the reader were simply joined.
+        require(ticks() - before < 5000, "stop with a pipe end held elsewhere");
+        CloseHandle(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::wcstoull(lines[0].c_str(), nullptr, 10))));
+    }
+    for (const auto* mode : {"exit-mid", "hang", "garbage", "long-line", "bad-items", "huge-number", "chatty"}) {
+        PluginProcess plugin(fixture.make(mode), quick());
+        require(plugin.start(), std::string("start: ") + mode);
+        const DWORD pid = plugin.processId();
+        const ULONGLONG before = ticks();
+        require(!plugin.render(L"topbar") && !plugin.error().empty(), std::string("rendered: ") + mode);
+        require(ticks() - before < 5000, std::string("the host waited too long: ") + mode);
+        require(gone(pid), std::string("still running: ") + mode);
+    }
+    {
+        PluginProcess plugin(fixture.make("flood"), quick());
+        require(plugin.start() && plugin.sendAction(L"go"), "flood start");
+        require(eventually([&] { return !plugin.running(); }) && !plugin.error().empty(), "a flood is ended");
+    }
+    {
+        PluginProcess plugin(fixture.make("deaf"), quick());
+        require(plugin.start(), "deaf start");
+        JsonObject data;
+        data.SetNamedValue(L"padding", JsonValue::CreateStringValue(winrt::hstring(std::wstring(2000, L'x'))));
+        const ULONGLONG before = ticks();
+        for (int i = 0; i < 200 && plugin.sendEvent(L"window.changed", data); ++i) {}
+        require(ticks() - before < 5000 && !plugin.error().empty(), "writing to a plugin that stopped reading");
+    }
+    {
+        PluginProcess plugin(fixture.make("ignore-shutdown"), quick());
+        require(plugin.start(), "ignore-shutdown start");
+        const DWORD pid = plugin.processId();
+        plugin.stop();
+        require(gone(pid), "a plugin that ignores shutdown is ended");
+    }
+    {
+        PluginProcess plugin(fixture.make("child"), quick());
+        require(plugin.start() && plugin.render(L"topbar"), "child start");
+        const auto lines = plugin.takeLog();
+        require(lines.size() == 1, "the log line");
+        const DWORD grandchild = std::wcstoul(lines[0].c_str(), nullptr, 10);
+        require(grandchild != 0 && !gone(grandchild, 0), "the plugin started a process");
+        plugin.stop();
+        require(gone(grandchild), "what the plugin started ends with it");
+    }
+}
+
+PluginManifest sample(const fs::path& samples, const fs::path& scratch, const wchar_t* name, const fs::path& program) {
+    const auto folder = scratch / name;
+    fs::create_directories(folder);
+    fs::copy_file(program, folder / program.filename(), fs::copy_options::overwrite_existing);
+    fs::copy_file(samples / name / L"plugin.json", folder / L"plugin.json", fs::copy_options::overwrite_existing);
+    auto loaded = loadPluginManifest(folder);
+    require(loaded.manifest.has_value(), "a sample manifest was refused");
+    return *loaded.manifest;
+}
+
+void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::path& hello, const fs::path& counter) {
+    PluginProcess greeting(sample(samples, scratch, L"hello", hello), quick());
+    require(greeting.start(), "hello start");
+    const auto first = greeting.render(L"topbar");
+    require(first && first->size() == 3 && (*first)[1].text == L"Hello", "hello render");
+    require(greeting.sendAction(L"greet") && eventually([&] { return greeting.takeInvalidated(); }), "hello action");
+    const auto second = greeting.render(L"topbar");
+    require(second && (*second)[1].text == L"こんにちは", "hello after the button");
+
+    PluginProcess widget(sample(samples, scratch, L"counter", counter), quick());
+    require(widget.start(), "counter start");
+    JsonObject theme;
+    theme.SetNamedValue(L"light", JsonValue::CreateBooleanValue(true));
+    require(widget.sendEvent(L"theme.changed", theme), "counter event");
+    require(!widget.sendEvent(L"media.changed", JsonObject{}), "an event without permission");
+    require(widget.sendAction(L"add") && widget.sendAction(L"add"), "counter actions");
+    const auto items = widget.render(L"widget");
+    require(items && items->size() == 4 && (*items)[0].text == L"light theme" && (*items)[1].value == 2, "counter render");
+}
+}
+
+int wmain(int argc, wchar_t** argv) {
+    require(argc == 6, "expected: test-plugin hello counter samples-folder scratch-folder");
+    winrt::init_apartment();
+    const fs::path scratch{argv[5]};
+    std::error_code error;
+    fs::remove_all(scratch, error);
+    fs::create_directories(scratch);
+    checkManifests(scratch / L"manifests");
+    checkProtocol();
+    const Fixture fixture{argv[1], scratch / L"modes"};
+    checkWellBehaved(fixture);
+    checkFailures(fixture);
+    checkSamples(argv[4], scratch / L"samples", argv[2], argv[3]);
+    return 0;
+}

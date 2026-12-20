@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.counter",
+  "name": "Counter widget",
+  "version": "0.1.0",
+  "entry": "LuardexCounterPlugin.exe",
+  "contributes": ["widget"],
+  "permissions": ["events:theme"]
+}

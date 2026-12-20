@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.hello",
+  "name": "Hello World",
+  "version": "0.1.0",
+  "entry": "LuardexHelloPlugin.exe",
+  "contributes": ["topbar"],
+  "permissions": []
+}

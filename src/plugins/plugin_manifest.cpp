@@ -1,0 +1,148 @@
+#include "plugins/plugin_manifest.h"
+#include "plugins/plugin_protocol.h"
+#include <fstream>
+
+namespace dx {
+using namespace winrt::Windows::Data::Json;
+namespace {
+struct Invalid { std::wstring reason; };
+[[noreturn]] void refuse(std::wstring reason) { throw Invalid{std::move(reason)}; }
+
+bool lowerOrDigit(wchar_t c) { return (c>=L'a'&&c<=L'z')||(c>=L'0'&&c<=L'9'); }
+// Two or more dot-separated parts of a-z, 0-9 and inner hyphens: "io.github.someone.hello".
+bool validId(std::wstring_view id) {
+    if(id.size()<3||id.size()>64)return false;
+    size_t parts=0,start=0;
+    for(size_t at=0;at<=id.size();++at){
+        if(at<id.size()&&id[at]!=L'.'){
+            if(!lowerOrDigit(id[at])&&id[at]!=L'-')return false;
+            continue;
+        }
+        if(at==start||id[start]==L'-'||id[at-1]==L'-')return false;
+        ++parts;start=at+1;
+    }
+    return parts>=2;
+}
+bool validVersion(std::wstring_view version) {
+    int parts=1,digits=0;
+    for(const wchar_t c:version){
+        if(c>=L'0'&&c<=L'9'){if(++digits>6)return false;}
+        else if(c==L'.'&&digits){++parts;digits=0;}
+        else return false;
+    }
+    return parts==3&&digits>0;
+}
+std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit) {
+    if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::String)
+        refuse(std::wstring(L"missing text field: ")+key);
+    const std::wstring value{json.GetNamedString(key)};
+    if(value.empty()||value.size()>limit||std::any_of(value.begin(),value.end(),[](wchar_t c){return c<32;}))
+        refuse(std::wstring(L"invalid value: ")+key);
+    return value;
+}
+std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,std::initializer_list<std::wstring_view> allowed) {
+    std::vector<std::wstring> result;
+    if(!json.HasKey(key))return result;
+    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key);
+    for(const auto& value:json.GetNamedArray(key)){
+        if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not a list of text: ")+key);
+        std::wstring item{value.GetString()};
+        if(std::find(allowed.begin(),allowed.end(),std::wstring_view(item))==allowed.end())
+            refuse(std::wstring(L"unknown value in ")+key);
+        if(std::find(result.begin(),result.end(),item)!=result.end())refuse(std::wstring(L"repeated value in ")+key);
+        result.push_back(std::move(item));
+    }
+    return result;
+}
+bool inside(const fs::path& folder,const fs::path& file) {
+    auto at=file.begin();
+    for(const auto& part:folder){
+        if(part.empty())continue; // A trailing separator.
+        if(at==file.end()||!equal(at->native(),part.native()))return false;
+        ++at;
+    }
+    return at!=file.end();
+}
+// A relative .exe that is still inside the folder after links are resolved.
+fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
+    const fs::path relative{entry};
+    if(relative.has_root_path()||entry.find(L':')!=std::wstring::npos)refuse(L"entry must be relative");
+    for(const auto& part:relative)if(part==L"..")refuse(L"entry must not leave the plugin folder");
+    if(!equal(relative.extension().native(),L".exe"))refuse(L"entry must be an .exe file");
+    std::error_code error;
+    const auto resolved=fs::canonical(folder/relative,error);
+    if(error||!fs::is_regular_file(resolved,error))refuse(L"entry not found");
+    if(!inside(folder,resolved))refuse(L"entry resolves outside the plugin folder");
+    return resolved;
+}
+}
+
+bool PluginManifest::has(std::wstring_view permission) const {
+    return std::find(permissions.begin(),permissions.end(),permission)!=permissions.end();
+}
+bool PluginManifest::offers(std::wstring_view target) const {
+    return std::find(contributes.begin(),contributes.end(),target)!=contributes.end();
+}
+
+PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {
+    PluginManifestResult result;
+    result.folder=folder;
+    try{
+        if(json.size()>pluginManifestBytes)refuse(L"plugin.json is too large");
+        if(json.starts_with("\xEF\xBB\xBF"))json.remove_prefix(3);
+        if(pluginJsonTooDeep(json))refuse(L"plugin.json is nested too deeply");
+        const auto wide=pluginWide(json);
+        JsonObject object{nullptr};
+        if(!wide||!JsonObject::TryParse(*wide,object))refuse(L"plugin.json is not a UTF-8 JSON object");
+        if(!object.HasKey(L"manifestVersion")||object.GetNamedNumber(L"manifestVersion",0)!=1)
+            refuse(L"unsupported manifestVersion");
+        if(!object.HasKey(L"apiVersion")||object.GetNamedNumber(L"apiVersion",-1)!=pluginApiVersion)
+            refuse(L"unsupported apiVersion");
+        PluginManifest manifest;
+        manifest.id=text(object,L"id",64);
+        if(!validId(manifest.id))refuse(L"invalid id");
+        manifest.name=text(object,L"name",64);
+        manifest.version=text(object,L"version",20);
+        if(!validVersion(manifest.version))refuse(L"version must be three numbers, such as 1.0.0");
+        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget"});
+        manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
+        std::error_code error;
+        manifest.folder=fs::canonical(folder,error);
+        if(error)refuse(L"plugin folder not found");
+        manifest.entry=entryInside(manifest.folder,text(object,L"entry",200));
+        result.manifest=std::move(manifest);
+    }catch(const Invalid& invalid){result.error=invalid.reason;}
+    catch(const winrt::hresult_error&){result.error=L"plugin.json could not be read";}
+    catch(const std::exception&){result.error=L"plugin.json could not be read";}
+    return result;
+}
+
+PluginManifestResult loadPluginManifest(const fs::path& folder) {
+    std::ifstream input(folder/L"plugin.json",std::ios::binary);
+    if(!input)return {std::nullopt,L"plugin.json not found",folder};
+    std::string bytes(pluginManifestBytes+1,'\0');
+    input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(input.gcount()));
+    return parsePluginManifest(bytes,folder);
+}
+
+std::vector<PluginManifestResult> discoverPlugins(const fs::path& root) {
+    std::vector<fs::path> folders;
+    std::error_code error;
+    for(fs::directory_iterator at(root,error),end;!error&&at!=end;at.increment(error))
+        if(at->is_directory(error))folders.push_back(at->path());
+    std::sort(folders.begin(),folders.end());
+    std::vector<PluginManifestResult> results;
+    std::vector<std::wstring> ids;
+    for(const auto& folder:folders){
+        auto result=loadPluginManifest(folder);
+        if(result.manifest){
+            if(std::find(ids.begin(),ids.end(),result.manifest->id)!=ids.end())
+                result={std::nullopt,L"another folder already uses this id",folder};
+            else ids.push_back(result.manifest->id);
+        }
+        results.push_back(std::move(result));
+    }
+    return results;
+}
+}

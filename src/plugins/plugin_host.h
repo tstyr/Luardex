@@ -1,0 +1,64 @@
+#pragma once
+#include "plugins/plugin_manifest.h"
+#include "plugins/plugin_protocol.h"
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
+
+// Runs one plugin as a child process. Separating processes keeps a crash or hang of the plugin out of the
+// app; it is not a sandbox, and the plugin has the user's rights. Every call blocks for at most its timeout,
+// so a caller with a window makes these calls from a worker thread. One thread uses a PluginProcess.
+namespace dx {
+struct PluginLimits {
+    DWORD startMs{3000},requestMs{500},stopMs{500};
+    size_t queuedLines{256};                 // More unread messages than this ends the plugin.
+    size_t memoryBytes{256ull*1024*1024};    // Per process.
+    DWORD processes{4};                      // The plugin and what it starts.
+};
+
+class PluginProcess {
+public:
+    explicit PluginProcess(PluginManifest manifest,PluginLimits limits={});
+    ~PluginProcess() { stop(); }
+    PluginProcess(const PluginProcess&)=delete;
+    PluginProcess& operator=(const PluginProcess&)=delete;
+
+    bool start();  // Launches and agrees on the API version. Once per object, whatever the outcome.
+    std::optional<std::vector<PluginItem>> render(std::wstring_view target); // "topbar" or "widget"
+    // Refused without the matching permission: "theme.changed" needs "events:theme".
+    bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
+    bool sendAction(std::wstring_view buttonId);
+    void stop();
+
+    bool running() const;
+    DWORD processId() const { return pid_; }
+    bool takeInvalidated(); // The plugin asked to be rendered again.
+    std::vector<std::wstring> takeLog();
+    std::wstring error() const;
+
+private:
+    std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
+        const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout);
+    bool send(std::string line);
+    void handle(const PluginMessage& message);
+    void drain();
+    void fail(std::wstring reason); // Records the first reason and ends the plugin's processes.
+    void readLoop();
+    void writeLoop();
+
+    PluginManifest manifest_;
+    PluginLimits limits_;
+    HANDLE job_{},process_{},input_{},output_{};
+    DWORD pid_{};
+    int nextId_{};
+    bool invalidated_{},started_{};
+    std::vector<std::wstring> log_;
+    mutable std::mutex mutex_;
+    std::condition_variable received_,queued_;
+    std::deque<std::string> incoming_,outgoing_;
+    bool readerDone_{},stopping_{};
+    std::wstring error_;
+    std::thread reader_,writer_;
+};
+}

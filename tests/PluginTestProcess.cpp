@@ -1,0 +1,115 @@
+// A plugin that misbehaves on request: the first line of mode.txt in its folder says how.
+#include "luardex_plugin.h"
+
+#include <fstream>
+
+namespace {
+void respond(const luardex::JsonObject& request, const luardex::JsonObject& result) {
+    luardex::JsonObject reply;
+    reply.SetNamedValue(L"id", request.GetNamedValue(L"id"));
+    reply.SetNamedValue(L"result", result);
+    luardex::write(reply);
+}
+void raw(const luardex::JsonObject& request, const std::string& result) {
+    const int id = static_cast<int>(request.GetNamedNumber(L"id"));
+    std::cout << "{\"jsonrpc\":\"2.0\",\"id\":" << id << ",\"result\":" << result << "}\n" << std::flush;
+}
+// Gives the host a copy of this process's output pipe, which ending the job does not close.
+void leakOutput() {
+    wchar_t value[32]{};
+    GetEnvironmentVariableW(L"LUARDEX_TEST_HOST_PID", value, 32);
+    const HANDLE host = OpenProcess(PROCESS_DUP_HANDLE, FALSE, std::wcstoul(value, nullptr, 10));
+    HANDLE copy{};
+    if (host && DuplicateHandle(GetCurrentProcess(), GetStdHandle(STD_OUTPUT_HANDLE), host, &copy, 0, FALSE,
+            DUPLICATE_SAME_ACCESS))
+        luardex::log(std::to_wstring(reinterpret_cast<uintptr_t>(copy)));
+    if (host) CloseHandle(host);
+}
+DWORD startSleeper() {
+    wchar_t exe[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring command = L"\"" + std::wstring(exe) + L"\" --sleep";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(exe, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &child))
+        return 0;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return child.dwProcessId;
+}
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--sleep") {
+        Sleep(60000);
+        return 0;
+    }
+    std::string mode;
+    std::getline(std::ifstream("mode.txt"), mode);
+    if (mode == "crash") return 3;
+    winrt::init_apartment();
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        luardex::JsonObject message{nullptr};
+        if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
+        const std::wstring method{message.GetNamedString(L"method", L"")};
+        if (method == L"initialize") {
+            if (mode == "init-error") {
+                std::cout << "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{}}\n" << std::flush;
+                continue;
+            }
+            if (mode == "init-type") {
+                raw(message, "{\"apiVersion\":\"0\"}");
+                continue;
+            }
+            if (mode == "leak-output") leakOutput();
+            luardex::JsonObject result;
+            result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
+            respond(message, result);
+            if (mode == "deaf") Sleep(60000);
+        } else if (method == L"render") {
+            if (mode == "huge-number") {
+                raw(message, "{\"items\":[{\"type\":\"number\",\"value\":1e999}]}");
+                continue;
+            }
+            if (mode == "deep") {
+                raw(message, "{\"items\":[],\"x\":" + std::string(32000, '[') + std::string(32000, ']') + "}");
+                continue;
+            }
+            if (mode == "chatty") {
+                // Never answers, but keeps the host busy with requests that are slow to read.
+                const std::string request = "{\"jsonrpc\":\"2.0\",\"id\":900,\"method\":\"x\",\"params\":{\"pad\":\"" +
+                    std::string(20000, 'a') + "\"}}\n";
+                for (int i = 0; i < 32; ++i) std::cout << request;
+                std::cout << std::flush;
+                while (std::getline(std::cin, line)) std::cout << request << std::flush;
+                return 0;
+            }
+            if (mode == "exit-mid") return 4;
+            if (mode == "hang") Sleep(60000);
+            if (mode == "garbage") std::cout << "not a message\n" << std::flush;
+            if (mode == "long-line") std::cout << std::string(100000, 'a') << std::flush;
+            if (mode == "asks") {
+                luardex::JsonObject request;
+                request.SetNamedValue(L"id", luardex::JsonValue::CreateNumberValue(900));
+                request.SetNamedValue(L"method", luardex::JsonValue::CreateStringValue(L"host.readFile"));
+                luardex::write(request);
+            }
+            if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
+            luardex::Items items;
+            if (mode == "bad-items") items.icon(L'A');
+            else items.text(L"ok");
+            luardex::JsonObject result;
+            result.SetNamedValue(L"items", items.list());
+            respond(message, result);
+        } else if (method == L"action" && mode == "flood") {
+            for (int i = 0; i < 2000; ++i) luardex::log(L"flood");
+        } else if (method == L"shutdown" && mode != "ignore-shutdown") {
+            break;
+        }
+    }
+    if (mode == "ignore-shutdown") Sleep(60000);
+    return 0;
+}

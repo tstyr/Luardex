@@ -180,6 +180,27 @@ if(BUILD_TESTING)
   set_property(TARGET TaskbarPeekScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME taskbar-peek COMMAND TaskbarPeekScenario)
   set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
+  # Plugin host library, sample plugins and their checks. Nothing here is part of the app yet.
+  add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp)
+  add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
+  add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
+  add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
+  foreach(plugin_target PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+    target_compile_features(${plugin_target} PRIVATE cxx_std_20)
+    target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+    target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
+    set_property(TARGET ${plugin_target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
+  endforeach()
+  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+    target_include_directories(${plugin_program} PRIVATE sdk/cpp)
+  endforeach()
+  add_dependencies(PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+  add_test(NAME plugin-host COMMAND PluginScenario $<TARGET_FILE:PluginTestProcess>
+    $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
+    "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>")
+  set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
 endif()
 
 
