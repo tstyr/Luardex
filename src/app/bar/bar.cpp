@@ -1,6 +1,32 @@
 #include "app/app.h"
-
 namespace dx {
+void App::updateImeIndicator() {
+    if (!imeIndicator.button || !IsWindowVisible(bar)) return;
+    const auto focus = foregroundJapaneseIme();
+    if (focus && !imeReader && !imeReaderFailed) {
+        try {
+            imeReader = std::make_unique<ImeStatusReader>(bar, imeStatusReady);
+        } catch (const std::system_error&) {
+            imeReaderFailed = true;
+            log(L"IME status worker could not start");
+        }
+    }
+    if (focus && imeReader) imeReader->request(*focus);
+    applyImeIndicator();
+}
+
+void App::applyImeIndicator() {
+    if (!imeIndicator.button) return;
+    const auto focus = foregroundJapaneseIme();
+    const auto next = focus && imeReader ? imeReader->mode(*focus) : std::nullopt;
+    if (imeJapanese == next) return;
+    const bool visibilityChanged = imeJapanese.has_value() != next.has_value();
+    imeJapanese = next;
+    SetWindowTextW(imeIndicator.button, next ? (*next ? L"あ" : L"A") : L"");
+    if (visibilityChanged) measureBar();
+    InvalidateRect(imeIndicator.button, nullptr, FALSE);
+}
+
 int App::currentBarRadius() const {
     return p(ui::capsuleHeight)/2;
 }
@@ -9,6 +35,7 @@ void App::measureBar() {
     constexpr int iconButtonWidth=44;
     const auto previous=barItems;
     const auto previousTray=trayButtons;
+    const auto previousIme=imeIndicator;
     const auto previousPlugins=pluginButtons;
     const auto& media=snapshot.media;
     clock=clockText();
@@ -28,7 +55,10 @@ void App::measureBar() {
     const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,measuredMediaWidth,99,clockWidth,48,iconButtonWidth,0,108};
     const int maximum=std::max(p(160),std::min(p(960),width(screen.rcMonitor)-p(32)));
     const bool reserveTray=trayStarted&&maximum>=p(clockWidth+iconButtonWidth+cfg.spacing*2+38);
-    const int regularMaximum=maximum-(reserveTray?p(38):0);
+    const int trayReserve = reserveTray ? p(38) : 0;
+    const int imeWidth = imeJapanese && maximum - trayReserve >= p(clockWidth + iconButtonWidth + cfg.spacing * 2 + 32)
+        ? p(32) : 0;
+    const int regularMaximum = maximum - trayReserve - imeWidth;
     int total=p(cfg.spacing*2);
     for (size_t i=0;i<barItems.size();++i) {
         auto& item=barItems[i]; item.size=0;
@@ -46,11 +76,15 @@ void App::measureBar() {
         add(id);
     }
     add(5);add(7);
+    imeIndicator.pos = total - p(cfg.spacing);
+    imeIndicator.size = imeWidth;
+    total += imeWidth;
     total=measurePluginButtons(total,maximum);
     total=measureTrayButtons(total,maximum);
     if(motion.targetWidth()==total&&(!motion.active()||animationsEnabled())){
         const auto samePlacement=[](const auto& a,const auto& b){return a.pos==b.pos&&a.size==b.size;};
         const bool moved=!std::equal(previous.begin(),previous.end(),barItems.begin(),samePlacement)||
+            !samePlacement(previousIme,imeIndicator)||
             !std::equal(previousTray.begin(),previousTray.end(),trayButtons.begin(),samePlacement)||
             !std::equal(previousPlugins.begin(),previousPlugins.end(),pluginButtons.begin(),samePlacement);
         if(moved)layoutBar();
@@ -89,7 +123,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-surfaceStart);
     }
     struct Placement { HWND window; RECT bounds; UINT flags; };
-    std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+1> placements{};
+    std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+2> placements{};
     size_t count{};
     RECT dirty{};
     constexpr UINT moveFlags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOCOPYBITS|SWP_NOREDRAW;
@@ -113,6 +147,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         UnionRect(&dirty,&dirty,&next);
     };
     for(const auto& item:barItems)place(item);
+    place(imeIndicator);
     for(const auto& item:pluginButtons)place(item);
     for(const auto& item:trayButtons)place(item);
     if(count){

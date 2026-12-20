@@ -25,7 +25,7 @@ add_executable(DesktopExtension WIN32
   src/app/tool/settings_pane.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
-  src/services/services.cpp src/services/config.cpp src/services/media_session.cpp
+  src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
@@ -166,12 +166,13 @@ if(BUILD_TESTING)
   add_test(NAME tray-apps COMMAND TrayAppScenario --self-test)
   set_tests_properties(tray-apps PROPERTIES TIMEOUT 30)
 
-  add_executable(ControlInputScenario tests/ControlInputScenario.cpp src/graphics/glass.cpp src/resources/app.manifest)
+  add_executable(ControlInputScenario tests/ControlInputScenario.cpp src/graphics/glass.cpp
+    src/services/ime_status.cpp src/resources/app.manifest)
   target_compile_features(ControlInputScenario PRIVATE cxx_std_20)
   target_compile_definitions(ControlInputScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(ControlInputScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET ControlInputScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(ControlInputScenario PRIVATE user32 comctl32 gdi32)
+  target_link_libraries(ControlInputScenario PRIVATE user32 comctl32 gdi32 imm32 ole32 oleaut32 uuid uiautomationcore)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
 

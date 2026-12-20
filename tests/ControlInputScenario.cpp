@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "graphics/control_input.h"
+#include "services/ime_status.h"
 #include "graphics/glass.h"
 
 #include <algorithm>
@@ -156,6 +157,21 @@ void checkGlassPresses(const wchar_t* className) {
     DestroyWindow(content);
 }
 
+void checkImeLabels() {
+    require(dx::shellJapaneseMode(L"トレイ入力インジケーター Meltype: 日本語 (クリックで英数)") == true,
+        "Meltype Japanese mode must use the shell status");
+    require(dx::shellJapaneseMode(L"トレイ入力インジケーター Meltype: 英数 (クリックで日本語)") == false,
+        "Meltype alphanumeric mode must override the IMM status");
+    require(dx::shellJapaneseMode(L"トレイ入力インジケーター ひらがな") == true,
+        "hiragana from the Windows indicator is Japanese input");
+    require(dx::shellJapaneseMode(L"トレイ入力インジケーター 直接入力") == false,
+        "direct input from the Windows indicator is alphanumeric input");
+    require(!dx::shellJapaneseMode(L"トレイ入力インジケーター 日本語\r\nMeltype\r\n"),
+        "the profile branding item must not be read as a mode");
+    require(!dx::shellJapaneseMode(L"Meltype: 日本語"),
+        "ordinary tray applications must not be read as the system indicator");
+}
+
 void checkSeekRequests(HWND parent) {
     const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_NOTICKS,
         0, 0, 280, 31, parent, reinterpret_cast<HMENU>(2), GetModuleHandleW(nullptr), nullptr);
@@ -196,6 +212,7 @@ int main() {
     require(parent != nullptr, "message-only window creation failed");
     checkButtonPresses(parent);
     checkSeekRequests(parent);
+    checkImeLabels();
     checkChildAtPoint(parent);
     DestroyWindow(parent);
     checkGlassPresses(type.lpszClassName);

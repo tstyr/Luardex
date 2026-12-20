@@ -67,6 +67,7 @@ void App::timer(UINT_PTR id) {
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
+        updateImeIndicator();
         if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
             refreshRadioPanel=false;
             if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}
@@ -539,6 +540,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
+    case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool&&!toolClosing)syncSurface(tool);
