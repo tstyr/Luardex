@@ -118,7 +118,7 @@ void App::shutdown() {
     if(cardBrush)DeleteObject(cardBrush);
     if(clearBrush)DeleteObject(clearBrush);
     for(auto handle:{font,bold,heading,smallFont,hero,mono}) if(handle)DeleteObject(handle);
-    for(auto& [name,handle]:icons)if(handle)DestroyIcon(handle);
+    icons.clear();
     dockImages.clear();
     ui::releaseResources();
 }

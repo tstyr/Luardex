@@ -29,9 +29,7 @@ HWND App::button(HWND parent,const wchar_t* text,int id,int x,int y,int w,int h)
 }
 
 HICON App::icon(const std::wstring& path) {
-    if (auto found=icons.find(path);found!=icons.end()) return found->second;
-    if (icons.size()>=160 || path.empty()) return nullptr;
-    return icons.emplace(path,targetIcon(path)).first->second;
+    return icons.get(path,targetIcon);
 }
 
 bool App::tracksButtonHover(HWND target) const {

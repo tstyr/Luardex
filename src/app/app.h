@@ -21,6 +21,7 @@
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
 #include "graphics/icon_images.h"
+#include "graphics/icon_cache.h"
 #include "services/system_data.h"
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
@@ -312,7 +313,7 @@ private:
     std::vector<DockItem> dockItems;
     std::vector<AppItem> results;
     std::vector<unsigned> noticeIds;
-    std::unordered_map<std::wstring,HICON> icons;
+    IconCache icons;
     DockImages dockImages;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
