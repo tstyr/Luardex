@@ -7,18 +7,19 @@ inline constexpr wchar_t dockIndicatorClass[] = L"DesktopExtension.DockIndicator
 inline constexpr wchar_t dropdownClass[] = L"DesktopExtension.Dropdown";
 inline constexpr wchar_t reserveClass[] = L"DesktopExtension.Reserve";
 inline constexpr wchar_t tipClass[]=L"DesktopExtension.Tooltip";
+inline constexpr wchar_t launcherViewportClass[]=L"DesktopExtension.LauncherViewport";
 inline constexpr wchar_t previewClass[] = L"DesktopExtension.Preview";
 inline constexpr int previewCloseId = 1;
 inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewport";
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
 // A running instance receives routes by number, so new names go at the end.
-inline constexpr std::array<std::wstring_view,28> routes{L"settings",L"search",L"apps",L"control",L"media",
+inline constexpr std::array<std::wstring_view,29> routes{L"settings",L"search",L"apps",L"control",L"media",
     L"notifications",L"wallpaper",L"weather",L"monitor",L"mixer",L"gallery",L"dock",
     L"settings-general",L"settings-appearance",L"settings-bar",L"settings-dock",L"settings-wallpaper",
     L"settings-widgets",L"settings-media",L"settings-notifications",L"settings-weather",L"settings-monitor",
     L"settings-shortcuts",L"settings-performance",L"settings-recovery",L"settings-about",L"calendar",
-    L"settings-plugins"};
+    L"settings-plugins",L"settings-launcher"};
 inline unsigned routeNumber(const std::wstring& name) {
     auto found=std::find(routes.begin(),routes.end(),name);
     return found==routes.end()?0u:static_cast<unsigned>(found-routes.begin())+1;
@@ -33,6 +34,12 @@ inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTim
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
+inline constexpr int gridBackId=setting+95, gridClearId=680, gridFilterId=681,
+    gridOrderId=682, gridModeId=683, gridScrollId=684, gridRecentId=700;
+inline constexpr UINT_PTR launcherScrollTimer=19;
+inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launcherMotionSetting=222,
+    launcherSmoothSetting=223, launcherFavoritesSetting=224, launcherIconSetting=240,
+    launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginToggle=120, pluginListLimit=32;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.

@@ -6,6 +6,9 @@
 
 ## 最近の追加
 
+- F14 ランチャー刷新の第1段階。実アプリを使う検索、連続スクロール、表示領域を基準にした項目の再利用、グリッドとリスト、履歴、お気に入り、専用設定を実装。 [設計](design/launcher-lunar-glass.md) · [Issue #142](https://github.com/tstyr/Luardex/issues/142)
+- F14 の残件は、実背景をぼかす素材、画面内の検索・フォルダー遷移演出、仮想フォルダーとドラッグ整理、全DPI・複数画面・高Hzの実機検証。
+
 - 通知領域の常駐アプリ表示と設定を追加。 [操作・取得範囲・検証](tray-apps.md) · [Issue #67](https://github.com/tstyr/DesktopExtension/issues/67)
 
 ## alpha.5 の差分と検証

@@ -140,7 +140,7 @@ void App::refreshDockVisibility() {
     bool overlap=tracker.overlaps(dockRect,dynamicDockSpace());
     if(overlap!=dockUi.overlap)log(overlap?L"Dock overlap":L"Dock clear");
     dockUi.overlap=overlap;
-    dockPresence=dockState({full,cfg.dockAlways,dockUi.overlap,dockUi.forced,dockUi.menuOpen});
+    dockPresence=dockState({full,cfg.dockAlways,dockUi.overlap,dockUi.forced,dockUi.menuOpen||(tool&&toolType==Tool::apps)});
     const bool show=dockVisible(dockPresence);
     if(show!=dockUi.shown){
         dockUi.shown=show;
@@ -223,7 +223,7 @@ public:
 void App::selectDock(int at) {
     closePreview();
     if(at==0){
-        if(tool&&toolType==Tool::apps)closeTool();
+        if(tool&&toolType==Tool::apps&&!toolClosing)closeTool();
         else showTool(Tool::apps);
         return;
     }

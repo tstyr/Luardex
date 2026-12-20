@@ -253,7 +253,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
-    ui::fill(dc,r,background);
+    ui::fill(dc,r,onTool&&toolType==Tool::apps?launcherBackground():background);
     if (onBar && id == imeIndicatorId) {
         ui::label(dc, caption, r, font, c.quiet, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         return;
