@@ -401,6 +401,9 @@ private:
         std::wstring parentQuery;
     };
     HWND gridViewport{},gridScroll{},gridTooltip{};
+    int gridThumbGrab{-1}; // Where the pointer holds the scroll thumb, while it is dragged.
+    bool gridScrollHover{};
+    static LRESULT CALLBACK gridScrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::array<HWND,4> gridRecentButtons{};
     std::vector<HWND> gridButtons;
     std::vector<AppItem> gridMatches,gridRecent;

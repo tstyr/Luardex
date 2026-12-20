@@ -17,6 +17,54 @@ int rank(const List& items,Predicate match) {
 }
 }
 
+// The launcher's scroll bar keeps the standard control for its range and accessibility, and draws
+// and drags the thumb like the settings panes do.
+LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    RECT area{};GetClientRect(hwnd,&area);
+    const int inset=app.p(4),track=std::max(0L,area.bottom-inset*2),minimum=app.p(32);
+    const auto thumb=app.gridLayout.thumb(track,minimum,app.gridOffset);
+    switch(msg){
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:{
+        PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
+        const auto& c=app.palette();
+        const auto background=app.launcherBackground();
+        bufferedPaint(dc,ps.rcPaint,[&](HDC output){
+            ui::fill(output,area,background);
+            const int thickness=app.p(app.gridScrollHover||app.gridThumbGrab>=0?8:6);
+            const int left=(area.right-thickness)/2,top=inset+thumb.top;
+            ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,app.gridThumbGrab>=0?c.accent:
+                ui::mix(background,c.quiet,app.gridScrollHover?.82:.55));
+        });
+        EndPaint(hwnd,&ps);return 0;
+    }
+    case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:{
+        const int y=GET_Y_LPARAM(l)-inset;
+        app.gridThumbGrab=y>=thumb.top&&y<thumb.top+thumb.length?y-thumb.top:thumb.length/2;
+        SetCapture(hwnd);
+        app.scrollGrid(app.gridLayout.offsetAt(y-app.gridThumbGrab,track,minimum),false);
+        InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    }
+    case WM_MOUSEMOVE:{
+        if(app.gridThumbGrab>=0)
+            app.scrollGrid(app.gridLayout.offsetAt(GET_Y_LPARAM(l)-inset-app.gridThumbGrab,track,minimum),false);
+        else if(!app.gridScrollHover){
+            TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};TrackMouseEvent(&tracking);
+            app.gridScrollHover=true;InvalidateRect(hwnd,nullptr,FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:app.gridScrollHover=false;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_LBUTTONUP:case WM_CANCELMODE:
+        if(GetCapture()==hwnd)ReleaseCapture();
+        return 0;
+    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_NCDESTROY:RemoveWindowSubclass(hwnd,gridScrollSkin,key);break;
+    }
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
 COLORREF App::launcherBackground() const {
     return opaque?palette().base:materialFor(true).tone;
 }
@@ -52,7 +100,11 @@ void App::buildLauncher() {
         WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
     if(gridViewport)toolChildren.push_back(gridViewport);
     gridScroll=child(tool,L"SCROLLBAR",L"アプリ一覧のスクロール",gridScrollId,0,0,1,1,SBS_VERT,false);
-    if(gridScroll)toolChildren.push_back(gridScroll);
+    gridThumbGrab=-1;gridScrollHover=false;
+    if(gridScroll){
+        toolChildren.push_back(gridScroll);
+        SetWindowSubclass(gridScroll,gridScrollSkin,1,reinterpret_cast<DWORD_PTR>(this));
+    }
     gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
         CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,tool,nullptr,instance(),nullptr);
     if(gridTooltip){
@@ -234,7 +286,9 @@ void App::showGridOffset(int offset) {
     if(gridScroll){
         SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS,0,std::max(0,gridLayout.totalHeight()-1),
             static_cast<UINT>(gridLayout.height),gridOffset};
-        SetScrollInfo(gridScroll,SB_CTL,&info,TRUE);
+        // The control would draw its own face at once, so it is only told to repaint.
+        SetScrollInfo(gridScroll,SB_CTL,&info,FALSE);
+        InvalidateRect(gridScroll,nullptr,FALSE);
     }
 }
 

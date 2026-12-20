@@ -32,5 +32,16 @@ int main() {
     require(grid.last(81)==12&&grid.poolSize()==12,"visible range includes the partially clipped row");
     require(grid.bounds(2,0).right==361,"fractional column widths fill the viewport");
     require(dx::launcher::measure(0,0,0,0,1,false).poolSize()>=1,"a tiny work area keeps one slot");
+    // 1000 rows of 80 in a 175 high view: the thumb is held at its smallest size.
+    const auto bar=dx::launcher::measure(361,175,100,80,3000,false);
+    require(bar.thumb(200,32,0).top==0&&bar.thumb(200,32,0).length==32,"a long list keeps a thumb that can be held");
+    require(bar.thumb(200,32,bar.maximum()).top==168,"the thumb ends at the end of the track");
+    require(bar.offsetAt(0,200,32)==0&&bar.offsetAt(168,200,32)==bar.maximum(),"dragging reaches both ends");
+    require(bar.offsetAt(-50,200,32)==0&&bar.offsetAt(500,200,32)==bar.maximum(),"dragging past the track stays inside");
+    const auto middle=bar.offsetAt(84,200,32);
+    require(std::abs(bar.thumb(200,32,middle).top-84)<=1,"the thumb stays where it is dragged");
+    const auto whole=dx::launcher::measure(361,175,100,80,3,false);
+    require(whole.thumb(200,32,0).length==200&&whole.offsetAt(50,200,32)==0,"a list that fits does not scroll");
+    require(bar.thumb(0,32,0).length==0,"an empty track has no thumb");
     return failures?1:0;
 }
