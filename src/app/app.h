@@ -283,6 +283,11 @@ private:
     Forecast forecast;
     HFONT weatherTemperatureFont{};
     int weatherHourOffset{},weatherWheelRemainder{};
+    struct WeatherHourSlide {
+        double from{},position{};
+        std::chrono::steady_clock::time_point started;
+    };
+    std::optional<WeatherHourSlide> weatherHourSlide;
     std::unique_ptr<WeatherArt> weatherArt;
     std::unique_ptr<WeatherChart> weatherChart;
     ComPtr<IAccPropServices> weatherAccessibility;
@@ -506,6 +511,7 @@ private:
     int weatherHourCount(RECT area) const;
     void layoutWeatherHours(RECT area);
     void scrollWeatherHours(int step);
+    void animateWeatherHours();
     bool weatherWheel(UINT message,WPARAM value,LPARAM position);
     void describeWeather();
     void animateTool();

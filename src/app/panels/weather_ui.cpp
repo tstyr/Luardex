@@ -79,11 +79,31 @@ void App::scrollWeatherHours(int step) {
     if(!count)return;
     const int next=std::clamp(weatherHourOffset+step,0,static_cast<int>(forecast.hours.size())+1-count);
     if(next==weatherHourOffset)return;
+    const double from=weatherHourSlide?weatherHourSlide->position:weatherHourOffset;
     weatherHourOffset=next;
+    if(from!=next&&animationsEnabled()){
+        weatherHourSlide=WeatherHourSlide{from,from,std::chrono::steady_clock::now()};
+        scheduleFrame();
+        if(!frameArmed)weatherHourSlide.reset();
+    }else weatherHourSlide.reset();
     layoutWeatherHours(area);
     describeWeather();
     const auto row=weatherHours(area);
     InvalidateRect(dropdown,&row,FALSE);
+}
+
+void App::animateWeatherHours() {
+    if(!weatherHourSlide)return;
+    constexpr double durationMs=180;
+    const auto elapsed=std::chrono::steady_clock::now()-weatherHourSlide->started;
+    const double progress=std::chrono::duration<double,std::milli>(elapsed).count()/durationMs;
+    if(progress>=1||cfg.reduceMotion||requestedPanel!=Panel::weather)weatherHourSlide.reset();
+    else weatherHourSlide->position=std::lerp(weatherHourSlide->from,static_cast<double>(weatherHourOffset),ui::ease(progress));
+    RECT area{};
+    if(panel==Panel::weather&&GetClientRect(dropdown,&area)){
+        const auto row=weatherHours(area);
+        InvalidateRect(dropdown,&row,FALSE);
+    }
 }
 
 bool App::weatherWheel(UINT message,WPARAM value,LPARAM position) {
@@ -153,33 +173,38 @@ void App::drawWeather(HDC dc,RECT area) {
         label(weatherMessage(forecast,cfg.city),left,right,53,89,font,c.quiet);
         return;
     }
-    if(!weatherArt)weatherArt=std::make_unique<WeatherArt>();
-    const auto current=weatherIcon(forecast.observation.code,forecast.observation.daylight);
-    const bool sunny=current==WeatherIcon::clear||current==WeatherIcon::partlyCloudy;
-    const auto wash=ui::mix(ui::mix(c.base,c.card,.60),ui::mix(sunny?warm:cool,c.accent,.22),light?.10:.13);
-    if(!contrast)ui::card(dc,{left,p(13),right,p(121)},p(23),wash);
-    const int artSize=std::min(p(96),std::max(p(28),(right-left)/3));
-    const int artLeft=right-artSize-p(18);
-    const int textLeft=left+p(15),textRight=artLeft-p(9);
-    label(forecast.place,textLeft,textRight,21,43,font,c.text);
-    label(weatherValue(forecast.observation.temperature,L"°"),textLeft,textRight,43,89,weatherTemperatureFont,c.text);
-    auto details=forecast.condition;
+    const auto row=weatherHours(area);
+    RECT dirty{};
+    const bool hoursOnly=GetClipBox(dc,&dirty)>NULLREGION&&dirty.top>=row.top&&dirty.bottom<=row.bottom;
     const bool hasToday=dayCount&&forecast.updated.compare(0,10,forecast.days.front().date)==0;
-    if(hasToday){
-        const auto& today=forecast.days.front();
-        std::wstring range;
-        if(today.high)range=L"最高 "+weatherValue(today.high,L"°");
-        if(today.low){
-            if(!range.empty())range+=L"　";
-            range+=L"最低 "+weatherValue(today.low,L"°");
+    if(!weatherArt)weatherArt=std::make_unique<WeatherArt>();
+    if(!hoursOnly){
+        const auto current=weatherIcon(forecast.observation.code,forecast.observation.daylight);
+        const bool sunny=current==WeatherIcon::clear||current==WeatherIcon::partlyCloudy;
+        const auto wash=ui::mix(ui::mix(c.base,c.card,.60),ui::mix(sunny?warm:cool,c.accent,.22),light?.10:.13);
+        if(!contrast)ui::card(dc,{left,p(13),right,p(121)},p(23),wash);
+        const int artSize=std::min(p(96),std::max(p(28),(right-left)/3));
+        const int artLeft=right-artSize-p(18);
+        const int textLeft=left+p(15),textRight=artLeft-p(9);
+        label(forecast.place,textLeft,textRight,21,43,font,c.text);
+        label(weatherValue(forecast.observation.temperature,L"°"),textLeft,textRight,43,89,weatherTemperatureFont,c.text);
+        auto details=forecast.condition;
+        if(hasToday){
+            const auto& today=forecast.days.front();
+            std::wstring range;
+            if(today.high)range=L"最高 "+weatherValue(today.high,L"°");
+            if(today.low){
+                if(!range.empty())range+=L"　";
+                range+=L"最低 "+weatherValue(today.low,L"°");
+            }
+            if(!range.empty()){
+                const auto combined=details.empty()?range:details+L"　"+range;
+                if(details.empty()||ui::textWidth(combined,smallFont)+p(2)<=textRight-textLeft)details=combined;
+            }
         }
-        if(!range.empty()){
-            const auto combined=details.empty()?range:details+L"　"+range;
-            if(details.empty()||ui::textWidth(combined,smallFont)+p(2)<=textRight-textLeft)details=combined;
-        }
+        label(details,textLeft,textRight,89,110,smallFont,c.quiet);
+        weatherArt->draw(dc,symbolAt(artLeft,p(19)+(p(96)-artSize)/2,artSize),current,c,light,contrast);
     }
-    label(details,textLeft,textRight,89,110,smallFont,c.quiet);
-    weatherArt->draw(dc,symbolAt(artLeft,p(19)+(p(96)-artSize)/2,artSize),current,c,light,contrast);
 
     const auto rainLabel=[&](std::optional<int> rain,int x,int r,int top,int bottom){
         const auto value=weatherValue(rain,L"%");
@@ -199,7 +224,6 @@ void App::drawWeather(HDC dc,RECT area) {
         weatherArt->draw(dc,symbolAt(x-scaled/2,y(top),scaled),weatherIcon(code,day),c,light,contrast);
     };
 
-    const auto row=weatherHours(area);
     const auto strip=ui::mix(c.base,c.card,.62);
     const int stripRadius=p(19);
     if(!contrast)ui::card(dc,row,stripRadius,strip);
@@ -207,13 +231,22 @@ void App::drawWeather(HDC dc,RECT area) {
     const int inset=p(7),tileGap=p(1),hourWidth=width(row)-2*inset;
     const int tileInset=MulDiv(inset+tileGap,height(row),p(weatherHoursBottom)-p(weatherHoursTop));
     label(L"時間別",row.left+inset+tileGap,right-p(58),128,weatherHoursTop,bold,c.text);
-    for(int column=0;column<count;++column){
-        const int hour=weatherHourOffset+column;
-        const int x=row.left+inset+hourWidth*column/count,r=row.left+inset+hourWidth*(column+1)/count;
+    int first=weatherHourOffset,shift=0,clip=0;
+    if(weatherHourSlide&&count>0&&hourWidth>0&&(clip=SaveDC(dc))!=0){
+        const int clipInset=std::min(inset,tileInset);
+        if(IntersectClipRect(dc,row.left+clipInset,row.top,row.right-clipInset,row.bottom)!=ERROR){
+            first=static_cast<int>(weatherHourSlide->position);
+            shift=static_cast<int>(std::lround((weatherHourSlide->position-first)*hourWidth/count));
+        }
+    }
+    const int visible=std::min(count+(shift>0),static_cast<int>(forecast.hours.size())+1-first);
+    for(int column=0;column<visible;++column){
+        const int hour=first+column;
+        const int x=row.left+inset+hourWidth*column/count-shift,r=row.left+inset+hourWidth*(column+1)/count-shift;
         const auto& reading=hour?forecast.hours[hour-1].reading:forecast.observation;
         if(!hour){
-            const int tileRight=count==1?row.right-tileInset:r-tileGap;
-            const RECT tile{row.left+tileInset,row.top+tileInset,tileRight,row.bottom-tileInset};
+            const int tileRight=r-(count==1?tileInset-inset:tileGap);
+            const RECT tile{x+tileInset-inset,row.top+tileInset,tileRight,row.bottom-tileInset};
             ui::card(dc,tile,stripRadius-tileInset,
                 contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
         }
@@ -222,6 +255,8 @@ void App::drawWeather(HDC dc,RECT area) {
         label(weatherValue(reading.temperature,L"°"),x,r,202,221,bold,c.text,DT_CENTER);
         rainLabel(reading.rain,x,r,219,237);
     }
+    if(clip)RestoreDC(dc,clip);
+    if(hoursOnly)return;
 
     const int headingLeft=row.left+inset+tileGap;
     label(L"週間",headingLeft,right,260,283,bold,c.text);

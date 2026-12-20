@@ -75,6 +75,7 @@ void App::layoutDropdown() {
         syncSurface(dropdown);
     }
     if(panel==Panel::weather){
+        weatherHourSlide.reset();
         const int footerTop=h-p(weatherFooterOffset);
         SetWindowPos(GetDlgItem(dropdown,detail+21),nullptr,p(weatherPanelInset),footerTop,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         SetWindowPos(GetDlgItem(dropdown,detail+20),nullptr,w-p(weatherPanelInset+106),footerTop,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
