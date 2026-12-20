@@ -186,16 +186,20 @@ COLORREF underPlates(COLORREF under, std::span<const Plate> plates, int x, int y
     return RGB(static_cast<BYTE>(r + .5f), static_cast<BYTE>(g + .5f), static_cast<BYTE>(b + .5f));
 }
 RECT changedPlates(std::span<const Plate> before, std::span<const Plate> after) {
+    // Only plates outside the longest common subsequence can change a pixel. Equal plates may repeat (a
+    // hover veil can match the card under it), so whether a plate is present somewhere does not tell.
+    const size_t n = before.size(), m = after.size();
+    std::vector<size_t> common((n + 1) * (m + 1));
+    const auto at = [&](size_t i, size_t j) -> size_t& { return common[i * (m + 1) + j]; };
+    for (size_t i = n; i-- > 0;)
+        for (size_t j = m; j-- > 0;)
+            at(i, j) = before[i] == after[j] ? at(i + 1, j + 1) + 1 : std::max(at(i + 1, j), at(i, j + 1));
     RECT changed{};
-    const auto missing = [&](std::span<const Plate> from, std::span<const Plate> in) {
-        for (const auto& plate : from)
-            if (std::find(in.begin(), in.end(), plate) == in.end()) UnionRect(&changed, &changed, &plate.area);
-    };
-    missing(before, after);
-    missing(after, before);
-    // Only the order differs: overlapping plates can still look different.
-    if (IsRectEmpty(&changed) && !std::equal(before.begin(), before.end(), after.begin(), after.end()))
-        for (const auto& plate : after) UnionRect(&changed, &changed, &plate.area);
+    for (size_t i = 0, j = 0; i < n || j < m;) {
+        if (i < n && j < m && before[i] == after[j]) { ++i; ++j; }
+        else if (j == m || (i < n && at(i + 1, j) >= at(i, j + 1))) UnionRect(&changed, &changed, &before[i++].area);
+        else UnionRect(&changed, &changed, &after[j++].area);
+    }
     return changed;
 }
 void paintOverUnderlay(HDC target, const RECT& area, std::span<const DWORD> under, COLORREF key, bool keyed,
