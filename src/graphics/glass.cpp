@@ -122,6 +122,109 @@ DWORD premultiplied(LinearColor color, float coverage, float alpha, float shadow
     const auto outputAlpha = static_cast<DWORD>(saturate(realAlpha + underlay) * 255.0f + .5f);
     return (outputAlpha << 24) | (channel(color.r) << 16) | (channel(color.g) << 8) | channel(color.b);
 }
+// The material at one pixel, so that the whole surface, a repainted part of it and the colours behind
+// the content all come from the same formula.
+struct Shader {
+    SurfaceShape shape;
+    int fringe{};
+    const Material& material;
+    LinearColor tone, shade, rim, tint;
+    float body{}, shadowFalloff{}, shadowStrength{};
+    Shader(const SurfaceShape& s, int margin, const Material& m)
+        : shape(s), fringe(margin), material(m), tone(fromColor(m.tone)), shade(fromColor(m.shade)),
+          rim(fromColor(m.rim)), tint(fromColor(m.tint)) {
+        const float compactAlpha = std::clamp(m.opacity / 100.f * (m.frost ? .978f : .88f), .66f, .986f);
+        const float dense = .981f + m.opacity * .00016f;
+        body = m.opaque ? 1.0f : std::lerp(compactAlpha,dense,m.density);
+        shadowFalloff = static_cast<float>(std::max(1, fringe));
+        shadowStrength = m.light ? .12f : .27f;
+    }
+    struct Row { float fy{}, v{}; LinearColor interior; };
+    Row row(float fy) const {
+        const float v = saturate(fy / std::max(1, shape.height));
+        const auto base = blend(tone, shade, saturate(v * 1.4f));
+        const float upper = (1 - v) * (1 - v);
+        const float reflected = (material.frost ? .020f : .054f) * upper;
+        return {fy, v, blend(base, tint, reflected)};
+    }
+    // The colour inside the outline, lighter towards the rim.
+    LinearColor color(float dist, const Row& r, float& edge) const {
+        edge = saturate(1.5f + dist) * (material.frost ? .27f : .43f) * (.34f + .66f * (1 - r.v));
+        return blend(r.interior, rim, edge);
+    }
+    // Premultiplied value of the bitmap pixel x in the row, shadow included.
+    DWORD pixel(int x, const Row& r) const {
+        const auto fx = x + .5f - fringe;
+        const auto dist = shape.distance(fx, r.fy);
+        const auto cover = saturate(.58f - dist);
+        const auto shadowDist = shape.distance(fx, r.fy - fringe * .24f);
+        const auto fall = saturate(1 - std::max(0.0f, shadowDist) / shadowFalloff);
+        const auto shadow = fall * fall * fall * shadowStrength;
+        if (cover == 0 && shadow == 0) return DWORD{};
+        float edge{};
+        const auto value = color(dist, r, edge);
+        return premultiplied(value, cover, std::min(1.0f, body + edge * .20f), shadow);
+    }
+};
+}
+float Plate::coverage(int x, int y) const {
+    const int w = width(area), h = height(area);
+    if (x < area.left || y < area.top || x >= area.right || y >= area.bottom || w <= 0 || h <= 0) return 0;
+    const float dist = SurfaceShape{w, h, radius}.distance(x - area.left + .5f, y - area.top + .5f);
+    return saturate(.5f - dist) * alpha / 255.f;
+}
+COLORREF underPlates(COLORREF under, std::span<const Plate> plates, int x, int y) {
+    float r = GetRValue(under), g = GetGValue(under), b = GetBValue(under);
+    for (const auto& plate : plates) {
+        const float share = plate.coverage(x, y);
+        if (share <= 0) continue;
+        r += (GetRValue(plate.color) - r) * share;
+        g += (GetGValue(plate.color) - g) * share;
+        b += (GetBValue(plate.color) - b) * share;
+    }
+    return RGB(static_cast<BYTE>(r + .5f), static_cast<BYTE>(g + .5f), static_cast<BYTE>(b + .5f));
+}
+RECT changedPlates(std::span<const Plate> before, std::span<const Plate> after) {
+    RECT changed{};
+    const auto missing = [&](std::span<const Plate> from, std::span<const Plate> in) {
+        for (const auto& plate : from)
+            if (std::find(in.begin(), in.end(), plate) == in.end()) UnionRect(&changed, &changed, &plate.area);
+    };
+    missing(before, after);
+    missing(after, before);
+    // Only the order differs: overlapping plates can still look different.
+    if (IsRectEmpty(&changed) && !std::equal(before.begin(), before.end(), after.begin(), after.end()))
+        for (const auto& plate : after) UnionRect(&changed, &changed, &plate.area);
+    return changed;
+}
+void paintOverUnderlay(HDC target, const RECT& area, std::span<const DWORD> under, COLORREF key, bool keyed,
+    const std::function<void(HDC, RECT)>& paint) {
+    const int w = width(area), h = height(area);
+    if (w <= 0 || h <= 0 || under.size() < static_cast<size_t>(w) * h) return;
+    const auto memory = CreateCompatibleDC(target);
+    if (!memory) return;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+    DWORD* pixels{};
+    const auto bitmap = CreateDIBSection(target, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
+    if (bitmap && pixels) {
+        const auto previous = SelectObject(memory, bitmap);
+        const size_t count = static_cast<size_t>(w) * h;
+        std::memcpy(pixels, under.data(), count * sizeof(DWORD));
+        paint(memory, {0, 0, w, h});
+        if (keyed) {
+            GdiFlush();
+            const DWORD through = (static_cast<DWORD>(GetRValue(key)) << 16) | (GetGValue(key) << 8) | GetBValue(key);
+            for (size_t i = 0; i < count; ++i)
+                if ((pixels[i] & 0xFFFFFF) == (under[i] & 0xFFFFFF)) pixels[i] = through;
+        }
+        BitBlt(target, area.left, area.top, w, h, memory, 0, 0, SRCCOPY);
+        SelectObject(memory, previous);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(memory);
 }
 float SurfaceShape::distance(float x, float y) const {
     const auto halfW = width * .5f, halfH = height * .5f;
@@ -209,37 +312,74 @@ bool GlassSurface::allocate(int width, int height) {
     return true;
 }
 void GlassSurface::rasterize(const SurfaceShape& s, int fringe, const Material& m) {
-    const auto tone = fromColor(m.tone), shade = fromColor(m.shade), rim = fromColor(m.rim), tint = fromColor(m.tint);
-    const float compactAlpha = std::clamp(m.opacity / 100.f * (m.frost ? .978f : .88f), .66f, .986f);
-    const float dense = .981f + m.opacity * .00016f;
-    const float body = m.opaque ? 1.0f : std::lerp(compactAlpha,dense,m.density);
-    const float shadowFalloff = static_cast<float>(std::max(1, fringe));
+    const Shader shader(s, fringe, m);
     for (int y = 0; y < height_; ++y) {
-        const auto fy = y + .5f - fringe;
-        const float v = saturate(fy / std::max(1, s.height));
-        const auto base = blend(tone, shade, saturate(v * 1.4f));
-        const float upper = (1 - v) * (1 - v);
-        const float reflected = (m.frost ? .020f : .054f) * upper;
-        const auto interior = blend(base, tint, reflected);
-        const float ry = m.light ? .12f : .27f;
+        const auto at = shader.row(y + .5f - fringe);
         auto* row = pixels_ + static_cast<size_t>(y) * stride_;
-        const auto sample = [&](int x) {
-            const auto fx = x + .5f - fringe;
-            const auto dist = s.distance(fx, fy);
-            const auto cover = saturate(.58f - dist);
-            const auto shadowDist = s.distance(fx, fy - fringe * .24f);
-            const auto fall = saturate(1 - std::max(0.0f, shadowDist) / shadowFalloff);
-            const auto shadow = fall * fall * fall * ry;
-            if (cover == 0 && shadow == 0) return DWORD{};
-            const auto edge = saturate(1.5f + dist) * (m.frost ? .27f : .43f) * (.34f + .66f * (1 - v));
-            return premultiplied(blend(interior, rim, edge), cover, std::min(1.0f, body + edge * .20f), shadow);
-        };
         // Between the two corner strips the distance field only affects the top and bottom edges.
         const int strip=std::min(width_ / 2,fringe + s.radius + 2);
-        for (int x = 0; x < strip; ++x) row[x] = sample(x);
-        std::fill(row + strip, row + width_ - strip, sample(width_ / 2));
-        for (int x = width_ - strip; x < width_; ++x) row[x] = sample(x);
+        for (int x = 0; x < strip; ++x) row[x] = shader.pixel(x, at);
+        std::fill(row + strip, row + width_ - strip, shader.pixel(width_ / 2, at));
+        for (int x = width_ - strip; x < width_; ++x) row[x] = shader.pixel(x, at);
     }
+}
+// pixels is in bitmap coordinates.
+void GlassSurface::repaintArea(RECT pixels) {
+    const SurfaceShape shape{width_ - fringe_ * 2, height_ - fringe_ * 2, radius_};
+    const Shader shader(shape, fringe_, material_);
+    for (LONG y = pixels.top; y < pixels.bottom; ++y) {
+        const auto at = shader.row(y + .5f - fringe_);
+        auto* row = pixels_ + static_cast<size_t>(y) * stride_;
+        for (LONG x = pixels.left; x < pixels.right; ++x) row[x] = shader.pixel(x, at);
+    }
+    composePlates(pixels);
+}
+void GlassSurface::composePlates(RECT pixels) {
+    for (const auto& plate : plates_) {
+        RECT area = plate.area;
+        OffsetRect(&area, fringe_, fringe_);
+        if (!IntersectRect(&area, &area, &pixels)) continue;
+        const float red = GetRValue(plate.color), green = GetGValue(plate.color), blue = GetBValue(plate.color);
+        for (LONG y = area.top; y < area.bottom; ++y) {
+            auto* row = pixels_ + static_cast<size_t>(y) * stride_;
+            for (LONG x = area.left; x < area.right; ++x) {
+                const float share = plate.coverage(x - fringe_, y - fringe_);
+                if (share <= 0) continue;
+                // Premultiplied source over the premultiplied material.
+                const DWORD under = row[x];
+                const auto channel = [&](int shift, float value) {
+                    const float below = static_cast<float>((under >> shift) & 0xFF);
+                    return static_cast<DWORD>(std::clamp(value * share + below * (1 - share), 0.f, 255.f) + .5f);
+                };
+                row[x] = (channel(24, 255.f) << 24) | (channel(16, red) << 16) | (channel(8, green) << 8) | channel(0, blue);
+            }
+        }
+    }
+}
+void GlassSurface::setPlates(std::vector<Plate> plates) {
+    const RECT changed = changedPlates(plates_, plates);
+    if (IsRectEmpty(&changed)) return;
+    plates_ = std::move(plates);
+    UnionRect(&plateDirty_, &plateDirty_, &changed);
+}
+bool GlassSurface::underlay(const RECT& area, std::span<DWORD> out) const {
+    const int w = width(area), h = height(area);
+    if (!pixels_ || radius_ < 0 || w <= 0 || h <= 0 || out.size() < static_cast<size_t>(w) * h) return false;
+    const SurfaceShape shape{width_ - fringe_ * 2, height_ - fringe_ * 2, radius_};
+    const Shader shader(shape, fringe_, material_);
+    for (int y = 0; y < h; ++y) {
+        const int fromTop = area.top + y;
+        const auto at = shader.row(fromTop + .5f);
+        for (int x = 0; x < w; ++x) {
+            float edge{};
+            const auto value = shader.color(shape.distance(area.left + x + .5f, at.fy), at, edge);
+            const COLORREF color = underPlates(RGB(static_cast<BYTE>(value.r + .5f), static_cast<BYTE>(value.g + .5f),
+                static_cast<BYTE>(value.b + .5f)), plates_, area.left + x, fromTop);
+            out[static_cast<size_t>(y) * w + x] =
+                (static_cast<DWORD>(GetRValue(color)) << 16) | (GetGValue(color) << 8) | GetBValue(color);
+        }
+    }
+    return true;
 }
 bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& material, SurfaceInput input, BYTE opacity) {
     RECT contentRect{};
@@ -270,12 +410,23 @@ bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& ma
     const bool inputAboveContent = input == SurfaceInput::aboveContent;
     if (inputAboveContent && !input_) return false;
     const bool repaint = !pixels_ || width_ != w || height_ != h || radius_ != radius || fringe_ != fringe || !(material_ == material);
+    RECT partial{};
     if (repaint) {
         if (!allocate(w, h)) return false;
         rasterize({width(contentRect), height(contentRect), radius}, fringe, material);
         material_ = material; radius_ = radius; fringe_ = fringe;
+        composePlates({0, 0, w, h});
+    } else if (!IsRectEmpty(&plateDirty_)) {
+        // Only the rows and columns under changed plates are drawn again.
+        partial = plateDirty_;
+        OffsetRect(&partial, fringe_, fringe_);
+        const RECT bitmap{0, 0, width_, height_};
+        if (IntersectRect(&partial, &partial, &bitmap)) repaintArea(partial);
     }
-    if((repaint||opacity!=opacity_)&&!updateLayer(contentRect,opacity)){radius_=-1;hide();return false;}
+    plateDirty_ = {};
+    if(repaint||opacity!=opacity_){
+        if(!updateLayer(contentRect,opacity)){radius_=-1;hide();return false;}
+    }else if(!IsRectEmpty(&partial)&&!updateDirty(partial)){radius_=-1;hide();return false;}
     if (input_) {
         if (!SetWindowPos(input_, inputAboveContent ? HWND_TOPMOST : content,
             contentRect.left, contentRect.top, width(contentRect), height(contentRect),
@@ -293,6 +444,15 @@ bool GlassSurface::updateLayer(RECT content, BYTE opacity) {
     if(!UpdateLayeredWindow(window_,nullptr,&screen,&extent,dc_,&source,0,&blend,ULW_ALPHA))return false;
     opacity_=opacity;
     return true;
+}
+bool GlassSurface::updateDirty(const RECT& pixels) {
+    POINT source{};
+    SIZE extent{width_,height_};
+    BLENDFUNCTION blend{AC_SRC_OVER,0,opacity_,AC_SRC_ALPHA};
+    UPDATELAYEREDWINDOWINFO info{sizeof(info)};
+    info.hdcSrc=dc_; info.pptSrc=&source; info.psize=&extent; info.pblend=&blend;
+    info.dwFlags=ULW_ALPHA; info.prcDirty=&pixels;
+    return UpdateLayeredWindowIndirect(window_,&info)!=FALSE;
 }
 bool GlassSurface::present(RECT content, BYTE opacity) {
     if(!window_||!pixels_)return false;
