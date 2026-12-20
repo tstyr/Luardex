@@ -283,43 +283,51 @@ void App::drawBarButton(const ButtonPaint& paint) {
     if(open||pressed||focused)
         ui::card(dc,cardBox,p(12),open?ui::mix(c.raised,c.accent,.10):pressed?c.hover:CLR_INVALID,
             open?c.accent:focused?c.focus:CLR_INVALID);
-    auto glyph=moduleGlyphs[id-1];
+    const auto glyph=moduleGlyphs[id-1];
+    // The accent marks the open module; the icons are otherwise the text colour.
+    const auto ink=open?c.accent:tint;
+    const auto iconBox=[&](int size){return symbolAt(p(barIconSlot)+(p(barIconSlotSize)-p(size))/2,(height(r)-p(size))/2,p(size));};
+    const RECT text{p(barTextInset),0,r.right-p(4),r.bottom};
     if(id==3&&!snapshot.media.title.empty()){
-        const int size=p(art?20:17);
-        const int left=p(7)+(p(20)-size)/2;
-        const auto picture=symbolAt(left,(height(r)-size)/2,size);
-        if(art)drawArtwork(dc,picture);
-        else ui::icon(dc,glyph,picture,c.accent);
+        if(art)drawArtwork(dc,iconBox(barIconSlotSize));
+        else ui::icon(dc,glyph,iconBox(barGlyph),ink);
         surfaceText(dc,caption,{p(mediaTitleLeftInset),0,r.right-p(mediaTitleRightInset),r.bottom},font,tint);
         drawSpectrum(dc,r);
     }else if(id==4||id==5||id==9){
-        ui::icon(dc,glyph,symbolAt(p(7),top+p(8),p(17)),c.accent);
+        ui::icon(dc,glyph,iconBox(barGlyph),ink);
         if(id==4){
-            const int rowHeight=p(16);
-            const int middle=r.top+height(r)/2;
-            surfaceText(dc,L"CPU "+pct(metrics.cpu),{p(31),middle-rowHeight,r.right-p(4),middle},smallFont,tint);
-            surfaceText(dc,L"RAM "+pct(metrics.ram),{p(31),middle,r.right-p(4),middle+rowHeight},smallFont,c.quiet);
+            // Two rows: the names in one column and the figures right-aligned in another, so that
+            // they do not shift as the figures change.
+            const int rowHeight=p(16),middle=r.top+height(r)/2;
+            const auto row=[&](const wchar_t* name,int value,int top){
+                surfaceText(dc,name,{text.left,top,r.right-p(8),top+rowHeight},smallFont,c.quiet);
+                ui::label(dc,pct(value),{text.left,top,r.right-p(8),top+rowHeight},smallFont,tint,
+                    DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+            };
+            row(L"CPU",metrics.cpu,middle-rowHeight);
+            row(L"RAM",metrics.ram,middle);
         }else if(id==5){
             std::wstring extra;
             for(const auto& entry:additionalClocks)if(!entry.time.empty()){
                 if(!extra.empty())extra+=L"  ";
                 extra+=entry.time;
             }
-            if(extra.empty())surfaceText(dc,clock,{p(31),0,r.right-p(4),r.bottom},mono,tint);
+            if(extra.empty())surfaceText(dc,clock,text,mono,tint);
             else{
-                surfaceText(dc,clock,{p(31),top+p(1),r.right-p(4),top+p(17)},mono,tint);
-                surfaceText(dc,extra,{p(31),top+p(17),r.right-p(4),top+p(33)},smallFont,c.quiet);
+                surfaceText(dc,clock,{text.left,top+p(1),text.right,top+p(17)},mono,tint);
+                surfaceText(dc,extra,{text.left,top+p(17),text.right,top+p(33)},smallFont,c.quiet);
             }
-        }else surfaceText(dc,caption,{p(31),0,r.right-p(4),r.bottom},font,tint);
+        }else surfaceText(dc,caption,text,font,tint);
     }else {
-        paint.centered(glyph,p(18),id==1?c.accent:tint);
+        paint.centered(glyph,p(barGlyph),ink);
         if(id==6&&snapshot.unread){
-            std::wstring count=snapshot.unread>9?L"9+":std::to_wstring(snapshot.unread);
-            const RECT badge{r.right-p(19),top+p(2),r.right-p(3),top+p(16)};
-            ui::card(dc,badge,p(7),c.accent);
-            RECT number=badge;
-            OffsetRect(&number,0,-p(1));
-            ui::label(dc,count,number,smallFont,c.base,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+            // Sits on the bell's upper right corner and grows only as wide as its figure.
+            const std::wstring count=snapshot.unread>9?L"9+":std::to_wstring(snapshot.unread);
+            const int size=p(14),wide=std::max(size,ui::textWidth(count,smallFont)+p(6));
+            const int left=std::min<int>(width(r)/2+p(2),r.right-wide),upper=(height(r)-p(barGlyph))/2-p(5);
+            const RECT badge{left,upper,left+wide,upper+size};
+            ui::card(dc,badge,size/2,c.accent,c.base);
+            ui::label(dc,count,badge,smallFont,c.base,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
         }
     }
 }
