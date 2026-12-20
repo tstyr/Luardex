@@ -190,7 +190,8 @@ void App::startDropdown(bool opening,bool changingTab) {
     }
     if(opening&&!IsWindowVisible(dropdown)){
         const auto before=now.QuadPart;
-        presentDropdown({1.0/255,changingTab?0.0:-6.0,8.0});
+        // Plates in the material layer cannot slide with the controls, so that panel only fades in.
+        presentDropdown({1.0/255,changingTab?0.0:-6.0,controlOverview()?0.0:8.0});
         // Let the full fade run after the first layout and its synchronous paint have finished.
         QueryPerformanceCounter(&now);
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");

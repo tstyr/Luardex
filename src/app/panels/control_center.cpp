@@ -26,8 +26,9 @@ Layout layout(bool brightness,bool battery) {
         result.actions[i]={left,144,right-left,68};
         result.circles[i]={left+(right-left-circle)/2,144,circle,circle};
     }
-    result.battery.y=brightness?330:280;
-    result.height=battery?result.battery.y+32:result.battery.y+4;
+    const int last=brightness?result.brightness.y+result.brightness.h:result.volume.y+result.volume.h;
+    result.battery.y=last+10;
+    result.height=(battery?result.battery.y+result.battery.h:last)+16;
     return result;
 }
 struct Action { int id; Glyph glyph; const wchar_t* name; const wchar_t* caption; };
@@ -59,6 +60,7 @@ void App::controlCenterWidgets() {
     const auto level=[&](const wchar_t* name,int id,const Box& box,int value){
         const auto handle=child(dropdown,TRACKBAR_CLASSW,name,detail+id,box.x,box.y,box.w,box.h,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
+        SetPropW(handle,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
         SendMessageW(handle,TBM_SETRANGE,FALSE,MAKELPARAM(0,100));
         SendMessageW(handle,TBM_SETPOS,TRUE,value);
         panelChildren.push_back(handle);
@@ -240,6 +242,9 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
         SendMessageW(dropdown,WM_HSCROLL,MAKEWPARAM(TB_ENDTRACK,0),reinterpret_cast<LPARAM>(control));
     };
     switch(msg){
+    case WM_NCDESTROY:
+        RemovePropW(control,ui::surfaceWheelControl);
+        return false;
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
         // As for the other controls, the focus outline is for the keyboard.
         SendMessageW(GetAncestor(control,GA_ROOT),WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);

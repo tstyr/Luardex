@@ -127,7 +127,8 @@ void App::audioChanged(HWND ctrl) {
             if(state->owner)PostMessageW(state->owner,radiosReady,1,0);
         }).detach();
     }
-    InvalidateRect(dropdown,nullptr,FALSE);
+    // The overview shows each value inside its slider, which repaints itself.
+    if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
 }
 
 void App::drawPanelContent(HDC dc,RECT area) {
@@ -369,8 +370,9 @@ void App::panelCommand(int id,int event) {
         panelWidgets();layoutDropdown();
     }
     if(id==13)showTool(Tool::settings);
-    if(id==controlFocus)launchTarget(L"ms-settings:quiethours");
-    if(id==controlDisplay)launchTarget(L"ms-settings:display");
+    // As in Windows' quick settings, the panel makes way for the page it opens.
+    if((id==controlFocus&&launchTarget(L"ms-settings:quiethours"))||
+        (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
     if(id==16){cfg.video.clear();startVideo({});dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
