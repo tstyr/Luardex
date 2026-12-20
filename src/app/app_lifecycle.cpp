@@ -40,7 +40,7 @@ void App::init() {
     UpdateWindow(bar);
     tracker.start(bar);
     refreshWindows();
-    if(dockShown)UpdateWindow(dock);
+    if(dockUi.shown)UpdateWindow(dock);
     log(L"Bar and Dock input ready after "+std::to_wstring(ticks()-started)+L" ms");
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     explorer=shellFingerprint();

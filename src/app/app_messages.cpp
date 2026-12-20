@@ -52,8 +52,8 @@ void App::timer(UINT_PTR id) {
     case animationTimer:animate();break;
     case dockPreviewTimer:
         updateDockHover();
-        if(dockPreviewDue&&ticks()>=dockPreviewDue){
-            dockPreviewDue=0;
+        if(dockUi.previewDue&&ticks()>=dockUi.previewDue){
+            dockUi.previewDue=0;
             KillTimer(bar,dockPreviewTimer);
             showDockPreview();
         }
@@ -110,15 +110,15 @@ void App::timer(UINT_PTR id) {
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
         const auto now=ticks();
-        const bool inside=dockShown&&PtInRect(&dockRect,mouse);
-        if(inside)insideAt=now;
+        const bool inside=dockUi.shown&&PtInRect(&dockRect,mouse);
+        if(inside)dockUi.insideAt=now;
         const int edge=dockEdge();
         const bool atEdge=mouse.y>=edge-p(3)&&mouse.y<edge&&mouse.x>=dockRect.left&&mouse.x<dockRect.right;
-        if(atEdge&&dockOverlap&&!cfg.dockAlways&&!full){
-            if(!edgeSince)edgeSince=now;
-            if(now-edgeSince>=120&&!dockForced){dockForced=true;insideAt=now;refreshDockVisibility();}
-        }else edgeSince=0;
-        if(dockForced&&!atEdge&&!inside&&!dockMenuOpen&&now>=dockVisibleUntil&&now-insideAt>=400){dockForced=false;refreshDockVisibility();}
+        if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
+            if(!dockUi.edgeSince)dockUi.edgeSince=now;
+            if(now-dockUi.edgeSince>=120&&!dockUi.forced){dockUi.forced=true;dockUi.insideAt=now;refreshDockVisibility();}
+        }else dockUi.edgeSince=0;
+        if(dockUi.forced&&!atEdge&&!inside&&!dockUi.menuOpen&&now>=dockUi.visibleUntil&&now-dockUi.insideAt>=400){dockUi.forced=false;refreshDockVisibility();}
         if(requestedPanel!=Panel::closed&&requestedPanel!=Panel::fresh&&now>dismissAfter&&(GetAsyncKeyState(VK_LBUTTON)&0x8000)&&!GetCapture()){
             RECT bounds{};GetWindowRect(bar,&bounds);
             if(!PtInRect(&bounds,mouse)&&!overDropdown(mouse)&&IsWindowEnabled(dropdown))
@@ -637,7 +637,7 @@ void App::openRoute(unsigned route) {
     if(route==3){showTool(Tool::apps);return;}
     if(route==11){page=4;showTool(Tool::settings);return;}
     if(route==12){
-        dockForced=true;insideAt=ticks();dockVisibleUntil=insideAt+4200;refreshDockVisibility();
+        dockUi.forced=true;dockUi.insideAt=ticks();dockUi.visibleUntil=dockUi.insideAt+4200;refreshDockVisibility();
         return;
     }
     if(tool)DestroyWindow(tool);

@@ -234,13 +234,21 @@ private:
     std::wstring latestSearch;
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
-    ULONGLONG toolStart{},dockStart{};
+    ULONGLONG toolStart{};
     RECT toolFinal{};
-    double dockOffset{},dockFrom{},dockTo{};
-    std::vector<double> magnification, magnifyFrom;
-    ULONGLONG magnifyStart{};
-    int dockHover{-1};
-    ULONGLONG dockPreviewDue{};
+    struct DockUiState {
+        ULONGLONG animationStarted{};
+        double offset{},from{},to{};
+        std::vector<double> magnification, magnificationFrom;
+        ULONGLONG magnificationStarted{};
+        int hovered{-1};
+        ULONGLONG previewDue{};
+        int dragItem{-1};
+        POINT dragOrigin{};
+        bool dragActive{};
+        ULONGLONG edgeSince{},insideAt{},visibleUntil{};
+        bool shown{},overlap{},forced{},menuOpen{};
+    } dockUi;
     HWND dockForeground{},previewSource{};
     std::unique_ptr<Services> services;
     std::unique_ptr<Wallpaper> wallpaper;
@@ -375,11 +383,10 @@ private:
     bool frameArmed{};
     int motionFrames{};
     double largestFrame{};
-    int dragDock{-1};POINT dragOrigin{};bool dragActive{};
     std::vector<std::wstring> galleryDisplayed;
-    ULONGLONG started{ticks()},edgeSince{},insideAt{},dismissAfter{},noticeUntil{},dockVisibleUntil{};
+    ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
-    bool dirtyConfig{},dockShown{},dockOverlap{},dockForced{},dockMenuOpen{},history{},exiting{},searchIndexStarted{};
+    bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
     bool lightTheme() const { return cfg.systemTheme?systemLight:cfg.light; }
