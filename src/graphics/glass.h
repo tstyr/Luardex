@@ -1,5 +1,7 @@
 #pragma once
 #include "core/common.h"
+#include <functional>
+#include <span>
 
 namespace dx::ui {
 
@@ -21,6 +23,28 @@ struct SurfaceShape {
     bool contains(int x, int y) const;
     HRGN region() const;
 };
+// A translucent rounded shape composited into the material layer, in content coordinates. Groups,
+// cards, hover and selection are drawn this way, so that they stay translucent behind a keyed window.
+struct Plate {
+    RECT area{};
+    int radius{};
+    COLORREF color{};
+    BYTE alpha{255};
+    bool operator==(const Plate& other) const {
+        return EqualRect(&area,&other.area)&&radius==other.radius&&color==other.color&&alpha==other.alpha;
+    }
+    // Share of the content pixel (x,y) that the plate covers, scaled by its alpha.
+    float coverage(int x,int y) const;
+};
+// The colour behind the content pixel (x,y): under, with the plates over it in order.
+COLORREF underPlates(COLORREF under,std::span<const Plate> plates,int x,int y);
+// The smallest rectangle holding everything that looks different between the two lists.
+RECT changedPlates(std::span<const Plate> before,std::span<const Plate> after);
+// Draws a child of a keyed window over the colours that show behind it (row by row, 0x00RRGGBB), so
+// that anti-aliased edges blend with them. Pixels the callback left alone become the key again when
+// keyed, and the material shows through. paint receives a DC whose origin is the area's top left.
+void paintOverUnderlay(HDC target,const RECT& area,std::span<const DWORD> under,COLORREF key,bool keyed,
+    const std::function<void(HDC,RECT)>& paint);
 enum class SurfaceInput { none, behindContent, aboveContent };
 class GlassSurface {
 public:
@@ -34,11 +58,20 @@ public:
     bool present(RECT content, BYTE opacity);
     void hide();
     void reset();
+    // Shapes drawn over the material. The next sync() shows them, repainting only what changed.
+    void setPlates(std::vector<Plate> plates);
+    std::span<const Plate> plates() const { return plates_; }
+    // The colours behind the content pixels of area, ignoring the material's translucency. False until
+    // the material has been drawn.
+    bool underlay(const RECT& area, std::span<DWORD> out) const;
 private:
     bool create();
     bool allocate(int width, int height);
     void rasterize(const SurfaceShape& shape, int fringe, const Material& material);
+    void repaintArea(RECT pixels);
+    void composePlates(RECT pixels);
     bool updateLayer(RECT content, BYTE opacity);
+    bool updateDirty(const RECT& pixels);
     void releaseBitmap();
     HWND window_{};
     HWND input_{};
@@ -49,6 +82,8 @@ private:
     int width_{}, height_{}, stride_{}, capacityHeight_{}, radius_{}, fringe_{};
     BYTE opacity_{255};
     Material material_{};
+    std::vector<Plate> plates_;
+    RECT plateDirty_{}; // Content coordinates; empty when the bitmap already shows plates_.
 };
 void clipSurface(HWND window, int width, int height, int radius, bool redraw = true);
 }
