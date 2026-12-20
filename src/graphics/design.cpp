@@ -97,6 +97,13 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
 }
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags) {
     if(value.empty()||width(area)<=0||height(area)<=0)return;
+    // DirectWrite breaks at line ends even without wrapping; a single line shows them as spaces.
+    std::wstring flat;
+    if((flags&DT_SINGLELINE)&&value.find_first_of(L"\r\n\t")!=std::wstring_view::npos){
+        flat=value;
+        std::replace_if(flat.begin(),flat.end(),[](wchar_t c){return c==L'\r'||c==L'\n'||c==L'\t';},L' ');
+        value=flat;
+    }
     LOGFONTW description{};
     if((flags&DT_SINGLELINE)&&GetObjectW(font,sizeof(description),&description)==sizeof(description)){
         auto layout=textLayout(value,description,area,flags);

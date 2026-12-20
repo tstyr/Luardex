@@ -209,7 +209,7 @@ bool Config::replaceFile(const fs::path& path) const {
     return exportTo(path);
 }
 bool Config::save() const { return !dataPath().empty() && exportTo(dataPath() / L"settings.json"); }
-bool Config::exportTo(const fs::path& path) const {
-    try { return atomicWrite(path, serialize(*this), true); } catch (...) { return false; }
+bool Config::exportTo(const fs::path& path, bool backup) const {
+    try { return atomicWrite(path, serialize(*this), backup); } catch (...) { return false; }
 }
 }

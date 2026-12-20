@@ -189,8 +189,13 @@ void App::timer(UINT_PTR id) {
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
-        for(size_t i=0;i<pages.size();++i)if(std::wstring_view(pages[i]).find(query)!=std::wstring_view::npos){
-            page=static_cast<int>(i);buildTool();break;
+        for(size_t i=0;i<pages.size();++i)if(matchesSearch(pages[i],query)){
+            if(page!=static_cast<int>(i)){
+                page=static_cast<int>(i);buildTool();
+                // The box was rebuilt with the page; put the query back so that typing can go on.
+                if(find){SetWindowTextW(find,query.c_str());SendMessageW(find,EM_SETSEL,query.size(),query.size());}
+            }
+            break;
         }
         break;
     }
@@ -338,7 +343,7 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
             if(event==BN_CLICKED&&slot<gridRecent.size())launchGridApp(gridRecent[slot]);
             return 0;
         }
-        if((id==gridBackId||id==gridClearId||id==gridFilterId||id==gridOrderId||id==gridModeId)&&event==BN_CLICKED){
+        if((id==gridBackId||id==gridClearId||id==gridFilterId||id==gridOrderId||id==gridModeId)&&buttonPressed(event)){
             launcherCommand(id);
             return 0;
         }

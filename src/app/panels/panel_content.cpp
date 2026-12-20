@@ -403,7 +403,7 @@ void App::panelCommand(int id,int event) {
     if(id==13)showTool(Tool::settings);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
-    if(id==16){cfg.video.clear();startVideo({});dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
+    if(id==16){cfg.video.clear();startVideo({});refreshWallpaperTint();dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
     if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}

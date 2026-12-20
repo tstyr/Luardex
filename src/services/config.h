@@ -27,7 +27,8 @@ struct Config {
     // Reads settings.json or its backup from directory; load() logs the reported problem.
     static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr);
     bool save() const;
-    bool exportTo(const fs::path& path) const;
+    // backup keeps the file being replaced as path + .bak; a file the user exports to gets none.
+    bool exportTo(const fs::path& path,bool backup=true) const;
     // userFile: a file picked by the user must contain at least one settings key.
     static bool importFrom(const fs::path& path, Config& config, bool userFile=false);
     // For safe mode, where load() does not read the file. stored() is the file, else its .bak.
