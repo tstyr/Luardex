@@ -388,7 +388,16 @@ private:
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
     Notice newest;
-    std::wstring status,video,explorer,clock;
+    std::wstring status,video,clock;
+    ShellSnapshot explorer;
+    // Hides that failed since the last success, and video restarts left after an Explorer restart.
+    int hideFailures{},videoRetries{};
+    bool sessionEnding{};
+    // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
+    RECT desktopArea{};
+    bool desktopMoved{};
+    HWND fullscreenWindow{}; // The full-screen window that suppressed the bar on the primary monitor.
+    void settleDesktop();
     int page{},scenarioStep{},gridPage{},galleryPage{},gridColumns{};
     int gridWheelRemainder{};
     struct GridFolder {

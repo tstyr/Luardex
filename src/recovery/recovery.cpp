@@ -132,12 +132,14 @@ bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace)
     if (!space) log(L"Taskbar auto-hide state not restored; kept");
     return shown && (space || !requireSpace);
 }
-std::wstring shellFingerprint() {
-    std::wstring result;
-    for (HWND window : trays()) {
-        auto current = stamp(window);
-        result += std::to_wstring(current.pid) + L"/" + std::to_wstring(current.created) + L"/" + std::to_wstring(current.window) + L";";
+ShellSnapshot shellSnapshot() {
+    ShellSnapshot result;
+    if (const HWND primary = FindWindowW(L"Shell_TrayWnd", nullptr)) {
+        const auto owner = stamp(primary);
+        result.pid = owner.pid;
+        result.created = owner.created;
     }
+    for (HWND window : trays()) result.trays.push_back(reinterpret_cast<UINT_PTR>(window));
     return result;
 }
 bool Recovery::start() {
