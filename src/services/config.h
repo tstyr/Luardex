@@ -18,6 +18,9 @@ struct Config {
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites;
+    bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};
+    int launcherIcon{40},launcherWidth{850},launcherHeight{665},launcherSpeed{100};
+    std::vector<std::wstring> launcherFavorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
     static Config load(bool safe);

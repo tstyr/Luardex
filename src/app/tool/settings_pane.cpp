@@ -70,6 +70,21 @@ struct App::SettingsPageBuilder {
         add(48,SettingsColumns::slider,true,{label(name),control,label(std::to_wstring(value)+unit,true,setting+id+10)});
     }
 
+    void launcherSettings() {
+        group(L"表示");
+        toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
+        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
+        sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
+        sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
+        sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
+        group(L"動き");
+        toggle(L"開閉アニメーション",launcherMotionSetting,app.cfg.launcherMotion);
+        toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);
+        sliderRow(L"アニメーション速度",launcherSpeedSetting,60,160,app.cfg.launcherSpeed,L"%");
+        group(L"お気に入り");
+        change(L"保存したアプリ",L"一覧を開く",launcherFavoritesSetting);
+    }
+
     void general() {
         group(L"ランチャー");
         change(L"アプリ・ファイル・設定",L"アプリ検索",1);
@@ -301,6 +316,7 @@ void App::buildSettings() {
     case 12:builder.recovery();break;
     case 13:builder.about();break;
     case pluginsPage:builder.plugins();break;
+    case launcherPage:builder.launcherSettings();break;
     }
     layoutSettings();
 }

@@ -22,6 +22,7 @@ add_executable(DesktopExtension WIN32
   src/app/panels/dropdown.cpp
   src/app/panels/weather_ui.cpp
   src/app/tool/app_grid.cpp
+  src/app/tool/launcher_actions.cpp
   src/app/tool/settings_pane.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
@@ -51,6 +52,13 @@ if(BUILD_TESTING)
   set_property(TARGET SettingsLayoutScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME settings-layout COMMAND SettingsLayoutScenario)
   set_tests_properties(settings-layout PROPERTIES TIMEOUT 30)
+
+  add_executable(LauncherLayoutScenario tests/LauncherLayoutScenario.cpp)
+  target_compile_features(LauncherLayoutScenario PRIVATE cxx_std_20)
+  target_compile_definitions(LauncherLayoutScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(LauncherLayoutScenario PRIVATE /W4 /utf-8 /EHsc)
+  target_link_libraries(LauncherLayoutScenario PRIVATE user32)
+  add_test(NAME launcher-layout COMMAND LauncherLayoutScenario)
 
   add_executable(DockSpaceScenario tests/DockSpaceScenario.cpp src/app/dock/dock_space.cpp)
   target_compile_features(DockSpaceScenario PRIVATE cxx_std_20)

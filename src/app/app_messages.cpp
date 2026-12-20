@@ -64,6 +64,7 @@ void App::timer(UINT_PTR id) {
     case trayPeekTimer:updateTrayPeek();break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
+    case launcherScrollTimer:animateGridScroll();break;
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
@@ -83,6 +84,7 @@ void App::timer(UINT_PTR id) {
         if(shellHidden&&dynamicDockSpace())recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
+        if(desktopMoved)settleDesktop();
         if(cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget) updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
@@ -100,6 +102,14 @@ void App::timer(UINT_PTR id) {
         static unsigned counter{};
         if(++counter%5==0){
             reconnect();refreshWindows();
+            // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
+            // tray that was asked for, or a session end, is left alone.
+            if(cfg.hideTaskbar&&!shellHidden&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+                hideFailures>0&&hideFailures<4)taskbar(true);
+            if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
+                --videoRetries;
+                auto path=video;startVideo(path);
+            }else videoRetries=0;
             if(services)services->checkPermission();
             if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
         }
@@ -119,6 +129,7 @@ void App::timer(UINT_PTR id) {
         const bool atEdge=(mouse.y>=edge-p(3)&&mouse.y<edge&&mouse.x>=dockRect.left&&mouse.x<dockRect.right)||
             PtInRect(&dockIndicatorBounds,mouse);
         const bool interacting=inside||atEdge||dockUi.menuOpen||dockUi.dragActive||overDockPreview(mouse)||
+            (tool&&toolType==Tool::apps)||
             (previewClose&&GetCapture()==previewClose);
         if(interacting)dockUi.insideAt=now;
         if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
@@ -206,6 +217,16 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,contrast?GetSysColor(COLOR_WINDOWTEXT):ui::mix(colors.quiet,colors.accent,.20));
     }
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
+    if(hwnd==gridViewport){
+        ui::fill(dc,rect,launcherBackground());
+        if(gridMatches.empty()){
+            const auto message=!indexReady?L"アプリを読み込んでいます…":!latestSearch.empty()?L"一致する項目がありません":
+                !gridFolders.empty()?L"このフォルダーにアプリはありません":gridFilter==launcher::Filter::favorites?
+                L"アプリの右クリックからお気に入りに追加できます":gridFilter==launcher::Filter::recent?
+                L"最近使ったアプリはありません":L"表示する項目はありません";
+            ui::label(dc,message,rect,font,palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+        }
+    }
     if(hwnd==dockTip.window||hwnd==trayTip.window)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){
         const auto& tip=hwnd==trayTip.window?trayTip:dockTip;
         ui::fill(output,rect,tip.glass?paintKey:materialFor(true).tone);
@@ -252,7 +273,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
                 auto frame=item;
                 frame.hDC=output;
-                if(hwnd==tool&&toolType==Tool::apps&&item.CtlID>=gridItemId&&item.CtlID<gridItemId+gridMaxItems)
+                if(toolType==Tool::apps&&(hwnd==gridViewport||(hwnd==tool&&item.CtlID>=gridRecentId&&item.CtlID<gridRecentId+gridRecentButtons.size())))
                     drawGridItem(frame);
                 else drawButton(frame,hwnd);
             });
@@ -289,14 +310,23 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         return 0;
     }
     if(hwnd==dock&&id>=dockId){if(event==BN_CLICKED)selectDock(id-dockId);return 0;}
+    if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
+        if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
+        return 0;
+    }
     if(hwnd==tool&&toolType==Tool::apps){
-        if(id>=gridItemId&&id<gridItemId+gridMaxItems){
-            if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
+        if(id>=gridRecentId&&id<gridRecentId+static_cast<int>(gridRecentButtons.size())){
+            const auto slot=static_cast<size_t>(id-gridRecentId);
+            if(event==BN_CLICKED&&slot<gridRecent.size())launchGridApp(gridRecent[slot]);
+            return 0;
+        }
+        if((id==gridBackId||id==gridClearId||id==gridFilterId||id==gridOrderId||id==gridModeId)&&buttonPressed(event)){
+            launcherCommand(id);
             return 0;
         }
         if(id==setting+90&&(event==EN_SETFOCUS||event==EN_KILLFOCUS)){
             RECT area{};GetClientRect(hwnd,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(46)};
+            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
             InvalidateRect(hwnd,&field,FALSE);
         }
     }
@@ -316,6 +346,19 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
     if(hwnd==tool&&l){
         auto control=reinterpret_cast<HWND>(l);
         const int id=GetDlgCtrlID(control)-setting;
+        if(page==launcherPage&&id>=launcherIconSetting&&id<=launcherSpeedSetting){
+            const auto value=static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));
+            const auto text=std::to_wstring(value)+(id==launcherSpeedSetting?L"%":L" DIP");
+            SetDlgItemTextW(settingsBody.window,setting+id+10,text.c_str());
+            if(LOWORD(w)!=TB_THUMBTRACK){
+                if(id==launcherIconSetting)cfg.launcherIcon=value;
+                if(id==launcherWidthSetting)cfg.launcherWidth=value;
+                if(id==launcherHeightSetting)cfg.launcherHeight=value;
+                if(id==launcherSpeedSetting)cfg.launcherSpeed=value;
+                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+            }
+            return 0;
+        }
         if(id>=60&&id<=62){
             const int value=static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));
             const auto text=std::to_wstring(value)+(id==62?L"%":L" DIP");
@@ -349,6 +392,8 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
 
 std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
     if(trayContextMenu(hwnd,reinterpret_cast<HWND>(w),l))return 0;
+    if((hwnd==gridViewport||hwnd==tool)&&toolType==Tool::apps&&
+        contextLauncher(reinterpret_cast<HWND>(w),{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))return 0;
     if(hwnd==bar||hwnd==dropdown||hwnd==dock){
         if(hwnd!=dock){
             const auto menu=CreatePopupMenu();
@@ -422,6 +467,25 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             }
         }
         break;
+    case WM_VSCROLL:
+        if(hwnd==tool&&gridScroll&&reinterpret_cast<HWND>(l)==gridScroll){
+            SCROLLINFO info{sizeof(info),SIF_TRACKPOS};
+            GetScrollInfo(gridScroll,SB_CTL,&info);
+            int next=gridOffset;
+            switch(LOWORD(w)){
+            case SB_TOP:next=0;break;
+            case SB_BOTTOM:next=gridLayout.maximum();break;
+            case SB_LINEUP:next-=gridLayout.rowHeight/2;break;
+            case SB_LINEDOWN:next+=gridLayout.rowHeight/2;break;
+            case SB_PAGEUP:next-=gridLayout.height;break;
+            case SB_PAGEDOWN:next+=gridLayout.height;break;
+            case SB_THUMBTRACK:case SB_THUMBPOSITION:next=info.nTrackPos;break;
+            default:return 0;
+            }
+            scrollGrid(next,false);
+            return 0;
+        }
+        break;
     case WM_DRAWITEM:
         if(const auto result=handleDrawItem(hwnd,l))return *result;
         break;
@@ -448,14 +512,14 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){startToolFade();return 0;}
         break;
     case dismissApps:
-        if(hwnd==tool&&toolType==Tool::apps&&GetForegroundWindow()!=tool)closeTool();
+        if(hwnd==tool&&toolType==Tool::apps&&!gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();
         return 0;
     case WM_LBUTTONDOWN:
         if(hwnd==tool&&toolType==Tool::settings&&focusSettingsEditAt(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
             return 0;
         if(hwnd==tool&&toolType==Tool::apps){
             RECT area{};GetClientRect(tool,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(46)};
+            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
             if(PtInRect(&field,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})){SetFocus(find);return 0;}
         }
         break;
@@ -483,7 +547,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
-            if(position.y>=0&&position.y<p(45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
+            if(position.y>=0&&position.y<p(toolType==Tool::apps?52:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }
         break;
     case WM_CONTEXTMENU:
@@ -496,6 +560,13 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto result=handleCommand(hwnd,w,l))return *result;
         break;
     case WM_NOTIFY:
+        if(const auto notice=reinterpret_cast<NMHDR*>(l);notice&&gridTooltip&&notice->hwndFrom==gridTooltip&&notice->code==TTN_GETDISPINFOW){
+            const auto slot=GetDlgCtrlID(reinterpret_cast<HWND>(notice->idFrom))-gridItemId;
+            auto* data=reinterpret_cast<NMTTDISPINFOW*>(l);
+            gridTooltipText=slot>=0&&static_cast<size_t>(slot)<results.size()?results[slot].name:std::wstring{};
+            data->lpszText=gridTooltipText.data();
+            return 0;
+        }
         if(hwnd==tool&&toolType==Tool::settings&&page==4&&l&&reinterpret_cast<NMHDR*>(l)->hwndFrom==toolList&&
             (reinterpret_cast<NMHDR*>(l)->code==NM_DBLCLK||reinterpret_cast<NMHDR*>(l)->code==NM_RETURN)){
             auto selectedItem=ListView_GetNextItem(toolList,-1,LVNI_SELECTED);
@@ -589,8 +660,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
         if(hwnd==bar&&!exiting){
-            // A work-area change, often our own reservation, needs no new material.
+            // A work-area change, often our own reservation, needs no new material. The monitor rectangle
+            // is left to display(), which compares it with the previous one.
             if(msg!=WM_SETTINGCHANGE||w!=SPI_SETWORKAREA)material();
+            else if(MONITORINFO latest{sizeof(latest)};GetMonitorInfoW(monitor,&latest))screen.rcWork=latest.rcWork;
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();
@@ -628,12 +701,14 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
             trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
+            sessionEnding=true;
             querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});
             if(wasHidden)layoutDock();
         }
         return TRUE;
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
+        sessionEnding=false;
         if(w)saveDirtyConfig(); // The process ends without shutdown().
         else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
         return 0;
@@ -649,11 +724,15 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool){
             endToolFade();
             toolSurface.hide();toolSurface.reset();
+            const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;
-            gridButtons.clear();gridMatches.clear();gridFolders.clear();results.clear();
+            gridButtons.clear();gridMatches.clear();gridRecent.clear();gridFolders.clear();gridFolderIcons.clear();
+            gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
+            gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);gridMenuOpen=false;results.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;toolClosing=false;
+            if(wasLauncher&&!exiting)refreshDockVisibility();
             if(async){
                 std::lock_guard lock(async->mutex);
                 ++async->generation;
@@ -669,8 +748,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 void App::openRoute(unsigned route) {
     // "settings-general" to "settings-about" name pages 0 to 13; later pages have their own route.
     const bool pluginRoute=route==routeNumber(L"settings-plugins");
-    if(pluginRoute||(route>=routeNumber(L"settings-general")&&route<=routeNumber(L"settings-about"))){
-        page=pluginRoute?pluginsPage:static_cast<int>(route-routeNumber(L"settings-general"));
+    const bool launcherRoute=route==routeNumber(L"settings-launcher");
+    if(pluginRoute||launcherRoute||(route>=routeNumber(L"settings-general")&&route<=routeNumber(L"settings-about"))){
+        page=launcherRoute?launcherPage:pluginRoute?pluginsPage:static_cast<int>(route-routeNumber(L"settings-general"));
         if(tool&&toolType==Tool::settings)buildTool();
         else showTool(Tool::settings);
         return;

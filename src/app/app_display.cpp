@@ -117,8 +117,23 @@ void App::display() {
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
-    if (wallpaper&&wallpaper->active()&&!EqualRect(&old,&screen.rcMonitor)&&!wallpaper->reconnect(screen.rcMonitor))
+    const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const RECT desktop{left,top,left+GetSystemMetrics(SM_CXVIRTUALSCREEN),top+GetSystemMetrics(SM_CYVIRTUALSCREEN)};
+    const bool moved=!EqualRect(&desktop,&desktopArea);
+    desktopArea=desktop;
+    // Explorer may resize the desktop windows after this message, so the next tick places them once more.
+    if(moved&&initialized)desktopMoved=true;
+    if (wallpaper&&wallpaper->active()&&(moved||!EqualRect(&old,&screen.rcMonitor))&&!wallpaper->reconnect(screen.rcMonitor))
         startVideo(video);
+}
+
+// Places the windows inside the desktop again. Their positions are relative to the virtual screen.
+void App::settleDesktop() {
+    desktopMoved=false;
+    if(wallpaper&&wallpaper->active()&&!wallpaper->reconnect(screen.rcMonitor)){
+        auto path=video;startVideo(path);
+    }
+    widgets.relayout();updateWidgets();
 }
 
 void App::reserve() {
@@ -169,36 +184,46 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
     if (!hide) {
-        restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; layoutDock();
+        restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; hideFailures=0; layoutDock();
         if(trayStarted)trayApps.refresh();
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
     guard=recovery.start(); // Keeps a running guard; replaces one that exited since the last tick.
-    if (!guard) { log(L"Guard unavailable; taskbar unchanged"); return; }
+    if (!guard) { ++hideFailures; log(L"Guard unavailable; taskbar unchanged"); return; }
     temporaryTray=false;
     // Before hiding: turning auto-hide on shows the taskbar for a moment.
     if (dynamicDockSpace()) recovery.releaseTaskbarSpace();
     shellHidden=recovery.hideTaskbar();
     if (!shellHidden) restoreTaskbar();
+    hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
 }
 
 void App::reconnect() {
-    auto current=shellFingerprint();
-    if (current.empty()||current==explorer) return;
+    const auto current=shellSnapshot();
+    const auto change=shellChange(explorer,current);
+    if (change==ShellChange::none) return;
     explorer=current;
-    log(L"Explorer handles changed");
+    const bool restarted=change==ShellChange::restarted;
+    log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
+    // Shown and hidden again so that the journal covers every taskbar there is now.
     restoreTaskbar(); shellHidden=false;
-    registered=false; reservedRect={}; reserve();
-    // A new Explorer knows neither app bar; updateDockSpace() registers the Dock's again.
-    dockRegistered=false; dockReserved={}; dockSpaceFailed=false; dockSpace.reset();
+    if (restarted) {
+        // A new Explorer knows neither app bar; updateDockSpace() registers the Dock's again. Removing
+        // first is harmless there, and never leaves a registration behind that we no longer track.
+        unreserve(); reserve();
+        unreserveDock(); dockSpaceFailed=false; dockSpace.reset();
+        hideFailures=0;
+    } else reserve();
     // An exited guard is left to the periodic check, which shows the tray instead of replacing the guard.
-    if (cfg.hideTaskbar&&!temporaryTray&&(!guard||recovery.healthy())) taskbar(true);
+    if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) taskbar(true);
     refreshDockVisibility();
     if (wallpaper&&!video.empty()&&(!wallpaper->active()||!wallpaper->reconnect(screen.rcMonitor))) {
         auto path=video; startVideo(path);
+        // The new desktop may not be ready yet.
+        videoRetries=wallpaper->active()?0:3;
     }
 }
 } // namespace dx

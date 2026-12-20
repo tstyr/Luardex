@@ -21,11 +21,7 @@ void App::settingsCommand(int id,int event) {
         }
         return;
     }
-    if(toolType==Tool::apps&&buttonPressed(event)){
-        if(id==95)leaveGridFolder();
-        if(id==96||id==99)showGridPage(id==96?-1:1);
-        return;
-    }
+    if(toolType==Tool::apps)return;
     if(id==91&&toolType==Tool::search){
         if(event==LBN_SELCHANGE)searchSelectionExplicit=true;
         if(event==LBN_DBLCLK)openResult();
@@ -38,6 +34,24 @@ void App::settingsCommand(int id,int event) {
     }
     // 90-93 are the search box and the lists, whose codes reuse the button ones.
     if((id>=90&&id<=93)||!buttonPressed(event))return;
+    if(page==launcherPage&&id>=launcherListSetting&&id<=launcherFavoritesSetting){
+        if(id==launcherFavoritesSetting){
+            showTool(Tool::apps);
+            if(tool&&toolType==Tool::apps){
+                gridFilter=launcher::Filter::favorites;
+                gridOrder=launcher::Order::favorites;
+                filterGrid();
+            }
+            return;
+        }
+        if(id==launcherListSetting)cfg.launcherList=!cfg.launcherList;
+        if(id==launcherRecentSetting)cfg.launcherRecent=!cfg.launcherRecent;
+        if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
+        if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
+        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        buildTool();
+        return;
+    }
     SettingsChange change;
     const bool handled=handleGeneralSettings(id,change)||
         handleAppearanceSettings(id,change)||

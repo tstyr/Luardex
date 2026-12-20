@@ -11,6 +11,7 @@ public:
     ~WidgetHost();
     bool update(RECT display, UINT dpi, const WidgetState& state);
     void clear();
+    void relayout() { display_={}; } // The next update() places the window again.
 private:
     HWND window_{};
     UINT dpi_{96};

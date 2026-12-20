@@ -67,6 +67,15 @@ Config interpret(const JsonObject& json) {
     c.gallery = readStrings(json, L"gallery", 80);
     c.favorites = readStrings(json,L"favorites",80);
     if (json.HasKey(L"pins")) c.pins = readStrings(json, L"pins", 24);
+    c.launcherList=json.GetNamedBoolean(L"launcherList",c.launcherList);
+    c.launcherRecent=json.GetNamedBoolean(L"launcherRecent",c.launcherRecent);
+    c.launcherMotion=json.GetNamedBoolean(L"launcherMotion",c.launcherMotion);
+    c.launcherSmooth=json.GetNamedBoolean(L"launcherSmooth",c.launcherSmooth);
+    c.launcherIcon=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherIcon",c.launcherIcon),28.0,54.0));
+    c.launcherWidth=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherWidth",c.launcherWidth),460.0,1300.0));
+    c.launcherHeight=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherHeight",c.launcherHeight),365.0,900.0));
+    c.launcherSpeed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherSpeed",c.launcherSpeed),60.0,160.0));
+    c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
     c.plugins = readStrings(json, L"enabledPlugins", 32);
     if (json.HasKey(L"modules")) {
         c.modules.clear();
@@ -111,6 +120,13 @@ std::string serialize(const Config& c) {
     JsonArray modules;
     for (auto item : c.modules) modules.Append(JsonValue::CreateNumberValue(item));
     json.SetNamedValue(L"modules", modules);
+    flag(L"launcherList",c.launcherList);flag(L"launcherRecent",c.launcherRecent);
+    flag(L"launcherMotion",c.launcherMotion);flag(L"launcherSmooth",c.launcherSmooth);
+    json.SetNamedValue(L"launcherIcon",JsonValue::CreateNumberValue(c.launcherIcon));
+    json.SetNamedValue(L"launcherWidth",JsonValue::CreateNumberValue(c.launcherWidth));
+    json.SetNamedValue(L"launcherHeight",JsonValue::CreateNumberValue(c.launcherHeight));
+    json.SetNamedValue(L"launcherSpeed",JsonValue::CreateNumberValue(c.launcherSpeed));
+    json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
     return to_string(json.Stringify()) + "\n";
 }

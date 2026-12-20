@@ -133,15 +133,15 @@ std::vector<PluginManifestResult> discoverPlugins(const fs::path& root) {
         if(at->is_directory(error))folders.push_back(at->path());
     std::sort(folders.begin(),folders.end());
     std::vector<PluginManifestResult> results;
+    for(const auto& folder:folders)results.push_back(loadPluginManifest(folder));
+    // Only the id is remembered as turned on, so two folders claiming it cannot be told apart. None of them
+    // runs: taking the first would let a folder that was merely added run in place of the trusted one.
     std::vector<std::wstring> ids;
-    for(const auto& folder:folders){
-        auto result=loadPluginManifest(folder);
-        if(result.manifest){
-            if(std::find(ids.begin(),ids.end(),result.manifest->id)!=ids.end())
-                result={std::nullopt,L"another folder already uses this id",folder};
-            else ids.push_back(result.manifest->id);
-        }
-        results.push_back(std::move(result));
+    for(const auto& result:results)if(result.manifest)ids.push_back(result.manifest->id);
+    for(size_t at=0;at<results.size();++at){
+        const auto& manifest=results[at].manifest;
+        if(manifest&&std::count(ids.begin(),ids.end(),manifest->id)>1)
+            results[at]={std::nullopt,L"another folder already uses this id",folders[at]};
     }
     return results;
 }

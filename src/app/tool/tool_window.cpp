@@ -3,29 +3,44 @@
 namespace dx {
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
-    bool fresh=tool==nullptr;
+    if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
+        toolClosing=false;launcherAlphaFrom=launcherAlpha;toolStart=ticks();
+        return;
+    }
+    const bool fresh=tool==nullptr;
     endToolFade(); // Its image belongs to what the window showed until now.
     toolType=type;
     if(!tool)tool=window(panelClass,L"DesktopExtension",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
-    toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridPage=0;gridFolders.clear();
+    toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
+    gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"DesktopExtension 設定":type==Tool::search?
-        L"DesktopExtension 検索":L"DesktopExtension アプリ一覧");
+        L"DesktopExtension 検索":L"Luardex アプリ一覧");
     const auto style=GetWindowLongPtrW(tool,GWL_STYLE);
     SetWindowLongPtrW(tool,GWL_STYLE,type==Tool::settings?style|WS_THICKFRAME:style&~WS_THICKFRAME);
     const COLORREF border=DWMWA_COLOR_NONE;
     DwmSetWindowAttribute(tool,DWMWA_BORDER_COLOR,&border,sizeof(border));
     const auto corners=DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(tool,DWMWA_WINDOW_CORNER_PREFERENCE,&corners,sizeof(corners));
-    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):780),width(screen.rcWork)-p(24));
-    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):650),height(screen.rcWork)-p(24));
+    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
+    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
     const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
     const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
-    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(23));
+    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
-    if(fresh&&type!=Tool::apps&&animations&&!cfg.reduceMotion){
+    launcherAlpha=launcherAlphaFrom=1.;
+    if(fresh&&type==Tool::apps&&gridMotionEnabled()){
+        toolStart=ticks();launcherAlpha=launcherAlphaFrom=0.;
+        SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
+        SetWindowPos(tool,HWND_TOP,x,y+p(10),w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
+        if(!SetTimer(bar,toolTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr)){
+            launcherAlpha=1;toolStart=0;
+            SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
+            SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
+        }
+    }else if(fresh&&type!=Tool::apps&&animations&&!cfg.reduceMotion){
         toolStart=ticks();
         SetLayeredWindowAttributes(tool,0,40,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y+p(12),w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
@@ -37,12 +52,20 @@ void App::showTool(Tool type) {
     }
     buildTool();SetForegroundWindow(tool);
     if(find)SetFocus(find);
+    if(type==Tool::apps)refreshDockVisibility();
 }
 
 void App::closeTool() {
     if(!tool||toolClosing)return;
     endToolFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
+    if(toolType==Tool::apps){
+        if(!gridMotionEnabled()){DestroyWindow(tool);return;}
+        launcherAlphaFrom=launcherAlpha;
+        toolClosing=true;toolStart=ticks();
+        if(!SetTimer(bar,toolTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))DestroyWindow(tool);
+        return;
+    }
     if(toolType!=Tool::search||!animations||cfg.reduceMotion){DestroyWindow(tool);return;}
     toolClosing=true;toolStart=ticks();
     SetTimer(bar,toolTimer,10,nullptr);
@@ -51,6 +74,19 @@ void App::closeTool() {
 void App::animateTool() {
     if(!tool||!toolStart){KillTimer(bar,toolTimer);return;}
     const auto age=ticks()-toolStart;
+    if(toolType==Tool::apps){
+        const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
+        const auto progress=std::min(1.,age/duration);
+        launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
+        SetLayeredWindowAttributes(tool,0,static_cast<BYTE>(std::lround(launcherAlpha*255)),LWA_ALPHA);
+        const auto offset=static_cast<int>((1-launcherAlpha)*p(toolClosing?6:10));
+        SetWindowPos(tool,nullptr,toolFinal.left,toolFinal.top+offset,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
+        if(progress>=1.){
+            toolStart=0;KillTimer(bar,toolTimer);
+            if(toolClosing)DestroyWindow(tool);
+        }
+        return;
+    }
     const auto amount=ui::ease(static_cast<double>(age)/ui::fadeDuration);
     const auto opacity=toolClosing?1-amount:amount;
     SetLayeredWindowAttributes(tool,0,static_cast<BYTE>(opacity*255),LWA_ALPHA);
@@ -120,7 +156,9 @@ void App::buildTool() {
     }
     settingsRows.clear();settingsLinks.clear();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
-    gridButtons.clear();
+    gridButtons.clear();gridRecentButtons.fill(nullptr);
+    gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
+    gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
@@ -138,42 +176,17 @@ void App::buildTool() {
             if(replacement){SetFocus(replacement);ensureSettingVisible(replacement);}
         }
     }
+    else if(toolType==Tool::apps)buildLauncher();
     else {
-        const bool grid=toolType==Tool::apps;
-        const int rowY=grid?gridSearchTop:19;
-        find=child(tool,L"EDIT",L"",setting+90,grid?58:62,rowY+8,w-(grid?90:126),32,WS_TABSTOP|ES_AUTOHSCROLL);
-        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(grid?font:heading),FALSE);
-        if(grid){
-            auto dc=GetDC(find);
-            TEXTMETRICW textMetrics{};
-            if(dc){
-                const auto old=SelectObject(dc,font);
-                GetTextMetricsW(dc,&textMetrics);
-                SelectObject(dc,old);
-                ReleaseDC(find,dc);
-            }
-            const int textHeight=textMetrics.tmHeight>0?textMetrics.tmHeight:p(20);
-            SetWindowPos(find,nullptr,p(58),p(rowY)+(p(46)-textHeight)/2,area.right-p(90),textHeight,
-                SWP_NOZORDER|SWP_NOACTIVATE);
-            SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
-            SetWindowTextW(find,latestSearch.c_str());
-        }
-        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(grid?L"アプリを検索":L"アプリ・ファイル・設定を検索"));
+        find=child(tool,L"EDIT",L"",setting+90,62,27,w-126,32,WS_TABSTOP|ES_AUTOHSCROLL);
+        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
+        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
         toolChildren.push_back(find);
-        if(grid){
-            toolChildren.push_back(button(tool,L"上のフォルダーへ",setting+95,gridInset,17,30,30));
-            positionGrid();
-            toolChildren.push_back(button(tool,L"前へ",setting+96,w-220,h-36,55,28));
-            toolChildren.push_back(button(tool,L"1 / 1",setting+97,w-161,h-36,78,28));
-            toolChildren.push_back(button(tool,L"次へ",setting+99,w-79,h-36,58,28));
-            EnableWindow(GetDlgItem(tool,setting+97),FALSE);
-        }else{
-            toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
-                WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
-            SetWindowSubclass(toolList,scrollSkin,0,0);
-            SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
-            toolChildren.push_back(toolList);
-        }
+        toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
+            WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
+        SetWindowSubclass(toolList,scrollSkin,0,0);
+        SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
+        toolChildren.push_back(toolList);
         indexApps();fillResults();
     }
     if(!gridButtons.empty()&&focusId)SetFocus(find);
@@ -182,30 +195,22 @@ void App::buildTool() {
 
 void App::drawTool(HDC dc,RECT rect) {
     const auto& c=palette();
+    if(toolType==Tool::apps){drawLauncher(dc,rect);return;}
     ui::fill(dc,rect,c.base);
     if(toolType!=Tool::settings){
-        const bool grid=toolType==Tool::apps;
-        const int fieldTop=p(grid?gridSearchTop:13);
-        if(grid){
-            const auto title=gridFolders.empty()?L"アプリ一覧":gridFolders.back().item.name.c_str();
-            surfaceText(dc,title,{p(gridFolders.empty()?gridInset:58),p(12),rect.right-p(64),p(52)},heading,c.text);
-        }
-        const auto fieldRight=rect.right-p(grid?gridInset:56);
-        const bool active=grid&&GetFocus()==find;
-        ui::card(dc,{p(grid?gridInset:18),fieldTop,fieldRight,fieldTop+p(grid?46:51)},p(ui::cardRadius),c.card,active?c.focus:c.line);
-        ui::icon(dc,Glyph::search,symbolAt(p(32),fieldTop+p(grid?13:15),p(21)),c.accent);
-        if(!grid){
-            auto headingText=latestSearch.empty()?(recentApps.empty()?L"アプリケーション":L"最近使ったアプリ"):L"検索結果";
-            surfaceText(dc,headingText,{p(23),p(69),rect.right-p(21),p(90)},smallFont,c.quiet);
-        }
+        const int fieldTop=p(13);
+        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(ui::cardRadius),c.card,c.line);
+        ui::icon(dc,Glyph::search,symbolAt(p(32),fieldTop+p(15),p(21)),c.accent);
+        const auto title=latestSearch.empty()?(recentApps.empty()?L"アプリケーション":L"最近使ったアプリ"):L"検索結果";
+        surfaceText(dc,title,{p(23),p(69),rect.right-p(21),p(90)},smallFont,c.quiet);
         if(results.empty()){
             const int y=height(rect)/2-p(40);
-            ui::icon(dc,grid?Glyph::apps:Glyph::search,symbolAt((width(rect)-p(38))/2,y,p(38)),c.accent);
-            const auto empty=!indexReady||(!grid&&filePending)?L"検索しています…":L"一致する項目がありません";
+            ui::icon(dc,Glyph::search,symbolAt((width(rect)-p(38))/2,y,p(38)),c.accent);
+            const auto empty=!indexReady||filePending?L"検索しています…":L"一致する項目がありません";
             ui::label(dc,empty,{p(24),y+p(49),rect.right-p(24),y+p(78)},bold,c.text,DT_VCENTER|DT_SINGLELINE|DT_CENTER);
         }
         ui::fill(dc,{p(20),rect.bottom-p(42),rect.right-p(20),rect.bottom-p(41)},c.line);
-        if(!grid)surfaceText(dc,fileUnavailable?L"Windows のファイル索引を利用できません":L"↑ ↓  選択     Enter  開く     Esc  閉じる",
+        surfaceText(dc,fileUnavailable?L"Windows のファイル索引を利用できません":L"↑ ↓  選択     Enter  開く     Esc  閉じる",
             {p(23),rect.bottom-p(36),rect.right-p(24),rect.bottom-p(10)},smallFont,c.quiet);
         ui::card(dc,rect,p(23),CLR_INVALID,c.line);
         return;
@@ -222,7 +227,7 @@ void App::drawTool(HDC dc,RECT rect) {
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
         L"再生中の情報をカプセルで表示します。",L"アクセス許可と履歴を管理します。",L"予報を表示する場所を選びます。",
         L"システムの使用状況を表示します。",L"キーボードでの操作を確認します。",L"描画と再生の設定を確認します。",
-        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。"};
+        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
     surfaceText(dc,descriptions[page],{sidebar+p(23),p(61),rect.right-p(28),p(83)},smallFont,c.quiet);
     ui::fill(dc,{sidebar+p(23),p(91),rect.right-p(24),p(91)+1},c.line);
@@ -238,9 +243,9 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto isHover=paint.hover;
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
-    if(toolType==Tool::apps&&id==setting+95){
+    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId)){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),c.hover,focused?c.focus:CLR_INVALID);
-        paint.centered(Glyph::back,p(17),tint);return true;
+        paint.centered(id==gridBackId?Glyph::back:Glyph::close,p(17),tint);return true;
     }
     if(id==setting+98){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);

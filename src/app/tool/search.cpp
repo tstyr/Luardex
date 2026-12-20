@@ -128,7 +128,6 @@ void App::fillResults() {
     if(query!=latestSearch){
         latestSearch=query;
         searchSelectionExplicit=false;
-        gridPage=0;
         requestFiles(query);
     }
     const std::array<AppItem,6> settings{
@@ -189,11 +188,12 @@ void App::openResult() {
     const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
     if(at<0||static_cast<size_t>(at)>=results.size())return;
     const auto item=results[at];
+    if(!launchTarget(item.target))return;
     if(item.kind==AppKind::application){
         std::erase_if(recentApps,[&](const auto& prior){return equal(prior.target,item.target);});
         recentApps.insert(recentApps.begin(),item);
         if(recentApps.size()>8)recentApps.pop_back();
     }
-    launchTarget(item.target);closeTool();
+    closeTool();
 }
 } // namespace dx

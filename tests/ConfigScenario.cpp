@@ -42,6 +42,17 @@ void checkConfig(const dx::fs::path& directory) {
     require(!legacy.dockWorkArea, "previous settings must keep the Dock overlaid");
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
+    require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
+        legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
+        legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty(),
+        "previous settings must receive the launcher defaults");
+    legacy.launcherList = true;
+    legacy.launcherRecent = legacy.launcherMotion = legacy.launcherSmooth = false;
+    legacy.launcherIcon = 48;
+    legacy.launcherWidth = 990;
+    legacy.launcherHeight = 580;
+    legacy.launcherSpeed = 125;
+    legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
@@ -56,6 +67,11 @@ void checkConfig(const dx::fs::path& directory) {
         roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea && !roundTrip.dockIndicator &&
         roundTrip.plugins == legacy.plugins,
         "settings changed during export and import");
+    require(roundTrip.launcherList && !roundTrip.launcherRecent && !roundTrip.launcherMotion &&
+        !roundTrip.launcherSmooth && roundTrip.launcherIcon == legacy.launcherIcon &&
+        roundTrip.launcherWidth == legacy.launcherWidth && roundTrip.launcherHeight == legacy.launcherHeight &&
+        roundTrip.launcherSpeed == legacy.launcherSpeed && roundTrip.launcherFavorites == legacy.launcherFavorites,
+        "launcher preferences or favorite order changed during export and import");
 
     // A file may name plugins, but importing it must not turn them on or off.
     dx::Config current;

@@ -139,9 +139,10 @@ std::vector<AppItem> startMenuApps(std::vector<AppItem> apps) {
     });
     return items;
 }
-void launchTarget(const std::wstring& target) {
+bool launchTarget(const std::wstring& target) {
     const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
     if (result <= 32) log(L"Shell launch failed code=" + std::to_wstring(result));
+    return result > 32;
 }
 HICON targetIcon(const std::wstring& target) {
     SHFILEINFOW info{};

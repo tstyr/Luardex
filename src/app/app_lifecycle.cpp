@@ -49,7 +49,7 @@ void App::init() {
     if(dockUi.shown)UpdateWindow(dock);
     log(L"Bar and Dock input ready after "+std::to_wstring(ticks()-started)+L" ms");
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
-    explorer=shellFingerprint();
+    explorer=shellSnapshot();
     if(!RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,VK_F12))log(L"Recovery hotkey unavailable; use command or settings");
     if(!RegisterHotKey(bar,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE))log(L"Launcher hotkey unavailable; use bar");
     WTSRegisterSessionNotification(bar,NOTIFY_FOR_THIS_SESSION);
@@ -147,18 +147,20 @@ App::~App() {
 }
 
 bool App::handleGridWheel(const MSG& msg) {
-    if(msg.message==WM_MOUSEWHEEL&&tool&&toolType==Tool::apps&&(msg.hwnd==tool||IsChild(tool,msg.hwnd))){
-        POINT cursor{GET_X_LPARAM(msg.lParam),GET_Y_LPARAM(msg.lParam)};
-        RECT area{};
-        if(ScreenToClient(tool,&cursor)&&GetClientRect(tool,&area)&&PtInRect(&area,cursor)){
-            gridWheelRemainder+=GET_WHEEL_DELTA_WPARAM(msg.wParam);
-            const int steps=gridWheelRemainder/WHEEL_DELTA;
-            gridWheelRemainder%=WHEEL_DELTA;
-            if(steps)showGridPage(-steps);
-            return true;
-        }
-    }
-    return false;
+    if(msg.message!=WM_MOUSEWHEEL||!gridViewport||toolType!=Tool::apps||
+        (msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
+    UINT lines=3;
+    SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
+    if(!lines)return true;
+    const auto step=lines==WHEEL_PAGESCROLL?gridLayout.height:
+        static_cast<int>(std::min(12u,lines))*std::max(1,gridLayout.rowHeight/4);
+    const auto delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
+    if(gridScrollStarted&&((gridScrollTarget-gridOffset>0)==(delta>0)))gridScrollTarget=gridOffset;
+    gridWheelRemainder+=delta*step;
+    const int movement=gridWheelRemainder/WHEEL_DELTA;
+    gridWheelRemainder%=WHEEL_DELTA;
+    if(movement)scrollGrid(gridScrollTarget-movement,true);
+    return true;
 }
 
 bool App::handleWeatherKey(const MSG& msg) {
@@ -170,30 +172,51 @@ bool App::handleWeatherKey(const MSG& msg) {
     return false;
 }
 
+namespace {
+bool composingLauncherText(HWND edit){
+    const auto ime=ImmGetContext(edit);
+    if(!ime)return false;
+    const bool composing=ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
+    ImmReleaseContext(edit,ime);
+    return composing;
+}
+}
+
 bool App::handleGridKey(const MSG& msg) {
-    const auto tile=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd);
-    if(tile!=gridButtons.end()){
-        const auto at=static_cast<int>(tile-gridButtons.begin());
-        const auto step=msg.wParam==VK_UP?-gridColumns:msg.wParam==VK_DOWN?gridColumns:
-            msg.wParam==VK_LEFT?-1:msg.wParam==VK_RIGHT?1:0;
-        if(step){
-            const auto next=at+step;
-            if(next>=0&&static_cast<size_t>(next)<results.size())SetFocus(gridButtons[next]);
-            else if(msg.wParam==VK_UP)SetFocus(find);
-            return true;
-        }
-        if(msg.wParam==VK_RETURN){openGridItem(at);return true;}
-    }else if(msg.hwnd==find&&(msg.wParam==VK_RETURN||msg.wParam==VK_DOWN)){
-        const auto ime=ImmGetContext(find);
-        const bool composing=ime&&ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
-        if(ime)ImmReleaseContext(find,ime);
-        if(!composing&&!results.empty()){
-            if(msg.wParam==VK_RETURN)openGridItem(0);
-            else SetFocus(gridButtons.front());
-            return true;
-        }
+    const auto key=msg.wParam;
+    if(msg.hwnd==find&&composingLauncherText(find))return false;
+    if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){SetFocus(find);return true;}
+    const auto found=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd);
+    const auto slot=static_cast<size_t>(found-gridButtons.begin());
+    const bool tile=slot<results.size()&&found!=gridButtons.end();
+    if(key==VK_RETURN&&(tile||msg.hwnd==find)&&!results.empty()){
+        // A held key must never open the first item of the next folder.
+        if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
+        return true;
     }
-    return false;
+    const int count=static_cast<int>(gridMatches.size());
+    if(count==0)return false;
+    const int at=static_cast<int>(gridFirst+(tile?slot:0));
+    const int pageStep=std::max(1,gridLayout.height/gridLayout.rowHeight)*gridLayout.columns;
+    int selected=at;
+    if(key==VK_PRIOR||key==VK_NEXT)selected+=key==VK_PRIOR?-pageStep:pageStep;
+    else if(tile){
+        switch(key){
+        case VK_LEFT:--selected;break;
+        case VK_RIGHT:++selected;break;
+        case VK_UP:
+            if(at<gridLayout.columns){SetFocus(find);return true;}
+            selected-=gridLayout.columns;break;
+        case VK_DOWN:selected+=gridLayout.columns;break;
+        case VK_HOME:selected=0;break;
+        case VK_END:selected=count-1;break;
+        default:return false;
+        }
+    }else if(key!=VK_DOWN||msg.hwnd!=find)return false;
+    const auto next=static_cast<size_t>(std::clamp(selected,0,count-1));
+    scrollGrid(gridLayout.reveal(next,gridOffset),false);
+    if(next>=gridFirst&&next-gridFirst<results.size())SetFocus(gridButtons[next-gridFirst]);
+    return true;
 }
 
 bool App::handleSearchKey(const MSG& msg) {
@@ -239,6 +262,7 @@ bool App::handleInput(const MSG& msg) {
         const bool inTool=tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd));
         if(handleWeatherKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
+            if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
             else if(inTool)closeTool();
             else if(panel!=Panel::closed)setPanel(Panel::closed);
@@ -251,7 +275,7 @@ bool App::handleInput(const MSG& msg) {
 }
 
 int App::run() {
-    for(const auto cls:{barClass,dropdownClass,dockClass,dockIndicatorClass,panelClass,reserveClass,previewClass,tipClass,settingsPaneClass}){
+    for(const auto cls:{barClass,dropdownClass,dockClass,dockIndicatorClass,panelClass,reserveClass,previewClass,tipClass,launcherViewportClass,settingsPaneClass}){
         WNDCLASSW c{};c.hInstance=instance();c.lpszClassName=cls;c.lpfnWndProc=callback;
         c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hIcon=LoadIconW(instance(),MAKEINTRESOURCEW(101));
         if(!RegisterClassW(&c))return 2;
@@ -280,7 +304,9 @@ int App::run() {
         if(handleInput(msg))continue;
         if(tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd))){
             const auto previousFocus=toolType==Tool::settings?GetFocus():nullptr;
-            if(IsDialogMessageW(tool,&msg)){
+            const bool imeEditKey=msg.hwnd==find&&msg.message==WM_KEYDOWN&&
+                (msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN)&&composingLauncherText(find);
+            if(!imeEditKey&&IsDialogMessageW(tool,&msg)){
                 // Dialog processing also dispatches mouse messages. Only reveal newly focused controls.
                 if(toolType==Tool::settings){
                     const auto focused=GetFocus();
