@@ -5,16 +5,21 @@ namespace {
 // Messages are read at most this often, so that a plugin that keeps talking fills its queue and is ended
 // instead of keeping the worker busy.
 constexpr DWORD drainMs=100;
+constexpr DWORD renderMs=250; // A plugin is asked to draw at most this often.
 
 struct Running {
     std::unique_ptr<PluginProcess> process; // Null once it has failed.
     PluginStatus status;
+    bool stale{};          // Its items need to be asked for.
+    ULONGLONG rendered{};  // When they last were.
 };
 void fail(Running& plugin,std::wstring reason) {
     plugin.process.reset();
     plugin.status.state=PluginState::failed;
     plugin.status.error=std::move(reason);
     plugin.status.pid=0;
+    plugin.status.items.clear();
+    plugin.stale=false;
 }
 // All are asked first and share one wait, so that stopping several does not add up.
 void stopTogether(std::vector<Running>& plugins,DWORD limit) {
@@ -67,6 +72,14 @@ void PluginManager::retry() {
     {
         std::lock_guard lock(mutex_);
         retry_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::press(std::wstring id,std::wstring button) {
+    {
+        std::lock_guard lock(mutex_);
+        if(unavailable_||pressed_.size()>=16)return; // Presses that pile up behind a slow plugin are dropped.
+        pressed_.emplace_back(std::move(id),std::move(button));
     }
     if(wake_)SetEvent(wake_);
 }
@@ -136,6 +149,7 @@ void PluginManager::run() {
                     if(plugin.process->start()){
                         plugin.status.state=PluginState::running;
                         plugin.status.pid=plugin.process->processId();
+                        plugin.stale=true;
                     }else fail(plugin,plugin.process->error());
                 }
                 publish();
@@ -144,11 +158,23 @@ void PluginManager::run() {
         const auto check=[&]{
             for(auto& plugin:plugins){
                 if(!plugin.process)continue;
-                plugin.process->takeInvalidated(); // Reads what arrived; nothing is drawn from it yet.
+                if(plugin.process->takeInvalidated())plugin.stale=true; // This reads what arrived.
                 plugin.process->takeLog();
                 const auto error=plugin.process->error();
                 if(!error.empty())fail(plugin,error);
                 else if(!plugin.process->running()||!plugin.process->connected())fail(plugin,L"the plugin exited");
+            }
+            publish();
+        };
+        const auto draw=[&]{
+            for(auto& plugin:plugins){
+                const auto now=GetTickCount64();
+                if(quit_||!plugin.process||!plugin.stale||now<plugin.rendered+renderMs)continue;
+                plugin.stale=false;plugin.rendered=now;
+                auto items=plugin.process->render(L"topbar"); // None, without an error: it has no top bar part.
+                const auto error=plugin.process->error();
+                if(!error.empty())fail(plugin,error);
+                else if(items)plugin.status.items=std::move(*items);
             }
             publish();
         };
@@ -158,12 +184,17 @@ void PluginManager::run() {
             // The processes too: one that exits while a child of its holds the pipe sends nothing.
             HANDLE events[2+pluginMaxRunning]{wake_,arrival_};
             DWORD timeout=INFINITE,count=2;
+            const auto now=GetTickCount64();
+            const auto wakeAt=[&](ULONGLONG due){
+                timeout=std::min(timeout,now<due?static_cast<DWORD>(due-now):0);
+            };
             if(arrived){ // Wait out the interval before reading again; only a command ends the wait early.
-                const auto due=drained+drainMs,now=GetTickCount64();
-                timeout=now<due?static_cast<DWORD>(due-now):0;
+                wakeAt(drained+drainMs);
                 count=1;
             }else for(const auto& plugin:plugins)
                 if(plugin.process&&count<std::size(events))events[count++]=plugin.process->processHandle();
+            for(const auto& plugin:plugins)
+                if(plugin.process&&plugin.stale)wakeAt(plugin.rendered+renderMs);
             const auto result=WaitForMultipleObjects(count,events,FALSE,timeout);
             if(quit_)break;
             if(result==WAIT_FAILED){
@@ -176,19 +207,27 @@ void PluginManager::run() {
             if(result>WAIT_OBJECT_0&&result<WAIT_OBJECT_0+count)arrived=true;
 
             std::optional<std::vector<std::wstring>> wanted;
+            std::vector<std::pair<std::wstring,std::wstring>> pressed;
             bool again=false;
             {
                 std::lock_guard lock(mutex_);
                 wanted.swap(wanted_);
+                pressed.swap(pressed_);
                 again=std::exchange(retry_,false);
             }
             if(wanted)ids=std::move(*wanted);
             if(wanted||again)reconcile(again);
+            for(const auto& [id,button]:pressed)
+                if(const auto at=find(id);at!=plugins.end()&&at->process&&!at->process->sendAction(button)){
+                    const auto error=at->process->error();
+                    if(!error.empty())fail(*at,error); // It no longer reads; a refusal alone changes nothing.
+                }
             if(arrived&&GetTickCount64()>=drained+drainMs){
                 arrived=false;
                 drained=GetTickCount64();
                 check();
             }
+            draw();
         }
         stopTogether(plugins,limits_.stopMs);
     }

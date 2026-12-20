@@ -260,11 +260,16 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
 
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
 void checkManager(const fs::path& testPlugin, const fs::path& root) {
-    for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan"}) {
+    for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan", "counting", "bad-items",
+            "mixed", "widget"}) {
         fs::create_directories(root / mode);
         fs::copy_file(testPlugin, root / mode / "plugin.exe", fs::copy_options::overwrite_existing);
         write(root / mode / "mode.txt", mode);
-        write(root / mode / "plugin.json", manifest(std::string("test.manager.") + mode));
+        auto text = manifest(std::string("test.manager.") + mode);
+        // Never asked to draw, so only its process ending can tell the manager that the orphan has gone.
+        if (std::string_view(mode) == "orphan" || std::string_view(mode) == "widget")
+            text.replace(text.find("\"topbar\""), 8, "\"widget\"");
+        write(root / mode / "plugin.json", text);
     }
     DWORD last = 0;
     {
@@ -298,6 +303,11 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
             "manager: one status per id, in the enabled order");
         require(!find(L"test.manager.crash")->error.empty() && !find(L"test.manager.absent")->error.empty(),
             "manager: a failure has a reason");
+        const auto shows = [&](std::wstring_view id, std::wstring_view text) {
+            const auto status = find(id);
+            return status && status->items.size() == 1 && status->items[0].text == text;
+        };
+        require(settled([&] { return shows(L"test.manager.ok", L"ok"); }), "manager: items were not asked for");
 
         // A plugin that dies on its own is noticed without anyone asking it for something.
         const DWORD first = find(L"test.manager.ok")->pid;
@@ -306,6 +316,7 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         CloseHandle(victim);
         require(settled([&] { return is(L"test.manager.ok", PluginState::failed); }) &&
             !find(L"test.manager.ok")->error.empty(), "manager: a dead plugin was not noticed");
+        require(find(L"test.manager.ok")->items.empty(), "manager: a dead plugin still shows something");
 
         manager.retry();
         require(settled([&] { return is(L"test.manager.ok", PluginState::running); }) &&
@@ -316,6 +327,32 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         manager.setEnabled({L"test.manager.ok", L"test.manager.orphan"});
         require(settled([&] { return is(L"test.manager.orphan", PluginState::failed); }),
             "manager: an exit behind an open pipe was not noticed");
+
+        // A press reaches the plugin, and what it asks to redraw is drawn again.
+        manager.setEnabled({L"test.manager.ok", L"test.manager.counting", L"test.manager.bad-items"});
+        require(settled([&] { return shows(L"test.manager.counting", L"0"); }) &&
+            find(L"test.manager.counting")->items[0].type == PluginItemType::button, "manager: a button was not drawn");
+        require(settled([&] { return is(L"test.manager.bad-items", PluginState::failed); }) &&
+            find(L"test.manager.bad-items")->items.empty(), "manager: invalid items were not refused");
+        manager.press(L"test.manager.counting", L"go");
+        require(settled([&] { return shows(L"test.manager.counting", L"1"); }), "manager: a press did not arrive");
+        manager.press(L"test.manager.bad-items", L"go"); // Not running: ignored.
+        manager.press(L"test.manager.counting", L"go");
+        require(settled([&] { return shows(L"test.manager.counting", L"2"); }), "manager: a second press did not arrive");
+
+        // Every kind of item comes through, and a plugin without a top bar part runs without one.
+        manager.setEnabled({L"test.manager.ok", L"test.manager.mixed", L"test.manager.widget"});
+        require(settled([&] {
+            const auto status = find(L"test.manager.mixed");
+            return status && status->items.size() == 4;
+        }), "manager: mixed items did not arrive");
+        const auto mixed = find(L"test.manager.mixed")->items;
+        require(mixed[0].type == PluginItemType::text && mixed[1].type == PluginItemType::icon &&
+            mixed[2].type == PluginItemType::number && mixed[2].value == 42.5 && mixed[2].text == L"ms" &&
+            mixed[2].color == RGB(0x20, 0xC0, 0x60) && mixed[3].type == PluginItemType::button,
+            "manager: an item lost something on the way");
+        require(settled([&] { return is(L"test.manager.widget", PluginState::running); }) &&
+            find(L"test.manager.widget")->items.empty(), "manager: a widget-only plugin was given a top bar part");
 
         manager.setEnabled({L"test.manager.ignore-shutdown"});
         require(settled([&] { return is(L"test.manager.ignore-shutdown", PluginState::running); }) &&

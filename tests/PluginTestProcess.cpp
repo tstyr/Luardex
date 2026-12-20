@@ -51,6 +51,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
+    int presses = 0;
     while (std::getline(std::cin, line)) {
         luardex::JsonObject message{nullptr};
         if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
@@ -102,10 +103,19 @@ int main(int argc, char** argv) {
             if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
             luardex::Items items;
             if (mode == "bad-items") items.icon(L'A');
+            else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");
+            if (mode == "mixed") {
+                items.icon(L'\uE76E').number(42.5, L"ms").button(L"go", L"Go");
+                items.list().GetObjectAt(2).SetNamedValue(L"color", luardex::JsonValue::CreateStringValue(L"#20C060"));
+            }
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
+        } else if (method == L"action" && mode == "counting" &&
+            message.GetNamedObject(L"params").GetNamedString(L"id", L"") == L"go") {
+            ++presses;
+            luardex::invalidate();
         } else if (method == L"action" && mode == "flood") {
             for (int i = 0; i < 2000; ++i) luardex::log(L"flood");
         } else if (method == L"shutdown" && mode != "ignore-shutdown") {

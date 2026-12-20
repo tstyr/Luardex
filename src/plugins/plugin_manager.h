@@ -14,6 +14,7 @@ struct PluginStatus {
     PluginState state{PluginState::starting};
     std::wstring error;  // Why it is not running.
     DWORD pid{};         // While running.
+    std::vector<PluginItem> items; // What it asked to have on the top bar.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -28,6 +29,7 @@ public:
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
     void retry();   // Starts the failed ones once more.
+    void press(std::wstring id,std::wstring button); // Tells a running plugin that its button was pressed.
     void quit();    // Begins stopping and returns at once; changed is not called afterwards.
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
 
@@ -41,6 +43,7 @@ private:
     std::function<void()> changed_;
     std::optional<std::vector<std::wstring>> wanted_;
     std::vector<PluginStatus> status_;
+    std::vector<std::pair<std::wstring,std::wstring>> pressed_; // Plugin id and button id.
     bool retry_{},unavailable_{};
     std::atomic<bool> quit_{};
     std::thread worker_;

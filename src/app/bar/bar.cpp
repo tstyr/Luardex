@@ -9,6 +9,7 @@ void App::measureBar() {
     constexpr int iconButtonWidth=44;
     const auto previous=barItems;
     const auto previousTray=trayButtons;
+    const auto previousPlugins=pluginButtons;
     const auto& media=snapshot.media;
     clock=clockText();
     auto clockCaption=clock;
@@ -45,11 +46,13 @@ void App::measureBar() {
         add(id);
     }
     add(5);add(7);
+    total=measurePluginButtons(total,maximum);
     total=measureTrayButtons(total,maximum);
     if(motion.targetWidth()==total&&(!motion.active()||animationsEnabled())){
         const auto samePlacement=[](const auto& a,const auto& b){return a.pos==b.pos&&a.size==b.size;};
         const bool moved=!std::equal(previous.begin(),previous.end(),barItems.begin(),samePlacement)||
-            !std::equal(previousTray.begin(),previousTray.end(),trayButtons.begin(),samePlacement);
+            !std::equal(previousTray.begin(),previousTray.end(),trayButtons.begin(),samePlacement)||
+            !std::equal(previousPlugins.begin(),previousPlugins.end(),pluginButtons.begin(),samePlacement);
         if(moved)layoutBar();
         return;
     }
@@ -86,7 +89,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-surfaceStart);
     }
     struct Placement { HWND window; RECT bounds; UINT flags; };
-    std::array<Placement,modules.size()+trayIconSlots+1> placements{};
+    std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+1> placements{};
     size_t count{};
     RECT dirty{};
     constexpr UINT moveFlags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOCOPYBITS|SWP_NOREDRAW;
@@ -110,6 +113,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         UnionRect(&dirty,&dirty,&next);
     };
     for(const auto& item:barItems)place(item);
+    for(const auto& item:pluginButtons)place(item);
     for(const auto& item:trayButtons)place(item);
     if(count){
         auto batch=BeginDeferWindowPos(static_cast<int>(count));
