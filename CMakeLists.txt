@@ -28,7 +28,7 @@ add_executable(DesktopExtension WIN32
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp
-  src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
+  src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
@@ -99,6 +99,13 @@ if(BUILD_TESTING)
   set_property(TARGET CapsuleMotionScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME capsule-motion COMMAND CapsuleMotionScenario)
   set_tests_properties(capsule-motion PROPERTIES TIMEOUT 30)
+
+  add_executable(PanelMotionScenario tests/PanelMotionScenario.cpp src/graphics/panel_motion.cpp)
+  target_compile_features(PanelMotionScenario PRIVATE cxx_std_20)
+  target_compile_options(PanelMotionScenario PRIVATE /W4 /EHsc)
+  set_property(TARGET PanelMotionScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME panel-motion COMMAND PanelMotionScenario)
+  set_tests_properties(panel-motion PROPERTIES TIMEOUT 30)
 
   add_executable(RefreshDelayScenario tests/RefreshDelayScenario.cpp)
   target_include_directories(RefreshDelayScenario PRIVATE src)

@@ -176,15 +176,15 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
 }
 
 void App::startDropdown(bool opening,bool changingTab) {
-    const DropdownPose target{opening?1.0:0.0,opening||changingTab?0.0:-4.0};
+    const auto target=ui::panelTarget(opening,changingTab);
     LARGE_INTEGER now{};
     const bool animate=!full&&motionFrequency&&animationsEnabled()&&QueryPerformanceCounter(&now);
-    if(animate&&dropdownVisual.motion.started&&dropdownVisual.motion.to.opacity==target.opacity&&dropdownVisual.motion.to.offset==target.offset)return;
+    if(animate&&dropdownVisual.motion.started&&ui::samePanelTarget(dropdownVisual.motion.to,target))return;
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"retargeted");
     if(!animate||dropdownVisual.pose.opacity==target.opacity){
         dropdownVisual.motion.started=0;
         presentDropdown(target);
-        if(!opening&&panel!=requestedPanel)changePanel(changingTab);
+        if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(changingTab);
         return;
     }
     if(opening&&!IsWindowVisible(dropdown)){
@@ -194,15 +194,14 @@ void App::startDropdown(bool opening,bool changingTab) {
         QueryPerformanceCounter(&now);
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");
     }
-    const int duration=opening?(changingTab?100:170):(changingTab?72:112);
-    const double range=std::abs(target.opacity-dropdownVisual.pose.opacity);
-    dropdownVisual.motion={dropdownVisual.pose,target,std::max(45,static_cast<int>(std::lround(duration*range))),0,now.QuadPart,now.QuadPart,0};
+    const int duration=ui::panelDuration(opening,changingTab,dropdownVisual.pose.opacity,target.opacity);
+    dropdownVisual.motion={dropdownVisual.pose,target,duration,0,now.QuadPart,now.QuadPart,0};
     if(dropdownTrace)dropdownTrace->begin(ticks());
     scheduleFrame();
     if(!frameArmed){
         dropdownVisual.motion.started=0;
         presentDropdown(target);
-        if(!opening&&panel!=requestedPanel)changePanel(changingTab);
+        if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(changingTab);
     }
 }
 
@@ -211,15 +210,11 @@ void App::animateDropdown(long long now) {
     const double elapsed=std::max(0LL,now-dropdownVisual.motion.started)*1000.0/motionFrequency;
     const double t=std::min(1.0,elapsed/dropdownVisual.motion.duration);
     const bool opening=dropdownVisual.motion.to.opacity>dropdownVisual.motion.from.opacity;
-    const double eased=std::lerp(t,opening?ui::ease(t):t*t,.45);
-    const double offset=std::lerp(dropdownVisual.motion.from.offset,dropdownVisual.motion.to.offset,eased);
-    const double contentOffset=std::lerp(dropdownVisual.motion.from.contentOffset,dropdownVisual.motion.to.contentOffset,eased);
-    double opacity=std::lerp(dropdownVisual.motion.from.opacity,dropdownVisual.motion.to.opacity,eased);
-    if(t<1)opacity=std::clamp(opacity,1.0/255,254.0/255);
+    const auto pose=ui::samplePanel(dropdownVisual.motion.from,dropdownVisual.motion.to,t);
     auto* sample=dropdownTrace?dropdownTrace->beginFrame(elapsed):nullptr;
     const auto before=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
     const auto paintBefore=sample?sample->paintMs:0.;
-    presentDropdown({opacity,offset,contentOffset},sample);
+    presentDropdown(pose,sample);
     if(sample)sample->layoutMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before)
         -sample->surfaceMs-(sample->paintMs-paintBefore);
     dropdownVisual.motion.maxInterval=std::max(dropdownVisual.motion.maxInterval,1000.0*(now-dropdownVisual.motion.last)/motionFrequency);
@@ -231,7 +226,7 @@ void App::animateDropdown(long long now) {
     log(L"Dropdown "+std::wstring(opening?L"opened":L"closed")+L" at "+std::to_wstring(displayHz)+
         L" Hz in "+std::to_wstring(elapsed)+L" ms; updates="+std::to_wstring(dropdownVisual.motion.updates)+
         L"; largest update interval="+std::to_wstring(dropdownVisual.motion.maxInterval)+L" ms");
-    if(!opening&&panel!=requestedPanel)changePanel(requestedPanel!=Panel::closed);
+    if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(requestedPanel!=Panel::closed);
     else if(!GetCapture()&&std::exchange(refreshRadioPanel,false)&&panel==Panel::control&&controlPage==ControlPage::overview){
         panelWidgets();layoutDropdown();
     }
@@ -300,9 +295,12 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     requestedPanel=next;
     requestedControlPage=detailPage;
     dismissAfter=ticks()+300;
-    if(panel==next){
-        if(next!=Panel::closed)startDropdown(true);
-    }else if(IsWindowVisible(dropdown))startDropdown(false,next!=Panel::closed);
-    else changePanel();
+    switch(ui::panelTurn(panel,next,Panel::closed,IsWindowVisible(dropdown)!=FALSE)){
+    case ui::PanelTurn::reopen:startDropdown(true);break;
+    case ui::PanelTurn::close:startDropdown(false);break;
+    case ui::PanelTurn::leave:startDropdown(false,true);break;
+    case ui::PanelTurn::change:changePanel();break;
+    case ui::PanelTurn::none:break;
+    }
 }
 } // namespace dx
