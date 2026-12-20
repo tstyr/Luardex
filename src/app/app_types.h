@@ -2,6 +2,7 @@
 #include "app/tool/settings_layout.h"
 #include "graphics/glass.h"
 #include "graphics/icon_images.h"
+#include "graphics/panel_motion.h"
 #include "services/services.h"
 #include "services/system_data.h"
 #include <condition_variable>
@@ -62,7 +63,7 @@ struct SettingsPane {
     bool scrollHover{};
     std::vector<RECT> sections, rules;
 };
-struct DropdownPose {double opacity{},offset{},contentOffset{};};
+using DropdownPose=ui::PanelPose;
 struct DropdownMotion {
     DropdownPose from,to;
     int duration{},updates{};
