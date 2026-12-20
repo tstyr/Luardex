@@ -179,12 +179,16 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     return result;
 }
 
-LRESULT CALLBACK App::scrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR) {
+LRESULT CALLBACK App::scrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_MOUSEWHEEL){
+        // Two rows a notch. Touchpads send fractions of one, so what does not make a row is kept in the context.
+        constexpr int rowDelta=WHEEL_DELTA/2;
+        const int delta=static_cast<int>(static_cast<INT_PTR>(context))+GET_WHEEL_DELTA_WPARAM(w);
+        SetWindowSubclass(hwnd,scrollSkin,key,static_cast<DWORD_PTR>(static_cast<INT_PTR>(delta%rowDelta)));
         const auto current=SendMessageW(hwnd,LB_GETTOPINDEX,0,0);
         const auto count=SendMessageW(hwnd,LB_GETCOUNT,0,0);
         if(count>0){
-            const auto next=std::clamp(current-GET_WHEEL_DELTA_WPARAM(w)/WHEEL_DELTA*2,0LL,count-1);
+            const auto next=std::clamp<LRESULT>(current-delta/rowDelta,0,count-1);
             SendMessageW(hwnd,LB_SETTOPINDEX,next,0);
         }
         return 0;

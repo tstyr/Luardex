@@ -287,8 +287,8 @@ void App::panelWidgets(bool refresh) {
             for(const auto& stream:audio)row(stream.name);
             if(!audio.empty()){
                 SendMessageW(list,LB_SETCURSEL,0,0);
-                range(32,L"選択したアプリの音量",20,249,288,100,static_cast<int>(audio.front().volume*100));
-                add(L"消音",26,316,249,88,31);
+                range(32,L"選択したアプリの音量",20,249,288,100,static_cast<int>(std::lround(audio.front().volume*100)));
+                add(audio.front().muted?L"消音解除":L"消音",26,316,249,88,31);
             }
             add(L"Windows 音量ミキサー",27,21,298,192);
         }else add(controlPage==ControlPage::network?networkSettingsLabel():L"Windows Bluetooth 設定を開く",19,21,221,243);
@@ -402,7 +402,7 @@ void App::panelCommand(int id,int event) {
             if(id==26){
                 if(SUCCEEDED(stream.control->SetMute(!stream.muted,nullptr)))stream.muted=!stream.muted;
             }
-            if(slider)SendMessageW(slider,TBM_SETPOS,TRUE,static_cast<LPARAM>(stream.volume*100));
+            if(slider)SendMessageW(slider,TBM_SETPOS,TRUE,static_cast<LPARAM>(std::lround(stream.volume*100)));
             SetDlgItemTextW(dropdown,detail+26,stream.muted?L"消音解除":L"消音");
         }
     }

@@ -249,7 +249,7 @@ bool App::overDropdown(POINT position) const {
 void App::changePanel(bool changingTab) {
     panel=requestedPanel;
     panelModule=panel==Panel::fresh?0:selectedModule;
-    refreshRadioPanel=false;
+    refreshRadioPanel=refreshNoticePanel=panelActivated=false;
     if(panel!=Panel::control)audio.clear(); // Other apps' audio sessions are held only for the mixer.
     if(panel==Panel::calendar){refreshAdditionalClocks();changeCalendarMonth(0);}
     else SetWindowTextW(dropdown,panel==Panel::monitor?L"DesktopExtension システム監視":L"DesktopExtension 詳細");

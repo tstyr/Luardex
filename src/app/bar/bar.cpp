@@ -184,6 +184,9 @@ void App::scheduleFrame() {
         due.QuadPart=-std::max(1LL,(frameDue-now.QuadPart)*10'000'000/motionFrequency);
         if(SetWaitableTimer(frameClock,&due,0,nullptr,nullptr,FALSE)){
             frameArmed=true;
+            // A menu or a message box runs its own loop, which never waits on frameClock. This timer keeps
+            // the animation going there; while the clock is served, animate() stops it before it fires.
+            SetTimer(bar,animationTimer,2000/std::max(30u,displayHz)+1,nullptr);
             return;
         }
         CloseHandle(frameClock);frameClock=nullptr;
