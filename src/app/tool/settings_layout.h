@@ -41,6 +41,15 @@ struct SettingsCell {
     int x, y, width, height;
 };
 
+struct SettingsChoicePlacement {
+    SettingsCell bounds{};
+    bool above{};
+};
+
+// The viewport and anchor share a coordinate space. Leave room for whole list rows.
+SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell anchor,
+    int itemCount,int rowHeight,int padding,int gap);
+
 // All dimensions are already scaled to pixels. Cells are relative to the row origin.
 SettingsRowLayout measureSettingsRow(SettingsColumns kind, int count, bool grouped,
     int width, int rowHeight, const SettingsRowMetrics& metrics);

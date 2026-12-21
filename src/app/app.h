@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/tool/launcher_layout.h"
+#include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
@@ -339,6 +340,7 @@ private:
     bool trayContextMenu(HWND parent,HWND child,LPARAM position);
     std::vector<HWND> panelChildren,toolChildren,dockChildren;
     SettingsPane settingsBody, settingsNav;
+    SettingsChoicePopup settingsChoicePopup;
     struct SettingsPageBuilder;
     std::vector<SettingsRow> settingsRows;
     std::vector<HWND> settingsLinks;
@@ -346,6 +348,14 @@ private:
     int settingsBuiltPage{-1};
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     void layoutSettings();
+    void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
+    void closeSettingChoices(bool restoreFocus=false);
+    void layoutSettingChoices();
+    void revealSettingChoices();
+    void selectSettingChoice(int index);
+    bool handleSettingChoiceInput(const MSG& msg);
+    static LRESULT CALLBACK settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    static LRESULT CALLBACK settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void scrollSettings(SettingsPane& pane,int scroll);
     void ensureSettingVisible(HWND child);
     RECT settingsScrollTrack(const SettingsPane& pane) const;

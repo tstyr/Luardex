@@ -9,6 +9,10 @@ constexpr int settingsFieldHeight = 35;
 constexpr int settingsFieldPadding = 10;
 constexpr int settingsSearchPadding = 28;
 constexpr wchar_t settingsSearchCue[] = L"設定を検索";
+constexpr UINT_PTR choiceRevealTimer=1;
+constexpr int choiceRevealMs=150;
+constexpr int choiceRowHeight=30;
+constexpr int choicePadding=5;
 }
 
 struct App::SettingsPageBuilder {
@@ -122,11 +126,11 @@ struct App::SettingsPageBuilder {
         segments({selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
         group(L"アクセントカラー");
-        choice(L"アクセント",accentChoices[app.cfg.tint],51);
+        choice(L"アクセント",accentChoices[app.cfg.tint],appearanceAccentChoice);
         group(L"壁紙連動");
         toggle(L"壁紙からアクセントを取得",58,app.cfg.wallAccent);
         group(L"サイズと形状");
-        choice(L"インターフェイス倍率",std::to_wstring(app.cfg.uiScale)+L"%",47);
+        choice(L"インターフェイス倍率",std::to_wstring(app.cfg.uiScale)+L"%",appearanceScaleChoice);
         sliderRow(L"角丸",60,16,32,app.cfg.corner,L" DIP");
         sliderRow(L"モジュールの余白",61,6,16,app.cfg.spacing,L" DIP");
         sliderRow(L"素材の不透明度",62,75,100,app.cfg.surfaceOpacity,L"%");
@@ -134,7 +138,7 @@ struct App::SettingsPageBuilder {
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
         group(L"フォント");
         const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
-        choice(L"表示フォント",face,52);
+        choice(L"表示フォント",face,appearanceFontChoice);
     }
 
     void bar() {
@@ -419,6 +423,7 @@ void App::layoutSettings() {
         y+=totalHeight;
     }
     settingsLayout=false;
+    layoutSettingChoices();
     // Invalidating only a WS_CLIPCHILDREN pane would leave its controls unpainted.
     // Paint now: queued mouse input would otherwise delay WM_PAINT while the thumb is dragged.
     // While buildTool() replaces the page, it paints the whole window afterwards instead.
@@ -473,6 +478,237 @@ void App::scrollSettings(SettingsPane& pane,int scroll) {
     if(scroll==pane.scroll)return;
     pane.scroll=scroll;
     layoutSettings();
+}
+
+void App::openSettingChoices(int id,std::vector<SettingOption> options,int selected) {
+    if(toolType!=Tool::settings||!settingsBody.window||options.empty())return;
+    const auto anchor=GetDlgItem(settingsBody.window,setting+id);
+    if(!anchor||!GetPropW(anchor,settingChoice))return;
+    if(anchor==settingsChoicePopup.anchor){closeSettingChoices(true);return;}
+    closeSettingChoices();
+
+    auto& popup=settingsChoicePopup;
+    // A sibling of the viewport keeps its rows from painting over the open list.
+    popup.window=child(tool,L"STATIC",L"",0,0,0,1,1,WS_CLIPCHILDREN|WS_CLIPSIBLINGS,false);
+    const auto context=reinterpret_cast<DWORD_PTR>(this);
+    if(!popup.window||!SetWindowSubclass(popup.window,settingsChoiceFrame,0,context)){
+        log(L"Could not create settings choice frame");
+        closeSettingChoices();
+        return;
+    }
+    popup.anchor=anchor;
+    popup.options=std::move(options);
+    popup.selected=selected;
+    popup.list=child(popup.window,L"LISTBOX",L"選択肢",0,0,0,1,1,
+        LBS_HASSTRINGS|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|WS_VSCROLL|WS_TABSTOP);
+    if(!popup.list||!SetWindowSubclass(popup.list,settingsChoiceList,0,context)){
+        log(L"Could not create settings choice list");
+        closeSettingChoices();
+        return;
+    }
+    SendMessageW(popup.list,LB_SETITEMHEIGHT,0,p(choiceRowHeight));
+    for(const auto& option:popup.options){
+        if(SendMessageW(popup.list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.label.c_str()))<0){
+            log(L"Could not add a settings choice");
+            closeSettingChoices();
+            return;
+        }
+    }
+    SendMessageW(popup.list,LB_SETCURSEL,selected,0);
+    if(animationsEnabled()&&SetTimer(popup.window,choiceRevealTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
+        popup.started=ticks();
+    layoutSettingChoices();
+    SetFocus(popup.list);
+    InvalidateRect(anchor,nullptr,FALSE);
+}
+
+void App::closeSettingChoices(bool restoreFocus) {
+    auto& popup=settingsChoicePopup;
+    if(!popup.window)return;
+    const auto anchor=popup.anchor,window=popup.window;
+    popup={};
+    DestroyWindow(window);
+    if(!anchor||!IsWindow(anchor))return;
+    InvalidateRect(anchor,nullptr,FALSE);
+    if(restoreFocus){
+        RECT bounds{},viewport{};
+        GetWindowRect(anchor,&bounds);GetClientRect(settingsBody.window,&viewport);
+        MapWindowPoints(HWND_DESKTOP,settingsBody.window,reinterpret_cast<POINT*>(&bounds),2);
+        if(bounds.top>=p(3)&&bounds.bottom<=viewport.bottom-p(3))SetFocus(anchor);
+        else SetFocus(settingsBody.window);
+    }
+}
+
+void App::layoutSettingChoices() {
+    auto& popup=settingsChoicePopup;
+    if(!popup.window||!popup.list)return;
+    RECT pane{},bounds{};
+    GetClientRect(settingsBody.window,&pane);
+    GetWindowRect(popup.anchor,&bounds);
+    MapWindowPoints(HWND_DESKTOP,settingsBody.window,reinterpret_cast<POINT*>(&bounds),2);
+    const auto face=settingFieldFace(bounds,p(150),p(5));
+    const int margin=p(3),padding=p(choicePadding);
+    const auto placement=ui::placeSettingChoices(
+        {margin,margin,width(pane)-p(settingsScrollRail)-2*margin,height(pane)-2*margin},
+        {face.left,face.top,width(face),height(face)},
+        static_cast<int>(popup.options.size()),p(choiceRowHeight),padding,p(4));
+    const auto& box=placement.bounds;
+    if(!box.height||box.width<=2*padding){ShowWindow(popup.window,SW_HIDE);return;}
+    popup.above=placement.above;
+    POINT origin{box.x,box.y};
+    MapWindowPoints(settingsBody.window,tool,&origin,1);
+    SetWindowPos(popup.window,HWND_TOP,origin.x,origin.y,box.width,box.height,SWP_NOACTIVATE|SWP_NOCOPYBITS);
+    SetWindowPos(popup.list,nullptr,padding,padding,box.width-2*padding,box.height-2*padding,
+        SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+    revealSettingChoices();
+    if(!IsWindowVisible(popup.window))ShowWindow(popup.window,SW_SHOWNOACTIVATE);
+}
+
+void App::revealSettingChoices() {
+    auto& popup=settingsChoicePopup;
+    RECT client{};
+    GetClientRect(popup.window,&client);
+    const int w=width(client),h=height(client);
+    const auto elapsed=popup.started?ticks()-popup.started:choiceRevealMs;
+    if(elapsed>=choiceRevealMs&&popup.started){
+        KillTimer(popup.window,choiceRevealTimer);
+        popup.started=0;
+    }
+    if(const auto outline=ui::SurfaceShape{w,h,p(9)}.region()){
+        if(popup.started){
+            const auto visible=std::max(1,static_cast<int>(std::lround(h*ui::ease(static_cast<double>(elapsed)/choiceRevealMs))));
+            if(const auto band=CreateRectRgn(0,popup.above?h-visible:0,w,popup.above?h:visible)){
+                CombineRgn(outline,outline,band,RGN_AND);
+                DeleteObject(band);
+            }
+        }
+        if(!SetWindowRgn(popup.window,outline,TRUE))DeleteObject(outline);
+    }
+}
+
+bool App::handleSettingChoiceInput(const MSG& msg) {
+    auto& popup=settingsChoicePopup;
+    if(!popup.window)return false;
+    if(msg.message==WM_KEYDOWN&&msg.hwnd==popup.list){
+        if(msg.wParam==VK_ESCAPE){closeSettingChoices(true);return true;}
+        if(msg.wParam==VK_RETURN||msg.wParam==VK_SPACE){
+            if(!(msg.lParam&(1LL<<30)))selectSettingChoice(static_cast<int>(SendMessageW(popup.list,LB_GETCURSEL,0,0)));
+            return true;
+        }
+        if(msg.wParam==VK_TAB){
+            const auto next=GetNextDlgTabItem(tool,popup.anchor,(GetKeyState(VK_SHIFT)&0x8000)!=0);
+            closeSettingChoices();
+            if(next){SetFocus(next);ensureSettingVisible(next);}
+            return true;
+        }
+    }
+    if(msg.message==WM_MOUSEWHEEL){
+        const auto under=WindowFromPoint(msg.pt);
+        const bool overPopup=under==popup.list||under==popup.window;
+        auto* pane=under==settingsNav.window||IsChild(settingsNav.window,under)?&settingsNav:&settingsBody;
+        if(!overPopup&&under!=pane->window&&!IsChild(pane->window,under))return false;
+        RECT listArea{};
+        GetClientRect(popup.list,&listArea);
+        if(under==popup.list&&height(listArea)<static_cast<int>(popup.options.size())*p(choiceRowHeight)){
+            SendMessageW(popup.list,msg.message,msg.wParam,msg.lParam);
+        }else{
+            scrollSettings(*pane,pane->scroll-MulDiv(GET_WHEEL_DELTA_WPARAM(msg.wParam),p(78),WHEEL_DELTA));
+        }
+        return true;
+    }
+    if(msg.message==WM_LBUTTONDOWN||msg.message==WM_RBUTTONDOWN){
+        if(msg.hwnd!=popup.anchor&&msg.hwnd!=popup.window&&!IsChild(popup.window,msg.hwnd)){
+            if(msg.hwnd==settingsBody.window||msg.hwnd==settingsNav.window){
+                const auto& pane=msg.hwnd==settingsBody.window?settingsBody:settingsNav;
+                const auto rail=settingsScrollTrack(pane);
+                if(PtInRect(&rail,{GET_X_LPARAM(msg.lParam),GET_Y_LPARAM(msg.lParam)}))return false;
+            }
+            closeSettingChoices();
+        }
+    }
+    return false;
+}
+
+LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    auto& popup=app.settingsChoicePopup;
+    const auto c=app.palette();
+    switch(msg){
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:{
+        PAINTSTRUCT ps{};
+        const auto dc=BeginPaint(hwnd,&ps);
+        RECT rect{};GetClientRect(hwnd,&rect);
+        bufferedPaint(dc,ps.rcPaint,[&](HDC out){
+            ui::fill(out,rect,c.card);
+            ui::card(out,rect,app.p(9),c.card,c.line);
+        });
+        EndPaint(hwnd,&ps);
+        return 0;
+    }
+    case WM_TIMER:
+        if(w==choiceRevealTimer&&popup.window==hwnd){app.revealSettingChoices();return 0;}
+        break;
+    case WM_CTLCOLORLISTBOX:
+        SetBkColor(reinterpret_cast<HDC>(w),c.card);
+        SetTextColor(reinterpret_cast<HDC>(w),c.text);
+        return reinterpret_cast<LRESULT>(app.cardBrush);
+    case WM_DRAWITEM:{
+        const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
+        if(item.hwndItem!=popup.list||item.itemID>=popup.options.size())break;
+        const int index=static_cast<int>(item.itemID);
+        const bool checked=index==popup.selected;
+        const bool active=(item.itemState&ODS_SELECTED)!=0;
+        auto row=item.rcItem;
+        ui::fill(item.hDC,row,c.card);
+        InflateRect(&row,0,-app.p(1));
+        if(checked||active||index==popup.hovered){
+            const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
+            ui::card(item.hDC,row,app.p(6),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
+        }
+        const int size=app.p(13);
+        if(checked)ui::icon(item.hDC,Glyph::check,
+            symbolAt(row.right-app.p(20),row.top+(height(row)-size)/2,size),c.accent);
+        surfaceText(item.hDC,popup.options[index].label,
+            {row.left+app.p(7),row.top,row.right-app.p(23),row.bottom},app.smallFont,c.text);
+        return TRUE;
+    }
+    case WM_NCDESTROY:
+        if(popup.window==hwnd)popup={};
+        RemoveWindowSubclass(hwnd,settingsChoiceFrame,key);
+        break;
+    }
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
+LRESULT CALLBACK App::settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    auto& popup=app.settingsChoicePopup;
+    if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
+        const auto item=msg==WM_MOUSEMOVE?SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l):MAKELRESULT(0,1);
+        const int hovered=HIWORD(item)?-1:LOWORD(item);
+        if(popup.hovered!=hovered){
+            if(popup.hovered<0&&hovered>=0){
+                TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};
+                TrackMouseEvent(&track);
+            }
+            popup.hovered=hovered;
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
+    }
+    if(msg==WM_LBUTTONUP&&GetCapture()==hwnd){
+        const auto item=SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l);
+        const auto result=DefSubclassProc(hwnd,msg,w,l);
+        if(!HIWORD(item)&&popup.list==hwnd)app.selectSettingChoice(LOWORD(item));
+        return result;
+    }
+    if(msg==WM_KILLFOCUS&&popup.list==hwnd&&reinterpret_cast<HWND>(w)!=popup.anchor){
+        const auto result=DefSubclassProc(hwnd,msg,w,l);
+        app.closeSettingChoices();
+        return result;
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingsChoiceList,key);
+    return DefSubclassProc(hwnd,msg,w,l);
 }
 
 void App::ensureSettingVisible(HWND control) {
@@ -711,17 +947,12 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
     if(command||choice){
         const auto face=settingFieldFace(r,p(150),p(5));
-        ui::card(dc,face,p(7),isHover||pressed?c.hover:c.raised,focused?c.focus:CLR_INVALID);
-        surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(choice?24:10),face.bottom},smallFont,tint);
-        if(choice){
-            const int x=face.right-p(12),y=(face.top+face.bottom)/2;
-            const POINT arrow[]{{x-p(4),y-p(2)},{x,y+p(2)},{x+p(4),y-p(2)}};
-            if(const auto pen=CreatePen(PS_SOLID,std::max(1,p(1)),c.quiet)){
-                const auto previous=SelectObject(dc,pen);
-                if(previous){Polyline(dc,arrow,3);SelectObject(dc,previous);}
-                DeleteObject(pen);
-            }
-        }
+        const bool open=paint.window==settingsChoicePopup.anchor;
+        ui::card(dc,face,p(7),isHover||pressed||open?c.hover:c.raised,focused||open?c.focus:CLR_INVALID);
+        surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(23),face.bottom},smallFont,tint);
+        const auto glyph=choice?(open?Glyph::chevronUp:Glyph::chevronDown):Glyph::chevron;
+        const int size=p(choice?14:13);
+        ui::icon(dc,glyph,symbolAt(face.right-p(19),(height(r)-size)/2,size),c.quiet);
         return;
     }
     if(chosen||isHover||pressed||focused)
