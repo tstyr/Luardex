@@ -36,6 +36,7 @@ struct NoticeArrival {
     unsigned long long sequence{};
     long long waitMs{}, fetchMs{}, windowsMs{}, beforePaintMs{};
     std::chrono::steady_clock::time_point posted{};
+    bool byId{}; // found by reading the next IDs, not by the list read
 };
 struct ServiceSnapshot {
     NoticeArrival arrival;

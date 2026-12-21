@@ -191,7 +191,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
             const auto total=bannerArrival.beforePaintMs+paintMs;
             noticeLatency.add(total);
             const auto stats=noticeLatency.summary();
-            log(L"Notice latency ms: wait="+std::to_wstring(bannerArrival.waitMs)+L" fetch="+std::to_wstring(bannerArrival.fetchMs)+
+            log(L"Notice latency ms: path="+std::wstring(bannerArrival.byId?L"id":L"list")+L" wait="+std::to_wstring(bannerArrival.waitMs)+L" fetch="+std::to_wstring(bannerArrival.fetchMs)+
                 L" paint="+std::to_wstring(paintMs)+L" total="+std::to_wstring(total)+
                 L" windows="+std::to_wstring(bannerArrival.windowsMs)+L"; last "+std::to_wstring(stats.count)+
                 L" median="+std::to_wstring(stats.median)+L" p95="+std::to_wstring(stats.p95)+L" max="+std::to_wstring(stats.max));

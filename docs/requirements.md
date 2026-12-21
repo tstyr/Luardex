@@ -15,7 +15,7 @@
 - F14 ランチャー刷新の第1段階。実アプリを使う検索、連続スクロール、表示領域を基準にした項目の再利用、グリッドとリスト、履歴、お気に入り、専用設定を実装。 [設計](design/launcher-lunar-glass.md) · [Issue #142](https://github.com/tstyr/Luardex/issues/142)
 - F14 の残件は、実背景をぼかす素材、画面内の検索・フォルダー遷移演出、仮想フォルダーとドラッグ整理、全DPI・複数画面・高Hzの実機検証。
 
-- F07/F08 通知の読み取りを UI スレッドから分離し、通常時は約1.5秒間隔で取得を試みる（[Issue #156](https://github.com/tstyr/Luardex/issues/156)）。読み取り中の重複したポーリングを省き、解析済みの通知を再利用し、履歴は画面への通知後に保存する。間隔と統計は CTest `notice-timing` で確認する。Windows 11 Build 26300 では通知一覧の取得自体に約5〜6秒かかり、通常1〜2秒の目標は未達。実通知と CPU の計測条件は [PR #157](https://github.com/tstyr/Luardex/pull/157) に記録する。
+- F07/F08 通知の読み取りを UI スレッドから分離し、通常時は約1.5秒間隔で取得を試みる（[Issue #156](https://github.com/tstyr/Luardex/issues/156)）。読み取り中の重複したポーリングを省き、解析済みの通知を再利用し、履歴は画面への通知後に保存する。間隔と統計は CTest `notice-timing` で確認する。Windows 11 Build 26300 では通知一覧の取得自体に約5〜6秒かかり、通常1〜2秒の目標は未達。最新の ID の直後を ID 指定で読む経路を追加した（取得位置の計算は `notice-timing` で確認）。実通知の表示時間と CPU は実機検証待ち。実通知と CPU の計測条件は [PR #157](https://github.com/tstyr/Luardex/pull/157) に記録する。
 - 通知領域の常駐アプリ表示と設定を追加。 [操作・取得範囲・検証](tray-apps.md) · [Issue #67](https://github.com/tstyr/DesktopExtension/issues/67)
 - F11/F16 展開パネルの時間（開く240 ms、閉じる170 ms、切り替え80+120 ms）とバーの幅220 msを設計に合わせ、素材の後に文字とアイコンをフェードする処理を実装。計算は CTest `panel-motion` で確認した。画面上の動き、フレーム間隔、Windows 11 は実機検証待ち。押したボタンから広がる変形、ホバーと押下の動きは未実装。
 
