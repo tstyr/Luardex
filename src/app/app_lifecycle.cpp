@@ -262,6 +262,15 @@ bool App::handleInput(const MSG& msg) {
     if(msg.message==WM_KEYDOWN&&(msg.hwnd==bar||IsChild(bar,msg.hwnd)||msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd)||
         tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd)))){
         const bool inTool=tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd));
+        if(msg.wParam==VK_RETURN&&GetParent(msg.hwnd)==bar){
+            const int slot=GetDlgCtrlID(msg.hwnd)-pluginButtonBase;
+            if(slot>=0&&slot<pluginBarSlots&&pluginSlots[slot].item.type==PluginItemType::button&&
+                IsWindowVisible(msg.hwnd)&&IsWindowEnabled(msg.hwnd)){
+                // IsDialogMessage otherwise routes Enter to the bar's default command.
+                if(!(msg.lParam&(1LL<<30)))pressPlugin(slot);
+                return true;
+            }
+        }
         if(handleWeatherKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;

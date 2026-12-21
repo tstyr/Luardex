@@ -68,3 +68,6 @@ try {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
+
+# The last native call was an intentionally failing smoke test.
+exit 0

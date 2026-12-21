@@ -27,6 +27,48 @@ LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change -
 
 `Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
 
+### バックグラウンドで状態を更新する例
+
+ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。
+
+```cpp
+std::mutex mutex;
+std::condition_variable_any ready;
+unsigned pending = 0;
+std::atomic<unsigned> count = 0;
+std::jthread worker([&](std::stop_token stop) {
+    winrt::init_apartment();
+    while (!stop.stop_requested()) {
+        std::unique_lock lock(mutex);
+        if (!ready.wait(lock, stop, [&] { return pending != 0; })) break;
+        const auto presses = std::exchange(pending, 0u);
+        lock.unlock();
+        count.fetch_add(presses);
+        try { luardex::invalidate(); } catch (const std::runtime_error&) { break; }
+    }
+    winrt::uninit_apartment();
+});
+
+luardex::Plugin plugin;
+plugin.render = [&](std::wstring_view) {
+    luardex::Items items;
+    items.number(count.load()).button(L"add", L"Add");
+    return items;
+};
+plugin.action = [&](std::wstring_view id) {
+    if (id != L"add") return;
+    {
+        std::lock_guard lock(mutex);
+        ++pending;
+    }
+    ready.notify_one();
+};
+const int result = luardex::run(plugin);
+worker.request_stop();
+worker.join();
+return result;
+```
+
 ## 配布物
 
 Windows Release CI の `plugin-sdk-x64-<コミット>` artifact を展開すると、SDK、C++ 雛形、CLI、仕様、外部ビルドと実行検証の JSON が揃います。`sdk/VERSION.json` で SDK の版とコミットを確認します。

@@ -64,7 +64,7 @@ try {
             } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile 'settings.json') -Encoding ascii
             foreach ($version in $versions.Keys) {
                 $exe = $versions[$version]
-                $app = Start-Process -FilePath $exe -ArgumentList '--dev-profile','--keep-taskbar' -PassThru -WindowStyle Hidden
+                $app = Start-Process -FilePath $exe -ArgumentList '--dev-profile','--keep-taskbar' -PassThru
                 Start-Sleep -Seconds 3
                 if ($app.HasExited) { throw "Test instance $version exited during startup." }
                 $tree = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)")

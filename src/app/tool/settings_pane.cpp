@@ -268,6 +268,9 @@ struct App::SettingsPageBuilder {
         for(const auto& field:manifest.settings->fields){
             const auto& value=current.values[static_cast<size_t>(fieldIndex)];
             const int id=pluginValue+fieldIndex++;
+            const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
+                field.type==PluginField::Type::number?L"（数値）":L"");
+            const auto caption=label(title);
             HWND input{};
             if(std::holds_alternative<bool>(value)||field.type==PluginField::Type::choice){
                 const bool boolean=std::holds_alternative<bool>(value);
@@ -287,9 +290,7 @@ struct App::SettingsPageBuilder {
                 input=edit(numberText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,48,0);
             }
-            const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
-                field.type==PluginField::Type::number?L"（数値）":L"");
-            add(49,SettingsColumns::action,true,{label(title),input});
+            add(49,SettingsColumns::action,true,{caption,input});
         }
         add(49,SettingsColumns::equal,true,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
     }
