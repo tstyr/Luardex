@@ -1,6 +1,6 @@
 #include "graphics/design.h"
 #include <d2d1.h>
-#include <dwrite.h>
+#include <dwrite_2.h>
 #include <gdiplus.h>
 #include <initializer_list>
 #include <list>
@@ -10,7 +10,11 @@ namespace {
 using XY=std::pair<float,float>;
 ComPtr<ID2D1Factory> factory;
 ComPtr<ID2D1DCRenderTarget> target;
-ComPtr<IDWriteFactory> typography;
+ComPtr<IDWriteFactory2> typography;
+ComPtr<IDWriteFontFallback> japaneseFallback;
+constexpr wchar_t defaultFace[]=L"Segoe UI";
+constexpr wchar_t typographyLocale[]=L"ja-JP";
+constexpr int unboundedTextExtent=32000;
 struct TextLayout {
     std::wstring text, face;
     int size{}, weight{}, width{}, height{};
@@ -34,18 +38,55 @@ void path(Gdiplus::GraphicsPath& result,RECT r,float radius) {
     result.AddArc(left+w-d,top+h-d,d,d,0,90);result.AddArc(left,top+h-d,d,d,90,90);
     result.CloseFigure();
 }
-bool prepare(HDC dc,const RECT& rect) {
-    if(!factory&&FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf())))return false;
+HRESULT prepare(HDC dc,const RECT& rect) {
+    if(!factory){
+        const auto status=D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf());
+        if(FAILED(status))return status;
+    }
     if(!target){
         auto prop=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_IGNORE),96,96);
-        if(FAILED(factory->CreateDCRenderTarget(&prop,&target)))return false;
+        const auto status=factory->CreateDCRenderTarget(&prop,&target);
+        if(FAILED(status))return status;
     }
-    return SUCCEEDED(target->BindDC(dc,&rect));
+    return target->BindDC(dc,&rect);
+}
+void textError(const wchar_t* operation,HRESULT status) {
+    const auto message=std::wstring(L"Luardex typography: ")+operation+L" failed ("+errorHex(status)+L")\n";
+    OutputDebugStringW(message.c_str());
+}
+HRESULT createJapaneseFallback() {
+    constexpr DWRITE_UNICODE_RANGE ranges[]{
+        {0x3000,0x30ff}, // CJK punctuation, hiragana and katakana
+        {0x31f0,0x31ff}, {0xff65,0xff9f}, {0x1aff0,0x1b16f}, // Additional kana
+        {0x3400,0x4dbf}, {0x4e00,0x9fff}, {0xf900,0xfaff}, {0x20000,0x2fa1f}
+    };
+    const wchar_t* families[]{L"Yu Gothic UI",L"Meiryo UI"};
+    ComPtr<IDWriteFontFallbackBuilder> builder;
+    ComPtr<IDWriteFontFallback> systemFallback;
+    HRESULT status=typography->CreateFontFallbackBuilder(&builder);
+    if(FAILED(status))return status;
+    status=builder->AddMapping(ranges,static_cast<UINT32>(std::size(ranges)),families,
+        static_cast<UINT32>(std::size(families)),nullptr,typographyLocale,nullptr,1.f);
+    if(FAILED(status))return status;
+    status=typography->GetSystemFontFallback(&systemFallback);
+    if(FAILED(status))return status;
+    status=builder->AddMappings(systemFallback.Get());
+    if(FAILED(status))return status;
+    return builder->CreateFontFallback(&japaneseFallback);
 }
 bool typographyReady() {
-    return typography||SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
-        reinterpret_cast<IUnknown**>(typography.GetAddressOf())));
+    if(typography)return true;
+    const auto status=DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory2),
+        reinterpret_cast<IUnknown**>(typography.GetAddressOf()));
+    if(FAILED(status)){
+        textError(L"create DirectWrite factory",status);
+        return false;
+    }
+    // DirectWrite uses the system mappings when no custom fallback is set.
+    const auto fallbackStatus=createJapaneseFallback();
+    if(FAILED(fallbackStatus))textError(L"create Japanese font fallback",fallbackStatus);
+    return true;
 }
 // Settings and HFONTs name faces as GDI does ("Yu Gothic UI Semibold"); DirectWrite wants a family and a weight.
 bool gdiFace(const LOGFONTW& font,Face& result) {
@@ -64,9 +105,28 @@ bool gdiFace(const LOGFONTW& font,Face& result) {
 const Face& face(const LOGFONTW& font) {
     for(const auto& known:faces)if(known.weight==font.lfWeight&&known.asked==font.lfFaceName)return known;
     Face result;
-    if(!gdiFace(font,result))result={font.lfFaceName,font.lfWeight,font.lfFaceName,
-        static_cast<DWRITE_FONT_WEIGHT>(std::clamp<LONG>(font.lfWeight,100,950))};
+    if(!gdiFace(font,result))result={font.lfFaceName,font.lfWeight,defaultFace,
+        font.lfWeight?static_cast<DWRITE_FONT_WEIGHT>(std::clamp<LONG>(font.lfWeight,100,950)):
+            DWRITE_FONT_WEIGHT_NORMAL};
     return faces.emplace_back(std::move(result));
+}
+bool fitsFirstLine(IDWriteTextLayout& layout,float height) {
+    DWRITE_TEXT_METRICS metrics{};
+    auto status=layout.GetMetrics(&metrics);
+    if(FAILED(status)){
+        textError(L"measure wrapped text",status);
+        return false;
+    }
+    if(metrics.height<=height)return true;
+    // DirectWrite can show part of the first line even with vertical trimming enabled.
+    std::vector<DWRITE_LINE_METRICS> lines(metrics.lineCount);
+    UINT32 count{};
+    status=layout.GetLineMetrics(lines.data(),metrics.lineCount,&count);
+    if(FAILED(status)){
+        textError(L"measure wrapped lines",status);
+        return false;
+    }
+    return count&&lines.front().height<=height;
 }
 IDWriteTextLayout* textLayout(std::wstring_view input,HFONT font,int w,int h,UINT flags) {
     LOGFONTW description{};
@@ -84,30 +144,42 @@ IDWriteTextLayout* textLayout(std::wstring_view input,HFONT font,int w,int h,UIN
     if(!typographyReady())return nullptr;
     const auto& drawn=face(description);
     ComPtr<IDWriteTextFormat> format;
-    if(FAILED(typography->CreateTextFormat(drawn.family.c_str(),nullptr,drawn.resolved,DWRITE_FONT_STYLE_NORMAL,
-        DWRITE_FONT_STRETCH_NORMAL,static_cast<float>(size),L"ja-JP",&format)))return nullptr;
-    format->SetWordWrapping(options&DT_WORDBREAK?DWRITE_WORD_WRAPPING_WRAP:DWRITE_WORD_WRAPPING_NO_WRAP);
-    // Lines take their height and baseline from the chosen face, so that a line with Japanese from a
-    // fallback face sits where a Latin one does.
-    if(const auto dc=GetDC(nullptr)){
-        const auto previous=SelectObject(dc,font);
-        TEXTMETRICW metrics{};
-        if(GetTextMetricsW(dc,&metrics))format->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM,
-            static_cast<float>(metrics.tmHeight),static_cast<float>(metrics.tmAscent));
-        SelectObject(dc,previous);ReleaseDC(nullptr,dc);
+    const auto formatStatus=typography->CreateTextFormat(drawn.family.c_str(),nullptr,drawn.resolved,
+        DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,static_cast<float>(size),typographyLocale,&format);
+    if(FAILED(formatStatus)){
+        textError(L"create text format",formatStatus);
+        return nullptr;
     }
+    if(japaneseFallback){
+        ComPtr<IDWriteTextFormat1> format1;
+        auto status=format.As(&format1);
+        if(SUCCEEDED(status))status=format1->SetFontFallback(japaneseFallback.Get());
+        if(FAILED(status))textError(L"apply Japanese font fallback",status);
+    }
+    format->SetWordWrapping(options&DT_WORDBREAK?DWRITE_WORD_WRAPPING_WRAP:DWRITE_WORD_WRAPPING_NO_WRAP);
+    // DirectWrite's natural line spacing accommodates the ascent and descent of fallback glyphs.
     format->SetTextAlignment(options&DT_CENTER?DWRITE_TEXT_ALIGNMENT_CENTER:options&DT_RIGHT?
         DWRITE_TEXT_ALIGNMENT_TRAILING:DWRITE_TEXT_ALIGNMENT_LEADING);
     format->SetParagraphAlignment(options&DT_VCENTER?DWRITE_PARAGRAPH_ALIGNMENT_CENTER:options&DT_BOTTOM?
         DWRITE_PARAGRAPH_ALIGNMENT_FAR:DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-    if(options&DT_END_ELLIPSIS){
+    if(options&(DT_WORDBREAK|DT_END_ELLIPSIS)){
         const DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER,0,0};
         ComPtr<IDWriteInlineObject> sign;
-        if(SUCCEEDED(typography->CreateEllipsisTrimmingSign(format.Get(),&sign)))format->SetTrimming(&trim,sign.Get());
+        if(options&DT_END_ELLIPSIS){
+            const auto status=typography->CreateEllipsisTrimmingSign(format.Get(),&sign);
+            if(FAILED(status))textError(L"create ellipsis",status);
+        }
+        const auto status=format->SetTrimming(&trim,sign.Get());
+        if(FAILED(status))textError(L"set text trimming",status);
     }
     ComPtr<IDWriteTextLayout> layout;
-    if(FAILED(typography->CreateTextLayout(input.data(),static_cast<UINT32>(input.size()),format.Get(),
-        static_cast<float>(w),static_cast<float>(h),&layout)))return nullptr;
+    const auto status=typography->CreateTextLayout(input.data(),static_cast<UINT32>(input.size()),format.Get(),
+        static_cast<float>(w),static_cast<float>(h),&layout);
+    if(FAILED(status)){
+        textError(L"create text layout",status);
+        return nullptr;
+    }
+    if((options&DT_WORDBREAK)&&h!=unboundedTextExtent&&!fitsFirstLine(*layout.Get(),static_cast<float>(h)))layout.Reset();
     if(layouts.size()>=112)layouts.pop_back();
     layouts.push_front({std::wstring(input),description.lfFaceName,size,static_cast<int>(description.lfWeight),w,h,options,std::move(layout)});
     return layouts.front().layout.Get();
@@ -131,25 +203,21 @@ std::wstring installedFace(const std::wstring& name) {
     LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
     wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
     Face match;
-    return !name.empty()&&gdiFace(wanted,match)?name:std::wstring(L"Segoe UI");
+    return !name.empty()&&gdiFace(wanted,match)?name:std::wstring(defaultFace);
 }
 SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth) {
-    constexpr int unbounded=32000;
+    if(value.empty())return {};
     std::wstring flat;
     if(!wrapWidth)value=oneLine(value,flat);
-    if(auto layout=textLayout(value,font,wrapWidth?wrapWidth:unbounded,unbounded,wrapWidth?DT_WORDBREAK:0)){
+    if(auto layout=textLayout(value,font,wrapWidth?wrapWidth:unboundedTextExtent,
+        unboundedTextExtent,wrapWidth?DT_WORDBREAK:0)){
         DWRITE_TEXT_METRICS metrics{};
-        if(SUCCEEDED(layout->GetMetrics(&metrics)))return {static_cast<LONG>(std::ceil(metrics.widthIncludingTrailingWhitespace)),
+        const auto status=layout->GetMetrics(&metrics);
+        if(SUCCEEDED(status))return {static_cast<LONG>(std::ceil(metrics.widthIncludingTrailingWhitespace)),
             static_cast<LONG>(std::ceil(metrics.height))};
+        textError(L"measure text layout",status);
     }
-    const auto dc=GetDC(nullptr);
-    if(!dc)return {};
-    const auto previous=SelectObject(dc,font);
-    RECT area{0,0,wrapWidth?wrapWidth:unbounded,0};
-    DrawTextW(dc,value.data(),static_cast<int>(value.size()),&area,
-        DT_CALCRECT|DT_NOPREFIX|(wrapWidth?DT_WORDBREAK:DT_SINGLELINE));
-    SelectObject(dc,previous);ReleaseDC(nullptr,dc);
-    return {area.right,area.bottom};
+    return {};
 }
 int textWidth(std::wstring_view value,HFONT font) {return textSize(value,font).cx;}
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
@@ -165,24 +233,26 @@ void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UI
     std::wstring flat;
     if(flags&DT_SINGLELINE)value=oneLine(value,flat);
     auto layout=textLayout(value,font,width(area),height(area),flags);
-    if(layout&&prepare(dc,area)){
+    if(!layout)return;
+    for(int attempt=0;attempt<2;++attempt){
+        auto status=prepare(dc,area);
         ComPtr<ID2D1SolidColorBrush> brush;
-        if(SUCCEEDED(target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
-            GetGValue(color)/255.f,GetBValue(color)/255.f),&brush))){
+        if(SUCCEEDED(status))status=target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
+            GetGValue(color)/255.f,GetBValue(color)/255.f),&brush);
+        if(SUCCEEDED(status)){
             target->BeginDraw();
             target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             target->DrawTextLayout(D2D1::Point2F(0,0),layout,brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            const auto status=target->EndDraw();
-            if(status==D2DERR_RECREATE_TARGET)target.Reset();
-            if(SUCCEEDED(status))return;
+            status=target->EndDraw();
         }
+        if(SUCCEEDED(status))return;
+        if(status!=D2DERR_RECREATE_TARGET||attempt>0)textError(L"draw text layout",status);
+        if(status!=D2DERR_RECREATE_TARGET)return;
+        target.Reset();
     }
-    auto old=SelectObject(dc,font);SetBkMode(dc,TRANSPARENT);SetTextColor(dc,color);
-    DrawTextW(dc,value.data(),static_cast<int>(value.size()),&area,flags|DT_NOPREFIX);
-    SelectObject(dc,old);
 }
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
-    if(width(area)<=1||height(area)<=1||!prepare(dc,area))return;
+    if(width(area)<=1||height(area)<=1||FAILED(prepare(dc,area)))return;
     const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
     ComPtr<ID2D1SolidColorBrush> brush;if(FAILED(target->CreateSolidColorBrush(tint,&brush)))return;
     const float sx=width(area)/24.0f,sy=height(area)/24.0f;
@@ -294,5 +364,5 @@ void progress(HDC dc,RECT track,int rate,const Theme& colors,bool knob) {
         card(dc,{x-r,center-r,x+r+1,center+r+1},r,colors.text);
     }
 }
-void releaseResources(){layouts.clear();faces.clear();typography.Reset();target.Reset();factory.Reset();}
+void releaseResources(){layouts.clear();faces.clear();japaneseFallback.Reset();typography.Reset();target.Reset();factory.Reset();}
 }
