@@ -1,6 +1,26 @@
 #include "app/app.h"
 
 namespace dx {
+namespace {
+LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if(msg==WM_MOUSEWHEEL){
+        // Use one row per detent. Keep partial deltas without basing travel on input timing.
+        const int delta=static_cast<int>(static_cast<INT_PTR>(context))+GET_WHEEL_DELTA_WPARAM(w);
+        if(SetWindowSubclass(hwnd,moduleOrderWheel,key,static_cast<DWORD_PTR>(static_cast<INT_PTR>(delta%WHEEL_DELTA)))){
+            const int steps=delta/WHEEL_DELTA;
+            SCROLLINFO scroll{sizeof(scroll),SIF_RANGE|SIF_PAGE|SIF_POS};
+            if(steps&&GetScrollInfo(hwnd,SB_VERT,&scroll)){
+                const int last=std::max(scroll.nMin,scroll.nMax-std::max(0,static_cast<int>(scroll.nPage)-1));
+                SendMessageW(hwnd,LB_SETTOPINDEX,std::clamp(scroll.nPos-steps,scroll.nMin,last),0);
+            }
+            return 0;
+        }
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,moduleOrderWheel,key);
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+}
+
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
@@ -142,6 +162,7 @@ void App::endToolFade() {
 
 void App::buildTool() {
     if(!tool)return;
+    closeSettingChoices(true);
     const auto focused=GetFocus();
     const int focusId=IsChild(tool,focused)?GetDlgCtrlID(focused):0;
     // WM_SETREDRAW would clear WS_VISIBLE, and DWM would then show no window for a frame. Nothing
@@ -153,6 +174,7 @@ void App::buildTool() {
         if(pane->window)DestroyWindow(pane->window);
         pane->window=nullptr;pane->sections.clear();pane->rules.clear();pane->dragOffset=-1;
         pane->scrollHover=false;
+        pane->motion={};
     }
     settingsRows.clear();settingsLinks.clear();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
@@ -166,6 +188,10 @@ void App::buildTool() {
     toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
     if(toolType==Tool::settings) {
         buildSettings();
+        if(settingsBody.window){
+            const auto order=GetDlgItem(settingsBody.window,setting+92);
+            if(order&&!SetWindowSubclass(order,moduleOrderWheel,0,0))log(L"Could not set the module list scroll handler");
+        }
         settingsBuilding=false;
         // RDW_FRAME and RDW_ERASE: the controls were moved without redrawing, list frames included.
         if(settings)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);

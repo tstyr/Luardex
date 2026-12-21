@@ -110,9 +110,27 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
+void App::animateSettingsSlider() {
+    const auto control=settingsSliderSlide.window;
+    if(control&&IsWindowVisible(control))InvalidateRect(control,nullptr,FALSE);
+    if(!control||!IsWindowVisible(control)||ticks()-settingsSliderSlide.start>=ui::segmentSlideMs){
+        KillTimer(bar,settingsSliderTimer);
+        settingsSliderSlide={};
+    }
+}
+
 LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     const bool mediaTrack=app.panel==Panel::media&&hwnd==app.slider;
+    const bool settings=GetParent(hwnd)==app.settingsBody.window;
+    auto& motion=app.settingsSliderSlide;
+    const bool stepped=settings&&(msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN)&&GetCapture()!=hwnd;
+    const auto position=[&]{return static_cast<int>(SendMessageW(hwnd,TBM_GETPOS,0,0));};
+    const int before=stepped?position():0;
+    if(motion.window==hwnd&&(msg==WM_NCDESTROY||msg==TBM_SETPOS||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK)){
+        KillTimer(app.bar,settingsSliderTimer);
+        motion={};
+    }
     if(msg==WM_ERASEBKGND)return 1;
     const bool centerSlider=GetParent(hwnd)==app.dropdown&&GetPropW(hwnd,ui::surfaceWheelControl);
     if(centerSlider){
@@ -131,7 +149,9 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
             ui::fill(output,area,parent==app.settingsBody.window?c.card:
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);
             const auto min=SendMessageW(hwnd,TBM_GETRANGEMIN,0,0),max=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0);
-            const int value=static_cast<int>(100*(SendMessageW(hwnd,TBM_GETPOS,0,0)-min)/std::max<LRESULT>(1,max-min));
+            const auto at=motion.window==hwnd&&motion.start?
+                ui::segmentPosition(motion.from,motion.to,ticks()-motion.start):static_cast<double>(position());
+            const auto value=static_cast<int>(std::lround(100*(at-min)/std::max<LRESULT>(1,max-min)));
             const auto track=sliderTrack(area,app.p(10),app.p(mediaTrack?5:7));
             ui::progress(output,track,value,c,IsWindowEnabled(hwnd));
             if(GetFocus()==hwnd&&!(SendMessageW(hwnd,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS))
@@ -173,6 +193,19 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         if(msg==WM_CANCELMODE&&GetCapture()==hwnd)ReleaseCapture();
     }
     const auto result=DefSubclassProc(hwnd,msg,w,l);
+    if(stepped&&IsWindow(hwnd)&&app.animationsEnabled()){
+        const int after=position();
+        if(before!=after){
+            const auto now=ticks();
+            const auto previous=motion.window;
+            const auto from=previous==hwnd?
+                ui::segmentPosition(motion.from,motion.to,now-motion.start):static_cast<double>(before);
+            const auto interval=std::max(8u,1000u/std::max(60u,app.displayHz));
+            if(previous&&previous!=hwnd)InvalidateRect(previous,nullptr,FALSE);
+            motion=SetTimer(app.bar,settingsSliderTimer,interval,nullptr)?
+                SettingsSliderSlide{hwnd,from,after,now}:SettingsSliderSlide{};
+        }
+    }
     // The native trackbar invalidates its own thumb bounds, which differ from the custom drawing.
     if(msg==TBM_SETPOS||msg==WM_LBUTTONDOWN||(msg==WM_MOUSEMOVE&&(w&MK_LBUTTON))||msg==WM_LBUTTONUP||
        msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||

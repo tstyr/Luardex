@@ -191,8 +191,6 @@ void App::updateDockSpace() {
 }
 void App::applyDockSpace() {
     dockSpaceFailed=false;
-    // A hidden taskbar is hidden again, with its own space released or given back.
-    if(shellHidden){taskbar(false);taskbar(true);}
     refreshDockVisibility();
 }
 namespace {

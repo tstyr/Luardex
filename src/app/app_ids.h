@@ -37,7 +37,7 @@ inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=10
 inline constexpr int gridBackId=setting+95, gridClearId=680, gridFilterId=681,
     gridOrderId=682, gridModeId=683, gridScrollId=684, gridRecentId=700;
 inline constexpr UINT_PTR launcherScrollTimer=19, noticeTimer=20, segmentTimer=21;
-inline constexpr UINT_PTR toggleTimer=22;
+inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";

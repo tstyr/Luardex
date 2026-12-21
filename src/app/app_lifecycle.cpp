@@ -247,6 +247,7 @@ bool App::handleSearchKey(const MSG& msg) {
 }
 
 bool App::handleInput(const MSG& msg) {
+    if(handleSettingsInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType==Tool::search&&toolList&&msg.hwnd==toolList){
         const auto item=SendMessageW(toolList,LB_ITEMFROMPOINT,0,msg.lParam);
         RECT bounds{};

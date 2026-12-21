@@ -77,10 +77,47 @@ int main() {
     require(halfway > 0 && halfway < 1 && segmentPosition(halfway, 0, 0) == halfway,
         "a toggle pressed again mid-slide turns back from where the knob is");
 
+    using namespace std::chrono_literals;
+    const SettingsScrollMotion::Clock::time_point start{};
+    SettingsScrollMotion scroll;
+    scroll.push(0, 78, 210, start);
+    const int firstFrame = scroll.advance(start + 16ms);
+    require(firstFrame > 0 && firstFrame < 78, "one wheel notch shows intermediate positions");
+    scroll.push(firstFrame, 78, 210, start + 16ms);
+    require(scroll.target == 156 && scroll.advance(start + 16ms) == firstFrame,
+        "rapid wheel input accumulates travel without jumping");
+    const int secondFrame = scroll.advance(start + 40ms);
+    scroll.push(secondFrame, -78, 210, start + 40ms);
+    require(scroll.target == 0 && scroll.advance(start + 56ms) < secondFrame,
+        "a reversal drops pending travel and turns back immediately");
+    require(scroll.advance(start + 200ms) == 0 && !scroll.active(), "settle at the upper edge");
+    scroll.push(180, 78, 210, start);
+    scroll.push(199, 78, 210, start + 60ms);
+    require(scroll.started == start && scroll.advance(start + 160ms) == 210 && !scroll.active(),
+        "repeated wheel input at the limit does not prolong the animation");
+
     // At 150%, p(9) rounds to 14, p(29) to 44, and p(57) to 86.
     const SettingsRowMetrics scaled{153, 225, 630, 12, 8, 14, 6, 12, 153, 315, 86, 44};
     row = measureSettingsRow(SettingsColumns::slider, 3, true, 600, 60, scaled);
     cellIs(settingsCell(row, 0, false, scaled), 14, 6, 217, 48, "scaled slider label");
     cellIs(settingsCell(row, 1, true, scaled), 231, 8, 269, 44, "scaled slider edit");
     cellIs(settingsCell(row, 2, false, scaled), 500, 6, 86, 48, "scaled slider value");
+
+    const SettingsCell viewport{3,3,540,360};
+    const SettingsCell nearTop{380,50,145,30},nearBottom{380,300,145,30};
+    const auto below=placeSettingChoices(viewport,nearTop,6,30,5,4);
+    require(!below.above,"place the list below when all choices fit");
+    cellIs(below.boundsAt(nearTop),380,84,145,190,"below the field");
+    cellIs(below.boundsAt(nearBottom),380,334,145,190,"stay below while scrolling toward the lower edge");
+
+    const auto above=placeSettingChoices(viewport,nearBottom,6,30,5,4);
+    require(above.above,"flip up near the bottom edge");
+    cellIs(above.boundsAt(nearBottom),380,106,145,190,"above the field");
+    cellIs(above.boundsAt(nearTop),380,-144,145,190,"stay above while scrolling toward the upper edge");
+    cellIs(above.boundsAt({380,-80,145,30}),380,-274,145,190,"allow the list to scroll out with the field");
+
+    const SettingsCell narrowAnchor{70,52,145,30};
+    const auto clipped=placeSettingChoices({3,3,150,120},narrowAnchor,6,30,5,4);
+    require(clipped.above,"use the larger side when neither fits all the options");
+    cellIs(clipped.boundsAt(narrowAnchor),8,8,145,40,"fit one whole row and clamp the right edge");
 }

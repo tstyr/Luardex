@@ -72,6 +72,7 @@ void App::timer(UINT_PTR id) {
     case toolTimer:animateTool();break;
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
+    case settingsSliderTimer:animateSettingsSlider();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;
@@ -99,7 +100,7 @@ void App::timer(UINT_PTR id) {
                 log(L"Guard exited; safe taskbar restored");
             }
         }
-        if(shellHidden&&dynamicDockSpace())recovery.hideTuckedTaskbar();
+        if(shellHidden)recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();

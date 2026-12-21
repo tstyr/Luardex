@@ -1,8 +1,47 @@
 #include "app/tool/settings_layout.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace dx::ui {
+
+void SettingsScrollMotion::push(int current, int movement, int limit, Clock::time_point now) {
+    if (!movement) return;
+    const bool sameDirection = active() && (target > current ? movement > 0 : movement < 0);
+    const int next = std::clamp((sameDirection ? target : current) + movement, 0, limit);
+    // Input against a boundary should not restart the trip to that boundary.
+    if (sameDirection && next == target) return;
+    from = current;
+    target = next;
+    started = now;
+}
+
+int SettingsScrollMotion::advance(Clock::time_point now) {
+    const double elapsed = (now - started) / std::chrono::duration<double>(duration);
+    const double left = 1.0 - std::clamp(elapsed, 0.0, 1.0);
+    const int offset = static_cast<int>(std::lround(target - (target - from) * left * left * left));
+    if (offset == target) from = target;
+    return offset;
+}
+
+SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell anchor,
+    int itemCount,int rowHeight,int padding,int gap) {
+    const int minimum=rowHeight+2*padding;
+    if(viewport.width<=0||viewport.height<minimum||itemCount<=0)return {};
+    const int end=viewport.y+viewport.height;
+    const int belowStart=std::clamp(anchor.y+anchor.height+gap,viewport.y,end);
+    const int aboveEnd=std::clamp(anchor.y-gap,viewport.y,end);
+    const int below=end-belowStart,above=aboveEnd-viewport.y;
+    const int wanted=itemCount*rowHeight+2*padding;
+    const bool opensAbove=below<wanted&&above>below;
+    const int room=opensAbove?above:below;
+    const int rows=std::clamp((room-2*padding)/rowHeight,1,itemCount);
+    const int height=rows*rowHeight+2*padding;
+    const int y=std::clamp(opensAbove?aboveEnd-height:belowStart,viewport.y,end-height);
+    const int width=std::min(anchor.width,viewport.width);
+    const int x=std::clamp(anchor.x,viewport.x,viewport.x+viewport.width-width);
+    return {{x-anchor.x,y-anchor.y,width,height},opensAbove};
+}
 
 SettingsRowLayout measureSettingsRow(SettingsColumns kind, int count, bool grouped,
     int width, int rowHeight, const SettingsRowMetrics& metrics) {

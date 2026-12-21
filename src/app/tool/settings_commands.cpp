@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/tool/settings_choices.h"
 #include "graphics/control_input.h"
 
 namespace dx {
@@ -51,8 +52,14 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
-        buildTool();
-        slideSettingToggle(id,wasToggle);
+        if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
+        return;
+    }
+    if(page==3&&id==dockIndicatorSetting){
+        cfg.dockIndicator=!cfg.dockIndicator;
+        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
+        layoutDockIndicator();
         return;
     }
     SettingsChange change;
@@ -67,8 +74,10 @@ void App::settingsCommand(int id,int event) {
         handleRecoverySettings(id,change)||
         handlePluginSettings(id,change);
     if(handled&&change.changed){
+        // Confirmation, Explorer recovery and controls that change the theme have their own paths.
+        const bool updated=id!=28&&id!=58&&page!=pluginsPage&&updateSettingToggle(id,wasToggle);
         finishSettingsChange(id,change);
-        slideSettingToggle(id,wasToggle);
+        if(!updated)slideSettingToggle(id,wasToggle);
     }
 }
 
@@ -78,16 +87,45 @@ int App::settingToggleState(int id) const {
     return GetPropW(control,L"DesktopExtension.SettingOn")?1:0;
 }
 
-// Called after the page was rebuilt: the new control already shows the new state.
-void App::slideSettingToggle(int id,int was) {
+bool App::updateSettingToggle(int id,int was) {
+    if(was<0||settingToggleState(id)!=was)return false;
+    const auto control=GetDlgItem(settingsBody.window,setting+id);
+    const bool enabled=was==0;
+    if(enabled){
+        if(!SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1)))return false;
+    }else RemovePropW(control,L"DesktopExtension.SettingOn");
+    auto label=windowText(control);
+    std::wstring_view suffix=was?L" オン":L" オフ";
+    if(label.ends_with(suffix)){
+        label.resize(label.size()-suffix.size());
+        label+=enabled?L" オン":L" オフ";
+        SetWindowTextW(control,label.c_str());
+    }
+    slideSettingToggle(id,was,true);
+    return true;
+}
+
+void App::slideSettingToggle(int id,int was,bool immediate) {
     const int now=settingToggleState(id);
-    if(was<0||now<0||was==now||!animationsEnabled())return;
-    // A slide under way on this toggle turns from where it is.
-    const double from=toggleSlide.start&&toggleSlide.id==id?
-        ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):was;
-    toggleSlide={id,from,now,0};
-    if(SetTimer(bar,toggleTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))toggleSlide.start=ticks();
-    animateToggle();
+    if(was<0||now<0||was==now)return;
+    if(animationsEnabled()){
+        // A slide under way on this toggle turns from where it is.
+        const auto clock=ticks();
+        const double from=toggleSlide.start&&toggleSlide.id==id?
+            ui::segmentPosition(toggleSlide.from,toggleSlide.to,clock-toggleSlide.start):was;
+        toggleSlide={id,from,now,0};
+        const auto interval=std::max(8u,1000u/std::max(60u,displayHz));
+        if(SetTimer(bar,toggleTimer,interval,nullptr))toggleSlide.start=clock-(immediate?interval:0);
+        animateToggle();
+    }else{
+        KillTimer(bar,toggleTimer);
+        toggleSlide={};
+    }
+    if(immediate){
+        const auto control=GetDlgItem(settingsBody.window,setting+id);
+        RedrawWindow(control,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_NOERASE);
+        GdiFlush();
+    }
 }
 
 void App::animateToggle() {
@@ -167,16 +205,36 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         change.rebuild=updateSettingsSelection({{8,!cfg.systemTheme&&cfg.light},{9,!cfg.systemTheme&&!cfg.light},{57,cfg.systemTheme}});
         break;
     case 10:cfg.reduceMotion=!cfg.reduceMotion;change.changed=true;break;
-    case 47:cfg.uiScale=cfg.uiScale>=120?90:cfg.uiScale+10;change.changed=true;break;
+    case appearanceScaleChoice:{
+        std::vector<int> values(scaleChoices.begin(),scaleChoices.end());
+        const auto current=std::lower_bound(values.begin(),values.end(),cfg.uiScale);
+        const int selected=static_cast<int>(current-values.begin());
+        if(current==values.end()||*current!=cfg.uiScale)values.insert(current,cfg.uiScale);
+        std::vector<SettingOption> options;
+        for(const auto value:values)options.push_back({std::to_wstring(value)+L"%",value});
+        openSettingChoices(id,std::move(options),selected);
+        break;
+    }
     case 48:cfg.corner=cfg.corner>=28?16:cfg.corner+3;change.changed=true;break;
     case 49:cfg.spacing=cfg.spacing>=16?6:cfg.spacing+2;change.changed=true;break;
     case 50:beginToolFade(recolorFade);cfg.surfaceOpacity=cfg.surfaceOpacity>=97?80:cfg.surfaceOpacity+5;material();change.changed=true;break;
-    case 51:cfg.tint=(cfg.tint+1)%4;change.changed=true;break;
-    case 52:
-        if(cfg.face==L"Segoe UI")cfg.face=L"Yu Gothic UI";
-        else if(cfg.face==L"Yu Gothic UI")cfg.face=L"Meiryo UI";
-        else cfg.face=L"Segoe UI";
-        change.changed=true;break;
+    case appearanceAccentChoice:{
+        std::vector<SettingOption> options;
+        for(size_t i=0;i<accentChoices.size();++i)
+            options.push_back({accentChoices[i],static_cast<int>(i)});
+        openSettingChoices(id,std::move(options),cfg.tint);
+        break;
+    }
+    case appearanceFontChoice:{
+        const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
+        std::vector<SettingOption> options;
+        for(const auto label:fontChoices)options.push_back({label});
+        const auto current=std::find(fontChoices.begin(),fontChoices.end(),face);
+        const int selected=static_cast<int>(current-fontChoices.begin());
+        if(current==fontChoices.end())options.push_back({std::wstring(face)});
+        openSettingChoices(id,std::move(options),selected);
+        break;
+    }
     case 58:
         beginToolFade(recolorFade);
         cfg.wallAccent=!cfg.wallAccent;
@@ -187,27 +245,87 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
     return true;
 }
 
+void App::selectSettingChoice(int optionIndex) {
+    auto& popup=settingsChoicePopup;
+    if(!popup.anchor||optionIndex<0||static_cast<size_t>(optionIndex)>=popup.options.size())return;
+    const int id=GetDlgCtrlID(popup.anchor)-setting;
+    const bool changed=optionIndex!=popup.selected;
+    auto value=std::move(popup.options[optionIndex]);
+    closeSettingChoices(true);
+    if(!changed)return;
+    switch(id){
+    case appearanceScaleChoice:cfg.uiScale=value.value;break;
+    case appearanceAccentChoice:cfg.tint=value.value;break;
+    case appearanceFontChoice:cfg.face=std::move(value.label);break;
+    default:return;
+    }
+    SettingsChange change;
+    change.changed=true;
+    finishSettingsChange(id,change);
+}
+
 bool App::handleBarSettings(int id,SettingsChange& change) {
     switch(id){
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
-        auto at=toolList?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
-        if(at<0||static_cast<size_t>(at)>=cfg.modules.size())return true;
-        if(id==12&&at>0){std::swap(cfg.modules[at],cfg.modules[at-1]);--at;change.changed=true;}
-        if(id==13&&static_cast<size_t>(at+1)<cfg.modules.size()){std::swap(cfg.modules[at],cfg.modules[at+1]);++at;change.changed=true;}
-        if(id==14&&cfg.modules[at]!=5&&cfg.modules[at]!=7){cfg.modules.erase(cfg.modules.begin()+at);change.changed=true;}
-        if(change.changed){buildTool();if(toolList)SendMessageW(toolList,LB_SETCURSEL,at,0);change.rebuild=false;}
+        if(!toolList)return true;
+        const int at=static_cast<int>(SendMessageW(toolList,LB_GETCURSEL,0,0));
+        const int count=static_cast<int>(cfg.modules.size());
+        if(at<0||at>=count)return true;
+        const int top=static_cast<int>(SendMessageW(toolList,LB_GETTOPINDEX,0,0));
+        const int module=cfg.modules[at];
+        int selected=at;
+        if(id==14){
+            if(module==5||module==7)return true;
+            if(SendMessageW(toolList,LB_DELETESTRING,at,0)==LB_ERR){
+                log(L"Could not remove the row from the module list");
+                return true;
+            }
+            cfg.modules.erase(cfg.modules.begin()+at);
+            selected=std::min(at,count-2);
+        }else{
+            selected=at+(id==12?-1:1);
+            if(selected<0||selected>=count)return true;
+            // Insert before deleting so a failed allocation leaves the order intact.
+            const int insert=selected+(selected>at);
+            if(SendMessageW(toolList,LB_INSERTSTRING,insert,reinterpret_cast<LPARAM>(modules[module-1]))<0){
+                log(L"Could not insert the row into the module list");
+                return true;
+            }
+            if(SendMessageW(toolList,LB_DELETESTRING,at+(insert<=at),0)==LB_ERR){
+                log(L"Could not move the row in the module list");
+                buildTool();
+                return true;
+            }
+            std::swap(cfg.modules[at],cfg.modules[selected]);
+        }
+        // Select after restoring the viewport so a move across its edge scrolls only as needed.
+        if(selected>=0)SendMessageW(toolList,LB_SETTOPINDEX,std::min(top,static_cast<int>(cfg.modules.size())-1),0);
+        SendMessageW(toolList,LB_SETCURSEL,selected,0);
+        change.changed=true;
+        change.rebuild=false;
         break;
     }
     case 15:{
+        const auto orderList=toolList;
+        if(!orderList)return true;
         HMENU menu=CreatePopupMenu();
+        if(!menu){log(L"Could not create the module menu");return true;}
         for(int i=1;i<=9;++i)
             if(i!=retiredWallpaperModule&&std::find(cfg.modules.begin(),cfg.modules.end(),i)==cfg.modules.end())
                 AppendMenuW(menu,MF_STRING,i,modules[i-1]);
         POINT cursor{};GetCursorPos(&cursor);
         int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,tool,nullptr);
         DestroyMenu(menu);
-        if(choice){cfg.modules.push_back(choice);change.changed=true;}break;
+        if(choice&&toolList==orderList){
+            const auto row=SendMessageW(orderList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[choice-1]));
+            if(row<0){log(L"Could not add the row to the module list");return true;}
+            cfg.modules.push_back(choice);
+            SendMessageW(orderList,LB_SETCURSEL,row,0);
+            change.changed=true;
+            change.rebuild=false;
+        }
+        break;
     }
     case 22:cfg.showMedia=!cfg.showMedia;change.changed=true;break;
     case 25:cfg.showMetrics=!cfg.showMetrics;change.changed=true;break;
@@ -225,7 +343,6 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
         change.rebuild=updateSettingsSelection({{16,!cfg.dockAlways},{17,cfg.dockAlways}});
         break;
     case 65:cfg.dockWorkArea=!cfg.dockWorkArea;applyDockSpace();change.changed=true;break;
-    case dockIndicatorSetting:cfg.dockIndicator=!cfg.dockIndicator;change.changed=true;break;
     default:return false;
     }
     return true;

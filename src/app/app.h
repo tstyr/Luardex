@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/tool/launcher_layout.h"
+#include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
@@ -56,7 +57,7 @@ struct IAccPropServices;
 
 namespace dx {
 inline constexpr int tooltipHeight=29;
-inline constexpr int weatherHeaderHeight=32;
+inline constexpr int mediaTimelineTop=156;
 // Every module with text puts its icon in the same slot and starts the text at the same place.
 inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
 inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
@@ -343,6 +344,7 @@ private:
     bool trayContextMenu(HWND parent,HWND child,LPARAM position);
     std::vector<HWND> panelChildren,toolChildren,dockChildren;
     SettingsPane settingsBody, settingsNav;
+    SettingsChoicePopup settingsChoicePopup;
     struct SettingsPageBuilder;
     std::vector<SettingsRow> settingsRows;
     std::vector<HWND> settingsLinks;
@@ -350,6 +352,14 @@ private:
     int settingsBuiltPage{-1};
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     void layoutSettings();
+    void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
+    void closeSettingChoices(bool restoreFocus=false);
+    void layoutSettingChoices();
+    void revealSettingChoices();
+    void selectSettingChoice(int index);
+    bool handleSettingsInput(const MSG& msg);
+    static LRESULT CALLBACK settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    static LRESULT CALLBACK settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void scrollSettings(SettingsPane& pane,int scroll);
     void ensureSettingVisible(HWND child);
     RECT settingsScrollTrack(const SettingsPane& pane) const;
@@ -563,6 +573,8 @@ private:
     bool drawToolChromeButton(const ButtonPaint& paint);
     static LRESULT CALLBACK buttonSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK sliderSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    struct SettingsSliderSlide {HWND window{}; double from{}; int to{}; ULONGLONG start{};} settingsSliderSlide;
+    void animateSettingsSlider();
     static LRESULT CALLBACK scrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
 
     void drawList(const DRAWITEMSTRUCT& item,HWND parent);
@@ -620,7 +632,8 @@ private:
     // The one toggle whose knob is sliding, if any. `id` is the setting id; the page is rebuilt under it.
     struct ToggleSlide {int id{}; double from{}; int to{}; ULONGLONG start{};} toggleSlide;
     int settingToggleState(int id) const; // -1: not a toggle on this page, else 0 or 1
-    void slideSettingToggle(int id,int was);
+    bool updateSettingToggle(int id,int was);
+    void slideSettingToggle(int id,int was,bool immediate=false);
     void animateToggle();
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);
