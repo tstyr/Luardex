@@ -188,11 +188,12 @@ void App::drawPanelContent(HDC dc,RECT area) {
         if(bannerArrival.sequence){
             // First paint of this arrival. Numbers only: notification text is never logged.
             const auto paintMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-bannerArrival.posted).count();
-            const auto total=bannerArrival.waitMs+bannerArrival.fetchMs+paintMs;
+            const auto total=bannerArrival.beforePaintMs+paintMs;
             noticeLatency.add(total);
             const auto stats=noticeLatency.summary();
             log(L"Notice latency ms: wait="+std::to_wstring(bannerArrival.waitMs)+L" fetch="+std::to_wstring(bannerArrival.fetchMs)+
-                L" paint="+std::to_wstring(paintMs)+L" total="+std::to_wstring(total)+L"; last "+std::to_wstring(stats.count)+
+                L" paint="+std::to_wstring(paintMs)+L" total="+std::to_wstring(total)+
+                L" windows="+std::to_wstring(bannerArrival.windowsMs)+L"; last "+std::to_wstring(stats.count)+
                 L" median="+std::to_wstring(stats.median)+L" p95="+std::to_wstring(stats.p95)+L" max="+std::to_wstring(stats.max));
             bannerArrival={};
         }

@@ -34,7 +34,7 @@ struct NowPlaying {
 // Timing of the newest arrival, for the latency log. It holds no notification content.
 struct NoticeArrival {
     unsigned long long sequence{};
-    long long waitMs{}, fetchMs{}; // creation to the read that found it, and the read itself
+    long long waitMs{}, fetchMs{}, windowsMs{}, beforePaintMs{};
     std::chrono::steady_clock::time_point posted{};
 };
 struct ServiceSnapshot {
