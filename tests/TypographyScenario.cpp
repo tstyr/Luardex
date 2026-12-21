@@ -23,12 +23,17 @@ struct Canvas {
         SelectObject(dc, bitmap);
     }
     ~Canvas() { DeleteDC(dc); DeleteObject(bitmap); }
-    void draw(std::wstring_view text, RECT area, HFONT font, UINT flags) {
-        dx::ui::fill(dc, {0, 0, width, height}, RGB(0, 0, 0));
-        dx::ui::label(dc, text, area, font, RGB(255, 255, 255), flags);
+    void draw(std::wstring_view text, RECT area, HFONT font, UINT flags,
+        COLORREF background = RGB(0, 0, 0), COLORREF foreground = RGB(255, 255, 255)) {
+        dx::ui::fill(dc, {0, 0, width, height}, background);
+        dx::ui::label(dc, text, area, font, foreground, flags);
         GdiFlush();
+        paper = GetBValue(background);
     }
-    bool inked(int x, int y) const { return (pixels[y * width + x] & 0xff) > 40; }
+    int paper{};
+    bool inked(int x, int y) const {
+        return std::abs(static_cast<int>(pixels[y * width + x] & 0xff) - paper) > 40;
+    }
     // One past the last inked column and row.
     SIZE extent() const {
         SIZE result{};
@@ -44,9 +49,9 @@ struct Canvas {
                 if (inked(x, y)) { ++count; break; }
         return count;
     }
-    std::vector<DWORD> columns(int count) const {
+    std::vector<DWORD> columns(int count, int rows = height) const {
         std::vector<DWORD> result;
-        for (int y = 0; y < height; ++y)
+        for (int y = 0; y < rows; ++y)
             result.insert(result.end(), pixels + y * width, pixels + y * width + count);
         return result;
     }
@@ -67,12 +72,14 @@ int main() {
     Canvas canvas;
     const HFONT font = make(21, L"Segoe UI");
     constexpr UINT single = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS;
-    // Japanese checks need a Japanese face; a build machine without one still checks Latin text.
-    const bool japanese = installedFace(L"Yu Gothic UI") == L"Yu Gothic UI";
-    if (!japanese) std::puts("No Japanese UI face: Japanese checks skipped.");
+    const wchar_t* japaneseFace = nullptr;
+    for (const auto candidate : {L"Yu Gothic UI", L"Meiryo UI"}) {
+        if (installedFace(candidate) == candidate) { japaneseFace = candidate; break; }
+    }
+    if (!japaneseFace) std::puts("No Japanese UI face: Japanese checks skipped.");
 
     std::vector<std::wstring> lines{L"Luardex settings 0123", L"trailing space ", L"two\r\nlines\tand a tab"};
-    if (japanese) lines.push_back(L"\u8a2d\u5b9a Luardex \u3092\u958b\u304f\u3001\u5e38\u6642\u8868\u793a");
+    if (japaneseFace) lines.push_back(L"\u8a2d\u5b9a Luardex \u3092\u958b\u304f\u3001\u5e38\u6642\u8868\u793a");
     for (const auto& line : lines) {
         const int measured = textWidth(line, font);
         canvas.draw(line, {0, 0, 600, 60}, font, single);
@@ -83,42 +90,81 @@ int main() {
         check(canvas.columns(measured) == reference, "text given exactly its measured width is not shortened");
     }
 
-    if (japanese) {
-        // A line with a fallback face keeps the baseline of a Latin line. Consolas, because its line
-        // metrics differ from the Japanese face's; Segoe UI's happen to match.
-        const HFONT fixed = make(21, L"Consolas");
-        const int letter = textWidth(L"H", fixed);
-        canvas.draw(L"H", {0, 0, 600, 60}, fixed, single);
-        const auto alone = canvas.columns(letter - 2);
-        canvas.draw(L"H\u6f22\u5b57", {0, 0, 600, 60}, fixed, single);
-        check(canvas.columns(letter - 2) == alone, "Japanese beside Latin does not move the baseline");
-        releaseResources();
-        DeleteObject(fixed);
+    if (japaneseFace) {
+        const auto sample = L"\u304b\u306a\u6f22\u5b57";
+        const HFONT fallback = make(21, japaneseFace);
+        canvas.draw(sample, {0, 0, 300, 60}, fallback, single);
+        const auto expected = canvas.columns(300);
+        canvas.draw(sample, {0, 0, 300, 60}, font, single);
+        check(canvas.columns(300) == expected, "Japanese uses the preferred installed fallback");
+        check(textWidth(sample, font) == textWidth(sample, fallback), "measurement uses the same Japanese fallback");
+        DeleteObject(fallback);
     }
 
-    const int lineHeight = textSize(L"H", font).cy;
-    check(lineHeight >= 21, "a line is at least as tall as the face");
-    const std::wstring paragraph = japanese
+    const HFONT missing = make(21, L"No Such Face 4821");
+    canvas.draw(lines.back(), {0, 0, 300, 60}, missing, single);
+    const auto missingFaceInk = canvas.columns(300);
+    canvas.draw(lines.back(), {0, 0, 300, 60}, font, single);
+    check(canvas.columns(300) == missingFaceInk, "a missing primary family draws with Segoe UI");
+    DeleteObject(missing);
+
+    const std::wstring line = japaneseFace ? L"Ag\u304b\u6f22\u5b57\u30fc" : L"Ag plain";
+    const std::wstring paragraph = japaneseFace
         ? L"\u7a7a\u767d\u306e\u306a\u3044\u65e5\u672c\u8a9e\u306e\u6587\u7ae0\u306f\u3001\u679a\u306e\u5e45\u306b\u5408\u308f\u305b\u3066\u6298\u308a\u8fd4\u3055\u308c\u3001\u5165\u308a\u304d\u3089\u306a\u3044\u884c\u306f\u7701\u7565\u3055\u308c\u307e\u3059\u3002"
         : L"Wrapped text breaks between words and the last line that fits ends with an ellipsis instead of being cut.";
     const SIZE wrapped = textSize(paragraph, font, 150);
-    check(wrapped.cx <= 150, "wrapped text fits the width asked for");
-    check(wrapped.cy >= lineHeight * 3 && wrapped.cy % lineHeight == 0, "wrapped height is whole lines");
-    // Room for two lines and half of a third: the third must not show at all.
-    canvas.draw(paragraph, {0, 0, 150, lineHeight * 5 / 2}, font, DT_WORDBREAK | DT_END_ELLIPSIS);
-    check(canvas.inkedRows(0, lineHeight) > 0 && canvas.inkedRows(lineHeight, lineHeight * 2) > 0, "two lines are drawn");
-    check(canvas.inkedRows(lineHeight * 2, Canvas::height) == 0, "a partial line is not drawn");
+    check(wrapped.cx <= 150 && wrapped.cy > textSize(paragraph, font).cy, "the paragraph wraps to the requested width");
+
+    constexpr UINT wrap = DT_WORDBREAK | DT_END_ELLIPSIS;
+    const int partialHeight = wrapped.cy / 2;
+    canvas.draw(paragraph, {0, 0, 150, partialHeight}, font, DT_WORDBREAK);
+    const auto withoutEllipsis = canvas.columns(150);
+    canvas.draw(paragraph, {0, 0, 150, partialHeight}, font, wrap);
+    check(canvas.columns(150) != withoutEllipsis, "a wrapped paragraph shows an ellipsis when it overflows");
+    for (const UINT dpi : {96, 120, 144, 192}) {
+        // Consolas has tighter line metrics than the Japanese UI faces.
+        const HFONT scaled = make(dx::dip(14, dpi), L"Consolas");
+        const int wrapWidth = dx::dip(120, dpi);
+        const SIZE one = textSize(line, scaled);
+        const auto twoLines = line + L"\n" + line;
+        const auto threeLines = twoLines + L"\n" + line;
+        const SIZE two = textSize(twoLines, scaled, wrapWidth);
+        check(one.cy >= dx::dip(14, dpi) && two.cy > one.cy, "text height includes whole lines");
+        check(two.cx <= wrapWidth && textSize(threeLines, scaled, wrapWidth).cy > two.cy, "wrapped text fits the width");
+        for (const auto* theme : {&night, &day}) {
+            canvas.draw(twoLines, {0, 0, wrapWidth, Canvas::height}, scaled, wrap, theme->base, theme->text);
+            const auto roomy = canvas.columns(wrapWidth);
+            const auto firstLine = canvas.columns(wrapWidth, one.cy);
+            canvas.draw(line, {0, 0, wrapWidth, one.cy}, scaled, DT_SINGLELINE, theme->base, theme->text);
+            check(canvas.columns(wrapWidth, one.cy) == firstLine, "single and wrapped text place mixed glyphs on the same baseline");
+            canvas.draw(twoLines, {0, 0, wrapWidth, two.cy}, scaled, wrap, theme->base, theme->text);
+            check(canvas.columns(wrapWidth) == roomy, "the measured height preserves all ink");
+            check(canvas.inkedRows(0, one.cy) > 0 && canvas.inkedRows(one.cy, two.cy) > 0, "two lines are drawn");
+            canvas.draw(threeLines, {0, 0, wrapWidth, two.cy + one.cy / 2}, scaled, wrap, theme->base, theme->text);
+            check(canvas.inkedRows(one.cy, two.cy) > 0, "the last full line is drawn");
+            check(canvas.inkedRows(two.cy, Canvas::height) == 0, "a partial line is not drawn");
+            canvas.draw(threeLines, {0, 0, wrapWidth, two.cy + one.cy / 2}, scaled, DT_WORDBREAK, theme->base, theme->text);
+            check(canvas.inkedRows(two.cy, Canvas::height) == 0, "wrapped text without an ellipsis also draws only full lines");
+            canvas.draw(threeLines, {0, 0, wrapWidth, one.cy / 2}, scaled, wrap, theme->base, theme->text);
+            check(canvas.extent().cy == 0, "a wrapped label with no room for a full line draws no partial text");
+        }
+        DeleteObject(scaled);
+    }
 
     // Drawing and measuring many different strings keeps no GDI objects.
     canvas.draw(L"warm up", {0, 0, 600, 60}, font, single);
     const DWORD before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-    for (int i = 0; i < 600; ++i) {
-        const auto text = L"item " + std::to_wstring(i);
-        canvas.draw(text, {0, 0, 200, 60}, font, single);
-        textWidth(text, font);
+    check(before > 0, "GDI object count is available");
+    for (int batch = 0; batch < 3; ++batch) {
+        for (int i = 0; i < 200; ++i) {
+            const auto text = line + L" " + std::to_wstring(batch * 200 + i);
+            canvas.draw(text, {0, 0, 200, 60}, font, single);
+            textWidth(text, font);
+        }
+        const DWORD after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+        check(after == before, "GDI object count stays stable across layout cache evictions");
+        std::printf("GDI objects after %d strings: %lu (initially %lu)\n", (batch + 1) * 200, after, before);
     }
-    const DWORD after = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-    check(after <= before + 2, "GDI object count does not grow");
 
     releaseResources();
     DeleteObject(font);
