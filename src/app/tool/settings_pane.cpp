@@ -637,8 +637,26 @@ void App::revealSettingChoices() {
     }
 }
 
-bool App::handleSettingChoiceInput(const MSG& msg) {
+bool App::handleSettingsInput(const MSG& msg) {
+    if(!tool||toolType!=Tool::settings)return false;
     auto& popup=settingsChoicePopup;
+    if(msg.message==WM_MOUSEWHEEL&&(msg.hwnd==tool||IsChild(tool,msg.hwnd))){
+        // Native wheel messages can target the focused child in a different viewport.
+        const auto under=WindowFromPoint({GET_X_LPARAM(msg.lParam),GET_Y_LPARAM(msg.lParam)});
+        if(!under)return false;
+        HWND target=under;
+        if(under==popup.window||under==popup.list){
+            RECT listArea{};
+            GetClientRect(popup.list,&listArea);
+            if(under!=popup.list||height(listArea)>=static_cast<int>(popup.options.size())*p(choiceRowHeight))
+                target=settingsBody.window;
+        }else if(under!=settingsBody.window&&!IsChild(settingsBody.window,under)&&
+                 under!=settingsNav.window&&!IsChild(settingsNav.window,under)){
+            return false;
+        }
+        SendMessageW(target,msg.message,msg.wParam,msg.lParam);
+        return true;
+    }
     if(!popup.window)return false;
     if(msg.message==WM_KEYDOWN&&msg.hwnd==popup.list){
         if(msg.wParam==VK_ESCAPE){closeSettingChoices(true);return true;}
@@ -652,20 +670,6 @@ bool App::handleSettingChoiceInput(const MSG& msg) {
             if(next){SetFocus(next);ensureSettingVisible(next);}
             return true;
         }
-    }
-    if(msg.message==WM_MOUSEWHEEL){
-        const auto under=WindowFromPoint(msg.pt);
-        const bool overPopup=under==popup.list||under==popup.window;
-        auto* pane=under==settingsNav.window||IsChild(settingsNav.window,under)?&settingsNav:&settingsBody;
-        if(!overPopup&&under!=pane->window&&!IsChild(pane->window,under))return false;
-        RECT listArea{};
-        GetClientRect(popup.list,&listArea);
-        if(under==popup.list&&height(listArea)<static_cast<int>(popup.options.size())*p(choiceRowHeight)){
-            SendMessageW(popup.list,msg.message,msg.wParam,msg.lParam);
-        }else{
-            settingsPaneMessage(*pane,msg.message,msg.wParam,msg.lParam);
-        }
-        return true;
     }
     if(msg.message==WM_LBUTTONDOWN||msg.message==WM_RBUTTONDOWN){
         if(msg.hwnd!=popup.anchor&&msg.hwnd!=popup.window&&!IsChild(popup.window,msg.hwnd)){

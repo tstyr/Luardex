@@ -353,7 +353,7 @@ private:
     void layoutSettingChoices();
     void revealSettingChoices();
     void selectSettingChoice(int index);
-    bool handleSettingChoiceInput(const MSG& msg);
+    bool handleSettingsInput(const MSG& msg);
     static LRESULT CALLBACK settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void scrollSettings(SettingsPane& pane,int scroll);
