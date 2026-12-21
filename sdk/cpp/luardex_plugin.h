@@ -1,7 +1,7 @@
 #pragma once
 // Luardex plugin SDK for C++. API version 0: unstable, may change without keeping old plugins working.
 // A plugin is a program that answers JSON-RPC 2.0 messages, one per line, on standard input and output.
-#include <windows.h>
+#include "luardex_wire.h"
 #include <fcntl.h>
 #include <io.h>
 #include <cstdio>
@@ -17,7 +17,7 @@ using winrt::Windows::Data::Json::JsonArray;
 using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
-inline constexpr int apiVersion = 0;
+inline constexpr int apiVersion = wire::apiVersion;
 
 // What to draw. The host accepts at most 8 items.
 class Items {
@@ -85,40 +85,60 @@ inline int run(const Plugin& plugin) {
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
+    bool initialized = false;
     std::string line;
     while (std::getline(std::cin, line)) {
-        JsonObject message{nullptr};
-        if (!JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
-        const std::wstring method{message.GetNamedString(L"method", L"")};
-        const auto params = message.HasKey(L"params") ? message.GetNamedObject(L"params") : JsonObject{};
-        if (method == L"shutdown") break;
-        if (method == L"action") {
-            if (plugin.action) plugin.action(std::wstring_view(params.GetNamedString(L"id", L"")));
-            continue;
-        }
-        if (method == L"event") {
-            if (plugin.event) {
-                const auto data = params.HasKey(L"data") ? params.GetNamedObject(L"data") : JsonObject{};
-                plugin.event(std::wstring_view(params.GetNamedString(L"name", L"")), data);
+        const auto message = wire::parse(line);
+        if (!message) continue;
+        const auto& [kind, id, method, params] = *message;
+        if (kind == wire::Message::Kind::notification) {
+            if (method == L"shutdown") break;
+            if (!initialized) continue;
+            try {
+                if (method == L"action" && plugin.action) {
+                    const auto button = params.GetNamedString(L"id");
+                    if (wire::buttonId(std::wstring_view(button))) plugin.action(std::wstring_view(button));
+                } else if (method == L"event" && plugin.event) {
+                    const auto name = params.GetNamedString(L"name");
+                    if (!name.empty()) plugin.event(std::wstring_view(name), params.GetNamedObject(L"data"));
+                }
+            } catch (...) {
+                log(L"Notification callback or parameters failed");
             }
             continue;
         }
-        if (!message.HasKey(L"id")) continue; // An unknown notification.
+        if (kind != wire::Message::Kind::request) continue;
         JsonObject reply, result;
-        reply.SetNamedValue(L"id", message.GetNamedValue(L"id"));
-        if (method == L"initialize") {
-            result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
-        } else if (method == L"render" && plugin.render) {
-            result.SetNamedValue(L"items", plugin.render(std::wstring_view(params.GetNamedString(L"target", L""))).list());
-        } else {
-            JsonObject error;
-            error.SetNamedValue(L"code", JsonValue::CreateNumberValue(-32601));
-            error.SetNamedValue(L"message", JsonValue::CreateStringValue(L"Method not found"));
-            reply.SetNamedValue(L"error", error);
-            write(reply);
-            continue;
+        reply.SetNamedValue(L"id", JsonValue::CreateNumberValue(id));
+        int code = 0;
+        const wchar_t* reason = L"";
+        try {
+            if (method == L"initialize" && !initialized) {
+                if (params.GetNamedNumber(L"apiVersion", -1) != apiVersion || params.GetNamedString(L"id", L"").empty()) {
+                    code = -32602; reason = L"Invalid initialize parameters";
+                } else {
+                    initialized = true;
+                    result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
+                }
+            } else if (method == L"render" && plugin.render) {
+                const auto target = params.GetNamedString(L"target", L"");
+                if (!initialized || (target != L"topbar" && target != L"widget")) {
+                    code = -32602; reason = L"Invalid render state or target";
+                } else {
+                    result.SetNamedValue(L"items", plugin.render(std::wstring_view(target)).list());
+                }
+            } else {
+                code = -32601; reason = L"Method not found";
+            }
+        } catch (...) {
+            code = -32603; reason = L"Request callback or parameters failed";
         }
-        reply.SetNamedValue(L"result", result);
+        if (code) {
+            JsonObject error;
+            error.SetNamedValue(L"code", JsonValue::CreateNumberValue(code));
+            error.SetNamedValue(L"message", JsonValue::CreateStringValue(reason));
+            reply.SetNamedValue(L"error", error);
+        } else reply.SetNamedValue(L"result", result);
         write(reply);
     }
     return 0;

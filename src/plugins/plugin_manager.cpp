@@ -156,6 +156,7 @@ void PluginManager::run() {
                     return r.manifest&&r.manifest->id==plugin.status.id;});
                 if(at>=pluginMaxRunning)fail(plugin,L"too many plugins are turned on");
                 else if(manifest==found.end())fail(plugin,L"the plugin was not found in the plugins folder");
+                else if(!manifest->manifest->offers(L"topbar"))fail(plugin,L"this app requires a topbar contribution");
                 else{
                     plugin.process=std::make_unique<PluginProcess>(*manifest->manifest,limits_);
                     plugin.process->signalOnArrival(arrival_);

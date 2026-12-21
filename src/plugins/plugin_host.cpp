@@ -224,7 +224,8 @@ void PluginProcess::handle(const PluginMessage& message) {
 }
 
 std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout) {
-    const int id=++nextId_;
+    nextId_=nextId_==INT_MAX?1:nextId_+1;
+    const int id=nextId_;
     if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running");return std::nullopt;}
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
     for(;;){
@@ -250,7 +251,12 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
         if(!message){fail(L"the plugin sent an invalid message");return std::nullopt;}
         const bool ours=message->id==id&&(message->kind==PluginMessage::Kind::response||
             message->kind==PluginMessage::Kind::failure);
-        if(!ours){handle(*message);continue;}
+        if(!ours){
+            if(message->kind==PluginMessage::Kind::response||message->kind==PluginMessage::Kind::failure){
+                fail(L"the plugin answered with an unexpected id");return std::nullopt;
+            }
+            handle(*message);continue;
+        }
         if(message->kind==PluginMessage::Kind::failure)return std::nullopt; // Refused; the plugin goes on.
         return message->body;
     }

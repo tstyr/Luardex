@@ -263,7 +263,8 @@ if(BUILD_TESTING)
   add_dependencies(PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
   add_test(NAME plugin-host COMMAND PluginScenario $<TARGET_FILE:PluginTestProcess>
     $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
-    "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>")
+    "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0")
   set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
 endif()
 
