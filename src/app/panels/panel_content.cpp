@@ -160,10 +160,11 @@ void App::drawPanelContent(HDC dc,RECT area) {
     }
     if(panel==Panel::media){
         const auto& m=snapshot.media;
-        text(m.length>0?mediaLength(mediaPosition()):L"—",19,185,46,24,mono,c.quiet);
-        text(m.length>0?mediaLength(m.length):L"—",345,185,49,24,mono,c.quiet);
+        text(m.length>0?mediaLength(mediaPosition()):L"—",19,mediaTimelineTop+5,46,24,mono,c.quiet);
+        text(m.length>0?mediaLength(m.length):L"—",345,mediaTimelineTop+5,49,24,mono,c.quiet);
         if(!slider)
-            ui::progress(dc,dropdownContent({p(69),p(194),p(332),p(199)}),mediaSliderValue(mediaPosition(),m.length)/10,c,false);
+            ui::progress(dc,dropdownContent({p(69),p(mediaTimelineTop+14),p(332),p(mediaTimelineTop+19)}),
+                mediaSliderValue(mediaPosition(),m.length)/10,c,false);
     }
     if(panel==Panel::notice){
         drawPanelTitle(dc,L"通知センター",area.right-p(20));
@@ -238,13 +239,13 @@ void App::panelWidgets(bool refresh) {
         add(L"次のページ",trayNext,0,0,1);
         break;
     case Panel::media:{
-        add(L"前の曲",1,126,135,38,38);
-        add(L"再生",2,179,130,48,48);
-        add(L"次の曲",3,242,135,38,38);
-        auto position=range(30,L"再生位置",59,180,283,mediaSliderMax,0);
+        add(L"前の曲",1,126,111,38,38);
+        add(L"再生",2,179,106,48,48);
+        add(L"次の曲",3,242,111,38,38);
+        auto position=range(30,L"再生位置",59,mediaTimelineTop,283,mediaSliderMax,0);
         SendMessageW(position,TBM_SETLINESIZE,0,mediaSliderMax/100);
         SendMessageW(position,TBM_SETPAGESIZE,0,mediaSliderMax/10);
-        add(L"セッション",22,293,138,95,32);
+        add(L"セッション",22,293,114,95,32);
         mediaSecond=-1;
         updateMediaControls();
         updateMediaProgress();

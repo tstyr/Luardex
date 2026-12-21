@@ -99,7 +99,7 @@ void App::updateMediaProgress(bool timelineChanged) {
     const auto seconds=media.length>0?position/10000000:-1;
     if(timelineChanged||seconds!=mediaSecond){
         mediaSecond=seconds;
-        const auto timeline=dropdownContent({p(18),p(180),p(395),p(211)});
+        const auto timeline=dropdownContent({p(18),p(mediaTimelineTop),p(395),p(mediaTimelineTop+31)});
         InvalidateRect(dropdown,&timeline,FALSE);
     }
 }
@@ -107,8 +107,7 @@ void App::updateMediaProgress(bool timelineChanged) {
 void App::drawMediaDetails(HDC dc,RECT area) {
     const auto c=palette();
     const auto& media=snapshot.media;
-    drawPanelTitle(dc,L"メディア",area.right-p(20));
-    const int x=p(20),y=p(44)-dropdownInset(),side=p(80);
+    const int x=p(20),y=p(20),side=p(80);
     const auto artArea=symbolAt(x,y,side);
     if(art)drawArtwork(dc,artArea);
     else{
@@ -116,7 +115,7 @@ void App::drawMediaDetails(HDC dc,RECT area) {
         const int iconSide=side*2/5;
         ui::icon(dc,Glyph::music,symbolAt(x+(side-iconSide)/2,y+(side-iconSide)/2,iconSide),c.accent);
     }
-    const int titleX=x+side+p(18),titleY=p(47)-dropdownInset();
+    const int titleX=x+side+p(18),titleY=p(23);
     const auto caption=media.title.empty()?L"再生中のメディアがありません":media.title;
     surfaceText(dc,caption,{titleX,titleY,area.right-p(18),titleY+p(35)},heading,c.text);
     if(!media.title.empty()){

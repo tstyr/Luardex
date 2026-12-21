@@ -37,9 +37,9 @@ std::wstring_view weatherMessage(const Forecast& forecast,const std::wstring& ci
 
 int App::weatherY(int position,int panelHeight) const {
     constexpr int top=130,bottom=411,span=bottom-top;
-    if(position<=top)return p(weatherHeaderHeight)+p(position);
-    const int available=std::clamp(panelHeight-p(weatherPanelHeight+weatherHeaderHeight-span),1,p(span));
-    return p(weatherHeaderHeight)+p(top)+MulDiv(position-top,available,span);
+    if(position<=top)return p(position);
+    const int available=std::clamp(panelHeight-p(weatherPanelHeight-span),1,p(span));
+    return p(top)+MulDiv(position-top,available,span);
 }
 
 RECT App::weatherHours(RECT area) const {
@@ -169,7 +169,6 @@ void App::drawWeather(HDC dc,RECT area) {
     const int left=p(weatherPanelInset),right=area.right-p(weatherPanelInset);
     const int dayCount=static_cast<int>(std::min<size_t>(7,forecast.days.size()));
     if(forecast.current.empty()){
-        drawPanelTitle(dc,L"天気",area.right-p(20));
         label(weatherMessage(forecast,cfg.city),left,right,21,57,font,c.quiet);
         return;
     }
@@ -179,7 +178,6 @@ void App::drawWeather(HDC dc,RECT area) {
     const bool hasToday=dayCount&&forecast.updated.compare(0,10,forecast.days.front().date)==0;
     if(!weatherArt)weatherArt=std::make_unique<WeatherArt>();
     if(!hoursOnly){
-        drawPanelTitle(dc,L"天気",area.right-p(20));
         const auto current=weatherIcon(forecast.observation.code,forecast.observation.daylight);
         const bool sunny=current==WeatherIcon::clear||current==WeatherIcon::partlyCloudy;
         const auto wash=ui::mix(ui::mix(c.base,c.card,.60),ui::mix(sunny?warm:cool,c.accent,.22),light?.10:.13);

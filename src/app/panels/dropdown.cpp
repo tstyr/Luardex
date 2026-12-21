@@ -41,7 +41,7 @@ void App::layoutDropdown() {
     if(!dropdown||panel==Panel::closed)return;
     SIZE size{};
     switch(panel){
-    case Panel::media:size={406,227};break;
+    case Panel::media:size={406,203};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
         size=controlOverview()?controlCenterSize():SIZE{430,340};
@@ -53,7 +53,7 @@ void App::layoutDropdown() {
         break;
     }
     case Panel::wallpaper:size={480,312};break;
-    case Panel::weather:size={508,forecast.current.empty()?138:weatherPanelHeight+weatherHeaderHeight};break;
+    case Panel::weather:size={508,forecast.current.empty()?106:weatherPanelHeight};break;
     case Panel::fresh:size={328,94};break;
     case Panel::tray:
         size={330,100+34*std::clamp(traySnapshot?static_cast<int>(traySnapshot->items.size()):0,1,trayRows)};
