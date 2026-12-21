@@ -64,6 +64,19 @@ int main() {
     const double part = segmentPosition(0, 2, 40);
     require(segmentPosition(part, 0, 0) == part, "an interrupted slide does not jump");
 
+    // A toggle's knob uses the same curve between off (0) and on (1), in both directions.
+    require(segmentPosition(0, 1, 0) == 0 && segmentPosition(1, 0, 0) == 1 &&
+        segmentPosition(1, 0, segmentSlideMs) == 0, "a toggle starts and ends on its states");
+    double knob = 0;
+    for (unsigned long long at = 8; at <= segmentSlideMs; at += 8) {
+        const double now = segmentPosition(0, 1, at);
+        require(now >= knob && now <= 1, "a toggle knob moves one way without overshoot");
+        knob = now;
+    }
+    const double halfway = segmentPosition(0, 1, 50);
+    require(halfway > 0 && halfway < 1 && segmentPosition(halfway, 0, 0) == halfway,
+        "a toggle pressed again mid-slide turns back from where the knob is");
+
     // At 150%, p(9) rounds to 14, p(29) to 44, and p(57) to 86.
     const SettingsRowMetrics scaled{153, 225, 630, 12, 8, 14, 6, 12, 153, 315, 86, 44};
     row = measureSettingsRow(SettingsColumns::slider, 3, true, 600, 60, scaled);

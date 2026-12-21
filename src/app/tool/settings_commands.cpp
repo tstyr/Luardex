@@ -34,6 +34,8 @@ void App::settingsCommand(int id,int event) {
     }
     // 90-93 are the search box and the lists, whose codes reuse the button ones.
     if((id>=90&&id<=93)||!buttonPressed(event))return;
+    // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
+    const int wasToggle=settingToggleState(id);
     if(page==launcherPage&&id>=launcherListSetting&&id<=launcherFavoritesSetting){
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
@@ -50,6 +52,7 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
         buildTool();
+        slideSettingToggle(id,wasToggle);
         return;
     }
     SettingsChange change;
@@ -63,7 +66,37 @@ void App::settingsCommand(int id,int event) {
         handleWeatherSettings(id,change)||
         handleRecoverySettings(id,change)||
         handlePluginSettings(id,change);
-    if(handled&&change.changed)finishSettingsChange(id,change);
+    if(handled&&change.changed){
+        finishSettingsChange(id,change);
+        slideSettingToggle(id,wasToggle);
+    }
+}
+
+int App::settingToggleState(int id) const {
+    const auto control=settingsBody.window?GetDlgItem(settingsBody.window,setting+id):nullptr;
+    if(!control||!GetPropW(control,L"DesktopExtension.SettingToggle"))return -1;
+    return GetPropW(control,L"DesktopExtension.SettingOn")?1:0;
+}
+
+// Called after the page was rebuilt: the new control already shows the new state.
+void App::slideSettingToggle(int id,int was) {
+    const int now=settingToggleState(id);
+    if(was<0||now<0||was==now||!animationsEnabled())return;
+    // A slide under way on this toggle turns from where it is.
+    const double from=toggleSlide.start&&toggleSlide.id==id?
+        ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):was;
+    toggleSlide={id,from,now,0};
+    if(SetTimer(bar,toggleTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))toggleSlide.start=ticks();
+    animateToggle();
+}
+
+void App::animateToggle() {
+    const auto control=toggleSlide.start&&settingsBody.window?GetDlgItem(settingsBody.window,setting+toggleSlide.id):nullptr;
+    if(!control||!IsWindowVisible(control)){KillTimer(bar,toggleTimer);toggleSlide={};return;}
+    // The last repaint still reads the slide, which then ends on the state the control already has.
+    const bool done=ticks()-toggleSlide.start>=ui::segmentSlideMs;
+    InvalidateRect(control,nullptr,FALSE);
+    if(done){KillTimer(bar,toggleTimer);toggleSlide={};}
 }
 
 bool App::handleGeneralSettings(int id,SettingsChange& change) {
