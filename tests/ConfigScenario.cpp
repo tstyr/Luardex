@@ -42,6 +42,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(!legacy.dockWorkArea, "previous settings must keep the Dock overlaid");
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
+    require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
         legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty(),
@@ -54,6 +55,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherSpeed = 125;
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
+    legacy.debugMenu = true;
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
     legacy.dockIndicator = false;
@@ -65,7 +67,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.light && roundTrip.uiScale == legacy.uiScale &&
         roundTrip.surfaceOpacity == legacy.surfaceOpacity && roundTrip.modules == legacy.modules &&
         roundTrip.city == legacy.city && !roundTrip.showTrayApps && roundTrip.dockWorkArea && !roundTrip.dockIndicator &&
-        roundTrip.plugins == legacy.plugins,
+        roundTrip.plugins == legacy.plugins && roundTrip.debugMenu,
         "settings changed during export and import");
     require(roundTrip.launcherList && !roundTrip.launcherRecent && !roundTrip.launcherMotion &&
         !roundTrip.launcherSmooth && roundTrip.launcherIcon == legacy.launcherIcon &&

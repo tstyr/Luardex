@@ -198,7 +198,7 @@ void App::timer(UINT_PTR id) {
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
-        for(size_t i=0;i<pages.size();++i)if(matchesSearch(pages[i],query)){
+        for(size_t i=0;i<static_cast<size_t>(settingsPageCount());++i)if(matchesSearch(pages[i],query)){
             if(page!=static_cast<int>(i)){
                 page=static_cast<int>(i);buildTool();
                 // The box was rebuilt with the page; put the query back so that typing can go on.
@@ -362,7 +362,11 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
             InvalidateRect(hwnd,&field,FALSE);
         }
     }
-    if(hwnd==tool&&toolType==Tool::settings&&id>=nav&&id<nav+static_cast<int>(pages.size())){
+    if(hwnd==bar&&id==debugButtonId){
+        if(event==BN_CLICKED)openDebugPage();
+        return 0;
+    }
+    if(hwnd==tool&&toolType==Tool::settings&&id>=nav&&id<nav+settingsPageCount()){
         // Rebuilding the controls also sends button focus notifications.
         if(event==BN_CLICKED){
             page=id-nav;

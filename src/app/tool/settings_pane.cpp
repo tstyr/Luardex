@@ -254,6 +254,20 @@ struct App::SettingsPageBuilder {
         change(L"Luardex",L"終了",30);
     }
 
+    void debug() {
+        group(L"確認用ウィンドウ");
+        note(L"設定とは別のウィンドウで開きます。各ウィンドウは順次追加します。",32);
+        for(const auto& [name,id]:{std::pair{L"アニメーション確認",debugAnimationSetting},
+                std::pair{L"UI コンポーネント",debugComponentsSetting},std::pair{L"見た目エディタ",debugAppearanceSetting}}){
+            auto control=action(L"準備中",id);
+            EnableWindow(control,FALSE);
+            add(49,SettingsColumns::action,true,{label(name),control});
+        }
+        group(L"デバッグメニュー");
+        note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);
+        change(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
+    }
+
     void about() {
         group(L"バージョン");
         note(L"Luardex v0.1.0-alpha.6");
@@ -320,8 +334,10 @@ void App::buildSettings() {
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
-    for(size_t i=0;i<pages.size();++i)
-        settingsLinks.push_back(button(settingsNav.window,pages[i],nav+static_cast<int>(i),0,0,1));
+    // A page left when the debug menu was hidden in another way falls back to the first.
+    if(page>=settingsPageCount())page=0;
+    for(int i=0;i<settingsPageCount();++i)
+        settingsLinks.push_back(button(settingsNav.window,pages[static_cast<size_t>(i)],nav+i,0,0,1));
 
     SettingsPageBuilder builder{*this};
     switch(page){
@@ -341,6 +357,7 @@ void App::buildSettings() {
     case 13:builder.about();break;
     case pluginsPage:builder.plugins();break;
     case launcherPage:builder.launcherSettings();break;
+    case debugPage:builder.debug();break;
     }
     layoutSettings();
 }

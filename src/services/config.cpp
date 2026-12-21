@@ -77,6 +77,7 @@ Config interpret(const JsonObject& json) {
     c.launcherSpeed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherSpeed",c.launcherSpeed),60.0,160.0));
     c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
     c.plugins = readStrings(json, L"enabledPlugins", 32);
+    c.debugMenu = json.GetNamedBoolean(L"debugMenu", c.debugMenu);
     if (json.HasKey(L"modules")) {
         c.modules.clear();
         for (auto value : json.GetNamedArray(L"modules")) {
@@ -128,6 +129,7 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"launcherSpeed",JsonValue::CreateNumberValue(c.launcherSpeed));
     json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
+    flag(L"debugMenu", c.debugMenu);
     return to_string(json.Stringify()) + "\n";
 }
 bool hasSettingsKey(const JsonObject& json) {

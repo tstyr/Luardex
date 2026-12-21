@@ -49,9 +49,12 @@ inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginToggle=120, plu
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
+// Settings commands of the debug page.
+inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;
+inline constexpr int debugButtonId=1398;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;

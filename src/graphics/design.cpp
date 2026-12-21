@@ -333,6 +333,13 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     case Glyph::controls:poly({{3,7},{8,7}});line({13,7},{21,7});ell(10.5f,7,2.5f,2.5f);line({3,17},{11,17});line({16,17},{21,17});ell(13.5f,17,2.5f,2.5f);break;
     case Glyph::wallpaper:rect(3,4,18,16,3);ell(9,9,1.5f,1.5f);poly({{4,17},{9,13},{12,16},{16,11},{20,15}});break;
     case Glyph::cloud:poly({{6,18},{3.5f,16},{3.5f,13},{5.5f,11},{8,11},{9,8},{12,6},{15,6},{17,8},{18,11},{20,12},{21,14},{20,17},{18,18},{6,18}});break;
+    case Glyph::bug:
+        ell(12,14.5f,4.6f,5.4f);ell(12,7.4f,2.5f,2.1f);line({12,10.2f},{12,19.6f});
+        for(float side:{-1.f,1.f}){
+            line({12+side*4.3f,12},{12+side*8,10.2f});line({12+side*4.6f,15},{12+side*8.4f,15});
+            line({12+side*4.1f,18},{12+side*7.6f,20.4f});line({12+side*1.4f,5.6f},{12+side*3.4f,3.2f});
+        }
+        break;
     case Glyph::droplet:
         poly({{12,3},{17.2f,10},{18,13.5f},{17,16.5f},{14.5f,19},{12,19.5f},{9.5f,19},{7,16.5f},{6,13.5f},{6.8f,10},{12,3}});break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
