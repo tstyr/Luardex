@@ -20,6 +20,10 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
+        if(!poll)KillTimer(bar,noticeTimer);
+        noticePolling=poll&&SetCoalescableTimer(bar,noticeTimer,noticePollMs,nullptr,400)!=0;
+    }
     if(cancelSeek)ReleaseCapture();
     if(artChanged){
         const auto oldTint=albumTint;
@@ -32,6 +36,7 @@ void App::serviceChanged(WPARAM reason) {
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
     if(reason==3&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!snapshot.notices.empty()){
         newest=snapshot.notices.front();
+        bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
         setPanel(Panel::fresh);
@@ -73,6 +78,7 @@ void App::timer(UINT_PTR id) {
     case trayPeekTimer:updateTrayPeek();break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
+    case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
     case launcherScrollTimer:animateGridScroll();break;
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
