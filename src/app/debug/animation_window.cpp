@@ -64,6 +64,7 @@ void App::showDebugAnimation() {
 
 void App::closeDebugWindows() {
     if(debugAnimation)DestroyWindow(debugAnimation);
+    if(debugComponents)DestroyWindow(debugComponents);
 }
 
 void App::layoutDebugAnimation() {

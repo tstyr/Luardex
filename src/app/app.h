@@ -35,6 +35,7 @@
 #include "graphics/control_input.h"
 #include "app/debug/konami.h"
 #include "app/debug/frame_probe.h"
+#include "app/debug/debug_cell.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -500,9 +501,10 @@ private:
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
-    bool lightTheme() const { return cfg.systemTheme?systemLight:cfg.light; }
-    Palette palette() const {
-        const bool light=lightTheme();
+    bool lightTheme() const { return forcedLight?*forcedLight:cfg.systemTheme?systemLight:cfg.light; }
+    Palette palette() const { return forcedPalette?*forcedPalette:paletteFor(lightTheme(),contrast); }
+    // The colours of either theme, or of the high-contrast scheme, whichever is in use.
+    Palette paletteFor(bool light,bool highContrast) const {
         Palette color=light?ui::day:ui::night;
         const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
         const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
@@ -510,7 +512,7 @@ private:
         if(cfg.wallAccent&&wallpaperTint!=CLR_INVALID){
             color.accent=ui::mix(ui::mix(wallpaperTint,color.accent,.65),color.text,.26);
         }
-        if(contrast){
+        if(highContrast){
             color.base=GetSysColor(COLOR_WINDOW);color.card=GetSysColor(COLOR_BTNFACE);color.text=GetSysColor(COLOR_WINDOWTEXT);
             color.quiet=color.text;color.accent=GetSysColor(COLOR_HOTLIGHT);color.sidebar=color.card;color.raised=color.card;
             color.hover=GetSysColor(COLOR_3DFACE);color.line=GetSysColor(COLOR_WINDOWTEXT);color.track=GetSysColor(COLOR_3DSHADOW);
@@ -518,6 +520,20 @@ private:
         color.focus=ui::mix(color.accent,color.text,.1);
         return color;
     }
+    // While a scope is open, palette() and lightTheme() give another theme: the component window of the
+    // debug menu draws light and dark side by side with the shell's own drawing code.
+    const Palette* forcedPalette{};
+    std::optional<bool> forcedLight;
+    struct PaletteScope {
+        App& app;
+        const Palette* palette;
+        std::optional<bool> light;
+        PaletteScope(App& owner,const Palette& shown,bool isLight):app(owner),
+            palette(std::exchange(owner.forcedPalette,&shown)),light(std::exchange(owner.forcedLight,isLight)){}
+        ~PaletteScope(){app.forcedPalette=palette;app.forcedLight=light;}
+        PaletteScope(const PaletteScope&)=delete;
+        PaletteScope& operator=(const PaletteScope&)=delete;
+    };
     HWND window(const wchar_t* cls,const wchar_t* title,DWORD style,DWORD ex,int w=0,int h=0);
     HWND child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x,int y,int w,int h,DWORD style,bool visible=true);
     HWND button(HWND parent,const wchar_t* text,int id,int x,int y,int w,int h=33);
@@ -665,6 +681,22 @@ private:
     void startDebugReplay(int which);
     void stepDebugReplay();
     void stopDebugReplay();
+    // The component window of the debug menu (app/debug/components_window.cpp).
+    HWND debugComponents{};
+    int debugCategory{},debugComponentsScroll{};
+    bool debugContrast{};
+    std::vector<DebugCell> debugCells;
+    void showDebugComponents();
+    void buildDebugComponents();
+    void layoutDebugComponents();
+    static LRESULT CALLBACK debugComponentsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK debugThemeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    LRESULT debugComponentsMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    void drawDebugCell(const DRAWITEMSTRUCT& item);
+    void paintDebugComponents(HWND hwnd);
+    int debugSectionHeight() const;
+    Palette debugSectionPalette(int section) const;
+    bool debugSectionLight(int section) const;
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);

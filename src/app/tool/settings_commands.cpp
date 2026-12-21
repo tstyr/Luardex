@@ -60,6 +60,7 @@ void App::settingsCommand(int id,int event) {
         return;
     }
     if(page==debugPage&&id==debugAnimationSetting){showDebugAnimation();return;}
+    if(page==debugPage&&id==debugComponentsSetting){showDebugComponents();return;}
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);

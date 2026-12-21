@@ -258,12 +258,10 @@ struct App::SettingsPageBuilder {
         group(L"確認用ウィンドウ");
         note(L"設定とは別のウィンドウで開きます。",32);
         change(L"アニメーション確認",L"開く",debugAnimationSetting);
-        for(const auto& [name,id]:{std::pair{L"UI コンポーネント",debugComponentsSetting},
-                std::pair{L"見た目エディタ",debugAppearanceSetting}}){
-            auto control=action(L"準備中",id);
-            EnableWindow(control,FALSE);
-            add(49,SettingsColumns::action,true,{label(name),control});
-        }
+        change(L"UI コンポーネント",L"開く",debugComponentsSetting);
+        auto editor=action(L"準備中",debugAppearanceSetting);
+        EnableWindow(editor,FALSE);
+        add(49,SettingsColumns::action,true,{label(L"見た目エディタ"),editor});
         group(L"デバッグメニュー");
         note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);
         change(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
