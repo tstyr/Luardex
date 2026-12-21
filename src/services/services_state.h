@@ -1,7 +1,6 @@
 #pragma once
 #include "services/services.h"
 #include "services/history.h"
-#include "services/notice_timing.h"
 #include <mutex>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.UI.Notifications.Management.h>
@@ -29,7 +28,7 @@ struct Services::State {
     std::mutex saveLock;
     winrt::Windows::UI::Notifications::Management::UserNotificationListener listener{nullptr};
     unsigned long long mediaGeneration{}, noticeGeneration{};
-    NoticePollSchedule noticePoll;
+    ULONGLONG lastPoll{};
     unsigned long long arrivals{};
     bool synced{}, syncing{}, noticeDirty{}, accessRunning{};
     void changed(WPARAM reason) const { if (owner) PostMessageW(owner, WM_SERVICE, reason, 0); }

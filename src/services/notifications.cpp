@@ -1,5 +1,6 @@
 #include "services/services_state.h"
 #include "core/storage.h"
+#include "services/notice_timing.h"
 #include <utility>
 #include <winrt/Windows.ApplicationModel.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -12,17 +13,14 @@ using namespace winrt::Windows::UI::Notifications::Management;
 
 namespace {
 using S = Services::State;
-// An event or a due foreground poll can queue one read behind the current one.
-fire_and_forget syncNotices(std::shared_ptr<S> state, unsigned pollInterval = 0) {
+// A poll that meets a running read is dropped; an event asks for one more read after it.
+fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     unsigned long long generation{};
     std::vector<Notice> known;
     {
         std::lock_guard guard(state->lock);
         if (!state->owner || !state->listener || !state->values.notificationEnabled) co_return;
-        const auto now = ticks();
-        if (pollInterval && !state->noticePoll.due(now, pollInterval, state->syncing)) co_return;
-        if (state->syncing) { state->noticeDirty = true; co_return; }
-        state->noticePoll.started(now);
+        if (state->syncing) { if (!poll) state->noticeDirty = true; co_return; }
         state->syncing = true; generation = state->noticeGeneration;
         known = state->values.notices;
     }
@@ -76,16 +74,12 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, unsigned pollInterval = 0)
         }
     } catch (const hresult_error& e) { log(L"Notification sync error " + errorHex(e.code())); }
     const auto fetchMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - readStart).count();
-    bool retry = false, retryPoll = false;
+    bool retry = false;
     {
         std::lock_guard guard(state->lock);
         state->syncing = false;
         retry = std::exchange(state->noticeDirty, false);
-        const bool current = generation == state->noticeGeneration && state->owner;
-        retryPoll = state->noticePoll.finish(current && success);
-        if (current) {
-            // After an API failure, back off from completion even if the read itself was slow.
-            if (!success) state->noticePoll.started(ticks());
+        if (generation == state->noticeGeneration && state->owner) {
             const int status = success ? static_cast<int>(access) :
                 (access == UserNotificationListenerAccessStatus::Allowed ? -2 : static_cast<int>(access));
             if (success) {
@@ -131,10 +125,8 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, unsigned pollInterval = 0)
             }
         }
     }
-    // Start the pending read without making it wait for history encryption and disk I/O.
-    if (retry) syncNotices(state);
-    else if (retryPoll) syncNotices(state, noticePollMs);
     service_detail::flushHistory(*state);
+    if (retry) syncNotices(state);
 }
 }
 
@@ -236,7 +228,7 @@ void Services::stopNotifications() {
         state_->listener = nullptr;
         state_->values.notificationEnabled = false; state_->values.access = -1;
         state_->values.notices.clear(); state_->values.recent.clear();
-        state_->synced = false; state_->accessRunning = false; state_->noticePoll = {}; ++state_->noticeGeneration;
+        state_->synced = false; state_->accessRunning = false; state_->lastPoll = 0; ++state_->noticeGeneration;
         state_->changed(2);
     }
     try { if (listener && event.value) listener.NotificationChanged(event); } catch (...) {}
@@ -266,12 +258,15 @@ bool Services::wantsNotificationPolling() const {
 void Services::pollNotifications(bool hidden) {
     LASTINPUTINFO input{sizeof(input)};
     const unsigned long long idle = GetLastInputInfo(&input) ? GetTickCount() - input.dwTime : 0;
-    unsigned interval{};
     {
         std::lock_guard lock(state_->lock);
-        interval = noticePollInterval(idle, hidden, state_->values.access == -2);
+        const auto now = ticks();
+        const auto interval = noticePollInterval(idle, hidden, state_->values.access == -2);
+        // The timer may fire a little early; do not push the read to the next tick for that.
+        if (state_->lastPoll && now - state_->lastPoll + noticePollMs / 4 < interval) return;
+        state_->lastPoll = now;
     }
-    syncNotices(state_, interval);
+    syncNotices(state_, true);
 }
 int Services::probeNotifications() {
     try {
