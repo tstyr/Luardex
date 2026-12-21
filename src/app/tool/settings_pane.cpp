@@ -256,7 +256,7 @@ struct App::SettingsPageBuilder {
 
     void about() {
         group(L"バージョン");
-        note(L"Luardex v0.1.0-alpha.5");
+        note(L"Luardex v0.1.0-alpha.6");
         note(L"Windows 11 x64");
     }
 
