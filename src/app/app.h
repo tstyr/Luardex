@@ -156,9 +156,15 @@ inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLOR
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 }
 inline constexpr int settingsSidebar = 206;
+inline bool containsText(std::wstring_view text,std::wstring_view needle) {
+    return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
+        static_cast<int>(text.size()),needle.data(),static_cast<int>(needle.size()),nullptr,nullptr,nullptr,0)>=0;
+}
+// The typed text itself is always searched; a well-known abbreviation such as "vscode" adds the full names.
 inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
-    return query.empty()||FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
-        static_cast<int>(text.size()),query.c_str(),static_cast<int>(query.size()),nullptr,nullptr,nullptr,0)>=0;
+    if(query.empty()||containsText(text,query))return true;
+    for(const auto term:abbreviationTerms(query))if(containsText(text,term))return true;
+    return false;
 }
 class App {
 public:
