@@ -1,6 +1,6 @@
 # 開発ガイド
 
-初回は [引き継ぎガイド](docs/handoff.md) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.5` です。
+初回は [引き継ぎガイド](docs/handoff.md) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.6` です。
 
 ## 環境と初回ビルド
 
@@ -15,7 +15,7 @@ git clone https://github.com/tstyr/Luardex.git
 Set-Location Luardex
 .\Build.ps1
 ctest --preset win-x64-release
-.\work\ninja\Release\DesktopExtension.exe --keep-taskbar --settings
+.\work\ninja\Release\Luardex.exe --keep-taskbar --settings
 ```
 
 Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。
@@ -27,7 +27,7 @@ Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` �
 配布版を通常終了し、開発版の起動コマンドの先頭に `--dev-profile` を指定します。初回は標準タスクバーを表示したまま確認します。
 
 ```powershell
-.\work\ninja\Release\DesktopExtension.exe --dev-profile --keep-taskbar --settings
+.\work\ninja\Release\Luardex.exe --dev-profile --keep-taskbar --settings
 ```
 
 開発プロファイルの設定、バックアップ、診断ログ、永続通知履歴は `%LOCALAPPDATA%\DesktopExtension.Dev` に保存します。通常起動は `%LOCALAPPDATA%\DesktopExtension` を使います。キャッシュは現行のプロセス内（シェル側のキャッシュは Windows 管理）です。先頭以外や重複したフラグは終了コード 2 で停止します。同時起動しようとした場合は単一インスタンスの制御で終了コード 4 になります。
@@ -105,7 +105,7 @@ CI は、ビルドと CTest が通ると同じ ZIP と SHA-256 を成果物 `por
 x64 Release をビルドした後、ポータブル ZIP と SHA-256 を生成します。
 
 ```powershell
-.\packaging\Build-Portable.ps1 -Output .\outputs\DesktopExtension-win-x64.zip
+.\packaging\Build-Portable.ps1 -Output .\outputs\Luardex-win-x64.zip
 ```
 
 `packaging/Build-Msix.ps1` は開発用 MSIX の生成に使えます。実用配布用は、対象環境で信頼される署名証明書の Subject を `-Publisher` に設定し、Windows SDK の SignTool で SHA-256 署名します。署名済み MSIX の `Add-AppxPackage` と削除は実機検証待ちです。alpha.1 の未署名登録は `0x80073D2B` になりました。 [Microsoft の未署名 MSIX ガイド](https://learn.microsoft.com/windows/msix/package/unsigned-package)

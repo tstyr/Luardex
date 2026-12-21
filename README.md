@@ -18,9 +18,9 @@
 Luardex は Explorer を置き換えません。Snap、Alt+Tab、DWM など Windows 標準のウィンドウ管理はそのまま使い、その上にバーと Dock を重ねます。C++20 と Win32 で書いていて、Electron や WebView2 は使っていません。
 
 > [!IMPORTANT]
-> 公開中の版は [v0.1.0-alpha.5](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.5)（プレリリース、署名なし）です。
+> 公開中の版は [v0.1.0-alpha.6](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)（プレリリース、署名なし）です。
 >
-> 以前の名称は DesktopExtension です。互換性のため、実行ファイル名（`DesktopExtension.exe`）、配布ファイル名、設定の保存先（`%LOCALAPPDATA%\DesktopExtension`）は変えていません。
+> 以前の名称は DesktopExtension です。alpha.5 までの実行ファイルは `DesktopExtension.exe`、配布ファイルは `DesktopExtension-*.zip` でした。alpha.6 から `Luardex.exe` と `Luardex-*.zip` に改めています。設定の保存先（`%LOCALAPPDATA%\DesktopExtension`）は互換性のため変えていません。
 
 ## 主な機能
 
@@ -75,7 +75,7 @@ alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Win
 ## 対応環境
 
 - Windows 11 x64。画面の表示は日本語です。
-- 公開版 alpha.5 の実画面の確認は Windows Server 2025（RDP、1 画面、150% DPI）だけです。**Windows 11 の実機では確認していません。**
+- 公開版 alpha.6 の Windows 11 実機での確認範囲は、[リリースノート](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)に書いています。記載のない項目は未確認です。alpha.5 の実画面の確認は Windows Server 2025（RDP、1 画面、150% DPI）だけでした。
 - alpha.4 は Windows 11 Pro 26H2（Build 26300）、1 画面、150% DPI・120 Hz で確認しました。100%・125%・200% DPI は形状と入力領域の計算を検証しています。
 
 [検証環境](docs/environment.md) · [alpha.4 の実機検証](docs/alpha4-validation.md)
@@ -84,23 +84,23 @@ alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Win
 
 インストーラーはなく、ZIP を展開して使います。追加のランタイムは不要です。
 
-1. [v0.1.0-alpha.5 のリリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.5)から `DesktopExtension-0.1.0-alpha.5-win-x64.zip` を取得します。
+1. [v0.1.0-alpha.6 のリリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)から `Luardex-0.1.0-alpha.6-win-x64.zip` を取得します。
 2. ファイルの SHA-256 を確認します。
 
    ```powershell
-   (Get-FileHash .\DesktopExtension-0.1.0-alpha.5-win-x64.zip).Hash
+   (Get-FileHash .\Luardex-0.1.0-alpha.6-win-x64.zip).Hash
    ```
 
-   `4B90C9E01363265752C20062FAB6782772A4F6F5FF42CE066C822013268086F4` と一致すれば、配布したファイルと同じです。
+   リリースページの本文と、添付の `Luardex-alpha6-SHA256.txt` に記載した値と一致すれば、配布したファイルと同じです。
 3. 旧版が動いている場合はバーを右クリックして「終了」を選び、ZIP を空のフォルダーに展開します。
 4. 最初は、設定を通常版と分け、標準タスクバーを表示したまま試します。
 
    ```powershell
-   .\DesktopExtension.exe --dev-profile --keep-taskbar --settings
+   .\Luardex.exe --dev-profile --keep-taskbar --settings
    ```
 
-   終了するときは `.\DesktopExtension.exe --dev-profile --exit` を実行します。
-5. 普段使いは `DesktopExtension.exe` を起動します。既定の設定では、復旧ガードの準備ができてから標準タスクバーを隠します。
+   終了するときは `.\Luardex.exe --dev-profile --exit` を実行します。
+5. 普段使いは `Luardex.exe` を起動します。既定の設定では、復旧ガードの準備ができてから標準タスクバーを隠します。
 
 署名していないため、起動時に Windows が警告を表示することがあります。
 
@@ -119,13 +119,13 @@ alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Win
 | --- | --- |
 | すぐにタスクバーを表示したい | Ctrl+Alt+Shift+F12、バーの右クリック、または設定の「互換性・復旧」 |
 | 画面を操作できない | 下の `--restore-windows` を実行 |
-| 通常どおり終了したい | バーの右クリック「終了」、または `DesktopExtension.exe --exit` |
-| 設定が壊れて起動に問題がある | `DesktopExtension.exe --safe-mode --settings` |
+| 通常どおり終了したい | バーの右クリック「終了」、または `Luardex.exe --exit` |
+| 設定が壊れて起動に問題がある | `Luardex.exe --safe-mode --settings` |
 
 展開先で PowerShell を開いて実行します。
 
 ```powershell
-Start-Process .\DesktopExtension.exe -ArgumentList '--restore-windows' -Wait
+Start-Process .\Luardex.exe -ArgumentList '--restore-windows' -Wait
 ```
 
 取り除くときは、終了、`--restore-windows`、タスクバーの確認の順に行ってから、展開先を削除します。設定は `%LOCALAPPDATA%\DesktopExtension` に残ります（`--dev-profile` を使った場合は `DesktopExtension.Dev` にも残ります）。
@@ -134,16 +134,9 @@ Start-Process .\DesktopExtension.exe -ArgumentList '--restore-windows' -Wait
 
 ## 既知の制約
 
-公開版 alpha.5 には次の制約があります。いずれも `main` に修正を取り込んでいますが、公開版にはまだ入っていません。サインアウトの取り消し、通知一覧、ファイル検索の修正は、実際の操作ではまだ確認していません。
-
-- サインアウトやシャットダウンを取り消すと、隠していた標準タスクバーが表示されたままになります。アプリを再起動すると戻ります。
-- 通知パネルの一覧は、更新のたびに選択が先頭へ戻ります。
-- 検索語に `_` `%` `[` を含むと、ファイルの結果が出ません。
-- Dock の透けた部分では、ホバー表示とドラッグの移動先が効かず、右クリックすると設定が開きます。
+公開版 alpha.6 には、次の項目の実際の操作での確認が残っています。サインアウトの取り消し後に標準タスクバーを隠し直す動作、通知パネルの一覧と「通知を閉じる」、`_` `%` `[` を含むファイル検索は、自動テストと模擬の入力でだけ確認しました。Dock の透けた部分からは、項目のドラッグを始められません（アイコンの上から始めます）。通知はポータブル版で最大約15秒遅れることがあります（[#156](https://github.com/tstyr/Luardex/issues/156)）。
 
 混在 DPI、複数モニター、HDR、実ゲーム、スリープ復帰、Explorer の再起動、署名済み MSIX は未検証です。[既知の制約](docs/known-issues.md)
-
-`main` には、通知領域の常駐アプリをトップバーに表示する機能など、未公開の変更があります。[変更履歴の「未リリース」](CHANGELOG.md)
 
 ## 開発
 
@@ -154,7 +147,7 @@ git clone https://github.com/tstyr/Luardex.git
 Set-Location Luardex
 .\Build.ps1
 ctest --preset win-x64-release
-.\work\ninja\Release\DesktopExtension.exe --dev-profile --keep-taskbar --settings
+.\work\ninja\Release\Luardex.exe --dev-profile --keep-taskbar --settings
 ```
 
 Debug ビルドは `.\Build.ps1 -Configuration Debug` です。

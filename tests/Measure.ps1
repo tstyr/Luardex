@@ -18,9 +18,9 @@ do {
     $now = $watch.Elapsed.TotalSeconds
     $wallTime = [DateTimeOffset]::Now.ToString('O')
     $names = @{}
-    Get-Process -Name DesktopExtension,DesktopExtension-0.*,dwm,explorer -ErrorAction SilentlyContinue |
+    Get-Process -Name Luardex,DesktopExtension,DesktopExtension-0.*,dwm,explorer -ErrorAction SilentlyContinue |
         Where-Object SessionId -eq $session | ForEach-Object {
-            $names[[int]$_.Id] = if($_.ProcessName -like 'DesktopExtension-0.*'){'DesktopExtension'}else{$_.ProcessName}
+            $names[[int]$_.Id] = if($_.ProcessName -like 'DesktopExtension-0.*' -or $_.ProcessName -eq 'Luardex'){'DesktopExtension'}else{$_.ProcessName}
         }
     $proc = Get-CimInstance -ClassName Win32_PerfRawData_PerfProc_Process 
     $cpuTotal = Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction SilentlyContinue

@@ -5,10 +5,10 @@ param(
     [int]$Seconds=120
 )
 $ErrorActionPreference='Stop'
-$desktop=Join-Path $BinaryDirectory 'DesktopExtension.exe'
+$desktop=Join-Path $BinaryDirectory 'Luardex.exe'
 $video=Join-Path $PSScriptRoot '..\work\m0-h264-1080p30.mp4'
 $log=Join-Path $env:LOCALAPPDATA 'DesktopExtension\diagnostics.log'
-if(Get-Process DesktopExtension -ErrorAction SilentlyContinue){throw 'Close the existing instance before measuring.'}
+if(Get-Process Luardex,DesktopExtension -ErrorAction SilentlyContinue){throw 'Close the existing instance before measuring.'}
 foreach($condition in @('alpha2-guard-idle','alpha2-h264')){
     $count=if(Test-Path -LiteralPath $log){@(Get-Content -LiteralPath $log -Encoding utf8).Count}else{0}
     $app=$null

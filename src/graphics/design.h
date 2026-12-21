@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "graphics/capsule_motion.h"
+#include <span>
 
 namespace dx::ui {
 inline constexpr int capsuleHeight=38;
@@ -37,6 +38,11 @@ inline constexpr TypeStyle caption{12,FW_NORMAL},body{14,FW_NORMAL},strong{14,FW
 }
 // The face itself when Windows can draw it, otherwise Segoe UI. The stored setting is left alone.
 std::wstring installedFace(const std::wstring& face);
+// Each name once: the preferred ones that are present first, then the rest in the user's sort order.
+std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred);
+// Families a setting can name and installedFace() keeps, ordered by orderFaces(). Vertical (@) faces,
+// symbol and icon fonts, and raster or vector fonts are left out. Enumerates on every call; empty if Windows cannot.
+std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferred);
 COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);

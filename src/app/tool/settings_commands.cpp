@@ -227,11 +227,19 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
     }
     case appearanceFontChoice:{
         const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
+        // Listed only while the choices are open, so nothing stays resident.
+        auto faces=ui::installedFaces(fontChoices);
+        if(faces.empty()){
+            log(L"Could not list installed fonts; offering the recommended faces");
+            faces.assign(fontChoices.begin(),fontChoices.end());
+        }
         std::vector<SettingOption> options;
-        for(const auto label:fontChoices)options.push_back({label});
-        const auto current=std::find(fontChoices.begin(),fontChoices.end(),face);
-        const int selected=static_cast<int>(current-fontChoices.begin());
-        if(current==fontChoices.end())options.push_back({std::wstring(face)});
+        options.reserve(faces.size()+1);
+        for(auto& label:faces)options.push_back({std::move(label)});
+        const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==face;});
+        const int selected=static_cast<int>(current-options.begin());
+        // A saved face that is no longer installed stays visible and selected at the end.
+        if(current==options.end())options.push_back({std::wstring(face)});
         openSettingChoices(id,std::move(options),selected);
         break;
     }

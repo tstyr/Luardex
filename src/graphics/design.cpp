@@ -205,6 +205,60 @@ std::wstring installedFace(const std::wstring& name) {
     Face match;
     return !name.empty()&&gdiFace(wanted,match)?name:std::wstring(defaultFace);
 }
+std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred) {
+    std::sort(found.begin(),found.end());
+    found.erase(std::unique(found.begin(),found.end()),found.end());
+    std::vector<std::wstring> ordered;
+    ordered.reserve(found.size());
+    for(const auto name:preferred){
+        const auto at=std::lower_bound(found.begin(),found.end(),name);
+        if(at==found.end()||*at!=name)continue;
+        ordered.push_back(std::move(*at));
+        found.erase(at);
+    }
+    std::stable_sort(found.begin(),found.end(),[](const std::wstring& a,const std::wstring& b) {
+        const int order=CompareStringEx(LOCALE_NAME_USER_DEFAULT,LINGUISTIC_IGNORECASE|SORT_DIGITSASNUMBERS,
+            a.c_str(),-1,b.c_str(),-1,nullptr,nullptr,0);
+        return order?order==CSTR_LESS_THAN:a<b;
+    });
+    ordered.insert(ordered.end(),std::make_move_iterator(found.begin()),std::make_move_iterator(found.end()));
+    return ordered;
+}
+std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferred) {
+    std::vector<std::wstring> found;
+    const auto screen=GetDC(nullptr);
+    if(!screen){
+        textError(L"open the screen to list fonts",HRESULT_FROM_WIN32(GetLastError()));
+        return {};
+    }
+    LOGFONTW every{};every.lfCharSet=DEFAULT_CHARSET;
+    // One call per family and character set; only outline fonts reach DirectWrite.
+    EnumFontFamiliesExW(screen,&every,[](const LOGFONTW* font,const TEXTMETRICW* metrics,DWORD type,LPARAM context) {
+        const std::wstring_view name=font->lfFaceName;
+        if(name.empty()||name.front()==L'@'||font->lfCharSet==SYMBOL_CHARSET||(type&RASTER_FONTTYPE))return 1;
+        const bool outline=(type&TRUETYPE_FONTTYPE)||
+            (reinterpret_cast<const NEWTEXTMETRICW*>(metrics)->ntmFlags&(NTM_PS_OPENTYPE|NTM_TT_OPENTYPE));
+        if(outline)reinterpret_cast<std::vector<std::wstring>*>(context)->emplace_back(name);
+        return 1;
+    },reinterpret_cast<LPARAM>(&found),0);
+    ReleaseDC(nullptr,screen);
+    auto ordered=orderFaces(std::move(found),preferred);
+    if(!typographyReady())return {};
+    ComPtr<IDWriteGdiInterop> interop;
+    if(const auto status=typography->GetGdiInterop(&interop);FAILED(status)){
+        textError(L"open GDI interop to list fonts",status);
+        return {};
+    }
+    // A name the drawing path would replace with Segoe UI is not offered. Icon fonts such as
+    // Segoe Fluent Icons do not report the symbol character set, but DirectWrite marks them.
+    std::erase_if(ordered,[&](const std::wstring& name) {
+        LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
+        wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
+        Face drawn;ComPtr<IDWriteFont> match;
+        return !gdiFace(wanted,drawn)||FAILED(interop->CreateFontFromLOGFONT(&wanted,&match))||match->IsSymbolFont();
+    });
+    return ordered;
+}
 SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth) {
     if(value.empty())return {};
     std::wstring flat;

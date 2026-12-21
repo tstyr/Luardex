@@ -1,5 +1,7 @@
 // Text is measured and drawn by the same path: checks the pixels label() leaves in a bitmap.
 #include "graphics/design.h"
+#include <array>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -68,6 +70,45 @@ int main() {
     check(installedFace(L"Segoe UI") == L"Segoe UI", "an installed face is kept");
     check(installedFace(L"No Such Face 4821") == L"Segoe UI", "a missing face falls back");
     check(installedFace(L"") == L"Segoe UI", "an empty face falls back");
+
+    constexpr std::array<const wchar_t*, 3> preferred{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI"};
+    const std::vector<std::wstring> ordered = orderFaces(
+        {L"zeta", L"Meiryo UI", L"Alpha", L"beta", L"Segoe UI", L"Alpha", L"Face 10", L"Face 9"}, preferred);
+    check(ordered == std::vector<std::wstring>{L"Segoe UI", L"Meiryo UI", L"Alpha", L"beta", L"Face 9", L"Face 10", L"zeta"},
+        "present preferred faces lead, the rest follow in natural order once each");
+    check(orderFaces({}, preferred).empty(), "a missing preferred face is not invented");
+
+    const auto listStarted = std::chrono::steady_clock::now();
+    const auto faces = installedFaces(preferred);
+    const auto listMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - listStarted).count();
+    std::printf("Installed faces: %zu in %.1f ms\n", faces.size(), listMs);
+    check(!faces.empty() && faces.front() == L"Segoe UI", "Segoe UI leads the installed faces");
+    // A saved recommended face must match its entry, or it would be listed twice under two names.
+    size_t next = 1;
+    for (const auto name : {L"Yu Gothic UI", L"Meiryo UI"}) {
+        if (installedFace(name) != name) continue;
+        check(next < faces.size() && faces[next] == name, "an installed recommended face keeps its place and name");
+        ++next;
+    }
+    check(std::ranges::find(faces, L"Segoe Fluent Icons") == faces.end() &&
+        std::ranges::find(faces, L"Segoe MDL2 Assets") == faces.end(), "icon fonts are not offered");
+    bool drawable = true, named = true;
+    for (const auto& name : faces) {
+        if (installedFace(name) != name) {
+            drawable = false;
+            std::fprintf(stderr, "Listed face would fall back: %ls\n", name.c_str());
+        }
+        if (name.empty() || name.front() == L'@' || name.size() >= LF_FACESIZE) named = false;
+    }
+    check(drawable, "every listed face is kept as named");
+    check(named, "listed faces fit a setting and are not vertical variants");
+    check(std::ranges::find(faces, L"Marlett") == faces.end() && std::ranges::find(faces, L"Wingdings") == faces.end(),
+        "symbol fonts are not offered");
+    check(std::ranges::find(faces, L"Courier") == faces.end() && std::ranges::find(faces, L"Modern") == faces.end(),
+        "raster and vector fonts are not offered");
+    auto unique = faces;
+    std::ranges::sort(unique);
+    check(std::ranges::adjacent_find(unique) == unique.end(), "each face is listed once");
 
     Canvas canvas;
     const HFONT font = make(21, L"Segoe UI");
