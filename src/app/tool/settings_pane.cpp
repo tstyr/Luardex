@@ -518,6 +518,7 @@ void App::openSettingChoices(int id,std::vector<SettingOption> options,int selec
     if(animationsEnabled()&&SetTimer(popup.window,choiceRevealTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
         popup.started=ticks();
     layoutSettingChoices();
+    if(!popup.list)return;
     SetFocus(popup.list);
     InvalidateRect(anchor,nullptr,FALSE);
 }
@@ -548,17 +549,22 @@ void App::layoutSettingChoices() {
     MapWindowPoints(HWND_DESKTOP,settingsBody.window,reinterpret_cast<POINT*>(&bounds),2);
     const auto face=settingFieldFace(bounds,p(150),p(5));
     const int margin=p(3),padding=p(choicePadding);
-    const auto placement=ui::placeSettingChoices(
-        {margin,margin,width(pane)-p(settingsScrollRail)-2*margin,height(pane)-2*margin},
-        {face.left,face.top,width(face),height(face)},
-        static_cast<int>(popup.options.size()),p(choiceRowHeight),padding,p(4));
-    const auto& box=placement.bounds;
-    if(!box.height||box.width<=2*padding){ShowWindow(popup.window,SW_HIDE);return;}
-    popup.above=placement.above;
+    const ui::SettingsCell viewport{margin,margin,width(pane)-p(settingsScrollRail)-2*margin,height(pane)-2*margin};
+    const ui::SettingsCell anchor{face.left,face.top,width(face),height(face)};
+    const bool opening=popup.placement.offset.height==0;
+    if(opening){
+        popup.placement=ui::placeSettingChoices(viewport,anchor,static_cast<int>(popup.options.size()),
+            p(choiceRowHeight),padding,p(4));
+        if(!popup.placement.offset.height||popup.placement.offset.width<=2*padding){closeSettingChoices();return;}
+    }
+    const auto box=popup.placement.boundsAt(anchor);
+    popup.viewportClip={viewport.x-box.x,viewport.y-box.y,
+        viewport.x+viewport.width-box.x,viewport.y+viewport.height-box.y};
     POINT origin{box.x,box.y};
     MapWindowPoints(settingsBody.window,tool,&origin,1);
-    SetWindowPos(popup.window,HWND_TOP,origin.x,origin.y,box.width,box.height,SWP_NOACTIVATE|SWP_NOCOPYBITS);
-    SetWindowPos(popup.list,nullptr,padding,padding,box.width-2*padding,box.height-2*padding,
+    SetWindowPos(popup.window,HWND_TOP,origin.x,origin.y,box.width,box.height,
+        SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOREDRAW);
+    if(opening)SetWindowPos(popup.list,nullptr,padding,padding,box.width-2*padding,box.height-2*padding,
         SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
     revealSettingChoices();
     if(!IsWindowVisible(popup.window))ShowWindow(popup.window,SW_SHOWNOACTIVATE);
@@ -575,12 +581,17 @@ void App::revealSettingChoices() {
         popup.started=0;
     }
     if(const auto outline=ui::SurfaceShape{w,h,p(9)}.region()){
+        auto clip=popup.viewportClip;
         if(popup.started){
             const auto visible=std::max(1,static_cast<int>(std::lround(h*ui::ease(static_cast<double>(elapsed)/choiceRevealMs))));
-            if(const auto band=CreateRectRgn(0,popup.above?h-visible:0,w,popup.above?h:visible)){
-                CombineRgn(outline,outline,band,RGN_AND);
-                DeleteObject(band);
-            }
+            const bool above=popup.placement.above;
+            const RECT band{0,above?h-visible:0,w,above?h:visible};
+            IntersectRect(&clip,&clip,&band);
+        }
+        // Keep the list open and focused even while it is outside the viewport.
+        if(const auto visible=CreateRectRgnIndirect(&clip)){
+            CombineRgn(outline,outline,visible,RGN_AND);
+            DeleteObject(visible);
         }
         if(!SetWindowRgn(popup.window,outline,TRUE))DeleteObject(outline);
     }

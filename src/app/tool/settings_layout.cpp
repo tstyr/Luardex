@@ -20,7 +20,7 @@ SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell a
     const int y=std::clamp(opensAbove?aboveEnd-height:belowStart,viewport.y,end-height);
     const int width=std::min(anchor.width,viewport.width);
     const int x=std::clamp(anchor.x,viewport.x,viewport.x+viewport.width-width);
-    return {{x,y,width,height},opensAbove};
+    return {{x-anchor.x,y-anchor.y,width,height},opensAbove};
 }
 
 SettingsRowLayout measureSettingsRow(SettingsColumns kind, int count, bool grouped,

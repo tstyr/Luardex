@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/tool/settings_layout.h"
 #include "core/common.h"
 
 #include <array>
@@ -20,8 +21,9 @@ struct SettingOption {
 struct SettingsChoicePopup {
     HWND window{},list{},anchor{};
     std::vector<SettingOption> options;
+    ui::SettingsChoicePlacement placement;
+    RECT viewportClip{};
     int selected{-1},hovered{-1};
-    bool above{};
     ULONGLONG started{};
 };
 

@@ -42,11 +42,15 @@ struct SettingsCell {
 };
 
 struct SettingsChoicePlacement {
-    SettingsCell bounds{};
+    SettingsCell offset{};
     bool above{};
+
+    SettingsCell boundsAt(SettingsCell anchor) const {
+        return {anchor.x+offset.x,anchor.y+offset.y,offset.width,offset.height};
+    }
 };
 
-// The viewport and anchor share a coordinate space. Leave room for whole list rows.
+// Choose a side and offset when opening. Keep that offset as the anchor moves.
 SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell anchor,
     int itemCount,int rowHeight,int padding,int gap);
 

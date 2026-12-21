@@ -85,23 +85,20 @@ int main() {
     cellIs(settingsCell(row, 2, false, scaled), 500, 6, 86, 48, "scaled slider value");
 
     const SettingsCell viewport{3,3,540,360};
-    const auto below=placeSettingChoices(viewport,{380,50,145,30},6,30,5,4);
+    const SettingsCell nearTop{380,50,145,30},nearBottom{380,300,145,30};
+    const auto below=placeSettingChoices(viewport,nearTop,6,30,5,4);
     require(!below.above,"place the list below when all choices fit");
-    cellIs(below.bounds,380,84,145,190,"below the field");
+    cellIs(below.boundsAt(nearTop),380,84,145,190,"below the field");
+    cellIs(below.boundsAt(nearBottom),380,334,145,190,"stay below while scrolling toward the lower edge");
 
-    const auto above=placeSettingChoices(viewport,{380,300,145,30},6,30,5,4);
+    const auto above=placeSettingChoices(viewport,nearBottom,6,30,5,4);
     require(above.above,"flip up near the bottom edge");
-    cellIs(above.bounds,380,106,145,190,"above the field");
+    cellIs(above.boundsAt(nearBottom),380,106,145,190,"above the field");
+    cellIs(above.boundsAt(nearTop),380,-144,145,190,"stay above while scrolling toward the upper edge");
+    cellIs(above.boundsAt({380,-80,145,30}),380,-274,145,190,"allow the list to scroll out with the field");
 
-    const auto scrolled=placeSettingChoices(viewport,{380,-80,145,30},6,30,5,4);
-    require(!scrolled.above,"keep the list open at the top when the field scrolls out");
-    cellIs(scrolled.bounds,380,3,145,190,"anchored at the top edge");
-
-    const auto scrolledBelow=placeSettingChoices(viewport,{380,450,145,30},6,30,5,4);
-    require(scrolledBelow.above,"keep the list open at the bottom when the field scrolls out");
-    cellIs(scrolledBelow.bounds,380,173,145,190,"anchored at the bottom edge");
-
-    const auto clipped=placeSettingChoices({3,3,150,120},{70,52,145,30},6,30,5,4);
+    const SettingsCell narrowAnchor{70,52,145,30};
+    const auto clipped=placeSettingChoices({3,3,150,120},narrowAnchor,6,30,5,4);
     require(clipped.above,"use the larger side when neither fits all the options");
-    cellIs(clipped.bounds,8,8,145,40,"fit one whole row and clamp the right edge");
+    cellIs(clipped.boundsAt(narrowAnchor),8,8,145,40,"fit one whole row and clamp the right edge");
 }
