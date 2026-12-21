@@ -425,7 +425,7 @@ void App::showDockPreview() {
     dockTip.lines[0]=windowText(dockChildren[dockUi.hovered]);
     const int availableWidth=width(screen.rcMonitor)-2*p(9);
     const int inset = p(ui::dockPreviewInset), header = p(ui::dockPreviewHeader), gap = p(13);
-    const int outerRadius = p(ui::cardRadius), innerRadius = std::max(0, outerRadius - inset);
+    const int outerRadius = p(cardCorner()), innerRadius = std::max(0, outerRadius - inset);
     const int centerX = anchor.left + width(anchor) / 2;
     const SIZE imageLimit{std::min(p(250), availableWidth - 2 * inset),
         std::min<LONG>(p(166), anchor.top - screen.rcMonitor.top - gap - header - inset)};

@@ -55,15 +55,15 @@ void App::measureBar() {
     const int clockWidth=additionalClockCount()>1?114:86;
     const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,measuredMediaWidth,99,clockWidth,48,iconButtonWidth,0,108};
     const int maximum=std::max(p(160),std::min(p(960),width(screen.rcMonitor)-p(32)));
-    const bool reserveTray=trayStarted&&maximum>=p(clockWidth+iconButtonWidth+cfg.spacing*2+38);
+    const bool reserveTray=trayStarted&&maximum>=p(clockWidth+iconButtonWidth+barSpacing()*2+38);
     const int trayReserve = reserveTray ? p(38) : 0;
-    const int imeWidth = imeJapanese && maximum - trayReserve >= p(clockWidth + iconButtonWidth + cfg.spacing * 2 + 32)
+    const int imeWidth = imeJapanese && maximum - trayReserve >= p(clockWidth + iconButtonWidth + barSpacing() * 2 + 32)
         ? p(32) : 0;
     // The debug button keeps the right end, so it is reserved like the tray before the modules are placed.
     const int debugWidth=debugButton.button&&debugMenuShown()&&
-        maximum-trayReserve-imeWidth>=p(clockWidth+iconButtonWidth*2+cfg.spacing*2)?p(iconButtonWidth):0;
+        maximum-trayReserve-imeWidth>=p(clockWidth+iconButtonWidth*2+barSpacing()*2)?p(iconButtonWidth):0;
     const int regularMaximum = maximum - trayReserve - imeWidth - debugWidth;
-    int total=p(cfg.spacing*2);
+    int total=p(barSpacing()*2);
     for (size_t i=0;i<barItems.size();++i) {
         auto& item=barItems[i]; item.size=0;
         if (item.button&&windowText(item.button)!=captions[i]) SetWindowTextW(item.button,captions[i].c_str());
@@ -71,7 +71,7 @@ void App::measureBar() {
     auto add=[&](int id) {
         auto& item=barItems[id-1];
         if (item.size||total+p(spans[id-1])>regularMaximum) return;
-        item.pos=total-p(cfg.spacing); item.size=p(spans[id-1]); total+=item.size;
+        item.pos=total-p(barSpacing()); item.size=p(spans[id-1]); total+=item.size;
     };
     const int expected=std::accumulate(cfg.modules.begin(),cfg.modules.end(),p(20),[&](int n,int id){return n+p(spans[id-1]);});
     if (expected>regularMaximum) {add(5);add(7);}
@@ -80,12 +80,12 @@ void App::measureBar() {
         add(id);
     }
     add(5);add(7);
-    imeIndicator.pos = total - p(cfg.spacing);
+    imeIndicator.pos = total - p(barSpacing());
     imeIndicator.size = imeWidth;
     total += imeWidth;
     total=measurePluginButtons(total,maximum);
     total=measureTrayButtons(total,maximum-debugWidth);
-    debugButton.pos=total-p(cfg.spacing);
+    debugButton.pos=total-p(barSpacing());
     debugButton.size=debugWidth;
     total+=debugWidth;
     if(motion.targetWidth()==total&&(!motion.active()||animationsEnabled())){

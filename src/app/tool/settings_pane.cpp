@@ -259,9 +259,7 @@ struct App::SettingsPageBuilder {
         note(L"設定とは別のウィンドウで開きます。",32);
         change(L"アニメーション確認",L"開く",debugAnimationSetting);
         change(L"UI コンポーネント",L"開く",debugComponentsSetting);
-        auto editor=action(L"準備中",debugAppearanceSetting);
-        EnableWindow(editor,FALSE);
-        add(49,SettingsColumns::action,true,{label(L"見た目エディタ"),editor});
+        change(L"見た目エディタ",L"開く",debugAppearanceSetting);
         group(L"デバッグメニュー");
         note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);
         change(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
@@ -960,7 +958,7 @@ void App::drawMaterialChoice(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
     const bool frost=id==setting+7;
-    const int inset=p(8),outerRadius=p(ui::cardRadius);
+    const int inset=p(8),outerRadius=p(cardCorner());
     ui::card(dc,r,outerRadius,pressed?c.raised:isHover?c.hover:c.card,focused?c.focus:chosen?c.accent:c.line);
     const int top=r.top+inset,bottom=r.bottom-inset-p(22),middle=(r.left+r.right)/2;
     ui::card(dc,{r.left+inset,top,r.right-inset,bottom},outerRadius-inset,

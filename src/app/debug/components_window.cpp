@@ -55,12 +55,9 @@ constexpr std::array<std::pair<Glyph,const wchar_t*>,43> glyphNames{{
 static_assert(static_cast<int>(Glyph::bug)+1==glyphNames.size(),"every glyph is listed");
 constexpr int glyphColumns=11, glyphCell=88, glyphHeight=64;
 
-struct TypeRow { const wchar_t* name; ui::TypeStyle style; };
-constexpr std::array<TypeRow,7> typeRows{{
-    {L"caption 注記",ui::type::caption},{L"body 本文",ui::type::body},{L"strong 強調",ui::type::strong},
-    {L"title 見出し",ui::type::title},{L"hero 大見出し",ui::type::hero},{L"numeral 数字",ui::type::numeral},
-    {L"mono 等幅",ui::type::mono},
-}};
+// In the order of App::typeRamp.
+constexpr std::array<const wchar_t*,7> typeNames{L"caption 注記",L"body 本文",L"strong 強調",L"title 見出し",
+    L"hero 大見出し",L"numeral 数字",L"mono 等幅"};
 
 int sectionCount(bool contrast) { return contrast?1:2; }
 }
@@ -71,7 +68,7 @@ int App::debugSectionHeight() const {
     if(debugCategory==2)return sectionHeader+static_cast<int>((glyphNames.size()+glyphColumns-1)/glyphColumns)*glyphHeight+8;
     if(debugCategory==3){
         int total=sectionHeader;
-        for(const auto& row:typeRows)total+=std::max(30,row.style.size+18);
+        for(size_t i=0;i<typeNames.size();++i)total+=std::max(30,typeStyle(i).size+18);
         return total+8;
     }
     return sectionHeader+70;
@@ -414,15 +411,17 @@ void App::paintDebugComponents(HWND hwnd) {
                         DT_SINGLELINE|DT_CENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
                 }
             }else if(debugCategory==3){
-                const auto face=ui::installedFace(cfg.face);
+                const auto face=ui::installedFace(appearanceFace());
                 int y=top+p(sectionHeader);
-                for(const auto& row:typeRows){
-                    const int h=p(std::max(30,row.style.size+18));
-                    const auto made=CreateFontW(-p(row.style.size),0,0,0,row.style.weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                for(size_t i=0;i<typeNames.size();++i){
+                    // The ramp as the appearance editor has it, so that an edit shows here too.
+                    const auto style=typeStyle(i);
+                    const int h=p(std::max(30,style.size+18));
+                    const auto made=CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
                         OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,
-                        &row.style==&typeRows.back().style?L"Cascadia Mono":face.c_str());
-                    ui::label(out,row.name,{p(24),y,p(180),y+h},smallFont,colors.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
-                    ui::label(out,std::to_wstring(row.style.size)+L" DIP / "+std::to_wstring(row.style.weight),
+                        i+1==typeNames.size()?L"Cascadia Mono":face.c_str());
+                    ui::label(out,typeNames[i],{p(24),y,p(180),y+h},smallFont,colors.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+                    ui::label(out,std::to_wstring(style.size)+L" DIP / "+std::to_wstring(style.weight),
                         {p(180),y,p(300),y+h},smallFont,colors.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
                     if(made){
                         ui::label(out,L"Luardex あいう アイウ 漢字 0123456789",{p(300),y,right,y+h},made,colors.text,
