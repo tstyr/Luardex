@@ -617,6 +617,11 @@ private:
     void drawSettingSegment(const ButtonPaint& paint,HWND row);
     // The one selection that is sliding between segments, if any.
     struct SegmentSlide {HWND row{}; double from{}; int to{}; ULONGLONG start{};} segmentSlide;
+    // The one toggle whose knob is sliding, if any. `id` is the setting id; the page is rebuilt under it.
+    struct ToggleSlide {int id{}; double from{}; int to{}; ULONGLONG start{};} toggleSlide;
+    int settingToggleState(int id) const; // -1: not a toggle on this page, else 0 or 1
+    void slideSettingToggle(int id,int was);
+    void animateToggle();
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);
     void fillResults();

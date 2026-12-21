@@ -5,6 +5,28 @@
 #include <cstring>
 
 namespace dx {
+namespace {
+// Icons are drawn at 54 DIP at most, and the launcher keeps up to 192 of them, so a 256 pixel icon
+// is scaled down once instead of being held at full size.
+constexpr int keptSide=128;
+DockImages::Image kept(DockImages::Image image) {
+    if(!image.pixels)return image;
+    const auto from=image.visible;
+    const int longest=std::max(width(from),height(from));
+    if(longest<=keptSide)return image;
+    const int w=std::max(1,MulDiv(width(from),keptSide,longest)),h=std::max(1,MulDiv(height(from),keptSide,longest));
+    auto result=std::make_unique<Gdiplus::Bitmap>(w,h,PixelFormat32bppPARGB);
+    Gdiplus::Graphics graphics(result.get());
+    graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    Gdiplus::ImageAttributes edges;
+    edges.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+    if(graphics.DrawImage(image.pixels.get(),Gdiplus::Rect(0,0,w,h),from.left,from.top,width(from),height(from),
+        Gdiplus::UnitPixel,&edges)!=Gdiplus::Ok)return image;
+    return {std::move(result),{0,0,w,h},0};
+}
+}
 DockImages::Image DockImages::decode(HICON icon) {
     if(!icon)return {};
     if(!factory_&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory_))))return {};
@@ -64,7 +86,7 @@ DockImages::Image DockImages::load(const std::wstring& target) {
             if(FAILED(list->GetIcon(details.iIcon,ILD_TRANSPARENT,&icon)))continue;
             consider(decode(icon));
             DestroyIcon(icon);
-            if(std::max(width(best.visible),height(best.visible))>=128)return best;
+            if(std::max(width(best.visible),height(best.visible))>=keptSide)return kept(std::move(best));
         }
     }
     if(shellImage){
@@ -78,7 +100,7 @@ DockImages::Image DockImages::load(const std::wstring& target) {
             DeleteObject(icon);
         }
     }
-    return best;
+    return kept(std::move(best));
 }
 bool DockImages::draw(HDC dc,RECT area,const std::wstring& target) {
     auto found=images_.find(target);

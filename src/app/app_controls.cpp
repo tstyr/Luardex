@@ -173,8 +173,10 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         if(msg==WM_CANCELMODE&&GetCapture()==hwnd)ReleaseCapture();
     }
     const auto result=DefSubclassProc(hwnd,msg,w,l);
+    // The native trackbar invalidates its own thumb bounds, which differ from the custom drawing.
     if(msg==TBM_SETPOS||msg==WM_LBUTTONDOWN||(msg==WM_MOUSEMOVE&&(w&MK_LBUTTON))||msg==WM_LBUTTONUP||
-       msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==WM_UPDATEUISTATE||msg==WM_ENABLE)
+       msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||
+       msg==WM_UPDATEUISTATE||msg==WM_ENABLE)
         InvalidateRect(hwnd,nullptr,FALSE);
     return result;
 }
