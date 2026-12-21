@@ -1,7 +1,7 @@
 # Luardex プラグインの開発ルール
 
 - この雛形のフォルダーで作業します。`plugin.json` の API は 0、manifest は 1 です。同じ版の SDK に含まれる `docs/plugin-protocol.md` と `schemas/` を参照します。
-- アプリはトップバーの text、icon、number、button を表示します。この雛形は text と button を使います。必要な API が仕様に無ければ、シナリオと試験条件をホスト側の Issue に記録します。
+- アプリはトップバーの text、icon、number、button を表示します。この雛形は text と button を使い、events:theme と settings 定義を宣言します。イベント callback で設定とテーマを受信します。必要な API が仕様に無ければ、シナリオと試験条件をホスト側の Issue に記録します。
 - 本体の src、App、Config、ルート CMake に依存せずに完成させます。
 - stdout は通信に使います。診断は SDK の `log()` へ送り、個人情報や秘密情報を渡しません。callback は状態を読んですぐ返し、長時間の処理はバックグラウンドへ移します。
 - [README](README.md) の CMake、validate、smoke を順に実行します。開発プロファイルに置き、設定で明示して有効化します。対象の再起動、無効化、終了、削除を確認します。

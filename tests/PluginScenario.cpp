@@ -1,5 +1,7 @@
 // Manifest, protocol and process-host checks. Arguments: test plugin, hello sample, counter sample,
 // the samples folder and a scratch folder.
+#include "../sdk/cpp/luardex_plugin.h"
+#include <sstream>
 #include "plugins/plugin_manager.h"
 #include "core/data_profile.h"
 
@@ -149,6 +151,67 @@ void checkWireFixtures(const fs::path& folder) {
     text.SetNamedValue(L"text", JsonValue::CreateStringValue(supplementary + L"x"));
     require(!parsePluginItems(result, error), "supplementary UTF-16 overflow");
 }
+
+void checkSdkTranscript(const fs::path& folder) {
+    std::ifstream fixture(folder / L"valid.jsonl", std::ios::binary);
+    std::stringstream input, output;
+    input << R"({"jsonrpc":"2.0","id":20,"method":"render","params":{"target":"topbar"}})" << '\n'
+        << R"({"jsonrpc":"2.0","id":21,"method":"initialize","params":{"apiVersion":1,"id":"test.sdk"}})" << '\n'
+        << R"({"jsonrpc":"2.0","method":"action","id":"invalid","params":{"id":"greet"}})" << '\n';
+    std::string shutdown;
+    for(std::string line;std::getline(fixture,line);){
+        const auto message=parsePluginMessage(line);
+        if(!message)continue;
+        if(message->kind==PluginMessage::Kind::request||message->kind==PluginMessage::Kind::notification){
+            if(message->method==L"shutdown")shutdown=line;
+            else input<<line<<'\n';
+        }
+    }
+    input<<shutdown<<'\n';
+    bool greeted=false;
+    luardex::Plugin plugin;
+    plugin.render=[&](std::wstring_view target){
+        luardex::Items items;
+        if(target==L"widget")return items.number(2);
+        return items.text(greeted?L"Changed":L"Hello");
+    };
+    plugin.action=[&](std::wstring_view id){
+        if(id==L"greet"){
+            greeted=true;
+            luardex::invalidate();
+        }
+    };
+    const auto tied=std::cin.tie();
+    auto* originalInput=std::cin.rdbuf(input.rdbuf());
+    auto* originalOutput=std::cout.rdbuf(output.rdbuf());
+    const auto exit=luardex::run(plugin);
+    std::cin.rdbuf(originalInput);
+    std::cout.rdbuf(originalOutput);
+    std::cin.tie(tied);
+    require(exit==0&&greeted,"SDK served the independent transcript");
+    std::vector<int> responses;
+    std::vector<std::wstring> captions;
+    int notifications=0;
+    for(std::string line;std::getline(output,line);){
+        const auto message=parsePluginMessage(line);
+        require(message.has_value(),"SDK output passed shared envelope validation");
+        if(message->kind==PluginMessage::Kind::notification){
+            require(message->method==L"invalidate","unexpected SDK notification");
+            ++notifications;
+        }else if(message->kind==PluginMessage::Kind::failure){
+            require(message->body.GetNamedNumber(L"code")== (message->id==6?-32601:-32602),
+                "SDK request rejection code");
+            responses.push_back(-message->id);
+        }else{
+            responses.push_back(message->id);
+            if(message->id==2||message->id==3)
+                captions.emplace_back(message->body.GetNamedArray(L"items").GetObjectAt(0).GetNamedString(L"text"));
+        }
+    }
+    require(responses==std::vector<int>{-20,-21,1,2,3,4,-6}&&notifications==1&&
+        captions==std::vector<std::wstring>{L"Hello",L"Changed"},"SDK transcript replies and notification handling");
+}
+
 
 struct Fixture {
     fs::path testPlugin, scratch;
@@ -436,6 +499,37 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return is(L"test.manager.widget", PluginState::failed); }) &&
             find(L"test.manager.widget")->items.empty(), "manager: a widget-only plugin was given a top bar part");
 
+        const std::wstring peer = L"test.manager.ok", target = L"test.manager.mixed";
+        const auto peerSurvives = [&] {
+            const auto current = find(peer);
+            return current && current->pid == second && !gone(second, 0);
+        };
+        DWORD firstHandles{}, peakHandles{};
+        for (int cycle = 0; cycle < 6; ++cycle) {
+            const auto previous = *find(target);
+            manager.restart(target);
+            require(settled([&] {
+                const auto current = find(target);
+                return current && current->state == PluginState::running && current->generation != previous.generation &&
+                    current->pid != previous.pid;
+            }) && gone(previous.pid), "manager: target generation was not replaced");
+            require(peerSurvives(), "manager: restart changed a healthy peer");
+
+            const auto restarted = find(target)->pid;
+            manager.setEnabled({peer});
+            require(settled([&] { return !find(target) && gone(restarted, 0); }), "manager: disabled process survived");
+            manager.setEnabled({peer, target});
+            require(settled([&] { return is(target, PluginState::running); }) && peerSurvives(),
+                "manager: enabling the target changed a healthy peer");
+            DWORD handles{};
+            require(GetProcessHandleCount(GetCurrentProcess(), &handles) != FALSE, "manager: process handle count");
+            if (cycle == 0) firstHandles = handles;
+            peakHandles = std::max(peakHandles, handles);
+        }
+        require(peakHandles <= firstHandles + 4, "manager: handle count grew across plugin lifecycle cycles");
+        std::cout << "Target restart/disable/enable cycles: 6; first/peak host handles: " << firstHandles << "/"
+            << peakHandles << '\n';
+
         manager.setEnabled({L"test.manager.ignore-shutdown"});
         require(settled([&] { return is(L"test.manager.ignore-shutdown", PluginState::running); }) &&
             manager.status().size() == 1 && gone(second), "manager: turning a plugin off did not stop it");
@@ -602,6 +696,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManifests(scratch / L"manifests");
     checkProtocol();
     checkWireFixtures(argv[6]);
+    checkSdkTranscript(argv[6]);
     const Fixture fixture{argv[1], scratch / L"modes"};
     checkWellBehaved(fixture);
     checkFailures(fixture);

@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $Sdk = (Resolve-Path -LiteralPath $Sdk).Path
 $Template = (Resolve-Path -LiteralPath $Template).Path
 $Tool = (Resolve-Path -LiteralPath $Tool).Path
@@ -67,3 +68,6 @@ try {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }
+
+# The last native call was an intentionally failing smoke test.
+exit 0
