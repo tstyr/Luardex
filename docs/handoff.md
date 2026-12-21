@@ -4,8 +4,8 @@ Windows 11 x64 の標準デスクトップに、可変カプセル、Dock、壁�
 
 ## 最初に確認すること
 
-1. ポータブル ZIP を展開し、`DesktopExtension.exe --keep-taskbar --settings` で標準タスクバーを表示したまま試します。稼働中の旧版がある場合は先に終了します。
-2. トップバー、設定の外観と壁紙、Dock を確認します。復旧のショートカットは **Ctrl+Alt+Shift+F12**。UI に触れないときは `DesktopExtension.exe --restore-windows` を実行します。 [復旧手順](recovery.md)
+1. ポータブル ZIP を展開し、`Luardex.exe --keep-taskbar --settings` で標準タスクバーを表示したまま試します。稼働中の旧版がある場合は先に終了します。
+2. トップバー、設定の外観と壁紙、Dock を確認します。復旧のショートカットは **Ctrl+Alt+Shift+F12**。UI に触れないときは `Luardex.exe --restore-windows` を実行します。 [復旧手順](recovery.md)
 3. 自分の Windows ビルド・DPI・Hz で Release をビルドして、違いを Issue に書きます。製品の配布 EXE と開発ブランチのビルドは別々に記録します。 [実機検証](alpha4-validation.md)
 
 ## 守る動作

@@ -14,7 +14,7 @@ BEGIN
   BEGIN
    VALUE "FileDescription", "Luardex v0.1.0-alpha.6\0"
    VALUE "FileVersion", "0.1.0-alpha.6\0"
-   VALUE "OriginalFilename", "DesktopExtension.exe\0"
+   VALUE "OriginalFilename", "Luardex.exe\0"
    VALUE "ProductName", "Luardex\0"
    VALUE "ProductVersion", "0.1.0-alpha.6\0"
   END
