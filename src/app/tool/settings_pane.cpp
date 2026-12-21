@@ -10,7 +10,7 @@ constexpr int settingsFieldPadding = 10;
 constexpr int settingsSearchPadding = 28;
 constexpr wchar_t settingsSearchCue[] = L"設定を検索";
 constexpr UINT_PTR choiceRevealTimer=1;
-constexpr int choiceRevealMs=150;
+constexpr int choiceRevealMs=ui::segmentSlideMs;
 constexpr int choiceRowHeight=30;
 constexpr int choicePadding=5;
 }
@@ -595,7 +595,7 @@ void App::revealSettingChoices() {
     if(const auto outline=ui::SurfaceShape{w,h,p(9)}.region()){
         auto clip=popup.viewportClip;
         if(popup.started){
-            const auto visible=std::max(1,static_cast<int>(std::lround(h*ui::ease(static_cast<double>(elapsed)/choiceRevealMs))));
+            const auto visible=std::max(1,static_cast<int>(std::lround(h*ui::segmentPosition(0,1,elapsed))));
             const bool above=popup.placement.above;
             const RECT band{0,above?h-visible:0,w,above?h:visible};
             IntersectRect(&clip,&clip,&band);
