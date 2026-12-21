@@ -67,13 +67,13 @@ int App::measureTrayButtons(int total,int maximum) {
         for(int index=0;index<count&&slot<trayIconSlots&&total+p(32)+p(38)<=maximum;++index){
             if(!traySnapshot->items[index].icon)continue;
             auto& button=trayButtons[slot];
-            button.pos=total-p(cfg.spacing);
+            button.pos=total-p(barSpacing());
             button.size=p(32);
             total+=button.size;
             traySlots[slot++]=index;
         }
         auto& expand=trayButtons.back();
-        expand.pos=total-p(cfg.spacing);
+        expand.pos=total-p(barSpacing());
         expand.size=p(38);
         total+=expand.size;
     }

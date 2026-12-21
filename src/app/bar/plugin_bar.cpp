@@ -78,7 +78,7 @@ int App::measurePluginButtons(int total,int maximum) {
             }
         }
         if(total+p(span)+trayRoom>maximum)break;
-        control.pos=total-p(cfg.spacing);control.size=p(span);total+=control.size;
+        control.pos=total-p(barSpacing());control.size=p(span);total+=control.size;
     }
     return total;
 }

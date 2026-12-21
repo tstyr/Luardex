@@ -227,7 +227,7 @@ void App::drawTool(HDC dc,RECT rect) {
     ui::fill(dc,rect,c.base);
     if(toolType!=Tool::settings){
         const int fieldTop=p(13);
-        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(ui::cardRadius),c.card,c.line);
+        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(cardCorner()),c.card,c.line);
         ui::icon(dc,Glyph::search,symbolAt(p(32),fieldTop+p(15),p(21)),c.accent);
         const auto title=latestSearch.empty()?(recentApps.empty()?L"アプリケーション":L"最近使ったアプリ"):L"検索結果";
         surfaceText(dc,title,{p(23),p(69),rect.right-p(21),p(90)},smallFont,c.quiet);

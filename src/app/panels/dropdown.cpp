@@ -86,7 +86,7 @@ void App::layoutDropdown() {
         describeWeather();
     }
     if(panel==Panel::tray)layoutTrayPanel(w,h);
-    const int radius=p(cfg.corner);
+    const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
         dropdownVisual.radius=radius;
@@ -238,7 +238,7 @@ bool App::overDropdown(POINT position) const {
     if(!dropdown||!IsWindowVisible(dropdown))return false;
     RECT r{};
     GetWindowRect(dropdown,&r);
-    return ui::SurfaceShape{width(r),height(r),p(cfg.corner)}.contains(position.x-r.left,position.y-r.top);
+    return ui::SurfaceShape{width(r),height(r),p(panelCorner())}.contains(position.x-r.left,position.y-r.top);
 }
 
 void App::changePanel(bool changingTab) {

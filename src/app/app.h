@@ -505,6 +505,12 @@ private:
     Palette palette() const { return forcedPalette?*forcedPalette:paletteFor(lightTheme(),contrast); }
     // The colours of either theme, or of the high-contrast scheme, whichever is in use.
     Palette paletteFor(bool light,bool highContrast) const {
+        // The appearance editor of the debug menu replaces a theme's colours as a whole.
+        if(!highContrast&&appearanceEdit.palette[light?1:0])return *appearanceEdit.palette[light?1:0];
+        return paletteBase(light,highContrast);
+    }
+    // The colours that the settings give, before the appearance editor.
+    Palette paletteBase(bool light,bool highContrast) const {
         Palette color=light?ui::day:ui::night;
         const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
         const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
@@ -520,6 +526,26 @@ private:
         color.focus=ui::mix(color.accent,color.text,.1);
         return color;
     }
+    // Values of the appearance editor of the debug menu. Each is used in place of its setting or constant
+    // while it is set; none is saved, and closing the editor clears them.
+    struct AppearanceEdit {
+        std::array<std::optional<Palette>,2> palette; // Dark, light.
+        std::optional<std::wstring> face;
+        std::array<std::optional<ui::TypeStyle>,7> type; // caption, body, strong, title, hero, numeral, mono.
+        std::optional<int> corner,cardCorner,spacing,opacity;
+        bool empty() const {
+            return !palette[0]&&!palette[1]&&!face&&std::none_of(type.begin(),type.end(),[](const auto& s){return s.has_value();})&&
+                !corner&&!cardCorner&&!spacing&&!opacity;
+        }
+    } appearanceEdit;
+    static constexpr std::array<ui::TypeStyle,7> typeRamp{ui::type::caption,ui::type::body,ui::type::strong,
+        ui::type::title,ui::type::hero,ui::type::numeral,ui::type::mono};
+    ui::TypeStyle typeStyle(size_t which) const { return appearanceEdit.type[which].value_or(typeRamp[which]); }
+    std::wstring appearanceFace() const { return appearanceEdit.face?*appearanceEdit.face:cfg.face; }
+    int panelCorner() const { return appearanceEdit.corner.value_or(cfg.corner); }
+    int cardCorner() const { return appearanceEdit.cardCorner.value_or(ui::cardRadius); }
+    int barSpacing() const { return appearanceEdit.spacing.value_or(cfg.spacing); }
+    int surfaceOpacity() const { return appearanceEdit.opacity.value_or(cfg.surfaceOpacity); }
     // While a scope is open, palette() and lightTheme() give another theme: the component window of the
     // debug menu draws light and dark side by side with the shell's own drawing code.
     const Palette* forcedPalette{};
@@ -697,6 +723,22 @@ private:
     int debugSectionHeight() const;
     Palette debugSectionPalette(int section) const;
     bool debugSectionLight(int section) const;
+    // The appearance editor of the debug menu (app/debug/appearance_window.cpp).
+    HWND debugAppearance{};
+    bool debugEditLight{};
+    bool debugFontsPending{};
+    void showDebugAppearance();
+    void layoutDebugAppearance();
+    void syncDebugAppearance();
+    static LRESULT CALLBACK debugAppearanceProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    LRESULT debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    void paintDebugAppearance(HWND hwnd);
+    void drawDebugAppearanceButton(const DRAWITEMSTRUCT& item);
+    // Shows the edited values everywhere; fonts are made again only when they changed.
+    void applyAppearanceEdit(bool fonts);
+    void copyAppearanceEdit();
+    // display() makes the fonts again; the debug windows' own controls are given the new ones.
+    void refreshDebugFonts();
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
