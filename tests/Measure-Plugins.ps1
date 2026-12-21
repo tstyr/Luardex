@@ -3,7 +3,10 @@ param(
     [Parameter(Mandatory)][string]$Candidate,
     [Parameter(Mandatory)][string]$Fixture,
     [string]$Report = (Join-Path $PSScriptRoot '../work/plugin-performance.json'),
-    [ValidateRange(5,120)][int]$Seconds = 12
+    [ValidateRange(5,120)][int]$Seconds = 12,
+    [ValidateRange(3,120)][int]$Warmup = 15,
+    [ValidateSet('idle','update','fault')][string[]]$Conditions = @('idle','update','fault'),
+    [ValidateSet('0','1','4','8')][int[]]$EnabledCounts = @(0,1,4,8)
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,14 +17,14 @@ $versions = [ordered]@{
 $Fixture = (Resolve-Path -LiteralPath $Fixture).Path
 if (Get-Process Luardex,DesktopExtension -ErrorAction SilentlyContinue) { throw 'Close the existing Luardex instance first.' }
 $local = [IO.Path]::GetFullPath($env:LOCALAPPDATA)
-$profile = Join-Path $local 'DesktopExtension.Dev'
+$profilePath = Join-Path $local 'DesktopExtension.Dev'
 $backup = Join-Path $local ('DesktopExtension.Dev.plugin-benchmark-' + [guid]::NewGuid())
-if ((Split-Path -Parent $profile) -ne $local -or (Split-Path -Parent $backup) -ne $local) {
+if ((Split-Path -Parent $profilePath) -ne $local -or (Split-Path -Parent $backup) -ne $local) {
     throw 'Development profile is outside the expected local data directory.'
 }
-$marker = Join-Path $profile '.luardex-plugin-benchmark'
-$original = Test-Path -LiteralPath $profile
-if ($original) { Move-Item -LiteralPath $profile -Destination $backup }
+$marker = Join-Path $profilePath '.luardex-plugin-benchmark'
+$original = Test-Path -LiteralPath $profilePath
+if ($original) { Move-Item -LiteralPath $profilePath -Destination $backup }
 
 $app = $null
 $rows = [Collections.Generic.List[object]]::new()
@@ -39,7 +42,7 @@ function Stop-TestApp {
 }
 
 try {
-    $plugins = Join-Path $profile 'plugins'
+    $plugins = Join-Path $profilePath 'plugins'
     New-Item -ItemType Directory -Force -Path $plugins | Out-Null
     New-Item -ItemType File -Path $marker | Out-Null
     $ids = @(1..8 | ForEach-Object { "test.benchmark.plugin$_" })
@@ -50,8 +53,8 @@ try {
         [ordered]@{manifestVersion=1;apiVersion=0;id=$id;name=$id;version='1.0.0';entry='PluginBenchFixture.exe';contributes=@('topbar')} |
             ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $folder 'plugin.json') -Encoding ascii
     }
-    foreach ($case in 'idle','update','fault') {
-        foreach ($count in 0,1,4,8) {
+    foreach ($case in $Conditions) {
+        foreach ($count in $EnabledCounts) {
             if ($case -ne 'idle' -and $count -eq 0) { continue }
             $configured = @($ids | Select-Object -First $count)
             for ($index = 0; $index -lt $configured.Count; $index++) {
@@ -61,11 +64,11 @@ try {
             [ordered]@{
                 hideTaskbar=$false; reserveTop=$false; systemTheme=$false; light=$false; pins=@()
                 modules=@(1); showTrayApps=$false; reduceMotion=$true; enabledPlugins=$configured
-            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profile 'settings.json') -Encoding ascii
+            } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $profilePath 'settings.json') -Encoding ascii
             foreach ($version in $versions.Keys) {
                 $exe = $versions[$version]
                 $app = Start-Process -FilePath $exe -ArgumentList '--dev-profile','--keep-taskbar' -PassThru
-                Start-Sleep -Seconds 3
+                Start-Sleep -Seconds $Warmup
                 if ($app.HasExited) { throw "Test instance $version exited during startup." }
                 $tree = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($app.Id)")
                 $children = @($tree | Where-Object { $_.Name -in 'Luardex.exe','PluginBenchFixture.exe' })
@@ -87,15 +90,18 @@ try {
                         appThreads=$mainProcess.Threads.Count; totalThreads=($stats.ThreadCount | Measure-Object -Sum).Sum
                         appHandles=$mainProcess.HandleCount; totalHandles=($stats.HandleCount | Measure-Object -Sum).Sum
                     })
-                    if ($timer.Elapsed.TotalSeconds -lt $Seconds) { Start-Sleep -Seconds 1 }
-                } while ($timer.Elapsed.TotalSeconds -lt $Seconds -or $samples.Count -lt 2)
+                    $span = ($samples[$samples.Count - 1].stamp - $samples[0].stamp)/1e7
+                    if ($span -lt $Seconds) {
+                        if ($timer.Elapsed.TotalSeconds -gt ($Seconds + 30)) { throw 'Performance counters did not cover the requested interval.' }
+                        Start-Sleep -Seconds 1
+                    }
+                } while ($span -lt $Seconds)
                 $first=$samples[0]; $last=$samples[$samples.Count-1]
-                $span=($last.stamp-$first.stamp)/1e7
-                if ($span -le 0) { throw 'Performance counter timestamp did not advance.' }
-                $ready = Select-String -LiteralPath (Join-Path $profile 'diagnostics.log') -Pattern "\[$($app.Id)\].*input ready after (\d+) ms" |
+                $ready = Select-String -LiteralPath (Join-Path $profilePath 'diagnostics.log') -Pattern "\[$($app.Id)\].*input ready after (\d+) ms" |
                     Select-Object -Last 1
                 $row = [pscustomobject]@{
-                    version=$version; condition=$case; enabled=$count; liveFixtures=$live; seconds=[Math]::Round($span,2)
+                    version=$version; condition=$case; enabled=$count; liveFixtures=$live
+                    warmupSeconds=$Warmup; seconds=[Math]::Round($span,2)
                     appPwsMiB=[Math]::Round(($samples.appPws | Measure-Object -Average).Average/1MB,2)
                     totalPwsMiB=[Math]::Round(($samples.totalPws | Measure-Object -Average).Average/1MB,2)
                     appCpuPercent=[Math]::Round(($last.appCpu-$first.appCpu)/($last.stamp-$first.stamp)*100/$logical,4)
@@ -116,10 +122,10 @@ try {
     }
 } finally {
     try { Stop-TestApp } finally {
-        if (Test-Path -LiteralPath $marker -PathType Leaf) { Remove-Item -LiteralPath $profile -Recurse -Force }
+        if (Test-Path -LiteralPath $marker -PathType Leaf) { Remove-Item -LiteralPath $profilePath -Recurse -Force }
         if ($original) {
-            if (Test-Path -LiteralPath $profile) { throw 'Synthetic profile could not be removed. The original profile is in the benchmark backup directory.' }
-            Move-Item -LiteralPath $backup -Destination $profile
+            if (Test-Path -LiteralPath $profilePath) { throw 'Synthetic profile could not be removed. The original profile is in the benchmark backup directory.' }
+            Move-Item -LiteralPath $backup -Destination $profilePath
         }
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $artifact) | Out-Null
         [ordered]@{

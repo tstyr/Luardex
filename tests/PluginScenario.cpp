@@ -499,6 +499,37 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return is(L"test.manager.widget", PluginState::failed); }) &&
             find(L"test.manager.widget")->items.empty(), "manager: a widget-only plugin was given a top bar part");
 
+        const std::wstring peer = L"test.manager.ok", target = L"test.manager.mixed";
+        const auto peerSurvives = [&] {
+            const auto current = find(peer);
+            return current && current->pid == second && !gone(second, 0);
+        };
+        DWORD firstHandles{}, peakHandles{};
+        for (int cycle = 0; cycle < 6; ++cycle) {
+            const auto previous = *find(target);
+            manager.restart(target);
+            require(settled([&] {
+                const auto current = find(target);
+                return current && current->state == PluginState::running && current->generation != previous.generation &&
+                    current->pid != previous.pid;
+            }) && gone(previous.pid), "manager: target generation was not replaced");
+            require(peerSurvives(), "manager: restart changed a healthy peer");
+
+            const auto restarted = find(target)->pid;
+            manager.setEnabled({peer});
+            require(settled([&] { return !find(target) && gone(restarted, 0); }), "manager: disabled process survived");
+            manager.setEnabled({peer, target});
+            require(settled([&] { return is(target, PluginState::running); }) && peerSurvives(),
+                "manager: enabling the target changed a healthy peer");
+            DWORD handles{};
+            require(GetProcessHandleCount(GetCurrentProcess(), &handles) != FALSE, "manager: process handle count");
+            if (cycle == 0) firstHandles = handles;
+            peakHandles = std::max(peakHandles, handles);
+        }
+        require(peakHandles <= firstHandles + 4, "manager: handle count grew across plugin lifecycle cycles");
+        std::cout << "Target restart/disable/enable cycles: 6; first/peak host handles: " << firstHandles << "/"
+            << peakHandles << '\n';
+
         manager.setEnabled({L"test.manager.ignore-shutdown"});
         require(settled([&] { return is(L"test.manager.ignore-shutdown", PluginState::running); }) &&
             manager.status().size() == 1 && gone(second), "manager: turning a plugin off did not stop it");
