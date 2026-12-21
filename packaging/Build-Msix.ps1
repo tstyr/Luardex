@@ -1,13 +1,13 @@
 param(
     [string]$Publisher,
-    [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\DesktopExtension.exe'),
-    [string]$Output = (Join-Path $PSScriptRoot '..\work\DesktopExtension-0.1.0-alpha.6-test-x64.msix')
+    [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\Luardex.exe'),
+    [string]$Output = (Join-Path $PSScriptRoot '..\work\Luardex-0.1.0-alpha.6-test-x64.msix')
 )
 $ErrorActionPreference = 'Stop'
 $stage = Join-Path $PSScriptRoot '..\work\msix-stage'
 $assets = Join-Path $stage 'Assets'
 New-Item -ItemType Directory -Path $assets -Force | Out-Null
-Copy-Item -LiteralPath $Binary -Destination (Join-Path $stage 'DesktopExtension.exe') -Force
+Copy-Item -LiteralPath $Binary -Destination (Join-Path $stage 'Luardex.exe') -Force
 $manifestPath = Join-Path $stage 'AppxManifest.xml'
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'AppxManifest.xml') -Destination $manifestPath -Force
 if ($Publisher) {

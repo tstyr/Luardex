@@ -1,18 +1,18 @@
 Luardex v0.1.0-alpha.6 — Windows 11 x64
 候補ビルドは通常利用している配布版と別のフォルダーへ展開してください。
 
-起動前に稼働中の Luardex（DesktopExtension.exe）を通常終了してください。
+起動前に稼働中の Luardex（Luardex.exe）を通常終了してください。
 開発用データと標準タスクバーの表示を保った状態で確認できます。
 
-  DesktopExtension.exe --dev-profile --keep-taskbar --settings
+  Luardex.exe --dev-profile --keep-taskbar --settings
 
 開発版を終了するコマンド
 
-  DesktopExtension.exe --dev-profile --exit
+  Luardex.exe --dev-profile --exit
 
 標準タスクバーを復旧するコマンド
 
-  DesktopExtension.exe --restore-windows
+  Luardex.exe --restore-windows
 
 起動中は Ctrl+Alt+Shift+F12 でも標準タスクバーを一時表示できます。
 開発版のデータは %LOCALAPPDATA%\DesktopExtension.Dev に保存します。

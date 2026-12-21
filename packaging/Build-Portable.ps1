@@ -1,5 +1,5 @@
 param(
-    [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\DesktopExtension.exe'),
+    [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\Luardex.exe'),
     [Parameter(Mandatory)][string]$Output
 )
 $ErrorActionPreference = 'Stop'
@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $archive) { throw 'The output archive already exists.
 
 $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]::Create)
 try {
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $executable.FullName, 'DesktopExtension.exe')
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $executable.FullName, 'Luardex.exe')
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'Portable-Start.txt'), 'START-HERE.txt')
 } finally {
     $zip.Dispose()

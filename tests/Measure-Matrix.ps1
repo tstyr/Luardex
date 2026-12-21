@@ -5,12 +5,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$exe = Join-Path $root 'work\ninja\Release\DesktopExtension.exe'
+$exe = Join-Path $root 'work\ninja\Release\Luardex.exe'
 $fixture = Join-Path $root 'work\ninja\Release\WindowScenario.exe'
 $video = Join-Path $root 'work\m0-h264-1080p30.mp4'
 $diag = Join-Path $env:LOCALAPPDATA 'DesktopExtension\diagnostics.log'
 $perf = Join-Path $root 'work\perf'
-if(Get-Process -Name DesktopExtension -ErrorAction SilentlyContinue){
+if(Get-Process -Name Luardex,DesktopExtension -ErrorAction SilentlyContinue){
     throw 'Close the running DesktopExtension before starting the measurement matrix.'
 }
 New-Item -ItemType Directory $perf -Force | Out-Null

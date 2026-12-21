@@ -20,7 +20,7 @@ Luardex は Explorer を置き換えません。Snap、Alt+Tab、DWM など Wind
 > [!IMPORTANT]
 > 公開中の版は [v0.1.0-alpha.6](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)（プレリリース、署名なし）です。
 >
-> 以前の名称は DesktopExtension です。互換性のため、実行ファイル名（`DesktopExtension.exe`）、配布ファイル名、設定の保存先（`%LOCALAPPDATA%\DesktopExtension`）は変えていません。
+> 以前の名称は DesktopExtension です。alpha.5 までの実行ファイルは `DesktopExtension.exe`、配布ファイルは `DesktopExtension-*.zip` でした。alpha.6 から `Luardex.exe` と `Luardex-*.zip` に改めています。設定の保存先（`%LOCALAPPDATA%\DesktopExtension`）は互換性のため変えていません。
 
 ## 主な機能
 
@@ -84,23 +84,23 @@ alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Win
 
 インストーラーはなく、ZIP を展開して使います。追加のランタイムは不要です。
 
-1. [v0.1.0-alpha.6 のリリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)から `DesktopExtension-0.1.0-alpha.6-win-x64.zip` を取得します。
+1. [v0.1.0-alpha.6 のリリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)から `Luardex-0.1.0-alpha.6-win-x64.zip` を取得します。
 2. ファイルの SHA-256 を確認します。
 
    ```powershell
-   (Get-FileHash .\DesktopExtension-0.1.0-alpha.6-win-x64.zip).Hash
+   (Get-FileHash .\Luardex-0.1.0-alpha.6-win-x64.zip).Hash
    ```
 
-   リリースページの本文と、添付の `DesktopExtension-alpha6-SHA256.txt` に記載した値と一致すれば、配布したファイルと同じです。
+   リリースページの本文と、添付の `Luardex-alpha6-SHA256.txt` に記載した値と一致すれば、配布したファイルと同じです。
 3. 旧版が動いている場合はバーを右クリックして「終了」を選び、ZIP を空のフォルダーに展開します。
 4. 最初は、設定を通常版と分け、標準タスクバーを表示したまま試します。
 
    ```powershell
-   .\DesktopExtension.exe --dev-profile --keep-taskbar --settings
+   .\Luardex.exe --dev-profile --keep-taskbar --settings
    ```
 
-   終了するときは `.\DesktopExtension.exe --dev-profile --exit` を実行します。
-5. 普段使いは `DesktopExtension.exe` を起動します。既定の設定では、復旧ガードの準備ができてから標準タスクバーを隠します。
+   終了するときは `.\Luardex.exe --dev-profile --exit` を実行します。
+5. 普段使いは `Luardex.exe` を起動します。既定の設定では、復旧ガードの準備ができてから標準タスクバーを隠します。
 
 署名していないため、起動時に Windows が警告を表示することがあります。
 
@@ -119,13 +119,13 @@ alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Win
 | --- | --- |
 | すぐにタスクバーを表示したい | Ctrl+Alt+Shift+F12、バーの右クリック、または設定の「互換性・復旧」 |
 | 画面を操作できない | 下の `--restore-windows` を実行 |
-| 通常どおり終了したい | バーの右クリック「終了」、または `DesktopExtension.exe --exit` |
-| 設定が壊れて起動に問題がある | `DesktopExtension.exe --safe-mode --settings` |
+| 通常どおり終了したい | バーの右クリック「終了」、または `Luardex.exe --exit` |
+| 設定が壊れて起動に問題がある | `Luardex.exe --safe-mode --settings` |
 
 展開先で PowerShell を開いて実行します。
 
 ```powershell
-Start-Process .\DesktopExtension.exe -ArgumentList '--restore-windows' -Wait
+Start-Process .\Luardex.exe -ArgumentList '--restore-windows' -Wait
 ```
 
 取り除くときは、終了、`--restore-windows`、タスクバーの確認の順に行ってから、展開先を削除します。設定は `%LOCALAPPDATA%\DesktopExtension` に残ります（`--dev-profile` を使った場合は `DesktopExtension.Dev` にも残ります）。
@@ -147,7 +147,7 @@ git clone https://github.com/tstyr/Luardex.git
 Set-Location Luardex
 .\Build.ps1
 ctest --preset win-x64-release
-.\work\ninja\Release\DesktopExtension.exe --dev-profile --keep-taskbar --settings
+.\work\ninja\Release\Luardex.exe --dev-profile --keep-taskbar --settings
 ```
 
 Debug ビルドは `.\Build.ps1 -Configuration Debug` です。
