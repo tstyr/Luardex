@@ -66,6 +66,7 @@ void App::timer(UINT_PTR id) {
         break;
     case toolTimer:animateTool();break;
     case segmentTimer:animateSegments();break;
+    case toggleTimer:animateToggle();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;

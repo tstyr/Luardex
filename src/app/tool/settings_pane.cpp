@@ -660,9 +660,13 @@ void App::drawSettingToggle(const ButtonPaint& paint) {
     const int y=(height(r)-p(21))/2,x=r.right-p(51);
     RECT toggleSpace{x-p(7),y-p(6),r.right-p(4),y+p(27)};
     if(pressed||focused)ui::card(dc,toggleSpace,p(8),pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
-    ui::card(dc,{x,y,x+p(38),y+p(21)},p(11),enabled?c.accent:c.track);
-    const int knob=x+p(enabled?19:3);
-    ui::card(dc,symbolAt(knob,y+p(3),p(15)),p(8),enabled?(lightTheme()?c.card:c.base):c.card);
+    // 0 is off and 1 is on; it is in between while the knob slides.
+    const double at=toggleSlide.start&&paint.id==setting+toggleSlide.id?
+        ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):enabled?1.0:0.0;
+    const auto onKnob=lightTheme()?c.card:c.base;
+    ui::card(dc,{x,y,x+p(38),y+p(21)},p(11),ui::mix(c.track,c.accent,at));
+    const int knob=x+p(3)+static_cast<int>(std::lround(at*p(16)));
+    ui::card(dc,symbolAt(knob,y+p(3),p(15)),p(8),ui::mix(c.card,onKnob,at));
 }
 
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
