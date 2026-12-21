@@ -92,6 +92,10 @@ int main(int argc, char** argv) {
             }
             if (mode == "exit-mid") return 4;
             if (mode == "hang") Sleep(60000);
+            if (mode == "bad-id") {
+                std::cout << R"({"jsonrpc":"2.0","id":999,"result":{}})" << '\n' << std::flush;
+                continue;
+            }
             if (mode == "garbage") std::cout << "not a message\n" << std::flush;
             if (mode == "long-line") std::cout << std::string(100000, 'a') << std::flush;
             if (mode == "asks") {

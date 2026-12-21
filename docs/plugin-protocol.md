@@ -1,0 +1,61 @@
+# プラグイン公開契約
+
+Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を UTF-8 の標準入出力で使います。API 0 は開発中です。 [構造 schema](../sdk/schemas) · [互換性 fixture](../tests/plugins/fixtures/v0) · [作者向け入口](plugins.md)
+
+| バージョン | 意味 |
+| --- | --- |
+| `manifestVersion: 1` | `plugin.json` の読み取り形式 |
+| `apiVersion: 0` | ホストとプラグイン間の通信契約。initialize で一致を確認 |
+| `version` | プラグインの版。3 部、各部 1～6 桁。先頭ゼロを許容 |
+| SDK 配布版 | SDK・schema・テンプレートの組。ビルドには同じ配布版のファイルを使う |
+
+## Manifest と対応機能
+
+`manifestVersion`、`apiVersion`、`id`、`name`、`version`、`entry` は必須です。`contributes` と `permissions` は省略時は空です。未知のキーは読み飛ばし、配列の重複値や未知値は拒否します。ID は英小文字・数字と部分内のハイフンを持つドット区切りの 2 部以上で最大 64 文字です。名前は 1～64 UTF-16 コード単位、entry は 1～200 です。名前と entry の U+0000～U+001F は拒否します。entry は実在する相対 `.exe` パスで、ドライブ指定、`..`、正規化後にフォルダーを出るリンクは拒否します。同じ ID の有効な manifest が複数ある場合はすべて保留します。manifest は UTF-8 BOM を許容します。
+
+| 機能 | 宣言 | 通信層 | アプリ |
+| --- | --- | --- | --- |
+| トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |
+| ウィジェット | `contributes: ["widget"]` | render / action | 表示未対応。topbar のない個体は起動を保留 |
+| テーマ・メディア・ウィンドウ | `permissions: ["events:theme"]` 等 | 権限に一致する event を送信可 | 配送なし |
+
+権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
+
+## フレームと順序
+
+LF または CRLF で区切ります。BOM を含む通信行は無効です。空行は読み飛ばし、LF のない末尾断片は破棄します。EOF は接続終了です。ID は数値の整数 1～2147483647 です。ID が省略された method だけが通知です。`params` は省略可能なオブジェクト、`result` はオブジェクト、`error` は符号付き 32-bit 整数の `code` と文字列の `message` を持つオブジェクトです。応答は同じ ID と、result または error の片方を持ちます。待機中の ID と異なる応答は通信失敗です。ホストに要求待ちがないときの応答は捨てます。バッチ、文字列 ID、null ID は無効です。
+
+| 方向 | メソッド | 種別 | 値・順序 |
+| --- | --- | --- | --- |
+| ホスト → 個体 | initialize | 要求 | `{apiVersion,id}` → `{apiVersion}`。最初の要求 |
+| ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar または widget |
+| ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子 |
+| ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |
+| ホスト → 個体 | shutdown | 通知 | 終了要求 |
+| 個体 → ホスト | invalidate | 通知 | 描画更新を要求 |
+| 個体 → ホスト | log | 通知 | `{message}`。文字列 |
+
+未知通知に返信はありません。ホストへの要求と SDK への未知要求は `-32601` です。SDK は初期化前の render を `-32602` で拒否し、初期化前の action / event を無視します。無効な envelope を受けるとホストは個体を終了し、SDK は行を無視します。SDK の callback 例外は要求なら `-32603`、通知なら診断を出します。
+
+## 描画と制限
+
+| 項目 | 条件 |
+| --- | --- |
+| text | `text` は 1～128 UTF-16 コード単位 |
+| icon | `glyph` は U+E000～U+F8FF の 1 文字 |
+| number | `value` は有限。`unit` は省略可、指定時は 1～8 UTF-16 コード単位 |
+| button | `id` は ASCII の `[a-z0-9._-]` で 1～32 桁。`label` は 1～32 UTF-16 コード単位 |
+
+任意の項目に `#RRGGBB` 色を指定できます。文字欄に U+0000～U+001F、U+007F は使えません。項目単位の検証に失敗すると結果全体を拒否します。schema の maxLength は Unicode コードポイント数です。UTF-16 制限、相対パスの解決、有限数、通信状態と ID の照合は実行時に検証します。
+
+| 制限 | 既定値 | 実装・確認 |
+| --- | --- | --- |
+| 1 行・manifest | 各 64 KiB。行終端を除く | `wire::lineBytes`、`pluginManifestBytes`、plugin-host |
+| JSON の入れ子 | 32 | `wire::jsonDepth`、plugin-host |
+| 描画 | 1 応答 8 項目、アプリ全体 8 項目 | `wire::maxItems`、`pluginBarSlots` |
+| 同時有効 | 8 | `pluginMaxRunning` |
+| 起動・要求・停止 | 3000 / 500 / 500 ms | `PluginLimits`、plugin-host |
+| 未読・未送信 | 256 / 64 行 | `PluginLimits`、`outgoingLines`、plugin-host |
+| 描画間隔 | 250 ms | `renderMs` |
+| ログ | 512 UTF-16 コード単位、未取得 50 件 | `logCharacters`、`logLines` |
+| Job Object | 4 プロセス、1 プロセス 256 MiB | `PluginLimits`、plugin-host |

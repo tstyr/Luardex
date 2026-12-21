@@ -1,0 +1,14 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"io.github.example.hello"}}
+{"jsonrpc":"2.0","id":1,"result":{"apiVersion":0}}
+{"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"topbar"}}
+{"jsonrpc":"2.0","id":2,"result":{"items":[{"type":"text","text":"Hello"},{"type":"icon","glyph":"\uE76E"},{"type":"button","id":"greet","label":"Greet"}]}}
+{"jsonrpc":"2.0","method":"action","params":{"id":"greet"}}
+{"jsonrpc":"2.0","method":"invalidate","params":{}}
+{"jsonrpc":"2.0","id":3,"method":"render","params":{"target":"topbar"}}
+{"jsonrpc":"2.0","id":3,"result":{"items":[{"type":"text","text":"\ud83d\udc4b"}]}}
+{"jsonrpc":"2.0","id":4,"method":"render","params":{"target":"widget"}}
+{"jsonrpc":"2.0","id":4,"result":{"items":[{"type":"number","value":2.5,"unit":"%"}]}}
+{"jsonrpc":"2.0","method":"shutdown","params":{}}
+{"jsonrpc":"2.0","id":5,"error":{"code":-32601,"message":"Method not found"}}
+{"jsonrpc":"2.0","method":"future.notice"}
+{"jsonrpc":"2.0","method":"future.call","id":6}

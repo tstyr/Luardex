@@ -1,10 +1,10 @@
 #pragma once
 #include "core/common.h"
-#include <optional>
+#include "plugins/plugin_protocol.h"
 
 // plugin.json, the description of one plugin folder. Reading it starts nothing.
 namespace dx {
-inline constexpr int pluginApiVersion=0; // Unstable: may change without keeping old plugins working.
+inline constexpr int pluginApiVersion=luardex::wire::apiVersion; // Unstable: may change without keeping old plugins working.
 inline constexpr size_t pluginManifestBytes=64*1024;
 
 struct PluginManifest {
