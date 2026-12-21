@@ -1,5 +1,7 @@
 // Manifest, protocol and process-host checks. Arguments: test plugin, hello sample, counter sample,
 // the samples folder and a scratch folder.
+#include "../sdk/cpp/luardex_plugin.h"
+#include <sstream>
 #include "plugins/plugin_manager.h"
 #include "core/data_profile.h"
 
@@ -149,6 +151,67 @@ void checkWireFixtures(const fs::path& folder) {
     text.SetNamedValue(L"text", JsonValue::CreateStringValue(supplementary + L"x"));
     require(!parsePluginItems(result, error), "supplementary UTF-16 overflow");
 }
+
+void checkSdkTranscript(const fs::path& folder) {
+    std::ifstream fixture(folder / L"valid.jsonl", std::ios::binary);
+    std::stringstream input, output;
+    input << R"({"jsonrpc":"2.0","id":20,"method":"render","params":{"target":"topbar"}})" << '\n'
+        << R"({"jsonrpc":"2.0","id":21,"method":"initialize","params":{"apiVersion":1,"id":"test.sdk"}})" << '\n'
+        << R"({"jsonrpc":"2.0","method":"action","id":"invalid","params":{"id":"greet"}})" << '\n';
+    std::string shutdown;
+    for(std::string line;std::getline(fixture,line);){
+        const auto message=parsePluginMessage(line);
+        if(!message)continue;
+        if(message->kind==PluginMessage::Kind::request||message->kind==PluginMessage::Kind::notification){
+            if(message->method==L"shutdown")shutdown=line;
+            else input<<line<<'\n';
+        }
+    }
+    input<<shutdown<<'\n';
+    bool greeted=false;
+    luardex::Plugin plugin;
+    plugin.render=[&](std::wstring_view target){
+        luardex::Items items;
+        if(target==L"widget")return items.number(2);
+        return items.text(greeted?L"Changed":L"Hello");
+    };
+    plugin.action=[&](std::wstring_view id){
+        if(id==L"greet"){
+            greeted=true;
+            luardex::invalidate();
+        }
+    };
+    const auto tied=std::cin.tie();
+    auto* originalInput=std::cin.rdbuf(input.rdbuf());
+    auto* originalOutput=std::cout.rdbuf(output.rdbuf());
+    const auto exit=luardex::run(plugin);
+    std::cin.rdbuf(originalInput);
+    std::cout.rdbuf(originalOutput);
+    std::cin.tie(tied);
+    require(exit==0&&greeted,"SDK served the independent transcript");
+    std::vector<int> responses;
+    std::vector<std::wstring> captions;
+    int notifications=0;
+    for(std::string line;std::getline(output,line);){
+        const auto message=parsePluginMessage(line);
+        require(message.has_value(),"SDK output passed shared envelope validation");
+        if(message->kind==PluginMessage::Kind::notification){
+            require(message->method==L"invalidate","unexpected SDK notification");
+            ++notifications;
+        }else if(message->kind==PluginMessage::Kind::failure){
+            require(message->body.GetNamedNumber(L"code")== (message->id==6?-32601:-32602),
+                "SDK request rejection code");
+            responses.push_back(-message->id);
+        }else{
+            responses.push_back(message->id);
+            if(message->id==2||message->id==3)
+                captions.emplace_back(message->body.GetNamedArray(L"items").GetObjectAt(0).GetNamedString(L"text"));
+        }
+    }
+    require(responses==std::vector<int>{-20,-21,1,2,3,4,-6}&&notifications==1&&
+        captions==std::vector<std::wstring>{L"Hello",L"Changed"},"SDK transcript replies and notification handling");
+}
+
 
 struct Fixture {
     fs::path testPlugin, scratch;
@@ -602,6 +665,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManifests(scratch / L"manifests");
     checkProtocol();
     checkWireFixtures(argv[6]);
+    checkSdkTranscript(argv[6]);
     const Fixture fixture{argv[1], scratch / L"modes"};
     checkWellBehaved(fixture);
     checkFailures(fixture);

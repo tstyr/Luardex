@@ -59,6 +59,34 @@ jobs:
             if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
           }
 
+      - name: Package the plugin SDK
+        shell: pwsh
+        run: ./packaging/Build-PluginSdk.ps1 -Output work/plugin-sdk/Luardex-plugin-sdk-win-x64.zip
+
+      - name: Verify the plugin SDK from the extracted distribution
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts'
+          $env:PATH = "$tools;$env:PATH"
+          $unpacked = Join-Path $env:RUNNER_TEMP 'Luardex 開発 SDK'
+          Expand-Archive -LiteralPath work/plugin-sdk/Luardex-plugin-sdk-win-x64.zip -DestinationPath $unpacked
+          ./tests/Plugin-External.ps1 -Sdk (Join-Path $unpacked 'sdk') `
+            -Template (Join-Path $unpacked 'sdk/templates/cpp-topbar') `
+            -Tool (Join-Path $unpacked 'bin/LuardexPluginTool.exe') `
+            -Report work/plugin-sdk/external-validation.json
+
+      - name: Keep the developer package and external validation report
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-sdk-x64-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            work/plugin-sdk/Luardex-plugin-sdk-win-x64.zip
+            work/plugin-sdk/Luardex-plugin-sdk-win-x64.zip.sha256
+            work/plugin-sdk/external-validation.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Package the portable archive
         shell: pwsh
         run: ./packaging/Build-Portable.ps1 -Output work/portable/Luardex-win-x64.zip

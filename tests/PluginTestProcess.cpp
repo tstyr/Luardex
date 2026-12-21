@@ -2,6 +2,8 @@
 #include "luardex_plugin.h"
 
 #include <fstream>
+#include <chrono>
+#include <thread>
 
 namespace {
 void respond(const luardex::JsonObject& request, const luardex::JsonObject& result) {
@@ -63,6 +65,8 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
+    std::jthread updates;
+    int renders = 0;
     int presses = 0;
     std::wstring greeting=L"none", theme=L"none";
     bool rendered=false;
@@ -85,6 +89,16 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
+            if (mode == "updating") {
+                updates = std::jthread([](std::stop_token stop) {
+                    winrt::init_apartment();
+                    while (!stop.stop_requested()) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                        if (!stop.stop_requested()) luardex::invalidate();
+                    }
+                    winrt::uninit_apartment();
+                });
+            }
             if (mode == "deaf") Sleep(60000);
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
@@ -142,7 +156,8 @@ int main(int argc, char** argv) {
                 raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
                 continue;
             }
-            if (mode == "counting") items.button(L"go", std::to_wstring(presses));
+            if (mode == "updating") items.number(++renders);
+            else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");
             if (mode == "mixed") {
                 items.icon(L'\uE76E').number(42.5, L"ms").button(L"go", L"Go");

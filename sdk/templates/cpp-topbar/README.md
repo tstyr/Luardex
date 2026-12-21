@@ -23,6 +23,6 @@ Copy-Item dist (Join-Path $root 'topbar-hello') -Recurse
 & 'C:\Luardex\Luardex.exe' --dev-profile --keep-taskbar --settings
 ```
 
-設定の「プラグイン」で「再読み込み」の後に Top Bar Hello を有効化します。トップバーの Greet を押すと表示が切り替わります。変更を反映するには対象を無効化してファイルを差し替え、再度有効化します。対象の「再起動」でもその ID だけを再読込できます。削除するときは、先に設定で無効化してから `topbar-hello` フォルダーを取り除きます。
+設定の「プラグイン」で「再読み込み」の後に Top Bar Hello を有効化します。トップバーの Greet を押すと表示が切り替わります。「個別設定」の Greeting を保存すると、次の描画から挨拶が変わります。ライトテーマでボタンは Greet (light) と表示します。変更を反映するには対象を無効化してファイルを差し替え、再度有効化します。対象の「再起動」でもその ID だけを再読込できます。削除するときは、先に設定で無効化してから `topbar-hello` フォルダーを取り除きます。
 
 プロトコルの詳細は SDK に含まれる `docs/plugin-protocol.md`（ソースツリーではリポジトリの `docs/`）を参照してください。

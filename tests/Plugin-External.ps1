@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $Sdk = (Resolve-Path -LiteralPath $Sdk).Path
 $Template = (Resolve-Path -LiteralPath $Template).Path
 $Tool = (Resolve-Path -LiteralPath $Tool).Path

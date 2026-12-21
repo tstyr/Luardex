@@ -26,3 +26,17 @@ LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change -
 バックグラウンドスレッドは WinRT を初期化した上で `log()` と `invalidate()` を使用できます。stdout は SDK が行単位で直列化します。状態は mutex や atomic で共有し、`run()` の終了後に `std::jthread::request_stop()` と join で回収します。入出力が不要な処理は callback から外し、更新があったときだけ invalidate します。
 
 `Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
+
+## 配布物
+
+Windows Release CI の `plugin-sdk-x64-<コミット>` artifact を展開すると、SDK、C++ 雛形、CLI、仕様、外部ビルドと実行検証の JSON が揃います。`sdk/VERSION.json` で SDK の版とコミットを確認します。
+
+ローカルで生成する場合は、本体の Release をビルドしてから実行します。
+
+```powershell
+.\packaging\Build-PluginSdk.ps1 -Output .\outputs\Luardex-plugin-sdk-win-x64.zip
+Expand-Archive .\outputs\Luardex-plugin-sdk-win-x64.zip .\work\plugin-sdk
+.\tests\Plugin-External.ps1 -Sdk .\work\plugin-sdk\sdk -Template .\work\plugin-sdk\sdk\templates\cpp-topbar -Tool .\work\plugin-sdk\bin\LuardexPluginTool.exe -Report .\work\plugin-external.json
+```
+
+通常のポータブル ZIP と別の開発者用 artifact です。
