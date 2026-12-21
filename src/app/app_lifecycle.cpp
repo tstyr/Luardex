@@ -119,6 +119,7 @@ void App::shutdown() {
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
     KillTimer(bar,saveTimer);
     saveDirtyConfig();
+    closeDebugWindows();
     if(tool)DestroyWindow(tool);
     if(dropdown)DestroyWindow(dropdown);
     dropdownAccessibility.Reset();

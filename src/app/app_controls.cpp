@@ -117,7 +117,7 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
 void App::animateSettingsSlider() {
     const auto control=settingsSliderSlide.window;
     if(control&&IsWindowVisible(control))InvalidateRect(control,nullptr,FALSE);
-    if(!control||!IsWindowVisible(control)||ticks()-settingsSliderSlide.start>=ui::segmentSlideMs){
+    if(!control||!IsWindowVisible(control)||motionSince(settingsSliderSlide.start)>=ui::segmentSlideMs){
         KillTimer(bar,settingsSliderTimer);
         settingsSliderSlide={};
     }
@@ -154,7 +154,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);
             const auto min=SendMessageW(hwnd,TBM_GETRANGEMIN,0,0),max=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0);
             const auto at=motion.window==hwnd&&motion.start?
-                ui::segmentPosition(motion.from,motion.to,ticks()-motion.start):static_cast<double>(position());
+                ui::segmentPosition(motion.from,motion.to,app.motionSince(motion.start)):static_cast<double>(position());
             const auto value=static_cast<int>(std::lround(100*(at-min)/std::max<LRESULT>(1,max-min)));
             const auto track=sliderTrack(area,app.p(10),app.p(mediaTrack?5:7));
             ui::progress(output,track,value,c,IsWindowEnabled(hwnd));

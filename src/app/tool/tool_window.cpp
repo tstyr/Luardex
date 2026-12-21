@@ -92,8 +92,9 @@ void App::closeTool() {
 }
 
 void App::animateTool() {
+    const FrameScope probe{*this};
     if(!tool||!toolStart){KillTimer(bar,toolTimer);return;}
-    const auto age=ticks()-toolStart;
+    const auto age=motionSince(toolStart);
     if(toolType==Tool::apps){
         const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
         const auto progress=std::min(1.,age/duration);
@@ -149,8 +150,9 @@ void App::startToolFade() {
 }
 
 void App::animateToolFade() {
+    const FrameScope probe{*this};
     if(!tool||!toolFadeStart){endToolFade();return;}
-    const double progress=static_cast<double>(ticks()-toolFadeStart)/std::max(1,toolFadeLength);
+    const double progress=static_cast<double>(motionSince(toolFadeStart))/std::max(1,toolFadeLength);
     if(progress>=1||!toolFade.show(1-ui::ease(progress)))endToolFade();
 }
 

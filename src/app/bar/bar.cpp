@@ -97,7 +97,10 @@ void App::measureBar() {
         if(moved)layoutBar();
         return;
     }
+    startBarMotion(total);
+}
 
+void App::startBarMotion(int total) {
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"retargeted");
     motion.retarget(total,ui::widthDuration,animationsEnabled());
     if(!motion.active()){
@@ -205,6 +208,7 @@ void App::scheduleFrame() {
 }
 
 void App::animate() {
+    const FrameScope probe{*this};
     frameArmed=false;
     KillTimer(bar,animationTimer);
     LARGE_INTEGER frame{};
@@ -214,7 +218,7 @@ void App::animate() {
         const double age=timed?1000.0*(frame.QuadPart-motionStarted)/motionFrequency:static_cast<double>(ticks()-motionTickStarted);
         if(timed&&motionLast&&motionFrames)largestFrame=std::max(largestFrame,1000.0*(frame.QuadPart-motionLast)/motionFrequency);
         motionLast=frame.QuadPart;++motionFrames;
-        motion.advance(age);
+        motion.advance(age*motionSpeed);
         layoutBar(capsuleTrace?capsuleTrace->beginFrame(age):nullptr);
         if(!motion.active()){
             logCapsuleTrace(capsuleTrace.get(),L"bar",L"settled");

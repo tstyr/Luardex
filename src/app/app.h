@@ -34,6 +34,7 @@
 #include "services/search_logic.h"
 #include "graphics/control_input.h"
 #include "app/debug/konami.h"
+#include "app/debug/frame_probe.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -331,6 +332,27 @@ private:
     // The right end of the bar while the debug menu is unlocked. Created in the development profile only.
     BarItem debugButton;
     debug::KonamiDetector konami;
+    // The animation window of the debug menu plays every movement at this share of its speed; 1 otherwise.
+    double motionSpeed{1.0};
+    // Milliseconds of movement since start, at motionSpeed.
+    ULONGLONG motionSince(ULONGLONG start) const {
+        const auto elapsed=ticks()-start;
+        return motionSpeed>=1.0?elapsed:static_cast<ULONGLONG>(static_cast<double>(elapsed)*motionSpeed);
+    }
+    // Frames of the animation loops while the animation window records a replay.
+    debug::FrameProbe frameProbe;
+    double probeClock() const {
+        LARGE_INTEGER now{};
+        return motionFrequency&&QueryPerformanceCounter(&now)?1000.0*now.QuadPart/motionFrequency:static_cast<double>(ticks());
+    }
+    struct FrameScope {
+        App& app;
+        double start;
+        explicit FrameScope(App& owner):app(owner),start(owner.frameProbe.active()?owner.probeClock():0){}
+        ~FrameScope(){if(start&&app.frameProbe.active())app.frameProbe.frame(start,app.probeClock()-start);}
+        FrameScope(const FrameScope&)=delete;
+        FrameScope& operator=(const FrameScope&)=delete;
+    };
     std::optional<bool> imeJapanese;
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
@@ -514,6 +536,8 @@ private:
     void taskbar(bool hide,bool explicitlyRequested=false);
     void reconnect();
     void measureBar();
+    // Moves the capsule towards a width; measureBar() calls it when the content changes.
+    void startBarMotion(int total);
     void updateImeIndicator();
     void applyImeIndicator();
     void layoutBar(ui::CapsuleFrameSample* sample=nullptr);
@@ -626,6 +650,21 @@ private:
     void toggleDebugMenu();
     void openDebugPage();
     void drawDebugButton(const ButtonPaint& paint);
+    // The animation window of the debug menu (app/debug/animation_window.cpp).
+    HWND debugAnimation{};
+    int debugReplayKind{-1},debugReplayStep{},debugLastReplay{-1};
+    bool debugLoop{};
+    std::wstring debugReplayNote;
+    void showDebugAnimation();
+    void closeDebugWindows();
+    static LRESULT CALLBACK debugAnimationProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    LRESULT debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    void paintDebugAnimation(HWND hwnd);
+    void drawDebugAnimationButton(const DRAWITEMSTRUCT& item);
+    void layoutDebugAnimation();
+    void startDebugReplay(int which);
+    void stepDebugReplay();
+    void stopDebugReplay();
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);

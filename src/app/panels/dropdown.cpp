@@ -210,7 +210,7 @@ void App::startDropdown(bool opening,bool changingTab) {
 void App::animateDropdown(long long now) {
     if(!dropdownVisual.motion.started)return;
     const double elapsed=std::max(0LL,now-dropdownVisual.motion.started)*1000.0/motionFrequency;
-    const double t=std::min(1.0,elapsed/dropdownVisual.motion.duration);
+    const double t=std::min(1.0,elapsed*motionSpeed/dropdownVisual.motion.duration);
     const bool opening=dropdownVisual.motion.to.opacity>dropdownVisual.motion.from.opacity;
     const auto pose=ui::samplePanel(dropdownVisual.motion.from,dropdownVisual.motion.to,t);
     auto* sample=dropdownTrace?dropdownTrace->beginFrame(elapsed):nullptr;

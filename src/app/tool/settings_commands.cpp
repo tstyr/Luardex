@@ -59,6 +59,7 @@ void App::settingsCommand(int id,int event) {
         if(debugMenuShown())toggleDebugMenu();
         return;
     }
+    if(page==debugPage&&id==debugAnimationSetting){showDebugAnimation();return;}
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
@@ -136,7 +137,7 @@ void App::animateToggle() {
     const auto control=toggleSlide.start&&settingsBody.window?GetDlgItem(settingsBody.window,setting+toggleSlide.id):nullptr;
     if(!control||!IsWindowVisible(control)){KillTimer(bar,toggleTimer);toggleSlide={};return;}
     // The last repaint still reads the slide, which then ends on the state the control already has.
-    const bool done=ticks()-toggleSlide.start>=ui::segmentSlideMs;
+    const bool done=motionSince(toggleSlide.start)>=ui::segmentSlideMs;
     InvalidateRect(control,nullptr,FALSE);
     if(done){KillTimer(bar,toggleTimer);toggleSlide={};}
 }
@@ -480,7 +481,7 @@ void App::selectSegment(HWND control) {
     SetPropW(row,segmentChosen,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(to+1)));
     // A slide under way turns from where it is.
     const double from=segmentSlide.start&&segmentSlide.row==row?
-        ui::segmentPosition(segmentSlide.from,segmentSlide.to,ticks()-segmentSlide.start):was;
+        ui::segmentPosition(segmentSlide.from,segmentSlide.to,motionSince(segmentSlide.start)):was;
     const auto left=segmentSlide.row;
     segmentSlide={row,from,to,0};
     // A selection still sliding in another row is left where it was drawn.
@@ -495,7 +496,7 @@ void App::animateSegments() {
         KillTimer(bar,segmentTimer);segmentSlide={};return;
     }
     const auto row=segmentSlide.row;
-    if(ticks()-segmentSlide.start>=ui::segmentSlideMs){KillTimer(bar,segmentTimer);segmentSlide={};}
+    if(motionSince(segmentSlide.start)>=ui::segmentSlideMs){KillTimer(bar,segmentTimer);segmentSlide={};}
     invalidateSegments(row);
 }
 
