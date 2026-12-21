@@ -241,6 +241,18 @@ private:
         double offset{},from{},to{};
         std::vector<double> magnification, magnificationFrom;
         ULONGLONG magnificationStarted{};
+        // A reorder slides every button from its old place: start distances in slots, per button.
+        std::vector<double> slide;
+        ULONGLONG slideStarted{};
+        int slot{};
+        // While an app is dragged: the buttons in between make way (distance in slots, per button), and the
+        // dragged one follows the pointer (its place in slots).
+        std::vector<double> shift;
+        std::vector<std::wstring> order; // The order of apps that are not pinned, as just chosen by a drag.
+        double dragPos{};
+        int dragGrab{};
+        bool dragVisual{};
+        ULONGLONG dragFrame{};
         int hovered{-1};
         ULONGLONG previewDue{};
         int dragItem{-1};
@@ -643,6 +655,17 @@ private:
     void indexApps();
     void refreshWindows();
     void layoutDock();
+    void placeDockButtons();
+    void placeDockButton(size_t button);
+    double dockSlideOffset(size_t button) const;
+    double dockButtonSlot(size_t button) const;
+    void beginDockDrag(HWND grabbed);
+    void moveDockDrag();
+    int endDockDrag();
+    int dockDragInsertion() const;
+    int dockDragLimit() const;
+    bool dockPinned(const std::wstring& exe) const;
+    int dockPinnedCount() const;
     void refreshDockVisibility();
     void selectDock(int at);
     void contextDock(int at);

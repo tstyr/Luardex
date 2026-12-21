@@ -16,6 +16,8 @@ inline constexpr int fadeDuration=150;
 inline constexpr int dockDuration=195;
 inline constexpr int dockDismissDuration=115;
 inline constexpr int hoverDuration=146;
+inline constexpr int dockReorderDuration=220;
+inline constexpr double dockMakeWayMs=55; // Time constant of the buttons easing aside for a dragged app.
 enum class Glyph {
     search, workspaces, music, chart, clock, bell, controls, wallpaper, cloud, grid, wifi, bluetooth, sound,
     brightness, chevron, back, play, pause, previous, next, close, check, palette, settings, shield, info,
