@@ -281,13 +281,15 @@ LRESULT App::debugAppearanceMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             applyAppearanceEdit(true);
             return 0;
         }
-        if(id>=hexBase&&id<hexBase+static_cast<int>(colorNames.size())&&code==EN_KILLFOCUS){
+        if(id>=hexBase&&id<hexBase+static_cast<int>(colorNames.size())&&(code==EN_CHANGE||code==EN_KILLFOCUS)){
+            // A colour applies as soon as it is typed in full; text that is not one is left alone while typing
+            // and goes back to the colour in use when the box is left.
             const auto parsed=debug::parseColor(windowText(reinterpret_cast<HWND>(l)));
             const auto which=static_cast<size_t>(id-hexBase);
             if(parsed&&*parsed!=colorOf(paletteFor(debugEditLight,false),which)){
                 colorAt(edited(),which)=static_cast<COLORREF>(*parsed);
                 applyAppearanceEdit(false);
-            }else syncDebugAppearance(); // Text that is not a colour goes back to the colour in use.
+            }else if(code==EN_KILLFOCUS)syncDebugAppearance();
             return 0;
         }
         if(code!=BN_CLICKED)break;
