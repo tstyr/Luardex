@@ -429,6 +429,9 @@ void App::layoutSettings() {
     // While buildTool() replaces the page, it paints the whole window afterwards instead.
     for(const auto pane:{settingsBody.window,settingsNav.window})
         RedrawWindow(pane,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|(settingsBuilding?0:RDW_UPDATENOW));
+    // The list is a sibling of the viewport. Repaint its frame and list after the rows move.
+    if(settingsChoicePopup.window)
+        RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 
 RECT App::settingsEditFrame(HWND edit) const {
@@ -558,15 +561,24 @@ void App::layoutSettingChoices() {
         if(!popup.placement.offset.height||popup.placement.offset.width<=2*padding){closeSettingChoices();return;}
     }
     const auto box=popup.placement.boundsAt(anchor);
-    popup.viewportClip={viewport.x-box.x,viewport.y-box.y,
+    RECT clip{viewport.x-box.x,viewport.y-box.y,
         viewport.x+viewport.width-box.x,viewport.y+viewport.height-box.y};
+    const RECT contents{0,0,box.width,box.height};
+    IntersectRect(&clip,&clip,&contents);
     POINT origin{box.x,box.y};
     MapWindowPoints(settingsBody.window,tool,&origin,1);
-    SetWindowPos(popup.window,HWND_TOP,origin.x,origin.y,box.width,box.height,
-        SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOREDRAW);
+    RECT previous{};
+    GetWindowRect(popup.window,&previous);
+    MapWindowPoints(HWND_DESKTOP,tool,reinterpret_cast<POINT*>(&previous),2);
+    const RECT next{origin.x,origin.y,origin.x+box.width,origin.y+box.height};
+    if(!EqualRect(&previous,&next))
+        SetWindowPos(popup.window,HWND_TOP,origin.x,origin.y,box.width,box.height,SWP_NOACTIVATE|SWP_NOCOPYBITS);
     if(opening)SetWindowPos(popup.list,nullptr,padding,padding,box.width-2*padding,box.height-2*padding,
         SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
-    revealSettingChoices();
+    if(opening||!EqualRect(&clip,&popup.viewportClip)){
+        popup.viewportClip=clip;
+        revealSettingChoices();
+    }
     if(!IsWindowVisible(popup.window))ShowWindow(popup.window,SW_SHOWNOACTIVATE);
 }
 
