@@ -724,7 +724,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             index.imagesPosted=false;
         }
         if(tool&&toolType==Tool::apps)
+        {
             for(size_t at=0;at<results.size();++at)InvalidateRect(gridButtons[at],nullptr,FALSE);
+            for(size_t at=0;at<gridRecent.size();++at)InvalidateRect(gridRecentButtons[at],nullptr,FALSE);
+        }
         return 0;
     case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
     case openSurface:if(hwnd==bar&&w>=1&&w<=routes.size())openRoute(static_cast<unsigned>(w));return 0;
