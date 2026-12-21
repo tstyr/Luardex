@@ -52,8 +52,14 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
-        buildTool();
-        slideSettingToggle(id,wasToggle);
+        if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
+        return;
+    }
+    if(page==3&&id==dockIndicatorSetting){
+        cfg.dockIndicator=!cfg.dockIndicator;
+        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
+        layoutDockIndicator();
         return;
     }
     SettingsChange change;
@@ -68,8 +74,10 @@ void App::settingsCommand(int id,int event) {
         handleRecoverySettings(id,change)||
         handlePluginSettings(id,change);
     if(handled&&change.changed){
+        // Confirmation, Explorer recovery and controls that change the theme have their own paths.
+        const bool updated=id!=28&&id!=58&&page!=pluginsPage&&updateSettingToggle(id,wasToggle);
         finishSettingsChange(id,change);
-        slideSettingToggle(id,wasToggle);
+        if(!updated)slideSettingToggle(id,wasToggle);
     }
 }
 
@@ -79,16 +87,45 @@ int App::settingToggleState(int id) const {
     return GetPropW(control,L"DesktopExtension.SettingOn")?1:0;
 }
 
-// Called after the page was rebuilt: the new control already shows the new state.
-void App::slideSettingToggle(int id,int was) {
+bool App::updateSettingToggle(int id,int was) {
+    if(was<0||settingToggleState(id)!=was)return false;
+    const auto control=GetDlgItem(settingsBody.window,setting+id);
+    const bool enabled=was==0;
+    if(enabled){
+        if(!SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1)))return false;
+    }else RemovePropW(control,L"DesktopExtension.SettingOn");
+    auto label=windowText(control);
+    std::wstring_view suffix=was?L" オン":L" オフ";
+    if(label.ends_with(suffix)){
+        label.resize(label.size()-suffix.size());
+        label+=enabled?L" オン":L" オフ";
+        SetWindowTextW(control,label.c_str());
+    }
+    slideSettingToggle(id,was,true);
+    return true;
+}
+
+void App::slideSettingToggle(int id,int was,bool immediate) {
     const int now=settingToggleState(id);
-    if(was<0||now<0||was==now||!animationsEnabled())return;
-    // A slide under way on this toggle turns from where it is.
-    const double from=toggleSlide.start&&toggleSlide.id==id?
-        ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):was;
-    toggleSlide={id,from,now,0};
-    if(SetTimer(bar,toggleTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))toggleSlide.start=ticks();
-    animateToggle();
+    if(was<0||now<0||was==now)return;
+    if(animationsEnabled()){
+        // A slide under way on this toggle turns from where it is.
+        const auto clock=ticks();
+        const double from=toggleSlide.start&&toggleSlide.id==id?
+            ui::segmentPosition(toggleSlide.from,toggleSlide.to,clock-toggleSlide.start):was;
+        toggleSlide={id,from,now,0};
+        const auto interval=std::max(8u,1000u/std::max(60u,displayHz));
+        if(SetTimer(bar,toggleTimer,interval,nullptr))toggleSlide.start=clock-(immediate?interval:0);
+        animateToggle();
+    }else{
+        KillTimer(bar,toggleTimer);
+        toggleSlide={};
+    }
+    if(immediate){
+        const auto control=GetDlgItem(settingsBody.window,setting+id);
+        RedrawWindow(control,nullptr,nullptr,RDW_INVALIDATE|RDW_UPDATENOW|RDW_NOERASE);
+        GdiFlush();
+    }
 }
 
 void App::animateToggle() {
@@ -265,7 +302,6 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
         change.rebuild=updateSettingsSelection({{16,!cfg.dockAlways},{17,cfg.dockAlways}});
         break;
     case 65:cfg.dockWorkArea=!cfg.dockWorkArea;applyDockSpace();change.changed=true;break;
-    case dockIndicatorSetting:cfg.dockIndicator=!cfg.dockIndicator;change.changed=true;break;
     default:return false;
     }
     return true;

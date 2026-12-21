@@ -626,7 +626,8 @@ private:
     // The one toggle whose knob is sliding, if any. `id` is the setting id; the page is rebuilt under it.
     struct ToggleSlide {int id{}; double from{}; int to{}; ULONGLONG start{};} toggleSlide;
     int settingToggleState(int id) const; // -1: not a toggle on this page, else 0 or 1
-    void slideSettingToggle(int id,int was);
+    bool updateSettingToggle(int id,int was);
+    void slideSettingToggle(int id,int was,bool immediate=false);
     void animateToggle();
     void finishSettingsChange(int id,const SettingsChange& change);
     void drawTool(HDC dc,RECT rect);
