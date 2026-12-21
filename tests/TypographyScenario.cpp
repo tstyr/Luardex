@@ -83,6 +83,15 @@ int main() {
     const auto listMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - listStarted).count();
     std::printf("Installed faces: %zu in %.1f ms\n", faces.size(), listMs);
     check(!faces.empty() && faces.front() == L"Segoe UI", "Segoe UI leads the installed faces");
+    // A saved recommended face must match its entry, or it would be listed twice under two names.
+    size_t next = 1;
+    for (const auto name : {L"Yu Gothic UI", L"Meiryo UI"}) {
+        if (installedFace(name) != name) continue;
+        check(next < faces.size() && faces[next] == name, "an installed recommended face keeps its place and name");
+        ++next;
+    }
+    check(std::ranges::find(faces, L"Segoe Fluent Icons") == faces.end() &&
+        std::ranges::find(faces, L"Segoe MDL2 Assets") == faces.end(), "icon fonts are not offered");
     bool drawable = true, named = true;
     for (const auto& name : faces) {
         if (installedFace(name) != name) {

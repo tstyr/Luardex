@@ -243,12 +243,19 @@ std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferr
     },reinterpret_cast<LPARAM>(&found),0);
     ReleaseDC(nullptr,screen);
     auto ordered=orderFaces(std::move(found),preferred);
-    // A name the drawing path would replace with Segoe UI is not offered.
-    std::erase_if(ordered,[](const std::wstring& name) {
+    if(!typographyReady())return {};
+    ComPtr<IDWriteGdiInterop> interop;
+    if(const auto status=typography->GetGdiInterop(&interop);FAILED(status)){
+        textError(L"open GDI interop to list fonts",status);
+        return {};
+    }
+    // A name the drawing path would replace with Segoe UI is not offered. Icon fonts such as
+    // Segoe Fluent Icons do not report the symbol character set, but DirectWrite marks them.
+    std::erase_if(ordered,[&](const std::wstring& name) {
         LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
         wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
-        Face match;
-        return !gdiFace(wanted,match);
+        Face drawn;ComPtr<IDWriteFont> match;
+        return !gdiFace(wanted,drawn)||FAILED(interop->CreateFontFromLOGFONT(&wanted,&match))||match->IsSymbolFont();
     });
     return ordered;
 }

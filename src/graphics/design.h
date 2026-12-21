@@ -41,7 +41,7 @@ std::wstring installedFace(const std::wstring& face);
 // Each name once: the preferred ones that are present first, then the rest in the user's sort order.
 std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred);
 // Families a setting can name and installedFace() keeps, ordered by orderFaces(). Vertical (@) faces,
-// symbol sets and raster or vector fonts are left out. Enumerates on every call; empty if Windows cannot.
+// symbol and icon fonts, and raster or vector fonts are left out. Enumerates on every call; empty if Windows cannot.
 std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferred);
 COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
