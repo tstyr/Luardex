@@ -278,6 +278,8 @@ private:
     std::unique_ptr<PluginManager> plugins;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
+    std::wstring pluginEditId;
+    std::optional<PluginSettings> pluginEditDefinition;
     void syncPlugins();
     void pluginsChanged();
     // What each plugin button shows. The buttons are created once a plugin has something to show.

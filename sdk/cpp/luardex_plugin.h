@@ -20,6 +20,8 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
+inline constexpr std::wstring_view themeChanged = L"theme.changed";
+inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 
 // What to draw. The host accepts at most 8 items.
 class Items {
@@ -108,6 +110,7 @@ inline int run(const Plugin& plugin) try {
         ~Apartment() { winrt::uninit_apartment(); }
     } apartment;
     if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
+    std::cin.tie(nullptr); // Output is serialized separately, including when background threads notify.
     bool initialized = false;
     std::string line;
     while (std::cin) {

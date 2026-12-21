@@ -47,6 +47,7 @@ inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launche
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
+inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginValue=800;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 

@@ -99,6 +99,16 @@ int run(const Options& options,Report& report) {
     plugin.signalOnArrival(arrival.value);
     if(!plugin.start())return failure(L"initialize",plugin);
     report.step(L"initialize",L"ok");
+    if(loaded.manifest->settings){
+        if(!plugin.sendEvent(L"settings.changed",pluginValuesEvent(*loaded.manifest,loadPluginValues({},*loaded.manifest))))
+            return failure(L"settings",plugin);
+        report.step(L"settings",L"ok",L"Default settings queued.");
+    }
+    if(loaded.manifest->has(L"events:theme")){
+        if(!plugin.sendEvent(L"theme.changed",pluginThemeEvent({true,false,RGB(0,100,180)})))
+            return failure(L"theme",plugin);
+        report.step(L"theme",L"ok",L"Synthetic theme queued.");
+    }
     const auto items=plugin.render(L"topbar");
     if(!items)return failure(L"render",plugin);
     report.step(L"render",L"ok",L"Top bar items: "+std::to_wstring(items->size()));

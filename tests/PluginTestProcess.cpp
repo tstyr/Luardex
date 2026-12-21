@@ -64,6 +64,9 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
     int presses = 0;
+    std::wstring greeting=L"none", theme=L"none";
+    bool rendered=false;
+    bool initialReceived=false;
     while (std::getline(std::cin, line)) {
         luardex::JsonObject message{nullptr};
         if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
@@ -125,6 +128,16 @@ int main(int argc, char** argv) {
             if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
             if (mode == "logs") luardex::log(L"drawn\r\nsecond\tline");
             luardex::Items items;
+            if (mode == "state") {
+                if (!rendered) initialReceived=greeting!=L"none"&&theme!=L"none";
+                rendered=true;
+                if (!initialReceived&&greeting!=L"none") items.text(L"late initial state");
+                else items.text(greeting+L" "+theme);
+                luardex::JsonObject result;
+                result.SetNamedValue(L"items",items.list());
+                respond(message,result);
+                continue;
+            }
             if (mode == "bad-items") {
                 raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
                 continue;
@@ -138,6 +151,15 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
+        } else if (method == L"event" && mode == "state") {
+            const auto params=message.GetNamedObject(L"params");
+            const auto data=params.GetNamedObject(L"data");
+            const auto name=params.GetNamedString(L"name");
+            if (name==L"settings.changed") greeting=data.GetNamedObject(L"values").GetNamedString(L"greeting");
+            if (name==L"theme.changed") {
+                theme=data.GetNamedBoolean(L"highContrast")?L"contrast":data.GetNamedBoolean(L"light")?L"light":L"dark";
+                theme+=L" "+std::wstring(data.GetNamedString(L"accent"));
+            }
         } else if (method == L"action" && mode == "counting" &&
             message.GetNamedObject(L"params").GetNamedString(L"id", L"") == L"go") {
             ++presses;

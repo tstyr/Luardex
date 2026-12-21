@@ -1,6 +1,6 @@
 #pragma once
 #include "core/common.h"
-#include "plugins/plugin_protocol.h"
+#include "plugins/plugin_values.h"
 
 // plugin.json, the description of one plugin folder. Reading it starts nothing.
 namespace dx {
@@ -13,6 +13,7 @@ struct PluginManifest {
     fs::path entry;                        // Canonical path of the program inside it.
     std::vector<std::wstring> contributes; // "topbar", "widget"
     std::vector<std::wstring> permissions; // "events:theme", "events:media", "events:window"
+    std::optional<PluginSettings> settings;
     bool has(std::wstring_view permission) const;
     bool offers(std::wstring_view target) const;
 };

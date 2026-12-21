@@ -38,6 +38,7 @@ struct AttributeList {
     ~AttributeList() { if(list)DeleteProcThreadAttributeList(list); }
 };
 bool permitted(const PluginManifest& manifest,std::wstring_view event) {
+    if(event==L"settings.changed")return manifest.settings.has_value();
     const auto dot=event.find(L'.');
     return dot!=std::wstring_view::npos&&dot>0&&manifest.has(L"events:"+std::wstring(event.substr(0,dot)));
 }

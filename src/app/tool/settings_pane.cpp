@@ -260,6 +260,40 @@ struct App::SettingsPageBuilder {
         note(L"Windows 11 x64");
     }
 
+    void pluginSettings(const PluginManifest& manifest) {
+        app.pluginEditDefinition=manifest.settings;
+        const auto current=loadPluginValues(dataPath(),manifest);
+        if(current.recovered)note(L"設定の一部を既定値またはバックアップから復旧しました。",44);
+        int fieldIndex=0;
+        for(const auto& field:manifest.settings->fields){
+            const auto& value=current.values[static_cast<size_t>(fieldIndex)];
+            const int id=pluginValue+fieldIndex++;
+            HWND input{};
+            if(std::holds_alternative<bool>(value)||field.type==PluginField::Type::choice){
+                const bool boolean=std::holds_alternative<bool>(value);
+                const auto options=boolean?std::vector<std::wstring>{L"false",L"true"}:field.choices;
+                const auto selected=boolean?(std::get<bool>(value)?L"true":L"false"):std::get<std::wstring>(value);
+                input=app.child(body,L"COMBOBOX",L"",setting+id,0,0,1,1,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST);
+                for(const auto& option:options){
+                    const auto index=SendMessageW(input,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
+                    if(index>=0&&option==selected)SendMessageW(input,CB_SETCURSEL,index,0);
+                }
+            }else if(const auto valueText=std::get_if<std::wstring>(&value)){
+                input=edit(*valueText,id);
+                SendMessageW(input,EM_SETLIMITTEXT,field.maxLength,0);
+            }else{
+                wchar_t numberText[64]{};
+                swprintf_s(numberText,L"%.17g",std::get<double>(value));
+                input=edit(numberText,id);
+                SendMessageW(input,EM_SETLIMITTEXT,48,0);
+            }
+            const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
+                field.type==PluginField::Type::number?L"（数値）":L"");
+            add(49,SettingsColumns::action,true,{label(title),input});
+        }
+        add(49,SettingsColumns::equal,true,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
+    }
+
     void plugins() {
         group(L"プラグイン");
         note(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",50);
@@ -274,7 +308,7 @@ struct App::SettingsPageBuilder {
         const auto listed=[&](const std::wstring& id){
             return std::find(app.pluginRows.begin(),app.pluginRows.end(),id)!=app.pluginRows.end();
         };
-        const auto row=[&](const std::wstring& name,const std::wstring& id){
+        const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
@@ -288,11 +322,16 @@ struct App::SettingsPageBuilder {
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
             if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
+            const int editId=pluginEdit+static_cast<int>(app.pluginRows.size());
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
+            if(manifest&&manifest->settings){
+                if(app.pluginEditId==id)pluginSettings(*manifest);
+                else change(name.c_str(),L"個別設定",editId);
+            }
         };
         for(const auto& result:found)
-            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id);
+            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
         for(const auto& result:found)

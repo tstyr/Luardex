@@ -17,7 +17,9 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- | --- |
 | トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |
 | ウィジェット | `contributes: ["widget"]` | render / action | 表示未対応。topbar のない個体は起動を保留 |
-| テーマ・メディア・ウィンドウ | `permissions: ["events:theme"]` 等 | 権限に一致する event を送信可 | 配送なし |
+| テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
+| 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
+| メディア・ウィンドウ | `events:media`、`events:window` | 低レベルの event の権限を認識 | 配送なし |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -69,3 +71,20 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 表示先非対応、manifest 不正、起動、RPC error、期限超過、形式不正、終了、容量超過をコードと処理フェーズで識別します。RPC 診断は数値コードのみ採用します。描画が失敗したら初回・更新ともに個体を停止し、描画内容を消します。
 
 一覧更新は表示だけを更新します。「再試行」は停止した有効 ID を、「再起動」は指定した有効 ID の個体を置き換えます。押下は個体の世代と現在の描画の button ID を照合します。終了時はすべての個体に停止を通知し、共通の期限を使って各ジョブを回収します。
+
+## テーマと個別設定
+
+initialize の成功後、宣言した個別設定、許可されたテーマ、初回 render の順です。各状態は新しい個体にも配送します。ホストは前回と同じ状態を省き、未配送の更新は最新値にまとめます。ホストは状態更新後に render を要求するため、受信側からの invalidate は不要です。
+
+| event 名 | data |
+| --- | --- |
+| `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB` |
+| `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
+
+テーマはアプリの外観設定・OS 追従・壁紙アクセントを解決した結果です。高コントラスト時はホストの文字色を使います。SDK では両方を既存の event callback で受信できます。 [状態 schema](../sdk/schemas/state.schema.json)
+
+設定は `settings: {schemaVersion, fields}` を宣言します。fields は 1～8 件、各定義は `key`（ボタン ID と同形式で一意）、`label`（最大 48 UTF-16 コード単位）、`type`、型に合う `default` が必須です。 `boolean`、`string`、`number`、`integer`、`enum` に対応します。string は空も許容し、`maxLength` は 1～128（既定 128）です。number/integer の範囲は `minimum` / `maximum` で既定 ±10 億です。enum の `choices` は 1～8 個の一意な文字列（各 1～32 UTF-16 コード単位）です。 [定義 schema](../sdk/schemas/settings.schema.json)
+
+値はプロファイルの `plugin-settings/<id>.json` に原子的に保存します。同じ schemaVersion の追加キーは既定値、削除キーは読み飛ばし、型や範囲の変わった値は既定値になります。新しい schemaVersion は既定値から始まります。ファイル破損時はバックアップを読み、なければ既定値を使います。保存に成功した値だけを配送します。
+
+承認はプロファイルと ID、および権限・表示先・個別設定の有無に対応します。起動直前に manifest と entry を再検査します。承認内容と宣言が変わった場合は設定で無効化し、確認して有効化します。旧版で承認済みの topbar 専用・権限なし・個別設定なしの ID は移行時も実行できます。同じ ID と宣言のファイル差し替えは次回起動時に反映されます。

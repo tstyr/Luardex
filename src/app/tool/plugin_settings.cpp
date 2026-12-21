@@ -9,7 +9,8 @@ void App::syncPlugins() {
         if(cfg.plugins.empty())return;
         const HWND owner=bar;
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
-            [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);});
+            [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
+        plugins->setTheme({lightTheme(),contrast,palette().accent});
     }
     plugins->setEnabled(cfg.plugins);
 }
@@ -25,7 +26,7 @@ void App::pluginsChanged() {
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
     pluginSeen=std::move(next);
     updatePluginItems();
-    if(states&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
 bool App::handlePluginSettings(int id,SettingsChange& change) {
@@ -43,6 +44,51 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         buildTool();
         return true;
     }
+    if(page!=pluginsPage)return false;
+    const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
+        for(auto& result:discoverPlugins(pluginFolder()))
+            if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);
+        return std::nullopt;
+    };
+    if(id==pluginCloseEditor){
+        pluginEditId.clear();
+        buildTool();
+        return true;
+    }
+    if(id==pluginSave){
+        const auto manifest=find(pluginEditId);
+        if(!manifest||!manifest->settings||manifest->settings!=pluginEditDefinition){
+            MessageBoxW(tool,L"設定の定義を読み込めませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
+            return true;
+        }
+        std::vector<PluginValue> values;
+        for(const auto& field:manifest->settings->fields){
+            const int controlId=setting+pluginValue+static_cast<int>(values.size());
+            const auto control=GetDlgItem(settingsBody.window,controlId);
+            const auto value=control?readPluginValue(field,windowText(control)):std::nullopt;
+            if(!value){
+                MessageBoxW(tool,field.label.c_str(),L"プラグイン設定の値を確認してください",MB_OK|MB_ICONWARNING);
+                if(control)SetFocus(control);
+                return true;
+            }
+            values.push_back(*value);
+        }
+        if(!savePluginValues(dataPath(),*manifest,values)){
+            MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
+            return true;
+        }
+        if(plugins)plugins->settingsChanged(pluginEditId);
+        pluginEditId.clear();
+        buildTool();
+        return true;
+    }
+    const int editorRow=id-pluginEdit;
+    if(editorRow>=0&&editorRow<static_cast<int>(pluginRows.size())){
+        pluginEditId=pluginRows[static_cast<size_t>(editorRow)];
+        buildTool();
+        if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
+        return true;
+    }
     const int restartRow=id-pluginRestart;
     if(restartRow>=0&&restartRow<static_cast<int>(pluginRows.size())){
         if(!safe&&plugins)plugins->restart(pluginRows[static_cast<size_t>(restartRow)]);
@@ -58,9 +104,18 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);
             return true;
         }
-        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\n有効にしますか？";
+        const auto manifest=find(target);
+        if(!manifest||!manifest->offers(L"topbar")){
+            MessageBoxW(tool,L"トップバーに対応したプラグインが必要です。",L"Luardex",MB_OK|MB_ICONWARNING);
+            return true;
+        }
+        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\n同じ ID と権限・機能の宣言であれば、ファイルを差し替えた後も確認せず実行します。\n有効にしますか？";
         if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return true;
         if(exiting)return true;
+        if(!approvePlugin(dataPath(),*manifest)){
+            MessageBoxW(tool,L"プラグインの実行許可を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
+            return true;
+        }
         cfg.plugins.push_back(target);
     }
     change.effects.plugins=true;

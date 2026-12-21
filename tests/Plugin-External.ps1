@@ -41,7 +41,7 @@ try {
     $validate = Test-Plugin 0 @('validate', '--plugin-dir', $dist)
     if ($validate.steps.Count -ne 1 -or $validate.phase -ne 'validate') { throw 'Unexpected validation phases.' }
     $smoke = Test-Plugin 0 @('smoke', '--plugin-dir', $dist, '--action', 'greet', '--expect-change')
-    if (($smoke.steps.phase -join ',') -ne 'validate,initialize,render,action,invalidate,render_after_action,shutdown') {
+    if (($smoke.steps.phase -join ',') -ne 'validate,initialize,settings,theme,render,action,invalidate,render_after_action,shutdown') {
         throw 'The hello smoke did not exercise every required phase.'
     }
 

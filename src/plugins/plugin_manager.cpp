@@ -13,7 +13,7 @@ struct Owner {
     std::vector<std::wstring> buttons;
     std::stop_source cancel;
     std::atomic<ULONGLONG> deadline{};
-    std::atomic<bool> done{};
+    std::atomic<bool> done{},settingsDirty{};
     std::thread worker;
 
     ~Owner() {
@@ -41,8 +41,8 @@ bool hasButton(const PluginStatus& status,std::wstring_view id) {
 }
 }
 
-PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged)
-    :root_(std::move(root)),limits_(limits),logged_(std::move(logged)),changed_(std::move(changed)) {
+PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged,fs::path profile)
+    :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),logged_(std::move(logged)),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(wake_)worker_=std::thread([this]{run();});
 }
@@ -69,6 +69,24 @@ void PluginManager::setEnabled(std::vector<std::wstring> ids) {
             return;
         }
         wanted_=std::move(ids);
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setTheme(PluginTheme theme) {
+    {
+        std::lock_guard lock(mutex_);
+        if(theme_==theme)return;
+        theme_=theme;
+        themeDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::settingsChanged(std::wstring id) {
+    {
+        std::lock_guard lock(mutex_);
+        if(reloadSettings_.size()>=pluginMaxRunning||
+            std::find(reloadSettings_.begin(),reloadSettings_.end(),id)!=reloadSettings_.end())return;
+        reloadSettings_.push_back(std::move(id));
     }
     if(wake_)SetEvent(wake_);
 }
@@ -122,6 +140,8 @@ void PluginManager::run() {
         if(WaitForSingleObject(wake_,INFINITE)!=WAIT_OBJECT_0||quit_)break;
         std::vector<Press> buttons;
         std::vector<PluginStatus> snapshot;
+        std::vector<std::wstring> reload;
+        bool themeChanged=false;
         {
             std::lock_guard lock(mutex_);
             const bool again=std::exchange(retry_,false);
@@ -157,6 +177,8 @@ void PluginManager::run() {
             }
             snapshot=status_;
             buttons.swap(pressed_);
+            reload.swap(reloadSettings_);
+            themeChanged=std::exchange(themeDirty_,false);
         }
         std::erase_if(owners,[](const auto& owner){return owner->done.load();});
         const auto deadline=GetTickCount64()+limits_.stopMs;
@@ -164,6 +186,11 @@ void PluginManager::run() {
             if(std::none_of(snapshot.begin(),snapshot.end(),[&](const PluginStatus& status){
                 return status.generation==owner->generation;
             }))owner->stop(deadline);
+        }
+        for(auto& owner:owners){
+            const bool settings=std::find(reload.begin(),reload.end(),owner->id)!=reload.end();
+            if(settings)owner->settingsDirty=true;
+            if(settings||themeChanged)SetEvent(owner->command);
         }
         for(auto& button:buttons){
             for(auto& owner:owners)
@@ -198,7 +225,16 @@ void PluginManager::run() {
             try{
                 slot.worker=std::thread([this,&slot,status,manifest=*entry->manifest]() mutable {
                     winrt::init_apartment();
-                    {
+                    const auto fresh=loadPluginManifest(manifest.folder);
+                    if(!fresh.manifest||fresh.manifest->id!=status.id||!fresh.manifest->offers(L"topbar")||
+                        !pluginApproved(profile_,*fresh.manifest)){
+                        status.error=L"manifest or permissions changed; verify the plugin and enable it again";
+                        status.state=PluginState::failed;
+                        status.code=PluginError::manifest;
+                        status.phase=L"validate";
+                        publish(status);
+                    }else{
+                        manifest=*fresh.manifest;
                         PluginProcess process(manifest,limits_,slot.cancel.get_token());
                         process.signalOnArrival(slot.arrival);
                         PluginLogBudget budget;
@@ -213,13 +249,39 @@ void PluginManager::run() {
                                 logged_(status.id,line);
                             }
                         };
-                        bool started=process.start();
+                        std::optional<PluginTheme> previousTheme;
+                        std::optional<std::vector<PluginValue>> previousValues;
+                        const auto states=[&](bool readSettings){
+                            bool updated=false;
+                            if(readSettings&&manifest.settings){
+                                const auto values=loadPluginValues(profile_,manifest);
+                                if(previousValues!=values.values){
+                                    updated=process.sendEvent(L"settings.changed",pluginValuesEvent(manifest,values));
+                                    previousValues=values.values;
+                                }
+                            }
+                            if(manifest.has(L"events:theme")){
+                                std::optional<PluginTheme> theme;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    theme=theme_;
+                                }
+                                if(theme&&theme!=previousTheme){
+                                    updated=process.sendEvent(L"theme.changed",pluginThemeEvent(*theme))||updated;
+                                    previousTheme=theme;
+                                }
+                            }
+                            return updated;
+                        };
+                        const bool started=process.start();
                         if(started){
+                            if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             bool stale=true,arrived=false;
                             ULONGLONG rendered=0,drained=0;
                             while(!slot.cancel.stop_requested()){
                                 const auto now=GetTickCount64();
+                                stale=states(slot.settingsDirty.exchange(false))||stale;
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
                                 if(stale&&(!rendered||now>=rendered+renderMs)){
                                     rendered=now;

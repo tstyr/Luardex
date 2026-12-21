@@ -1,6 +1,7 @@
 // Manifest, protocol and process-host checks. Arguments: test plugin, hello sample, counter sample,
 // the samples folder and a scratch folder.
 #include "plugins/plugin_manager.h"
+#include "core/data_profile.h"
 
 #include <atomic>
 #include <cstdio>
@@ -502,6 +503,95 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
 }
 
 
+void checkState(const fs::path& program,const fs::path& root) {
+    const auto plugins=root/"plugins";
+    const auto profile=profileDirectory(root,DataProfile::development);
+    const auto product=profileDirectory(root,DataProfile::product);
+    const auto prepare=[&](std::string id,std::string declaration){
+        const auto folder=plugins/id;
+        fs::create_directories(folder);
+        fs::copy_file(program,folder/"plugin.exe",fs::copy_options::overwrite_existing);
+        write(folder/"mode.txt","state");
+        write(folder/"plugin.json",manifest(id,"plugin.exe",declaration));
+        return loadPluginManifest(folder);
+    };
+    const std::string settings=R"(,"settings":{"schemaVersion":1,"fields":[
+      {"key":"greeting","label":"Greeting","type":"string","default":"initial","maxLength":16},
+      {"key":"on","label":"On","type":"boolean","default":true},
+      {"key":"scale","label":"Scale","type":"number","default":1.25,"minimum":1,"maximum":2},
+      {"key":"count","label":"Count","type":"integer","default":2,"minimum":1,"maximum":5},
+      {"key":"mode","label":"Mode","type":"enum","default":"full","choices":["full","short"]}
+    ]})";
+    auto loaded=prepare("test.state.opted",R"(,"permissions":["events:theme"])"+settings);
+    require(loaded.manifest&&loaded.manifest->settings,"state settings declaration");
+    auto& plugin=*loaded.manifest;
+    auto defaults=loadPluginValues(profile,plugin);
+    require(defaults.values.size()==5&&std::get<std::wstring>(defaults.values[0])==L"initial","settings defaults");
+    defaults.values[0]=std::wstring(L"saved");
+    auto invalid=defaults.values;
+    invalid[1]=std::wstring(L"true");
+    require(!savePluginValues(profile,plugin,invalid),"settings type refused");
+    invalid=defaults.values;
+    invalid[3]=2.5;
+    require(!savePluginValues(profile,plugin,invalid),"fraction refused for integer");
+    require(savePluginValues(profile,plugin,defaults.values),"settings saved");
+    require(loadPluginValues(profile,plugin).values==defaults.values&&
+        loadPluginValues(product,plugin).values!=defaults.values,"settings profile isolation");
+    auto revised=plugin;
+    revised.settings->fields.pop_back();
+    auto extra=revised.settings->fields.back();
+    extra.key=L"new";
+    revised.settings->fields.push_back(extra);
+    require(loadPluginValues(profile,revised).values==std::vector<PluginValue>{
+        std::wstring(L"saved"),true,1.25,2.0,2.0},"same-version added and removed keys");
+    ++revised.settings->version;
+    require(std::get<std::wstring>(loadPluginValues(profile,revised).values[0])==L"initial","new schema defaults");
+
+    auto newer=defaults.values;
+    newer[0]=std::wstring(L"new");
+    require(savePluginValues(profile,plugin,newer),"settings backup generation");
+    write(profile/"plugin-settings"/"test.state.opted.json","broken");
+    const auto recovered=loadPluginValues(profile,plugin);
+    require(recovered.recovered&&recovered.values==defaults.values,"settings recovered from backup");
+    const auto blocked=root/"blocked";
+    write(blocked,"file");
+    require(!savePluginValues(blocked,plugin,newer)&&loadPluginValues(profile,plugin).values==defaults.values,
+        "save failure does not apply values");
+    require(!pluginApproved(profile,plugin)&&approvePlugin(profile,plugin)&&pluginApproved(profile,plugin)&&
+        !pluginApproved(product,plugin),"approval is explicit and profile-scoped");
+    auto unapproved=plugin;
+    unapproved.permissions.push_back(L"events:media");
+    require(!pluginApproved(profile,unapproved),"changed permissions require new approval");
+    require(!prepare("test.state.bad",R"(,"settings":{"schemaVersion":1,"fields":[{"key":"bad","label":"bad",
+        "type":"integer","default":2.5}]})").manifest,"invalid settings definition rejected");
+    require(prepare("test.state.minimal","").manifest.has_value(),"legacy manifest");
+
+    const auto shows=[&](PluginManager& manager,std::wstring_view id,std::wstring_view caption){
+        for(const auto& status:manager.status())
+            if(status.id==id)return status.items.size()==1&&status.items[0].text==caption;
+        return false;
+    };
+    PluginManager manager(plugins,[]{},quick(),{},profile);
+    manager.setTheme({true,false,RGB(1,2,3)});
+    manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
+    require(eventually([&]{return shows(manager,L"test.state.opted",L"saved light #010203")&&
+        shows(manager,L"test.state.minimal",L"none none");}),"initial settings and permitted theme before first render");
+    manager.setTheme({false,true,RGB(16,32,48)});
+    require(eventually([&]{return shows(manager,L"test.state.opted",L"saved contrast #102030");}),"changed theme");
+    require(savePluginValues(profile,plugin,newer),"update persisted");
+    manager.settingsChanged(plugin.id);
+    require(eventually([&]{return shows(manager,L"test.state.opted",L"new contrast #102030");}),"settings delivered after save");
+    uint64_t generation=0;
+    for(const auto& view:manager.status())if(view.id==plugin.id)generation=view.generation;
+    manager.restart(plugin.id);
+    require(eventually([&]{
+        for(const auto& view:manager.status())if(view.id==plugin.id&&view.generation!=generation)
+            return shows(manager,L"test.state.opted",L"new contrast #102030");
+        return false;
+    }),"state after target restart");
+}
+
+
 int wmain(int argc, wchar_t** argv) {
     require(argc == 7, "expected: test-plugin hello counter samples-folder scratch-folder wire-fixture-folder");
     winrt::init_apartment();
@@ -520,5 +610,6 @@ int wmain(int argc, wchar_t** argv) {
     checkLogBudget();
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkIndependent(argv[1], scratch / L"independence");
+    checkState(argv[1], scratch / L"state");
     return 0;
 }

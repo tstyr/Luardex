@@ -39,12 +39,14 @@ class PluginManager {
 public:
     // changed may run on an owner or the coordinator after status() would answer differently; it must only post
     // a message or signal, not call back into the manager. logged calls are serialized.
-    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={});
+    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={},fs::path profile={});
     ~PluginManager(); // Stops every plugin and waits for the worker.
     PluginManager(const PluginManager&)=delete;
     PluginManager& operator=(const PluginManager&)=delete;
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
+    void setTheme(PluginTheme theme);
+    void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
     void press(std::wstring id,std::wstring button,uint64_t generation=0); // Tells a running plugin that its button was pressed.
@@ -57,6 +59,7 @@ private:
 
     const fs::path root_;
     const PluginLimits limits_;
+    const fs::path profile_;
     const PluginLogSink logged_;
     HANDLE wake_{};
     mutable std::mutex mutex_;
@@ -67,7 +70,9 @@ private:
     struct Press { uint64_t generation; std::wstring button; };
     std::vector<Press> pressed_;
     std::vector<std::wstring> restart_;
-    bool retry_{};
+    std::optional<PluginTheme> theme_;
+    std::vector<std::wstring> reloadSettings_;
+    bool retry_{},themeDirty_{};
     std::atomic<bool> quit_{};
     std::thread worker_;
 };

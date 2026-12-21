@@ -93,7 +93,7 @@ void App::drawPluginButton(const ButtonPaint& paint) {
     const auto& shown=pluginSlots[static_cast<size_t>(paint.id-pluginButtonBase)];
     if(shown.plugin.empty())return;
     const auto& c=paint.colors;
-    const auto color=shown.item.color?*shown.item.color:c.text;
+    const auto color=!contrast&&shown.item.color?*shown.item.color:c.text;
     auto box=paint.cardBox;
     box.top+=p(3);box.bottom-=p(3);
     const UINT centered=DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS;
