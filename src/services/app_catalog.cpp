@@ -3,6 +3,8 @@
 #include <knownfolders.h>
 #include <propkey.h>
 #include <shobjidl.h>
+#include <atomic>
+#include <thread>
 
 namespace dx {
 std::vector<AppItem> installedApps() {
@@ -32,12 +34,13 @@ std::vector<AppItem> installedApps() {
     return result;
 }
 namespace {
-struct StartMenuShortcut {
-    AppItem item;
-    std::wstring appId;
+// One Start menu entry in the order the old single-pass walk produced it: a folder follows its contents.
+struct StartMenuEntry {
+    fs::path path;
+    std::wstring title,target,group,appId;
+    bool folder{};
 };
-void collectStartMenu(const fs::path& directory,const fs::path& group,std::vector<StartMenuShortcut>& shortcuts,
-    std::vector<AppItem>& folders) {
+void gatherStartMenu(const fs::path& directory,const fs::path& group,std::vector<StartMenuEntry>& entries) {
     std::error_code error;
     fs::directory_iterator entry(directory,fs::directory_options::skip_permission_denied,error),end;
     for(;!error&&entry!=end;entry.increment(error)){
@@ -50,30 +53,42 @@ void collectStartMenu(const fs::path& directory,const fs::path& group,std::vecto
         if(!folder&&!equal(extension,L".lnk")&&!equal(extension,L".url")&&!equal(extension,L".appref-ms"))continue;
 
         const auto relative=group/path.filename();
-        const auto target=folder?relative.wstring():path.wstring();
-        const auto parent=group.wstring();
-        std::wstring title=folder?path.filename().wstring():path.stem().wstring();
-        std::wstring appId;
-        ComPtr<IShellItem2> item;
-        if(SUCCEEDED(SHCreateItemFromParsingName(path.c_str(),nullptr,IID_PPV_ARGS(&item)))){
-            PWSTR value{};
-            if(SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY,&value))&&value)title=value;
-            CoTaskMemFree(value);
-            value=nullptr;
-            if(!folder&&SUCCEEDED(item->GetString(PKEY_AppUserModel_ID,&value))&&value&&*value)
-                appId=L"shell:AppsFolder\\"+std::wstring(value);
-            CoTaskMemFree(value);
-        }
-        if(folder){
-            collectStartMenu(path,relative,shortcuts,folders);
-            const auto duplicate=std::any_of(folders.begin(),folders.end(),[&](const AppItem& prior){
-                return equal(prior.target,target);
-            });
-            if(!duplicate)folders.push_back({std::move(title),target,AppKind::folder,parent});
-        }else{
-            shortcuts.push_back({{std::move(title),target,AppKind::application,parent},std::move(appId)});
-        }
+        StartMenuEntry found{path,folder?path.filename().wstring():path.stem().wstring(),
+            folder?relative.wstring():path.wstring(),group.wstring(),{},folder};
+        if(folder)gatherStartMenu(path,relative,entries);
+        entries.push_back(std::move(found));
     }
+}
+// Asking the shell for a shortcut's display name and AppUserModelID costs several milliseconds each,
+// so the entries are resolved on a few short-lived threads instead of one after another.
+void resolveStartMenu(StartMenuEntry& found) {
+    ComPtr<IShellItem2> item;
+    if(FAILED(SHCreateItemFromParsingName(found.path.c_str(),nullptr,IID_PPV_ARGS(&item))))return;
+    PWSTR value{};
+    if(SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY,&value))&&value)found.title=value;
+    CoTaskMemFree(value);
+    value=nullptr;
+    if(!found.folder&&SUCCEEDED(item->GetString(PKEY_AppUserModel_ID,&value))&&value&&*value)
+        found.appId=L"shell:AppsFolder\\"+std::wstring(value);
+    CoTaskMemFree(value);
+}
+void resolveStartMenu(std::vector<StartMenuEntry>& entries) {
+    const auto workers=std::min<size_t>(std::clamp(std::thread::hardware_concurrency(),2u,8u),entries.size());
+    std::atomic<size_t> next{0};
+    const auto run=[&]{
+        for(size_t at;(at=next.fetch_add(1))<entries.size();)resolveStartMenu(entries[at]);
+    };
+    std::vector<std::jthread> threads;
+    for(size_t i=1;i<workers;++i){
+        try{
+            threads.emplace_back([&]{
+                const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                try{run();}catch(...){}
+                if(SUCCEEDED(apartment))CoUninitialize();
+            });
+        }catch(...){break;}
+    }
+    run(); // This thread works too, so a failed thread start only slows the scan.
 }
 void appendStartMenuFolders(std::vector<AppItem>& items,std::vector<AppItem>& folders) {
     const auto containsGroup=[](std::wstring_view folder,std::wstring_view group){
@@ -96,15 +111,32 @@ void appendStartMenuFolders(std::vector<AppItem>& items,std::vector<AppItem>& fo
     for(auto& folder:folders)items.push_back(std::move(folder));
 }
 }
-std::vector<AppItem> startMenuApps(std::vector<AppItem> apps) {
-    std::vector<StartMenuShortcut> shortcuts;
-    std::vector<AppItem> folders;
+StartMenuScan scanStartMenu() {
+    std::vector<StartMenuEntry> entries;
     for(const auto* location:{&FOLDERID_Programs,&FOLDERID_CommonPrograms}){
         PWSTR directory{};
         if(SUCCEEDED(SHGetKnownFolderPath(*location,KF_FLAG_DEFAULT,nullptr,&directory))&&directory)
-            collectStartMenu(directory,{},shortcuts,folders);
+            gatherStartMenu(directory,{},entries);
         CoTaskMemFree(directory);
     }
+    resolveStartMenu(entries);
+    StartMenuScan scan;
+    for(auto& entry:entries){
+        if(entry.folder){
+            const auto duplicate=std::any_of(scan.folders.begin(),scan.folders.end(),[&](const AppItem& prior){
+                return equal(prior.target,entry.target);
+            });
+            if(!duplicate)scan.folders.push_back({std::move(entry.title),entry.target,AppKind::folder,entry.group});
+        }else{
+            scan.shortcuts.push_back({{std::move(entry.title),std::move(entry.target),AppKind::application,
+                std::move(entry.group)},std::move(entry.appId)});
+        }
+    }
+    return scan;
+}
+std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps) {
+    auto& shortcuts=scan.shortcuts;
+    auto& folders=scan.folders;
     std::stable_partition(shortcuts.begin(),shortcuts.end(),[](const StartMenuShortcut& shortcut){
         return shortcut.item.group.empty();
     });
@@ -138,6 +170,20 @@ std::vector<AppItem> startMenuApps(std::vector<AppItem> apps) {
             right.name.c_str(),-1,nullptr,nullptr,0)==CSTR_LESS_THAN;
     });
     return items;
+}
+std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu) {
+    std::unordered_map<std::wstring,std::vector<std::wstring>> icons;
+    for(const auto& item:menu){
+        if(item.kind!=AppKind::application)continue;
+        auto group=std::wstring_view(item.group);
+        while(!group.empty()){
+            auto& children=icons[std::wstring(group)];
+            if(children.size()<4)children.push_back(item.target);
+            const auto delimiter=group.rfind(L'\\');
+            group=delimiter==std::wstring_view::npos?std::wstring_view{}:group.substr(0,delimiter);
+        }
+    }
+    return icons;
 }
 bool launchTarget(const std::wstring& target) {
     const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
