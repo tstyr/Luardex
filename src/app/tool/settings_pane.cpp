@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/tool/settings_choices.h"
 
 namespace dx {
 namespace {
@@ -41,6 +42,12 @@ struct App::SettingsPageBuilder {
     void change(const wchar_t* name,const wchar_t* caption,int id) {
         auto control=action(caption,id);
         SetPropW(control,L"DesktopExtension.SettingCommand",reinterpret_cast<HANDLE>(1));
+        add(49,SettingsColumns::action,true,{label(name),control});
+    }
+
+    void choice(const wchar_t* name,std::wstring_view caption,int id) {
+        auto control=action(caption,id);
+        SetPropW(control,settingChoice,reinterpret_cast<HANDLE>(1));
         add(49,SettingsColumns::action,true,{label(name),control});
     }
 
@@ -115,19 +122,19 @@ struct App::SettingsPageBuilder {
         segments({selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
         group(L"アクセントカラー");
-        const wchar_t* colors[]{L"ミント",L"青磁",L"アンバー",L"アイリス"};
-        change(L"アクセント",colors[app.cfg.tint],51);
+        choice(L"アクセント",accentChoices[app.cfg.tint],51);
         group(L"壁紙連動");
         toggle(L"壁紙からアクセントを取得",58,app.cfg.wallAccent);
         group(L"サイズと形状");
-        change(L"インターフェイス倍率", (std::to_wstring(app.cfg.uiScale)+L"%").c_str(),47);
+        choice(L"インターフェイス倍率",std::to_wstring(app.cfg.uiScale)+L"%",47);
         sliderRow(L"角丸",60,16,32,app.cfg.corner,L" DIP");
         sliderRow(L"モジュールの余白",61,6,16,app.cfg.spacing,L" DIP");
         sliderRow(L"素材の不透明度",62,75,100,app.cfg.surfaceOpacity,L"%");
         group(L"アニメーション");
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
         group(L"フォント");
-        change(L"表示フォント",app.cfg.face.c_str(),52);
+        const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
+        choice(L"表示フォント",face,52);
     }
 
     void bar() {
@@ -700,13 +707,21 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
     const bool command=GetPropW(paint.window,L"DesktopExtension.SettingCommand")!=nullptr;
+    const bool choice=GetPropW(paint.window,settingChoice)!=nullptr;
     if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
-    if(command){
-        const int x=std::max(2L,r.right-p(150));
-        RECT face{x,p(5),r.right-p(5),r.bottom-p(5)};
+    if(command||choice){
+        const auto face=settingFieldFace(r,p(150),p(5));
         ui::card(dc,face,p(7),isHover||pressed?c.hover:c.raised,focused?c.focus:CLR_INVALID);
-        surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(22),face.bottom},smallFont,tint);
-        ui::icon(dc,Glyph::chevron,symbolAt(face.right-p(19),(height(r)-p(13))/2,p(13)),c.quiet);
+        surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(choice?24:10),face.bottom},smallFont,tint);
+        if(choice){
+            const int x=face.right-p(12),y=(face.top+face.bottom)/2;
+            const POINT arrow[]{{x-p(4),y-p(2)},{x,y+p(2)},{x+p(4),y-p(2)}};
+            if(const auto pen=CreatePen(PS_SOLID,std::max(1,p(1)),c.quiet)){
+                const auto previous=SelectObject(dc,pen);
+                if(previous){Polyline(dc,arrow,3);SelectObject(dc,previous);}
+                DeleteObject(pen);
+            }
+        }
         return;
     }
     if(chosen||isHover||pressed||focused)

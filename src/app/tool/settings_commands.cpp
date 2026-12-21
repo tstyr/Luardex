@@ -1,9 +1,40 @@
 #include "app/app.h"
+#include "app/tool/settings_choices.h"
 #include "graphics/control_input.h"
 
 namespace dx {
 namespace {
 constexpr int recolorFade=220;
+
+int chooseSetting(HWND tool,HWND control,const std::vector<std::wstring>& labels,int selected,
+    int maximumWidth,int inset,bool animate) {
+    RECT bounds{};
+    if(!control||!IsWindowVisible(control)||!GetWindowRect(control,&bounds))return -1;
+    const auto menu=CreatePopupMenu();
+    if(!menu){log(L"Could not create settings choice menu");return -1;}
+    for(size_t i=0;i<labels.size();++i){
+        std::wstring caption;
+        for(const auto ch:labels[i]){
+            if(ch==L'&')caption.push_back(ch);
+            caption.push_back(ch);
+        }
+        const auto checked=static_cast<int>(i)==selected?MF_CHECKED:MF_UNCHECKED;
+        if(!AppendMenuW(menu,MF_STRING|checked,i+1,caption.c_str())){
+            log(L"Could not add a settings choice");
+            DestroyMenu(menu);
+            return -1;
+        }
+    }
+    const auto face=settingFieldFace(bounds,maximumWidth,inset);
+    TPMPARAMS placement{sizeof(placement),face};
+    const UINT motion=animate?TPM_VERPOSANIMATION:TPM_NOANIMATION;
+    const auto choice=TrackPopupMenuEx(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN|motion,
+        face.right,face.bottom,tool,&placement);
+    DestroyMenu(menu);
+    // The menu runs its own message loop, during which the settings page can be closed or rebuilt.
+    if(!IsWindow(control)||choice<=0||static_cast<size_t>(choice)>labels.size()||choice-1==selected)return -1;
+    return choice-1;
+}
 }
 
 void App::settingsCommand(int id,int event) {
@@ -157,6 +188,11 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
 }
 
 bool App::handleAppearanceSettings(int id,SettingsChange& change) {
+    const auto choose=[&](const std::vector<std::wstring>& labels,int selected) {
+        if(toolType!=Tool::settings||page!=1||!settingsBody.window)return -1;
+        return chooseSetting(tool,GetDlgItem(settingsBody.window,setting+id),labels,selected,
+            p(150),p(5),animationsEnabled());
+    };
     switch(id){
     case 6:case 7:
         beginToolFade(recolorFade);cfg.glass=id==6;material();change.changed=true;
@@ -167,16 +203,33 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         change.rebuild=updateSettingsSelection({{8,!cfg.systemTheme&&cfg.light},{9,!cfg.systemTheme&&!cfg.light},{57,cfg.systemTheme}});
         break;
     case 10:cfg.reduceMotion=!cfg.reduceMotion;change.changed=true;break;
-    case 47:cfg.uiScale=cfg.uiScale>=120?90:cfg.uiScale+10;change.changed=true;break;
+    case 47:{
+        std::vector<int> values(scaleChoices.begin(),scaleChoices.end());
+        const auto current=std::lower_bound(values.begin(),values.end(),cfg.uiScale);
+        const int selected=static_cast<int>(current-values.begin());
+        if(current==values.end()||*current!=cfg.uiScale)values.insert(current,cfg.uiScale);
+        std::vector<std::wstring> labels;
+        for(const auto value:values)labels.push_back(std::to_wstring(value)+L"%");
+        if(const auto at=choose(labels,selected);at>=0){cfg.uiScale=values[at];change.changed=true;}
+        break;
+    }
     case 48:cfg.corner=cfg.corner>=28?16:cfg.corner+3;change.changed=true;break;
     case 49:cfg.spacing=cfg.spacing>=16?6:cfg.spacing+2;change.changed=true;break;
     case 50:beginToolFade(recolorFade);cfg.surfaceOpacity=cfg.surfaceOpacity>=97?80:cfg.surfaceOpacity+5;material();change.changed=true;break;
-    case 51:cfg.tint=(cfg.tint+1)%4;change.changed=true;break;
-    case 52:
-        if(cfg.face==L"Segoe UI")cfg.face=L"Yu Gothic UI";
-        else if(cfg.face==L"Yu Gothic UI")cfg.face=L"Meiryo UI";
-        else cfg.face=L"Segoe UI";
-        change.changed=true;break;
+    case 51:{
+        const std::vector<std::wstring> labels(accentChoices.begin(),accentChoices.end());
+        if(const auto at=choose(labels,cfg.tint);at>=0){cfg.tint=at;change.changed=true;}
+        break;
+    }
+    case 52:{
+        std::vector<std::wstring> labels(fontChoices.begin(),fontChoices.end());
+        const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
+        const auto current=std::find(labels.begin(),labels.end(),face);
+        const int selected=static_cast<int>(current-labels.begin());
+        if(current==labels.end())labels.emplace_back(face);
+        if(const auto at=choose(labels,selected);at>=0){cfg.face=labels[at];change.changed=true;}
+        break;
+    }
     case 58:
         beginToolFade(recolorFade);
         cfg.wallAccent=!cfg.wallAccent;
