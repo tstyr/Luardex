@@ -665,7 +665,9 @@ void App::drawSettingToggle(const ButtonPaint& paint) {
         ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):enabled?1.0:0.0;
     const auto onKnob=lightTheme()?c.card:c.base;
     ui::card(dc,{x,y,x+p(38),y+p(21)},p(11),ui::mix(c.track,c.accent,at));
-    const int knob=x+p(3)+static_cast<int>(std::lround(at*p(16)));
+    // Each end is rounded on its own, as it was before the slide, so a still toggle is unchanged at any scale.
+    const int knobOff=x+p(3),knobOn=x+p(19);
+    const int knob=knobOff+static_cast<int>(std::lround(at*(knobOn-knobOff)));
     ui::card(dc,symbolAt(knob,y+p(3),p(15)),p(8),ui::mix(c.card,onKnob,at));
 }
 
