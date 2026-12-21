@@ -231,23 +231,64 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
     switch(id){
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
-        auto at=toolList?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
-        if(at<0||static_cast<size_t>(at)>=cfg.modules.size())return true;
-        if(id==12&&at>0){std::swap(cfg.modules[at],cfg.modules[at-1]);--at;change.changed=true;}
-        if(id==13&&static_cast<size_t>(at+1)<cfg.modules.size()){std::swap(cfg.modules[at],cfg.modules[at+1]);++at;change.changed=true;}
-        if(id==14&&cfg.modules[at]!=5&&cfg.modules[at]!=7){cfg.modules.erase(cfg.modules.begin()+at);change.changed=true;}
-        if(change.changed){buildTool();if(toolList)SendMessageW(toolList,LB_SETCURSEL,at,0);change.rebuild=false;}
+        if(!toolList)return true;
+        const int at=static_cast<int>(SendMessageW(toolList,LB_GETCURSEL,0,0));
+        const int count=static_cast<int>(cfg.modules.size());
+        if(at<0||at>=count)return true;
+        const int top=static_cast<int>(SendMessageW(toolList,LB_GETTOPINDEX,0,0));
+        const int module=cfg.modules[at];
+        int selected=at;
+        if(id==14){
+            if(module==5||module==7)return true;
+            if(SendMessageW(toolList,LB_DELETESTRING,at,0)==LB_ERR){
+                log(L"Could not remove the row from the module list");
+                return true;
+            }
+            cfg.modules.erase(cfg.modules.begin()+at);
+            selected=std::min(at,count-2);
+        }else{
+            selected=at+(id==12?-1:1);
+            if(selected<0||selected>=count)return true;
+            // Insert before deleting so a failed allocation leaves the order intact.
+            const int insert=selected+(selected>at);
+            if(SendMessageW(toolList,LB_INSERTSTRING,insert,reinterpret_cast<LPARAM>(modules[module-1]))<0){
+                log(L"Could not insert the row into the module list");
+                return true;
+            }
+            if(SendMessageW(toolList,LB_DELETESTRING,at+(insert<=at),0)==LB_ERR){
+                log(L"Could not move the row in the module list");
+                buildTool();
+                return true;
+            }
+            std::swap(cfg.modules[at],cfg.modules[selected]);
+        }
+        // Select after restoring the viewport so a move across its edge scrolls only as needed.
+        if(selected>=0)SendMessageW(toolList,LB_SETTOPINDEX,std::min(top,static_cast<int>(cfg.modules.size())-1),0);
+        SendMessageW(toolList,LB_SETCURSEL,selected,0);
+        change.changed=true;
+        change.rebuild=false;
         break;
     }
     case 15:{
+        const auto orderList=toolList;
+        if(!orderList)return true;
         HMENU menu=CreatePopupMenu();
+        if(!menu){log(L"Could not create the module menu");return true;}
         for(int i=1;i<=9;++i)
             if(i!=retiredWallpaperModule&&std::find(cfg.modules.begin(),cfg.modules.end(),i)==cfg.modules.end())
                 AppendMenuW(menu,MF_STRING,i,modules[i-1]);
         POINT cursor{};GetCursorPos(&cursor);
         int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,tool,nullptr);
         DestroyMenu(menu);
-        if(choice){cfg.modules.push_back(choice);change.changed=true;}break;
+        if(choice&&toolList==orderList){
+            const auto row=SendMessageW(orderList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[choice-1]));
+            if(row<0){log(L"Could not add the row to the module list");return true;}
+            cfg.modules.push_back(choice);
+            SendMessageW(orderList,LB_SETCURSEL,row,0);
+            change.changed=true;
+            change.rebuild=false;
+        }
+        break;
     }
     case 22:cfg.showMedia=!cfg.showMedia;change.changed=true;break;
     case 25:cfg.showMetrics=!cfg.showMetrics;change.changed=true;break;
