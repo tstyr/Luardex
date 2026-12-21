@@ -55,6 +55,10 @@ void App::settingsCommand(int id,int event) {
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         return;
     }
+    if(page==debugPage&&id==debugHideSetting){
+        if(debugMenuShown())toggleDebugMenu();
+        return;
+    }
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
@@ -170,6 +174,8 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
+        // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
+        next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
         syncTrayApps();
         if(write&&!cfg.replaceFile(file))

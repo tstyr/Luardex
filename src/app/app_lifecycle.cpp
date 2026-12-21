@@ -34,6 +34,8 @@ void App::init() {
         if(id!=retiredWallpaperModule)barItems[i].button=button(bar,modules[i],id,0,0,0);
     }
     if (!safe) imeIndicator.button=child(bar,L"STATIC",L"",imeIndicatorId,0,0,0,0,SS_OWNERDRAW,false);
+    // Hidden at size 0 until the debug menu is unlocked; the product profile has no such window.
+    if(dataProfile()==DataProfile::development)debugButton.button=button(bar,L"デバッグ",debugButtonId,0,0,0);
     createTrayButtons();
     syncTrayApps();
     material();
@@ -247,6 +249,7 @@ bool App::handleSearchKey(const MSG& msg) {
 }
 
 bool App::handleInput(const MSG& msg) {
+    if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType==Tool::search&&toolList&&msg.hwnd==toolList){
         const auto item=SendMessageW(toolList,LB_ITEMFROMPOINT,0,msg.lParam);
