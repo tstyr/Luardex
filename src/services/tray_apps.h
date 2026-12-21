@@ -37,6 +37,9 @@ struct TrayItem {
     std::vector<int> id;
     std::shared_ptr<const TrayIcon> icon;
     HWND source{};
+    // Recorded by Windows but not shown on the taskbar. It cannot be invoked; the standard list of hidden
+    // icons is opened for it instead.
+    bool hidden{};
 };
 
 struct TraySnapshot {
@@ -57,7 +60,11 @@ public:
     void start(HWND owner,UINT changed);
     void stop();
     void refresh();
+    // Also reads the icons Windows recorded, to list the hidden ones. Meant for when the list opens.
+    void refreshHidden();
     void invoke(const TrayItem& item);
+    // Presses the standard "show hidden icons" button once the taskbar can be reached, for a short while.
+    void openHiddenIcons();
     std::shared_ptr<const TraySnapshot> snapshot() const;
 
 private:

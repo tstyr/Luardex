@@ -262,7 +262,7 @@ void App::changePanel(bool changingTab) {
     if(panel==Panel::tray){
         trayPage=0;
         SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
-        trayApps.refresh();
+        trayApps.refreshHidden();
     }
     if(panel==Panel::notice&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     if(panel==Panel::media)SetTimer(bar,mediaTimer,230,nullptr);

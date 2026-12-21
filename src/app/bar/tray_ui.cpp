@@ -65,7 +65,8 @@ int App::measureTrayButtons(int total,int maximum) {
         const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
         int slot=0;
         for(int index=0;index<count&&slot<trayIconSlots&&total+p(32)+p(38)<=maximum;++index){
-            if(!traySnapshot->items[index].icon)continue;
+            // Hidden icons stay in the list, as Windows keeps them off its taskbar too.
+            if(!traySnapshot->items[index].icon||traySnapshot->items[index].hidden)continue;
             auto& button=trayButtons[slot];
             button.pos=total-p(cfg.spacing);
             button.size=p(32);
@@ -162,6 +163,8 @@ void App::updateTrayPeek() {
 }
 
 void App::activateTrayItem(const TrayItem& item) {
+    // A hidden icon is opened from the standard list of hidden icons, on the taskbar shown for it.
+    if(item.hidden){showSystemTray();trayApps.openHiddenIcons();return;}
     if(!item.invokable){showSystemTray();return;}
     trayApps.invoke(item);
     setPanel(Panel::closed);
@@ -300,7 +303,10 @@ bool App::drawTrayButton(const DRAWITEMSTRUCT& item,HWND parent,COLORREF backgro
     }else if(const auto* entry=trayItem(trayPage*trayPageRows+panelId-trayRowFirst)){
         const int size=p(18);
         if(entry->icon)entry->icon->draw(dc,symbolAt(p(11),middle-size/2,size),iconColors);
-        surfaceText(dc,entry->name,{p(entry->icon?38:11),0,r.right-p(11),r.bottom},font,color.text);
+        const int mark=entry->hidden?p(52):0;
+        surfaceText(dc,entry->name,{p(entry->icon?38:11),0,r.right-p(11)-mark,r.bottom},font,color.text);
+        if(mark)ui::label(dc,L"非表示",{r.right-p(11)-mark,0,r.right-p(11),r.bottom},smallFont,color.quiet,
+            DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     return true;
 }

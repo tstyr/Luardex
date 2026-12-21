@@ -29,7 +29,7 @@ add_executable(DesktopExtension WIN32
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
-  src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
+  src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
@@ -212,14 +212,23 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigProfiles/$<CONFIG>" --profiles)
   set_tests_properties(window-geometry config-data config-profile-isolation PROPERTIES TIMEOUT 30)
 
-  add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp)
+  add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp)
   target_compile_features(TrayAppScenario PRIVATE cxx_std_20)
   target_compile_definitions(TrayAppScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(TrayAppScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET TrayAppScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(TrayAppScenario PRIVATE uiautomationcore ole32 oleaut32 msimg32 shell32 user32 gdi32)
+  target_link_libraries(TrayAppScenario PRIVATE uiautomationcore ole32 oleaut32 msimg32 shell32 user32 gdi32 advapi32 propsys uuid windowscodecs)
   add_test(NAME tray-apps COMMAND TrayAppScenario --self-test)
   set_tests_properties(tray-apps PROPERTIES TIMEOUT 30)
+
+  add_executable(TrayRegistryScenario tests/TrayRegistryScenario.cpp)
+  target_include_directories(TrayRegistryScenario PRIVATE src)
+  target_compile_features(TrayRegistryScenario PRIVATE cxx_std_20)
+  target_compile_definitions(TrayRegistryScenario PRIVATE NOMINMAX)
+  target_compile_options(TrayRegistryScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET TrayRegistryScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME tray-registry COMMAND TrayRegistryScenario)
+  set_tests_properties(tray-registry PROPERTIES TIMEOUT 30)
 
   add_executable(ControlInputScenario tests/ControlInputScenario.cpp src/graphics/glass.cpp
     src/services/ime_status.cpp src/resources/app.manifest)
