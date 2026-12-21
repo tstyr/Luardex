@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <mutex>
+#include <stdexcept>
 #include <string>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -22,12 +24,18 @@ inline constexpr int apiVersion = wire::apiVersion;
 // What to draw. The host accepts at most 8 items.
 class Items {
 public:
-    Items& text(std::wstring_view value) { return add(L"text", [&](JsonObject& item) { set(item, L"text", value); }); }
+    Items& text(std::wstring_view value) {
+        if (!wire::itemText(value, wire::textUnits)) throw std::invalid_argument("invalid text item");
+        return add(L"text", [&](JsonObject& item) { set(item, L"text", value); });
+    }
     // One glyph of the Windows icon fonts, U+E000 to U+F8FF.
     Items& icon(wchar_t glyph) {
+        if (glyph < 0xE000 || glyph > 0xF8FF) throw std::invalid_argument("invalid icon glyph");
         return add(L"icon", [&](JsonObject& item) { set(item, L"glyph", std::wstring_view(&glyph, 1)); });
     }
     Items& number(double value, std::wstring_view unit = {}) {
+        if (!std::isfinite(value)) throw std::invalid_argument("non-finite number item");
+        if (!unit.empty() && !wire::itemText(unit, wire::unitUnits)) throw std::invalid_argument("invalid number unit");
         return add(L"number", [&](JsonObject& item) {
             item.SetNamedValue(L"value", JsonValue::CreateNumberValue(value));
             if (!unit.empty()) set(item, L"unit", unit);
@@ -35,6 +43,8 @@ public:
     }
     // id: 1 to 32 characters of a-z, 0-9, dot, hyphen or underscore. It comes back in action().
     Items& button(std::wstring_view id, std::wstring_view label) {
+        if (!wire::buttonId(id)) throw std::invalid_argument("invalid button id");
+        if (!wire::itemText(label, wire::labelUnits)) throw std::invalid_argument("invalid button label");
         return add(L"button", [&](JsonObject& item) {
             set(item, L"id", id);
             set(item, L"label", label);
@@ -47,6 +57,7 @@ private:
         item.SetNamedValue(key, JsonValue::CreateStringValue(winrt::hstring(value)));
     }
     Items& add(std::wstring_view type, const std::function<void(JsonObject&)>& fill) {
+        if (list_.Size() >= wire::maxItems) throw std::invalid_argument("more than eight render items");
         JsonObject item;
         set(item, L"type", type);
         fill(item);
@@ -64,7 +75,13 @@ struct Plugin {
 
 inline void write(const JsonObject& message) {
     message.SetNamedValue(L"jsonrpc", JsonValue::CreateStringValue(L"2.0"));
-    std::cout << winrt::to_string(message.Stringify()) << '\n' << std::flush;
+    auto bytes = winrt::to_string(message.Stringify());
+    if (bytes.size() > wire::lineBytes || wire::tooDeep(bytes)) throw std::length_error("invalid output frame");
+    bytes.push_back('\n');
+    static std::mutex output;
+    const std::lock_guard lock(output);
+    std::cout.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).flush();
+    if (!std::cout) throw std::runtime_error("plugin output closed");
 }
 inline void notify(std::wstring_view method, const JsonObject& params = JsonObject{}) {
     JsonObject message;
@@ -73,6 +90,10 @@ inline void notify(std::wstring_view method, const JsonObject& params = JsonObje
     write(message);
 }
 inline void log(std::wstring_view text) {
+    if (text.size() > 512) {
+        text = text.substr(0, 512);
+        if (text.back() >= 0xD800 && text.back() <= 0xDBFF) text.remove_suffix(1);
+    }
     JsonObject params;
     params.SetNamedValue(L"message", JsonValue::CreateStringValue(winrt::hstring(text)));
     notify(L"log", params);
@@ -81,13 +102,21 @@ inline void log(std::wstring_view text) {
 inline void invalidate() { notify(L"invalidate"); }
 
 // Serves the host until it says to stop or goes away. Return its result from main().
-inline int run(const Plugin& plugin) {
-    winrt::init_apartment();
-    _setmode(_fileno(stdin), _O_BINARY);
-    _setmode(_fileno(stdout), _O_BINARY);
+inline int run(const Plugin& plugin) try {
+    struct Apartment {
+        Apartment() { winrt::init_apartment(); }
+        ~Apartment() { winrt::uninit_apartment(); }
+    } apartment;
+    if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
     bool initialized = false;
     std::string line;
-    while (std::getline(std::cin, line)) {
+    while (std::cin) {
+        line.clear();
+        int byte;
+        while ((byte = std::cin.get()) != '\n' && byte != std::char_traits<char>::eof()) {
+            if (line.size() <= wire::lineBytes + 1) line.push_back(static_cast<char>(byte));
+        }
+        if (byte != '\n') break; // EOF without a frame terminator.
         const auto message = wire::parse(line);
         if (!message) continue;
         const auto& [kind, id, method, params] = *message;
@@ -130,6 +159,9 @@ inline int run(const Plugin& plugin) {
             } else {
                 code = -32601; reason = L"Method not found";
             }
+        } catch (const std::invalid_argument& invalid) {
+            log(winrt::to_hstring(invalid.what()));
+            code = -32603; reason = L"Render item validation failed";
         } catch (...) {
             code = -32603; reason = L"Request callback or parameters failed";
         }
@@ -142,5 +174,7 @@ inline int run(const Plugin& plugin) {
         write(reply);
     }
     return 0;
+} catch (...) {
+    return 1;
 }
 }

@@ -20,6 +20,8 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 - ステータス、メディア、クイック操作、テーマ、外部サービス、ランチャーの各種類
 - プラグインごとの設定の保存、C++ 以外の SDK
 
+[独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md)
+
 ## アプリで使う
 
 1. 設定の「プラグイン」で「フォルダーを開く」を押します（`%LOCALAPPDATA%\DesktopExtension\plugins`）。

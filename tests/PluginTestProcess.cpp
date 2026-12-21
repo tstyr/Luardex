@@ -125,8 +125,11 @@ int main(int argc, char** argv) {
             if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
             if (mode == "logs") luardex::log(L"drawn\r\nsecond\tline");
             luardex::Items items;
-            if (mode == "bad-items") items.icon(L'A');
-            else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
+            if (mode == "bad-items") {
+                raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
+                continue;
+            }
+            if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");
             if (mode == "mixed") {
                 items.icon(L'\uE76E').number(42.5, L"ms").button(L"go", L"Go");

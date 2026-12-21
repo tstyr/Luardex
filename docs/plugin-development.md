@@ -1,0 +1,28 @@
+# 外部プラグインの開発
+
+[C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) を別フォルダーへコピーし、同じ版の SDK と CLI を使用します。SDK は `cpp/` と `schemas/` を含むフォルダーです。Visual Studio 2022、C++ x64、Windows SDK と CMake でビルドします。
+
+## CLI
+
+```powershell
+LuardexPluginTool.exe validate --plugin-dir .\dist --json
+LuardexPluginTool.exe smoke --plugin-dir .\dist --json
+LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+```
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 要求された工程をすべて実施 |
+| 2 | 引数が不正 |
+| 3 | manifest、entry、API またはアプリの表示先が不適合 |
+| 4 | 実行検証に失敗 |
+
+`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
+
+## SDK の callback
+
+`run()` を呼んだスレッドが render、action、event を順に実行します。文字列 view は callback の呼び出し中だけ有効です。保存する場合は `std::wstring` にコピーし、JSON データの独立した写しが必要な場合は Stringify/Parse します。render は現在の状態を読み、短時間で返すようにします。
+
+バックグラウンドスレッドは WinRT を初期化した上で `log()` と `invalidate()` を使用できます。stdout は SDK が行単位で直列化します。状態は mutex や atomic で共有し、`run()` の終了後に `std::jthread::request_stop()` と join で回収します。入出力が不要な処理は callback から外し、更新があったときだけ invalidate します。
+
+`Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)

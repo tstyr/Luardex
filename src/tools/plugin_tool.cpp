@@ -1,0 +1,166 @@
+#include "plugins/plugin_host.h"
+
+#include <iostream>
+#include <optional>
+
+namespace {
+using namespace dx;
+using namespace winrt::Windows::Data::Json;
+
+struct Options {
+    fs::path folder;
+    std::wstring action;
+    bool smoke{},json{},expectChange{};
+};
+std::optional<Options> parse(int argc,wchar_t** argv) {
+    if(argc<2)return std::nullopt;
+    const std::wstring_view mode=argv[1];
+    if(mode!=L"validate"&&mode!=L"smoke")return std::nullopt;
+    Options options;
+    options.smoke=mode==L"smoke";
+    for(int index=2;index<argc;++index){
+        const std::wstring_view key=argv[index];
+        if(key==L"--plugin-dir"&&options.folder.empty()&&index+1<argc)options.folder=argv[++index];
+        else if(key==L"--json"&&!options.json)options.json=true;
+        else if(options.smoke&&key==L"--action"&&options.action.empty()&&index+1<argc){
+            options.action=argv[++index];
+            if(!luardex::wire::buttonId(options.action))return std::nullopt;
+        }else if(options.smoke&&key==L"--expect-change"&&!options.expectChange)options.expectChange=true;
+        else return std::nullopt;
+    }
+    if(options.folder.empty()||(options.expectChange&&options.action.empty()))return std::nullopt;
+    return options;
+}
+
+class Report {
+public:
+    void step(std::wstring_view phase,std::wstring_view code,std::wstring_view message={}) {
+        JsonObject record;
+        record.SetNamedValue(L"phase",JsonValue::CreateStringValue(winrt::hstring(phase)));
+        record.SetNamedValue(L"code",JsonValue::CreateStringValue(winrt::hstring(code)));
+        record.SetNamedValue(L"ok",JsonValue::CreateBooleanValue(code==L"ok"));
+        record.SetNamedValue(L"message",JsonValue::CreateStringValue(winrt::hstring(message)));
+        steps_.Append(record);
+    }
+    int print(int exitCode,bool json) {
+        if(json){
+            JsonObject result;
+            result.SetNamedValue(L"ok",JsonValue::CreateBooleanValue(exitCode==0));
+            result.SetNamedValue(L"exitCode",JsonValue::CreateNumberValue(exitCode));
+            const auto last=steps_.GetObjectAt(steps_.Size()-1);
+            result.SetNamedValue(L"phase",last.GetNamedValue(L"phase"));
+            result.SetNamedValue(L"code",last.GetNamedValue(L"code"));
+            result.SetNamedValue(L"steps",steps_);
+            std::cout<<winrt::to_string(result.Stringify())<<'\n';
+        }else{
+            for(const auto& step:steps_){
+                const auto record=step.GetObject();
+                std::cout<<winrt::to_string(record.GetNamedString(L"phase"))<<" "
+                    <<winrt::to_string(record.GetNamedString(L"code"))<<" "
+                    <<winrt::to_string(record.GetNamedString(L"message"))<<'\n';
+            }
+        }
+        return exitCode;
+    }
+private:
+    JsonArray steps_;
+};
+
+struct Event {
+    HANDLE value=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    ~Event(){if(value)CloseHandle(value);}
+};
+
+int run(const Options& options,Report& report) {
+    const auto loaded=loadPluginManifest(options.folder);
+    if(!loaded.manifest){
+        report.step(L"validate",L"manifest",loaded.error);
+        return 3;
+    }
+    if(!loaded.manifest->offers(L"topbar")){
+        report.step(L"validate",L"unsupported",L"The application requires a topbar contribution.");
+        return 3;
+    }
+    report.step(L"validate",L"ok",L"Manifest, entry path, API and contribution checked.");
+    if(!options.smoke)return 0;
+    const auto failure=[&](std::wstring_view phase,const PluginProcess& plugin){
+        const auto code=plugin.errorCode();
+        report.step(phase,code==PluginError::none?winrt::hstring{L"exited"}:winrt::to_hstring(pluginErrorName(code)),
+            plugin.error());
+        return 4;
+    };
+    Event arrival;
+    if(!arrival.value){
+        report.step(L"initialize",L"launch",L"Could not create an arrival event.");
+        return 4;
+    }
+    PluginLimits limits;
+    PluginProcess plugin(*loaded.manifest,limits);
+    plugin.signalOnArrival(arrival.value);
+    if(!plugin.start())return failure(L"initialize",plugin);
+    report.step(L"initialize",L"ok");
+    const auto items=plugin.render(L"topbar");
+    if(!items)return failure(L"render",plugin);
+    report.step(L"render",L"ok",L"Top bar items: "+std::to_wstring(items->size()));
+    if(!options.action.empty()){
+        const bool drawn=std::any_of(items->begin(),items->end(),[&](const PluginItem& item){
+            return item.type==PluginItemType::button&&item.id==options.action;
+        });
+        if(!drawn){
+            report.step(L"action",L"button_missing");
+            return 4;
+        }
+        plugin.takeInvalidated();
+        if(!plugin.sendAction(options.action))return failure(L"action",plugin);
+        report.step(L"action",L"ok",L"Action notification queued.");
+        if(options.expectChange){
+            const auto due=GetTickCount64()+limits.requestMs;
+            bool invalidated=false;
+            while(!(invalidated=plugin.takeInvalidated())&&plugin.connected()&&plugin.error().empty()){
+                const auto now=GetTickCount64();
+                if(now>=due||WaitForSingleObject(arrival.value,static_cast<DWORD>(due-now))!=WAIT_OBJECT_0)break;
+            }
+            if(!invalidated){
+                if(!plugin.error().empty()||!plugin.connected())return failure(L"invalidate",plugin);
+                report.step(L"invalidate",L"timeout");
+                return 4;
+            }
+            report.step(L"invalidate",L"ok");
+            const auto next=plugin.render(L"topbar");
+            if(!next)return failure(L"render_after_action",plugin);
+            if(*next==*items){
+                report.step(L"render_after_action",L"unchanged");
+                return 4;
+            }
+            report.step(L"render_after_action",L"ok");
+        }
+    }
+    plugin.requestStop();
+    if(!plugin.waitForExit(limits.stopMs)){
+        report.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.");
+        return 4;
+    }
+    DWORD code{};
+    if(!GetExitCodeProcess(plugin.processHandle(),&code)||code){
+        report.step(L"shutdown",L"exited",L"The child did not exit successfully.");
+        return 4;
+    }
+    plugin.stop();
+    report.step(L"shutdown",L"ok",L"Process exited and job was closed.");
+    return 0;
+}
+}
+
+int wmain(int argc,wchar_t** argv) {
+    winrt::init_apartment();
+    const auto options=parse(argc,argv);
+    Report report;
+    if(!options){
+        const bool json=std::any_of(argv+1,argv+argc,[](const wchar_t* arg){return std::wstring_view(arg)==L"--json";});
+        report.step(L"arguments",L"usage",
+            L"LuardexPluginTool (validate|smoke) --plugin-dir FOLDER [--json] [--action ID [--expect-change]]");
+        return report.print(2,json);
+    }
+    const auto result=run(*options,report);
+    return report.print(result,options->json);
+}

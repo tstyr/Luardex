@@ -46,6 +46,17 @@ target_link_libraries(DesktopExtension PRIVATE
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore msimg32)
 
 
+option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
+if(LUARDEX_BUILD_PLUGIN_TOOL)
+  add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp)
+  target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
+  target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(LuardexPluginTool PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(LuardexPluginTool PRIVATE windowsapp user32)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(SettingsLayoutScenario tests/SettingsLayoutScenario.cpp src/app/tool/settings_layout.cpp)
