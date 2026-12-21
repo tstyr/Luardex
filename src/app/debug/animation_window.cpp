@@ -8,7 +8,7 @@ namespace dx {
 namespace {
 constexpr wchar_t debugAnimationClass[]=L"DesktopExtension.DebugAnimation";
 constexpr UINT_PTR replayTimer=1;
-constexpr int windowWidth=460, windowHeight=640;
+constexpr int windowWidth=460, windowHeight=770;
 constexpr int speedBase=10, loopId=20, stopId=21, replayBase=30;
 constexpr std::array<double,4> speeds{1.0,0.5,0.25,0.1};
 constexpr std::array<const wchar_t*,4> speedNames{L"×1",L"×0.5",L"×0.25",L"×0.1"};
@@ -17,7 +17,7 @@ constexpr std::array<ReplayInfo,6> replays{{
     {L"バーの伸縮",L"カプセルを縮めてから元の幅に戻します"},
     {L"パネルの開閉",L"操作センターを開いて閉じます"},
     {L"パネルのタブ切替",L"操作センターからカレンダー、天気へ切り替えます"},
-    {L"Dock の出入り",L"表示中の Dock を沈めてから戻します"},
+    {L"Dock の出入り",L"Dock を沈めてから戻します（隠れていれば先に出します）"},
     {L"検索の開閉",L"検索を開いて閉じます（設定ウィンドウは閉じます）"},
     {L"ランチャーの開閉",L"アプリ一覧を開いて閉じます（設定ウィンドウは閉じます）"},
 }};
@@ -73,8 +73,8 @@ void App::layoutDebugAnimation() {
             SetWindowPos(control,nullptr,p(x),p(y),p(w),p(h),SWP_NOZORDER|SWP_NOACTIVATE);
     };
     for(int i=0;i<static_cast<int>(speeds.size());++i)place(speedBase+i,24+i*62,110,58,32);
-    place(loopId,284,110,90,32);
-    place(stopId,380,110,56,32);
+    place(loopId,278,110,100,32);
+    place(stopId,382,110,54,32);
     for(int i=0;i<static_cast<int>(replays.size());++i)place(replayBase+i,360,rowTop+i*rowHeight+6,76,32);
 }
 
@@ -167,12 +167,19 @@ void App::stepDebugReplay() {
     }
     case 3: // The Dock sinks and rises again, without changing whether it is shown.
         if(step==0){
-            if(!dockUi.shown||!IsWindowVisible(dock)){debugReplayNote=L"Dock が表示されていないため再生できません";break;}
             if(!dockMotionEnabled())debugReplayNote=L"動きが無効のため、Dock はすぐに移動します";
+            // A hidden Dock is brought up first, as the edge of the screen does, and kept up for the replay.
+            const UINT rising=dockUi.shown&&IsWindowVisible(dock)?0:scaled(ui::dockDuration)+settle;
+            dockUi.forced=true;dockUi.insideAt=ticks();
+            dockUi.visibleUntil=dockUi.insideAt+rising+scaled(ui::dockDismissDuration+ui::dockDuration)+4*settle+1500;
+            refreshDockVisibility();
+            if(!dockUi.shown){debugReplayNote=L"全画面表示中などで Dock を表示できません";break;}
+            wait=rising?rising:1;
+        }else if(step==1&&dockUi.shown){
             dockUi.from=dockUi.offset;dockUi.to=static_cast<double>(p(68));dockUi.animationStarted=ticks();
             SetTimer(bar,dockTimer,10,nullptr);
             wait=scaled(ui::dockDismissDuration)+settle;
-        }else if(step==1&&dockUi.shown){
+        }else if(step==2&&dockUi.shown){
             dockUi.from=dockUi.offset;dockUi.to=0;dockUi.animationStarted=ticks();
             SetTimer(bar,dockTimer,10,nullptr);
             wait=scaled(ui::dockDuration)+settle;
@@ -216,7 +223,7 @@ void App::paintDebugAnimation(HWND hwnd) {
             L"動きは無効です（Windows のアニメーション効果か「動きを減らす」）。再生してもすぐに終わります。",
             {p(24),p(52),right,p(92)},smallFont,enabled?c.quiet:c.accent,DT_WORDBREAK|DT_NOPREFIX);
         ui::label(out,L"速度",{p(24),p(92),p(200),p(108)},smallFont,c.quiet,DT_SINGLELINE|DT_NOPREFIX);
-        ui::label(out,L"再生",{p(284),p(92),right,p(108)},smallFont,c.quiet,DT_SINGLELINE|DT_NOPREFIX);
+        ui::label(out,L"再生",{p(278),p(92),right,p(108)},smallFont,c.quiet,DT_SINGLELINE|DT_NOPREFIX);
         ui::fill(out,{p(24),p(160),right,p(160)+1},c.line);
         ui::label(out,L"アニメーション",{p(24),p(176),right,p(200)},bold,c.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         for(size_t i=0;i<replays.size();++i){
