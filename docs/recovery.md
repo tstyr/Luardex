@@ -6,7 +6,7 @@ Ctrl+Alt+Shift+F12、バーの右クリック、「互換性・復旧」のい�
 Start-Process .\DesktopExtension.exe -ArgumentList '--restore-windows' -Wait
 ```
 
-- alpha.4 の単独復旧コマンドは、復旧記録がない場合も現在の Explorer のタスクバーに表示を要求します。記録がある場合は、記録に一致する Explorer ウィンドウへ表示を要求してから記録を処理します。これにより、先にキューへ入った非表示要求より後に表示要求が届きます。下の「Dock の作業領域」の記録がある場合を除き、Windows のタスクバー設定は変更しません。 [ShowWindowAsync](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-showwindowasync)
+- alpha.4 の単独復旧コマンドは、復旧記録がない場合も現在の Explorer のタスクバーに表示を要求します。記録がある場合は、記録に一致する Explorer ウィンドウへ表示を要求してから記録を処理します。これにより、先にキューへ入った非表示要求より後に表示要求が届きます。標準タスクバーの作業領域を解放した記録があれば、「自動的に隠す」も元に戻します。 [ShowWindowAsync](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-showwindowasync)
 - 通常終了はバーの右クリック「終了」、または DesktopExtension.exe --exit を使います。 `--exit` は対象の終了を最大10秒待ち、確認できない場合は終了コード3を返します（プロセスの強制終了はしません）。直後に再起動するスクリプトでは `Start-Process -Wait` で `--exit` の完了を待ってください。
 - メインプロセスが異常終了したときは、ガードが対象の Explorer ウィンドウを照合して復旧します。ガードも停止した場合は単独の復旧コマンドを実行します。OS の作業領域が残った場合は、復旧とアプリ終了の後にエクスプローラーを再起動するか、サインアウトして戻ってください。
 - 設定破損時はアプリを終了し、DesktopExtension.exe --safe-mode --settings を使います。設定フォルダーに settings.json.bak がある場合は、別の場所へコピーしてから「一般」でインポートします。セーフモードのインポートと初期化は、その場で settings.json へ保存します。破損した設定は、起動時またはこの保存の前に settings.json.invalid-* へ退避して保持します。
@@ -21,12 +21,11 @@ Start-Process .\DesktopExtension.exe -ArgumentList '--restore-windows' -Wait
 - 読み込めない notification-history.dat は、次の保存の直前に notification-history.dat.unreadable へ退避します。同じ名前のファイルがある場合は置き換えず、notification-history.dat.unreadable-1 のように番号を付けます。退避ファイルは自動では読み戻しません。それぞれ内容の最終保存から7日を過ぎると次の読み込みか保存で削除し、永続履歴を無効化した場合はすべて削除します。
 - 署名済みパッケージではアプリ内の復旧と終了を先に行い、Windows の「インストールされているアプリ」で削除します。MSIX のデータ仮想化と削除後の復元は未検証です。
 
-## Dock の作業領域
+## 標準タスクバーの作業領域
 
-「Dock の表示中は作業領域を確保」（既定はオフ）をオンにすると、次の2つを行います。
+Luardex が標準タスクバーを隠すときは、タスクバーの「自動的に隠す」を一時的にオンにして、Windows が確保している領域を解放します。すでにオンの場合は、その設定を使います。領域を解放できない場合はタスクバーを表示したままにします。
 
-- Dock を表示している間だけ、画面下端に AppBar の領域を確保します。プロセスが終了すると Windows が解放します。
-- 標準タスクバーを隠すときは、タスクバーの「自動的に隠す」を一時的にオンにします。隠しただけのタスクバーは下端の領域を持ち続けるためです。すでにオンにしている場合は何も変えません。
+「Dock の表示中は作業領域を確保」（既定はオフ）をオンにすると、Dock を表示している間だけ画面下端に AppBar の領域を確保します。プロセスが終了すると Windows が解放します。
 
 変更前の状態は `%LOCALAPPDATA%\DesktopExtension\taskbar-space.state` に記録してから変更します。「自動的に隠す」はサインアウト後も残るユーザー設定のため、この記録はセッション ID を含みません。通常終了、ガード、次回の起動、`--restore-windows`、サインアウト時の復旧で元に戻し、記録を削除します。Explorer がない、または変更を受け付けない場合は記録を残して次の復旧で再試行します。このとき `--restore-windows` は終了コード 3 を返しますが、通常の起動は中止しません。記録が壊れている場合は「自動的に隠す」だけを解除します。
 
