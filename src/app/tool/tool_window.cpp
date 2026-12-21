@@ -154,6 +154,7 @@ void App::buildTool() {
         if(pane->window)DestroyWindow(pane->window);
         pane->window=nullptr;pane->sections.clear();pane->rules.clear();pane->dragOffset=-1;
         pane->scrollHover=false;
+        pane->motion={};
     }
     settingsRows.clear();settingsLinks.clear();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);

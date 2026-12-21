@@ -61,6 +61,7 @@ struct SettingsPane {
     HWND window{};
     int scroll{}, extent{}, dragOffset{-1};
     bool scrollHover{};
+    ui::SettingsScrollMotion motion;
     std::vector<RECT> sections, rules;
 };
 using DropdownPose=ui::PanelPose;

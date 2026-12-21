@@ -77,6 +77,25 @@ int main() {
     require(halfway > 0 && halfway < 1 && segmentPosition(halfway, 0, 0) == halfway,
         "a toggle pressed again mid-slide turns back from where the knob is");
 
+    using namespace std::chrono_literals;
+    const SettingsScrollMotion::Clock::time_point start{};
+    SettingsScrollMotion scroll;
+    scroll.push(0, 78, 210, start);
+    const int firstFrame = scroll.advance(start + 16ms);
+    require(firstFrame > 0 && firstFrame < 78, "one wheel notch shows intermediate positions");
+    scroll.push(firstFrame, 78, 210, start + 16ms);
+    require(scroll.target == 156 && scroll.advance(start + 16ms) == firstFrame,
+        "rapid wheel input accumulates travel without jumping");
+    const int secondFrame = scroll.advance(start + 40ms);
+    scroll.push(secondFrame, -78, 210, start + 40ms);
+    require(scroll.target == 0 && scroll.advance(start + 56ms) < secondFrame,
+        "a reversal drops pending travel and turns back immediately");
+    require(scroll.advance(start + 200ms) == 0 && !scroll.active(), "settle at the upper edge");
+    scroll.push(180, 78, 210, start);
+    scroll.push(199, 78, 210, start + 60ms);
+    require(scroll.started == start && scroll.advance(start + 160ms) == 210 && !scroll.active(),
+        "repeated wheel input at the limit does not prolong the animation");
+
     // At 150%, p(9) rounds to 14, p(29) to 44, and p(57) to 86.
     const SettingsRowMetrics scaled{153, 225, 630, 12, 8, 14, 6, 12, 153, 315, 86, 44};
     row = measureSettingsRow(SettingsColumns::slider, 3, true, 600, 60, scaled);

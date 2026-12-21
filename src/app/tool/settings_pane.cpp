@@ -384,8 +384,13 @@ void App::layoutSettings() {
     GetClientRect(settingsNav.window,&navArea);GetClientRect(settingsBody.window,&mainArea);
     auto& navigation=settingsNav;
     auto& main=settingsBody;
+    const auto clampScroll=[](SettingsPane& pane,int viewport) {
+        const int limit=std::max(0,pane.extent-viewport);
+        pane.scroll=std::clamp(pane.scroll,0,limit);
+        if(pane.motion.target>limit)pane.motion={};
+    };
     navigation.extent=p(12)+static_cast<int>(settingsLinks.size())*p(35);
-    navigation.scroll=std::clamp(navigation.scroll,0,std::max(0,navigation.extent-height(navArea)));
+    clampScroll(navigation,height(navArea));
     for(size_t i=0;i<settingsLinks.size();++i)
         move(settingsLinks[i],p(9)-grip,p(4)+static_cast<int>(i)*p(35)-navigation.scroll,sidebar-p(23),p(33));
 
@@ -398,7 +403,7 @@ void App::layoutSettings() {
     };
     main.extent=p(26);
     for(const auto& row:settingsRows)main.extent+=layoutRow(row).height();
-    main.scroll=std::clamp(main.scroll,0,std::max(0,main.extent-height(mainArea)));
+    clampScroll(main,height(mainArea));
     main.sections.clear();main.rules.clear();
     int y=p(4)-main.scroll;
     bool inSection=false;
@@ -476,11 +481,34 @@ RECT App::settingsThumb(const SettingsPane& pane,RECT track) const {
 }
 
 void App::scrollSettings(SettingsPane& pane,int scroll) {
+    if(settingsLayout||!pane.window)return;
     RECT area{};GetClientRect(pane.window,&area);
     scroll=std::clamp(scroll,0,std::max(0,pane.extent-height(area)));
     if(scroll==pane.scroll)return;
+    const int dy=pane.scroll-scroll;
     pane.scroll=scroll;
-    layoutSettings();
+
+    // Scrolling moves existing rows. Batch the child positions and repaint only this viewport.
+    settingsLayout=true;
+    auto batch=BeginDeferWindowPos(16);
+    bool complete=true;
+    for(auto control=GetWindow(pane.window,GW_CHILD);batch&&control;control=GetWindow(control,GW_HWNDNEXT)){
+        RECT bounds{};
+        if(!GetWindowRect(control,&bounds)){complete=false;break;}
+        MapWindowPoints(HWND_DESKTOP,pane.window,reinterpret_cast<POINT*>(&bounds),2);
+        batch=DeferWindowPos(batch,control,nullptr,bounds.left,bounds.top+dy,0,0,
+            SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_NOREDRAW);
+    }
+    const bool moved=batch&&EndDeferWindowPos(batch)&&complete;
+    settingsLayout=false;
+    if(!moved){layoutSettings();return;}
+
+    for(auto& section:pane.sections)OffsetRect(&section,0,dy);
+    for(auto& rule:pane.rules)OffsetRect(&rule,0,dy);
+    if(pane.window==settingsBody.window)layoutSettingChoices();
+    RedrawWindow(pane.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|RDW_UPDATENOW);
+    if(pane.window==settingsBody.window&&settingsChoicePopup.window)
+        RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 
 void App::openSettingChoices(int id,std::vector<SettingOption> options,int selected) {
@@ -635,7 +663,7 @@ bool App::handleSettingChoiceInput(const MSG& msg) {
         if(under==popup.list&&height(listArea)<static_cast<int>(popup.options.size())*p(choiceRowHeight)){
             SendMessageW(popup.list,msg.message,msg.wParam,msg.lParam);
         }else{
-            scrollSettings(*pane,pane->scroll-MulDiv(GET_WHEEL_DELTA_WPARAM(msg.wParam),p(78),WHEEL_DELTA));
+            settingsPaneMessage(*pane,msg.message,msg.wParam,msg.lParam);
         }
         return true;
     }
@@ -739,6 +767,7 @@ void App::ensureSettingVisible(HWND control) {
     const auto parent=GetParent(control);
     auto* pane=parent==settingsNav.window?&settingsNav:parent==settingsBody.window?&settingsBody:nullptr;
     if(!pane||!pane->window)return;
+    pane->motion={};
     RECT bounds{}, client{};
     GetWindowRect(control,&bounds);GetClientRect(parent,&client);
     MapWindowPoints(HWND_DESKTOP,parent,reinterpret_cast<POINT*>(&bounds),2);
@@ -748,6 +777,22 @@ void App::ensureSettingVisible(HWND control) {
 
 LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM l) {
     const auto window=pane.window;
+    if(message==WM_MOUSEWHEEL) {
+        const int movement=-MulDiv(GET_WHEEL_DELTA_WPARAM(w),p(78),WHEEL_DELTA);
+        if(pane.dragOffset>=0||!movement)return 0;
+        RECT area{};GetClientRect(window,&area);
+        pane.motion.push(pane.scroll,movement,std::max(0,pane.extent-height(area)),ui::SettingsScrollMotion::Clock::now());
+        if(pane.motion.active()){
+            const bool animate=animationsEnabled();
+            if(animate)scheduleFrame();
+            if(!animate||!frameArmed){
+                const int target=pane.motion.target;
+                pane.motion={};
+                scrollSettings(pane,target);
+            }
+        }
+        return 0;
+    }
     const auto c=palette();
     if(message==WM_ERASEBKGND)return 1;
     if(message==WM_PAINT) {
@@ -784,14 +829,11 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
         SetTextColor(reinterpret_cast<HDC>(w),c.text);SetBkColor(reinterpret_cast<HDC>(w),c.card);
         return reinterpret_cast<LRESULT>(cardBrush);
     }
-    if(message==WM_MOUSEWHEEL) {
-        scrollSettings(pane,pane.scroll-MulDiv(GET_WHEEL_DELTA_WPARAM(w),p(78),WHEEL_DELTA));
-        return 0;
-    }
     const POINT cursor{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
     if(message==WM_LBUTTONDOWN){
         const auto track=settingsScrollTrack(pane);
         if(PtInRect(&track,cursor)){
+            pane.motion={};
             const auto thumb=settingsThumb(pane,track);
             pane.dragOffset=PtInRect(&thumb,cursor)?cursor.y-thumb.top:height(thumb)/2;
             SetCapture(window);
