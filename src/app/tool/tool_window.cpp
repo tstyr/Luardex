@@ -142,6 +142,7 @@ void App::endToolFade() {
 
 void App::buildTool() {
     if(!tool)return;
+    closeSettingChoices(true);
     const auto focused=GetFocus();
     const int focusId=IsChild(tool,focused)?GetDlgCtrlID(focused):0;
     // WM_SETREDRAW would clear WS_VISIBLE, and DWM would then show no window for a frame. Nothing

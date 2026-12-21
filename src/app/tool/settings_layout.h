@@ -41,6 +41,19 @@ struct SettingsCell {
     int x, y, width, height;
 };
 
+struct SettingsChoicePlacement {
+    SettingsCell offset{};
+    bool above{};
+
+    SettingsCell boundsAt(SettingsCell anchor) const {
+        return {anchor.x+offset.x,anchor.y+offset.y,offset.width,offset.height};
+    }
+};
+
+// Choose a side and offset when opening. Keep that offset as the anchor moves.
+SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell anchor,
+    int itemCount,int rowHeight,int padding,int gap);
+
 // All dimensions are already scaled to pixels. Cells are relative to the row origin.
 SettingsRowLayout measureSettingsRow(SettingsColumns kind, int count, bool grouped,
     int width, int rowHeight, const SettingsRowMetrics& metrics);

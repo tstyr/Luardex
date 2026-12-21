@@ -308,6 +308,8 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     case Glyph::sound:poly({{3,9},{7,9},{12,5},{12,19},{7,15},{3,15},{3,9}});poly({{15,9},{16.5f,12},{15,15}});poly({{18,7},{20.5f,12},{18,17}});break;
     case Glyph::brightness:ell(12,12,4.1f,4.1f);for(float a=0;a<6.27f;a+=0.7854f)line({12.f+6.5f*cosf(a),12.f+6.5f*sinf(a)},{12.f+9.4f*cosf(a),12.f+9.4f*sinf(a)});break;
     case Glyph::chevron:poly({{9,5},{16,12},{9,19}});break;
+    case Glyph::chevronDown:poly({{5,9},{12,16},{19,9}});break;
+    case Glyph::chevronUp:poly({{5,15},{12,8},{19,15}});break;
     case Glyph::back:poly({{14,5},{7,12},{14,19}});break;
     case Glyph::play:poly({{8,5},{19,12},{8,19},{8,5}});break;
     case Glyph::pause:line({9,6},{9,18});line({15,6},{15,18});break;

@@ -83,4 +83,22 @@ int main() {
     cellIs(settingsCell(row, 0, false, scaled), 14, 6, 217, 48, "scaled slider label");
     cellIs(settingsCell(row, 1, true, scaled), 231, 8, 269, 44, "scaled slider edit");
     cellIs(settingsCell(row, 2, false, scaled), 500, 6, 86, 48, "scaled slider value");
+
+    const SettingsCell viewport{3,3,540,360};
+    const SettingsCell nearTop{380,50,145,30},nearBottom{380,300,145,30};
+    const auto below=placeSettingChoices(viewport,nearTop,6,30,5,4);
+    require(!below.above,"place the list below when all choices fit");
+    cellIs(below.boundsAt(nearTop),380,84,145,190,"below the field");
+    cellIs(below.boundsAt(nearBottom),380,334,145,190,"stay below while scrolling toward the lower edge");
+
+    const auto above=placeSettingChoices(viewport,nearBottom,6,30,5,4);
+    require(above.above,"flip up near the bottom edge");
+    cellIs(above.boundsAt(nearBottom),380,106,145,190,"above the field");
+    cellIs(above.boundsAt(nearTop),380,-144,145,190,"stay above while scrolling toward the upper edge");
+    cellIs(above.boundsAt({380,-80,145,30}),380,-274,145,190,"allow the list to scroll out with the field");
+
+    const SettingsCell narrowAnchor{70,52,145,30};
+    const auto clipped=placeSettingChoices({3,3,150,120},narrowAnchor,6,30,5,4);
+    require(clipped.above,"use the larger side when neither fits all the options");
+    cellIs(clipped.boundsAt(narrowAnchor),8,8,145,40,"fit one whole row and clamp the right edge");
 }
