@@ -20,7 +20,8 @@ HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x
 }
 
 HWND App::button(HWND parent,const wchar_t* text,int id,int x,int y,int w,int h) {
-    const DWORD style=BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY|(parent==bar?WS_CLIPSIBLINGS:0);
+    // Dock buttons slide past one another, and a color-keyed surface must not let one paint over the next.
+    const DWORD style=BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY|(parent==bar||parent==dock?WS_CLIPSIBLINGS:0);
     auto handle=child(parent,L"BUTTON",text,id,x,y,w,h,style,true);
     if(handle) {
         SetWindowSubclass(handle,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
@@ -57,21 +58,24 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
             POINT cursor{};GetCursorPos(&cursor);
             if(!app.dockUi.dragActive&&(std::abs(cursor.x-app.dockUi.dragOrigin.x)>app.p(8)||std::abs(cursor.y-app.dockUi.dragOrigin.y)>app.p(8))){
                 app.dockUi.dragActive=true;app.dockUi.menuOpen=true;app.closePreview();
+                app.beginDockDrag(hwnd);
             }
+            if(app.dockUi.dragActive)app.moveDockDrag();
         }
         if(msg==WM_LBUTTONUP){
             const int source=std::exchange(app.dockUi.dragItem,-1);
-            if(std::exchange(app.dockUi.dragActive,false)){
-                POINT cursor{};GetCursorPos(&cursor);
-                const auto hit=childAt(app.dock,cursor);
-                const int insertion=hit?GetDlgCtrlID(hit)-dockId:-1;
+            if(app.dockUi.dragActive){
+                // Which slot the app lands in is read before the buttons move again.
+                app.dockUi.dragItem=source;
+                const int insertion=app.endDockDrag();
+                app.dockUi.dragItem=-1;
                 app.dockUi.menuOpen=false;
                 SendMessageW(hwnd,WM_CANCELMODE,0,0);
                 if(insertion>0)app.reorderDock(source,insertion);
                 return 0;
             }
         }
-        if(msg==WM_CAPTURECHANGED&&app.dockUi.dragActive){app.dockUi.dragActive=false;app.dockUi.menuOpen=false;app.dockUi.dragItem=-1;}
+        if(msg==WM_CAPTURECHANGED&&app.dockUi.dragActive){app.endDockDrag();app.dockUi.menuOpen=false;app.dockUi.dragItem=-1;}
         if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }

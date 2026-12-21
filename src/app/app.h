@@ -12,6 +12,7 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
+#include "services/notice_timing.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -61,7 +62,7 @@ inline constexpr int mediaTimelineTop=156;
 inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
 inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
+inline constexpr int gridMaxItems=40, gridInset=22, gridSearchTop=63;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
@@ -240,6 +241,18 @@ private:
         double offset{},from{},to{};
         std::vector<double> magnification, magnificationFrom;
         ULONGLONG magnificationStarted{};
+        // A reorder slides every button from its old place: start distances in slots, per button.
+        std::vector<double> slide;
+        ULONGLONG slideStarted{};
+        int slot{};
+        // While an app is dragged: the buttons in between make way (distance in slots, per button), and the
+        // dragged one follows the pointer (its place in slots).
+        std::vector<double> shift;
+        std::vector<std::wstring> order; // The order of apps that are not pinned, as just chosen by a drag.
+        double dragPos{};
+        int dragGrab{};
+        bool dragVisual{};
+        ULONGLONG dragFrame{};
         int hovered{-1};
         ULONGLONG previewDue{};
         int dragItem{-1};
@@ -250,6 +263,9 @@ private:
     } dockUi;
     HWND dockForeground{},previewSource{};
     std::unique_ptr<Services> services;
+    bool noticePolling{};
+    NoticeArrival bannerArrival; // pending until the banner is painted once
+    LatencyWindow noticeLatency;
     std::unique_ptr<Wallpaper> wallpaper;
     std::unique_ptr<Weather> weather;
     std::unique_ptr<Thumbnails> thumbs;
@@ -639,6 +655,17 @@ private:
     void indexApps();
     void refreshWindows();
     void layoutDock();
+    void placeDockButtons();
+    void placeDockButton(size_t button);
+    double dockSlideOffset(size_t button) const;
+    double dockButtonSlot(size_t button) const;
+    void beginDockDrag(HWND grabbed);
+    void moveDockDrag();
+    int endDockDrag();
+    int dockDragInsertion() const;
+    int dockDragLimit() const;
+    bool dockPinned(const std::wstring& exe) const;
+    int dockPinnedCount() const;
     void refreshDockVisibility();
     void selectDock(int at);
     void contextDock(int at);

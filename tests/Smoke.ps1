@@ -3,7 +3,7 @@ param([ValidateSet('Taskbar','Topbar','Dropdown','Video')][string]$Case, [string
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 if (!$BinaryDirectory) { $BinaryDirectory = Join-Path $root 'work\ninja\Release' }
-$app = Join-Path $BinaryDirectory 'DesktopExtension.exe'
+$app = Join-Path $BinaryDirectory 'Luardex.exe'
 $fixture = Join-Path $BinaryDirectory 'WindowScenario.exe'
 $video = Join-Path $root 'work\m0-h264-1080p30.mp4'
 $profileArguments = if ($DevelopmentProfile) { @('--dev-profile') } else { @() }
@@ -12,7 +12,7 @@ $profileDirectory = if ($DevelopmentProfile) { 'DesktopExtension.Dev' } else { '
 $log = Join-Path $env:LOCALAPPDATA "$profileDirectory\diagnostics.log"
 $dest = Join-Path $root 'work\smoke'
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
-$existing = Get-Process DesktopExtension,DesktopExtension-0.* -ErrorAction SilentlyContinue
+$existing = Get-Process Luardex,DesktopExtension,DesktopExtension-0.* -ErrorAction SilentlyContinue
 if ($existing) { throw 'DesktopExtension must be closed before the smoke test.' }
 $run = $null
 $window = $null

@@ -17,7 +17,7 @@
   <Resources><Resource Language="ja-jp"/><Resource Language="en-us"/></Resources>
   <Dependencies><TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.26300.0"/></Dependencies>
   <Applications>
-    <Application Id="Shell" Executable="DesktopExtension.exe"
+    <Application Id="Shell" Executable="Luardex.exe"
         uap10:RuntimeBehavior="win32App" uap10:TrustLevel="mediumIL">
       <uap:VisualElements DisplayName="Luardex Alpha"
         Description="Windows デスクトップ拡張" BackgroundColor="#151924"

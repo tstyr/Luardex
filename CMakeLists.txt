@@ -38,6 +38,8 @@ target_compile_features(DesktopExtension PRIVATE cxx_std_20)
 target_compile_definitions(DesktopExtension PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(DesktopExtension PRIVATE /W4 /permissive- /utf-8 /EHsc)
 set_property(TARGET DesktopExtension PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# The target keeps its internal name; the shipped file is Luardex.exe.
+set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
@@ -122,6 +124,15 @@ if(BUILD_TESTING)
   set_property(TARGET PanelMotionScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME panel-motion COMMAND PanelMotionScenario)
   set_tests_properties(panel-motion PROPERTIES TIMEOUT 30)
+
+  add_executable(NoticeTimingScenario tests/NoticeTimingScenario.cpp)
+  target_include_directories(NoticeTimingScenario PRIVATE src)
+  target_compile_features(NoticeTimingScenario PRIVATE cxx_std_20)
+  target_compile_definitions(NoticeTimingScenario PRIVATE NOMINMAX)
+  target_compile_options(NoticeTimingScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET NoticeTimingScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME notice-timing COMMAND NoticeTimingScenario)
+  set_tests_properties(notice-timing PROPERTIES TIMEOUT 30)
 
   add_executable(TypographyScenario tests/TypographyScenario.cpp src/graphics/design.cpp)
   target_compile_features(TypographyScenario PRIVATE cxx_std_20)

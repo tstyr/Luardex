@@ -23,11 +23,20 @@ struct Services::State {
     std::optional<SeekRequest> queuedSeek;
     bool seeking{};
     NoticeHistory history;
-    bool persist{};
+    bool persist{}, historyDirty{};
+    // Held around every history file write. Taken before lock, never while holding it.
+    std::mutex saveLock;
     winrt::Windows::UI::Notifications::Management::UserNotificationListener listener{nullptr};
     unsigned long long mediaGeneration{}, noticeGeneration{};
-    ULONGLONG pollAfter{};
+    ULONGLONG lastPoll{};
+    unsigned long long arrivals{};
     bool synced{}, syncing{}, noticeDirty{}, accessRunning{};
+    // Reading by ID between list reads. probeFrom is the newest ID known; 0 until one is seen.
+    struct Probed { unsigned id{}; long long time{}; ULONGLONG at{}; };
+    std::vector<Probed> probed; // found by ID, kept until a list read that started later has seen them
+    unsigned probeFrom{};
+    bool probing{};
+    long probeError{};          // the last error logged, so a repeated one is logged once
     void changed(WPARAM reason) const { if (owner) PostMessageW(owner, WM_SERVICE, reason, 0); }
 };
 
@@ -36,5 +45,7 @@ winrt::fire_and_forget initMedia(std::shared_ptr<Services::State> state);
 // Called with State::lock held.
 void unbind(Services::State& state);
 void bindNotices(const std::shared_ptr<Services::State>& state);
+// Writes collected history if it changed. Call without lock.
+void flushHistory(Services::State& state);
 }
 }

@@ -49,7 +49,7 @@ jobs:
           $tools = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts'
           $env:PATH = "$tools;$env:PATH"
           ./Build.ps1
-          Get-Item work/ninja/Release/DesktopExtension.exe | Select-Object Name, Length
+          Get-Item work/ninja/Release/Luardex.exe | Select-Object Name, Length
 
       - name: Run non-interactive CTest checks
         shell: pwsh
@@ -65,7 +65,7 @@ jobs:
 
       - name: Package the portable archive
         shell: pwsh
-        run: ./packaging/Build-Portable.ps1 -Output work/portable/DesktopExtension-win-x64.zip
+        run: ./packaging/Build-Portable.ps1 -Output work/portable/Luardex-win-x64.zip
 
       # A test build for reviewers, not a release: unsigned and deleted after 14 days. Not offered for forks.
       - name: Keep the archive and its checksums
@@ -74,7 +74,7 @@ jobs:
         with:
           name: portable-x64-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
-            work/portable/DesktopExtension-win-x64.zip
-            work/portable/DesktopExtension-win-x64.zip.sha256
+            work/portable/Luardex-win-x64.zip
+            work/portable/Luardex-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 14

@@ -2,7 +2,7 @@
 
 通常のカプセルはモジュールの順序と寸法を維持する。詳細を開いたタブだけをアクセントで示し、パネルの中心を選んだタブの真下に合わせる。画面端にかかる場合は、パネルが収まる範囲だけ内側に寄せる。選択中のタブを再度押す、Esc を押す、または外側をクリックすると閉じる。検索と設定は独立したウィンドウで開く。
 
-時計を押すと今月のカレンダーを表示する。今日の日付を強調し、前月・翌月に移動できる。「今日」で今月に戻る。週の始まりは Windows の地域設定に合わせる。CPU/RAM 使用率を押すと Windows のタスク マネージャーが開く。内蔵のシステム監視は `DesktopExtension.exe --open monitor` から開ける。 [週の開始曜日](https://learn.microsoft.com/windows/win32/intl/locale-ifirstdayofweek)
+時計を押すと今月のカレンダーを表示する。今日の日付を強調し、前月・翌月に移動できる。「今日」で今月に戻る。週の始まりは Windows の地域設定に合わせる。CPU/RAM 使用率を押すと Windows のタスク マネージャーが開く。内蔵のシステム監視は `Luardex.exe --open monitor` から開ける。 [週の開始曜日](https://learn.microsoft.com/windows/win32/intl/locale-ifirstdayofweek)
 
 ## コントロールセンター
 

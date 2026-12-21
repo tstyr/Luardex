@@ -215,16 +215,7 @@ void App::filterGrid() {
             }
             gridMatches.push_back(item);
         }
-        for(const auto& item:index.menu){
-            if(item.kind!=AppKind::application)continue;
-            auto group=std::wstring_view(item.group);
-            while(!group.empty()){
-                auto& children=gridFolderIcons[std::wstring(group)];
-                if(children.size()<4)children.push_back(item.target);
-                const auto delimiter=group.rfind(L'\\');
-                group=delimiter==std::wstring_view::npos?std::wstring_view{}:group.substr(0,delimiter);
-            }
-        }
+        gridFolderIcons=folderIconTargets(index.menu);
     }
     // The catalog is already ordered by the user's Windows collation. Equal ranks preserve that order.
     if(gridOrder!=launcher::Order::name){

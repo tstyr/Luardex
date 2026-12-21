@@ -1,6 +1,9 @@
 #include "app/app.h"
 
 namespace dx {
+namespace {
+constexpr int iconLoaders=3;
+}
 void App::indexApps() {
     if(searchIndexStarted)return;
     searchIndexStarted=true;
@@ -8,43 +11,81 @@ void App::indexApps() {
         const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         try{
             if(SUCCEEDED(apartment)){
-                auto apps=installedApps();
-                auto menu=startMenuApps(apps);
+                // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
+                std::vector<AppItem> apps;
+                std::jthread listing([&apps]{
+                    const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                    try{apps=installedApps();}catch(...){log(L"Installed app listing failed");}
+                    if(SUCCEEDED(listingApartment))CoUninitialize();
+                });
+                auto scan=scanStartMenu();
+                listing.join();
+                auto menu=startMenuApps(std::move(scan),apps);
                 {
                     std::lock_guard lock(index.mutex);
                     index.apps=std::move(apps);
                     index.menu=std::move(menu);
                     if(index.pending.empty()){
+                        // What the launcher shows first: the top level in name order, with the icons inside folders.
+                        const auto folderIcons=folderIconTargets(index.menu);
+                        const auto queue=[&](const std::wstring& target){
+                            if(index.pending.size()<gridMaxItems&&
+                                std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
+                                index.pending.push_back(target);
+                        };
                         for(const auto& item:index.menu){
-                            if(item.group.empty()&&item.kind==AppKind::application)index.pending.push_back(item.target);
                             if(index.pending.size()>=gridMaxItems)break;
+                            if(!item.group.empty())continue;
+                            if(item.kind==AppKind::application)queue(item.target);
+                            else if(item.kind==AppKind::folder)
+                                if(const auto children=folderIcons.find(item.target);children!=folderIcons.end())
+                                    for(const auto& target:children->second)queue(target);
                         }
                     }
                     index.ready=true;
                 }
                 PostMessageW(owner,appsReady,0,0);
-                DockImages loader;
-                while(!stop.stop_requested()){
-                    std::wstring target;
-                    {
-                        std::unique_lock lock(index.mutex);
-                        if(!index.work.wait(lock,stop,[this]{return !index.pending.empty();}))break;
-                        target=std::move(index.pending.front());
-                        index.pending.pop_front();
-                        if(index.images.contains(target))continue;
-                    }
-                    auto image=std::make_shared<DockImages::Image>(loader.load(target));
-                    {
-                        std::lock_guard lock(index.mutex);
-                        if(index.cachedOrder.size()>=192){
-                            index.images.erase(index.cachedOrder.front());
-                            index.cachedOrder.pop_front();
+                // Loading one icon takes tens of milliseconds, so a few threads share the queue.
+                const auto loadImages=[this,owner](std::stop_token stop) {
+                    const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                    try{
+                        DockImages loader;
+                        while(!stop.stop_requested()){
+                            std::wstring target;
+                            {
+                                std::unique_lock lock(index.mutex);
+                                if(!index.work.wait(lock,stop,[this]{return !index.pending.empty();}))break;
+                                target=std::move(index.pending.front());
+                                index.pending.pop_front();
+                                if(index.images.contains(target))continue;
+                            }
+                            auto image=std::make_shared<DockImages::Image>(loader.load(target));
+                            // A thread's first load can fail while the shell is still setting up its icon lists
+                            // for other threads. The same load then succeeds, and a failure would be kept as a blank.
+                            if(!image->pixels)*image=loader.load(target);
+                            {
+                                std::lock_guard lock(index.mutex);
+                                if(index.images.contains(target))continue; // Another thread finished it first.
+                                if(index.cachedOrder.size()>=192){
+                                    index.images.erase(index.cachedOrder.front());
+                                    index.cachedOrder.pop_front();
+                                }
+                                index.images.emplace(target,std::move(image));
+                                index.cachedOrder.push_back(target);
+                                if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
+                            }
                         }
-                        index.images.emplace(target,std::move(image));
-                        index.cachedOrder.push_back(target);
-                        if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
+                    }catch(...){
+                        log(L"Icon loading failed");
                     }
+                    if(SUCCEEDED(loaderApartment))CoUninitialize();
+                };
+                std::vector<std::jthread> helpers;
+                for(int i=1;i<iconLoaders;++i){
+                    try{helpers.emplace_back(loadImages);}catch(...){break;}
                 }
+                loadImages(stop);
+                helpers.clear(); // Stops and joins them before this thread reports that it has finished.
             }
         }catch(...){
             log(L"App catalog or icon loading failed");

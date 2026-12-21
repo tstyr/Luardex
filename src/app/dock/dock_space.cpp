@@ -1,5 +1,7 @@
 #include "app/dock/dock_space.h"
 
+#include <cmath>
+
 namespace dx {
 bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point) {
     if (IsRectEmpty(&preview)) return false;
@@ -18,6 +20,26 @@ std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit
     const auto cardWidth = std::max<LONG>(minWidth, w + 2 * inset);
     const auto left = (cardWidth - w) / 2;
     return DockPreviewLayout{{cardWidth, header + h + inset}, {left, header, left + w, header + h}};
+}
+
+std::vector<double> dockSlideStart(const std::vector<int>& origin, const std::vector<double>& oldOffsets) {
+    std::vector<double> start(origin.size(), 0.0);
+    bool moving = false;
+    for (size_t i = 0; i < origin.size(); ++i) {
+        const int from = origin[i];
+        if (from < 0) continue;
+        const double drawn = from + (static_cast<size_t>(from) < oldOffsets.size() ? oldOffsets[from] : 0.0);
+        start[i] = drawn - static_cast<double>(i);
+        if (std::abs(start[i]) > 1e-3) moving = true;
+        else start[i] = 0.0;
+    }
+    if (!moving) start.clear();
+    return start;
+}
+
+double dockSlideRemaining(double elapsedMs, int durationMs) {
+    if (durationMs <= 0) return 0.0;
+    return 1.0 - ui::ease(elapsedMs / durationMs);
 }
 
 DockState dockState(const DockSituation& now) {

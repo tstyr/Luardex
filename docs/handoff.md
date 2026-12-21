@@ -4,8 +4,8 @@ Windows 11 x64 の標準デスクトップに、可変カプセル、Dock、壁�
 
 ## 最初に確認すること
 
-1. ポータブル ZIP を展開し、`DesktopExtension.exe --keep-taskbar --settings` で標準タスクバーを表示したまま試します。稼働中の旧版がある場合は先に終了します。
-2. トップバー、設定の外観と壁紙、Dock を確認します。復旧のショートカットは **Ctrl+Alt+Shift+F12**。UI に触れないときは `DesktopExtension.exe --restore-windows` を実行します。 [復旧手順](recovery.md)
+1. ポータブル ZIP を展開し、`Luardex.exe --keep-taskbar --settings` で標準タスクバーを表示したまま試します。稼働中の旧版がある場合は先に終了します。
+2. トップバー、設定の外観と壁紙、Dock を確認します。復旧のショートカットは **Ctrl+Alt+Shift+F12**。UI に触れないときは `Luardex.exe --restore-windows` を実行します。 [復旧手順](recovery.md)
 3. 自分の Windows ビルド・DPI・Hz で Release をビルドして、違いを Issue に書きます。製品の配布 EXE と開発ブランチのビルドは別々に記録します。 [実機検証](alpha4-validation.md)
 
 ## 守る動作
@@ -37,7 +37,7 @@ alpha.4 は Windows 11・150% DPI・120 Hz で、設定14ページ、リサイ�
 
 UI・テーマ・アニメーションと Windows 連携・性能検証を分担し、App Core、描画基盤、設定スキーマ、ビルド・配布は一緒にレビューします。優先順位や担当は [Issues](https://github.com/tstyr/Luardex/issues) で更新します。
 
-ガラスは透過と色・縁・影の合成です。真の背景ぼかしは未実装です。ポータブル版で通知イベントが使えない環境では約15秒間隔の差分取得になります。署名済み MSIX でのインストールと削除は未検証です。 [既知の問題](known-issues.md) · [性能の条件と生データの見方](alpha4-performance.md)
+ガラスは透過と色・縁・影の合成です。真の背景ぼかしは未実装です。ポータブル版では通知一覧をポーリングします。通常時のタイマーは約1.5秒間隔ですが、Windows 側の読み取りが長引くと表示も遅れます。新しい通知は ID 指定でも先に読みますが、実機での効果は未確認です。署名済み MSIX でのインストールと削除は未検証です。 [既知の問題](known-issues.md) · [性能の条件と生データの見方](alpha4-performance.md)
 
 ## 友達に送る文面
 

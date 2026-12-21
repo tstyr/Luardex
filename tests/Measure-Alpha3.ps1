@@ -24,7 +24,7 @@ foreach($version in $Versions){
 $videoPath=(Resolve-Path -LiteralPath $Video).Path
 $destinationPath=(New-Item -ItemType Directory -Path $Destination -Force).FullName
 $log=Join-Path $env:LOCALAPPDATA 'DesktopExtension\diagnostics.log'
-if(Get-Process DesktopExtension,DesktopExtension-0.* -ErrorAction SilentlyContinue){throw 'Close the existing instance before measuring.'}
+if(Get-Process Luardex,DesktopExtension,DesktopExtension-0.* -ErrorAction SilentlyContinue){throw 'Close the existing instance before measuring.'}
 
 foreach($condition in $Conditions){
     foreach($version in $Versions){
