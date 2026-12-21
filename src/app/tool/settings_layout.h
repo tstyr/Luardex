@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+
 namespace dx::ui {
 
 // segmented: the choices of one value, side by side in one track.
@@ -10,6 +12,18 @@ inline double segmentPosition(double from, int to, unsigned long long elapsed) {
     const double left = 1.0 - (elapsed >= segmentSlideMs ? 1.0 : static_cast<double>(elapsed) / segmentSlideMs);
     return to - (to - from) * left * left * left;
 }
+
+struct SettingsScrollMotion {
+    using Clock = std::chrono::steady_clock;
+    static constexpr auto duration = std::chrono::milliseconds{160};
+
+    int from{}, target{};
+    Clock::time_point started{};
+
+    bool active() const { return from != target; }
+    void push(int current, int movement, int limit, Clock::time_point now);
+    int advance(Clock::time_point now);
+};
 
 struct SettingsRowMetrics {
     int equalColumnWidth;   // minimum column width of a grouped equal row

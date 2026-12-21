@@ -1,8 +1,28 @@
 #include "app/tool/settings_layout.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace dx::ui {
+
+void SettingsScrollMotion::push(int current, int movement, int limit, Clock::time_point now) {
+    if (!movement) return;
+    const bool sameDirection = active() && (target > current ? movement > 0 : movement < 0);
+    const int next = std::clamp((sameDirection ? target : current) + movement, 0, limit);
+    // Input against a boundary should not restart the trip to that boundary.
+    if (sameDirection && next == target) return;
+    from = current;
+    target = next;
+    started = now;
+}
+
+int SettingsScrollMotion::advance(Clock::time_point now) {
+    const double elapsed = (now - started) / std::chrono::duration<double>(duration);
+    const double left = 1.0 - std::clamp(elapsed, 0.0, 1.0);
+    const int offset = static_cast<int>(std::lround(target - (target - from) * left * left * left));
+    if (offset == target) from = target;
+    return offset;
+}
 
 SettingsChoicePlacement placeSettingChoices(SettingsCell viewport,SettingsCell anchor,
     int itemCount,int rowHeight,int padding,int gap) {
