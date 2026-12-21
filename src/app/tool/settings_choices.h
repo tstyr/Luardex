@@ -18,6 +18,24 @@ struct SettingOption {
     int value{};
 };
 
+// The row of the font choices that lists the installed faces instead of naming one.
+inline constexpr int loadFontsOption=-1;
+inline constexpr wchar_t loadFontsLabel[]=L"読み込む…";
+
+// The faces as options with the saved one selected; a saved face that is not among them stays at the
+// end. With offerLoad the load row follows, so it is never the selected one.
+inline std::vector<SettingOption> fontOptions(std::wstring_view saved,std::vector<std::wstring> faces,
+    bool offerLoad,int& selected) {
+    std::vector<SettingOption> options;
+    options.reserve(faces.size()+2);
+    for(auto& face:faces)options.push_back({std::move(face)});
+    const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==saved;});
+    selected=static_cast<int>(current-options.begin());
+    if(current==options.end())options.push_back({std::wstring(saved)});
+    if(offerLoad)options.push_back({loadFontsLabel,loadFontsOption});
+    return options;
+}
+
 struct SettingsChoicePopup {
     HWND window{},list{},anchor{};
     std::vector<SettingOption> options;
