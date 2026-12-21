@@ -93,7 +93,7 @@ void App::timer(UINT_PTR id) {
                 log(L"Guard exited; safe taskbar restored");
             }
         }
-        if(shellHidden&&dynamicDockSpace())recovery.hideTuckedTaskbar();
+        if(shellHidden)recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
