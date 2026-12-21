@@ -1,6 +1,8 @@
 #pragma once
 #include "core/common.h"
+#include "graphics/capsule_motion.h"
 #include <optional>
+#include <vector>
 
 // The Dock's presence and the work area held for it. Nothing here touches a window.
 namespace dx {
@@ -50,6 +52,24 @@ RECT dockReservation(RECT offered,LONG dockEdge,int height,int margin,int gap);
 
 // Includes the vertical gap between a live preview and its Dock anchor.
 bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point);
+
+// Where each Dock button starts when the apps are reordered, as a distance in slots from its new place
+// (negative: it starts to the left). `origin[i]` is the old button index of new button i, or -1 for a button
+// that did not exist. `oldOffsets` is how far each old button still was from its own place, so that a reorder
+// during a slide continues from where the icons are drawn. Empty when no button has to move.
+std::vector<double> dockSlideStart(const std::vector<int>& origin, const std::vector<double>& oldOffsets);
+
+// While an app is dragged from button `source` to be dropped at `insertion`, the buttons in between make way:
+// -1 slides a button one slot left, +1 one slot right, 0 leaves it. The dragged button itself follows the pointer.
+constexpr int dockMakeWay(int button, int source, int insertion) {
+    if (button == source) return 0;
+    if (source < insertion && button > source && button <= insertion) return -1;
+    if (insertion < source && button >= insertion && button < source) return 1;
+    return 0;
+}
+
+// How much of the start distance is left after `elapsedMs` of a slide lasting `durationMs`.
+double dockSlideRemaining(double elapsedMs, int durationMs);
 
 struct DockPreviewLayout { SIZE card; RECT image; };
 std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit, int minWidth,

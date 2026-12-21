@@ -109,6 +109,37 @@ void checkDismissal() {
     require(!dockPeekExpired(5199,1000,5200), "an explicitly opened Dock keeps its available hold time");
     require(dockPeekExpired(5200,1000,5200), "a peek should dismiss after the explicit hold expires");
 }
+
+void checkSlide() {
+    // Button 0 (the app list) never moves; apps B, C swap places: new order is A, C, B.
+    const auto swap = dockSlideStart({0, 1, 3, 2}, {0, 0, 0, 0});
+    require(swap.size() == 4, "a reorder yields one start per button");
+    require(swap[0] == 0.0 && swap[1] == 0.0, "buttons that keep their place do not slide");
+    require(swap[2] == 1.0, "a button moved left starts one slot to its right");
+    require(swap[3] == -1.0, "a button moved right starts one slot to its left");
+    // The last app jumps to the front: it starts two slots right, the others start one slot left.
+    const auto toFront = dockSlideStart({0, 3, 1, 2}, {0, 0, 0, 0});
+    require(toFront[1] == 2.0 && toFront[2] == -1.0 && toFront[3] == -1.0, "a jump to the front shifts the others");
+    require(dockSlideStart({0, 1, 2}, {0, 0, 0}).empty(), "an unchanged order needs no slide");
+    require(dockSlideStart({0, -1, 1}, {0, 0}).size() == 3 && dockSlideStart({0, -1, 1}, {0, 0})[1] == 0.0,
+        "a new button does not slide");
+    // A reorder during a slide continues from the drawn place: button 1 was still half a slot to the right.
+    const auto resumed = dockSlideStart({0, 1, 2}, {0, 0.5, 0});
+    require(resumed.size() == 3 && resumed[1] == 0.5, "a running slide is continued, not restarted");
+    require(dockSlideRemaining(0, 220) == 1.0, "a slide starts at its full distance");
+    require(dockSlideRemaining(220, 220) == 0.0 && dockSlideRemaining(900, 220) == 0.0, "a slide ends on its place");
+    const auto half = dockSlideRemaining(110, 220);
+    require(half > 0.0 && half < 0.5, "the slide eases out");
+    require(dockSlideRemaining(5, 0) == 0.0, "no duration means no slide");
+    // Dragging button 2 to slot 4 of 5 apps: buttons 3 and 4 move left, the rest stay.
+    require(dockMakeWay(1, 2, 4) == 0 && dockMakeWay(2, 2, 4) == 0, "buttons before the dragged one stay");
+    require(dockMakeWay(3, 2, 4) == -1 && dockMakeWay(4, 2, 4) == -1, "buttons passed on the way right move left");
+    require(dockMakeWay(5, 2, 4) == 0, "buttons beyond the drop slot stay");
+    // Dragging button 4 to slot 2: buttons 2 and 3 move right.
+    require(dockMakeWay(2, 4, 2) == 1 && dockMakeWay(3, 4, 2) == 1, "buttons passed on the way left move right");
+    require(dockMakeWay(1, 4, 2) == 0 && dockMakeWay(4, 4, 2) == 0 && dockMakeWay(5, 4, 2) == 0, "others stay");
+    require(dockMakeWay(3, 3, 3) == 0 && dockMakeWay(2, 3, 3) == 0, "dropping in place moves nothing");
+}
 }
 
 int main() {
@@ -119,5 +150,6 @@ int main() {
     checkPreviewInteraction();
     checkPreviewLayout();
     checkDismissal();
+    checkSlide();
     return failures ? 1 : 0;
 }
