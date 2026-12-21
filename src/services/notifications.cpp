@@ -15,14 +15,13 @@ namespace {
 using S = Services::State;
 // A poll that meets a running read is dropped; an event asks for one more read after it.
 fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
-    UserNotificationListener listener = nullptr;
     unsigned long long generation{};
     std::vector<Notice> known;
     {
         std::lock_guard guard(state->lock);
         if (!state->owner || !state->listener || !state->values.notificationEnabled) co_return;
         if (state->syncing) { if (!poll) state->noticeDirty = true; co_return; }
-        state->syncing = true; listener = state->listener; generation = state->noticeGeneration;
+        state->syncing = true; generation = state->noticeGeneration;
         known = state->values.notices;
     }
     // Reading and parsing stay off the thread that asked, which is usually the UI thread.
@@ -33,6 +32,9 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     std::vector<Notice> list;
     bool success = false;
     try {
+        // The listener used for the UI's permission and event calls is apartment-bound.
+        // Obtain the listener on this worker before reading Windows notifications.
+        const auto listener = UserNotificationListener::Current();
         access = listener.GetAccessStatus();
         if (access == UserNotificationListenerAccessStatus::Allowed) {
             auto snapshot = co_await listener.GetNotificationsAsync(NotificationKinds::Toast);
