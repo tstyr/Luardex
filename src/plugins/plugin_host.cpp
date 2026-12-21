@@ -43,8 +43,31 @@ bool permitted(const PluginManifest& manifest,std::wstring_view event) {
 }
 }
 
-PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits)
-    :manifest_(std::move(manifest)),limits_(limits) {}
+const char* pluginErrorName(PluginError code) {
+    switch(code){
+    case PluginError::none:return "ok";
+    case PluginError::manifest:return "manifest";
+    case PluginError::unsupported:return "unsupported";
+    case PluginError::launch:return "launch";
+    case PluginError::rpc:return "rpc";
+    case PluginError::timeout:return "timeout";
+    case PluginError::protocol:return "protocol";
+    case PluginError::exited:return "exited";
+    case PluginError::capacity:return "capacity";
+    }
+    return "unknown";
+}
+PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits,std::stop_token cancel)
+    :manifest_(std::move(manifest)),limits_(limits),cancel_(std::move(cancel)) {}
+
+PluginError PluginProcess::errorCode() const {
+    std::lock_guard lock(mutex_);
+    return code_;
+}
+std::wstring PluginProcess::errorPhase() const {
+    std::lock_guard lock(mutex_);
+    return errorPhase_;
+}
 
 bool PluginProcess::running() const {
     return process_&&WaitForSingleObject(process_,0)==WAIT_TIMEOUT;
@@ -58,21 +81,27 @@ bool PluginProcess::connected() const {
     return process_&&!readerDone_;
 }
 void PluginProcess::requestStop() {
-    if(job_&&running()&&send(pluginNotification(L"shutdown",JsonObject{})))asked_=true;
+    if(asked_)return;
+    asked_=true;
+    if(job_&&running())send(pluginNotification(L"shutdown",JsonObject{}));
 }
 bool PluginProcess::waitForExit(DWORD ms) const {
     return !process_||WaitForSingleObject(process_,ms)==WAIT_OBJECT_0;
 }
-void PluginProcess::fail(std::wstring reason) {
+void PluginProcess::fail(std::wstring reason,PluginError code) {
     {
         std::lock_guard lock(mutex_);
-        if(error_.empty())error_=std::move(reason);
+        if(error_.empty()){
+            error_=std::move(reason);
+            code_=code;
+            errorPhase_=phase_;
+        }
     }
     if(job_)TerminateJobObject(job_,1);
 }
 
 bool PluginProcess::start() {
-    if(std::exchange(started_,true))return false; // A stopped or refused plugin is not run again.
+    if(cancel_.stop_requested()||std::exchange(started_,true))return false; // A stopped or refused plugin is not run again.
     Handle childInput,ourInput,childOutput,ourOutput,childError,job;
     if(!makePipe(childInput,ourInput,true)||!makePipe(childOutput,ourOutput,false)){fail(L"pipes unavailable");return false;}
     SECURITY_ATTRIBUTES inherit{sizeof(inherit),nullptr,TRUE};
@@ -123,10 +152,14 @@ bool PluginProcess::start() {
     params.SetNamedValue(L"apiVersion",JsonValue::CreateNumberValue(pluginApiVersion));
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(manifest_.id));
     const auto result=request(L"initialize",params,limits_.startMs);
-    if(!result){fail(L"the plugin did not initialize");return false;}
+    if(!result)return false;
     if(!result->HasKey(L"apiVersion")||result->GetNamedValue(L"apiVersion").ValueType()!=JsonValueType::Number||
         result->GetNamedNumber(L"apiVersion")!=pluginApiVersion){
-        fail(L"the plugin speaks another API version");return false;
+        fail(L"the plugin speaks another API version",PluginError::protocol);return false;
+    }
+    {
+        std::lock_guard lock(mutex_);
+        phase_=L"running";
     }
     return true;
 }
@@ -143,21 +176,23 @@ void PluginProcess::readLoop() {
         }
         buffer.append(chunk,read);
         size_t start=0,end;
-        bool flooded=false;
+        bool flooded=false,oversized=false;
         while((end=buffer.find('\n',start))!=std::string::npos){
             std::string line=buffer.substr(start,end-start);
             start=end+1;
             if(!line.empty()&&line.back()=='\r')line.pop_back();
             if(line.empty())continue;
+            if(line.size()>pluginLineBytes){oversized=true;break;}
             std::lock_guard lock(mutex_);
-            if(incoming_.size()>=limits_.queuedLines){flooded=true;break;}
+            if(incoming_.size()>=limits_.queuedLines||line.size()>pluginIncomingBytes-incomingBytes_){flooded=true;break;}
+            incomingBytes_+=line.size();
             incoming_.push_back(std::move(line));
         }
         buffer.erase(0,start);
         received_.notify_all();
         if(arrival_)SetEvent(arrival_);
-        if(flooded){fail(L"the plugin sent messages faster than they were read");break;}
-        if(buffer.size()>pluginLineBytes){fail(L"the plugin sent a line that is too long");break;}
+        if(flooded){fail(L"the plugin exceeded its input queue budget",PluginError::capacity);break;}
+        if(oversized||buffer.size()>pluginLineBytes+1){fail(L"the plugin sent a line that is too long",PluginError::protocol);break;}
     }
     {
         std::lock_guard lock(mutex_);
@@ -177,6 +212,7 @@ void PluginProcess::writeLoop() {
             if(outgoing_.empty())return;
             line=std::move(outgoing_.front());
             outgoing_.pop_front();
+            outgoingBytes_-=line.size();
         }
         for(size_t at=0;at<line.size();){
             DWORD written{};
@@ -187,15 +223,18 @@ void PluginProcess::writeLoop() {
 }
 
 bool PluginProcess::send(std::string line) {
-    if(!running())return false;
+    if(!running()||line.empty()||line.size()-1>pluginLineBytes)return false;
     bool full=false;
     {
         std::lock_guard lock(mutex_);
         if(!error_.empty()||stopping_)return false;
-        if(outgoing_.size()>=outgoingLines)full=true;
-        else outgoing_.push_back(std::move(line));
+        if(outgoing_.size()>=outgoingLines||line.size()>pluginOutgoingBytes-outgoingBytes_)full=true;
+        else{
+            outgoingBytes_+=line.size();
+            outgoing_.push_back(std::move(line));
+        }
     }
-    if(full){fail(L"the plugin stopped reading");return false;}
+    if(full){fail(L"the plugin exceeded its output queue budget",PluginError::capacity);return false;}
     queued_.notify_all();
     return true;
 }
@@ -224,40 +263,56 @@ void PluginProcess::handle(const PluginMessage& message) {
 }
 
 std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout) {
+    {
+        std::lock_guard lock(mutex_);
+        phase_=method;
+    }
+    const std::stop_callback wake(cancel_,[this]{
+        std::lock_guard lock(mutex_);
+        received_.notify_all();
+    });
+    if(cancel_.stop_requested())return std::nullopt;
     nextId_=nextId_==INT_MAX?1:nextId_+1;
     const int id=nextId_;
-    if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running");return std::nullopt;}
+    if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running",PluginError::exited);return std::nullopt;}
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
     for(;;){
         // Checked here too: the wait below does not time out while other messages keep arriving.
-        if(std::chrono::steady_clock::now()>=deadline){fail(L"the plugin did not answer in time");return std::nullopt;}
+        if(std::chrono::steady_clock::now()>=deadline){fail(L"the plugin did not answer in time",PluginError::timeout);return std::nullopt;}
         std::string line;
         {
             std::unique_lock lock(mutex_);
-            if(!received_.wait_until(lock,deadline,[this]{return !incoming_.empty()||readerDone_;})){
+            if(!received_.wait_until(lock,deadline,[this]{return !incoming_.empty()||readerDone_||cancel_.stop_requested();})){
                 lock.unlock();
-                fail(L"the plugin did not answer in time");
+                fail(L"the plugin did not answer in time",PluginError::timeout);
                 return std::nullopt;
             }
+            if(cancel_.stop_requested())return std::nullopt;
             if(incoming_.empty()){
                 lock.unlock();
-                fail(L"the plugin exited");
+                fail(L"the plugin exited",PluginError::exited);
                 return std::nullopt;
             }
             line=std::move(incoming_.front());
             incoming_.pop_front();
+            incomingBytes_-=line.size();
         }
         const auto message=parsePluginMessage(line);
-        if(!message){fail(L"the plugin sent an invalid message");return std::nullopt;}
+        if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return std::nullopt;}
         const bool ours=message->id==id&&(message->kind==PluginMessage::Kind::response||
             message->kind==PluginMessage::Kind::failure);
         if(!ours){
             if(message->kind==PluginMessage::Kind::response||message->kind==PluginMessage::Kind::failure){
-                fail(L"the plugin answered with an unexpected id");return std::nullopt;
+                fail(L"the plugin answered with an unexpected id",PluginError::protocol);return std::nullopt;
             }
             handle(*message);continue;
         }
-        if(message->kind==PluginMessage::Kind::failure)return std::nullopt; // Refused; the plugin goes on.
+        if(message->kind==PluginMessage::Kind::failure){
+            // The child controls message/data. Use only the numeric code in diagnostics.
+            const auto code=static_cast<int>(message->body.GetNamedNumber(L"code"));
+            fail(L"RPC request failed ("+std::to_wstring(code)+L")",PluginError::rpc);
+            return std::nullopt;
+        }
         return message->body;
     }
 }
@@ -276,9 +331,10 @@ void PluginProcess::drain() {
             if(incoming_.empty())return;
             line=std::move(incoming_.front());
             incoming_.pop_front();
+            incomingBytes_-=line.size();
         }
         const auto message=parsePluginMessage(line);
-        if(!message){fail(L"the plugin sent an invalid message");return;}
+        if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return;}
         handle(*message);
     }
 }
@@ -291,7 +347,8 @@ std::optional<std::vector<PluginItem>> PluginProcess::render(std::wstring_view t
     if(!result)return std::nullopt;
     std::wstring reason;
     auto items=parsePluginItems(*result,reason);
-    if(!items)fail(L"invalid render result: "+reason);
+    if(!items)fail(L"invalid render result: "+reason,PluginError::protocol);
+    else { std::lock_guard lock(mutex_); phase_=L"running"; }
     return items;
 }
 
@@ -326,6 +383,7 @@ void PluginProcess::stop() {
         std::lock_guard lock(mutex_);
         stopping_=true;
         outgoing_.clear();
+        outgoingBytes_=0;
     }
     queued_.notify_all();
     // The plugin can hand a copy of its pipe ends to a process outside the job, and then ending the job does not

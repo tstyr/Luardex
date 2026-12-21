@@ -16,7 +16,7 @@ void App::updatePluginItems() {
     for(const auto& plugin:pluginSeen)
         for(const auto& item:plugin.items){
             if(used==next.size())break;
-            next[used++]={plugin.id,item};
+            next[used++]={plugin.id,item,plugin.generation};
         }
     if(next==pluginSlots)return;
     // A pressed button must not take another item's action when the items are replaced under it.
@@ -24,7 +24,7 @@ void App::updatePluginItems() {
         const auto target=barSurface.isInputWindow(capture)?barSurface.pressedControl():capture;
         const int slot=GetDlgCtrlID(target)-pluginButtonBase;
         if(GetParent(target)==bar&&slot>=0&&slot<pluginBarSlots&&
-            (pluginSlots[slot].plugin!=next[slot].plugin||pluginSlots[slot].item.id!=next[slot].item.id)){
+            (pluginSlots[slot].plugin!=next[slot].plugin||pluginSlots[slot].item.id!=next[slot].item.id||pluginSlots[slot].generation!=next[slot].generation)){
             SendMessageW(capture,WM_CANCELMODE,0,0);
             if(GetCapture()==capture)ReleaseCapture();
         }
@@ -86,7 +86,7 @@ int App::measurePluginButtons(int total,int maximum) {
 void App::pressPlugin(int slot) {
     const auto& shown=pluginSlots[static_cast<size_t>(slot)];
     if(plugins&&!shown.plugin.empty()&&shown.item.type==PluginItemType::button)
-        plugins->press(shown.plugin,shown.item.id);
+        plugins->press(shown.plugin,shown.item.id,shown.generation);
 }
 
 void App::drawPluginButton(const ButtonPaint& paint) {

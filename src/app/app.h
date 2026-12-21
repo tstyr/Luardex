@@ -284,6 +284,7 @@ private:
     struct PluginSlot {
         std::wstring plugin; // Empty: unused.
         PluginItem item;
+        uint64_t generation{};
         bool operator==(const PluginSlot&) const=default;
     };
     std::array<PluginSlot,pluginBarSlots> pluginSlots;

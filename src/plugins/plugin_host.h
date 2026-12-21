@@ -5,11 +5,15 @@
 #include <deque>
 #include <mutex>
 #include <thread>
+#include <stop_token>
 
 // Runs one plugin as a child process. Separating processes keeps a crash or hang of the plugin out of the
 // app; it is not a sandbox, and the plugin has the user's rights. Every call blocks for at most its timeout,
 // so a caller with a window makes these calls from a worker thread. One thread uses a PluginProcess.
 namespace dx {
+enum class PluginError { none, manifest, unsupported, launch, rpc, timeout, protocol, exited, capacity };
+const char* pluginErrorName(PluginError code);
+inline constexpr size_t pluginIncomingBytes=256*1024,pluginOutgoingBytes=128*1024;
 struct PluginLimits {
     DWORD startMs{3000},requestMs{500},stopMs{500};
     size_t queuedLines{256};                 // More unread messages than this ends the plugin.
@@ -19,7 +23,7 @@ struct PluginLimits {
 
 class PluginProcess {
 public:
-    explicit PluginProcess(PluginManifest manifest,PluginLimits limits={});
+    explicit PluginProcess(PluginManifest manifest,PluginLimits limits={},std::stop_token cancel={});
     ~PluginProcess() { stop(); }
     PluginProcess(const PluginProcess&)=delete;
     PluginProcess& operator=(const PluginProcess&)=delete;
@@ -42,6 +46,8 @@ public:
     bool takeInvalidated(); // The plugin asked to be rendered again.
     std::vector<std::wstring> takeLog();
     std::wstring error() const;
+    PluginError errorCode() const;
+    std::wstring errorPhase() const;
 
 private:
     std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
@@ -49,12 +55,13 @@ private:
     bool send(std::string line);
     void handle(const PluginMessage& message);
     void drain();
-    void fail(std::wstring reason); // Records the first reason and ends the plugin's processes.
+    void fail(std::wstring reason,PluginError code=PluginError::launch); // Records the first reason and ends the plugin's processes.
     void readLoop();
     void writeLoop();
 
     PluginManifest manifest_;
     PluginLimits limits_;
+    std::stop_token cancel_;
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};
     int nextId_{};
@@ -65,7 +72,9 @@ private:
     std::condition_variable received_,queued_;
     std::deque<std::string> incoming_,outgoing_;
     bool readerDone_{},stopping_{};
-    std::wstring error_;
+    std::wstring error_,phase_{L"initialize"},errorPhase_;
+    PluginError code_{};
+    size_t incomingBytes_{},outgoingBytes_{};
     std::thread reader_,writer_;
 };
 }

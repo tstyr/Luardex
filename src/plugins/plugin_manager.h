@@ -3,8 +3,7 @@
 #include <atomic>
 #include <functional>
 
-// Runs the plugins the user turned on. One worker thread creates, uses, stops and destroys every
-// PluginProcess; callers only hand it ids and read copies of their state, so no plugin can block them.
+// The coordinator discovers enabled IDs. Each running generation has its own process owner.
 namespace dx {
 inline constexpr size_t pluginMaxRunning=8;
 
@@ -15,6 +14,9 @@ struct PluginStatus {
     std::wstring error;  // Why it is not running.
     DWORD pid{};         // While running.
     std::vector<PluginItem> items; // What it asked to have on the top bar.
+    uint64_t generation{};
+    PluginError code{};
+    std::wstring phase;
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -35,8 +37,8 @@ using PluginLogSink=std::function<void(const std::wstring& id,const std::wstring
 
 class PluginManager {
 public:
-    // changed is called on the worker thread after status() would answer differently; it must only post
-    // a message or signal, not call back into the manager. logged is called on that thread too.
+    // changed may run on an owner or the coordinator after status() would answer differently; it must only post
+    // a message or signal, not call back into the manager. logged calls are serialized.
     PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={});
     ~PluginManager(); // Stops every plugin and waits for the worker.
     PluginManager(const PluginManager&)=delete;
@@ -44,23 +46,28 @@ public:
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
     void retry();   // Starts the failed ones once more.
-    void press(std::wstring id,std::wstring button); // Tells a running plugin that its button was pressed.
+    void restart(std::wstring id); // Replaces only an enabled generation.
+    void press(std::wstring id,std::wstring button,uint64_t generation=0); // Tells a running plugin that its button was pressed.
     void quit();    // Begins stopping and returns at once; changed is not called afterwards.
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
 
 private:
     void run();
+    void publish(const PluginStatus& status);
 
     const fs::path root_;
     const PluginLimits limits_;
     const PluginLogSink logged_;
-    HANDLE wake_{},arrival_{};
+    HANDLE wake_{};
     mutable std::mutex mutex_;
+    std::mutex logMutex_;
     std::function<void()> changed_;
     std::optional<std::vector<std::wstring>> wanted_;
     std::vector<PluginStatus> status_;
-    std::vector<std::pair<std::wstring,std::wstring>> pressed_; // Plugin id and button id.
-    bool retry_{},unavailable_{};
+    struct Press { uint64_t generation; std::wstring button; };
+    std::vector<Press> pressed_;
+    std::vector<std::wstring> restart_;
+    bool retry_{};
     std::atomic<bool> quit_{};
     std::thread worker_;
 };

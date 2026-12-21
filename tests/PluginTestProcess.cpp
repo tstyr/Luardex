@@ -25,6 +25,18 @@ void leakOutput() {
         luardex::log(std::to_wstring(reinterpret_cast<uintptr_t>(copy)));
     if (host) CloseHandle(host);
 }
+void gate() {
+    wchar_t name[128]{};
+    GetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", name, 128);
+    const HANDLE reached = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+    GetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", name, 128);
+    const HANDLE release = OpenEventW(SYNCHRONIZE, FALSE, name);
+    if (!reached || !release) std::exit(7);
+    SetEvent(reached);
+    WaitForSingleObject(release, 15000);
+    CloseHandle(reached);
+    CloseHandle(release);
+}
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -57,6 +69,7 @@ int main(int argc, char** argv) {
         if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
         const std::wstring method{message.GetNamedString(L"method", L"")};
         if (method == L"initialize") {
+            if (mode == "gated-init") gate();
             if (mode == "init-error") {
                 std::cout << "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{}}\n" << std::flush;
                 continue;
@@ -73,6 +86,11 @@ int main(int argc, char** argv) {
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
         } else if (method == L"render") {
+            if (mode == "gated-render") gate();
+            if (mode == "render-error") {
+                std::cout << R"({"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"fixture"}})" << '\n' << std::flush;
+                continue;
+            }
             if (mode == "huge-number") {
                 raw(message, "{\"items\":[{\"type\":\"number\",\"value\":1e999}]}");
                 continue;

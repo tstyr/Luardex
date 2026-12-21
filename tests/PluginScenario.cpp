@@ -204,6 +204,11 @@ void checkWellBehaved(const Fixture& fixture) {
 }
 
 void checkFailures(const Fixture& fixture) {
+    {
+        PluginProcess plugin(fixture.make("render-error"), quick());
+        require(plugin.start() && !plugin.render(L"topbar") && plugin.errorCode() == PluginError::rpc &&
+            plugin.errorPhase() == L"render" && plugin.error().find(L"-32001") != std::wstring::npos, "render RPC error");
+    }
     for (const auto* mode : {"crash", "wrong-api", "init-error", "init-type"}) {
         PluginProcess plugin(fixture.make(mode), quick());
         require(!plugin.start() && !plugin.error().empty(), std::string("started: ") + mode);
@@ -438,6 +443,65 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
     require(gone(last), "manager: a plugin outlived the manager");
 }
 
+void checkIndependent(const fs::path& program, const fs::path& root) {
+    const auto prepare = [&](const std::string& mode) {
+        const auto folder = root / mode;
+        fs::create_directories(folder);
+        fs::copy_file(program, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(folder / "mode.txt", mode);
+        write(folder / "plugin.json", manifest("test.independent." + mode));
+    };
+    for (const auto* mode : {"gated-init", "gated-render", "counting"}) prepare(mode);
+    const auto suffix = std::to_wstring(GetCurrentProcessId());
+    const auto reachedName = L"Local\\LuardexPluginReached-" + suffix;
+    const auto releaseName = L"Local\\LuardexPluginRelease-" + suffix;
+    const HANDLE reached = CreateEventW(nullptr, FALSE, FALSE, reachedName.c_str());
+    const HANDLE release = CreateEventW(nullptr, FALSE, FALSE, releaseName.c_str());
+    require(reached && release, "gate events");
+    SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", reachedName.c_str());
+    SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", releaseName.c_str());
+
+    auto limits = quick();
+    limits.startMs = limits.requestMs = 12000;
+    const std::wstring healthy = L"test.independent.counting";
+    PluginManager manager(root, [] {}, limits);
+    for (const std::wstring slow : {L"test.independent.gated-init", L"test.independent.gated-render"}) {
+        manager.setEnabled({slow, healthy});
+        require(WaitForSingleObject(reached, 6000) == WAIT_OBJECT_0, "slow child did not reach its gate");
+        const auto status = [&](std::wstring_view id) {
+            for (const auto& item : manager.status()) if (item.id == id) return item;
+            return PluginStatus{};
+        };
+        const auto shows = [&](std::wstring_view text) {
+            const auto view = status(healthy);
+            return view.items.size() == 1 && view.items[0].text == text;
+        };
+        require(eventually([&] { return shows(L"0"); }), "healthy initial render before slow release");
+        const auto original = status(healthy);
+        manager.press(healthy, L"go", original.generation);
+        require(eventually([&] { return shows(L"1"); }), "healthy action before slow release");
+        manager.restart(healthy);
+        require(eventually([&] { return shows(L"0") && status(healthy).generation != original.generation; }),
+            "target restart before slow release");
+        const auto restarted = status(healthy);
+        require(restarted.pid != original.pid && gone(original.pid), "target process replaced");
+        manager.press(healthy, L"go", original.generation);
+        manager.press(healthy, L"unlisted", restarted.generation);
+        manager.press(healthy, L"go", restarted.generation);
+        require(eventually([&] { return shows(L"1"); }), "only current, drawn action is delivered");
+        manager.setEnabled({slow});
+        require(eventually([&] { return gone(restarted.pid, 0); }), "healthy disable before slow release");
+        require(SetEvent(release), "release slow plugin");
+        require(eventually([&] { return status(slow).state == PluginState::running; }), "slow child resumed");
+    }
+    manager.quit();
+    CloseHandle(release);
+    CloseHandle(reached);
+    SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", nullptr);
+    SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", nullptr);
+}
+
+
 int wmain(int argc, wchar_t** argv) {
     require(argc == 7, "expected: test-plugin hello counter samples-folder scratch-folder wire-fixture-folder");
     winrt::init_apartment();
@@ -455,5 +519,6 @@ int wmain(int argc, wchar_t** argv) {
     checkManager(argv[1], scratch / L"manager");
     checkLogBudget();
     checkManagerLog(argv[1], scratch / L"manager-log");
+    checkIndependent(argv[1], scratch / L"independence");
     return 0;
 }

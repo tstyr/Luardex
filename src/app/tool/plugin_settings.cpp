@@ -38,9 +38,14 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         else launchTarget(folder.wstring());
         return true;
     }
-    if(id==pluginReload){
-        if(plugins)plugins->retry();
+    if(id==pluginReload||id==pluginRetry){
+        if(id==pluginRetry&&plugins)plugins->retry();
         buildTool();
+        return true;
+    }
+    const int restartRow=id-pluginRestart;
+    if(restartRow>=0&&restartRow<static_cast<int>(pluginRows.size())){
+        if(!safe&&plugins)plugins->restart(pluginRows[static_cast<size_t>(restartRow)]);
         return true;
     }
     const int row=id-pluginToggle;

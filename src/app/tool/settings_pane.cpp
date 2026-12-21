@@ -287,6 +287,7 @@ struct App::SettingsPageBuilder {
                 }
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
+            if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
         };
@@ -299,7 +300,8 @@ struct App::SettingsPageBuilder {
         if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
         group(L"置き場所");
         change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
-        change(L"一覧の更新と再試行",L"再読み込み",pluginReload);
+        change(L"一覧の更新",L"再読み込み",pluginReload);
+        change(L"停止したプラグイン",L"再試行",pluginRetry);
     }
 };
 
