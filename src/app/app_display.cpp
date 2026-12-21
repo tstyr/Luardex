@@ -198,8 +198,9 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     if (!guard) { ++hideFailures; log(L"Guard unavailable; taskbar unchanged"); return; }
     temporaryTray=false;
     // Before hiding: turning auto-hide on shows the taskbar for a moment.
-    if (dynamicDockSpace()) recovery.releaseTaskbarSpace();
-    shellHidden=recovery.hideTaskbar();
+    const bool spaceReleased=recovery.releaseTaskbarSpace();
+    if (!spaceReleased) log(L"Taskbar space unavailable; taskbar hide skipped");
+    shellHidden=spaceReleased&&recovery.hideTaskbar();
     if (!shellHidden) restoreTaskbar();
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
