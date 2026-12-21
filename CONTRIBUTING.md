@@ -53,7 +53,9 @@ git pull --ff-only
 git switch -c fix/2-animation-performance
 ```
 
-ブランチ名の例は `feat/media-panel`、`fix/3-mixed-dpi`、`refactor/settings-controller`、`perf/rendering`、`docs/development-guide`、`chore/github-infrastructure`、`test/recovery` です。
+ブランチ名は `種類/短い説明`、Issue があるときは `種類/Issue番号-短い説明` とします。種類は `feature`、`fix`、`refactor`、`docs`、`test`、`chore` から主目的に合うものを選びます。性能改善は、不具合の解消なら `fix`、振る舞いを保つ改善なら `refactor` とします。コミットの `type` は下の書式に従うため、機能追加のブランチは `feature/`、コミットは `feat` になります。
+
+例は `feature/media-panel`、`fix/3-mixed-dpi`、`refactor/settings-controller`、`docs/development-guide`、`chore/github-infrastructure`、`test/recovery` です。
 
 ## コミットメッセージ
 
