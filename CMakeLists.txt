@@ -391,6 +391,23 @@ if(BUILD_TESTING)
   target_link_libraries(PluginSamplesScenario PRIVATE windowsapp)
   add_test(NAME plugin-sample-logic COMMAND PluginSamplesScenario)
   set_tests_properties(plugin-sample-logic PROPERTIES TIMEOUT 60)
+  # The application closes without hiding what a plugin shows; each sample has to end all the same.
+  add_executable(PluginSampleShutdownScenario tests/PluginSampleShutdownScenario.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
+    src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_compile_features(PluginSampleShutdownScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginSampleShutdownScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginSampleShutdownScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginSampleShutdownScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  set(sample_folders)
+  foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
+      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin)
+    list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
+    add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
+  endforeach()
+  add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
+  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
 
   # Share the app's precompiled header. It only fits targets built with the same definitions and options.
   # The sample plugins stay out: they are built the way a plugin author builds them.
