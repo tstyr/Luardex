@@ -26,6 +26,9 @@ inline constexpr int apiVersion = wire::apiVersion;
 inline constexpr std::wstring_view sdkVersion = L"0.5.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
+// Sent only with the events:media and events:window permissions. Call invalidate() to be drawn again.
+inline constexpr std::wstring_view mediaChanged = L"media.changed";
+inline constexpr std::wstring_view windowForeground = L"window.foreground";
 
 // What to draw. The host accepts at most 8 items.
 class Items {

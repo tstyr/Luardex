@@ -310,6 +310,10 @@ private:
     WidgetHost widgets;
     // Exists only once a plugin has been turned on; its thread runs them.
     std::unique_ptr<PluginManager> plugins;
+    // The window last looked up for events:window, so that its program is read once.
+    HWND pluginForegroundWindow{};
+    DWORD pluginForegroundPid{};
+    std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     std::wstring pluginEditId;
@@ -317,6 +321,8 @@ private:
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
     void syncPlugins();
+    void sendPluginMedia();
+    void sendPluginForeground(); // Only while a running plugin asks for it.
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
     struct DeskWidget {

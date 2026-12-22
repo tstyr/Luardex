@@ -83,6 +83,12 @@ public:
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
     void setTheme(PluginTheme theme);
+    // The media now playing, for running plugins that declare events:media. Only the newest is kept.
+    void setMedia(PluginMedia media);
+    // The program now in front, for running plugins that declare events:window. Only the newest is kept, and
+    // nothing while none of them runs.
+    void setForeground(std::wstring app);
+    bool wantsForeground() const; // A running plugin declares events:window.
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
@@ -150,6 +156,10 @@ private:
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
     std::vector<Chosen> chosen_;
     std::optional<PluginTheme> theme_;
+    std::optional<PluginMedia> media_;
+    std::optional<std::wstring> foreground_;
+    unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
+    bool eventsDirty_{};
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
     std::atomic<bool> quit_{};

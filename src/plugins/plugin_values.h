@@ -64,4 +64,15 @@ struct PluginTheme {
     bool operator==(const PluginTheme&) const=default;
 };
 winrt::Windows::Data::Json::JsonObject pluginThemeEvent(const PluginTheme& theme);
+
+// What events:media receives. The text is the user's own; it is kept out of status() and logs.
+struct PluginMedia {
+    bool playing{};
+    std::wstring title,artist; // An empty title means that nothing is playing.
+    bool operator==(const PluginMedia&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginMediaEvent(const PluginMedia& media);
+// What events:window receives: the file name of the program in front, empty when it cannot be read. A folder
+// in front of the name is dropped.
+winrt::Windows::Data::Json::JsonObject pluginForegroundEvent(std::wstring_view app);
 }
