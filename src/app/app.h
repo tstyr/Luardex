@@ -601,6 +601,13 @@ private:
     void revealGridHeading(int kind);
     void toggleGridSection(int kind);
     void drawGridLetters(HDC dc,const RECT& dirty);
+    // With a query at the top level the launcher lists what it finds in rows, under the name of each kind.
+    bool gridCategorized{};
+    bool gridLines() const { return cfg.launcherList||gridCategorized; }
+    void buildSearchSections(const std::wstring& query);
+    std::wstring gridFileQuery; // What files were last searched for the launcher.
+    void askGridSources();
+    std::wstring gridDetail(const AppItem& item) const;
     void focusGridItem(size_t at);
     // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
     std::vector<LauncherUse> launcherUses;
@@ -666,7 +673,8 @@ private:
     void presentLauncher();
     std::wstring gridTooltipText;
     void buildLauncher();
-    void filterGrid();
+    // late: an answer arrived for the text already listed.
+    void filterGrid(bool late=false);
     void showGridOffset(int offset);
     void turnGridTiles(size_t from);
     void queueGridImages();
@@ -679,6 +687,7 @@ private:
     void leaveGridFolder();
     void launcherCommand(int id);
     bool contextLauncher(HWND item,POINT position);
+    bool contextFile(HWND item,POINT position,AppItem file);
     bool gridMotionEnabled() const;
     COLORREF launcherBackground() const;
     COLORREF launcherFace(COLORREF under,double level) const;
@@ -893,6 +902,9 @@ private:
 
     void drawList(const DRAWITEMSTRUCT& item,HWND parent);
     void requestFiles(const std::wstring& input);
+    // Shared by the search window and the launcher.
+    static std::vector<AppItem> settingResults(const std::wstring& query);
+    void appendFileResults(const std::wstring& query,std::vector<AppItem>& found,size_t most);
     void requestRadios();
     const wchar_t* networkSettingsLabel() const {
         return radio.usesEthernet()?L"Windows イーサネット設定を開く":L"Windows Wi-Fi 設定を開く";

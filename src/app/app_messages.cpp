@@ -203,6 +203,7 @@ void App::timer(UINT_PTR id) {
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
+        if(toolType==Tool::apps)askGridSources(); // Only this timer asks, so that text still being typed is not sent.
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
@@ -261,7 +262,9 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,launcherBackground());
         if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
         else if(gridMatches.empty()){
-            const auto message=!indexReady?L"アプリを読み込んでいます…":!latestSearch.empty()?L"一致する項目がありません":
+            const auto message=!indexReady?L"アプリを読み込んでいます…":
+                gridCategorized&&(filePending||gridFileQuery!=latestSearch)?L"検索しています…":
+                !latestSearch.empty()?L"一致する項目がありません":
                 !gridFolders.empty()?L"このフォルダーにアプリはありません":
                 gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
                 !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
@@ -660,7 +663,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case filesReady:
-        if(tool&&toolType==Tool::search)fillResults();
+        if(tool&&(toolType==Tool::search||toolType==Tool::apps&&gridCategorized))fillResults();
         return 0;
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
@@ -802,6 +805,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
             stopGridScroll();stopLauncherFades();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
+            gridCategorized=false;gridFileQuery.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();
