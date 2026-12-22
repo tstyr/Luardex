@@ -29,6 +29,7 @@
       "maxLength": 200,
       "pattern": "\\.[eE][xX][eE]$"
     },
+    "settings": {"$ref": "settings.schema.json"},
     "contributes": {
       "type": "array",
       "items": {

@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.example.topbar",
+  "name": "Top Bar Hello",
+  "version": "1.0.0",
+  "entry": "LuardexTopbarPlugin.exe",
+  "contributes": [
+    "topbar"
+  ],
+  "permissions": [
+    "events:theme"
+  ],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {
+        "key": "greeting",
+        "label": "Greeting",
+        "type": "string",
+        "default": "Hello",
+        "maxLength": 32
+      }
+    ]
+  }
+}

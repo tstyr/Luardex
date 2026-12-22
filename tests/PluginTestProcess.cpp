@@ -2,6 +2,8 @@
 #include "luardex_plugin.h"
 
 #include <fstream>
+#include <chrono>
+#include <thread>
 
 namespace {
 void respond(const luardex::JsonObject& request, const luardex::JsonObject& result) {
@@ -24,6 +26,18 @@ void leakOutput() {
             DUPLICATE_SAME_ACCESS))
         luardex::log(std::to_wstring(reinterpret_cast<uintptr_t>(copy)));
     if (host) CloseHandle(host);
+}
+void gate() {
+    wchar_t name[128]{};
+    GetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", name, 128);
+    const HANDLE reached = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
+    GetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", name, 128);
+    const HANDLE release = OpenEventW(SYNCHRONIZE, FALSE, name);
+    if (!reached || !release) std::exit(7);
+    SetEvent(reached);
+    WaitForSingleObject(release, 15000);
+    CloseHandle(reached);
+    CloseHandle(release);
 }
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
@@ -51,12 +65,18 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
+    std::jthread updates;
+    int renders = 0;
     int presses = 0;
+    std::wstring greeting=L"none", theme=L"none";
+    bool rendered=false;
+    bool initialReceived=false;
     while (std::getline(std::cin, line)) {
         luardex::JsonObject message{nullptr};
         if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
         const std::wstring method{message.GetNamedString(L"method", L"")};
         if (method == L"initialize") {
+            if (mode == "gated-init") gate();
             if (mode == "init-error") {
                 std::cout << "{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{}}\n" << std::flush;
                 continue;
@@ -69,10 +89,25 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
+            if (mode == "updating") {
+                updates = std::jthread([](std::stop_token stop) {
+                    winrt::init_apartment();
+                    while (!stop.stop_requested()) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                        if (!stop.stop_requested()) luardex::invalidate();
+                    }
+                    winrt::uninit_apartment();
+                });
+            }
             if (mode == "deaf") Sleep(60000);
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
         } else if (method == L"render") {
+            if (mode == "gated-render") gate();
+            if (mode == "render-error") {
+                std::cout << R"({"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"fixture"}})" << '\n' << std::flush;
+                continue;
+            }
             if (mode == "huge-number") {
                 raw(message, "{\"items\":[{\"type\":\"number\",\"value\":1e999}]}");
                 continue;
@@ -107,7 +142,21 @@ int main(int argc, char** argv) {
             if (mode == "child") luardex::log(std::to_wstring(startSleeper()));
             if (mode == "logs") luardex::log(L"drawn\r\nsecond\tline");
             luardex::Items items;
-            if (mode == "bad-items") items.icon(L'A');
+            if (mode == "state") {
+                if (!rendered) initialReceived=greeting!=L"none"&&theme!=L"none";
+                rendered=true;
+                if (!initialReceived&&greeting!=L"none") items.text(L"late initial state");
+                else items.text(greeting+L" "+theme);
+                luardex::JsonObject result;
+                result.SetNamedValue(L"items",items.list());
+                respond(message,result);
+                continue;
+            }
+            if (mode == "bad-items") {
+                raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
+                continue;
+            }
+            if (mode == "updating") items.number(++renders);
             else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");
             if (mode == "mixed") {
@@ -117,6 +166,15 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
+        } else if (method == L"event" && mode == "state") {
+            const auto params=message.GetNamedObject(L"params");
+            const auto data=params.GetNamedObject(L"data");
+            const auto name=params.GetNamedString(L"name");
+            if (name==L"settings.changed") greeting=data.GetNamedObject(L"values").GetNamedString(L"greeting");
+            if (name==L"theme.changed") {
+                theme=data.GetNamedBoolean(L"highContrast")?L"contrast":data.GetNamedBoolean(L"light")?L"light":L"dark";
+                theme+=L" "+std::wstring(data.GetNamedString(L"accent"));
+            }
         } else if (method == L"action" && mode == "counting" &&
             message.GetNamedObject(L"params").GetNamedString(L"id", L"") == L"go") {
             ++presses;

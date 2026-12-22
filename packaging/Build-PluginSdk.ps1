@@ -1,0 +1,36 @@
+param(
+    [string]$BuildDirectory = (Join-Path $PSScriptRoot '../work/ninja/Release'),
+    [string]$Output = (Join-Path $PSScriptRoot '../outputs/Luardex-plugin-sdk-win-x64.zip')
+)
+
+$ErrorActionPreference = 'Stop'
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$tool = Join-Path $BuildDirectory 'LuardexPluginTool.exe'
+if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'Build the Release plugin tool first.' }
+$commit = & git -C $repo rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify the source commit.' }
+
+$archive = [IO.Path]::GetFullPath($Output)
+$archiveDir = Split-Path -Parent $archive
+$stage = Join-Path $archiveDir ('luardex-sdk-stage-' + [guid]::NewGuid())
+try {
+    New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin'), (Join-Path $stage 'sdk'), (Join-Path $stage 'docs') | Out-Null
+    Copy-Item -LiteralPath $tool -Destination (Join-Path $stage 'bin')
+    foreach ($part in 'cpp', 'schemas', 'templates') {
+        Copy-Item -LiteralPath (Join-Path $repo "sdk/$part") -Destination (Join-Path $stage 'sdk') -Recurse
+    }
+    foreach ($document in 'plugins.md', 'plugin-protocol.md', 'plugin-development.md') {
+        Copy-Item -LiteralPath (Join-Path $repo "docs/$document") -Destination (Join-Path $stage 'docs')
+    }
+    [ordered]@{ sdkVersion = '0.1.0-preview.1'; apiVersion = 0; manifestVersion = 1; commit = $commit } |
+        ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $stage 'sdk/VERSION.json')
+    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+    "$hash  $([IO.Path]::GetFileName($archive))" | Set-Content -Encoding ascii -LiteralPath ($archive + '.sha256')
+} finally {
+    $resolved = [IO.Path]::GetFullPath($stage)
+    if ((Split-Path -Parent $resolved) -eq $archiveDir -and
+        (Split-Path -Leaf $resolved).StartsWith('luardex-sdk-stage-') -and (Test-Path -LiteralPath $resolved)) {
+        Remove-Item -LiteralPath $resolved -Recurse -Force
+    }
+}

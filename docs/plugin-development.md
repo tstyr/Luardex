@@ -1,0 +1,84 @@
+# 外部プラグインの開発
+
+[C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) を別フォルダーへコピーし、同じ版の SDK と CLI を使用します。SDK は `cpp/` と `schemas/` を含むフォルダーです。Visual Studio 2022、C++ x64、Windows SDK と CMake でビルドします。
+
+## CLI
+
+```powershell
+LuardexPluginTool.exe validate --plugin-dir .\dist --json
+LuardexPluginTool.exe smoke --plugin-dir .\dist --json
+LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+```
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 要求された工程をすべて実施 |
+| 2 | 引数が不正 |
+| 3 | manifest、entry、API またはアプリの表示先が不適合 |
+| 4 | 実行検証に失敗 |
+
+`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
+
+## SDK の callback
+
+`run()` を呼んだスレッドが render、action、event を順に実行します。文字列 view は callback の呼び出し中だけ有効です。保存する場合は `std::wstring` にコピーし、JSON データの独立した写しが必要な場合は Stringify/Parse します。render は現在の状態を読み、短時間で返すようにします。
+
+バックグラウンドスレッドは WinRT を初期化した上で `log()` と `invalidate()` を使用できます。stdout は SDK が行単位で直列化します。状態は mutex や atomic で共有し、`run()` の終了後に `std::jthread::request_stop()` と join で回収します。入出力が不要な処理は callback から外し、更新があったときだけ invalidate します。
+
+`Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
+
+### バックグラウンドで状態を更新する例
+
+ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。
+
+```cpp
+std::mutex mutex;
+std::condition_variable_any ready;
+unsigned pending = 0;
+std::atomic<unsigned> count = 0;
+std::jthread worker([&](std::stop_token stop) {
+    winrt::init_apartment();
+    while (!stop.stop_requested()) {
+        std::unique_lock lock(mutex);
+        if (!ready.wait(lock, stop, [&] { return pending != 0; })) break;
+        const auto presses = std::exchange(pending, 0u);
+        lock.unlock();
+        count.fetch_add(presses);
+        try { luardex::invalidate(); } catch (const std::runtime_error&) { break; }
+    }
+    winrt::uninit_apartment();
+});
+
+luardex::Plugin plugin;
+plugin.render = [&](std::wstring_view) {
+    luardex::Items items;
+    items.number(count.load()).button(L"add", L"Add");
+    return items;
+};
+plugin.action = [&](std::wstring_view id) {
+    if (id != L"add") return;
+    {
+        std::lock_guard lock(mutex);
+        ++pending;
+    }
+    ready.notify_one();
+};
+const int result = luardex::run(plugin);
+worker.request_stop();
+worker.join();
+return result;
+```
+
+## 配布物
+
+Windows Release CI の `plugin-sdk-x64-<コミット>` artifact を展開すると、SDK、C++ 雛形、CLI、仕様、外部ビルドと実行検証の JSON が揃います。`sdk/VERSION.json` で SDK の版とコミットを確認します。
+
+ローカルで生成する場合は、本体の Release をビルドしてから実行します。
+
+```powershell
+.\packaging\Build-PluginSdk.ps1 -Output .\outputs\Luardex-plugin-sdk-win-x64.zip
+Expand-Archive .\outputs\Luardex-plugin-sdk-win-x64.zip .\work\plugin-sdk
+.\tests\Plugin-External.ps1 -Sdk .\work\plugin-sdk\sdk -Template .\work\plugin-sdk\sdk\templates\cpp-topbar -Tool .\work\plugin-sdk\bin\LuardexPluginTool.exe -Report .\work\plugin-external.json
+```
+
+通常のポータブル ZIP と別の開発者用 artifact です。

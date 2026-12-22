@@ -46,6 +46,7 @@ void App::material() {
         L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&appTheme,&size);
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
+    if(plugins)plugins->setTheme({lightTheme(),contrast,palette().accent});
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
         if(!surface)return false;
