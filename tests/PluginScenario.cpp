@@ -1157,10 +1157,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(loaded.manifest.has_value(), "events: manifest");
         return *loaded.manifest;
     };
-    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window"])");
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display"])");
     const auto deaf = prepare("test.events.none", "");
+    const auto powered = prepare("test.events.power", R"(,"permissions":["events:power"])");
     const auto hash = PluginEntryFile(hears.entry).sha256();
-    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()),
+    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()) &&
+        approvePlugin(profile, powered, PluginEntryFile(powered.entry).sha256()),
         "events: approved");
 
     // An approval given while the confirmation said that these are not sent is asked again.
@@ -1195,9 +1197,17 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     require(!manager.wantsForeground(), "events: nothing is asked for before a plugin runs");
     manager.setForeground(L"early.exe"); // Nobody is listening, so it is not kept.
     manager.setMedia({true, L"Song", L"Singer"});
-    manager.setEnabled({L"test.events.both", L"test.events.none"});
+    manager.setPower({L"battery", 80, 0});
+    manager.setDisplay({2, 1920, 1080, 150});
+    manager.setEnabled({L"test.events.both", L"test.events.none", L"test.events.power"});
     require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
         "events: a plugin that starts is told what is playing");
+    require(eventually([&] { return got(L"power battery 80 0") && got(L"screens 2 1920x1080 150"); }),
+        "events: and the power and the screens");
+    manager.setPower({L"ac", -1, 1}); // Back from sleep, on a machine without a battery.
+    require(eventually([&] { return got(L"power ac -1 1"); }), "events: a resume is not missed");
+    manager.setDisplay({1, 2560, 1440, 100});
+    require(eventually([&] { return got(L"screens 1 2560x1440 100"); }), "events: the screens changed");
     require(count(L"app ") == 0, "events: a program from before is not kept");
 
     manager.setForeground(L"editor.exe");
@@ -1220,6 +1230,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         std::lock_guard lock(mutex);
         require(std::none_of(lines.begin(), lines.end(), [](const auto& each) { return each.first == L"test.events.none"; }),
             "events: nothing reaches a plugin without the permissions");
+        require(std::none_of(lines.begin(), lines.end(), [](const auto& each) {
+            return each.first == L"test.events.power" && !each.second.starts_with(L"power ");
+        }), "events: a plugin that asks for the power alone is told nothing else");
+        require(std::any_of(lines.begin(), lines.end(), [](const auto& each) {
+            return each.first == L"test.events.power" && each.second == L"power ac -1 1";
+        }), "events: and it is told the power");
     }
     manager.setEnabled({});
     require(eventually([&] { return !manager.wantsForeground(); }), "events: not asked for once it stops");
@@ -1569,7 +1585,8 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         const auto host = luardexPluginHost();
         require(host.features ==
             std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
-                L"media-events", L"window-events", L"quick-actions"},
+                L"media-events", L"window-events", L"quick-actions",
+                L"power-events", L"display-events"},
             "what this app offers");
     }
     {

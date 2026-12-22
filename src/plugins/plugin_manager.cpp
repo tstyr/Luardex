@@ -130,6 +130,26 @@ void PluginManager::setForeground(std::wstring app) {
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::setPower(PluginPower power) {
+    {
+        std::lock_guard lock(mutex_);
+        if(power_==power)return;
+        power_=std::move(power);
+        if(!systemListeners_)return; // A plugin that starts later reads it then.
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setDisplay(PluginDisplay display) {
+    {
+        std::lock_guard lock(mutex_);
+        if(display_==display)return;
+        display_=display;
+        if(!systemListeners_)return;
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
 bool PluginManager::wantsForeground() const {
     std::lock_guard lock(mutex_);
     return windowListeners_>0;
@@ -568,6 +588,10 @@ void PluginManager::run() {
                         std::optional<PluginMedia> previousMedia;
                         std::optional<std::wstring> previousApp;
                         ULONGLONG mediaSent=0,appSent=0,eventDue=0;
+                        const bool powers=manifest.has(L"events:power"),screens=manifest.has(L"events:display");
+                        std::optional<PluginPower> previousPower;
+                        std::optional<PluginDisplay> previousDisplay;
+                        ULONGLONG powerSent=0,displaySent=0;
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -592,6 +616,17 @@ void PluginManager::run() {
                                 }
                                 deliver(L"media.changed",media,previousMedia,mediaSent,pluginMediaEvent);
                                 deliver(L"window.foreground",app,previousApp,appSent,pluginForegroundEvent);
+                            }
+                            if(powers||screens){
+                                std::optional<PluginPower> power;
+                                std::optional<PluginDisplay> display;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    if(powers)power=power_;
+                                    if(screens)display=display_;
+                                }
+                                deliver(L"power.changed",power,previousPower,powerSent,pluginPowerEvent);
+                                deliver(L"display.changed",display,previousDisplay,displaySent,pluginDisplayEvent);
                             }
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
@@ -656,11 +691,12 @@ void PluginManager::run() {
                             // While this runs, the newest media and foreground are kept for it.
                             struct Listening {
                                 PluginManager& manager;
-                                const bool media,window;
+                                const bool media,window,system;
                                 ~Listening() {
                                     std::lock_guard lock(manager.mutex_);
                                     manager.mediaListeners_-=media;
                                     manager.windowListeners_-=window;
+                                    manager.systemListeners_-=system;
                                     if(!manager.windowListeners_)manager.foreground_.reset(); // Not kept unused.
                                 }
                             };
@@ -671,8 +707,9 @@ void PluginManager::run() {
                                 record.startedAt=GetTickCount64();
                                 mediaListeners_+=hears;
                                 windowListeners_+=sees;
+                                systemListeners_+=powers||screens;
                             }
-                            const Listening listening{*this,hears,sees};
+                            const Listening listening{*this,hears,sees,powers||screens};
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");

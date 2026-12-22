@@ -102,6 +102,9 @@ public:
     // nothing while none of them runs.
     void setForeground(std::wstring app);
     bool wantsForeground() const; // A running plugin declares events:window.
+    // For running plugins that declare events:power and events:display. Only the newest is kept.
+    void setPower(PluginPower power);
+    void setDisplay(PluginDisplay display);
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
@@ -176,7 +179,10 @@ private:
     std::optional<PluginTheme> theme_;
     std::optional<PluginMedia> media_;
     std::optional<std::wstring> foreground_;
+    std::optional<PluginPower> power_;
+    std::optional<PluginDisplay> display_;
     unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
+    unsigned systemListeners_{}; // Those that receive power or display events.
     bool eventsDirty_{};
     struct ActionRun { PluginQuickActionState state{}; std::wstring message; bool queued{}; };
     std::map<std::pair<std::wstring,std::wstring>,ActionRun> actions_; // By plugin and action id.

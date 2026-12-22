@@ -298,6 +298,21 @@ JsonObject pluginForegroundEvent(std::wstring_view app) {
     event.SetNamedValue(L"app",eventText(app,128));
     return event;
 }
+JsonObject pluginPowerEvent(const PluginPower& power) {
+    JsonObject event;
+    event.SetNamedValue(L"source",JsonValue::CreateStringValue(winrt::hstring(power.source)));
+    if(power.percent>=0)event.SetNamedValue(L"percent",JsonValue::CreateNumberValue(std::min(power.percent,100)));
+    event.SetNamedValue(L"resumes",JsonValue::CreateNumberValue(static_cast<double>(power.resumes)));
+    return event;
+}
+JsonObject pluginDisplayEvent(const PluginDisplay& display) {
+    JsonObject event;
+    event.SetNamedValue(L"count",JsonValue::CreateNumberValue(display.count));
+    event.SetNamedValue(L"width",JsonValue::CreateNumberValue(display.width));
+    event.SetNamedValue(L"height",JsonValue::CreateNumberValue(display.height));
+    event.SetNamedValue(L"scale",JsonValue::CreateNumberValue(display.scale));
+    return event;
+}
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;
     event.SetNamedValue(L"light",JsonValue::CreateBooleanValue(theme.light));

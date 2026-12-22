@@ -173,6 +173,16 @@ int run(const Options& options,Report& report) {
             return failure(L"window",plugin);
         report.step(L"window",L"ok",L"Synthetic foreground program queued.");
     }
+    if(loaded.manifest->has(L"events:power")){
+        if(!plugin.sendEvent(L"power.changed",pluginPowerEvent({L"battery",80,0})))
+            return failure(L"power",plugin);
+        report.step(L"power",L"ok",L"Synthetic power state queued.");
+    }
+    if(loaded.manifest->has(L"events:display")){
+        if(!plugin.sendEvent(L"display.changed",pluginDisplayEvent({1,1920,1080,100})))
+            return failure(L"display",plugin);
+        report.step(L"display",L"ok",L"Synthetic screen layout queued.");
+    }
     const bool topbar=loaded.manifest->offers(L"topbar");
     std::optional<std::vector<PluginItem>> items{std::in_place};
     if(topbar){

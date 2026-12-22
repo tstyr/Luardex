@@ -12,6 +12,8 @@ void App::syncPlugins() {
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
         plugins->setTheme({lightTheme(),contrast,palette().accent});
         sendPluginMedia();
+        sendPluginPower();
+        sendPluginDisplay();
     }
     plugins->setEnabled(cfg.plugins);
     deskPlugins.reset();
@@ -20,6 +22,24 @@ void App::syncPlugins() {
 
 void App::sendPluginMedia() {
     if(plugins)plugins->setMedia({snapshot.media.playing,snapshot.media.title,snapshot.media.artist});
+}
+
+void App::sendPluginPower() {
+    if(!plugins)return;
+    SYSTEM_POWER_STATUS status{};
+    PluginPower power{L"unknown",-1,pluginResumes};
+    if(GetSystemPowerStatus(&status)){
+        if(status.ACLineStatus<2)power.source=status.ACLineStatus?L"ac":L"battery";
+        if(status.BatteryFlag!=255&&!(status.BatteryFlag&128)&&status.BatteryLifePercent!=255)
+            power.percent=status.BatteryLifePercent;
+    }
+    plugins->setPower(std::move(power));
+}
+
+void App::sendPluginDisplay() {
+    if(!plugins)return;
+    plugins->setDisplay({GetSystemMetrics(SM_CMONITORS),static_cast<int>(screen.rcMonitor.right-screen.rcMonitor.left),
+        static_cast<int>(screen.rcMonitor.bottom-screen.rcMonitor.top),MulDiv(dpi,100,96)});
 }
 
 void App::sendPluginForeground() {
