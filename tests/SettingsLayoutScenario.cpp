@@ -45,6 +45,13 @@ int main() {
     cellIs(settingsCell(row, 1, false, normal), 89, 4, 102, 30, "right action cell");
     row = measureSettingsRow(SettingsColumns::action, 2, true, 740, 38, normal);
     cellIs(settingsCell(row, 1, false, normal), 521, 4, 210, 30, "maximum action width");
+    row = measureSettingsRow(SettingsColumns::action, 2, true, 320, 38, normal);
+    cellIs(settingsCell(row, 1, false, normal), 182, 4, 129, 30, "action share of a narrow row");
+    row = measureSettingsRow(SettingsColumns::wideAction, 2, true, 320, 38, normal);
+    cellIs(settingsCell(row, 0, false, normal), 9, 4, 128, 30, "label beside a wide action");
+    cellIs(settingsCell(row, 1, false, normal), 145, 4, 166, 30, "a wide action takes more of a narrow row");
+    row = measureSettingsRow(SettingsColumns::wideAction, 2, true, 740, 38, normal);
+    cellIs(settingsCell(row, 1, false, normal), 521, 4, 210, 30, "a wide action keeps the maximum width");
 
     row = measureSettingsRow(SettingsColumns::segmented, 3, true, 200, 38, normal);
     require(row.columns == 3 && row.height() == 38, "segments stay on one line");

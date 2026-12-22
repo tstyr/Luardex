@@ -138,7 +138,8 @@ void App::syncDebugAppearance() {
             EnableWindow(reset,appearanceEdit.palette[debugEditLight?1:0].has_value());
     }
     if(const auto face=GetDlgItem(debugAppearance,faceId)){
-        const auto shown=ui::installedFace(appearanceFace());
+        const auto chosen=appearanceFace();
+        const auto shown=ui::installedPair(chosen)?chosen:ui::installedFace(chosen);
         const auto at=SendMessageW(face,CB_FINDSTRINGEXACT,static_cast<WPARAM>(-1),reinterpret_cast<LPARAM>(shown.c_str()));
         SendMessageW(face,CB_SETCURSEL,at>=0?at:static_cast<WPARAM>(-1),0);
     }

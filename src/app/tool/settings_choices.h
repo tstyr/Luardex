@@ -2,6 +2,7 @@
 
 #include "app/tool/settings_layout.h"
 #include "core/common.h"
+#include "graphics/design.h"
 
 #include <array>
 
@@ -11,7 +12,7 @@ inline constexpr wchar_t settingChoice[] = L"DesktopExtension.SettingChoice";
 inline constexpr int appearanceScaleChoice=47,appearanceAccentChoice=51,appearanceFontChoice=52;
 inline constexpr std::array accentChoices{L"ミント",L"青磁",L"アンバー",L"アイリス"};
 inline constexpr std::array scaleChoices{80,90,100,110,120,130};
-inline constexpr std::array fontChoices{L"Segoe UI",L"Yu Gothic UI",L"Meiryo UI"};
+inline constexpr std::array fontChoices{L"Segoe UI",L"Yu Gothic UI",L"Meiryo UI",ui::robotoNoto.name};
 
 struct SettingOption {
     std::wstring label;
@@ -44,6 +45,9 @@ struct SettingsChoicePopup {
     int selected{-1},hovered{-1};
     ULONGLONG started{};
 };
+
+// The font field is wider, so that the name of a pair of faces fits, also beside the scroll bar of the full list.
+inline constexpr int settingFieldWidth(int id) {return id==appearanceFontChoice?188:150;}
 
 inline RECT settingFieldFace(RECT bounds,int maximumWidth,int inset) {
     return {std::max(bounds.left+2,bounds.right-maximumWidth),bounds.top+inset,

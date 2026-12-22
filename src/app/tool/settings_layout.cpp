@@ -74,8 +74,9 @@ SettingsCell settingsCell(const SettingsRowLayout& row, int index, bool isEdit,
         const int step = (cell.width + gutter) / row.columns;
         cell.x += step * column;
         cell.width = step - gutter;
-    } else if (row.kind == SettingsColumns::action) {
-        const int right = std::clamp(cell.width * 43 / 100, metrics.actionMinWidth, metrics.actionMaxWidth);
+    } else if (row.kind == SettingsColumns::action || row.kind == SettingsColumns::wideAction) {
+        const int share = row.kind == SettingsColumns::wideAction ? 55 : 43;
+        const int right = std::clamp(cell.width * share / 100, metrics.actionMinWidth, metrics.actionMaxWidth);
         if (column == 0) cell.width -= right + metrics.gutter;
         else {
             cell.x += cell.width - right;

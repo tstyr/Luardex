@@ -95,7 +95,9 @@ void App::display() {
             displayHz=mode.dmDisplayFrequency;
     }
     auto found=GetDpiForWindow(bar); dpi=found?found:96;
-    const auto face=ui::installedFace(appearanceFace());
+    const auto chosen=appearanceFace();
+    const auto face=ui::installedFace(chosen);
+    ui::useJapaneseFace(chosen);
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
     auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont,pluginIconFont};

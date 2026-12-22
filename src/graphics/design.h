@@ -38,12 +38,21 @@ namespace type {
 inline constexpr TypeStyle caption{12,FW_NORMAL},body{14,FW_NORMAL},strong{14,FW_SEMIBOLD},
     title{20,FW_SEMIBOLD},hero{29,FW_SEMIBOLD},numeral{40,FW_SEMIBOLD},mono{13,FW_MEDIUM};
 }
-// The face itself when Windows can draw it, otherwise Segoe UI. The stored setting is left alone.
+// One choice of face that draws Latin and Japanese text with different families. Settings store its name.
+struct FacePair {const wchar_t *name,*latin,*japanese;};
+inline constexpr FacePair robotoNoto{L"Roboto + Noto Sans JP",L"Roboto",L"Noto Sans JP"};
+// The pair of that name when both of its faces are installed, otherwise null.
+const FacePair* installedPair(std::wstring_view name);
+// The face itself when Windows can draw it, otherwise Segoe UI; for a pair, its Latin face by the same rule.
+// The stored setting is left alone.
 std::wstring installedFace(const std::wstring& face);
+// Draws and measures Japanese with the pair's face from now on, or with the default order for any other name.
+void useJapaneseFace(std::wstring_view name);
 // Each name once: the preferred ones that are present first, then the rest in the user's sort order.
 std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred);
 // Families a setting can name and installedFace() keeps, ordered by orderFaces(). Vertical (@) faces,
-// symbol and icon fonts, and raster or vector fonts are left out. Enumerates on every call; empty if Windows cannot.
+// symbol and icon fonts, and raster or vector fonts are left out; a pair is listed when both of its faces are.
+// Enumerates on every call; empty if Windows cannot.
 std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferred);
 COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);

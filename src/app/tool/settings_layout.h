@@ -5,7 +5,8 @@
 namespace dx::ui {
 
 // segmented: the choices of one value, side by side in one track.
-enum class SettingsColumns { single, equal, action, slider, gallery, segmented };
+// wideAction: an action row whose field holds longer names and gets more of a narrow row.
+enum class SettingsColumns { single, equal, action, wideAction, slider, gallery, segmented };
 inline constexpr int segmentSlideMs = 160;
 // Where the selection is, in segments, while it slides from one choice to another.
 inline double segmentPosition(double from, int to, unsigned long long elapsed) {

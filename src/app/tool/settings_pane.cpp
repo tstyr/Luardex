@@ -52,7 +52,7 @@ struct App::SettingsPageBuilder {
     void choice(const wchar_t* name,std::wstring_view caption,int id) {
         auto control=action(caption,id);
         SetPropW(control,settingChoice,reinterpret_cast<HANDLE>(1));
-        add(49,SettingsColumns::action,true,{label(name),control});
+        add(49,id==appearanceFontChoice?SettingsColumns::wideAction:SettingsColumns::action,true,{label(name),control});
     }
 
     void toggle(const wchar_t* name,int id,bool active) {
@@ -604,11 +604,12 @@ void App::openSettingChoices(int id,std::vector<SettingOption> options,int selec
             return;
         }
     }
-    SendMessageW(popup.list,LB_SETCURSEL,selected,0);
     if(animationsEnabled()&&SetTimer(popup.window,choiceRevealTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
         popup.started=ticks();
     layoutSettingChoices();
     if(!popup.list)return;
+    // Selected once the list has its size, so that a long list scrolls the row into view.
+    SendMessageW(popup.list,LB_SETCURSEL,selected,0);
     SetFocus(popup.list);
     InvalidateRect(anchor,nullptr,FALSE);
 }
@@ -637,7 +638,7 @@ void App::layoutSettingChoices() {
     GetClientRect(settingsBody.window,&pane);
     GetWindowRect(popup.anchor,&bounds);
     MapWindowPoints(HWND_DESKTOP,settingsBody.window,reinterpret_cast<POINT*>(&bounds),2);
-    const auto face=settingFieldFace(bounds,p(150),p(5));
+    const auto face=settingFieldFace(bounds,p(settingFieldWidth(GetDlgCtrlID(popup.anchor)-setting)),p(5));
     const int margin=p(3),padding=p(choicePadding);
     const ui::SettingsCell viewport{margin,margin,width(pane)-p(settingsScrollRail)-2*margin,height(pane)-2*margin};
     const ui::SettingsCell anchor{face.left,face.top,width(face),height(face)};
@@ -1077,7 +1078,7 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     const bool choice=GetPropW(paint.window,settingChoice)!=nullptr;
     if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
     if(command||choice){
-        const auto face=settingFieldFace(r,p(150),p(5));
+        const auto face=settingFieldFace(r,p(settingFieldWidth(paint.id-setting)),p(5));
         const bool open=paint.window==settingsChoicePopup.anchor;
         ui::card(dc,face,p(7),isHover||pressed||open?c.hover:c.raised,focused||open?c.focus:CLR_INVALID);
         surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(23),face.bottom},smallFont,tint);
