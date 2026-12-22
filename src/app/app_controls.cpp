@@ -31,7 +31,7 @@ bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
     // The control centre overview shows hover as a plate (updateControlHover).
-    if(parent==dropdown)return panel!=Panel::media&&panel!=Panel::control;
+    if(parent==dropdown)return panel!=Panel::media&&!controlOverview();
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }
@@ -97,6 +97,7 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         InvalidateRect(hwnd,nullptr,FALSE);
     }
     if(msg==WM_LBUTTONDOWN||msg==WM_RBUTTONDOWN){
+        if(GetParent(hwnd)==app.dropdown&&app.controlOverview())app.hideTip(app.controlTip);
         SendMessageW(GetAncestor(hwnd,GA_ROOT),WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
     }
     if(msg==WM_NCDESTROY){

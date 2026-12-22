@@ -1,6 +1,4 @@
-// The control centre overview. Groups, circles and slider tracks are plates in the material layer, so
-// that they stay translucent; the child windows draw accent fills, icons and text over them.
-// See docs/design/topbar-redesign.md.
+// Compact controls over the dropdown's material layer.
 #include "app/app.h"
 #include "graphics/control_input.h"
 #include "services/audio_endpoint.h"
@@ -9,45 +7,31 @@
 
 namespace dx {
 namespace {
-using Box=ControlBox;
-constexpr int centerWidth=380,circle=44,dot=40,capsule=controlLevelHeight;
-struct Layout {
-    Box title{20,12,290,31},settings{328,12,36,36},network{16,62,168,60},bluetooth{196,62,168,60},
-        quick{16,134,348,84},volume{16,230,300,capsule},mute{324,230,capsule,capsule},
-        brightness{16,280,348,capsule},battery{22,0,336,20};
-    std::array<Box,controlActions.size()> actions{};  // Click areas: a circle and its caption.
-    int height{};
-};
-Layout layout(bool brightness,bool battery) {
-    Layout result;
-    for(int i=0;i<static_cast<int>(result.actions.size());++i){
-        const int left=16+348*i/5,right=16+348*(i+1)/5;
-        result.actions[i]={left,144,right-left,68};
-    }
-    const int last=brightness?result.brightness.y+result.brightness.h:result.volume.y+result.volume.h;
-    result.battery.y=last+10;
-    result.height=(battery?result.battery.y+result.battery.h:last)+16;
-    return result;
-}
 bool connected(const std::wstring& state) { return state==L"接続済み"||state==L"オン"; }
 }
 
 SIZE controlTileSize(ControlTile::Kind kind) {
     using Kind=ControlTile::Kind;
-    const auto rows=layout(false,false);
+    const auto rows=controlCenterLayout(controlCenterPreferredWidth,false,false);
     const auto& box=kind==Kind::connection?rows.network:kind==Kind::action?rows.actions[0]:
-        kind==Kind::settings?rows.settings:rows.mute;
+        kind==Kind::settings||kind==Kind::back?rows.settings:rows.mute;
     return {box.w,box.h};
 }
 
+int App::controlCenterWidth() const {
+    const int available=MulDiv(std::max(0,width(screen.rcWork)-p(10)*2),96,dpi);
+    return std::min(controlCenterPreferredWidth,available);
+}
+
 SIZE App::controlCenterSize() const {
-    return {centerWidth,layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty()).height};
+    const int w=controlCenterWidth();
+    return {w,controlCenterLayout(w,GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty()).height};
 }
 
 // Child creation order is the keyboard order, so it follows the panel from the top.
 void App::controlCenterWidgets() {
-    const auto rows=layout(radio.brightness>=0,!radio.battery.empty());
-    const auto add=[&](const wchar_t* name,int id,const Box& box){
+    const auto rows=controlCenterLayout(controlCenterWidth(),radio.brightness>=0,!radio.battery.empty());
+    const auto add=[&](const wchar_t* name,int id,const ControlBox& box){
         const auto handle=button(dropdown,name,detail+id,box.x,box.y,box.w,box.h);
         panelChildren.push_back(handle);
         return handle;
@@ -60,7 +44,7 @@ void App::controlCenterWidgets() {
     if(!dropdownAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(&dropdownAccessibility)))&&!std::exchange(reportedAccessibilityFailure,true))
         log(L"Control slider accessibility unavailable");
-    const auto level=[&](const wchar_t* name,int id,const Box& box,int value){
+    const auto level=[&](const wchar_t* name,int id,const ControlBox& box,int value){
         const auto handle=child(dropdown,TRACKBAR_CLASSW,name,detail+id,box.x,box.y,box.w,box.h,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
         SetPropW(handle,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
@@ -72,13 +56,14 @@ void App::controlCenterWidgets() {
         panelChildren.push_back(handle);
         return handle;
     };
-    add(L"設定",13,rows.settings);
     add(radio.networkName(),10,rows.network);
     add(L"Bluetooth",11,rows.bluetooth);
-    for(size_t i=0;i<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
+    add(L"設定",13,rows.settings);
+    for(size_t i=0;i+1<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
+    EnableWindow(add(mute?L"消音解除":L"ミュート",8,rows.mute),audioAvailable);
     slider=level(L"システム音量",31,rows.volume,static_cast<int>(std::lround(volume*100)));
     EnableWindow(slider,audioAvailable);
-    EnableWindow(add(mute?L"消音解除":L"ミュート",8,rows.mute),audioAvailable);
+    add(controlActions.back().name,controlActions.back().id,rows.actions.back());
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
 }
 
@@ -87,65 +72,30 @@ ui::Plate App::controlPlate(const ControlBox& box,int radius,ControlVeil veil) c
     const auto c=palette();
     const bool light=lightTheme();
     const RECT area{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
-    if(highContrast())return {area,p(radius),veil==ControlVeil::hover?c.hover:veil==ControlVeil::track?c.track:c.card,255};
-    const auto alpha=[&]()->int{
-        switch(veil){
-        case ControlVeil::hover:return light?13:18;
-        case ControlVeil::group:return light?14:18;
-        case ControlVeil::track:return light?20:26;
-        default:return light?26:31;
-        }
-    }();
+    if(highContrast())return {area,p(radius),veil==ControlVeil::hover?c.hover:c.card,255};
+    const int alpha=light?13:18;
     return {area,p(radius),light?c.text:RGB(255,255,255),static_cast<BYTE>(alpha)};
 }
 
 void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const {
-    using Kind=ControlTile::Kind;
-    const auto surface=[&](const ControlBox& area,ControlVeil veil){
-        plates.push_back(controlPlate(area,area.h/2,veil));
-        if(hover)plates.push_back(controlPlate(area,area.h/2,ControlVeil::hover));
-    };
-    // drawControlTile centres in the scaled pixels of the button. A circle centred in DIPs and then
-    // scaled can round to the next pixel, away from its icon.
-    const auto circlePlate=[&](int size,int left,int top,ControlVeil veil){
-        auto plate=controlPlate({box.x,box.y,size,size},size/2,veil);
-        OffsetRect(&plate.area,left,top);
-        plates.push_back(plate);
-    };
-    switch(kind){
-    case Kind::connection:{
-        surface(box,ControlVeil::group);
-        const int inset=(p(box.h)-p(dot))/2;
-        circlePlate(dot,inset,inset,ControlVeil::circle);
-        break;
-    }
-    case Kind::action:{
-        const int left=(p(box.w)-p(circle))/2;
-        circlePlate(circle,left,0,ControlVeil::circle);
-        if(hover)circlePlate(circle,left,0,ControlVeil::hover);
-        break;
-    }
-    case Kind::settings:surface(box,ControlVeil::group);break;
-    case Kind::mute:surface(box,ControlVeil::circle);break;
-    }
+    if(kind==ControlTile::Kind::connection)plates.push_back(controlPlate(box,8,ControlVeil::group));
+    if(hover)plates.push_back(controlPlate(box,8,ControlVeil::hover));
 }
 
 std::vector<ui::Plate> App::controlCenterPlates() const {
     using Kind=ControlTile::Kind;
-    const auto rows=layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
+    const auto rows=controlCenterLayout(controlCenterWidth(),GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
     std::vector<ui::Plate> plates;
     plates.reserve(16);
-    const auto add=[&](const Box& box,Kind kind,int id){
+    const auto add=[&](const ControlBox& box,Kind kind,int id){
         addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
     add(rows.settings,Kind::settings,13);
     add(rows.network,Kind::connection,10);
     add(rows.bluetooth,Kind::connection,11);
-    plates.push_back(controlPlate(rows.quick,24,ControlVeil::group));
-    for(size_t i=0;i<controlActions.size();++i)add(rows.actions[i],Kind::action,controlActions[i].id);
-    plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
+    for(size_t i=0;i+1<controlActions.size();++i)add(rows.actions[i],Kind::action,controlActions[i].id);
     add(rows.mute,Kind::mute,8);
-    if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
+    add(rows.actions.back(),Kind::settings,controlActions.back().id);
     return plates;
 }
 
@@ -181,14 +131,13 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
 
 void App::drawControlCenter(HDC dc,RECT area) {
     const auto c=palette();
-    const auto rows=layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
+    const auto rows=controlCenterLayout(controlCenterWidth(),GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
     // Without the material layer the plates are painted here, under the children.
     if(!dropdownGlass)paintOnDropdown(dc,area,area,[](HDC,RECT){});
-    const auto write=[&](const Box& box,const std::function<void(HDC,RECT)>& paint){
+    const auto write=[&](const ControlBox& box,const std::function<void(HDC,RECT)>& paint){
         const RECT at{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
         paintOnDropdown(dc,at,at,paint);
     };
-    write(rows.title,[&](HDC out,RECT r){surfaceText(out,L"コントロール",r,heading,c.text);});
     if(!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
         ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
         surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);
@@ -196,23 +145,41 @@ void App::drawControlCenter(HDC dc,RECT area) {
 }
 
 bool App::drawControlCenterButton(const DRAWITEMSTRUCT& item) {
-    if(!controlOverview()||GetParent(item.hwndItem)!=dropdown)return false;
+    if(panel!=Panel::control||GetParent(item.hwndItem)!=dropdown)return false;
     using Kind=ControlTile::Kind;
     const int choice=static_cast<int>(item.CtlID)-detail;
     ControlTile tile;
-    if(choice==10||choice==11){
+    if(!controlOverview()){
+        if(choice==19||choice==27){
+            const auto c=palette();
+            const bool pressed=(item.itemState&ODS_SELECTED)!=0;
+            const bool focus=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)&&
+                !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
+            ui::fill(item.hDC,item.rcItem,dropdownGlass?paintKey:c.base);
+            if(pressed||GetPropW(item.hwndItem,buttonHover)||focus)ui::card(item.hDC,item.rcItem,p(8),
+                pressed?ui::mix(c.hover,c.text,.10):c.hover,focus?c.focus:CLR_INVALID);
+            auto label=item.rcItem;
+            InflateRect(&label,-p(8),0);
+            surfaceText(item.hDC,windowText(item.hwndItem),label,smallFont,c.text);
+            return true;
+        }
+        if(choice!=25)return false;
+        tile={Kind::back,Glyph::back};
+    }else if(choice==10||choice==11){
         const bool network=choice==10;
         tile={Kind::connection,network?networkGlyph(radio):Glyph::bluetooth,windowText(item.hwndItem),
             network?radio.networkStatus():radio.bluetooth};
         tile.active=connected(tile.status);
     }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
+    else if(choice==controlActions.back().id)tile={Kind::settings,controlActions.back().glyph};
     else{
         const auto action=std::find_if(controlActions.begin(),controlActions.end(),
             [&](const ControlAction& a){return a.id==choice;});
         if(action==controlActions.end())return false;
         tile={Kind::action,action->glyph,action->caption};
     }
+    tile.pressed=(item.itemState&ODS_SELECTED)!=0;
     tile.disabled=(item.itemState&ODS_DISABLED)!=0;
     tile.focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)&&
         !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
@@ -220,46 +187,44 @@ bool App::drawControlCenterButton(const DRAWITEMSTRUCT& item) {
     GetClientRect(item.hwndItem,&client);
     RECT surface=client;
     MapWindowPoints(item.hwndItem,dropdown,reinterpret_cast<POINT*>(&surface),2);
-    paintOnDropdown(item.hDC,client,surface,[&](HDC dc,RECT r){drawControlTile(dc,r,tile);});
+    if(!controlOverview()){
+        ui::fill(item.hDC,client,dropdownGlass?paintKey:palette().base);
+        tile.hovered=GetPropW(item.hwndItem,buttonHover)!=nullptr;
+        drawControlTile(item.hDC,client,tile);
+    }else paintOnDropdown(item.hDC,client,surface,[&](HDC dc,RECT r){drawControlTile(dc,r,tile);});
     return true;
 }
 
 // Draws over the tile's plates. r starts at the origin.
 void App::drawControlTile(HDC dc,RECT r,const ControlTile& tile) const {
     const auto c=palette();
-    const auto onAccent=lightTheme()?c.card:c.base;
     const auto ink=tile.disabled?c.quiet:c.text;
-    const auto outline=[&](const RECT& shape,int radius){
-        if(highContrast())ui::card(dc,shape,radius,CLR_INVALID,c.line);
-        if(tile.focused)ui::card(dc,shape,radius,CLR_INVALID,c.focus);
-    };
+    const int h=height(r),size=p(16),radius=p(8);
+    if(tile.pressed||tile.hovered)
+        ui::card(dc,r,radius,tile.pressed?ui::mix(c.hover,c.text,.10):c.hover);
     switch(tile.kind){
     case ControlTile::Kind::connection:{
-        const int d=p(dot),inset=(height(r)-d)/2;
-        if(tile.active)ui::card(dc,{inset,inset,inset+d+1,inset+d+1},d/2,c.accent);
-        ui::icon(dc,tile.glyph,symbolAt(inset+p(10),inset+p(10),p(20)),tile.active?onAccent:c.quiet);
-        surfaceText(dc,tile.caption,{inset+d+p(8),p(8),r.right-p(10),p(31)},bold,ink);
-        surfaceText(dc,tile.status,{inset+d+p(8),p(30),r.right-p(10),p(52)},smallFont,c.quiet);
-        outline(r,height(r)/2);
+        ui::icon(dc,tile.glyph,symbolAt(p(8),(h-size)/2,size),tile.active?c.accent:ink);
+        const int left=p(30),right=std::max(left,static_cast<int>(r.right)-p(18));
+        surfaceText(dc,tile.caption,{left,p(4),right,p(23)},font,ink);
+        surfaceText(dc,tile.status,{left,p(22),right,p(40)},smallFont,c.quiet);
+        ui::icon(dc,Glyph::chevron,symbolAt(r.right-p(15),(h-p(11))/2,p(11)),c.quiet);
         break;
     }
     case ControlTile::Kind::action:{
-        const int d=p(circle),left=(width(r)-d)/2,size=p(19);
-        ui::icon(dc,tile.glyph,symbolAt(left+(d-size)/2,(d-size)/2,size),ink);
-        ui::label(dc,tile.caption,{0,p(48),r.right,p(68)},smallFont,c.quiet,
+        ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,p(2),size),ink);
+        ui::label(dc,tile.caption,{p(2),p(18),r.right-p(2),r.bottom},smallFont,ink,
             DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
-        outline({left,0,left+d,d},d/2);
         break;
     }
-    case ControlTile::Kind::settings:case ControlTile::Kind::mute:{
-        if(tile.active)ui::card(dc,r,height(r)/2,c.accent);
-        const int size=p(18);
-        ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,(height(r)-size)/2,size),tile.active?onAccent:ink);
-        if(tile.active)ui::icon(dc,Glyph::close,symbolAt(width(r)-p(17),height(r)-p(17),p(10)),onAccent);
-        outline(r,height(r)/2);
+    case ControlTile::Kind::back:case ControlTile::Kind::settings:case ControlTile::Kind::mute:{
+        const int left=(width(r)-size)/2,top=(h-size)/2;
+        ui::icon(dc,tile.glyph,symbolAt(left,top,size),tile.active?c.accent:ink);
+        if(tile.active)ui::icon(dc,Glyph::close,symbolAt(left+p(12),top+p(9),p(9)),ink);
         break;
     }
     }
+    if(highContrast()||tile.focused)ui::card(dc,r,radius,CLR_INVALID,tile.focused?c.focus:c.line);
 }
 
 void App::paintControlSlider(HWND control,HDC target) {
@@ -281,20 +246,24 @@ ControlLevel App::controlLevelOf(HWND control,bool volume,bool muted) {
 // Draws over the level's track plate. r starts at the origin.
 void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
     const auto c=palette();
-    const auto onAccent=lightTheme()?c.card:c.base;
-    const int h=height(r);
-    // The fill never gets shorter than the circle that holds the icon.
-    const int filled=h+MulDiv(std::max(0,width(r)-h),level.value,100);
-    if(!level.disabled)ui::card(dc,{0,0,filled+1,h+1},h/2,level.muted?c.quiet:c.accent);
-    const int size=p(18);
-    ui::icon(dc,level.volume?Glyph::sound:Glyph::brightness,symbolAt((h-size)/2,(h-size)/2,size),
-        level.disabled?c.quiet:onAccent);
-    const RECT amount{width(r)-p(58),0,width(r)-p(14),h};
+    const int h=height(r),mid=h/2;
+    const auto [left,right]=controlLevelTrack(r,p(level.volume?7:27),p(50));
+    const int x=sliderKnobX(left,right,0,100,level.value);
+    const int size=p(16);
+    if(!level.volume)ui::icon(dc,Glyph::brightness,symbolAt(p(6),(h-size)/2,size),c.quiet);
+    const int half=std::max(1,p(2));
+    const int start=left;
+    ui::card(dc,{start,mid-half,right,mid+half},half,c.track);
+    if(!level.disabled){
+        const auto ink=level.muted?c.quiet:c.accent;
+        if(x>start)ui::card(dc,{start,mid-half,x,mid+half},half,ink);
+        const int thumb=p(4);
+        ui::card(dc,{x-thumb,mid-thumb,x+thumb,mid+thumb},thumb,ink);
+    }
+    const RECT amount{right+p(5),0,r.right-p(3),h};
     const std::wstring text=level.disabled?L"—":std::to_wstring(level.value)+L"%";
-    ui::label(dc,text,amount,bold,!level.disabled&&filled>amount.left+width(amount)/2?onAccent:c.text,
-        DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
-    if(highContrast())ui::card(dc,r,h/2,CLR_INVALID,c.line);
-    if(level.focused)ui::card(dc,r,h/2,CLR_INVALID,c.focus);
+    ui::label(dc,text,amount,mono,c.text,DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+    if(level.focused)ui::card(dc,r,p(8),CLR_INVALID,c.focus);
 }
 
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;
@@ -314,7 +283,8 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
     const auto follow=[&]{
         RECT area{};
         GetClientRect(control,&area);
-        move(controlLevelAt(area,GET_X_LPARAM(l)));
+        const auto [left,right]=controlLevelTrack(area,p(volume?7:27),p(50));
+        move(sliderPositionAt(left,right,0,100,GET_X_LPARAM(l)));
     };
     switch(msg){
     case WM_NCDESTROY:
@@ -382,8 +352,62 @@ void App::updateControlHover() {
     if(top==dropdown||GetParent(top)==dropdown||dropdownSurface.isInputWindow(top))next=childAt(dropdown,cursor);
     if(next==dropdownHover)return;
     const auto previous=std::exchange(dropdownHover,next);
+    hideTip(controlTip);
     syncSurface(dropdown);
     if(previous&&IsWindow(previous))InvalidateRect(previous,nullptr,FALSE);
-    if(next)InvalidateRect(next,nullptr,FALSE);
+    if(!next)return;
+    InvalidateRect(next,nullptr,FALSE);
+    const int choice=GetDlgCtrlID(next)-detail;
+    if(choice==31||choice==33||GetCapture()||dropdownAlpha()!=255)return;
+    controlTip.lines[0]=windowText(next);
+    controlTip.lines[1]=choice==10?radio.networkStatus():choice==11?radio.bluetooth:std::wstring{};
+    RECT bounds{};
+    if(GetWindowRect(next,&bounds))placeTip(controlTip,(bounds.left+bounds.right)/2,bounds.bottom+p(4),p(300));
+}
+
+void App::showControlPage(ControlPage next,int focus) {
+    requestedControlPage=controlPage=next;
+    if(animationsEnabled())presentDropdown(ui::panelEntrance(true));
+    audio.clear();
+    if(next==ControlPage::mixer)audio=audioStreams();
+    panelWidgets();
+    layoutDropdown();
+    if(GetForegroundWindow()==dropdown)SetFocus(GetDlgItem(dropdown,detail+focus));
+    startDropdown(true,true);
+}
+
+bool App::controlKey(const MSG& msg) {
+    if(panel!=Panel::control||(msg.hwnd!=dropdown&&!IsChild(dropdown,msg.hwnd)))return false;
+    const bool arrow=msg.wParam>=VK_LEFT&&msg.wParam<=VK_DOWN;
+    if(msg.wParam!=VK_RETURN&&(!controlOverview()||!arrow))return false;
+    wchar_t name[24]{};
+    GetClassNameW(msg.hwnd,name,static_cast<int>(std::size(name)));
+    const bool button=equal(name,L"Button");
+    if(msg.wParam==VK_RETURN&&button){
+        if(!(msg.lParam&(1LL<<30))&&IsWindowEnabled(msg.hwnd))SendMessageW(msg.hwnd,BM_CLICK,0,0);
+        return true;
+    }
+    // Trackbars keep their native key controls. The overview buttons navigate by position.
+    if(!arrow||(msg.hwnd!=dropdown&&!button))return false;
+    RECT from{};
+    if(msg.hwnd!=dropdown) GetWindowRect(msg.hwnd,&from);
+    const bool vertical=msg.wParam==VK_UP||msg.wParam==VK_DOWN;
+    const int direction=msg.wParam==VK_LEFT||msg.wParam==VK_UP?-1:1;
+    HWND next{};
+    int best=INT_MAX;
+    for(const auto control:panelChildren){
+        RECT to{};
+        if(control==msg.hwnd||!IsWindowVisible(control)||!IsWindowEnabled(control)||!GetWindowRect(control,&to))continue;
+        const int dx=(to.left+to.right-from.left-from.right)/2;
+        const int dy=(to.top+to.bottom-from.top-from.bottom)/2;
+        const int ahead=direction*(vertical?dy:dx),across=std::abs(vertical?dx:dy);
+        if(msg.hwnd==dropdown){next=control;break;}
+        if(ahead>0&&ahead+4*across<best){next=control;best=ahead+4*across;}
+    }
+    if(next){
+        SendMessageW(dropdown,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEFOCUS),0);
+        SetFocus(next);
+    }
+    return true;
 }
 } // namespace dx

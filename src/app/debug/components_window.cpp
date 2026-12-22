@@ -47,13 +47,13 @@ std::vector<Row> controlRows() {
     const auto level=[&](const wchar_t* name,std::vector<State> states,ControlLevel shown){
         rows.push_back({name,Kind::level,std::move(states),name,0,{0,controlLevelHeight},{},shown});
     };
-    tile(L"設定",{normal,hover,focus},{Tile::settings,Glyph::settings});
-    tile(L"Wi-Fi",{normal,hover,focus,selected},{Tile::connection,Glyph::wifi,L"Wi-Fi"});
-    tile(L"イーサネット",{normal,hover,focus,selected},{Tile::connection,Glyph::ethernet,L"イーサネット"});
-    tile(L"Bluetooth",{normal,hover,focus,selected},{Tile::connection,Glyph::bluetooth,L"Bluetooth"});
+    tile(L"設定",{normal,hover,pressed,focus},{Tile::settings,Glyph::settings});
+    tile(L"Wi-Fi",{normal,hover,pressed,focus,selected},{Tile::connection,Glyph::wifi,L"Wi-Fi"});
+    tile(L"イーサネット",{normal,hover,pressed,focus,selected},{Tile::connection,Glyph::ethernet,L"イーサネット"});
+    tile(L"Bluetooth",{normal,hover,pressed,focus,selected},{Tile::connection,Glyph::bluetooth,L"Bluetooth"});
     for(const auto& action:controlActions)
-        tile(action.caption,{normal,hover,focus},{Tile::action,action.glyph,action.caption});
-    tile(L"ミュート",{normal,hover,disabled,focus,selected},{Tile::mute,Glyph::sound});
+        tile(action.caption,{normal,hover,pressed,focus},{Tile::action,action.glyph,action.caption});
+    tile(L"ミュート",{normal,hover,pressed,disabled,focus,selected},{Tile::mute,Glyph::sound});
     level(L"音量",{normal,disabled,focus,selected},{true,60});
     level(L"音量 0%",{normal,focus,selected},{true,0});
     level(L"音量 100%",{normal,focus,selected},{true,100});
@@ -64,9 +64,7 @@ std::vector<Row> controlRows() {
 struct Columns { std::span<const State> states; int width; };
 Columns columnsOf(int category) {
     static constexpr std::array all{State::normal,State::hover,State::pressed,State::disabled,State::focus,State::selected};
-    // The control centre has no pressed look, which leaves room for its cards at their own width.
-    static constexpr std::array control{State::normal,State::hover,State::disabled,State::focus,State::selected};
-    if(category==controlCategory)return {control,178};
+    if(category==controlCategory)return {all,178};
     return {all,columnWidth};
 }
 
@@ -302,11 +300,9 @@ bool App::debugLevelMessage(const DebugCell& cell,UINT msg,LPARAM l) {
         auto level=controlLevelOf(cell.window,rowsOf(debugCategory)[static_cast<size_t>(cell.row)].level.volume,
             cell.state==State::selected);
         level.focused|=cell.state==State::focus;
-        const std::array plates{controlPlate({0,0,columnsOf(debugCategory).width-10,controlLevelHeight},
-            controlLevelHeight/2,ControlVeil::track)};
         PAINTSTRUCT ps{};
         const auto dc=BeginPaint(cell.window,&ps);
-        paintOnPlates(dc,area,area,plates,[&](HDC out,RECT r){drawControlLevel(out,r,level);});
+        paintOnPlates(dc,area,area,{},[&](HDC out,RECT r){drawControlLevel(out,r,level);});
         EndPaint(cell.window,&ps);
         return true;
     }
@@ -315,11 +311,14 @@ bool App::debugLevelMessage(const DebugCell& cell,UINT msg,LPARAM l) {
         SetFocus(cell.window);
         SetCapture(cell.window);
         [[fallthrough]];
-    case WM_MOUSEMOVE:case WM_LBUTTONUP:
+    case WM_MOUSEMOVE:case WM_LBUTTONUP:{
         if(GetCapture()!=cell.window)return msg!=WM_MOUSEMOVE;
-        SendMessageW(cell.window,TBM_SETPOS,TRUE,controlLevelAt(area,GET_X_LPARAM(l)));
+        const bool volume=rowsOf(debugCategory)[static_cast<size_t>(cell.row)].level.volume;
+        const auto [left,right]=controlLevelTrack(area,p(volume?7:27),p(50));
+        SendMessageW(cell.window,TBM_SETPOS,TRUE,sliderPositionAt(left,right,0,100,GET_X_LPARAM(l)));
         if(msg==WM_LBUTTONUP)ReleaseCapture();
         return true;
+    }
     default:return false;
     }
 }
@@ -453,8 +452,7 @@ void App::drawDebugCell(const DRAWITEMSTRUCT& item) {
             tile.status=tile.glyph==Glyph::bluetooth?(tile.active?L"オン":L"オフ"):tile.active?L"接続済み":L"未接続";
         const ControlBox box{0,0,row.size.cx,row.size.cy};
         std::vector<ui::Plate> plates;
-        // The actions share one group in the panel.
-        if(tile.kind==ControlTile::Kind::action)plates.push_back(controlPlate(box,ui::cardRadius,ControlVeil::group));
+        tile.pressed=state==State::pressed||(item.itemState&ODS_SELECTED)!=0;
         addControlPlates(plates,box,tile.kind,hover);
         paintOnPlates(item.hDC,item.rcItem,item.rcItem,plates,[&](HDC dc,RECT r){drawControlTile(dc,r,tile);});
         return;

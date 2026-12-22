@@ -145,16 +145,15 @@ void App::drawPanelContent(HDC dc,RECT area) {
         if(controlPage==ControlPage::overview){
             drawControlCenter(dc,area);
         }else{
-            const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
+            const auto caption=controlPage==ControlPage::mixer?L"アプリ別音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
-            drawPanelTitle(dc,caption,area.right-p(64));
+            text(caption,54,38,310,32,font,c.text);
             if(controlPage==ControlPage::mixer&&audio.empty())text(L"現在の出力にアプリ セッションはありません。",24,113,380,32,font,c.quiet);
             if(controlPage==ControlPage::network||controlPage==ControlPage::radio){
                 const bool network=controlPage==ControlPage::network;
-                ui::card(dc,dropdownContent({p(21),p(105),p(403),p(186)}),p(14),c.card,c.line);
                 const auto glyph=network?networkGlyph(radio):Glyph::bluetooth;
-                ui::icon(dc,glyph,dropdownContent(symbolAt(p(42),p(128),p(28))),c.accent);
-                text(network?radio.networkStatus():radio.bluetooth,86,123,280,39,heading,c.text);
+                ui::icon(dc,glyph,dropdownContent(symbolAt(p(22),p(119),p(18))),c.quiet);
+                text(network?radio.networkStatus():radio.bluetooth,49,110,334,36,font,c.text);
             }
         }
     }
@@ -219,6 +218,7 @@ void App::panelWidgets(bool refresh) {
             if(rowShown(at))selectedRow=static_cast<int>(at)-top;
         }
     }
+    hideTip(controlTip);
     for(auto ctrl:panelChildren)DestroyWindow(ctrl);
     panelChildren.clear();list=nullptr;slider=nullptr;
     dropdownVisual.restingControls.clear();
@@ -288,7 +288,7 @@ void App::panelWidgets(bool refresh) {
     }
     case Panel::control:{
         auto home=controlPage==ControlPage::overview;
-        if(!home)add(L"戻る",25,372,38,37,32);
+        if(!home)add(L"戻る",25,12,38,32,32);
         if(home){
             controlCenterWidgets();
         }else if(controlPage==ControlPage::output){
@@ -380,14 +380,15 @@ void App::panelCommand(int id,int event) {
             const bool requested=!mute;
             defaultVolume(volume,mute,nullptr,&requested);
         }
-        panelWidgets();layoutDropdown();
+        panelWidgets(true);layoutDropdown();
     }
     if(id==9||id==10||id==11||id==17||id==25){
-        audio.clear();
-        controlPage=id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
-            ControlPage::mixer:ControlPage::overview;
-        if(controlPage==ControlPage::mixer)audio=audioStreams();
-        panelWidgets();layoutDropdown();
+        if(id==25){
+            const int entry=controlPage==ControlPage::output?9:controlPage==ControlPage::network?10:
+                controlPage==ControlPage::radio?11:17;
+            showControlPage(ControlPage::overview,entry);
+        }else showControlPage(id==9?ControlPage::output:id==10?ControlPage::network:
+            id==11?ControlPage::radio:ControlPage::mixer,25);
     }
     if(id==13)showTool(Tool::settings);
     // As in Windows' quick settings, the panel makes way for the page it opens.

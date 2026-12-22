@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include "graphics/control_input.h"
+#include "app/panels/control_center.h"
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 
@@ -230,6 +231,37 @@ void checkControlSliderWheel() {
     require(dx::controlSliderWheelStep(-WHEEL_DELTA,volume)==-5&&volume==0,"a full notch is five points");
 }
 
+void checkControlCenterLayout() {
+    for (const int dpi : {96, 120, 144, 192}) {
+        const auto px=[dpi](int dip){return MulDiv(dip,dpi,96);};
+        for (const int width : {280, 364}) {
+            for (const bool brightness : {false,true}) {
+                const auto layout=dx::controlCenterLayout(width,brightness,true);
+                std::vector<dx::ControlBox> boxes{layout.network,layout.bluetooth,layout.settings,layout.volume,
+                    layout.mute,layout.battery};
+                boxes.insert(boxes.end(),layout.actions.begin(),layout.actions.end());
+                if (brightness) boxes.push_back(layout.brightness);
+                std::vector<RECT> regions;
+                for (const auto& box : boxes) {
+                    const RECT region{px(box.x),px(box.y),px(box.x)+px(box.w),px(box.y)+px(box.h)};
+                    require(region.left>=0&&region.top>=0&&region.right<=px(width)&&
+                        region.bottom<=px(layout.height)&&!IsRectEmpty(&region),"a control must fit the panel");
+                    for (const auto& previous : regions) {
+                        RECT overlap{};
+                        require(!IntersectRect(&overlap,&previous,&region),"control hit areas must stay separate");
+                    }
+                    regions.push_back(region);
+                }
+                const RECT slider{0,0,px(layout.volume.w),px(layout.volume.h)};
+                const auto [left,right]=dx::controlLevelTrack(slider,px(7),px(50));
+                require(right>left&&slider.right-right==px(50),"the percentage has a fixed area after the track");
+                require(dx::sliderPositionAt(left,right,0,100,dx::sliderKnobX(left,right,0,100,100))==100,
+                    "the end of the drawn track must produce maximum volume");
+            }
+        }
+    }
+}
+
 void checkSliderPoints() {
     struct Range { int low, high; };
     for (const auto [low, high] : {Range{16, 32}, Range{6, 16}, Range{75, 100}, Range{460, 1300}}) {
@@ -294,6 +326,7 @@ int main() {
     checkSeekRequests(parent);
     checkControlSliderWheel();
     checkSliderPoints();
+    checkControlCenterLayout();
     checkImeLabels();
     checkImeInputTimes();
     checkImeIndicatorState();

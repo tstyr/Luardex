@@ -201,7 +201,7 @@ private:
     void layoutDockIndicator();
     HPOWERNOTIFY displayNotice{};
     HWND dropdownHover{};
-    Tooltip dockTip,trayTip;
+    Tooltip dockTip,trayTip,controlTip;
     std::array<AdditionalClock,2> additionalClocks;
     bool refreshAdditionalClocks();
     int additionalClockCount() const;
@@ -708,6 +708,9 @@ private:
     }
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    bool controlKey(const MSG& msg);
+    void showControlPage(ControlPage next,int focus);
+    int controlCenterWidth() const;
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;

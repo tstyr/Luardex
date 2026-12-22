@@ -287,7 +287,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
+        if(controlKey(msg)||handleWeatherKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
@@ -363,7 +363,8 @@ int App::run() {
             }
         }
         if(msg.hwnd!=bar&&IsChild(bar,msg.hwnd)&&IsDialogMessageW(bar,&msg))continue;
-        if(msg.hwnd!=dropdown&&IsChild(dropdown,msg.hwnd)&&IsDialogMessageW(dropdown,&msg))continue;
+        if((IsChild(dropdown,msg.hwnd)||(panel==Panel::control&&msg.hwnd==dropdown))&&
+            IsDialogMessageW(dropdown,&msg))continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);
     }
     shutdown();

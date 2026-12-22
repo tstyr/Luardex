@@ -233,7 +233,7 @@ void App::animateDropdown(long long now) {
         L"; largest update interval="+std::to_wstring(dropdownVisual.motion.maxInterval)+L" ms");
     if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(requestedPanel!=Panel::closed);
     else if(!GetCapture()&&std::exchange(refreshRadioPanel,false)&&panel==Panel::control&&controlPage==ControlPage::overview){
-        panelWidgets();layoutDropdown();
+        panelWidgets(true);layoutDropdown();
     }
 }
 
@@ -279,10 +279,7 @@ void App::changePanel(bool changingTab) {
 void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(full&&next!=Panel::closed)return;
     if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage){
-        controlPage=detailPage;
-        audio.clear();
-        if(controlPage==ControlPage::mixer)audio=audioStreams();
-        panelWidgets();layoutDropdown();
+        showControlPage(detailPage,detailPage==ControlPage::overview?10:25);
     }
     if(next==Panel::closed)module=0;
     else if(next==Panel::tray)module=trayModule;
@@ -298,6 +295,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     }
     if(next!=Panel::plugin)closePluginPanel(); // Also while it fades out: the plugin stops drawing now.
     if(next==requestedPanel&&!full)return;
+    hideTip(controlTip);
     if(next==Panel::tray)trayApps.refreshHidden();
     requestedPanel=next;
     requestedControlPage=detailPage;

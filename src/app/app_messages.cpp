@@ -331,7 +331,8 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         return 0;
     }
     if(hwnd==dropdown&&id>=detail&&id<detail+80){
-        if((id<detail+40&&buttonPressed(event))||id>=detail+40)panelCommand(id-detail,event);
+        const bool isList=list&&reinterpret_cast<HWND>(l)==list;
+        if(isList||buttonPressed(event))panelCommand(id-detail,event);
         return 0;
     }
     if (preview && hwnd == preview) {
@@ -625,7 +626,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     SendMessageW(brightness,TBM_SETPOS,TRUE,radio.brightness);
                 if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
                     refreshRadioPanel=false;
-                    panelWidgets();
+                    panelWidgets(true);
                     layoutDropdown();
                 }
                 for(auto ctrl:panelChildren)InvalidateRect(ctrl,nullptr,FALSE);
