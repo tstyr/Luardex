@@ -332,6 +332,21 @@ int main(int argc, char** argv) {
             if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
                 std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
             if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));
+            if (name==L"power.changed") luardex::log(L"power "+std::wstring(data.GetNamedString(L"source"))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"percent",-1)))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"resumes"))));
+            if (name==L"network.changed") luardex::log(L"net "+std::wstring(data.GetNamedString(L"connectivity"))+L" "+
+                (data.GetNamedBoolean(L"metered")?L"metered":L"free"));
+            if (name==L"apps.changed") {
+                std::wstring names;
+                for (const auto& app : data.GetNamedArray(L"apps")) names += std::wstring(app.GetString()) + L";";
+                luardex::log(L"programs " + names);
+            }
+            if (name==L"display.changed") luardex::log(L"screens "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"count")))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"width")))+L"x"+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"height")))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"scale"))));
         } else if (method == L"event" && mode == "state") {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");

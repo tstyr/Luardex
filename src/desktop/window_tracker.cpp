@@ -33,6 +33,28 @@ void WindowTracker::stop() {
     for (auto hook : hooks_) UnhookWinEvent(hook);
     hooks_.clear(); eventTarget = nullptr; desktops_.Reset();
 }
+std::vector<std::wstring> WindowTracker::programs() const {
+    struct Search { const WindowTracker& self; std::vector<std::wstring> paths; } search{*this,{}};
+    EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& search = *reinterpret_cast<Search*>(data);
+        if (!IsWindowVisible(window) || !GetWindowTextLengthW(window)) return TRUE;
+        DWORD pid{}; GetWindowThreadProcessId(window, &pid);
+        if (!pid || pid == GetCurrentProcessId()) return TRUE;
+        const auto name = windowClassName(window);
+        if (name == L"Progman" || name == L"WorkerW" || name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd") return TRUE;
+        LONG_PTR styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if ((styles & WS_EX_TOOLWINDOW) || (GetWindow(window, GW_OWNER) && !(styles & WS_EX_APPWINDOW))) return TRUE;
+        // Cloaked and on this desktop is a window Windows keeps without showing it.
+        DWORD cloaked{};
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
+        BOOL current = TRUE;
+        if (cloaked && (!search.self.desktops_ ||
+            FAILED(search.self.desktops_->IsWindowOnCurrentVirtualDesktop(window, &current)) || current)) return TRUE;
+        search.paths.push_back(processPath(window));
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&search));
+    return search.paths;
+}
 void WindowTracker::refresh() {
     entries_.clear();
     EnumWindows([](HWND window, LPARAM data) -> BOOL {

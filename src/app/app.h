@@ -328,6 +328,14 @@ private:
     void closePluginEditor(const std::wstring& id);
     void syncPlugins();
     void sendPluginMedia();
+    void sendPluginPower();   // For events:power, at start and when Windows reports a change.
+    void sendPluginDisplay(); // For events:display.
+    void sendPluginApps();    // For events:apps; only while a running plugin asks for it.
+    // Windows is asked to report network changes only while a running plugin declares events:network.
+    void watchPluginNetwork();
+    void sendPluginNetwork();
+    HANDLE pluginNetworkWatch{};
+    uint64_t pluginResumes{}; // Returns from sleep since start.
     void sendPluginForeground(); // Only while a running plugin asks for it.
     // Quick actions of the enabled plugins, for the panels that offer them. Neither call waits for a plugin;
     // a change arrives as pluginsChanged().

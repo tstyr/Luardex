@@ -81,7 +81,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `version` | `1.0.0` の形の 3 つの数字 |
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
 | `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面）、`search`（`launcher:query` 権限が必要。ランチャー検索の候補） |
-| `permissions` | `events:theme`、`events:media`、`events:window`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。知らない値があると読み込みません |
+| `permissions` | `events:theme`、`events:media`、`events:window`、`events:power`、`events:display`、`events:network`、`events:apps`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。知らない値があると読み込みません |
 | `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `quickActions` | 省略可。押して実行する操作（4 件まで）。[クイックアクション](plugin-protocol.md#クイックアクション) |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
@@ -181,7 +181,7 @@ CPU が 1 コアの 50% 以上（上限が小さい PC では上限の 7 割以�
 | --- | --- |
 | 起動 | 3 秒以内に `initialize` へ応答 |
 | 要求 | 500 ミリ秒以内に応答 |
-| 終了 | `shutdown` の後 500 ミリ秒で強制終了 |
+| 終了 | `shutdown` の後 500 ミリ秒で強制終了。別スレッドの、途中で止められない呼び出しを待たずに終わる |
 | 出力 | 未読 256 行、または 64 KiB を超える行で終了 |
 | 入力 | 読まないプラグインは、未送信 64 件で終了 |
 | プロセス | プラグインと、そこから起動したものを合わせて 4 個。1 プロセス 256 MiB |
