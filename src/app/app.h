@@ -13,6 +13,7 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "app/panels/control_center.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -556,17 +557,19 @@ private:
     int cardCorner() const { return appearanceEdit.cardCorner.value_or(ui::cardRadius); }
     int barSpacing() const { return appearanceEdit.spacing.value_or(cfg.spacing); }
     int surfaceOpacity() const { return appearanceEdit.opacity.value_or(cfg.surfaceOpacity); }
-    // While a scope is open, palette() and lightTheme() give another theme: the component window of the
-    // debug menu draws light and dark side by side with the shell's own drawing code.
+    // While a scope is open, palette(), lightTheme() and highContrast() give another theme: the component
+    // window of the debug menu draws light and dark side by side with the shell's own drawing code.
     const Palette* forcedPalette{};
-    std::optional<bool> forcedLight;
+    std::optional<bool> forcedLight,forcedContrast;
+    bool highContrast() const { return forcedContrast.value_or(contrast); }
     struct PaletteScope {
         App& app;
         const Palette* palette;
-        std::optional<bool> light;
-        PaletteScope(App& owner,const Palette& shown,bool isLight):app(owner),
-            palette(std::exchange(owner.forcedPalette,&shown)),light(std::exchange(owner.forcedLight,isLight)){}
-        ~PaletteScope(){app.forcedPalette=palette;app.forcedLight=light;}
+        std::optional<bool> light,contrast;
+        PaletteScope(App& owner,const Palette& shown,bool isLight,bool isContrast):app(owner),
+            palette(std::exchange(owner.forcedPalette,&shown)),light(std::exchange(owner.forcedLight,isLight)),
+            contrast(std::exchange(owner.forcedContrast,isContrast)){}
+        ~PaletteScope(){app.forcedPalette=palette;app.forcedLight=light;app.forcedContrast=contrast;}
         PaletteScope(const PaletteScope&)=delete;
         PaletteScope& operator=(const PaletteScope&)=delete;
     };
@@ -619,8 +622,15 @@ private:
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
+    ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
+    void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const;
     std::vector<ui::Plate> controlCenterPlates() const;
+    void paintOnPlates(HDC target,const RECT& targetArea,const RECT& surfaceArea,std::span<const ui::Plate> plates,
+        const std::function<void(HDC,RECT)>& paint) const;
     void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
+    static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
+    void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
     void paintControlSlider(HWND control,HDC target);
@@ -729,6 +739,7 @@ private:
     static LRESULT CALLBACK debugComponentsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     static LRESULT CALLBACK debugThemeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     LRESULT debugComponentsMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    bool debugLevelMessage(const DebugCell& cell,UINT msg,LPARAM l);
     void drawDebugCell(const DRAWITEMSTRUCT& item);
     void paintDebugComponents(HWND hwnd);
     int debugSectionHeight() const;
