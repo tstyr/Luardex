@@ -177,10 +177,14 @@ void checkFailuresKeepTheOldOne(const fs::path& work) {
     };
     {
         const auto package=open(at,second);
+        const auto approved=installed(at);
+        CHECK(approvePlugin(at.profile,approved,std::wstring(64,L'a')));
         const Held running(package.target/L"plugin.exe");
         CHECK(!installPluginPackage(package,at.profile,error)&&!error.empty());
         CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
         CHECK(unchanged());
+        // Nothing was replaced, so the plugin stays as the user turned it on.
+        CHECK(pluginApproved(at.profile,approved,std::wstring(64,L'a')));
         discardPluginPackage(package);
     }
     {
@@ -199,6 +203,26 @@ void checkFailuresKeepTheOldOne(const fs::path& work) {
         CHECK(installed(at).version==L"1.5.0");
         discardPluginPackage(package);
     }
+}
+
+// A plugin whose program is gone does not load, and can still be replaced or removed.
+void checkBroken(const fs::path& work) {
+    const auto at=fresh(work,L"broken");
+    const auto first=packed(source(at.root,"1.0.0","one"));
+    install(at,first);
+    fs::remove(at.plugins/L"test.package.sample"/L"plugin.exe");
+    CHECK(!discoverPlugins(at.plugins).front().manifest);
+    {
+        const auto package=open(at,first);
+        CHECK(package.change==PluginChange::reinstall&&package.installedVersion==L"1.0.0");
+        std::wstring error;
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    CHECK(installed(at).version==L"1.0.0");
+    fs::remove(at.plugins/L"test.package.sample"/L"plugin.exe");
+    std::wstring error;
+    CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+    CHECK(entries(at.plugins)==0);
 }
 
 void checkWhereItGoes(const fs::path& work) {
@@ -283,10 +307,12 @@ void checkLeftovers(const fs::path& work) {
     const auto at=fresh(work,L"leftovers");
     put(at.staging/L"1-2-3"/L"new"/L"old.txt","left by a crash");
     put(at.staging/L"4-5-6"/L"previous"/L"plugin.json","the only copy of a plugin");
+    put(at.staging/L"7-8-9"/L"removed"/L"plugin.json","another only copy");
     put(at.staging/L"notes"/L"keep.txt","not made by the installer");
     const auto package=open(at,packed(source(at.root,"1.0.0","one")));
     CHECK(!fs::exists(at.staging/L"1-2-3"));
     CHECK(fs::exists(at.staging/L"4-5-6"/L"previous"/L"plugin.json"));
+    CHECK(fs::exists(at.staging/L"7-8-9"/L"removed"/L"plugin.json"));
     CHECK(fs::exists(at.staging/L"notes"/L"keep.txt"));
     discardPluginPackage(package);
 }
@@ -299,6 +325,7 @@ int wmain(int argc,wchar_t** argv) {
     fs::create_directories(work);
     checkPackInstallUpdate(work);
     checkFailuresKeepTheOldOne(work);
+    checkBroken(work);
     checkWhereItGoes(work);
     checkRefusals(work);
     checkPacking(work);

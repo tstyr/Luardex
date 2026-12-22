@@ -6,6 +6,8 @@
 #include "update/semver.h"
 #include "update/signature.h"
 
+#include <fstream>
+
 namespace dx {
 namespace {
 constexpr wchar_t inUse[]=L"プラグインのファイルが使用中です。プラグインを止めてから、もう一度実行してください。";
@@ -28,7 +30,8 @@ void removeLeftovers(const fs::path& staging) {
     std::error_code error;
     for(fs::directory_iterator at(staging,error),end;!error&&at!=end;at.increment(error)){
         const auto name=at->path().filename().wstring();
-        if(name.find_first_not_of(L"0123456789-")==std::wstring::npos&&!present(at->path()/L"previous"))
+        if(name.find_first_not_of(L"0123456789-")==std::wstring::npos&&!present(at->path()/L"previous")&&
+            !present(at->path()/L"removed"))
             leftovers.push_back(at->path());
     }
     for(const auto& folder:leftovers)removeAll(folder);
@@ -41,18 +44,35 @@ fs::path newWorkFolder(const fs::path& staging) {
         std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(++count));
     return !error&&fs::create_directory(folder,error)?folder:fs::path{};
 }
-// The folders directly under plugins whose manifest has this id. discoverPlugins hides a repeated id, so
-// each folder is read by itself.
-std::vector<PluginManifestResult> installedAs(const fs::path& plugins,std::wstring_view id) {
-    std::vector<PluginManifestResult> found;
+struct Installed {
+    fs::path folder;      // As listed: the manifest's own folder follows links.
+    std::wstring version; // As written in plugin.json.
+};
+// The id and version written in plugin.json, for a folder that no longer loads: its program may have been
+// removed, or a newer Luardex may no longer read it. It still has to be replaceable and removable.
+std::optional<std::pair<std::wstring,std::wstring>> written(const fs::path& folder) {
+    std::ifstream input(folder/L"plugin.json",std::ios::binary);
+    std::string bytes(pluginManifestBytes+1,'\0');
+    input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    bytes.resize(static_cast<size_t>(input.gcount()));
+    if(bytes.size()>pluginManifestBytes||pluginJsonTooDeep(bytes))return std::nullopt;
+    if(bytes.starts_with("\xEF\xBB\xBF"))bytes.erase(0,3);
+    const auto text=pluginWide(bytes);
+    winrt::Windows::Data::Json::JsonObject json{nullptr};
+    try{
+        if(!text||!winrt::Windows::Data::Json::JsonObject::TryParse(*text,json))return std::nullopt;
+        return std::pair{std::wstring(json.GetNamedString(L"id",L"")),std::wstring(json.GetNamedString(L"version",L""))};
+    }catch(const winrt::hresult_error&){return std::nullopt;}
+}
+// The folders directly under plugins that are this id's. discoverPlugins hides a repeated id, so each
+// folder is read by itself.
+std::vector<Installed> installedAs(const fs::path& plugins,std::wstring_view id) {
+    std::vector<Installed> found;
     std::error_code error;
     for(fs::directory_iterator at(plugins,error),end;!error&&at!=end;at.increment(error)){
         if(!at->is_directory(error))continue;
-        auto loaded=loadPluginManifest(at->path());
-        if(loaded.manifest&&loaded.manifest->id==id){
-            loaded.folder=at->path(); // As listed: the manifest's own folder follows links.
-            found.push_back(std::move(loaded));
-        }
+        const auto names=written(at->path());
+        if(names&&names->first==id)found.push_back({at->path(),names->second});
     }
     return found;
 }
@@ -79,7 +99,7 @@ bool place(const fs::path& plugins,PluginPackage& package,std::wstring& error) {
         return true;
     }
     package.target=installed.front().folder;
-    package.installedVersion=installed.front().manifest->version;
+    package.installedVersion=installed.front().version;
     package.change=changeFrom(package.installedVersion,package.manifest.version);
     if(isLink(package.target)){
         error=L"導入先がリンクのフォルダーです。手作業で外してから、もう一度実行してください。";
@@ -99,13 +119,13 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
     std::error_code status;
     const auto root=loaded.manifest->folder;
     // The package must not be one of the files it is made from. It may not exist yet, so its folders are asked.
-    for(auto folder=fs::absolute(archive,status).parent_path();!folder.empty();folder=folder.parent_path()){
+    for(auto above=fs::absolute(archive,status).parent_path();!above.empty();above=above.parent_path()){
         std::error_code missing;
-        if(fs::equivalent(folder,root,missing)){
+        if(fs::equivalent(above,root,missing)){
             error=L"出力先はプラグインのフォルダーの外にしてください。";
             return false;
         }
-        if(folder==folder.parent_path())break;
+        if(above==above.parent_path())break;
     }
     for(fs::recursive_directory_iterator at(root,status),end;!status&&at!=end;at.increment(status)){
         if(isLink(at->path())){
@@ -195,17 +215,21 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
         error=L"導入先が変わりました。もう一度パッケージを開いてください。";
         return false;
     }
-    // Before anything moves: whatever happens next, new files never run on an old approval.
-    if(!revokePluginApproval(profile,package.manifest.id)){
-        error=L"実行許可を取り消せないため、導入を中止しました。";
-        return false;
-    }
     std::error_code status;
     fs::create_directories(package.target.parent_path(),status);
     const bool replacing=present(package.target);
     if(replacing&&!move(package.target,previous)){
         error=inUse;
         return false;
+    }
+    const auto putBack=[&]{
+        if(replacing&&!move(previous,package.target))error+=L" 元のファイルは次の場所にあります: "+previous.wstring();
+        return false;
+    };
+    // Before the new files arrive: whatever happens next, they never run on an old approval.
+    if(!revokePluginApproval(profile,package.manifest.id)){
+        error=L"実行許可を取り消せないため、導入を中止しました。";
+        return putBack();
     }
     bool moved=false;
     try{
@@ -214,8 +238,7 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
     }catch(const std::exception&){}
     if(!moved){
         error=L"新しいファイルを置けませんでした。";
-        if(replacing&&!move(previous,package.target))error+=L" 元のファイルは次の場所にあります: "+previous.wstring();
-        return false;
+        return putBack();
     }
     removeAll(package.work);
     return true;
@@ -234,15 +257,17 @@ bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::p
         error=L"リンクのフォルダーは削除しません。手作業で外してください。";
         return false;
     }
-    if(!revokePluginApproval(profile,id)){
-        error=L"実行許可を取り消せないため、削除を中止しました。";
-        return false;
-    }
     // Moved out first, so that a plugin is never left half removed where it would be found.
     const auto work=newWorkFolder(staging);
     if(work.empty()||!move(folder,work/L"removed")){
         removeAll(work);
         error=inUse;
+        return false;
+    }
+    if(!revokePluginApproval(profile,id)){
+        error=L"実行許可を取り消せないため、削除を中止しました。";
+        if(!move(work/L"removed",folder))error+=L" ファイルは次の場所にあります: "+(work/L"removed").wstring();
+        else removeAll(work);
         return false;
     }
     removeAll(work);
