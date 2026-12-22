@@ -24,6 +24,8 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | 前面のアプリ | `permissions: ["events:window"]` | window.foreground | 起動後と切り替え時（毎秒 4 回まで） |
 | 電源とスリープ | `permissions: ["events:power"]` | power.changed | 起動後と変化時（毎秒 4 回まで） |
 | 画面の構成 | `permissions: ["events:display"]` | display.changed | 起動後と変化時（毎秒 4 回まで） |
+| ネットワーク | `permissions: ["events:network"]` | network.changed | 起動後と変化時（毎秒 4 回まで） |
+| 開いているアプリ | `permissions: ["events:apps"]` | apps.changed | 起動後と一覧の変化時（毎秒 4 回まで） |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -35,7 +37,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -261,10 +263,19 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
 | `media.changed` | `state`（`playing`、`paused`、`none`）、`title`、`artist`（各 200 UTF-16 コード単位まで。`none` のときは空） |
 | `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |
+| `network.changed` | `connectivity`（`none`、`local`、`constrained`、`internet`、`unknown`）、`metered`（従量制、上限超過、ローミング） |
+| `apps.changed` | `apps`。実行ファイル名の配列。名前順で重複はなく、64 件まで（各 128 UTF-16 コード単位まで） |
 | `power.changed` | `source`（`ac`、`battery`、`unknown`）、`percent`（0～100。バッテリーがないか読めないときは省略）、`resumes`（本体の起動後にスリープから復帰した回数） |
 | `display.changed` | `count`（画面の数）、`width` と `height`（主画面のピクセル数）、`scale`（主画面の拡大率、%） |
 
 `power.changed` と `display.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。スリープに入る通知は、止まる前に届くとは限らないため送りません。`resumes` が増えたら、復帰があったことになります。この 2 つの後も本体から render は要求しないので、表示を変える場合はプラグインが `invalidate` を送ります。画面の名前や配置は渡しません。古い本体は送らないので、必要な場合は `requires` に `power-events` や `display-events` を書きます。
+
+`network.changed` と `apps.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。本体は、宣言した個体が動いている間だけ値を持ち、ネットワークの変化の通知もその間だけ Windows に求めます。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- ネットワークの名前、アダプター、アドレスは渡しません。
+- `apps` は、切り替えられるウィンドウを持つアプリの実行ファイル名の一覧です。最小化中と別の仮想デスクトップも含み、ウィンドウの題名、フォルダー、プロセス ID は渡しません。これは利用者が何を使っているかを示す情報です。
+- アプリの開始と終了は、前後の一覧の差で分かります。ウィンドウを持たないプロセスは含みません。ウィンドウの変化が落ち着いてから調べるため、短い間に開いて閉じたアプリは届かないことがあります。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
+- 古い本体は送りません。必要な場合は `requires` に `network-events` や `app-events` を書きます。
 
 `media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
 

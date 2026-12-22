@@ -105,6 +105,12 @@ public:
     // For running plugins that declare events:power and events:display. Only the newest is kept.
     void setPower(PluginPower power);
     void setDisplay(PluginDisplay display);
+    // For running plugins that declare events:network and events:apps. Only the newest is kept, and nothing
+    // while none of them runs.
+    void setNetwork(PluginNetwork network);
+    void setApps(std::vector<std::wstring> paths);
+    bool wantsNetwork() const;
+    bool wantsApps() const;
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
@@ -181,6 +187,9 @@ private:
     std::optional<std::wstring> foreground_;
     std::optional<PluginPower> power_;
     std::optional<PluginDisplay> display_;
+    std::optional<PluginNetwork> network_;
+    std::optional<std::vector<std::wstring>> apps_;
+    unsigned networkListeners_{},appListeners_{};
     unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
     unsigned systemListeners_{}; // Those that receive power or display events.
     bool eventsDirty_{};

@@ -29,6 +29,7 @@ inline constexpr UINT slideFinished=WM_APP+23, radiosReady=WM_APP+24, filesReady
 inline constexpr UINT appbarMessage = WM_APP + 20, appsReady = WM_APP + 21, restoreMessage = WM_APP + 22;
 inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayAppsReady=WM_APP+30, toolFadeReady=WM_APP+32;
 inline constexpr UINT pluginsReady=WM_APP+33;
+inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
 inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;

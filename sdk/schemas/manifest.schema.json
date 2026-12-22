@@ -95,6 +95,8 @@
           "events:window",
           "events:power",
           "events:display",
+          "events:network",
+          "events:apps",
           "launcher:query"
         ]
       },

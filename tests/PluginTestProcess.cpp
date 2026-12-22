@@ -335,6 +335,13 @@ int main(int argc, char** argv) {
             if (name==L"power.changed") luardex::log(L"power "+std::wstring(data.GetNamedString(L"source"))+L" "+
                 std::to_wstring(static_cast<int>(data.GetNamedNumber(L"percent",-1)))+L" "+
                 std::to_wstring(static_cast<int>(data.GetNamedNumber(L"resumes"))));
+            if (name==L"network.changed") luardex::log(L"net "+std::wstring(data.GetNamedString(L"connectivity"))+L" "+
+                (data.GetNamedBoolean(L"metered")?L"metered":L"free"));
+            if (name==L"apps.changed") {
+                std::wstring names;
+                for (const auto& app : data.GetNamedArray(L"apps")) names += std::wstring(app.GetString()) + L";";
+                luardex::log(L"programs " + names);
+            }
             if (name==L"display.changed") luardex::log(L"screens "+
                 std::to_wstring(static_cast<int>(data.GetNamedNumber(L"count")))+L" "+
                 std::to_wstring(static_cast<int>(data.GetNamedNumber(L"width")))+L"x"+

@@ -89,4 +89,16 @@ struct PluginDisplay {
     bool operator==(const PluginDisplay&) const=default;
 };
 winrt::Windows::Data::Json::JsonObject pluginDisplayEvent(const PluginDisplay& display);
+// What events:network receives. Nothing that names the network, the adapter or an address.
+struct PluginNetwork {
+    std::wstring connectivity; // L"none", L"local", L"constrained", L"internet" or L"unknown".
+    bool metered{};
+    bool operator==(const PluginNetwork&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginNetworkEvent(const PluginNetwork& network);
+// What events:apps receives: the file names of the programs that have a window, sorted, each once, at most
+// pluginAppMax. Folders are dropped.
+inline constexpr size_t pluginAppMax=64;
+std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths);
+winrt::Windows::Data::Json::JsonObject pluginAppsEvent(const std::vector<std::wstring>& names);
 }
