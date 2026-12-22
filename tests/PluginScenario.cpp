@@ -1159,8 +1159,10 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     };
     const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display"])");
     const auto deaf = prepare("test.events.none", "");
+    const auto powered = prepare("test.events.power", R"(,"permissions":["events:power"])");
     const auto hash = PluginEntryFile(hears.entry).sha256();
-    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()),
+    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()) &&
+        approvePlugin(profile, powered, PluginEntryFile(powered.entry).sha256()),
         "events: approved");
 
     // An approval given while the confirmation said that these are not sent is asked again.
@@ -1197,7 +1199,7 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     manager.setMedia({true, L"Song", L"Singer"});
     manager.setPower({L"battery", 80, 0});
     manager.setDisplay({2, 1920, 1080, 150});
-    manager.setEnabled({L"test.events.both", L"test.events.none"});
+    manager.setEnabled({L"test.events.both", L"test.events.none", L"test.events.power"});
     require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
         "events: a plugin that starts is told what is playing");
     require(eventually([&] { return got(L"power battery 80 0") && got(L"screens 2 1920x1080 150"); }),
@@ -1228,6 +1230,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         std::lock_guard lock(mutex);
         require(std::none_of(lines.begin(), lines.end(), [](const auto& each) { return each.first == L"test.events.none"; }),
             "events: nothing reaches a plugin without the permissions");
+        require(std::none_of(lines.begin(), lines.end(), [](const auto& each) {
+            return each.first == L"test.events.power" && !each.second.starts_with(L"power ");
+        }), "events: a plugin that asks for the power alone is told nothing else");
+        require(std::any_of(lines.begin(), lines.end(), [](const auto& each) {
+            return each.first == L"test.events.power" && each.second == L"power ac -1 1";
+        }), "events: and it is told the power");
     }
     manager.setEnabled({});
     require(eventually([&] { return !manager.wantsForeground(); }), "events: not asked for once it stops");

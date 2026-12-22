@@ -264,7 +264,7 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | `power.changed` | `source`（`ac`、`battery`、`unknown`）、`percent`（0～100。バッテリーがないか読めないときは省略）、`resumes`（本体の起動後にスリープから復帰した回数） |
 | `display.changed` | `count`（画面の数）、`width` と `height`（主画面のピクセル数）、`scale`（主画面の拡大率、%） |
 
-`power.changed` と `display.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。スリープに入る通知は、止まる前に届くとは限らないため送りません。`resumes` が増えたら、復帰があったことになります。画面の名前や配置は渡しません。古い本体は送らないので、必要な場合は `requires` に `power-events` や `display-events` を書きます。
+`power.changed` と `display.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。スリープに入る通知は、止まる前に届くとは限らないため送りません。`resumes` が増えたら、復帰があったことになります。この 2 つの後も本体から render は要求しないので、表示を変える場合はプラグインが `invalidate` を送ります。画面の名前や配置は渡しません。古い本体は送らないので、必要な場合は `requires` に `power-events` や `display-events` を書きます。
 
 `media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
 

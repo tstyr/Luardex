@@ -29,7 +29,7 @@ inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 // Sent only with the events:media and events:window permissions. Call invalidate() to be drawn again.
 inline constexpr std::wstring_view mediaChanged = L"media.changed";
 inline constexpr std::wstring_view windowForeground = L"window.foreground";
-// Sent only with the events:power and events:display permissions.
+// Sent only with the events:power and events:display permissions. Call invalidate() to be drawn again.
 inline constexpr std::wstring_view powerChanged = L"power.changed";
 inline constexpr std::wstring_view displayChanged = L"display.changed";
 
