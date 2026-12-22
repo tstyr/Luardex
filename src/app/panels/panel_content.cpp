@@ -257,7 +257,7 @@ void App::panelWidgets(bool refresh) {
         auto position=range(30,L"再生位置",59,mediaTimelineTop,283,mediaSliderMax,0);
         SendMessageW(position,TBM_SETLINESIZE,0,mediaSliderMax/100);
         SendMessageW(position,TBM_SETPAGESIZE,0,mediaSliderMax/10);
-        add(L"セッション",22,293,114,95,32);
+        add(L"再生元のアプリを選択",mediaSourceButton,344,111,38,38);
         mediaSecond=-1;
         updateMediaControls();
         updateMediaProgress();
@@ -398,11 +398,15 @@ void App::panelCommand(int id,int event) {
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
     if(id==21)launchTarget(L"https://open-meteo.com/");
-    if(id==22&&services){
+    if(id==mediaSourceButton&&services){
         const auto menu=CreatePopupMenu();
-        AppendMenuW(menu,MF_STRING,1,L"Windows の現在のセッション");
+        AppendMenuW(menu,MF_STRING,1,L"自動（Windows が選ぶアプリ）");
         const auto sources=snapshot.mediaSources;
-        for(size_t i=0;i<sources.size();++i)AppendMenuW(menu,MF_STRING,i+2,sources[i].c_str());
+        for(size_t i=0;i<sources.size();++i){
+            auto name=mediaAppName(sources[i]);
+            for(size_t at=0;(at=name.find(L'&',at))!=std::wstring::npos;at+=2)name.insert(at,1,L'&'); // not a mnemonic
+            AppendMenuW(menu,MF_STRING,i+2,name.c_str());
+        }
         POINT cursor{};GetCursorPos(&cursor);
         const auto item=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,dropdown,nullptr);
         DestroyMenu(menu);
@@ -495,11 +499,12 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
         paint.centered(choice==calendarPrevious?Glyph::back:Glyph::chevron,p(15),tint);
         return true;
     }
-    if(panel==Panel::media&&choice<=3){
+    if(panel==Panel::media&&(choice<=3||choice==mediaSourceButton)){
         if(choice==2||pressed||focused||isHover)
             ui::card(dc,cardBox,p(choice==2?24:20),choice==2?(disabled?c.card:pressed?ui::mix(c.accent,c.text,.14):c.accent):
                 pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-        paint.centered(choice==1?Glyph::previous:choice==3?Glyph::next:snapshot.media.playing?Glyph::pause:Glyph::play,p(22),
+        paint.centered(choice==1?Glyph::previous:choice==3?Glyph::next:choice==mediaSourceButton?Glyph::apps:
+            snapshot.media.playing?Glyph::pause:Glyph::play,p(22),
             choice==2&&!disabled?(lightTheme()?c.card:c.base):tint);return true;
     }
     if(choice==25){

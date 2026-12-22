@@ -23,6 +23,9 @@ std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps)
 std::vector<AppItem> installedApps();
 // The applications a folder tile shows as its icon, up to four, for every folder that holds one.
 std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu);
+// The name Windows shows for an AppUserModelID, such as "Apple Music". Without a Start menu entry, a file name
+// loses its path and .exe, and any other ID is returned as it is.
+std::wstring appName(const std::wstring& appId);
 bool launchTarget(const std::wstring& target);
 HICON targetIcon(const std::wstring& target);
 }

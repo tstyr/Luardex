@@ -441,6 +441,9 @@ private:
     long long mediaSecond{-1};
     int measuredMediaWidth{};
     std::wstring measuredMediaTitle;
+    // The shell is asked once per app; the panel repaints far more often than the players change.
+    std::unordered_map<std::wstring,std::wstring> mediaAppNames;
+    const std::wstring& mediaAppName(const std::wstring& appId);
     void loadArtwork();
     void updateSpectrumActivity();
     void refreshSpectrum();
