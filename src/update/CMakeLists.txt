@@ -71,3 +71,5 @@ if(BUILD_TESTING)
   # The engine cases start processes and share one instance name.
   set_tests_properties(update-engine PROPERTIES TIMEOUT 300)
 endif()
+
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/setup ${CMAKE_BINARY_DIR}/src/setup)

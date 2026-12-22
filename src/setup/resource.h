@@ -1,0 +1,10 @@
+#pragma once
+#define IDR_PAYLOAD 201
+#define IDR_PAYLOAD_LIST 202
+#define IDD_INSTALL 210
+#define IDC_DIRECTORY 1001
+#define IDC_BROWSE 1002
+#define IDC_START_MENU 1003
+#define IDC_DESKTOP 1004
+#define IDC_AUTOSTART 1005
+#define IDC_LAUNCH 1006

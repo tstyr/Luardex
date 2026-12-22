@@ -14,8 +14,11 @@ using test::fs::path;
 namespace fs = std::filesystem;
 
 namespace {
-constexpr wchar_t windowClass[] = L"Luardex.UpdateTest.Window";
-constexpr wchar_t mutexName[] = L"Local\\Luardex.UpdateTest.Instance";
+// Named after this process, and handed to the stand-in applications, which it starts: two runs at once,
+// as from two worktrees, must not find and close each other's windows.
+const std::wstring runId = std::to_wstring(GetCurrentProcessId());
+const std::wstring windowClassName = L"Luardex.UpdateTest.Window." + runId;
+const std::wstring mutexName = L"Local\\Luardex.UpdateTest.Instance." + runId;
 const std::wstring releasesUrl = L"https://api.github.com/repos/tstyr/Luardex/releases?per_page=20";
 const std::wstring downloads = L"https://github.com/tstyr/Luardex/releases/download/";
 
@@ -149,7 +152,7 @@ struct World {
     PlatformOptions options() {
         PlatformOptions options;
         options.layout.root = root;
-        options.windowClass = windowClass;
+        options.windowClass = windowClassName;
         options.mutex = mutexName;
         options.healthTimeout = 4000;
         options.exitTimeout = 5000;
@@ -193,7 +196,7 @@ struct World {
 std::wstring runningVersion() {
     // A moment for a just launched copy to make its window.
     for (int i = 0; i < 100; ++i) {
-        if (const HWND window = FindWindowW(windowClass, nullptr)) {
+        if (const HWND window = FindWindowW(windowClassName.c_str(), nullptr)) {
             DWORD id{};
             GetWindowThreadProcessId(window, &id);
             const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
@@ -519,7 +522,7 @@ void refusedApplies() {
     CHECK(platform.launch(elsewhere / L"Luardex.exe"));
     CHECK(runningVersion() == L"portable");
     CHECK(world.apply().state == State::failed && runningVersion() == L"portable");
-    const HWND window = FindWindowW(windowClass, nullptr);
+    const HWND window = FindWindowW(windowClassName.c_str(), nullptr);
     DWORD id{};
     GetWindowThreadProcessId(window, &id);
     const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, id);
@@ -637,7 +640,7 @@ void startingFromTheRoot() {
     CHECK(busy && GetLastError() != ERROR_ALREADY_EXISTS);
     CHECK(platform.launch(program));
     Sleep(1500);
-    CHECK(!FindWindowW(windowClass, nullptr));
+    CHECK(!FindWindowW(windowClassName.c_str(), nullptr));
     CHECK(transaction(L"completed"));
     ReleaseMutex(busy);
     CloseHandle(busy);
@@ -660,6 +663,7 @@ void startingFromTheRoot() {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc != 4) return 2;
+    SetEnvironmentVariableW(L"LUARDEX_UPDATE_TEST", runId.c_str());
     winrt::init_apartment();
     dx::setDataProfile(dx::DataProfile::development); // The diagnostic log, away from the user's own.
     scratch = argv[1];
