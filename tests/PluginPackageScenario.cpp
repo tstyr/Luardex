@@ -1,0 +1,308 @@
+// Plugin packages: making one, installing, updating and removing it, and refusing what must not be installed.
+// Nothing here starts a plugin, so the "programs" are a few bytes of text.
+#include "plugins/plugin_package.h"
+#include "plugins/plugin_values.h"
+#include "update/package.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <stdexcept>
+
+#define CHECK(condition) check((condition),#condition,__LINE__)
+
+namespace {
+using namespace dx;
+
+void check(bool ok,const char* text,int line) {
+    if(ok)return;
+    std::fprintf(stderr,"line %d: %s\n",line,text);
+    std::exit(1);
+}
+void put(const fs::path& file,const std::string& bytes) {
+    fs::create_directories(file.parent_path());
+    std::ofstream out(file,std::ios::binary|std::ios::trunc);
+    out<<bytes;
+    CHECK(out.good());
+}
+std::string get(const fs::path& file) {
+    std::ifstream in(file,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+}
+std::string manifest(const std::string& id,const std::string& version,const std::string& extra={}) {
+    return "{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\""+id+"\",\"name\":\"Sample\",\"version\":\""+version+
+        "\",\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\"]"+extra+"}";
+}
+const std::string settings=
+    ",\"settings\":{\"schemaVersion\":1,\"fields\":[{\"key\":\"label\",\"type\":\"string\",\"label\":\"Label\",\"default\":\"a\"}]}";
+constexpr char sampleId[]="test.package.sample";
+
+fs::path source(const fs::path& root,const std::string& version,const std::string& helper,
+    const std::string& id=sampleId,const std::string& extra=settings) {
+    const auto folder=root/(L"source-"+std::to_wstring(std::hash<std::string>{}(version+helper+id+extra)));
+    fs::remove_all(folder);
+    put(folder/L"plugin.json",manifest(id,version,extra));
+    put(folder/L"plugin.exe","program");
+    put(folder/L"lib"/L"helper.dll",helper);
+    return folder;
+}
+fs::path packed(const fs::path& folder) {
+    auto archive=folder;
+    archive+=pluginPackageExtension;
+    std::wstring error;
+    if(!packPlugin(folder,archive,error))std::fprintf(stderr,"pack: %s\n",winrt::to_string(error).c_str());
+    CHECK(fs::exists(archive)&&error.empty());
+    return archive;
+}
+size_t entries(const fs::path& folder) {
+    std::error_code error;
+    size_t count=0;
+    for(fs::directory_iterator at(folder,error),end;!error&&at!=end;at.increment(error))++count;
+    return count;
+}
+struct Places {
+    fs::path root,plugins,staging,profile;
+};
+Places fresh(const fs::path& work,const wchar_t* name) {
+    Places at;
+    at.root=work/name;
+    fs::remove_all(at.root);
+    at.plugins=at.root/L"plugins";
+    at.staging=at.root/L"plugin-staging";
+    at.profile=at.root;
+    fs::create_directories(at.plugins);
+    return at;
+}
+PluginPackage open(const Places& at,const fs::path& archive) {
+    std::wstring error;
+    auto package=openPluginPackage(archive,at.plugins,at.staging,error);
+    if(!package)std::fprintf(stderr,"open: %ls\n",error.c_str());
+    CHECK(package.has_value());
+    return std::move(*package);
+}
+void install(const Places& at,const fs::path& archive) {
+    const auto package=open(at,archive);
+    std::wstring error;
+    CHECK(installPluginPackage(package,at.profile,error));
+}
+PluginManifest installed(const Places& at) {
+    const auto found=discoverPlugins(at.plugins);
+    CHECK(found.size()==1&&found.front().manifest);
+    return *found.front().manifest;
+}
+// The message, or empty when the package was accepted.
+std::wstring refusal(const Places& at,const fs::path& archive) {
+    std::wstring error;
+    const auto package=openPluginPackage(archive,at.plugins,at.staging,error);
+    if(package){
+        discardPluginPackage(*package);
+        return {};
+    }
+    CHECK(!error.empty());
+    CHECK(entries(at.staging)==0);
+    return error;
+}
+// Holds a file open the way a running program holds its own: it cannot be renamed or deleted.
+struct Held {
+    HANDLE file;
+    explicit Held(const fs::path& path):file(CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
+        OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr)) { CHECK(file!=INVALID_HANDLE_VALUE); }
+    ~Held() { CloseHandle(file); }
+};
+
+void checkPackInstallUpdate(const fs::path& work) {
+    const auto at=fresh(work,L"lifecycle");
+    const auto first=packed(source(at.root,"1.0.0","one"));
+    const auto bytes=get(first);
+    packed(source(at.root,"1.0.0","one"));
+    CHECK(get(first)==bytes); // The same files make the same package.
+
+    std::wstring error;
+    {
+        const auto package=open(at,first);
+        CHECK(package.change==PluginChange::install&&package.installedVersion.empty());
+        CHECK(package.manifest.id==L"test.package.sample"&&package.sha256.size()==64);
+        CHECK(package.target==at.plugins/L"test.package.sample");
+        CHECK(entries(at.plugins)==0); // Opening changes nothing there.
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    auto current=installed(at);
+    CHECK(current.version==L"1.0.0"&&get(current.folder/L"lib"/L"helper.dll")=="one");
+    CHECK(entries(at.staging)==0);
+
+    // The user turns it on and changes a setting.
+    CHECK(approvePlugin(at.profile,current,std::wstring(64,L'a')));
+    CHECK(pluginApproved(at.profile,current,std::wstring(64,L'a')));
+    CHECK(savePluginValues(at.profile,current,{PluginValue{std::wstring(L"kept")}}));
+
+    // Only a library changes: the entry and the declarations are the same, and it is still asked again.
+    const auto second=packed(source(at.root,"1.0.1","two"));
+    {
+        const auto package=open(at,second);
+        CHECK(package.change==PluginChange::update&&package.installedVersion==L"1.0.0");
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    current=installed(at);
+    CHECK(current.version==L"1.0.1"&&get(current.folder/L"lib"/L"helper.dll")=="two");
+    CHECK(!pluginApproved(at.profile,current,std::wstring(64,L'a')));
+    const auto values=loadPluginValues(at.profile,current);
+    CHECK(values.values.size()==1&&std::get<std::wstring>(values.values[0])==L"kept");
+
+    {
+        const auto again=open(at,second);
+        CHECK(again.change==PluginChange::reinstall);
+        discardPluginPackage(again);
+        const auto older=open(at,first);
+        CHECK(older.change==PluginChange::downgrade);
+        discardPluginPackage(older);
+    }
+    CHECK(entries(at.staging)==0);
+
+    CHECK(approvePlugin(at.profile,current,std::wstring(64,L'b')));
+    CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,current.id,error));
+    CHECK(entries(at.plugins)==0&&entries(at.staging)==0);
+    CHECK(!pluginApproved(at.profile,current,std::wstring(64,L'b')));
+    CHECK(std::get<std::wstring>(loadPluginValues(at.profile,current).values[0])==L"kept");
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,current.id,error)&&!error.empty());
+}
+
+void checkFailuresKeepTheOldOne(const fs::path& work) {
+    const auto at=fresh(work,L"failures");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto second=packed(source(at.root,"2.0.0","two"));
+    std::wstring error;
+    const auto unchanged=[&]{
+        const auto current=installed(at);
+        return current.version==L"1.0.0"&&get(current.folder/L"lib"/L"helper.dll")=="one";
+    };
+    {
+        const auto package=open(at,second);
+        const Held running(package.target/L"plugin.exe");
+        CHECK(!installPluginPackage(package,at.profile,error)&&!error.empty());
+        CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+        CHECK(unchanged());
+        discardPluginPackage(package);
+    }
+    {
+        const auto package=open(at,second);
+        CHECK(!installPluginPackage(package,at.profile,error,
+            [](const char*){throw std::runtime_error("injected");}));
+        CHECK(unchanged());
+        discardPluginPackage(package);
+        CHECK(entries(at.staging)==0);
+    }
+    // The installed folder changed while the user was looking at the package.
+    {
+        const auto package=open(at,second);
+        put(package.target/L"plugin.json",manifest(sampleId,"1.5.0",settings));
+        CHECK(!installPluginPackage(package,at.profile,error));
+        CHECK(installed(at).version==L"1.5.0");
+        discardPluginPackage(package);
+    }
+}
+
+void checkWhereItGoes(const fs::path& work) {
+    // A folder that was copied in by hand keeps its name when it is updated.
+    const auto at=fresh(work,L"where");
+    fs::copy(source(at.root,"1.0.0","one"),at.plugins/L"by-hand",fs::copy_options::recursive);
+    const auto second=packed(source(at.root,"1.1.0","two"));
+    {
+        const auto package=open(at,second);
+        CHECK(package.target==at.plugins/L"by-hand"&&package.change==PluginChange::update);
+        std::wstring error;
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    CHECK(entries(at.plugins)==1&&installed(at).version==L"1.1.0");
+
+    fs::copy(at.plugins/L"by-hand",at.plugins/L"twice",fs::copy_options::recursive);
+    CHECK(!refusal(at,second).empty()); // Two folders claim the id.
+    std::wstring error;
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+    CHECK(entries(at.plugins)==2);
+
+    const auto taken=fresh(work,L"taken");
+    put(taken.plugins/L"test.package.sample"/L"note.txt","someone's files");
+    CHECK(!refusal(taken,second).empty());
+    CHECK(get(taken.plugins/L"test.package.sample"/L"note.txt")=="someone's files");
+}
+
+void checkRefusals(const fs::path& work) {
+    const auto at=fresh(work,L"refusals");
+    const auto good=packed(source(at.root,"1.0.0","one"));
+    CHECK(refusal(at,good).empty());
+
+    const auto bytes=get(good);
+    const auto bad=at.root/L"bad.luardex-plugin";
+    CHECK(!refusal(at,bad).empty()); // No such file.
+    put(bad,"not a package at all, only text that is long enough to have an end record");
+    CHECK(!refusal(at,bad).empty());
+    put(bad,bytes.substr(0,bytes.size()-10));
+    CHECK(!refusal(at,bad).empty());
+
+    // A name that would leave the folder, written over a harmless one of the same length.
+    auto escaped=bytes;
+    for(size_t found=escaped.find("lib/helper.dll");found!=std::string::npos;found=escaped.find("lib/helper.dll"))
+        escaped.replace(found,14,"../helperx.dll");
+    CHECK(escaped!=bytes);
+    put(bad,escaped);
+    CHECK(!refusal(at,bad).empty());
+    CHECK(!fs::exists(at.staging/L"helperx.dll"));
+
+    const auto folder=source(at.root,"1.0.0","raw");
+    const auto made=[&](const std::vector<update::PackSource>& sources){
+        std::wstring error;
+        CHECK(update::writePackage(bad,sources,error));
+        return refusal(at,bad);
+    };
+    const update::PackSource json{L"plugin.json",folder/L"plugin.json"},exe{L"plugin.exe",folder/L"plugin.exe"};
+    CHECK(made({json,exe}).empty());
+    CHECK(!made({exe}).empty());  // No manifest.
+    CHECK(!made({json}).empty()); // The entry is not inside.
+    CHECK(!made({json,exe,{L"PLUGIN.EXE",folder/L"plugin.exe"}}).empty()); // One file on NTFS.
+
+    CHECK(!refusal(at,packed(source(at.root,"1.0.0","new","test.package.sample",
+        ",\"minHostVersion\":\"99.0.0\""))).empty());
+    CHECK(!refusal(at,packed(source(at.root,"1.0.0","device","con.sample"))).empty());
+    CHECK(entries(at.plugins)==0);
+}
+
+void checkPacking(const fs::path& work) {
+    const auto at=fresh(work,L"packing");
+    const auto folder=source(at.root,"1.0.0","one");
+    std::wstring error;
+    CHECK(!packPlugin(folder,folder/L"self.luardex-plugin",error));
+    put(folder/L"self.luardex-plugin","an earlier package");
+    CHECK(!packPlugin(folder,folder/L"self.luardex-plugin",error));
+    fs::remove(folder/L"self.luardex-plugin");
+    put(folder/L"\u8aac\u660e.txt","a name a package cannot carry");
+    CHECK(!packPlugin(folder,at.root/L"named.luardex-plugin",error)&&!error.empty());
+    CHECK(!packPlugin(at.plugins,at.root/L"empty.luardex-plugin",error)); // No manifest.
+}
+
+void checkLeftovers(const fs::path& work) {
+    const auto at=fresh(work,L"leftovers");
+    put(at.staging/L"1-2-3"/L"new"/L"old.txt","left by a crash");
+    put(at.staging/L"4-5-6"/L"previous"/L"plugin.json","the only copy of a plugin");
+    put(at.staging/L"notes"/L"keep.txt","not made by the installer");
+    const auto package=open(at,packed(source(at.root,"1.0.0","one")));
+    CHECK(!fs::exists(at.staging/L"1-2-3"));
+    CHECK(fs::exists(at.staging/L"4-5-6"/L"previous"/L"plugin.json"));
+    CHECK(fs::exists(at.staging/L"notes"/L"keep.txt"));
+    discardPluginPackage(package);
+}
+}
+
+int wmain(int argc,wchar_t** argv) {
+    winrt::init_apartment();
+    CHECK(argc==2);
+    const fs::path work=argv[1];
+    fs::create_directories(work);
+    checkPackInstallUpdate(work);
+    checkFailuresKeepTheOldOne(work);
+    checkWhereItGoes(work);
+    checkRefusals(work);
+    checkPacking(work);
+    checkLeftovers(work);
+    std::puts("plugin packages: all checks passed");
+    return 0;
+}

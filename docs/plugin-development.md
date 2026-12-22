@@ -8,7 +8,11 @@
 LuardexPluginTool.exe validate --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+LuardexPluginTool.exe pack --plugin-dir .\dist --out .\sample.luardex-plugin --json
+LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 ```
+
+`pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
 | 終了コード | 意味 |
 | --- | --- |

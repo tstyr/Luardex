@@ -192,6 +192,48 @@ bool writePackage(const fs::path& archivePath, const std::vector<PackSource>& so
     }
     return true;
 }
+std::optional<std::vector<PackageFile>> listPackage(const fs::path& archivePath, std::wstring& error) {
+    File archive{CreateFileW(archivePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr)};
+    LARGE_INTEGER length{};
+    if (!archive || !GetFileSizeEx(archive.handle, &length)) { error = L"パッケージを開けません"; return std::nullopt; }
+    if (static_cast<unsigned long long>(length.QuadPart) > packageBytesLimit) {
+        error = L"パッケージが大きすぎます";
+        return std::nullopt;
+    }
+    std::vector<Entry> entries;
+    if (!readDirectory(archive, static_cast<unsigned long long>(length.QuadPart), entries, error)) return std::nullopt;
+    std::vector<PackageFile> files;
+    std::vector<std::uint8_t> chunk(64 * 1024);
+    unsigned long long total = 0;
+    for (const auto& entry : entries) {
+        total += entry.size;
+        if (!safePackagePath(entry.name)) { error = L"項目名が使えません: " + entry.name; return std::nullopt; }
+        // Two names that differ only in case are one file on NTFS.
+        if (std::any_of(files.begin(), files.end(), [&](const PackageFile& file) {
+                return CompareStringOrdinal(file.path.c_str(), -1, entry.name.c_str(), -1, TRUE) == CSTR_EQUAL;
+            })) {
+            error = L"同じ名前の項目があります: " + entry.name;
+            return std::nullopt;
+        }
+        if (total > unpackedBytesLimit) { error = L"展開後の大きさが大きすぎます"; return std::nullopt; }
+        std::uint8_t header[30]{};
+        if (!seek(archive, entry.header) || !readExactly(archive, header, sizeof(header)) ||
+            !seek(archive, entry.header + 30 + u16(header + 26) + u16(header + 28))) {
+            error = L"パッケージの項目が目録と違います";
+            return std::nullopt;
+        }
+        Sha256 hash;
+        for (unsigned long long left = entry.size; left;) {
+            const size_t part = static_cast<size_t>(std::min<unsigned long long>(left, chunk.size()));
+            if (!readExactly(archive, chunk.data(), part)) { error = L"パッケージが途中で切れています"; return std::nullopt; }
+            hash.add(chunk.data(), part);
+            left -= part;
+        }
+        files.push_back({entry.name, entry.size, hash.finish()});
+    }
+    return files;
+}
 bool extractPackage(const fs::path& archivePath, const std::vector<PackageFile>& files, const fs::path& destination,
     std::wstring& error, const Fault& fault) {
     File archive{CreateFileW(archivePath.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
