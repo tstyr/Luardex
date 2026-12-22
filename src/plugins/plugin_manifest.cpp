@@ -225,7 +225,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
         [&]{
             std::wstring actions;
             for(const auto& action:manifest.quickActions)
-                actions+=(actions.empty()?L"\nクイックアクション: ":L"、")+action.label;
+                actions+=(actions.empty()?L"\nクイックアクション（ランチャーから実行）: ":L"、")+action.label;
             return actions;
         }();
 }

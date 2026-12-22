@@ -1294,7 +1294,7 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
         manifest.quickActions[1].description == L"Refuses" && manifest.onDemand() && pluginRunnable(manifest),
         "quick: declaration");
     require(describePluginDeclaration(manifest).ends_with(
-        L"\nクイックアクション: Slow、No、Fail、Crash"), "quick: the labels are approved");
+        L"\nクイックアクション（ランチャーから実行）: Slow、No、Fail、Crash"), "quick: the labels are approved");
     for (const auto* bad : {R"(,"quickActions":{})", R"(,"quickActions":[{"id":"a"}])",
         R"(,"quickActions":[{"id":"A","label":"x"}])", R"(,"quickActions":[{"id":"a","label":"x","glyph":"x"}])",
         R"(,"quickActions":[{"id":"a","label":"x"},{"id":"a","label":"y"}])",

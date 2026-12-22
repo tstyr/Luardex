@@ -146,5 +146,9 @@ int main() {
         widget = shown;
         monitor.show(panel || widget);
     };
-    return luardex::run(plugin);
+    const int code = luardex::run(plugin);
+    // Opening the counters cannot be interrupted, and it can take longer than the host waits for a plugin to
+    // end. There is nothing to save, so the process ends without waiting for the timer thread.
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+    return code;
 }
