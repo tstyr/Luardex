@@ -90,6 +90,11 @@
                 "maxLength": 32,
                 "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
               },
+              "panel": {
+                "description": "The panel that pressing the button opens. Needs \"panel\" in contributes.",
+                "type": "string",
+                "pattern": "^[a-z0-9._-]{1,32}$"
+              },
               "color": {
                 "type": "string",
                 "pattern": "^#[a-fA-F0-9]{6}$"

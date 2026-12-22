@@ -1,6 +1,7 @@
 #pragma once
 // Luardex plugin SDK for C++. API version 0: unstable, may change without keeping old plugins working.
 // A plugin is a program that answers JSON-RPC 2.0 messages, one per line, on standard input and output.
+#include "luardex_view.h"
 #include "luardex_wire.h"
 #include <fcntl.h>
 #include <io.h>
@@ -22,7 +23,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.2.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.3.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 
@@ -55,6 +56,14 @@ public:
             set(item, L"label", label);
         });
     }
+    // A button that opens a panel of this plugin. A host without panels sends action(id) instead.
+    Items& panelButton(std::wstring_view id, std::wstring_view label, std::wstring_view panel) {
+        if (!wire::buttonId(panel)) throw std::invalid_argument("invalid panel id");
+        button(id, label);
+        auto added = list_.GetObjectAt(list_.Size() - 1); // The same object as in the list.
+        set(added, L"panel", panel);
+        return *this;
+    }
     const JsonArray& list() const { return list_; }
 
 private:
@@ -82,12 +91,27 @@ struct Host {
     }
 };
 
+// Something the user did with a part of a panel. number is set for a slider, on for a toggle and item for a
+// list; none of them for a button.
+struct Input {
+    std::wstring panel, id;
+    std::optional<double> number;
+    std::optional<bool> on;
+    std::wstring item;
+};
+
 struct Plugin {
     std::function<Items(std::wstring_view target)> render;               // "topbar" or "widget"
     std::function<void(std::wstring_view buttonId)> action;              // A drawn button was pressed.
     std::function<void(std::wstring_view name, const JsonObject& data)> event; // Needs the permission.
     // Called once, before anything else. Check has() here before using something not every host offers.
     std::function<void(const Host& host)> connected;
+    // Panels need "panel" in contributes. panel() draws an open one and is asked again after invalidate().
+    std::function<View(std::wstring_view panel)> panel;
+    std::function<void(std::wstring_view panel, bool open)> panelState; // It was opened or closed.
+    // A part of a panel was used. Return quickly: the panel is drawn only after this returns. Without it,
+    // action() still receives the ids of pressed buttons.
+    std::function<void(const Input& input)> input;
 };
 
 inline void write(const JsonObject& message) {
@@ -142,9 +166,28 @@ inline int run(const Plugin& plugin) try {
             if (method == L"shutdown") break;
             if (!initialized) continue;
             try {
-                if (method == L"action" && plugin.action) {
-                    const auto button = params.GetNamedString(L"id");
-                    if (wire::buttonId(std::wstring_view(button))) plugin.action(std::wstring_view(button));
+                if (method == L"action") {
+                    const auto part = params.GetNamedString(L"id");
+                    if (!wire::buttonId(std::wstring_view(part))) continue;
+                    if (params.HasKey(L"panel") && plugin.input) {
+                        Input input;
+                        input.panel = params.GetNamedString(L"panel");
+                        input.id = part;
+                        input.item = params.GetNamedString(L"item", L"");
+                        if (params.HasKey(L"value")) {
+                            const auto value = params.GetNamedValue(L"value");
+                            if (value.ValueType() == winrt::Windows::Data::Json::JsonValueType::Boolean)
+                                input.on = value.GetBoolean();
+                            else input.number = value.GetNumber();
+                        }
+                        plugin.input(input);
+                    } else if (plugin.action && !params.HasKey(L"value") && !params.HasKey(L"item")) {
+                        plugin.action(std::wstring_view(part));
+                    }
+                } else if ((method == L"panel.opened" || method == L"panel.closed") && plugin.panelState) {
+                    const auto panel = params.GetNamedString(L"panel");
+                    if (wire::buttonId(std::wstring_view(panel)))
+                        plugin.panelState(std::wstring_view(panel), method == L"panel.opened");
                 } else if (method == L"event" && plugin.event) {
                     const auto name = params.GetNamedString(L"name");
                     if (!name.empty()) plugin.event(std::wstring_view(name), params.GetNamedObject(L"data"));
@@ -176,6 +219,13 @@ inline int run(const Plugin& plugin) try {
                     result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
                     result.SetNamedValue(L"sdkVersion", JsonValue::CreateStringValue(winrt::hstring(sdkVersion)));
                 }
+            } else if (method == L"render" && plugin.panel && params.GetNamedString(L"target", L"") == L"panel") {
+                const auto panel = params.GetNamedString(L"panel", L"");
+                if (!initialized || !wire::buttonId(std::wstring_view(panel))) {
+                    code = -32602; reason = L"Invalid render state or panel";
+                } else {
+                    result = plugin.panel(std::wstring_view(panel)).result();
+                }
             } else if (method == L"render" && plugin.render) {
                 const auto target = params.GetNamedString(L"target", L"");
                 if (!initialized || (target != L"topbar" && target != L"widget")) {
@@ -198,7 +248,18 @@ inline int run(const Plugin& plugin) try {
             error.SetNamedValue(L"message", JsonValue::CreateStringValue(reason));
             reply.SetNamedValue(L"error", error);
         } else reply.SetNamedValue(L"result", result);
-        write(reply);
+        try {
+            write(reply);
+        } catch (const std::length_error&) {
+            // Too large for one message; nothing was written. Say so instead of leaving without a word.
+            log(L"The reply is larger than one message may be");
+            JsonObject error, refused;
+            error.SetNamedValue(L"code", JsonValue::CreateNumberValue(-32603));
+            error.SetNamedValue(L"message", JsonValue::CreateStringValue(L"Response too large"));
+            refused.SetNamedValue(L"id", JsonValue::CreateNumberValue(id));
+            refused.SetNamedValue(L"error", error);
+            write(refused);
+        }
     }
     return 0;
 } catch (...) {

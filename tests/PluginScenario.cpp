@@ -414,6 +414,161 @@ void checkManagerLog(const fs::path& testPlugin, const fs::path& root) {
         "manager: a log line was lost or kept its control characters");
 }
 
+// Panels: what the host sends and accepts, and that the manager draws one only while it is open.
+void checkPanels(const fs::path& testPlugin, const fs::path& root) {
+    const auto add = [&](const std::string& name, const std::string& mode, bool panel) {
+        fs::create_directories(root / name);
+        fs::copy_file(testPlugin, root / name / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / name / "mode.txt", mode);
+        auto text = manifest("test.panel." + name);
+        if (panel) text.replace(text.find("[\"topbar\"]"), 10, "[\"topbar\",\"panel\"]");
+        write(root / name / "plugin.json", text);
+    };
+    for (const auto* mode : {"panel", "panel-bad", "panel-hang", "panel-crash", "panel-huge"}) add(mode, mode, true);
+    add("second", "panel", true);
+    add("unlisted", "panel", false);
+
+    { // Without the contribution nothing about panels is sent, and asking does not end the plugin.
+        const auto loaded = loadPluginManifest(root / "unlisted");
+        PluginProcess plugin(*loaded.manifest, quick());
+        require(plugin.start() && plugin.render(L"topbar").has_value(), "panel: unlisted plugin starts");
+        require(!plugin.renderPanel(L"main") && !plugin.sendPanelState(L"main", true) && plugin.running() &&
+            plugin.error().empty(), "a panel is not asked of a plugin that does not list it");
+    }
+    {
+        const auto loaded = loadPluginManifest(root / "panel");
+        require(loaded.manifest && loaded.manifest->offers(L"panel"), "a panel manifest");
+        require(describePluginDeclaration(*loaded.manifest).find(L"展開パネル") != std::wstring::npos,
+            "the panel is named for approval");
+        auto without = *loaded.manifest;
+        without.contributes = {L"topbar"};
+        const auto profile = root / "approval";
+        const std::wstring hash(64, L'a');
+        require(approvePlugin(profile, without, hash) && pluginApproved(profile, without, hash) &&
+            !pluginApproved(profile, *loaded.manifest, hash), "adding a panel asks for approval again");
+        std::string alone = manifest("test.panel.alone");
+        alone.replace(alone.find("[\"topbar\"]"), 10, "[\"panel\"]");
+        require(!parsePluginManifest(alone, root / "panel").manifest, "a panel needs the top bar");
+
+        PluginProcess plugin(*loaded.manifest, quick());
+        require(plugin.start(), "panel: start");
+        const auto items = plugin.render(L"topbar");
+        require(items && items->size() == 2 && (*items)[0].panel == L"main" && (*items)[1].panel.empty(),
+            "a button that opens a panel");
+        require(plugin.sendPanelState(L"main", true), "panel.opened");
+        const auto view = plugin.renderPanel(L"main");
+        require(view && viewPart(*view, L"level") && viewPart(*view, L"off")->disabled && !viewPart(*view, L"none"),
+            "a panel view");
+    }
+    { // A view too large for one message is answered with an error instead of a silent exit.
+        const auto loaded = loadPluginManifest(root / "panel-huge");
+        PluginProcess plugin(*loaded.manifest, quick());
+        require(plugin.start() && !plugin.renderPanel(L"main") && plugin.errorCode() == PluginError::rpc,
+            "an oversized view: " + std::to_string(static_cast<int>(plugin.errorCode())));
+    }
+
+    std::mutex mutex;
+    std::vector<std::wstring> lines;
+    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.push_back(line);
+    });
+    const auto logged = [&](std::wstring_view start) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const std::wstring& line) { return line.starts_with(start); });
+    };
+    const auto find = [&](std::wstring_view id) -> PluginStatus {
+        for (const auto& status : manager.status())
+            if (status.id == id) return status;
+        return {};
+    };
+    const auto settled = [](auto done) { // A first start can be slow under a virus scanner.
+        for (int i = 0; i < 2000; ++i) {
+            if (done()) return true;
+            Sleep(10);
+        }
+        return false;
+    };
+    const auto shown = [&](std::wstring_view id) {
+        const auto status = find(id);
+        return status.panel && status.panel->view ? status.panel->view : nullptr;
+    };
+    const auto reflects = [&](std::wstring_view id, uint64_t input) {
+        const auto status = find(id);
+        return status.panel && status.panel->view && status.panel->inputs >= input;
+    };
+    const std::wstring id = L"test.panel.panel", second = L"test.panel.second";
+    manager.setEnabled({id, second});
+    require(settled([&] { return find(id).state == PluginState::running && find(second).state == PluginState::running; }),
+        "panel: the plugins run");
+    require(!find(id).panel && !logged(L"panel-render"), "nothing is drawn before a panel is opened");
+
+    manager.openPanel(id, L"main");
+    require(settled([&] { return shown(id) != nullptr; }), "the opened panel is drawn");
+    require(settled([&] { return logged(L"opened main") == 1; }), "the plugin is told that it opened");
+    const auto toggled = manager.panelInput(id, {L"sync", {}, true});
+    require(toggled && settled([&] { return reflects(id, toggled); }), "a toggle reaches the plugin");
+    require(viewPart(*shown(id), L"sync")->on, "and the view it draws next");
+    require(!manager.panelInput(id, {L"none"}) && !manager.panelInput(id, {L"off"}) &&
+        !manager.panelInput(id, {L"sync", 1.0}) && !manager.panelInput(id, {L"level", 101.0}) &&
+        !manager.panelInput(id, {L"rows", {}, {}, L"z"}) && !manager.panelInput(second, {L"go"}),
+        "inputs the shown view does not take");
+
+    const auto before = logged(L"input level");
+    uint64_t last = 0;
+    for (int value = 1; value <= 40; ++value) last = manager.panelInput(id, {L"level", static_cast<double>(value)});
+    require(last && settled([&] { return reflects(id, last); }), "the newest slider value reaches a view");
+    require(viewPart(*shown(id), L"level")->value == 40, "and it is the last one");
+    require(settled([&] { return logged(L"input level 40") == 1; }) && logged(L"input level") - before <= 6,
+        "slider values are combined: " + std::to_string(logged(L"input level") - before));
+
+    manager.closePanel();
+    require(settled([&] { return !find(id).panel && logged(L"closed main") == 1; }), "the panel closes");
+    Sleep(200);
+    const auto renders = logged(L"panel-render");
+    manager.press(id, L"poke"); // The plugin asks to be drawn again; only the top bar is.
+    Sleep(400);
+    require(logged(L"panel-render") == renders, "a closed panel is not drawn");
+
+    DWORD handlesBefore = 0, handlesAfter = 0;
+    for (int round = 0; round < 25; ++round) {
+        if (round == 5) GetProcessHandleCount(GetCurrentProcess(), &handlesBefore);
+        manager.openPanel(id, L"main");
+        require(settled([&] { return shown(id) != nullptr; }), "opened again");
+        manager.closePanel();
+        require(settled([&] { return !find(id).panel; }), "closed again");
+    }
+    GetProcessHandleCount(GetCurrentProcess(), &handlesAfter);
+    require(handlesAfter <= handlesBefore + 4, "handles after 20 more rounds: " +
+        std::to_string(handlesBefore) + " to " + std::to_string(handlesAfter));
+
+    manager.openPanel(id, L"main");
+    require(settled([&] { return shown(id) != nullptr; }), "open before switching");
+    manager.openPanel(second, L"main");
+    require(settled([&] { return shown(second) && !find(id).panel; }), "one panel is open at a time");
+    manager.setEnabled({id});
+    require(settled([&] { return find(second).id.empty(); }), "turned off");
+    manager.setEnabled({id, second});
+    require(settled([&] { return find(second).state == PluginState::running; }) && !find(second).panel,
+        "a plugin turned off and on again has no panel open");
+
+    for (const auto* mode : {"panel-bad", "panel-hang", "panel-crash"}) {
+        const auto broken = L"test.panel." + std::wstring(mode, mode + std::strlen(mode));
+        manager.setEnabled({broken, second});
+        require(settled([&] { return find(broken).state == PluginState::running; }), std::string("runs: ") + mode);
+        manager.openPanel(broken, L"main");
+        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
+        const auto status = find(broken);
+        require(!status.panel && status.items.empty() && !status.error.empty(), std::string("says why: ") + mode);
+        require(find(second).state == PluginState::running, std::string("the others keep running: ") + mode);
+    }
+    // Trying again: the request to open stays across the restart.
+    const std::wstring broken = L"test.panel.panel-crash";
+    write(root / "panel-crash" / "mode.txt", "panel");
+    manager.restart(broken);
+    require(settled([&] { return shown(broken) != nullptr; }), "a failed panel comes back after a restart");
+}
+
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
 void checkManager(const fs::path& testPlugin, const fs::path& root) {
     for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan", "counting", "bad-items",
@@ -898,6 +1053,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManager(argv[1], scratch / L"manager");
     checkLogBudget();
     checkManagerLog(argv[1], scratch / L"manager-log");
+    checkPanels(argv[1], scratch / L"panels");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],

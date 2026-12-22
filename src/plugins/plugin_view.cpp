@@ -312,6 +312,13 @@ ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& me
     return std::move(arranger.layout);
 }
 
+const ViewNode* viewPart(const ViewNode& root,std::wstring_view id) {
+    if(viewInteractive(root.type)&&root.id==id)return &root;
+    for(const auto& child:root.children)
+        if(const auto* found=viewPart(child,id))return found;
+    return nullptr;
+}
+
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point) {
     for(const auto& part:layout.parts)
         if(viewInteractive(part.node->type)&&!part.node->disabled&&PtInRect(&part.box,point))return &part;

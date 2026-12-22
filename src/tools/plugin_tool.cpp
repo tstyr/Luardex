@@ -66,6 +66,12 @@ private:
     JsonArray steps_;
 };
 
+size_t parts(const ViewNode& node) {
+    size_t count=1;
+    for(const auto& child:node.children)count+=parts(child);
+    return count;
+}
+
 struct Event {
     HANDLE value=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     ~Event(){if(value)CloseHandle(value);}
@@ -117,6 +123,18 @@ int run(const Options& options,Report& report) {
     const auto items=plugin.render(L"topbar");
     if(!items)return failure(L"render",plugin);
     report.step(L"render",L"ok",L"Top bar items: "+std::to_wstring(items->size()));
+    if(loaded.manifest->offers(L"panel")){
+        const auto opener=std::find_if(items->begin(),items->end(),[](const PluginItem& item){return !item.panel.empty();});
+        if(opener==items->end())report.step(L"panel",L"ok",L"No top bar button opens a panel now.");
+        else{
+            if(!plugin.sendPanelState(opener->panel,true))return failure(L"panel",plugin);
+            const auto view=plugin.renderPanel(opener->panel);
+            if(!view)return failure(L"panel",plugin);
+            report.step(L"panel",L"ok",L"Panel \""+opener->panel+L"\" drawn with "+
+                std::to_wstring(parts(*view))+L" parts.");
+            plugin.sendPanelState(opener->panel,false);
+        }
+    }
     if(!options.action.empty()){
         const bool drawn=std::any_of(items->begin(),items->end(),[&](const PluginItem& item){
             return item.type==PluginItemType::button&&item.id==options.action;

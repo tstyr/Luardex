@@ -133,6 +133,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
     };
     return L"表示先: "+list(manifest.contributes,[](const std::wstring& value)->std::wstring {
             if(value==L"topbar")return L"トップバー";
+            if(value==L"panel")return L"展開パネル（このバージョンでは表示しません）";
             if(value==L"widget")return L"ウィジェット（このバージョンでは表示しません）";
             return value;
         })+
@@ -171,7 +172,9 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }
         manifest.needs=featureNames(object,L"requires");
-        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget"});
+        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget",L"panel"});
+        // A panel is opened from a button of the plugin on the top bar.
+        if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
         manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));

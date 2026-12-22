@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "plugins/plugin_protocol.h"
 
 // A view a plugin describes and the host draws: the tree, its checks and where each part goes. Nothing here
@@ -57,6 +58,8 @@ struct ViewLayout {
     int height{};
 };
 ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& metrics);
+// The part with this id that takes input, or null.
+const ViewNode* viewPart(const ViewNode& root,std::wstring_view id);
 // The part under the point that takes input and is not disabled, or null.
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point);
 

@@ -75,6 +75,8 @@ std::optional<std::vector<PluginItem>> parsePluginItems(const JsonObject& result
                 item.type=PluginItemType::button;
                 if(!stringField(object,L"id",luardex::wire::buttonUnits,item.id)||!luardex::wire::buttonId(item.id))return refuse(L"invalid button id");
                 if(!stringField(object,L"label",luardex::wire::labelUnits,item.text))return refuse(L"invalid button label");
+                if(object.HasKey(L"panel")&&(!stringField(object,L"panel",luardex::wire::buttonUnits,item.panel)||
+                    !luardex::wire::buttonId(item.panel)))return refuse(L"invalid panel id");
             }else return refuse(L"unknown item type");
             if(object.HasKey(L"color")){
                 std::wstring color;

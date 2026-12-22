@@ -40,6 +40,55 @@ void gate() {
     CloseHandle(reached);
     CloseHandle(release);
 }
+// A plugin with a panel, written with the SDK as an author would write one. It logs what it was asked.
+int servePanel(const std::string& mode) {
+    using namespace luardex;
+    bool sync = false;
+    double level = 0;
+    std::wstring chosen = L"a";
+    int renders = 0;
+    Plugin plugin;
+    plugin.render = [](std::wstring_view) {
+        Items items;
+        items.panelButton(L"open", L"Open", L"main").button(L"poke", L"Poke");
+        return items;
+    };
+    plugin.action = [](std::wstring_view) { invalidate(); };
+    plugin.panelState = [](std::wstring_view panel, bool open) {
+        log((open ? L"opened " : L"closed ") + std::wstring(panel));
+    };
+    plugin.input = [&](const Input& input) {
+        if (input.on) sync = *input.on;
+        if (input.number) level = *input.number;
+        if (!input.item.empty()) chosen = input.item;
+        log(L"input " + input.id + (input.number ? L" " + std::to_wstring(std::lround(*input.number)) : L""));
+        invalidate();
+    };
+    plugin.panel = [&](std::wstring_view panel) {
+        log(L"panel-render " + std::wstring(panel));
+        View view;
+        if (mode == "panel-huge") { // Within the view limits, but more than one message may hold.
+            const std::wstring wide(128, L'\x3042');
+            std::vector<std::wstring> ids;
+            for (int i = 0; i < 100; ++i) ids.push_back(L"r" + std::to_wstring(i));
+            for (int half = 0; half < 2; ++half) {
+                std::vector<Row> rows;
+                for (int i = 0; i < 50; ++i) rows.push_back({ids[half * 50 + i], wide, wide});
+                view.list(half ? L"more" : L"rows", L"Rows", rows);
+            }
+            return view;
+        }
+        view.text(std::to_wstring(++renders))
+            .toggle(L"sync", L"Sync", sync)
+            .slider(L"level", L"Level", level, 0, 100, 1)
+            .button(L"go", L"Go")
+            .button(L"off", L"Off", 0, true)
+            .list(L"rows", L"Rows", {{L"a", L"A"}, {L"b", L"B"}}, chosen);
+        return view;
+    };
+    return run(plugin);
+}
+
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -62,6 +111,9 @@ int main(int argc, char** argv) {
     std::string mode;
     std::getline(std::ifstream("mode.txt"), mode);
     if (mode == "crash") return 3;
+    // These three misbehave when the panel is drawn; the loop below serves them.
+    const bool brokenPanel = mode == "panel-bad" || mode == "panel-hang" || mode == "panel-crash";
+    if (mode.starts_with("panel") && !brokenPanel) return servePanel(mode);
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
@@ -111,6 +163,12 @@ int main(int argc, char** argv) {
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
         } else if (method == L"render") {
+            if (brokenPanel && message.GetNamedObject(L"params").GetNamedString(L"target") == L"panel") {
+                if (mode == "panel-crash") return 4;
+                if (mode == "panel-hang") Sleep(60000);
+                raw(message, R"({"view":{"type":"frame"}})");
+                continue;
+            }
             if (mode == "gated-render") gate();
             if (mode == "render-error") {
                 std::cout << R"({"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"fixture"}})" << '\n' << std::flush;
@@ -164,7 +222,8 @@ int main(int argc, char** argv) {
                 raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
                 continue;
             }
-            if (mode == "host") items.text(host);
+            if (brokenPanel) items.panelButton(L"open", L"Open", L"main");
+            else if (mode == "host") items.text(host);
             else if (mode == "updating") items.number(++renders);
             else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");

@@ -60,7 +60,7 @@ target_precompile_headers(DesktopExtension PRIVATE
 option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
 if(LUARDEX_BUILD_PLUGIN_TOOL)
   add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
-    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp src/plugins/plugin_view.cpp
     src/core/storage.cpp src/core/data_profile.cpp)
   target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
   target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -294,7 +294,7 @@ if(BUILD_TESTING)
   set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
   # Plugin host and manager checks, and the sample plugins.
   add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
-    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_manager.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
     src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)

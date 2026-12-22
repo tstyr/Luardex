@@ -13,7 +13,7 @@ struct PluginManifest {
     std::vector<std::wstring> needs;       // "requires": feature names the plugin cannot do without.
     fs::path folder;                       // Canonical plugin folder.
     fs::path entry;                        // Canonical path of the program inside it.
-    std::vector<std::wstring> contributes; // "topbar", "widget"
+    std::vector<std::wstring> contributes; // "topbar", "widget", "panel"
     std::vector<std::wstring> permissions; // "events:theme", "events:media", "events:window"
     std::optional<PluginSettings> settings;
     bool has(std::wstring_view permission) const;

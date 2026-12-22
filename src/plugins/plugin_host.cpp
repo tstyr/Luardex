@@ -380,6 +380,37 @@ bool PluginProcess::sendAction(std::wstring_view buttonId) {
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(buttonId)));
     return send(pluginNotification(L"action",params));
 }
+std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
+    if(!manifest_.offers(L"panel"))return std::nullopt;
+    JsonObject params;
+    params.SetNamedValue(L"target",JsonValue::CreateStringValue(L"panel"));
+    params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
+    const auto result=request(L"render",params,limits_.requestMs);
+    if(!result)return std::nullopt;
+    std::wstring reason;
+    auto view=parsePluginView(*result,reason);
+    if(!view)fail(L"invalid panel view: "+reason,PluginError::protocol);
+    else { std::lock_guard lock(mutex_); phase_=L"running"; }
+    return view;
+}
+bool PluginProcess::sendPanelInput(std::wstring_view panel,const PluginPanelInput& input) {
+    if(!manifest_.offers(L"panel"))return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(input.id)));
+    params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
+    if(input.number)params.SetNamedValue(L"value",JsonValue::CreateNumberValue(*input.number));
+    if(input.on)params.SetNamedValue(L"value",JsonValue::CreateBooleanValue(*input.on));
+    if(!input.item.empty())params.SetNamedValue(L"item",JsonValue::CreateStringValue(winrt::hstring(input.item)));
+    return send(pluginNotification(L"action",params));
+}
+bool PluginProcess::sendPanelState(std::wstring_view panel,bool open) {
+    if(!manifest_.offers(L"panel"))return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
+    return send(pluginNotification(open?L"panel.opened":L"panel.closed",params));
+}
 bool PluginProcess::takeInvalidated() {
     drain();
     return std::exchange(invalidated_,false);
