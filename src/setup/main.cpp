@@ -305,6 +305,8 @@ int run(std::vector<std::wstring>& list) {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+    // Whatever Windows loads for this program later is not looked for beside it either.
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
     // Do not hold the installation directory open as the working directory.
     SetCurrentDirectoryW(temporaryFolder().c_str());
     int argc{};
