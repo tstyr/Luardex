@@ -21,7 +21,8 @@ void App::pluginsChanged() {
     if(!plugins)return;
     auto next=plugins->status();
     for(const auto& plugin:next)
-        if(plugin.state==PluginState::failed&&std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
+        if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&
+            std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
             log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
@@ -34,6 +35,24 @@ void App::pluginsChanged() {
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
+void App::updatePluginUsage() {
+    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
+    if(!shown||!plugins||!settingsBody.window){
+        KillTimer(bar,pluginUsageTimer);
+        if(plugins)plugins->setMonitoring(false);
+        return;
+    }
+    for(const auto& usage:plugins->usage()){
+        const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
+        if(row==pluginRows.end())continue;
+        const HWND text=GetDlgItem(settingsBody.window,
+            setting+pluginUsageText+static_cast<int>(row-pluginRows.begin()));
+        const auto value=describePluginUsage(usage);
+        if(!text||windowText(text)==value)continue; // Unchanged figures are not drawn again.
+        SetWindowTextW(text,value.c_str());
+        InvalidateRect(text,nullptr,TRUE);
+    }
+}
 bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginOpenFolder){
         const auto folder=pluginFolder();
@@ -114,6 +133,11 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     const int restartRow=id-pluginRestart;
     if(restartRow>=0&&restartRow<static_cast<int>(pluginRows.size())){
         if(!safe&&plugins)plugins->restart(pluginRows[static_cast<size_t>(restartRow)]);
+        return true;
+    }
+    const int stopRow=id-pluginStop;
+    if(stopRow>=0&&stopRow<static_cast<int>(pluginRows.size())){
+        if(!safe&&plugins)plugins->stop(pluginRows[static_cast<size_t>(stopRow)]);
         return true;
     }
     const int row=id-pluginToggle;

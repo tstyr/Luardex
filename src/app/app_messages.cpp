@@ -77,6 +77,7 @@ void App::timer(UINT_PTR id) {
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
+    case pluginUsageTimer:updatePluginUsage();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;

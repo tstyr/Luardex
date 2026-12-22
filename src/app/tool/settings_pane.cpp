@@ -357,20 +357,33 @@ struct App::SettingsPageBuilder {
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
+            bool stopped=false; // By the user, with the button below.
             if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
             if(on){
                 state=L"起動中";
                 for(const auto& plugin:running){
                     if(plugin.id!=id)continue;
                     if(plugin.state==PluginState::running)state=L"実行中";
-                    if(plugin.state==PluginState::failed)state=L"停止しました: "+plugin.error;
+                    stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
+                    if(plugin.state==PluginState::failed)
+                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
                 }
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
-            if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
-            const int editId=pluginEdit+static_cast<int>(app.pluginRows.size());
+            const int number=static_cast<int>(app.pluginRows.size());
+            const int editId=pluginEdit+number;
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
+            if(on&&app.plugins){
+                std::wstring figures;
+                for(const auto& usage:app.plugins->usage())if(usage.id==id)figures=describePluginUsage(usage);
+                add(52,SettingsColumns::single,true,{label(figures,true,setting+pluginUsageText+number)});
+                if(stopped)change(L"対象のプラグイン",L"再起動",pluginRestart+number);
+                else add(49,SettingsColumns::equal,true,{action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                // Measured only while this page is shown; the timer ends both when it is not.
+                app.plugins->setMonitoring(true);
+                SetTimer(app.bar,pluginUsageTimer,1000,nullptr);
+            }
             if(manifest&&manifest->settings){
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else change(name.c_str(),L"個別設定",editId);

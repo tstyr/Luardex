@@ -7,6 +7,7 @@ constexpr DWORD drainMs=100,renderMs=250;
 constexpr DWORD panelRenderMs=50,sliderMs=50;
 constexpr size_t panelInputLimit=16; // Also the waiting inputs of one plugin's widgets.
 constexpr DWORD widgetRenderMs=1000;
+constexpr DWORD sampleMs=1000;
 
 // Whether the view has an enabled part that this input can come from.
 bool viewTakes(const ViewNode& view,const PluginPanelInput& input) {
@@ -253,6 +254,43 @@ bool PluginManager::activateSearch(const std::wstring& id,const std::wstring& re
     if(wake_)SetEvent(wake_);
     return true;
 }
+void PluginManager::stop(std::wstring id) {
+    {
+        std::lock_guard lock(mutex_);
+        if(std::find(stop_.begin(),stop_.end(),id)==stop_.end()&&stop_.size()<pluginMaxRunning)
+            stop_.push_back(std::move(id));
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setMonitoring(bool on) {
+    {
+        std::lock_guard lock(mutex_);
+        if(monitoring_==on)return;
+        monitoring_=on;
+        monitoringDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+std::vector<PluginUsage> PluginManager::usage() const {
+    std::lock_guard lock(mutex_);
+    std::vector<PluginUsage> result;
+    const auto now=GetTickCount64();
+    for(const auto& status:status_){
+        PluginUsage usage;
+        const auto found=records_.find(status.id);
+        if(found!=records_.end())usage=found->second.usage;
+        usage.id=status.id;
+        usage.running=status.state==PluginState::running;
+        if(!usage.running){
+            usage.cpuPercent=0;
+            usage.memory=0;
+            usage.processes=0;
+            usage.busy=false;
+        }else if(found!=records_.end()&&found->second.startedAt)usage.uptimeMs=now-found->second.startedAt;
+        result.push_back(std::move(usage));
+    }
+    return result;
+}
 std::vector<PluginStatus> PluginManager::status() const {
     std::lock_guard lock(mutex_);
     return status_;
@@ -277,12 +315,13 @@ void PluginManager::run() {
         std::vector<Press> buttons;
         std::vector<PluginStatus> snapshot;
         std::vector<std::wstring> reload;
-        bool themeChanged=false,panelChanged=false;
+        bool themeChanged=false,panelChanged=false,monitoringChanged=false;
         {
             std::lock_guard lock(mutex_);
             const bool again=std::exchange(retry_,false);
             const auto restart=std::exchange(restart_,{});
-            if(wanted_||again||!restart.empty()){
+            const auto stopping=std::exchange(stop_,{});
+            if(wanted_||again||!restart.empty()||!stopping.empty()){
                 std::vector<PluginStatus> next;
                 std::vector<std::wstring> ids;
                 if(wanted_){ids=std::move(*wanted_);wanted_.reset();}
@@ -290,6 +329,20 @@ void PluginManager::run() {
                 for(auto& id:ids){
                     if(std::any_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==id;}))continue;
                     auto old=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& p){return p.id==id;});
+                    // A new generation without a worker: the running one is told to stop.
+                    if(std::find(stopping.begin(),stopping.end(),id)!=stopping.end()&&next.size()<pluginMaxRunning){
+                        std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
+                        if(panel_&&panel_->plugin==id)inputs_.clear();
+                        PluginStatus stopped;
+                        stopped.id=std::move(id);
+                        if(old!=status_.end())stopped.name=old->name;
+                        stopped.generation=++generation;
+                        stopped.state=PluginState::failed;
+                        stopped.error=L"停止中です。「再起動」で再開します。";
+                        stopped.phase=pluginStoppedPhase;
+                        next.push_back(std::move(stopped));
+                        continue;
+                    }
                     if(old!=status_.end()&&!(again&&old->state==PluginState::failed)&&
                         std::find(restart.begin(),restart.end(),id)==restart.end()){
                         next.push_back(*old);
@@ -324,6 +377,7 @@ void PluginManager::run() {
             reload.swap(reloadSettings_);
             themeChanged=std::exchange(themeDirty_,false);
             panelChanged=std::exchange(panelDirty_,false);
+            monitoringChanged=std::exchange(monitoringDirty_,false);
         }
         std::erase_if(owners,[](const auto& owner){return owner->done.load();});
         const auto deadline=GetTickCount64()+limits_.stopMs;
@@ -335,7 +389,7 @@ void PluginManager::run() {
         for(auto& owner:owners){
             const bool settings=std::find(reload.begin(),reload.end(),owner->id)!=reload.end();
             if(settings)owner->settingsDirty=true;
-            if(settings||themeChanged||panelChanged)SetEvent(owner->command);
+            if(settings||themeChanged||panelChanged||monitoringChanged)SetEvent(owner->command);
         }
         for(auto& button:buttons){
             for(auto& owner:owners)
@@ -428,7 +482,49 @@ void PluginManager::run() {
                         };
                         const bool started=process.start();
                         entry.reset();
+                        if(started&&limits_.cpuPercent&&!process.cpuLimited()&&logged_){
+                            std::lock_guard lock(logMutex_);
+                            logged_(status.id,L"Windows did not accept the CPU limit");
+                        }
+                        // Measured only while asked for.
+                        ULONGLONG sampled=0;
+                        uint64_t sampledCpu=0;
+                        uint32_t sampledInvalidations=0;
+                        PluginLoadWatch load(PluginLoadWatch::threshold(
+                            process.cpuLimited()?limits_.cpuPercent:0,std::thread::hardware_concurrency()));
+                        const auto measure=[&](ULONGLONG now){
+                            const auto resources=process.resources();
+                            if(!resources)return;
+                            const auto& traffic=process.traffic();
+                            double cpu=0,asked=0;
+                            const bool compared=sampled&&now>sampled;
+                            if(compared){
+                                const double seconds=static_cast<double>(now-sampled)/1000;
+                                cpu=static_cast<double>(resources->cpuTime-sampledCpu)/(seconds*1e7)*100;
+                                asked=(traffic.invalidations-sampledInvalidations)/seconds;
+                            }
+                            const bool busy=compared&&load.sample(cpu,asked);
+                            sampled=now;
+                            sampledCpu=resources->cpuTime;
+                            sampledInvalidations=traffic.invalidations;
+                            std::lock_guard lock(mutex_);
+                            auto& record=records_[status.id];
+                            auto& usage=record.usage;
+                            usage.cpuPercent=cpu;
+                            usage.memory=resources->memory;
+                            usage.processes=resources->processes;
+                            usage.averageMicroseconds=traffic.responses.average();
+                            usage.p95Microseconds=traffic.responses.percentile95();
+                            usage.messages=record.messagesBefore+traffic.sent+traffic.received;
+                            usage.busy=busy;
+                        };
                         if(started){
+                            {
+                                std::lock_guard lock(mutex_);
+                                auto& record=records_[status.id];
+                                ++record.usage.starts;
+                                record.startedAt=GetTickCount64();
+                            }
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");
@@ -467,6 +563,13 @@ void PluginManager::run() {
                                     redrawWidgets();
                                 }
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
+                                bool monitored=false;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    monitored=monitoring_;
+                                }
+                                if(!monitored)sampled=0;
+                                else if(!sampled||now>=sampled+sampleMs)measure(now);
                                 if(stale&&topbar&&(!rendered||now>=rendered+renderMs)){
                                     rendered=now;
                                     stale=false;
@@ -664,6 +767,7 @@ void PluginManager::run() {
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
                                 if(sliderWaiting)timeout=std::min(timeout,timeoutAt(sliderSent+sliderMs));
                                 if(searching)timeout=std::min(timeout,timeoutAt(searchSent+limits_.requestMs));
+                                if(monitored&&sampled)timeout=std::min(timeout,timeoutAt(sampled+sampleMs));
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
                                 // An awaited search answer is taken as soon as it arrives.
                                 const auto result=WaitForMultipleObjects(arrived&&!searching?2:3,events,FALSE,timeout);
@@ -672,6 +776,17 @@ void PluginManager::run() {
                             }
                         }
                         forward();
+                        {
+                            std::lock_guard lock(mutex_);
+                            auto& record=records_[status.id];
+                            record.messagesBefore+=process.traffic().sent+process.traffic().received;
+                            record.usage.messages=record.messagesBefore;
+                            record.startedAt=0;
+                            if(!slot.cancel.stop_requested()){
+                                if(process.errorCode()==PluginError::timeout)++record.usage.timeouts;
+                                else ++record.usage.errors;
+                            }
+                        }
                         if(slot.cancel.stop_requested()){
                             process.requestStop();
                             const auto now=GetTickCount64(),due=slot.deadline.load();
