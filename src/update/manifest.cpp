@@ -116,14 +116,6 @@ Manifest interpret(const JsonObject& json) {
     return result;
 }
 }
-const wchar_t* channelName(Channel channel) {
-    return channel == Channel::stable ? L"stable" : channel == Channel::preview ? L"preview" : L"nightly";
-}
-std::optional<Channel> parseChannel(std::wstring_view name) {
-    for (const auto channel : {Channel::stable, Channel::preview, Channel::nightly})
-        if (name == channelName(channel)) return channel;
-    return std::nullopt;
-}
 bool lowerHexDigest(std::wstring_view value) {
     return value.size() == 64 && std::all_of(value.begin(), value.end(), [](wchar_t c) {
         return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');

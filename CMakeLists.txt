@@ -26,6 +26,8 @@ add_executable(DesktopExtension WIN32
   src/app/tool/app_grid.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/settings_pane.cpp
+  src/app/tool/update_settings.cpp
+  src/update/state.cpp src/update/semver.cpp src/update/layout.cpp src/update/files.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
@@ -64,12 +66,13 @@ option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON
 if(LUARDEX_BUILD_PLUGIN_TOOL)
   add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
     src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp src/plugins/plugin_view.cpp
-    src/core/storage.cpp src/core/data_profile.cpp)
+    src/plugins/plugin_package.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
   target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(LuardexPluginTool PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(LuardexPluginTool PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  # The plugin package is the update package's archive format.
+  target_link_libraries(LuardexPluginTool PRIVATE LuardexUpdateCore windowsapp user32 shell32 ole32 uuid bcrypt)
 endif()
 
 include(CTest)
@@ -322,6 +325,22 @@ if(BUILD_TESTING)
     src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
+  # Per-plugin measurement, stopping and the CPU cap, with the same test plugin.
+  add_executable(PluginMetricsScenario tests/PluginMetricsScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginMetricsScenario PRIVATE shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginMetricsScenario PluginTestProcess)
+  add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginMetrics/$<CONFIG>")
+  set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  # Plugin packages: install, update, removal and refusals. No plugin is started.
+  add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp)
+  target_link_libraries(PluginPackageScenario PRIVATE LuardexUpdateCore bcrypt)
+  add_test(NAME plugin-package COMMAND PluginPackageScenario
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
+  set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
   # The views plugins describe: parsing, limits, the SDK builder and layout.
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -356,7 +375,7 @@ if(BUILD_TESTING)
   add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
   set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
-  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
       LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -393,6 +412,23 @@ if(BUILD_TESTING)
   target_link_libraries(PluginSamplesScenario PRIVATE windowsapp)
   add_test(NAME plugin-sample-logic COMMAND PluginSamplesScenario)
   set_tests_properties(plugin-sample-logic PROPERTIES TIMEOUT 60)
+  # The application closes without hiding what a plugin shows; each sample has to end all the same.
+  add_executable(PluginSampleShutdownScenario tests/PluginSampleShutdownScenario.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
+    src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_compile_features(PluginSampleShutdownScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginSampleShutdownScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginSampleShutdownScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginSampleShutdownScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  set(sample_folders)
+  foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
+      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin)
+    list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
+    add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
+  endforeach()
+  add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
+  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
 
   # Share the app's precompiled header. It only fits targets built with the same definitions and options.
   # The sample plugins stay out: they are built the way a plugin author builds them.

@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
+#include "luardex_version.h"
 
 namespace dx {
 namespace {
@@ -274,8 +275,89 @@ struct App::SettingsPageBuilder {
 
     void about() {
         group(L"バージョン");
-        note(L"Luardex v0.1.0-alpha.6");
+        note(L"Luardex v" LUARDEX_VERSION_WIDE);
         note(L"Windows 11 x64");
+        updates();
+    }
+
+    // What LuardexUpdater last saw, and the commands that start it.
+    void updates() {
+        using update::State;
+        const auto report=app.currentUpdateStatus();
+        const bool installed=app.updatesInstalled(),running=app.updater||updaterRunning();
+        app.updatePageState=report.state;
+        app.updatePageRunning=running;
+        if(running&&!app.updater&&!SetTimer(app.bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
+        group(L"更新");
+        if(!installed){
+            note(L"この版は自動で更新できません。インストーラーで入れた版で使えます。");
+            change(L"配布ページ",L"開く",updatePageSetting);
+            return;
+        }
+        const auto preferences=update::loadPreferences(dataPath());
+        note(L"最新の版 "+(report.latest.empty()?std::wstring(L"未確認"):L"v"+report.latest)+
+            L"\n最終確認 "+checkedTime(report.checkedAt));
+        add(56,SettingsColumns::single,true,{label(app.updateProgressText(report),true,setting+updateProgressLabel)});
+        const auto installedVersion=update::parseVersion(LUARDEX_VERSION_WIDE);
+        const auto latest=update::parseVersion(report.latest);
+        const bool newer=installedVersion&&latest&&update::compareVersions(*latest,*installedVersion)>0;
+        if(running){
+            if(report.state==State::downloading||report.state==State::checking)
+                change(L"実行中の処理",L"キャンセル",updateCancelSetting);
+        }else{
+            change(L"更新の確認",report.state==State::failed?L"再試行":L"確認する",updateCheckSetting);
+            if(newer&&report.installable){
+                if(report.state==State::ready)change(L"Luardex を終了して適用",L"適用する",updateApplySetting);
+                else change(L"新しい版の取得",L"ダウンロード",updateDownloadSetting);
+            }
+            const auto previous=app.installedPreviousVersion();
+            if(!previous.empty())change((L"v"+previous+L" に戻す").c_str(),L"戻す",updateRollbackSetting);
+        }
+        change(L"配布ページ",L"開く",updatePageSetting);
+        if(!report.notes.empty()){
+            group(L"リリースノート");
+            releaseNotes(report.notes);
+        }
+        group(L"更新の設定");
+        choice(L"更新チャンネル",updateChannelName(static_cast<int>(preferences.channel)),updateChannelChoice);
+        toggle(L"起動時に更新を確認",updateStartupSetting,preferences.checkAtStartup);
+        toggle(L"見つけた版を自動でダウンロード",updateAutoSetting,preferences.autoDownload);
+        toggle(L"新しい版を通知",updateNotifySetting,preferences.notify);
+    }
+
+    static std::wstring checkedTime(long long seconds) {
+        if(seconds<=0)return L"未確認";
+        const unsigned long long ticks=(static_cast<unsigned long long>(seconds)+11644473600ull)*10000000ull;
+        const FILETIME time{static_cast<DWORD>(ticks),static_cast<DWORD>(ticks>>32)};
+        SYSTEMTIME utc{},local{};
+        if(!FileTimeToSystemTime(&time,&utc)||!SystemTimeToTzSpecificLocalTime(nullptr,&utc,&local))return L"不明";
+        wchar_t text[40]{};
+        swprintf_s(text,L"%04u/%02u/%02u %02u:%02u",local.wYear,local.wMonth,local.wDay,local.wHour,local.wMinute);
+        return text;
+    }
+
+    // Plain text, the first few lines: the whole of it is on the release page.
+    void releaseNotes(const std::wstring& notes) {
+        std::wstring shown;
+        int lines=0;
+        size_t at=0;
+        while(at<notes.size()&&lines<8){
+            const auto end=notes.find(L'\n',at);
+            auto line=notes.substr(at,end==std::wstring::npos?std::wstring::npos:end-at);
+            at=end==std::wstring::npos?notes.size():end+1;
+            // The marks of Markdown headings, lists and code say nothing here.
+            line.erase(std::remove(line.begin(),line.end(),L'`'),line.end());
+            while(!line.empty()&&(line.back()==L'\r'||line.back()==L' '))line.pop_back();
+            while(!line.empty()&&(line.front()==L'#'||line.front()==L' '))line.erase(0,1);
+            if(line.starts_with(L"- ")||line.starts_with(L"* "))line.replace(0,2,L"・");
+            if(line.empty())continue;
+            if(line.size()>90)line=line.substr(0,89)+L"…";
+            if(!shown.empty())shown+=L'\n';
+            shown+=line;
+            lines+=line.size()>45?2:1;
+        }
+        if(at<notes.size()){shown+=L"\n…";++lines;}
+        note(shown,18+17*lines);
     }
 
     void pluginSettings(const PluginManifest& manifest) {
@@ -357,20 +439,33 @@ struct App::SettingsPageBuilder {
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
+            bool stopped=false; // By the user, with the button below.
             if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
             if(on){
                 state=L"起動中";
                 for(const auto& plugin:running){
                     if(plugin.id!=id)continue;
                     if(plugin.state==PluginState::running)state=L"実行中";
-                    if(plugin.state==PluginState::failed)state=L"停止しました: "+plugin.error;
+                    stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
+                    if(plugin.state==PluginState::failed)
+                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
                 }
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
-            if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
-            const int editId=pluginEdit+static_cast<int>(app.pluginRows.size());
+            const int number=static_cast<int>(app.pluginRows.size());
+            const int editId=pluginEdit+number;
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
+            if(on&&app.plugins){
+                std::wstring figures;
+                for(const auto& usage:app.plugins->usage())if(usage.id==id)figures=describePluginUsage(usage);
+                add(52,SettingsColumns::single,true,{label(figures,true,setting+pluginUsageText+number)});
+                if(stopped)change(L"対象のプラグイン",L"再起動",pluginRestart+number);
+                else add(49,SettingsColumns::equal,true,{action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                // Measured only while this page is shown; the timer ends both when it is not.
+                app.plugins->setMonitoring(true);
+                SetTimer(app.bar,pluginUsageTimer,1000,nullptr);
+            }
             if(manifest&&manifest->settings){
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else change(name.c_str(),L"個別設定",editId);
