@@ -69,6 +69,7 @@ int main(int argc, char** argv) {
     int renders = 0;
     int presses = 0;
     std::wstring greeting=L"none", theme=L"none";
+    std::wstring host=L"none";
     bool rendered=false;
     bool initialReceived=false;
     while (std::getline(std::cin, line)) {
@@ -86,6 +87,12 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (mode == "leak-output") leakOutput();
+            if (mode == "host") {
+                const auto params = message.GetNamedObject(L"params");
+                host = params.GetNamedString(L"hostVersion", L"missing");
+                for (const auto& value : params.GetNamedArray(L"features", luardex::JsonArray{}))
+                    host += L" " + std::wstring(value.GetString());
+            }
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
@@ -156,7 +163,8 @@ int main(int argc, char** argv) {
                 raw(message, R"({"items":[{"type":"icon","glyph":"A"}]})");
                 continue;
             }
-            if (mode == "updating") items.number(++renders);
+            if (mode == "host") items.text(host);
+            else if (mode == "updating") items.number(++renders);
             else if (mode == "counting") items.button(L"go", std::to_wstring(presses));
             else items.text(L"ok");
             if (mode == "mixed") {

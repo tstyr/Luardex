@@ -80,6 +80,8 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
 | `contributes` | `topbar`、`widget` |
 | `permissions` | `events:theme`、`events:media`、`events:window`。知らない値があると読み込みません |
+| `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
+| `requires` | 省略可。必要な本体の機能名（例 `["theme"]`）。[版と対応機能](plugin-protocol.md#版と対応機能) |
 
 ファイルは UTF-8 で 64 KiB 以内です。
 
@@ -91,7 +93,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 
 | メッセージ | 種類 | 内容 |
 | --- | --- | --- |
-| `initialize` | 要求 | `{"apiVersion":0,"id":"..."}`。`{"apiVersion":0}` を返します |
+| `initialize` | 要求 | `{"apiVersion":0,"id":"...","hostVersion":"0.1.0.6","features":["topbar","theme","settings"]}`。`{"apiVersion":0}` を返します |
 | `render` | 要求 | `{"target":"topbar"}` または `{"target":"widget"}`。`{"items":[...]}` を返します |
 | `action` | 通知 | `{"id":"ボタンの id"}` |
 | `event` | 通知 | `{"name":"theme.changed","data":{...}}`。名前の最初の部分に対応する権限がある場合だけ送ります |

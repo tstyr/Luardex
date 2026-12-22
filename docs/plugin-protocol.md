@@ -23,13 +23,37 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
+## 版と対応機能
+
+本体とプラグインは、次の情報で互いの対応を判断します。
+
+| 情報 | 向き | 内容 |
+| --- | --- | --- |
+| `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
+| `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings` |
+| `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
+| `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
+| `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
+
+表示先（`topbar` など）の対応は `features` で伝えます。受け取る通知の権限は manifest の `permissions` で宣言し、有効化の確認画面に示します。
+
+`minHostVersion` が本体より新しい場合と、`requires` に本体の `features` にない名前がある場合は、起動せず理由を表示します（CLI の `validate` も同じ判定で終了コード 3）。開発中の版は同じ番号のまま機能が増えるため、機能の有無は版ではなく `requires` と `features` で判定してください。
+
+互換性の扱い:
+
+- 古い本体は `minHostVersion` と `requires` を読み飛ばします（d436716 の CLI で確認）。版や機能の確認が必要なプラグインは、`features` にない機能を使わないように作ってください。`features` を送らない本体では、空として扱います。
+- 古い SDK は `hostVersion` と `features` を読み飛ばします。本体は、宣言していないプラグインへ新しい method や target を送りません。
+- 未知の manifest キーと params のキーは読み飛ばします。`contributes` と `permissions` の未知の値は、同意を説明できないため拒否し、新しい版が必要な可能性を表示します。
+- API 0 の間は、既存の型と意味を変えずに追加します。廃止する場合は、少なくとも 1 つの alpha の間、旧い形を受け付けたまま CHANGELOG と本書に非推奨を記載してから削除します。
+
 ## フレームと順序
 
 LF または CRLF で区切ります。BOM を含む通信行は無効です。空行は読み飛ばし、LF のない末尾断片は破棄します。EOF は接続終了です。ID は数値の整数 1～2147483647 です。ID が省略された method だけが通知です。`params` は省略可能なオブジェクト、`result` はオブジェクト、`error` は符号付き 32-bit 整数の `code` と文字列の `message` を持つオブジェクトです。応答は同じ ID と、result または error の片方を持ちます。待機中の ID と異なる応答は通信失敗です。ホストに要求待ちがないときの応答は捨てます。バッチ、文字列 ID、null ID は無効です。
 
 | 方向 | メソッド | 種別 | 値・順序 |
 | --- | --- | --- | --- |
-| ホスト → 個体 | initialize | 要求 | `{apiVersion,id}` → `{apiVersion}`。最初の要求 |
+| ホスト → 個体 | initialize | 要求 | `{apiVersion,id,hostVersion,features}` → `{apiVersion,sdkVersion?}`。最初の要求 |
 | ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar または widget |
 | ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子 |
 | ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |

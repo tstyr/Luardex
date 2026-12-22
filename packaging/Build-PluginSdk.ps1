@@ -22,7 +22,9 @@ try {
     foreach ($document in 'plugins.md', 'plugin-protocol.md', 'plugin-development.md') {
         Copy-Item -LiteralPath (Join-Path $repo "docs/$document") -Destination (Join-Path $stage 'docs')
     }
-    [ordered]@{ sdkVersion = '0.1.0-preview.1'; apiVersion = 0; manifestVersion = 1; commit = $commit } |
+    $header = Get-Content -LiteralPath (Join-Path $repo 'sdk/cpp/luardex_plugin.h') -Raw
+    if ($header -notmatch 'sdkVersion = L"([^"]+)"') { throw 'The SDK header does not name its version.' }
+    [ordered]@{ sdkVersion = $Matches[1]; apiVersion = 0; manifestVersion = 1; commit = $commit } |
         ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $stage 'sdk/VERSION.json')
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()

@@ -1,5 +1,6 @@
 #include "plugins/plugin_manifest.h"
 #include "plugins/plugin_protocol.h"
+#include <array>
 #include <fstream>
 
 namespace dx {
@@ -23,14 +24,37 @@ bool validId(std::wstring_view id) {
     }
     return parts>=2;
 }
-bool validVersion(std::wstring_view version) {
+// Dot-separated numbers of up to six digits. A missing fourth number counts as zero.
+std::optional<std::array<unsigned,4>> versionParts(std::wstring_view version,int least,int most) {
+    std::array<unsigned,4> numbers{};
     int parts=1,digits=0;
     for(const wchar_t c:version){
-        if(c>=L'0'&&c<=L'9'){if(++digits>6)return false;}
-        else if(c==L'.'&&digits){++parts;digits=0;}
-        else return false;
+        if(c>=L'0'&&c<=L'9'){
+            if(++digits>6||parts>most)return std::nullopt;
+            auto& number=numbers[static_cast<size_t>(parts-1)];
+            number=number*10+static_cast<unsigned>(c-L'0');
+        }else if(c==L'.'&&digits&&parts<most){++parts;digits=0;}
+        else return std::nullopt;
     }
-    return parts==3&&digits>0;
+    if(parts<least||!digits)return std::nullopt;
+    return numbers;
+}
+// Names of features the plugin needs. Unknown ones are kept: they are what a newer host would offer.
+std::vector<std::wstring> featureNames(const JsonObject& json,const wchar_t* key) {
+    std::vector<std::wstring> result;
+    if(!json.HasKey(key))return result;
+    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key);
+    for(const auto& value:json.GetNamedArray(key)){
+        if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not a list of text: ")+key);
+        std::wstring item{value.GetString()};
+        const auto allowed=[](wchar_t c){return lowerOrDigit(c)||c==L'-';};
+        if(item.empty()||item.size()>32||!std::all_of(item.begin(),item.end(),allowed))
+            refuse(std::wstring(L"invalid value: ")+key);
+        if(std::find(result.begin(),result.end(),item)!=result.end())refuse(std::wstring(L"repeated value in ")+key);
+        if(result.size()>=16)refuse(std::wstring(L"too many values: ")+key);
+        result.push_back(std::move(item));
+    }
+    return result;
 }
 std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit) {
     if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::String)
@@ -48,7 +72,7 @@ std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,std:
         if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not a list of text: ")+key);
         std::wstring item{value.GetString()};
         if(std::find(allowed.begin(),allowed.end(),std::wstring_view(item))==allowed.end())
-            refuse(std::wstring(L"unknown value in ")+key);
+            refuse(std::wstring(L"unknown value in ")+key+L" (a newer Luardex may be needed)");
         if(std::find(result.begin(),result.end(),item)!=result.end())refuse(std::wstring(L"repeated value in ")+key);
         result.push_back(std::move(item));
     }
@@ -82,6 +106,19 @@ bool PluginManifest::has(std::wstring_view permission) const {
 }
 bool PluginManifest::offers(std::wstring_view target) const {
     return std::find(contributes.begin(),contributes.end(),target)!=contributes.end();
+}
+
+std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host) {
+    if(!manifest.minHostVersion.empty()){
+        const auto wanted=versionParts(manifest.minHostVersion,3,4),have=versionParts(host.version,3,4);
+        if(!wanted||!have||*have<*wanted)
+            return L"Luardex "+manifest.minHostVersion+L" 以降が必要です（この版は "+host.version+L"）";
+    }
+    std::wstring missing;
+    for(const auto& name:manifest.needs)
+        if(std::find(host.features.begin(),host.features.end(),name)==host.features.end())
+            missing+=(missing.empty()?L"":L"、")+name;
+    return missing.empty()?std::wstring{}:L"この版の Luardex にない機能が必要です: "+missing;
 }
 
 std::wstring describePluginDeclaration(const PluginManifest& manifest) {
@@ -127,7 +164,13 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         if(!validId(manifest.id))refuse(L"invalid id");
         manifest.name=text(object,L"name",64);
         manifest.version=text(object,L"version",20);
-        if(!validVersion(manifest.version))refuse(L"version must be three numbers, such as 1.0.0");
+        if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0");
+        if(object.HasKey(L"minHostVersion")){
+            manifest.minHostVersion=text(object,L"minHostVersion",27);
+            if(!versionParts(manifest.minHostVersion,3,4))
+                refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
+        }
+        manifest.needs=featureNames(object,L"requires");
         manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget"});
         manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
         if(object.HasKey(L"settings")){

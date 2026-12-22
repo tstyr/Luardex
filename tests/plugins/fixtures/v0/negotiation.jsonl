@@ -1,0 +1,2 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"io.github.example.hello","hostVersion":"0.1.0.6","features":["topbar","theme","settings"],"future":true}}
+{"jsonrpc":"2.0","id":1,"result":{"apiVersion":0,"sdkVersion":"0.2.0-preview.1"}}

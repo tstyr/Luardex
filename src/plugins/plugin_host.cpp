@@ -58,8 +58,8 @@ const char* pluginErrorName(PluginError code) {
     }
     return "unknown";
 }
-PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits,std::stop_token cancel)
-    :manifest_(std::move(manifest)),limits_(limits),cancel_(std::move(cancel)) {}
+PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits,std::stop_token cancel,PluginHostInfo host)
+    :manifest_(std::move(manifest)),limits_(limits),cancel_(std::move(cancel)),host_(std::move(host)) {}
 
 PluginError PluginProcess::errorCode() const {
     std::lock_guard lock(mutex_);
@@ -103,6 +103,9 @@ void PluginProcess::fail(std::wstring reason,PluginError code) {
 
 bool PluginProcess::start() {
     if(cancel_.stop_requested()||std::exchange(started_,true))return false; // A stopped or refused plugin is not run again.
+    if(auto unmet=pluginUnmetRequirement(manifest_,host_);!unmet.empty()){
+        fail(std::move(unmet),PluginError::unsupported);return false;
+    }
     Handle childInput,ourInput,childOutput,ourOutput,childError,job;
     if(!makePipe(childInput,ourInput,true)||!makePipe(childOutput,ourOutput,false)){fail(L"pipes unavailable");return false;}
     SECURITY_ATTRIBUTES inherit{sizeof(inherit),nullptr,TRUE};
@@ -152,11 +155,21 @@ bool PluginProcess::start() {
     JsonObject params;
     params.SetNamedValue(L"apiVersion",JsonValue::CreateNumberValue(pluginApiVersion));
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(manifest_.id));
+    // Older SDKs read only the two above.
+    params.SetNamedValue(L"hostVersion",JsonValue::CreateStringValue(host_.version));
+    JsonArray features;
+    for(const auto& name:host_.features)features.Append(JsonValue::CreateStringValue(name));
+    params.SetNamedValue(L"features",features);
     const auto result=request(L"initialize",params,limits_.startMs);
     if(!result)return false;
     if(!result->HasKey(L"apiVersion")||result->GetNamedValue(L"apiVersion").ValueType()!=JsonValueType::Number||
         result->GetNamedNumber(L"apiVersion")!=pluginApiVersion){
         fail(L"the plugin speaks another API version",PluginError::protocol);return false;
+    }
+    // For diagnostics only, so anything but a short plain string is ignored.
+    if(result->HasKey(L"sdkVersion")&&result->GetNamedValue(L"sdkVersion").ValueType()==JsonValueType::String){
+        const std::wstring version{result->GetNamedString(L"sdkVersion")};
+        if(luardex::wire::itemText(version,32))sdkVersion_=version;
     }
     {
         std::lock_guard lock(mutex_);

@@ -105,6 +105,10 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             return true;
         }
         const auto manifest=find(target);
+        if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty()){
+            MessageBoxW(tool,unmet.c_str(),L"プラグイン",MB_OK|MB_ICONWARNING);
+            return true;
+        }
         if(!manifest||!manifest->offers(L"topbar")){
             MessageBoxW(tool,L"トップバーに対応したプラグインが必要です。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
