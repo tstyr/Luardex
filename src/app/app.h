@@ -322,6 +322,7 @@ private:
     std::optional<PluginSettings> pluginEditDefinition;
     std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
+    void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
     void removePlugin(const std::wstring& id);
     void closePluginEditor(const std::wstring& id);
