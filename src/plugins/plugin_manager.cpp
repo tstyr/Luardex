@@ -56,6 +56,12 @@ struct Owner {
     }
 };
 
+std::vector<PluginQuickAction> declaredActions(const PluginManifest& manifest) {
+    std::vector<PluginQuickAction> result;
+    for(const auto& action:manifest.quickActions)
+        result.push_back({manifest.id,manifest.name,action.id,action.label,action.description,action.glyph});
+    return result;
+}
 bool hasButton(const PluginStatus& status,std::wstring_view id) {
     return std::any_of(status.items.begin(),status.items.end(),[&](const PluginItem& item){
         return item.type==PluginItemType::button&&item.id==id;
@@ -127,6 +133,38 @@ void PluginManager::setForeground(std::wstring app) {
 bool PluginManager::wantsForeground() const {
     std::lock_guard lock(mutex_);
     return windowListeners_>0;
+}
+bool PluginManager::actionQueued(const std::wstring& plugin) const {
+    return std::any_of(actions_.begin(),actions_.end(),
+        [&](const auto& each){return each.first.first==plugin&&each.second.queued;});
+}
+std::vector<PluginQuickAction> PluginManager::quickActions() const {
+    std::lock_guard lock(mutex_);
+    std::vector<PluginQuickAction> result;
+    for(const auto& status:status_)for(auto action:status.actions){
+        action.enabled=status.state!=PluginState::failed;
+        if(const auto run=actions_.find({action.plugin,action.id});run!=actions_.end()){
+            action.state=run->second.state;
+            action.message=run->second.message;
+        }
+        result.push_back(std::move(action));
+    }
+    return result;
+}
+void PluginManager::runQuickAction(const std::wstring& plugin,const std::wstring& action) {
+    {
+        std::lock_guard lock(mutex_);
+        const auto status=std::find_if(status_.begin(),status_.end(),
+            [&](const PluginStatus& each){return each.id==plugin;});
+        if(status==status_.end()||status->state==PluginState::failed||std::none_of(status->actions.begin(),
+            status->actions.end(),[&](const PluginQuickAction& each){return each.id==action;}))return;
+        auto& run=actions_[{plugin,action}];
+        if(run.state==PluginQuickActionState::running)return;
+        run={PluginQuickActionState::running,{},true};
+        if(status->state==PluginState::idle)status->state=PluginState::starting;
+        panelDirty_=true; // Wakes the owners.
+    }
+    if(wake_)SetEvent(wake_);
 }
 void PluginManager::settingsChanged(std::wstring id) {
     {
@@ -324,8 +362,19 @@ void PluginManager::publish(const PluginStatus& status) {
     const auto at=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& current){
         return current.generation==status.generation;
     });
-    if(at!=status_.end()&&*at!=status){
-        *at=status;
+    if(at==status_.end())return; // Replaced meanwhile: nothing of it is left to say.
+    auto next=status;
+    // A use that came while it was being listed as waiting starts it after all.
+    if(next.state==PluginState::idle&&actionQueued(next.id)){
+        next.state=PluginState::starting;
+        SetEvent(wake_);
+    }
+    // Whatever keeps the plugin from running also ends what was waiting for it.
+    if(next.state==PluginState::failed)for(auto& [key,run]:actions_)
+        if(key.first==next.id&&run.state==PluginQuickActionState::running)
+            run={PluginQuickActionState::failed,L"停止しました",false};
+    if(*at!=next){
+        *at=std::move(next);
         if(changed_)changed_();
     }
 }
@@ -364,6 +413,8 @@ void PluginManager::run() {
                         stopped.state=PluginState::failed;
                         stopped.error=L"停止中です。「再起動」で再開します。";
                         stopped.phase=pluginStoppedPhase;
+                        if(old!=status_.end())stopped.actions=old->actions;
+                        std::erase_if(actions_,[&](const auto& each){return each.first.first==stopped.id;});
                         next.push_back(std::move(stopped));
                         continue;
                     }
@@ -374,6 +425,7 @@ void PluginManager::run() {
                         if(panel_&&panel_->plugin==id)inputs_.clear(); // They were for the previous process.
                         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
                         std::erase_if(chosen_,[&](const Chosen& waiting){return waiting.plugin==id;});
+                        std::erase_if(actions_,[&](const auto& each){return each.first.first==id;});
                         PluginStatus added;
                         added.id=std::move(id);
                         added.generation=++generation;
@@ -391,6 +443,11 @@ void PluginManager::run() {
                     panel_.reset();
                     inputs_.clear();
                 }
+                // What an action said goes with the plugin it belonged to.
+                std::erase_if(actions_,[&](const auto& each){
+                    return std::none_of(next.begin(),next.end(),
+                        [&](const PluginStatus& p){return p.id==each.first.first;});
+                });
                 if(next!=status_){
                     status_=std::move(next);
                     if(changed_)changed_();
@@ -447,6 +504,29 @@ void PluginManager::run() {
                 publish(status);
                 continue;
             }
+            if(entry->manifest->onDemand()){
+                bool used=false;
+                {
+                    std::lock_guard lock(mutex_);
+                    used=actionQueued(status.id);
+                }
+                if(!used){
+                    // Nothing runs until one is used. What is listed has to be approved already.
+                    const auto& manifest=*entry->manifest;
+                    if(profile_.empty()||pluginApproved(profile_,manifest,PluginEntryFile(manifest.entry).sha256())){
+                        status.state=PluginState::idle;
+                        status.name=manifest.name;
+                        status.actions=declaredActions(manifest);
+                    }else{
+                        status.state=PluginState::failed;
+                        status.error=L"再承認が必要です。オフにしてからオンにしてください。";
+                        status.code=PluginError::manifest;
+                        status.phase=L"validate";
+                    }
+                    publish(status);
+                    continue;
+                }
+            }
             owner->id=status.id;
             owner->generation=status.generation;
             auto& slot=*owner;
@@ -467,6 +547,7 @@ void PluginManager::run() {
                     }else{
                         manifest=*fresh.manifest;
                         status.name=manifest.name;
+                        status.actions=declaredActions(manifest);
                         PluginProcess process(manifest,limits_,slot.cancel.get_token(),host_);
                         process.signalOnArrival(slot.arrival);
                         PluginLogBudget budget;
@@ -533,6 +614,7 @@ void PluginManager::run() {
                             return updated;
                         };
                         const bool started=process.start();
+                        bool idled=false; // Ended on purpose: it only has quick actions and none was used lately.
                         entry.reset();
                         if(started&&limits_.cpuPercent&&!process.cpuLimited()&&logged_){
                             std::lock_guard lock(logMutex_);
@@ -620,6 +702,7 @@ void PluginManager::run() {
                                 publish(status);
                             }
                             ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
+                            ULONGLONG lastUsed=GetTickCount64();
                             uint64_t opened=0,delivered=0; // The open request and the input last passed on.
                             std::wstring openedPanel;        // Empty while closed.
                             while(!slot.cancel.stop_requested()){
@@ -655,6 +738,36 @@ void PluginManager::run() {
                                 for(const auto& action:actions){
                                     if(slot.cancel.stop_requested())break;
                                     if(hasButton(status,action))process.sendAction(action);
+                                }
+                                if(!manifest.quickActions.empty()){
+                                    std::vector<std::wstring> due;
+                                    // Once replaced, what is pressed is for the next process and what this one
+                                    // says is of no use. Called with mutex_ held.
+                                    const auto current=[&]{
+                                        return std::any_of(status_.begin(),status_.end(),
+                                            [&](const PluginStatus& each){return each.generation==status.generation;});
+                                    };
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        if(current())for(auto& [key,run]:actions_)if(key.first==status.id&&run.queued){
+                                            run.queued=false;
+                                            due.push_back(key.second);
+                                        }
+                                    }
+                                    for(const auto& used:due){
+                                        const auto outcome=process.runQuickAction(used);
+                                        // Ended with it: the failure below says so for everything waiting.
+                                        if(!outcome&&(!process.error().empty()||!process.connected()))break;
+                                        const auto result=outcome.value_or(PluginActionResult{});
+                                        std::lock_guard lock(mutex_);
+                                        if(!current())break;
+                                        actions_[{status.id,used}]={result.done?PluginQuickActionState::ready:
+                                            PluginQuickActionState::failed,!result.message.empty()?result.message:
+                                            result.done?L"実行しました":L"実行できませんでした",false};
+                                        lastUsed=GetTickCount64();
+                                        if(changed_)changed_();
+                                    }
+                                    if(!process.error().empty())break;
                                 }
                                 bool sliderWaiting=false;
                                 if(manifest.offers(L"panel")){
@@ -835,6 +948,20 @@ void PluginManager::run() {
                                 if(searching)timeout=std::min(timeout,timeoutAt(searchSent+limits_.requestMs));
                                 if(eventDue)timeout=std::min(timeout,timeoutAt(eventDue));
                                 if(monitored&&sampled)timeout=std::min(timeout,timeoutAt(sampled+sampleMs));
+                                if(manifest.onDemand()){
+                                    if(GetTickCount64()>=lastUsed+limits_.idleMs){
+                                        std::lock_guard lock(mutex_);
+                                        if(actionQueued(status.id))continue;
+                                        // Marked idle while the lock is held, so that a use from now on starts it again.
+                                        status.state=PluginState::idle;
+                                        status.pid=0;
+                                        for(auto& current:status_)if(current.generation==status.generation)current=status;
+                                        if(changed_)changed_();
+                                        idled=true;
+                                        break;
+                                    }
+                                    timeout=std::min(timeout,timeoutAt(lastUsed+limits_.idleMs));
+                                }
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
                                 // An awaited search answer is taken as soon as it arrives.
                                 const auto result=WaitForMultipleObjects(arrived&&!searching?2:3,events,FALSE,timeout);
@@ -849,7 +976,7 @@ void PluginManager::run() {
                             record.messagesBefore+=process.traffic().sent+process.traffic().received;
                             record.usage.messages=record.messagesBefore;
                             record.startedAt=0;
-                            if(!slot.cancel.stop_requested()){
+                            if(!slot.cancel.stop_requested()&&!idled){
                                 if(process.errorCode()==PluginError::timeout)++record.usage.timeouts;
                                 else ++record.usage.errors;
                             }
@@ -858,6 +985,8 @@ void PluginManager::run() {
                             process.requestStop();
                             const auto now=GetTickCount64(),due=slot.deadline.load();
                             process.waitForExit(now<due?static_cast<DWORD>(due-now):0);
+                        }else if(idled){
+                            process.stop();
                         }else{
                             status.error=process.error();
                             status.code=process.errorCode();
