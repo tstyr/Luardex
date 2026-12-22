@@ -17,6 +17,6 @@ struct ConfigEffects {
 ConfigEffects configEffects(const Config& before, const Config& after);
 // Safe mode has no Services to delete the saved history, so it keeps on what the stored settings have on.
 void keepSavedHistory(const Config& stored, Config& next);
-// An imported file must not turn programs on: the plugins stay as they were on this PC.
+// An imported file must not turn programs on: the plugins and their desktop widgets stay as on this PC.
 void keepPluginChoice(const Config& current, Config& imported);
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include <optional>
 namespace dx {
 struct WidgetState {
     bool time{}, stats{}, weather{}, transparent{};
@@ -12,6 +13,11 @@ public:
     bool update(RECT display, UINT dpi, const WidgetState& state);
     void clear();
     void relayout() { display_={}; } // The next update() places the window again.
+    std::optional<RECT> area() const { // On screen, while it is shown.
+        RECT box{};
+        if(!window_||!IsWindowVisible(window_)||!GetWindowRect(window_,&box))return std::nullopt;
+        return box;
+    }
 private:
     HWND window_{};
     UINT dpi_{96};

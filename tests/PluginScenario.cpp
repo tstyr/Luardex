@@ -366,7 +366,10 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
     const auto second = greeting.render(L"topbar");
     require(second && (*second)[1].text == L"こんにちは", "hello after the button");
 
-    PluginProcess widget(sample(samples, scratch, L"counter", counter), quick());
+    // The old form of widget, with items and no "widgets", still has nowhere to be shown.
+    const auto counted = sample(samples, scratch, L"counter", counter);
+    require(!pluginRunnable(counted), "the old widget sample stays without a place");
+    PluginProcess widget(counted, quick());
     require(widget.start(), "counter start");
     JsonObject theme;
     theme.SetNamedValue(L"light", JsonValue::CreateBooleanValue(true));
@@ -639,8 +642,9 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(approvePlugin(profile, *loaded.manifest, hash) && pluginApproved(profile, *loaded.manifest, hash) &&
             !pluginApproved(profile, more, hash), "so does another widget");
     }
-    PluginHostInfo host = luardexPluginHost();
-    host.features.push_back(L"widget");
+    const PluginHostInfo host = luardexPluginHost();
+    PluginHostInfo older = host; // From before the app could show widgets.
+    std::erase(older.features, L"widget");
     { // The process calls.
         const auto loaded = loadPluginManifest(root / "only");
         PluginProcess plugin(*loaded.manifest, quick(), {}, host);
@@ -675,7 +679,7 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
             std::lock_guard lock(mutex);
             lines.push_back(line);
-        });
+        }, {}, older);
         const auto find = [&](std::wstring_view id) -> PluginStatus {
             for (const auto& status : manager.status())
                 if (status.id == id) return status;
@@ -1211,7 +1215,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         PluginProcess process(make(hello, "current", "", ""), quick());
         require(process.start() && process.sdkVersion() == luardex::sdkVersion, "the current SDK names its version");
         const auto host = luardexPluginHost();
-        require(host.features == std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui"},
+        require(host.features == std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget"},
             "what this app offers");
     }
     {

@@ -62,6 +62,19 @@ HWND DesktopHost::attach(HWND child, RECT display) {
     if (!SetWindowPos(child, HWND_BOTTOM, origin.x, origin.y, width(display), height(display), SWP_NOACTIVATE)) return nullptr;
     return parent;
 }
+HWND DesktopHost::icons() {
+    findDesktopHost(); // Lets Explorer settle the layers first.
+    const HWND progman = FindWindowW(L"Progman", nullptr);
+    if (!progman) return nullptr;
+    DWORD explorer{}, owner{};
+    GetWindowThreadProcessId(progman, &explorer);
+    for (HWND top = GetTopWindow(nullptr); top; top = GetWindow(top, GW_HWNDNEXT)) {
+        if (!FindWindowExW(top, nullptr, L"SHELLDLL_DefView", nullptr)) continue;
+        GetWindowThreadProcessId(top, &owner);
+        if (owner == explorer) return top;
+    }
+    return nullptr;
+}
 void DesktopHost::inspect() {
     HWND host = findDesktopHost();
     log(host ? L"DesktopHost WorkerW available" : L"DesktopHost WorkerW unavailable");

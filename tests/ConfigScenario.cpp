@@ -56,6 +56,8 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
     legacy.debugMenu = true;
+    legacy.pluginWidgets = {{L"test.plugin.one", L"clock", L"\\\\?\\DISPLAY#test", -40, 12, 240, 120, false,
+        L"{\"label\":\"mine\"}"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
     legacy.dockIndicator = false;
@@ -75,6 +77,18 @@ void checkConfig(const dx::fs::path& directory) {
         roundTrip.launcherSpeed == legacy.launcherSpeed && roundTrip.launcherFavorites == legacy.launcherFavorites,
         "launcher preferences or favorite order changed during export and import");
 
+    require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
+    // Entries that cannot be used are left out; the rest of the file is read.
+    writeFixture(fixture, R"({"light":true,"pluginWidgets":[1,{"widget":"a"},{"plugin":"p.q","widget":"a",
+        "width":9000,"height":1,"x":"0","settings":[1]},{"plugin":"p.q","widget":"b","width":1,"height":900},
+        {"plugin":"p.q","widget":"b"}]})");
+    dx::Config odd;
+    require(dx::Config::importFrom(fixture, odd) && odd.light && odd.pluginWidgets.size() == 2,
+        "one unusable placement lost the file or was kept");
+    require(odd.pluginWidgets[0].widget == L"a" && odd.pluginWidgets[0].width == 480 &&
+        odd.pluginWidgets[0].height == 48 && odd.pluginWidgets[0].x == 0 && odd.pluginWidgets[0].settings.empty() &&
+        odd.pluginWidgets[1].width == 120 && odd.pluginWidgets[1].height == 480, "placement limits");
+
     // A file may name plugins, but importing it must not turn them on or off.
     dx::Config current;
     require(dx::configEffects(current, roundTrip).plugins, "a change of plugins needs to be applied");
@@ -82,8 +96,11 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.plugins.empty() && !dx::configEffects(current, roundTrip).plugins,
         "an imported file turned a plugin on");
     current.plugins = {L"test.plugin.two"};
+    current.pluginWidgets = {{L"test.plugin.two", L"mine", L"", 8, 8, 200, 100, true, L""}};
     dx::keepPluginChoice(current, roundTrip);
     require(roundTrip.plugins == current.plugins, "an import changed which plugins run");
+    require(roundTrip.pluginWidgets == current.pluginWidgets, "an import changed the widgets on the desktop");
+    roundTrip.pluginWidgets = legacy.pluginWidgets;
     roundTrip.plugins = legacy.plugins;
 
     writeFixture(fixture, R"({"schemaVersion":99,"light":false})");

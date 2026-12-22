@@ -100,7 +100,7 @@ void App::shutdown() {
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);
-    services.reset();weather.reset();thumbs.reset();widgets.clear();wallpaper.reset();
+    services.reset();weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}

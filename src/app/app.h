@@ -302,9 +302,34 @@ private:
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     std::wstring pluginEditId;
+    std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
+    std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
     void syncPlugins();
     void pluginsChanged();
+    // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
+    struct DeskWidget {
+        std::wstring plugin,widget,name;
+        HWND window{};
+        std::shared_ptr<const ViewNode> shown; // What view was copied from.
+        ViewNode view;                         // Shows the user's input until the plugin draws again.
+        ViewLayout layout;                     // Points into view.
+        std::wstring message;                  // Shown instead of the view: loading, or why it stopped.
+        std::wstring hover,pressed;            // Ids of the parts under the pointer and being pressed.
+        uint64_t generation{},sent{},reflected{}; // The process, the last input given it and the one drawn.
+    };
+    std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
+    // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
+    std::optional<std::vector<PluginManifestResult>> deskPlugins;
+    void syncDeskWidgets();   // Which are on screen and where, after a change of settings, display or cover.
+    void updateDeskWidgets(); // Their views, after the plugins changed.
+    void closeDeskWidgets();
+    void placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner);
+    void layoutDeskWidget(DeskWidget& widget);
+    void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
+    static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
+    LRESULT deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    void drawViewRow(HDC dc,const ViewNode& node,size_t index,RECT area,COLORREF back,bool chosen,bool focused) const;
     // What each plugin button shows. The buttons are created once a plugin has something to show.
     struct PluginSlot {
         std::wstring plugin; // Empty: unused.
@@ -870,6 +895,8 @@ private:
     bool handleWeatherSettings(int id,SettingsChange& change);
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
+    bool handlePluginWidgetSettings(int id,SettingsChange& change);
+    void addDeskWidget(const std::wstring& plugin,const PluginWidget& widget);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
     void selectSegment(HWND control);
     void animateSegments();
