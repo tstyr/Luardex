@@ -22,6 +22,14 @@ LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR 
 }
 }
 
+RECT App::toolPlacement(Tool type) const {
+    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
+    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
+    const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
+    const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
+    return {x,y,x+w,y+h};
+}
+
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
@@ -49,11 +57,9 @@ void App::showTool(Tool type) {
     DwmSetWindowAttribute(tool,DWMWA_BORDER_COLOR,&border,sizeof(border));
     const auto corners=DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(tool,DWMWA_WINDOW_CORNER_PREFERENCE,&corners,sizeof(corners));
-    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
-    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
-    const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
-    const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
-    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
+    toolFinal=toolPlacement(type);
+    const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
+    crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
@@ -220,6 +226,13 @@ void App::buildTool() {
     stopLauncherFades();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
+    // The scale or the work area may have changed while the launcher stayed open: the window follows.
+    if(toolType==Tool::apps&&!toolClosing)if(const auto wanted=toolPlacement(toolType);!EqualRect(&wanted,&toolFinal)){
+        toolFinal=wanted;
+        crop(tool,width(wanted),height(wanted),p(ui::panelRadius));
+        SetWindowPos(tool,nullptr,wanted.left,wanted.top,width(wanted),height(wanted),SWP_NOZORDER|SWP_NOACTIVATE);
+        syncSurface(tool);
+    }
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
     // The launcher has no close button: Esc and a click elsewhere close it.

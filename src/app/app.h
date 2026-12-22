@@ -1002,6 +1002,8 @@ private:
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
+    // Where a window of this kind opens, for the present scale and work area.
+    RECT toolPlacement(Tool type) const;
     void buildTool();
     void buildSettings();
     void settingsCommand(int id,int event);
