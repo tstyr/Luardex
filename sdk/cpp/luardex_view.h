@@ -38,6 +38,7 @@ public:
     View& text(std::wstring_view value, std::wstring_view style = {}, std::wstring_view color = {}) {
         require(wire::itemText(value, wire::textUnits), "invalid text");
         require(style.empty() || style == L"body" || style == L"strong" || style == L"title", "invalid style");
+        checkColor(color);
         auto node = add(L"text");
         set(node, L"text", value);
         if (!style.empty()) set(node, L"style", style);
@@ -53,6 +54,7 @@ public:
     View& number(double value, std::wstring_view unit = {}, std::wstring_view color = {}) {
         require(finite(value), "number out of range");
         require(unit.empty() || wire::itemText(unit, wire::unitUnits), "invalid unit");
+        checkColor(color);
         auto node = add(L"number");
         set(node, L"value", value);
         if (!unit.empty()) set(node, L"unit", unit);
@@ -61,6 +63,7 @@ public:
     }
     View& icon(wchar_t glyph, std::wstring_view color = {}) {
         require(iconGlyph(glyph), "invalid icon glyph");
+        checkColor(color);
         auto node = add(L"icon");
         set(node, L"glyph", std::wstring_view(&glyph, 1));
         tint(node, color);
@@ -173,10 +176,12 @@ private:
     static void set(Json& node, const wchar_t* key, double value) {
         node.SetNamedValue(key, Value::CreateNumberValue(value));
     }
+    // Checked before a part is added, so that a refused call leaves the view as it was.
+    static void checkColor(std::wstring_view color) {
+        require(color.empty() || wire::color(color).has_value(), "invalid color");
+    }
     static void tint(Json& node, std::wstring_view color) {
-        if (color.empty()) return;
-        require(wire::color(color).has_value(), "invalid color");
-        set(node, L"color", color);
+        if (!color.empty()) set(node, L"color", color);
     }
     Json add(const wchar_t* type) {
         require(depth_ < wire::viewDepth, "the view is nested too deeply");

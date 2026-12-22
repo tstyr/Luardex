@@ -170,6 +170,12 @@ void checkLimits() {
     throws([](auto& v) { v.progress(-0.1); }, "negative progress");
     throws([](auto& v) { v.text(L""); }, "empty text");
     throws([](auto& v) { v.list(L"a", L"a", {{L"x", L"t"}}, L"y"); }, "a choice outside the list");
+    luardex::View kept;
+    try {
+        kept.text(L"a", {}, L"red");
+    } catch (const std::invalid_argument&) {
+    }
+    require(parse(std::wstring(kept.result().Stringify()))->children.empty(), "a refused call adds nothing");
     luardex::View deep;
     deep.row().row().row().row().separator();
     require(parse(std::wstring(deep.result().Stringify())).has_value(), "the deepest view the SDK builds");

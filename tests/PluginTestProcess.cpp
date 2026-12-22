@@ -1,4 +1,5 @@
 // A plugin that misbehaves on request: the first line of mode.txt in its folder says how.
+#include "luardex_view.h" // First, as an author might: the header has to stand on its own.
 #include "luardex_plugin.h"
 
 #include <fstream>

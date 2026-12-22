@@ -90,6 +90,8 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 
 パネルやウィジェットのように、項目の列より細かい画面を本体が描くための宣言です。**この版の Luardex には、ビューを表示する面がまだありません。** 解析・制限・配置と C++ の組み立て（`sdk/cpp/luardex_view.h`）を先に用意しました。表示面を追加する版で `features` に `native-ui` を加えるため、`native-ui` がない本体へビューを返さないでください。
 
+`features` に `native-ui` が加わるまで、ビューの形は予告なく変わることがあります（上の非推奨の扱いの対象外です）。
+
 render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk/schemas/view.schema.json) にあります。
 
 | type | キー（`?` は省略可） |
