@@ -365,6 +365,8 @@ void App::buildSettings() {
     settingsBody.window=makePane(L"設定ページ");
     if(!settingsBody.window||!settingsNav.window)return;
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
+    // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
+    if(page!=pluginsPage)pluginEditId.clear();
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();
     find=child(tool,L"EDIT",L"",setting+90,40,55,145,30,WS_TABSTOP|ES_AUTOHSCROLL);
