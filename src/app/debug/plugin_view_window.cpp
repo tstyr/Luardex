@@ -19,6 +19,7 @@ void App::rebuildDebugViews() {
     auto numbers=view.card();
     numbers.progress(debugViewLevel/100,L"音量").number(debugViewLevel,L"%");
     numbers.slider(L"level",L"音量",debugViewLevel,0,100,5);
+    numbers.slider(L"interval",L"更新の間隔（秒）",debugViewSeconds,5,95,10);
     numbers.toggle(L"sync",L"自動で同期する",debugViewOn);
     numbers.toggle(L"locked",L"変更できない項目",false,true);
     view.separator();
@@ -63,9 +64,10 @@ void App::showDebugViews() {
     debugViewPane.act=[this](const ViewEvent& event){
         // Stands in for the plugin: it records what happened and answers with a new view.
         if(event.id==L"level"&&event.number)debugViewLevel=*event.number;
+        else if(event.id==L"interval"&&event.number)debugViewSeconds=*event.number;
         else if(event.id==L"sync"&&event.on)debugViewOn=*event.on;
         else if(event.id==L"files")debugViewChosen=event.item;
-        else if(event.id==L"reset"){debugViewLevel=40;debugViewOn=true;debugViewChosen=L"notes";}
+        else if(event.id==L"reset"){debugViewLevel=40;debugViewSeconds=15;debugViewOn=true;debugViewChosen=L"notes";}
         debugViewNote=L"最後の操作: "+event.id+(event.number?L" = "+std::to_wstring(std::lround(*event.number)):
             event.on?std::wstring(*event.on?L" = オン":L" = オフ"):event.item.empty()?std::wstring{}:L" = "+event.item);
         rebuildDebugViews();

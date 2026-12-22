@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include <oleacc.h>
 
 namespace dx {
 namespace {
@@ -12,14 +13,11 @@ std::wstring viewNumber(const ViewNode& node) {
     return node.text.empty()?std::wstring(number):std::wstring(number)+L" "+node.text;
 }
 std::wstring viewPercent(double share) { return std::to_wstring(static_cast<int>(std::lround(share*100)))+L"%"; }
-std::wstring viewSliderValue(const ViewNode& node,double value) {
+std::wstring viewSliderText(const ViewNode& node) {
     wchar_t number[32]{};
-    // Enough digits to tell two steps apart, without the noise of binary fractions.
-    swprintf_s(number,L"%.10g",std::round(value/node.step)*node.step);
+    swprintf_s(number,L"%.10g",viewSliderValue(node,viewSliderPosition(node)));
     return number;
 }
-int sliderCount(const ViewNode& node) { return static_cast<int>(std::lround((node.maximum-node.minimum)/node.step)); }
-int sliderPosition(const ViewNode& node) { return static_cast<int>(std::lround((node.value-node.minimum)/node.step)); }
 
 // What a screen reader is given for a part.
 std::wstring viewText(const ViewNode& node) {
@@ -33,6 +31,16 @@ std::wstring viewText(const ViewNode& node) {
 }
 bool hasControl(ViewType type) {
     return !viewContainer(type)&&type!=ViewType::separator&&type!=ViewType::spacer;
+}
+// Names a control for screen readers, which would otherwise take whatever text happens to precede a slider or a
+// list. An empty name takes it back, as has to happen before the control is destroyed.
+void nameControl(HWND control,const std::wstring& name) {
+    winrt::com_ptr<IAccPropServices> services;
+    if(FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(services.put()))))return;
+    if(name.empty()){
+        const MSAAPROPID property=PROPID_ACC_NAME;
+        services->ClearHwndProps(control,static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,&property,1);
+    }else services->SetHwndPropStr(control,static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,name.c_str());
 }
 bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
     return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](const ViewEntry& x,const ViewEntry& y){
@@ -158,7 +166,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     case ViewType::slider: {
         // The caption above the track; the track itself belongs to the slider.
         ui::label(dc,node.text,r,smallFont,c.quiet,line);
-        ui::label(dc,viewSliderValue(node,node.value),r,smallFont,ink,line|DT_RIGHT);
+        ui::label(dc,viewSliderText(node),r,smallFont,ink,line|DT_RIGHT);
         break;
     }
     case ViewType::column: case ViewType::row: case ViewType::spacer: case ViewType::list: break;
@@ -252,9 +260,10 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         if(!control)continue;
         SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
         if(!made)SetWindowTextW(control,text.c_str());
+        if(node.type==ViewType::slider||node.type==ViewType::list)nameControl(control,node.text);
         if(node.type==ViewType::slider){
-            SendMessageW(control,TBM_SETRANGE,FALSE,MAKELPARAM(0,sliderCount(node)));
-            if(control!=capture)SendMessageW(control,TBM_SETPOS,TRUE,sliderPosition(node));
+            SendMessageW(control,TBM_SETRANGE,FALSE,MAKELPARAM(0,viewSliderCount(node)));
+            if(control!=capture)SendMessageW(control,TBM_SETPOS,TRUE,viewSliderPosition(node));
         }else if(node.type==ViewType::list){
             if(made)lists.push_back({i,0});
             else if(found->selected!=node.selected||!sameRows(found->entries,node.entries))
@@ -262,7 +271,10 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         }
         if(viewInteractive(node.type))EnableWindow(control,node.disabled?FALSE:TRUE);
     }
-    for(const auto& old:previous)if(old.control)DestroyWindow(old.control);
+    for(const auto& old:previous)if(old.control){
+        if(old.type==ViewType::slider||old.type==ViewType::list)nameControl(old.control,{});
+        DestroyWindow(old.control);
+    }
     layoutViewPane(pane);
     // Only now that each list has its size can it tell which rows are in sight.
     for(const auto& fill:lists)fillList(pane.controls[fill.part],*pane.layout.parts[fill.part].node,fill.top);
@@ -393,7 +405,8 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
 LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const auto high=paletteFor(lightTheme(),true);
     std::optional<PaletteScope> shown;
-    if(pane.contrast&&(msg==WM_PAINT||msg==WM_DRAWITEM))shown.emplace(*this,high,lightTheme(),true);
+    if(pane.contrast&&(msg==WM_PAINT||msg==WM_DRAWITEM||msg==WM_CTLCOLORLISTBOX))
+        shown.emplace(*this,high,lightTheme(),true);
     const auto partOf=[&](HWND control)->int{
         for(size_t i=0;i<pane.controls.size();++i)if(pane.controls[i]==control)return static_cast<int>(i);
         return -1;
@@ -404,6 +417,12 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
     };
     switch(msg){
     case WM_ERASEBKGND:return 1;
+    case WM_DESTROY: // The controls still exist; they are destroyed after this.
+        for(size_t i=0;i<pane.controls.size()&&i<pane.layout.parts.size();++i){
+            const auto type=pane.layout.parts[i].node->type;
+            if(pane.controls[i]&&(type==ViewType::slider||type==ViewType::list))nameControl(pane.controls[i],{});
+        }
+        return 0;
     case WM_PAINT:{
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
@@ -511,8 +530,8 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         auto& node=editable(pane,static_cast<size_t>(part));
         if(node.disabled)return 0;
         const auto at=static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));
-        if(at==sliderPosition(node))return 0;
-        node.value=std::clamp(node.minimum+at*node.step,node.minimum,node.maximum);
+        if(at==viewSliderPosition(node))return 0;
+        node.value=viewSliderValue(node,at);
         InvalidateRect(control,nullptr,FALSE);
         RECT box=pane.layout.parts[static_cast<size_t>(part)].box;
         OffsetRect(&box,p(16),p(16)-pane.scroll);

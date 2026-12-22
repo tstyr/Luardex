@@ -767,7 +767,7 @@ private:
     HWND debugViews{};
     PluginViewPane debugViewPane;
     bool debugViewContrast{};
-    double debugViewLevel{40};
+    double debugViewLevel{40},debugViewSeconds{15};
     bool debugViewOn{true};
     std::wstring debugViewChosen{L"notes"},debugViewNote;
     void showDebugViews();

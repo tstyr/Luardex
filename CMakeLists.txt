@@ -45,7 +45,7 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore msimg32 bcrypt)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt)
 # Parsing these headers takes most of the compile time. List only headers from outside the project, so
 # editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
 # Sources still include what they use: configure with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON to check.
