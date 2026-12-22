@@ -1,4 +1,5 @@
 #include "app/tool/launcher_layout.h"
+#include "app/tool/launcher_initials.h"
 #include <cstdio>
 
 namespace {
@@ -95,5 +96,42 @@ int main() {
             }
         }
     }
+
+    // Headings start a row of their own: 3 pinned, a folded section, and 7 more, three to a row.
+    auto parts=dx::launcher::measure(300,200,100,80,10,false);
+    parts.sections={{0,3,30},{3,0,30},{3,7,30}};
+    require(parts.totalHeight()==30+80+30+30+3*80,"headings and rows add up, a folded section keeps its heading");
+    require(parts.bounds(3,0).top==30+80+30+30&&parts.bounds(3,0).left==0,"a section starts in the first column");
+    require(parts.bounds(5,0).right==300&&parts.bounds(6,0).left==0,"rows are counted from the start of their section");
+    require(parts.first(0)==0&&parts.last(0)==6,"the rows in view reach across headings");
+    require(parts.first(110)==3&&parts.first(parts.maximum())<=6,"a row that has left is not in view");
+    require(parts.last(parts.maximum())==10,"the end reaches the final row");
+    for(int scroll=0;scroll<=parts.maximum();++scroll){
+        const auto first=parts.first(scroll),last=parts.last(scroll);
+        require(first<=last&&last-first<=parts.poolSize(),"the items in view fit the native pool");
+        for(size_t item=0;item<parts.count;++item){
+            const auto bounds=parts.bounds(item,scroll);
+            const bool visible=bounds.bottom>0&&bounds.top<parts.height;
+            require(!visible||(item>=first&&item<last),"every item in view has a tile");
+        }
+    }
+    require(parts.step(1,true)==std::optional<size_t>{4}&&parts.step(4,false)==std::optional<size_t>{1},
+        "up and down keep the column across headings");
+    require(parts.step(7,true)==std::optional<size_t>{9}&&!parts.step(9,true)&&!parts.step(2,false),
+        "a short row takes its last item, and the ends have no neighbour");
+    require(parts.reveal(9,0)==parts.maximum()&&parts.reveal(0,parts.maximum())==0,
+        "revealing shows the item, with its heading on the way up");
+    require(parts.rowStop(0,1)==110&&parts.rowStop(110,-1)==0,"one notch stops at the next heading or row");
+    require(parts.rowStop(parts.maximum(),1)==parts.maximum(),"the list does not pass its end");
+
+    using dx::launcher::initialGroup;
+    using dx::launcher::initialTitle;
+    const auto heading=[](const wchar_t* name){return initialTitle(initialGroup(name));};
+    require(heading(L"Acorn")==L"A"&&heading(L"zephyr")==L"Z"&&heading(L"Ｃｏｂａｌｔ")==L"C"&&heading(L"Éditeur")==L"E",
+        "letters group by their plain capital");
+    require(heading(L"7-Zip")==L"#"&&heading(L"#hashtag")==L"#"&&heading(L"")==L"#","digits and symbols share one group");
+    require(heading(L"あさがお")==L"あ"&&heading(L"ゲーム")==L"か"&&heading(L"ｽﾌﾟﾚｯﾄﾞ")==L"さ"&&heading(L"パス")==L"は"&&
+        heading(L"ゆき")==L"や"&&heading(L"ワープロ")==L"わ","kana group by their row, whatever the script or width");
+    require(heading(L"電卓")==L"漢字"&&heading(L"계산기")==L"その他","kanji and other scripts have their own groups");
     return failures?1:0;
 }
