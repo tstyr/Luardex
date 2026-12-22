@@ -116,6 +116,60 @@ void App::animateSettingsSlider() {
     }
 }
 
+// The native trackbar looks for presses on its own thumb, which is narrower than the knob drawn here and
+// elsewhere, so the mouse is handled over the whole control. Keys and the wheel stay with the trackbar.
+// The parent hears TB_THUMBTRACK while the value moves and TB_ENDTRACK once the drag is over.
+bool App::sliderDragInput(HWND control,UINT msg,LPARAM l) {
+    const bool press=msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK;
+    const bool drag=sliderDrag.window==control&&
+        (msg==WM_MOUSEMOVE||msg==WM_LBUTTONUP||msg==WM_CANCELMODE||msg==WM_CAPTURECHANGED);
+    // The trackbar messages sent below come back through here and must reach the trackbar.
+    if(!press&&!drag)return false;
+    const auto notify=[&](int code){
+        const int position=code==TB_THUMBTRACK?static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0)):0;
+        SendMessageW(GetParent(control),WM_HSCROLL,MAKEWPARAM(code,position),reinterpret_cast<LPARAM>(control));
+    };
+    RECT area{};
+    GetClientRect(control,&area);
+    const auto track=sliderTrack(area,p(10),p(7));
+    const int low=static_cast<int>(SendMessageW(control,TBM_GETRANGEMIN,0,0));
+    const int high=static_cast<int>(SendMessageW(control,TBM_GETRANGEMAX,0,0));
+    const int position=static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0));
+    const auto follow=[&]{
+        const int next=sliderPositionAt(track.left,track.right,low,high,GET_X_LPARAM(l)-sliderDrag.offset);
+        if(next==position)return;
+        SendMessageW(control,TBM_SETPOS,TRUE,next);
+        notify(TB_THUMBTRACK);
+    };
+    switch(msg){
+    case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
+        if(!IsWindowEnabled(control))return true;
+        SetFocus(control);
+        SetCapture(control);
+        if(GetCapture()!=control)return true;
+        sliderDrag={control,sliderGrabOffset(GET_X_LPARAM(l),
+            sliderKnobX(track.left,track.right,low,high,position),p(14))};
+        follow();
+        return true;
+    case WM_MOUSEMOVE:
+        follow();
+        return true;
+    case WM_LBUTTONUP:
+        follow();
+        ReleaseCapture();
+        return true;
+    case WM_CANCELMODE:
+        ReleaseCapture();
+        return true;
+    case WM_CAPTURECHANGED:
+        // Also reached when another window takes the mouse; the value shown is the one that is kept.
+        sliderDrag={};
+        notify(TB_ENDTRACK);
+        return true;
+    }
+    return false;
+}
+
 LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     const bool mediaTrack=app.panel==Panel::media&&hwnd==app.slider;
@@ -156,7 +210,11 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         });
         EndPaint(hwnd,&ps);return 0;
     }
-    if(msg==WM_NCDESTROY){RemoveWindowSubclass(hwnd,sliderSkin,key);return DefSubclassProc(hwnd,msg,w,l);}
+    if(msg==WM_NCDESTROY){
+        if(app.sliderDrag.window==hwnd)app.sliderDrag={};
+        RemoveWindowSubclass(hwnd,sliderSkin,key);
+        return DefSubclassProc(hwnd,msg,w,l);
+    }
     if(msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK)
         SendMessageW(GetAncestor(hwnd,GA_ROOT),WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
     if(mediaTrack){
@@ -188,7 +246,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
             return 0;
         }
         if(msg==WM_CANCELMODE&&GetCapture()==hwnd)ReleaseCapture();
-    }
+    }else if(!centerSlider&&app.sliderDragInput(hwnd,msg,l))return 0;
     const auto result=DefSubclassProc(hwnd,msg,w,l);
     if(stepped&&IsWindow(hwnd)&&app.animationsEnabled()){
         const int after=position();
