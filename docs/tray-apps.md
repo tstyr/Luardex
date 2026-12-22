@@ -13,10 +13,22 @@
 - もともと表示していたタスクバーは隠しません。
 - バーの右クリック「標準タスクバーを一時表示」、Ctrl+Alt+Shift+F12、`--restore-windows` は復旧操作のため、表示したままにします。一時表示の途中でこれらを実行した場合も、隠し直しを取りやめます。
 
+### 隠れている常駐アプリ
+
+Windowsがタスクバーに出していない常駐アプリも、「•••」の一覧に「非表示」の印を付けて並べます。標準の隠しアイコン一覧を開かなくても、どのアプリが常駐しているかを確認できます。この行はトップバーのアイコン枠には入りません。選ぶと標準タスクバーを一時表示し、標準の隠しアイコン一覧を開きます。アプリのメニューや操作は、そこからWindowsで行います。標準の一覧がすでに開いている場合は、閉じずにそのまま使います。
+
+この行は、Windowsが通知領域のアイコンごとに記録している `HKCU\Control Panel\NotifyIconSettings` を読み取って作る推定です。キーは読み取りだけで、書き換えません。
+
+- 実行中で、タスクバーに表示する設定になっていないアプリだけを並べます。名前はWindowsが記録した説明の1行目、なければ実行ファイルの説明を使い、画像はWindowsが記録した最後のアイコンを使います。
+- Windowsフォルダー内のアプリ（Windows Updateや「ハードウェアの安全な取り外し」など）は除きます。表示中か隠れているかを正しく判別できないためです。
+- Explorerが同じ名前の項目を公開している場合や、標準の隠しアイコン一覧が開いている間は、Explorerの項目を使います。
+- 実行中でもアイコンを出していないアプリや、同じ実行ファイルから複数のアイコンを出すアプリは、実際の一覧と違って見えることがあります。
+- 読み取りは「•••」を開いたときだけ行います。定期取得では前回の結果を使います。
+
 ## Windows側の取得範囲
 
 Explorerの通知領域と、開いているときの標準の隠しアイコン一覧を調べます。アプリの登録項目をUI Automationから照合し、Explorerが描画した画像を取れた項目にアイコンを表示します。画像が取得できない項目は、Windowsから名前を取得できれば一覧に表示します。Windows 11 Build 26300では標準タスクバーを非表示にすると、Explorerがトレイ項目を公開しなくなります。既定のタスクバー非表示を使う場合は「•••」から標準タスクバーを表示してください。標準の隠しアイコン一覧が閉じている場合や、Explorerの構成によって項目や画像を取得できない場合も、標準の通知領域を使えます。取得できない操作には標準の通知領域を表示するボタンを用意しています。
 
 取得は専用のワーカーで行い、Explorerのアクセシビリティイベントと表示状態の変化をまとめて処理します。Explorerがイベントを出さない変更を補うため、標準タスクバーが見えている間は15秒間隔、標準の隠しアイコン一覧が開いている間は2.5秒間隔で再取得します。標準の通知領域が非表示の間は定期取得を行いません。「•••」を開いたときにも取得します。Explorer自身の一覧に変更が反映されない場合、DesktopExtensionでも古い表示が残ることがあります。Explorerが公開する `Invoke` を実行する直前に対象を照合します。標準タスクバーの表示には、既存の復旧経路を使います。 [通知領域のWindows API](https://learn.microsoft.com/windows/win32/shell/notification-area) · [閉じた隠しアイコン一覧の制約](https://devblogs.microsoft.com/oldnewthing/20250929-00/?p=111637) · [UI Automationのスレッド処理](https://learn.microsoft.com/windows/win32/winauto/uiauto-threading) · [ウィンドウ画像の取得](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-printwindow)
 
-CTestの `tray-apps` はアイコンの生成・透過描画と比較を確認します。`TrayAppScenario.exe --interactive [件数]` は実際の通知領域に検証用アイコンを登録します。`--command modify <ID>`、`--command remove <ID>`、`--command quit` で状態を変えられます。別プロセスの `--observe <ID>` では追加、削除、名前と画像の更新を個別に記録します。更新を確認できない場合は非ゼロで終了します。 [Issue #67](https://github.com/tstyr/DesktopExtension/issues/67)
+CTestの `tray-apps` はアイコンの生成・透過描画と比較を確認します。`tray-registry` は隠れている常駐アプリの絞り込み（表示設定、実行中、Windowsフォルダー、重複、Explorerの項目との照合）と、記録された説明の整形を確認します。`TrayAppScenario.exe --interactive [件数]` は実際の通知領域に検証用アイコンを登録します。`--command modify <ID>`、`--command remove <ID>`、`--command quit` で状態を変えられます。別プロセスの `--observe <ID>` では追加、削除、名前と画像の更新を個別に記録します。更新を確認できない場合は非ゼロで終了します。 [Issue #67](https://github.com/tstyr/DesktopExtension/issues/67)
