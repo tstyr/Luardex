@@ -262,7 +262,6 @@ void App::changePanel(bool changingTab) {
     if(panel==Panel::tray){
         trayPage=0;
         SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
-        trayApps.refresh();
     }
     if(panel==Panel::notice&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     if(panel==Panel::media)SetTimer(bar,mediaTimer,230,nullptr);
@@ -294,6 +293,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
         if(auto button=moduleButton(module))InvalidateRect(button,nullptr,FALSE);
     }
     if(next==requestedPanel&&!full)return;
+    if(next==Panel::tray)trayApps.refreshHidden();
     requestedPanel=next;
     requestedControlPage=detailPage;
     dismissAfter=ticks()+300;

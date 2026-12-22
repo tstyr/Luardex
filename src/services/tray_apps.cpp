@@ -1,5 +1,6 @@
 #include "services/tray_apps.h"
 #include "services/tray_icon_render.h"
+#include "services/tray_registry.h"
 
 #include <uiautomation.h>
 #include <deque>
@@ -12,7 +13,7 @@ namespace dx {
 namespace {
 constexpr size_t maxItems=48;
 constexpr DWORD scanSpacing=150;
-constexpr DWORD visibleTrayRefresh=15000, visibleOverflowRefresh=2500;
+constexpr DWORD visibleTrayRefresh=15000, visibleOverflowRefresh=2500, openRetry=150, openPatience=2500;
 constexpr wchar_t trayIconId[]=L"NotifyItemIcon";
 
 BITMAPINFO bitmapInfo(int width,int height){
@@ -45,6 +46,8 @@ struct TrayWorkerState {
     UINT changed{};
     HANDLE wake{};
     bool scan=true,quit{},workerFailed{};
+    bool hiddenScan{};            // read the recorded icons at the next scan
+    ULONGLONG openOverflowUntil{}; // keep trying to open the standard hidden icons until then
     unsigned long long generation{};
     std::deque<TrayItem> actions;
     std::shared_ptr<const TraySnapshot> snapshot;
@@ -56,7 +59,7 @@ bool sameSnapshot(const TraySnapshot& before,const TraySnapshot& after){
     for(size_t i=0;i<before.items.size();++i){
         const auto& a=before.items[i];const auto& b=after.items[i];
         if(a.id!=b.id||a.source!=b.source||a.name!=b.name||a.help!=b.help||a.invokable!=b.invokable||
-            bool(a.icon)!=bool(b.icon)||(a.icon&&!a.icon->sameImage(*b.icon)))return false;
+            a.hidden!=b.hidden||bool(a.icon)!=bool(b.icon)||(a.icon&&!a.icon->sameImage(*b.icon)))return false;
     }
     return true;
 }
@@ -73,6 +76,7 @@ bool isOverflow(HWND window){
 DWORD windowProcess(HWND window){
     DWORD process{};if(window)GetWindowThreadProcessId(window,&process);return process;
 }
+
 
 thread_local TrayWorkerState* eventWorker{};
 void CALLBACK shellWindowEvent(HWINEVENTHOOK,DWORD,HWND hwnd,LONG object,LONG child,DWORD,DWORD){
@@ -242,6 +246,18 @@ public:
         value.vt=VT_I4;
         value.lVal=UIA_ImageControlTypeId;
         automation_->CreatePropertyCondition(UIA_ControlTypePropertyId,value,&imageCondition_);
+        // The standard "show hidden icons" button shares its ID and class with the input indicator.
+        ComPtr<IUIAutomationCondition> systemId,normalButton;
+        VARIANT text{};
+        text.vt=VT_BSTR;
+        text.bstrVal=SysAllocString(L"SystemTrayIcon");
+        if(text.bstrVal)automation_->CreatePropertyCondition(UIA_AutomationIdPropertyId,text,&systemId);
+        VariantClear(&text);
+        text.vt=VT_BSTR;
+        text.bstrVal=SysAllocString(L"SystemTray.NormalButton");
+        if(text.bstrVal)automation_->CreatePropertyCondition(UIA_ClassNamePropertyId,text,&normalButton);
+        VariantClear(&text);
+        if(systemId&&normalButton)automation_->CreateAndCondition(systemId.Get(),normalButton.Get(),&chevronCondition_);
         if(SUCCEEDED(automation_->CreateCacheRequest(&properties_))){
             properties_->AddProperty(UIA_NamePropertyId);
             properties_->AddProperty(UIA_HelpTextPropertyId);
@@ -264,6 +280,54 @@ public:
         read(primary_,result);
         read(overflow_,result);
         return result;
+    }
+
+    bool overflowOpen() const {return overflow_.element&&IsWindowVisible(overflow_.hwnd);}
+
+    // Presses the standard "show hidden icons" button. It is the button of that ID and class without an
+    // image of its own (the input indicator has one), left of every notification icon. Names are localized,
+    // so they are not used. Returns true once the list is open or the button was pressed, false to try again.
+    bool openOverflow(const TrayWorkerState& state,unsigned long long generation){
+        if(!chevronCondition_||!trayCondition_)return false;
+        reconnect();
+        if(overflowOpen())return true;
+        if(!primary_.element||!IsWindowVisible(primary_.hwnd))return false;
+        LONG firstIcon=LONG_MAX;
+        if(const auto icons=findIcons(primary_)){
+            int count{};
+            icons->get_Length(&count);
+            for(int i=0;i<count;++i){
+                ComPtr<IUIAutomationElement> icon;
+                RECT box{};
+                if(SUCCEEDED(icons->GetElement(i,&icon))&&icon&&SUCCEEDED(icon->get_CurrentBoundingRectangle(&box))&&
+                    width(box)>0)firstIcon=std::min(firstIcon,box.left);
+            }
+        }
+        ComPtr<IUIAutomationElementArray> buttons;
+        if(FAILED(primary_.element->FindAll(TreeScope_Descendants,chevronCondition_.Get(),&buttons))||!buttons)return false;
+        int count{};
+        buttons->get_Length(&count);
+        ComPtr<IUIAutomationElement> chevron;
+        LONG chevronLeft=LONG_MAX;
+        for(int i=0;i<count;++i){
+            ComPtr<IUIAutomationElement> button,image;
+            RECT box{};
+            BOOL offscreen=TRUE;
+            if(FAILED(buttons->GetElement(i,&button))||!button||FAILED(button->get_CurrentBoundingRectangle(&box))||
+                width(box)<=0||FAILED(button->get_CurrentIsOffscreen(&offscreen))||offscreen||box.right>firstIcon)continue;
+            if(imageCondition_&&SUCCEEDED(button->FindFirst(TreeScope_Children,imageCondition_.Get(),&image))&&image)continue;
+            if(box.left<chevronLeft){chevronLeft=box.left;chevron=button;}
+        }
+        ComPtr<IUIAutomationInvokePattern> pattern;
+        if(!chevron||FAILED(chevron->GetCurrentPatternAs(UIA_InvokePatternId,IID_PPV_ARGS(&pattern)))||!pattern)return false;
+        {
+            std::lock_guard lock(state.mutex);
+            if(!state.owner||state.generation!=generation)return true;
+        }
+        // The button is pressed once only. A press that reports a failure may still have opened the list,
+        // and a second one would close it. The taskbar shown for this stays usable either way.
+        pattern->Invoke();
+        return true;
     }
 
     DWORD refreshInterval() const {
@@ -396,13 +460,48 @@ private:
         }
     }
     ComPtr<IUIAutomation> automation_;
-    ComPtr<IUIAutomationCondition> trayCondition_,imageCondition_;
+    ComPtr<IUIAutomationCondition> trayCondition_,imageCondition_,chevronCondition_;
     ComPtr<IUIAutomationCacheRequest> properties_,eventCache_;
     ComPtr<AutomationEvents> events_;
     AutomationRoot primary_,overflow_;
     DWORD explorer_{};
     HWINEVENTHOOK hook_{};
 };
+
+// The recorded icons of running apps that the taskbar does not show. Nothing read here is logged.
+std::vector<TrayItem> readHiddenItems(){
+    auto entries=readRegisteredTrayIcons();
+    const auto running=runningExecutables();
+    const auto windows=windowsFolder();
+    for(auto& entry:entries){
+        const bool candidate=!entry.promoted&&!insideFolder(entry.path,windows)&&
+            std::ranges::any_of(running,[&](const std::wstring& path){return sameText(path,entry.path);});
+        // Only these need a name, which may read the file's description.
+        if(candidate)entry.name=registeredTrayName(entry);
+    }
+    std::vector<TrayItem> result;
+    for(const auto index:hiddenTrayEntries(entries,running,windows,{})){
+        if(result.size()>=maxItems)break;
+        auto& entry=entries[index];
+        TrayItem item{std::move(entry.name),{},false,{},decodeTraySnapshot(entry.snapshot),nullptr};
+        item.hidden=true;
+        result.push_back(std::move(item));
+    }
+    return result;
+}
+
+// Hidden rows follow Explorer's own items, without those Explorer already lists under the same name.
+// While the standard list of hidden icons is open, Explorer lists them itself.
+void addHiddenItems(TraySnapshot& snapshot,const std::vector<TrayItem>& hidden,bool overflowOpen){
+    if(overflowOpen)return;
+    std::vector<std::wstring> listed;
+    for(const auto& item:snapshot.items)listed.push_back(item.name);
+    for(const auto& item:hidden){
+        if(snapshot.items.size()>=maxItems)break;
+        if(std::ranges::any_of(listed,[&](const std::wstring& name){return startsWithText(name,item.name);}))continue;
+        snapshot.items.push_back(item);
+    }
+}
 
 void reportUnavailable(TrayWorkerState& state){
     std::lock_guard lock(state.mutex);
@@ -414,8 +513,10 @@ void reportUnavailable(TrayWorkerState& state){
 void workerLoop(const std::shared_ptr<TrayWorkerState>& state){
     std::unique_ptr<TrayReader> reader;
     ULONGLONG nextScan{},refreshAt{};
+    std::vector<TrayItem> hidden;
     while(true){
-        bool active{},scan{};
+        bool active{},scan{},readHidden{};
+        ULONGLONG openUntil{};
         std::deque<TrayItem> actions;
         DWORD timeout=INFINITE;
         unsigned long long generation{};
@@ -427,9 +528,11 @@ void workerLoop(const std::shared_ptr<TrayWorkerState>& state){
             if(active){
                 actions.swap(state->actions);
                 const auto now=ticks();
+                openUntil=state->openOverflowUntil;
                 if((state->scan&&now>=nextScan)||(refreshAt&&now>=refreshAt)){
                     scan=true;
                     state->scan=false;
+                    readHidden=std::exchange(state->hiddenScan,false);
                 }else{
                     if(state->scan)timeout=static_cast<DWORD>(nextScan-now);
                     if(refreshAt)timeout=std::min(timeout,static_cast<DWORD>(refreshAt-now));
@@ -438,6 +541,7 @@ void workerLoop(const std::shared_ptr<TrayWorkerState>& state){
         }
         if(!active){
             reader.reset();
+            hidden.clear();
             nextScan=refreshAt=0;
         }else if(!reader){
             reader=std::make_unique<TrayReader>(state);
@@ -452,8 +556,20 @@ void workerLoop(const std::shared_ptr<TrayWorkerState>& state){
                 if(state->generation==generation)state->post(1);
             }
         }
+        if(active&&openUntil){
+            // The taskbar shown for this may take a moment before Explorer lists its buttons.
+            const bool opened=reader->openOverflow(*state,generation);
+            std::lock_guard lock(state->mutex);
+            if(state->openOverflowUntil==openUntil&&(opened||ticks()>=openUntil)){
+                state->openOverflowUntil=0;
+                if(opened)state->scan=true;
+                if(!opened&&state->generation==generation)state->post(1);
+            }else if(!opened)timeout=std::min<DWORD>(timeout,openRetry);
+        }
         if(scan){
+            if(readHidden)hidden=readHiddenItems();
             auto updated=std::make_shared<TraySnapshot>(reader->scan());
+            addHiddenItems(*updated,hidden,reader->overflowOpen());
             const auto now=ticks();
             const auto interval=reader->refreshInterval();
             nextScan=now+scanSpacing;
@@ -522,9 +638,25 @@ void TrayApps::stop(){
     ++state_->generation;
     if(!state_->workerFailed)state_->snapshot.reset();
     state_->actions.clear();
+    state_->openOverflowUntil=0;
     SetEvent(state_->wake);
 }
 void TrayApps::refresh(){if(state_)state_->refresh();}
+void TrayApps::refreshHidden(){
+    if(!state_)return;
+    {
+        std::lock_guard lock(state_->mutex);
+        state_->hiddenScan=true;
+    }
+    state_->refresh();
+}
+void TrayApps::openHiddenIcons(){
+    if(!state_)return;
+    std::lock_guard lock(state_->mutex);
+    if(!state_->owner||state_->workerFailed)return;
+    state_->openOverflowUntil=ticks()+openPatience;
+    SetEvent(state_->wake);
+}
 void TrayApps::invoke(const TrayItem& item){
     if(!state_)return;
     std::lock_guard lock(state_->mutex);
