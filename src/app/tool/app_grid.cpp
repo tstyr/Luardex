@@ -875,7 +875,12 @@ void App::launchGridApp(AppItem item) {
     if(item.kind==AppKind::plugin){
         // Only the plugin that offered the row is told its id. The app launches nothing for it.
         const auto* row=searchRow(item.target);
-        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        if(row&&row->quickAction){
+            // Copied: running it may rebuild the rows. The launcher stays, so that the row can say how it went.
+            const auto plugin=row->plugin,action=row->id;
+            runPluginQuickAction(plugin,action);
+            refreshPluginSearch();
+        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
         return;
     }
     if(!launchTarget(item.target))return;
