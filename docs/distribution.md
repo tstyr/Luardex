@@ -22,7 +22,7 @@
 
 ## 版
 
-版は [cmake/LuardexVersion.cmake](../cmake/LuardexVersion.cmake) の `LUARDEX_VERSION` だけに書きます。実行ファイルの版情報と更新の比較はここから生成します。プレリリースの末尾の番号が 4 番目のファイル版になります（`0.1.0-alpha.6` は `0.1.0.6`）。プレリリースのない版の 4 番目は 65535 です。設定画面の表示文字列とプラグインの `minHostVersion` の基準（`plugin_manifest.h`）は、まだ手で合わせます。
+版は [cmake/LuardexVersion.cmake](../cmake/LuardexVersion.cmake) の `LUARDEX_VERSION` だけに書きます。実行ファイルの版情報と更新の比較はここから生成します。プレリリースの末尾の番号が 4 番目のファイル版になります（`0.1.0-alpha.6` は `0.1.0.6`）。プレリリースのない版の 4 番目は 65535 です。設定画面の表示文字列と、プラグインへ伝える版（`plugin_manifest.h`）は、まだ手で合わせます。後者は版の定義とずれると CTest `plugin-host` が失敗します。
 
 比較は [SemVer 2.0.0](https://semver.org/lang/ja/) の順序で、現在の版より新しい場合だけ更新します。古い版へ戻るのは、インストール済みの直前の版へのロールバックだけです。
 
