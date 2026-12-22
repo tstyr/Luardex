@@ -160,7 +160,8 @@ void App::requestFiles(const std::wstring& input) {
 
 void App::fillResults() {
     if(toolType==Tool::apps){filterGrid();return;}
-    if(!toolList)return;
+    // A closing window keeps the rows it shows; refilling would also ask plugins about text it gave up.
+    if(!toolList||toolClosing)return;
     std::vector<AppItem> entries;
     {std::lock_guard lock(index.mutex);entries=index.apps;indexReady=index.ready;}
     const auto query=windowText(find);

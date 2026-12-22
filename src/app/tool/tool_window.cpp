@@ -90,6 +90,7 @@ void App::showTool(Tool type) {
 
 void App::closeTool() {
     if(!tool||toolClosing)return;
+    KillTimer(bar,searchTimer);
     endPluginSearch();
     endToolFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);

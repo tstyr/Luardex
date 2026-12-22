@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Luardex v0 search result",
+  "description": "The result of the search request. The host also checks that ids are unique, and refuses the whole answer when any part does not fit.",
+  "type": "object",
+  "properties": {
+    "results": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9._-]{1,32}$"},
+          "title": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+          "description": {"type": "string", "minLength": 1, "maxLength": 160, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+          "category": {"type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"},
+          "glyph": {"type": "string", "pattern": "^[\\ue000-\\uf8ff]$"}
+        },
+        "required": ["id", "title"]
+      }
+    }
+  },
+  "required": ["results"]
+}

@@ -9,7 +9,7 @@ constexpr size_t searchRowsMax=16; // Over all plugins; one plugin may offer lua
 
 // Sends the typed text to the plugins that may be given it. Text still being composed is not sent.
 void App::askSearchPlugins(const std::wstring& query) {
-    if(!plugins||query==pluginQuery||composingLauncherText(find))return;
+    if(!plugins||toolClosing||query==pluginQuery||composingLauncherText(find))return;
     pluginQuery=query;
     pluginQueryGeneration=plugins->setSearch(query);
 }
