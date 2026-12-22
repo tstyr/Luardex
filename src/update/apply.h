@@ -28,6 +28,8 @@ struct Transaction {
 std::optional<Transaction> readTransaction(const Layout& layout);
 // A transaction was started and did not reach its end.
 bool interrupted(const Layout& layout);
+// Copies the settings an update could rewrite to updates\snapshots\<name>, replacing an older copy.
+bool snapshotSettings(const Layout& layout, const std::filesystem::path& data, const std::wstring& name);
 // Applies the staged version of the stored offer. The application is started again either way: the
 // new version if it reports healthy, else the one that was running.
 Status applyUpdate(Environment& environment, Platform& platform);
