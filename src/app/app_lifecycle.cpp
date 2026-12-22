@@ -68,6 +68,7 @@ void App::init() {
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }
     SetTimer(bar,tickTimer,1000,nullptr);
