@@ -51,9 +51,7 @@ bool copySettings(const fs::path& from, const fs::path& to) {
     return ok;
 }
 bool takeSnapshot(const Environment& environment, const std::wstring& name) {
-    const auto folder = environment.layout.snapshots() / name;
-    return noReparsePoints(environment.layout.root, folder) && removeTree(folder) && makeDirectories(folder) &&
-        copySettings(environment.data, folder);
+    return snapshotSettings(environment.layout, environment.data, name);
 }
 bool restoreSnapshot(const Environment& environment, const std::wstring& name) {
     const auto folder = environment.layout.snapshots() / name;
@@ -190,6 +188,11 @@ struct Run {
         return finish(State::completed, transaction.manual ? L"前の版に戻しました" : L"更新しました");
     }
 };
+}
+bool snapshotSettings(const Layout& layout, const fs::path& data, const std::wstring& name) {
+    const auto folder = layout.snapshots() / name;
+    return noReparsePoints(layout.root, folder) && removeTree(folder) && makeDirectories(folder) &&
+        copySettings(data, folder);
 }
 std::optional<Transaction> readTransaction(const Layout& layout) {
     const auto record = readRecord(layout.transactionState());

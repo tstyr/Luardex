@@ -1,0 +1,296 @@
+// Installing, repairing, updating and removing in a scratch directory. Menus, the desktop, the data
+// folder and the registry keys are all the test's own. Arguments: scratch folder, the stand-in
+// application and the launcher.
+#include "test_support.h"
+#include "setup/setup.h"
+#include "update/files.h"
+#include "core/data_profile.h"
+#include <shellapi.h>
+#include <winrt/base.h>
+#include <fstream>
+
+using namespace dx::update;
+using namespace dx::setup;
+namespace fs = std::filesystem;
+using fs::path;
+
+namespace {
+path scratch, testApp, launcher;
+
+void write(const path& file, const std::string& bytes) {
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << bytes;
+}
+std::string read(const path& file) { return readSmallFile(file, 1 << 24).value_or("<missing>"); }
+
+struct FakePlatform : Platform {
+    bool stops{true};
+    int calls{};
+    bool stop(std::wstring& error) override {
+        ++calls;
+        if (!stops) error = L"still running";
+        return stops;
+    }
+    bool probe(const path&, std::wstring&) override { return false; }
+    bool launch(const path&) override { return false; }
+};
+struct Crash {};
+
+const std::wstring registry = L"Software\\LuardexSetupTest\\" + std::to_wstring(GetCurrentProcessId());
+std::wstring registryText(const std::wstring& key, const wchar_t* name) {
+    wchar_t text[2048]{};
+    DWORD size = sizeof(text);
+    return RegGetValueW(HKEY_CURRENT_USER, (registry + L"\\" + key).c_str(), name, RRF_RT_REG_SZ, nullptr, text,
+        &size) == ERROR_SUCCESS ? text : L"";
+}
+
+struct World {
+    path base, root;
+    Places places;
+    FakePlatform platform;
+    World(const char* name) {
+        base = test::freshDirectory(scratch, name);
+        root = base / L"programs dir" / L"Luardex";
+        places.product = L"Luardex Test " + test::widen(name);
+        places.registry = registry;
+        places.programs = base / L"menu";
+        places.desktop = base / L"desktop";
+        places.data = base / L"data";
+        write(places.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"original\"}");
+        write(places.data / L"plugins" / L"sample" / L"plugin.exe", "plugin program");
+    }
+    Payload payload(const std::wstring& version) {
+        const auto folder = base / L"payload" / version;
+        write(folder / L"about.txt", test::narrow(version));
+        const std::vector<PackSource> parts{{L"Luardex.exe", testApp}, {L"LuardexUpdater.exe", testApp},
+            {L"about.txt", folder / L"about.txt"}, {launcherEntry, launcher}};
+        std::wstring error;
+        CHECK(writePackage(folder / L"payload.zip", parts, error));
+        Payload result{folder / L"payload.zip", {}, version};
+        for (const auto& part : parts) result.files.push_back(*describeFile(part.name, part.file));
+        return result;
+    }
+    path self() {
+        const auto file = base / L"download" / L"LuardexSetup.exe";
+        if (!fs::exists(file)) write(file, "the installer");
+        return file;
+    }
+    Report put(const std::wstring& version, const Choices& choices = {}, const Fault& fault = {}) {
+        return install(places, root, payload(version), choices, platform, self(), fault);
+    }
+    Report remove(bool deleteData = false) { return uninstall(places, root, deleteData, platform, self()); }
+    std::wstring current() { const auto i = readInstallation(Layout{root}); return i ? i->current : L""; }
+    std::wstring previous() { const auto i = readInstallation(Layout{root}); return i ? i->previous : L""; }
+    bool intact() {
+        const auto folder = Layout{root}.version(current());
+        const auto files = readFileList(folder);
+        std::wstring error;
+        return files && verifyFiles(folder, *files, error);
+    }
+    path startLink() { return places.programs / (places.product + L".lnk"); }
+    path desktopLink() { return places.desktop / (places.product + L".lnk"); }
+    std::wstring runValue() { return registryText(L"Run", places.product.c_str()); }
+    std::wstring registered(const wchar_t* name) { return registryText(L"Uninstall\\" + places.product, name); }
+    bool dataKept() {
+        return read(places.data / L"settings.json").find("original") != std::string::npos &&
+            read(places.data / L"plugins" / L"sample" / L"plugin.exe") == "plugin program";
+    }
+};
+
+void installingAndRepairing() {
+    World world("install");
+    auto report = world.put(L"0.1.0");
+    CHECK(report.outcome == Outcome::ok);
+    if (report.outcome != Outcome::ok) std::printf("%s\n", test::narrow(report.message).c_str());
+    CHECK(world.platform.calls == 0); // Nothing was there to stop.
+    CHECK(world.current() == L"0.1.0" && world.previous().empty() && world.intact());
+    CHECK(sha256Hex(read(world.root / L"Luardex.exe")) == sha256Hex(read(launcher)));
+    CHECK(read(world.root / L"LuardexSetup.exe") == "the installer");
+    CHECK(!fs::exists(Layout{world.root}.version(L"0.1.0") / L"launcher"));
+    CHECK(fs::exists(world.startLink()) && !fs::exists(world.desktopLink()) && world.runValue().empty());
+    CHECK(world.registered(L"DisplayVersion") == L"0.1.0");
+    CHECK(world.registered(L"InstallLocation") == world.root.wstring());
+    CHECK(world.registered(L"UninstallString") == L"\"" + (world.root / L"LuardexSetup.exe").wstring() +
+        L"\" --uninstall");
+    CHECK(registeredRoot(world.places) == world.root);
+
+    // Choices are kept by a later run that says nothing about them, and repairing restores files.
+    CHECK(world.put(L"0.1.0", {false, true, true}).outcome == Outcome::ok);
+    CHECK(!fs::exists(world.startLink()) && fs::exists(world.desktopLink()));
+    CHECK(world.runValue() == L"\"" + (world.root / L"Luardex.exe").wstring() + L"\"");
+    write(Layout{world.root}.version(L"0.1.0") / L"about.txt", "damaged");
+    fs::remove(Layout{world.root}.version(L"0.1.0") / L"files.list");
+    fs::remove(world.root / L"Luardex.exe");
+    write(world.places.data / L"update-trust.state", "junk");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok && world.intact());
+    CHECK(fs::exists(world.root / L"Luardex.exe") && !fs::exists(world.places.data / L"update-trust.state"));
+    CHECK(!fs::exists(world.startLink()) && fs::exists(world.desktopLink()) && !world.runValue().empty());
+    CHECK(world.put(L"0.1.0", {true, false, false}).outcome == Outcome::ok);
+    CHECK(fs::exists(world.startLink()) && !fs::exists(world.desktopLink()) && world.runValue().empty());
+    CHECK(world.dataKept() && world.previous().empty());
+
+    // The launcher at the root starts what was installed.
+    std::wstring command = L"\"" + (world.root / L"Luardex.exe").wstring() + L"\" --exit";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    DWORD code = 100;
+    if (CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &child)) {
+        if (WaitForSingleObject(child.hProcess, 15000) == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+    }
+    CHECK(code == 7);
+}
+
+// The commands the installer registers have to be accepted by the programs they start.
+void developmentProfile() {
+    World world("dev");
+    world.places.development = true;
+    CHECK(world.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+    CHECK(world.runValue() == L"\"" + (world.root / L"Luardex.exe").wstring() + L"\" --dev-profile");
+    const auto command = world.registered(L"QuietUninstallString");
+    int count{};
+    const auto parts = CommandLineToArgvW(command.c_str(), &count);
+    std::vector<std::wstring> arguments;
+    for (int i = 1; parts && i < count; ++i) arguments.emplace_back(parts[i]);
+    if (parts) LocalFree(parts);
+    CHECK(dx::takeDataProfile(arguments) == dx::DataProfile::development);
+    CHECK((arguments == std::vector<std::wstring>{L"--uninstall", L"--silent"}));
+    CHECK(world.remove().outcome == Outcome::ok);
+}
+
+void updatingOver() {
+    World world("upgrade");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && world.platform.calls == 1);
+    CHECK(read(Layout{world.root}.snapshots() / L"0.2.0" / L"settings.json").find("original") != std::string::npos);
+    CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+    CHECK(world.previous() == L"0.2.0" && !fs::exists(Layout{world.root}.version(L"0.1.0")));
+
+    auto report = world.put(L"0.2.0");
+    CHECK(report.outcome == Outcome::newer && world.current() == L"0.3.0");
+    CHECK(world.put(L"0.2.0", {{}, {}, {}, true}).outcome == Outcome::ok);
+    CHECK(world.current() == L"0.2.0" && world.previous() == L"0.3.0");
+
+    world.platform.stops = false;
+    report = world.put(L"0.4.0");
+    CHECK(report.outcome == Outcome::running && report.message == L"still running");
+    CHECK(world.current() == L"0.2.0" && !fs::exists(Layout{world.root}.version(L"0.4.0")) && world.intact());
+    CHECK(world.dataKept());
+}
+
+void interruptions() {
+    for (const char* point : {"extract", "staged", "placed", "switched"}) {
+        World world(("cut-" + std::string(point)).c_str());
+        CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+        bool crashed = false;
+        try {
+            world.put(L"0.2.0", {}, [&](const char* at) { if (std::string_view(at) == point) throw Crash{}; });
+        } catch (const Crash&) { crashed = true; }
+        CHECK(crashed);
+        CHECK(world.current() == (std::string_view(point) == "switched" ? L"0.2.0" : L"0.1.0") && world.intact());
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+        CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && world.intact() && world.dataKept());
+    }
+    // A first install that was cut off can simply be run again.
+    World world("cut-first");
+    bool crashed = false;
+    try { world.put(L"0.1.0", {}, [](const char* at) { if (std::string_view(at) == "placed") throw Crash{}; }); }
+    catch (const Crash&) { crashed = true; }
+    CHECK(crashed && world.current().empty());
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok && world.intact());
+}
+
+void refusedDirectories() {
+    World world("directories");
+    std::wstring error;
+    CHECK(acceptableRoot(world.places, world.base / L"new", error));
+    for (const path& bad : {path(L"C:\\"), path(L"relative\\Luardex"), path(L"\\\\server\\share\\Luardex"),
+             world.places.data, world.places.data / L"program", world.base, world.base / L"a%b",
+             world.base / L"sub" / L".." / L"x", world.base / std::wstring(200, L'x')})
+        CHECK(!acceptableRoot(world.places, bad, error) && !error.empty());
+
+    write(world.root / L"mine.txt", "mine");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::failed && !fs::exists(world.root / L"versions"));
+    CHECK(world.remove(true).outcome == Outcome::failed && read(world.root / L"mine.txt") == "mine");
+    CHECK(world.dataKept());
+    fs::remove(world.root / L"mine.txt");
+    // Folders with the right names are not an installation.
+    write(world.root / L"versions" / L"thesis.txt", "mine");
+    CHECK(world.remove().outcome == Outcome::failed && read(world.root / L"versions" / L"thesis.txt") == "mine");
+    CHECK(world.platform.calls == 0);
+    fs::remove_all(world.root);
+
+    // A junction inside the directory leads writes nowhere.
+    const auto outside = world.base / L"outside";
+    write(outside / L"precious.txt", "precious");
+    fs::create_directories(world.root);
+    const auto junction = L"cmd /d /c mklink /J \"" + (world.root / L"updates").wstring() + L"\" \"" +
+        outside.wstring() + L"\" >nul";
+    CHECK(_wsystem(junction.c_str()) == 0 && isReparsePoint(world.root / L"updates"));
+    CHECK(world.put(L"0.1.0").outcome == Outcome::failed);
+    CHECK(read(outside / L"precious.txt") == "precious" &&
+        std::distance(fs::directory_iterator(outside), fs::directory_iterator()) == 1);
+}
+
+void removing() {
+    World world("remove");
+    CHECK(world.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    world.platform.stops = false;
+    CHECK(world.remove().outcome == Outcome::running && world.intact() && fs::exists(world.startLink()));
+    world.platform.stops = true;
+    // What the user put next to the installation stays, and a junction is not followed.
+    const auto outside = world.base / L"outside";
+    write(outside / L"precious.txt", "precious");
+    const auto junction = L"cmd /d /c mklink /J \"" + (Layout{world.root}.versions() / L"linked").wstring() +
+        L"\" \"" + outside.wstring() + L"\" >nul";
+    CHECK(_wsystem(junction.c_str()) == 0);
+    write(world.root / L"note.txt", "mine");
+    CHECK(world.remove().outcome == Outcome::ok);
+    CHECK(read(outside / L"precious.txt") == "precious" && read(world.root / L"note.txt") == "mine");
+    CHECK(!fs::exists(world.root / L"versions") && !fs::exists(world.root / L"updates") &&
+        !fs::exists(world.root / L"Luardex.exe") && !fs::exists(world.root / L"install.state") &&
+        !fs::exists(world.root / L"LuardexSetup.exe"));
+    CHECK(!fs::exists(world.startLink()) && !fs::exists(world.desktopLink()) && world.runValue().empty());
+    CHECK(world.registered(L"DisplayName").empty() && !registeredRoot(world.places));
+    CHECK(world.dataKept());
+
+    fs::remove(world.root / L"note.txt");
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    CHECK(world.remove(true).outcome == Outcome::ok);
+    CHECK(!fs::exists(world.root) && !fs::exists(world.places.data));
+
+    // Removing one copy leaves what belongs to another: entries of the same name lead there now.
+    World two("two");
+    CHECK(two.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+    const auto first = two.root;
+    two.root = two.base / L"second";
+    CHECK(two.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+    const auto second = two.root;
+    two.root = first;
+    CHECK(two.remove().outcome == Outcome::ok && !fs::exists(first));
+    CHECK(fs::exists(two.startLink()) && fs::exists(two.desktopLink()));
+    CHECK(two.runValue() == L"\"" + (second / L"Luardex.exe").wstring() + L"\"");
+    CHECK(registeredRoot(two.places) == second);
+}
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 4) return 2;
+    winrt::init_apartment(winrt::apartment_type::single_threaded);
+    scratch = path(argv[1]).make_preferred();
+    testApp = path(argv[2]).make_preferred();
+    launcher = path(argv[3]).make_preferred();
+    installingAndRepairing();
+    developmentProfile();
+    updatingOver();
+    interruptions();
+    refusedDirectories();
+    removing();
+    RegDeleteTreeW(HKEY_CURRENT_USER, registry.c_str());
+    RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LuardexSetupTest"); // Only when empty.
+    std::printf("%d failure(s)\n", test::failures);
+    return test::failures ? 1 : 0;
+}

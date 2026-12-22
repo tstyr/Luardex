@@ -1,7 +1,8 @@
 // Builds what a release carries. Signing is done by packaging/Sign-UpdateManifest.ps1.
 //
 //   LuardexPackageTool pack <archive> <name>=<file>...
-//   LuardexPackageTool manifest <out.json> <archive> <url> <version> <channel> <keyId> <sequence>
+//   LuardexPackageTool payload <folder> <name>=<file>...   what the installer carries, and payload.rc to embed it
+//   LuardexPackageToolusage: pack | payload | manifest | verify<out.json> <archive> <url> <version> <channel> <keyId> <sequence>
 //       <publishedAt> <expiresAt> <name>=<file>...
 //   LuardexPackageTool verify <manifest> <signature> <archive> <publicKey> <keyId> <urlPrefix>
 //       checks a release as an updater would, with an earlier version installed
@@ -117,6 +118,26 @@ int wmain(int argc, wchar_t** argv) {
         std::wstring error;
         if (arguments.size() < 3 || !sources(arguments, 2, parts)) return fail(L"pack: missing arguments");
         return writePackage(arguments[1], parts, error) ? 0 : fail(error);
+    }
+    if (arguments[0] == L"payload") {
+        std::vector<PackSource> parts;
+        std::wstring error;
+        if (arguments.size() < 3 || !sources(arguments, 2, parts)) return fail(L"payload: missing arguments");
+        const fs::path folder = arguments[1];
+        std::vector<PackageFile> files;
+        for (const auto& part : parts) {
+            const auto file = describeFile(part.name, part.file);
+            if (!file) return fail(L"cannot read " + part.name);
+            files.push_back(*file);
+        }
+        if (!writePackage(folder / L"payload.zip", parts, error)) return fail(error);
+        if (!writeFileList(folder, files)) return fail(L"cannot write the file list");
+        // Compiled into the installer (ids in src/setup/resource.h). Writing it anew makes the build do so.
+        const auto entry = [&](int id, const wchar_t* name) {
+            return std::to_string(id) + " RCDATA \"" + utf8((fs::absolute(folder) / name).generic_wstring()) + "\"\r\n";
+        };
+        return dx::atomicWrite(folder / L"payload.rc", "#pragma code_page(65001)\r\n" + entry(201, L"payload.zip") +
+            entry(202, L"files.list")) ? 0 : fail(L"cannot write the resource script");
     }
     if (arguments[0] == L"manifest") return manifest(arguments);
     if (arguments[0] == L"verify") return verify(arguments);

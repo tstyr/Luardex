@@ -1,0 +1,298 @@
+#include "setup/setup.h"
+#include "core/storage.h"
+#include "update/files.h"
+#include <windows.h>
+#include <shobjidl.h>
+#include <shlguid.h>
+#include <winrt/base.h>
+
+namespace dx::setup {
+namespace fs = std::filesystem;
+using namespace dx::update;
+namespace {
+// The entries an installation consists of. Nothing else in the directory is ever removed.
+constexpr const wchar_t* ownEntries[] = {L"versions", L"updates", L"install.state", L"Luardex.exe", setupName};
+
+bool same(const std::wstring& a, const std::wstring& b) {
+    return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+}
+// Whether path is directory or lies below it.
+bool within(const fs::path& path, const fs::path& directory) {
+    auto part = path.begin();
+    for (const auto& wanted : directory) {
+        if (wanted.empty()) continue;
+        if (part == path.end() || !same(part->wstring(), wanted.wstring())) return false;
+        ++part;
+    }
+    return true;
+}
+std::wstring quoted(const fs::path& path) { return L"\"" + path.wstring() + L"\""; }
+std::wstring profileArguments(const Places& places) { return places.development ? L"--dev-profile" : L""; }
+
+struct Key {
+    HKEY value{};
+    ~Key() { if (value) RegCloseKey(value); }
+};
+std::optional<std::wstring> readValue(const std::wstring& key, const wchar_t* name) {
+    wchar_t text[2048]{};
+    DWORD size = sizeof(text);
+    if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS)
+        return std::nullopt;
+    return std::wstring(text);
+}
+bool setText(HKEY key, const wchar_t* name, const std::wstring& value) {
+    return RegSetValueExW(key, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(value.c_str()),
+        static_cast<DWORD>((value.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+bool setNumber(HKEY key, const wchar_t* name, DWORD value) {
+    return RegSetValueExW(key, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value), sizeof(value)) ==
+        ERROR_SUCCESS;
+}
+bool createKey(const std::wstring& path, Key& key) {
+    return RegCreateKeyExW(HKEY_CURRENT_USER, path.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key.value,
+        nullptr) == ERROR_SUCCESS;
+}
+std::wstring uninstallKey(const Places& places) { return places.registry + L"\\Uninstall\\" + places.product; }
+std::wstring runKey(const Places& places) { return places.registry + L"\\Run"; }
+std::wstring runCommand(const Places& places, const fs::path& root) {
+    auto command = quoted(root / L"Luardex.exe");
+    if (places.development) command += L" " + profileArguments(places);
+    return command;
+}
+void removeRunValue(const Places& places) {
+    Key key;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, runKey(places).c_str(), 0, KEY_SET_VALUE, &key.value) == ERROR_SUCCESS)
+        RegDeleteValueW(key.value, places.product.c_str());
+}
+// Whether the automatic start entry starts this installation.
+bool startsThis(const Places& places, const fs::path& root) {
+    const auto command = readValue(runKey(places), places.product.c_str());
+    return command && same(*command, runCommand(places, root));
+}
+
+bool saveLink(const fs::path& link, const fs::path& target, const std::wstring& arguments) {
+    winrt::com_ptr<IShellLinkW> shell;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(shell.put()))) ||
+        FAILED(shell->SetPath(target.c_str())) || FAILED(shell->SetArguments(arguments.c_str())) ||
+        FAILED(shell->SetWorkingDirectory(target.parent_path().c_str()))) return false;
+    const auto file = shell.try_as<IPersistFile>();
+    return file && makeDirectories(link.parent_path()) && SUCCEEDED(file->Save(link.c_str(), TRUE));
+}
+// Whether the shortcut at link leads into this installation: another one of the same name is left alone.
+bool linksHere(const fs::path& link, const fs::path& root) {
+    if (!fileExists(link)) return false;
+    winrt::com_ptr<IShellLinkW> shell;
+    if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(shell.put()))))
+        return false;
+    const auto file = shell.try_as<IPersistFile>();
+    wchar_t target[MAX_PATH]{};
+    if (!file || FAILED(file->Load(link.c_str(), STGM_READ)) ||
+        FAILED(shell->GetPath(target, MAX_PATH, nullptr, SLGP_RAWPATH))) return false;
+    return same(target, (root / L"Luardex.exe").wstring());
+}
+fs::path linkIn(const fs::path& folder, const Places& places) { return folder / (places.product + L".lnk"); }
+
+bool replaceFile(const fs::path& from, const fs::path& to) {
+    return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+bool copyOver(const fs::path& from, const fs::path& to) {
+    const fs::path temporary = to.wstring() + L".new";
+    if (!CopyFileW(from.c_str(), temporary.c_str(), FALSE)) return false;
+    if (replaceFile(temporary, to)) return true;
+    DeleteFileW(temporary.c_str());
+    return false;
+}
+Report failed(const std::wstring& message) { return {Outcome::failed, message}; }
+}
+
+bool acceptableRoot(const Places& places, const fs::path& root, std::wstring& error) {
+    const auto text = root.wstring();
+    if (!root.is_absolute() || !root.has_relative_path() || text.size() > 180 || text.starts_with(L"\\\\") ||
+        text.find_first_of(L"\"%") != std::wstring::npos || root != root.lexically_normal()) {
+        error = L"インストール先には、ドライブ内のフォルダーを絶対パスで指定してください";
+        return false;
+    }
+    if (places.data.empty() || within(root, places.data) || within(places.data, root)) {
+        error = L"インストール先は、設定の保存先と別のフォルダーにしてください";
+        return false;
+    }
+    std::error_code code;
+    if (!fs::exists(root, code)) return true;
+    if (!fs::is_directory(root, code) || isReparsePoint(root)) {
+        error = L"インストール先がフォルダーではありません";
+        return false;
+    }
+    for (const auto& entry : fs::directory_iterator(root, code)) {
+        const auto name = entry.path().filename().wstring();
+        if (std::none_of(std::begin(ownEntries), std::end(ownEntries),
+                [&](const wchar_t* own) { return same(name, own); })) {
+            error = L"インストール先に別のファイルがあります。空のフォルダーを指定してください";
+            return false;
+        }
+    }
+    if (code) { error = L"インストール先を読めません"; return false; }
+    return true;
+}
+std::optional<fs::path> registeredRoot(const Places& places) {
+    const auto location = readValue(uninstallKey(places), L"InstallLocation");
+    if (!location || location->empty()) return std::nullopt;
+    return fs::path(*location);
+}
+
+Report install(const Places& places, const fs::path& root, const Payload& payload, const Choices& choices,
+    Platform& platform, const fs::path& self, const Fault& fault) {
+    std::wstring error;
+    if (!acceptableRoot(places, root, error)) return failed(error);
+    const auto version = parseVersion(payload.version);
+    if (!version || !versionName(payload.version)) return failed(L"インストーラーの版が不正です");
+    const Layout layout{root};
+    auto installation = readInstallation(layout);
+    if (installation && !choices.allowDowngrade) {
+        const auto current = parseVersion(installation->current);
+        if (current && compareVersions(*current, *version) > 0)
+            return {Outcome::newer, L"新しい版（" + installation->current + L"）がインストールされています"};
+    }
+    const bool existing = installation.has_value();
+    const auto startLink = linkIn(places.programs, places);
+    const auto desktopLink = linkIn(places.desktop, places);
+    const bool startMenu = choices.startMenu.value_or(existing ? linksHere(startLink, root) : true);
+    const bool desktop = choices.desktopShortcut.value_or(existing && linksHere(desktopLink, root));
+    const bool autostart = choices.autostart.value_or(existing && startsThis(places, root));
+
+    // Everything is unpacked and checked before anything of an existing installation is touched.
+    const auto staging = layout.staging() / L"setup";
+    // Checked first: creating the folders would already write through a junction.
+    if (!noReparsePoints(root, staging) || !makeDirectories(layout.staging()) || !removeTree(staging))
+        return failed(L"インストール先に書き込めません");
+    const auto discard = [&](Report report) {
+        removeTree(staging);
+        return report;
+    };
+    if (!extractPackage(payload.archive, payload.files, staging, error, fault)) return discard(failed(error));
+    std::vector<PackageFile> programs;
+    bool launcher = false;
+    for (const auto& file : payload.files) {
+        if (file.path == launcherEntry) launcher = true;
+        else programs.push_back(file);
+    }
+    if (!launcher) return discard(failed(L"インストーラーの中身が不足しています"));
+    reach(fault, "staged");
+
+    std::error_code code;
+    if (fs::exists(layout.versions(), code) && !platform.stop(error)) return discard({Outcome::running, error});
+    // So that a later rollback has the settings as they were before this version ran.
+    if (existing && installation->current != payload.version &&
+        !snapshotSettings(layout, places.data, payload.version))
+        return discard(failed(L"設定の控えを作れないため中止しました"));
+
+    const auto launcherPath = layout.staging() / L"launcher.exe";
+    if (!replaceFile(staging / launcherEntry, launcherPath) || !removeTree(staging / L"launcher"))
+        return discard(failed(L"ファイルを配置できません"));
+    const auto target = layout.version(payload.version);
+    if (!makeDirectories(layout.versions()) || !noReparsePoints(root, target))
+        return discard(failed(L"インストール先に書き込めません"));
+    if (!fs::exists(target, code)) {
+        if (!writeFileList(staging, programs) || !MoveFileExW(staging.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
+            return discard(failed(L"ファイルを配置できません"));
+    } else {
+        // Repair: file by file, so that the version that install.state names is never missing.
+        for (const auto& file : programs) {
+            const auto destination = target / file.path;
+            if (!noReparsePoints(root, destination) || !makeDirectories(destination.parent_path()) ||
+                !replaceFile(staging / file.path, destination))
+                return discard(failed(L"ファイルを置き換えられません。Luardex を終了してから再試行してください"));
+        }
+        if (!writeFileList(target, programs)) return discard(failed(L"ファイルの一覧を書けません"));
+    }
+    reach(fault, "placed");
+    if (!replaceFile(launcherPath, root / L"Luardex.exe")) return discard(failed(L"起動用のファイルを置き換えられません"));
+    const auto setup = root / setupName;
+    if (!fs::equivalent(self, setup, code) && !copyOver(self, setup))
+        return discard(failed(L"インストーラーを保存できません"));
+
+    Installation next{payload.version, {}};
+    if (existing) next.previous = installation->current != payload.version ? installation->current : installation->previous;
+    if (next.previous == next.current || (!next.previous.empty() &&
+            !fileExists(layout.version(next.previous) / programName))) next.previous.clear();
+    if (!writeInstallation(layout, next)) return discard(failed(L"現在の版を記録できません"));
+    reach(fault, "switched");
+
+    // An update that was cut off is superseded by what was just installed.
+    DeleteFileW(layout.transactionState().c_str());
+    removeTree(layout.staging());
+    removeTree(layout.download());
+    std::vector<fs::path> old;
+    for (const auto& entry : fs::directory_iterator(layout.versions(), code)) {
+        const auto name = entry.path().filename().wstring();
+        if (name != next.current && name != next.previous && versionName(name)) old.push_back(entry.path());
+    }
+    for (const auto& path : old) removeTree(path);
+    // A damaged record of seen releases stops updates until it is reset; installing by hand resets it.
+    const auto trust = places.data / L"update-trust.state";
+    if (!loadTrustState(trust)) DeleteFileW(trust.c_str());
+
+    const auto program = root / L"Luardex.exe";
+    const auto arguments = profileArguments(places);
+    if (startMenu ? !saveLink(startLink, program, arguments) : linksHere(startLink, root) && !DeleteFileW(startLink.c_str()))
+        return failed(L"インストールしましたが、スタートメニューの登録を変更できません");
+    if (desktop ? !saveLink(desktopLink, program, arguments)
+                : linksHere(desktopLink, root) && !DeleteFileW(desktopLink.c_str()))
+        return failed(L"インストールしましたが、デスクトップのショートカットを変更できません");
+    if (autostart) {
+        Key key;
+        if (!createKey(runKey(places), key) || !setText(key.value, places.product.c_str(), runCommand(places, root)))
+            return failed(L"インストールしましたが、自動起動を設定できません");
+    } else if (startsThis(places, root)) removeRunValue(places);
+
+    Key key;
+    // The profile switch is only accepted as the first argument.
+    auto uninstaller = quoted(setup);
+    if (places.development) uninstaller += L" " + profileArguments(places);
+    uninstaller += L" --uninstall";
+    unsigned long long bytes = 0;
+    for (const auto& file : payload.files) bytes += file.size;
+    if (!createKey(uninstallKey(places), key) || !setText(key.value, L"DisplayName", places.product) ||
+        !setText(key.value, L"DisplayVersion", payload.version) || !setText(key.value, L"Publisher", L"tstyr") ||
+        !setText(key.value, L"InstallLocation", root.wstring()) || !setText(key.value, L"DisplayIcon", program.wstring()) ||
+        !setText(key.value, L"UninstallString", uninstaller) ||
+        !setText(key.value, L"QuietUninstallString", uninstaller + L" --silent") ||
+        !setNumber(key.value, L"EstimatedSize", static_cast<DWORD>(bytes / 1024)) ||
+        !setNumber(key.value, L"NoModify", 1) || !setNumber(key.value, L"NoRepair", 1))
+        return failed(L"インストールしましたが、アプリの一覧に登録できません");
+    return {Outcome::ok, L"インストールしました（" + payload.version + L"）"};
+}
+
+Report uninstall(const Places& places, const fs::path& root, bool deleteData, Platform& platform, const fs::path& self) {
+    const Layout layout{root};
+    const auto registered = registeredRoot(places);
+    const bool isRegistered = registered && same(registered->wstring(), root.wstring());
+    std::wstring error;
+    // Nothing is removed from a directory that does not show itself to be an installation.
+    if (!root.is_absolute() || !root.has_relative_path() || isReparsePoint(root) ||
+        (!readInstallation(layout) && !isRegistered))
+        return failed(L"このフォルダーには Luardex がインストールされていません");
+    if (!platform.stop(error)) return {Outcome::running, error};
+
+    for (const auto& path : {layout.versions(), layout.updates()})
+        if (!removeTree(path)) return failed(L"使用中のファイルがあります。閉じてから、もう一度アンインストールしてください");
+    for (const auto* name : {L"install.state", L"Luardex.exe", setupName}) {
+        const auto file = root / name;
+        std::error_code code;
+        if (!fileExists(file) || fs::equivalent(file, self, code)) continue;
+        if (!DeleteFileW(file.c_str())) return failed(L"ファイルを削除できません: " + std::wstring(name));
+    }
+    for (const auto& folder : {places.programs, places.desktop}) {
+        const auto link = linkIn(folder, places);
+        // The target is gone by now; the shortcut still names it.
+        if (linksHere(link, root)) DeleteFileW(link.c_str());
+    }
+    if (startsThis(places, root)) removeRunValue(places);
+    if (isRegistered) RegDeleteKeyW(HKEY_CURRENT_USER, uninstallKey(places).c_str());
+    RemoveDirectoryW(root.c_str()); // Only when empty.
+
+    if (deleteData && !places.data.empty() && !removeTree(places.data))
+        return failed(L"アンインストールしましたが、設定の一部を削除できません");
+    return {Outcome::ok, deleteData ? L"アンインストールし、設定とプラグインを削除しました"
+                                    : L"アンインストールしました。設定とプラグインは残しています"};
+}
+}
