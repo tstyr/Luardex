@@ -16,7 +16,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | 機能 | 宣言 | 通信層 | アプリ |
 | --- | --- | --- | --- |
 | トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |
-| 展開パネル | `contributes: ["topbar","panel"]` | render / action / panel.opened / panel.closed | 通信層まで実装。この版の画面にはまだ表示しません |
+| 展開パネル | `contributes: ["topbar","panel"]` | render / action / panel.opened / panel.closed | ボタンから開くパネルに表示・操作対応 |
 | ウィジェット | `contributes: ["widget"]` | render / action | 表示未対応。topbar のない個体は起動を保留 |
 | テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
 | 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
@@ -32,7 +32,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -93,9 +93,7 @@ button の任意キー `panel`（`id` と同じ形式）は、押すと開くパ
 
 ## ビュー
 
-パネルやウィジェットのように、項目の列より細かい画面を本体が描くための宣言です。**この版の Luardex の画面には、プラグインのビューをまだ表示しません。** 解析・制限・配置・描画と C++ の組み立て（`sdk/cpp/luardex_view.h`）を先に用意しました。描画と操作は、開発プロファイルのデバッグメニューにある「プラグインの画面部品」で確認できます。表示面を追加する版で `features` に `native-ui` を加えるため、`native-ui` がない本体へビューを返さないでください。
-
-`features` に `native-ui` が加わるまで、ビューの形は予告なく変わることがあります（上の非推奨の扱いの対象外です）。
+パネルやウィジェットのように、項目の列より細かい画面を本体が描くための宣言です。ビューは「展開パネル」に表示します。`features` に `native-ui` がない本体へは返さないでください。C++ の組み立ては `sdk/cpp/luardex_view.h` です。部品の見た目と操作は、開発プロファイルのデバッグメニューにある「プラグインの画面部品」でも確認できます。
 
 render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk/schemas/view.schema.json) にあります。
 
@@ -106,7 +104,7 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 | `text` | `text`、`style?`（`body`、`strong`、`title`）、`color?` |
 | `label` | `text`（補足の小さい文字） |
 | `number` | `value`、`unit?`、`color?` |
-| `icon` | `glyph`、`color?` |
+| `icon` | `glyph`、`label?`（読み上げる名前。ないアイコンは装飾）、`color?` |
 | `badge` | `text`、`tone?`（`neutral`、`accent`、`warning`、`danger`） |
 | `separator` | なし |
 | `spacer` | `size?`（0〜64 DIP、既定 8） |
@@ -131,10 +129,13 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 ## 展開パネル
 
-`contributes` に `panel`（`topbar` が必要）を宣言し、トップバーのボタンに `panel` を付けます。**この版の Luardex はパネルをまだ画面に表示しません。** 表示する版で `features` に `panel` と `native-ui` を加えます。通信と管理の層は先に実装したため、`features` にないうちは頼らないでください。
+`contributes` に `panel`（`topbar` が必要）を宣言し、トップバーのボタンに `panel` を付けます。`features` に `panel` と `native-ui` がある本体で表示できます。この 2 つを `requires` に書くと、対応しない本体では起動せず理由を表示します。全部品を使う例は [sdk/templates/cpp-panel](../sdk/templates/cpp-panel/README.md) です。
+
+ボタンを押すと、本体はプラグイン名を見出しにしたパネルを開きます。最初のビューが届くまで「読み込み中」を表示し、停止した場合は理由と「再試行」を表示します。同じボタン、Esc、外側のクリック、ほかのパネルや設定を開く操作、全画面アプリ、ロック、スリープで閉じます。幅は 360 DIP、高さはビューに合わせて最大 600 DIP で、超える分はスクロールします。
 
 - 開くと `panel.opened`、続けて `render`（`target:"panel"`）を送ります。結果は「ビュー」の形です。開けるパネルは本体全体で 1 つで、別のパネルを開くと前のパネルへ `panel.closed` を送ります。
 - 画面を更新したいときは `invalidate` を送ります。開いている間だけ、50 ms 以上の間隔で描き直します。閉じている間は `render` を要求しません。
+- 画面の部品は、プラグインが次のビューを描くまで利用者の選んだ値を保ちます。本体が受け付けない値は元に戻します。
 - 部品の操作は `action` で届きます。`value` は toggle では真偽値、slider では数値です。`item` は list で選んだ行の id です。本体は、表示中のビューにあって無効でない部品の、範囲内の値だけを送ります。
 - slider の値は 50 ms 以上の間隔で、まだ送っていない古い値を捨てて最新の値を送ります。送る前の操作は 16 件までです。
 - `action` の処理はすぐに返してください。パネルの `render` はその後で処理されるため、500 ms を超えると応答なしとして個体を終了します。

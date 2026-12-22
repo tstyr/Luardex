@@ -4,6 +4,9 @@
 
 // How physical input maps onto the controls of a window.
 namespace dx {
+// A child with this property holds controls of its own, which are found instead of it.
+inline constexpr wchar_t inputContainer[]=L"DesktopExtension.InputContainer";
+
 // The topmost shown, enabled child at a screen point, or null. The glass input window receives the
 // pointer exactly where the content is color-keyed, and ChildWindowFromPointEx counts those pixels
 // as outside the content, so the lookup goes by the children's rectangles.
@@ -11,7 +14,11 @@ inline HWND childAt(HWND parent, POINT screen) {
     for (auto child = GetWindow(parent, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
         RECT bounds{};
         if ((GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) && IsWindowEnabled(child) &&
-            GetWindowRect(child, &bounds) && PtInRect(&bounds, screen)) return child;
+            GetWindowRect(child, &bounds) && PtInRect(&bounds, screen)) {
+            if (GetPropW(child, inputContainer))
+                if (const auto inner = childAt(child, screen)) return inner;
+            return child;
+        }
     }
     return nullptr;
 }

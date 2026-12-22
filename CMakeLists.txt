@@ -12,6 +12,7 @@ add_executable(DesktopExtension WIN32
   src/app/main.cpp
   src/app/panels/media.cpp src/app/panels/control_center.cpp
   src/app/panels/panel_content.cpp
+  src/app/panels/plugin_panel.cpp
   src/app/tool/search.cpp
   src/app/tool/settings_commands.cpp
   src/app/tool/tool_window.cpp
@@ -312,17 +313,27 @@ if(BUILD_TESTING)
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
   add_test(NAME plugin-view COMMAND PluginViewScenario)
+  # The panel template of the SDK, built here and run by the plugin tool as its author would.
+  add_executable(LuardexPanelPlugin sdk/templates/cpp-panel/main.cpp)
+  set_target_properties(LuardexPanelPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>")
+  add_custom_command(TARGET LuardexPanelPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-panel/plugin.json" "$<TARGET_FILE_DIR:LuardexPanelPlugin>")
+  add_test(NAME plugin-panel-sample COMMAND LuardexPluginTool smoke --plugin-dir
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>")
+  set_tests_properties(plugin-panel-sample PROPERTIES TIMEOUT 60)
   set_tests_properties(plugin-view PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
-  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
+      LuardexPanelPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
     set_property(TARGET ${plugin_target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
   endforeach()
-  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
   # Built against the SDK headers from before capability negotiation, to show old plugins still run.

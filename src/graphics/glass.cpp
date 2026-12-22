@@ -67,7 +67,7 @@ LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             // A button reports the second press of a double-click when it goes down and sends
             // nothing on its release. A bar click has always counted each release.
             if (repeated && !aboveContent)
-                PostMessageW(content, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(target), BN_DOUBLECLICKED), reinterpret_cast<LPARAM>(target));
+                PostMessageW(GetParent(target), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(target), BN_DOUBLECLICKED), reinterpret_cast<LPARAM>(target));
             else if (SetPropW(hwnd, pressedButton, target)) SetCapture(hwnd);
         }
         return 0;
@@ -79,9 +79,9 @@ LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
             const auto command = MAKEWPARAM(GetDlgCtrlID(pressed), BN_CLICKED);
             // A live item can be replaced as soon as input capture ends.
             if (GetPropW(pressed, immediateSurfaceClick))
-                SendMessageW(content, WM_COMMAND, command, reinterpret_cast<LPARAM>(pressed));
+                SendMessageW(GetParent(pressed), WM_COMMAND, command, reinterpret_cast<LPARAM>(pressed));
             else
-                PostMessageW(content, WM_COMMAND, command, reinterpret_cast<LPARAM>(pressed));
+                PostMessageW(GetParent(pressed), WM_COMMAND, command, reinterpret_cast<LPARAM>(pressed));
         }
         return 0;
     }
@@ -92,6 +92,8 @@ LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         GetClassNameW(target, type, static_cast<int>(std::size(type)));
         if (std::wstring_view(type) == WC_LISTBOXW || GetPropW(target, surfaceWheelControl))
             SendMessageW(target, msg, w, l);
+        else if (const auto holder = GetParent(target); holder != content && GetPropW(holder, surfaceWheelControl))
+            SendMessageW(holder, msg, w, l); // A part inside a scrolled view moves the view.
         return 0;
     }
     if (msg == WM_CAPTURECHANGED || msg == WM_NCDESTROY) RemovePropW(hwnd, pressedButton);

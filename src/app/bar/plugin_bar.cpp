@@ -85,8 +85,10 @@ int App::measurePluginButtons(int total,int maximum) {
 
 void App::pressPlugin(int slot) {
     const auto& shown=pluginSlots[static_cast<size_t>(slot)];
-    if(plugins&&!shown.plugin.empty()&&shown.item.type==PluginItemType::button)
+    if(plugins&&!shown.plugin.empty()&&shown.item.type==PluginItemType::button){
+        if(!shown.item.panel.empty()){openPluginPanel(slot);return;}
         plugins->press(shown.plugin,shown.item.id,shown.generation);
+    }
 }
 
 void App::drawPluginButton(const ButtonPaint& paint) {
@@ -98,7 +100,8 @@ void App::drawPluginButton(const ButtonPaint& paint) {
     box.top+=p(3);box.bottom-=p(3);
     const UINT centered=DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS;
     if(shown.item.type==PluginItemType::button){
-        ui::card(paint.dc,box,p(12),paint.pressed?c.hover:c.raised,paint.focused?c.focus:CLR_INVALID);
+        const bool expanded=pluginPanel.open&&shown.plugin==pluginPanel.plugin&&shown.item.panel==pluginPanel.panel;
+        ui::card(paint.dc,box,p(12),paint.pressed||expanded?c.hover:c.raised,paint.focused?c.focus:CLR_INVALID);
         ui::label(paint.dc,shown.item.text,box,font,color,centered);
     }else if(shown.item.type==PluginItemType::icon){
         ui::label(paint.dc,shown.item.text,paint.rect,pluginIconFont,color,centered);

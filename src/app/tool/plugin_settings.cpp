@@ -26,6 +26,7 @@ void App::pluginsChanged() {
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
     pluginSeen=std::move(next);
     updatePluginItems();
+    updatePluginPanel();
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 

@@ -84,6 +84,12 @@ int servePanel(const std::string& mode) {
             .button(L"go", L"Go")
             .button(L"off", L"Off", 0, true)
             .list(L"rows", L"Rows", {{L"a", L"A"}, {L"b", L"B"}}, chosen);
+        if (mode == "panel-tall") { // Taller than the panel may be, so that it scrolls.
+            std::vector<std::wstring> ids;
+            for (int i = 0; i < 16; ++i) ids.push_back(L"t" + std::to_wstring(i));
+            for (int i = 0; i < 16; ++i) view.button(ids[i], L"Extra " + std::to_wstring(i));
+        }
+        if (mode == "panel-slow") Sleep(400); // Within requestMs, long enough to see the panel loading.
         return view;
     };
     return run(plugin);

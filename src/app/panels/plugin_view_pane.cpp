@@ -25,7 +25,8 @@ std::wstring viewText(const ViewNode& node) {
     case ViewType::number: return viewNumber(node);
     case ViewType::progress: return (node.text.empty()?std::wstring(L"進捗"):node.text)+L" "+viewPercent(node.value);
     case ViewType::toggle: return node.text+(node.on?L" オン":L" オフ");
-    case ViewType::icon: case ViewType::separator: case ViewType::spacer: return {};
+    case ViewType::separator: case ViewType::spacer: return {};
+    // An icon is named by its label; one without is decoration.
     default: return node.text;
     }
 }
@@ -46,6 +47,17 @@ bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
     return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](const ViewEntry& x,const ViewEntry& y){
         return x.id==y.id&&x.title==y.title&&x.detail==y.detail&&x.glyph==y.glyph;
     });
+}
+// A list box keeps the wheel even when all its rows are in sight, which would stop a scrolled view under the pointer.
+LRESULT CALLBACK viewListWheel(HWND list,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR) {
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(list,viewListWheel,key);
+    if(msg==WM_MOUSEWHEEL&&(GetWindowLongPtrW(GetParent(list),GWL_STYLE)&WS_VSCROLL)){
+        RECT area{};
+        GetClientRect(list,&area);
+        if(SendMessageW(list,LB_GETCOUNT,0,0)*SendMessageW(list,LB_GETITEMHEIGHT,0,0)<=area.bottom)
+            return SendMessageW(GetParent(list),msg,w,l);
+    }
+    return DefSubclassProc(list,msg,w,l);
 }
 // The layout hands out const parts; the pane owns the tree they are in and records the user's input there.
 ViewNode& editable(const PluginViewPane& pane,size_t part) {
@@ -169,8 +181,15 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
         ui::label(dc,viewSliderText(node),r,smallFont,ink,line|DT_RIGHT);
         break;
     }
-    case ViewType::column: case ViewType::row: case ViewType::spacer: case ViewType::list: break;
+    case ViewType::list: // The label above the rows; the rows belong to the list box.
+        ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
+    case ViewType::column: case ViewType::row: case ViewType::spacer: break;
     }
+}
+
+// On the glass panel the color key stands for the material behind it.
+COLORREF App::viewBackground(HWND pane) const {
+    return GetParent(pane)==dropdown&&dropdownGlass?paintKey:palette().base;
 }
 
 bool App::createViewPane(PluginViewPane& pane,HWND parent,const RECT& area) {
@@ -185,6 +204,9 @@ bool App::createViewPane(PluginViewPane& pane,HWND parent,const RECT& area) {
         area.left,area.top,static_cast<int>(width(area)),static_cast<int>(height(area)),parent,nullptr,instance(),this);
     if(!pane.window){log(L"Plugin view could not be created");return false;}
     SetPropW(pane.window,viewProp,&pane);
+    // On glass, the pointer over a keyed pixel reaches the backing window, which looks for the control here.
+    SetPropW(pane.window,inputContainer,reinterpret_cast<HANDLE>(1));
+    SetPropW(pane.window,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
     if(!lightTheme())SetWindowTheme(pane.window,L"DarkMode_Explorer",nullptr);
     return true;
 }
@@ -253,7 +275,10 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
             }else if(node.type==ViewType::list){
                 control=child(pane.window,L"LISTBOX",text.c_str(),id,0,0,1,1,
                     WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
-                if(control)SendMessageW(control,LB_SETITEMHEIGHT,0,sizes.listRow);
+                if(control){
+                    SendMessageW(control,LB_SETITEMHEIGHT,0,sizes.listRow);
+                    SetWindowSubclass(control,viewListWheel,0,0);
+                }
                 if(control&&!lightTheme())SetWindowTheme(control,L"DarkMode_Explorer",nullptr);
             }else control=child(pane.window,L"STATIC",text.c_str(),id,0,0,1,1,SS_OWNERDRAW);
         }
@@ -310,7 +335,8 @@ void App::layoutViewPane(PluginViewPane& pane) {
         RECT box=pane.layout.parts[i].box;
         OffsetRect(&box,margin,margin-pane.scroll);
         const auto type=pane.layout.parts[i].node->type;
-        if(type==ViewType::slider)box.top+=sizes.caption; // The pane paints the caption above it.
+        // The pane paints the caption above these two.
+        if(type==ViewType::slider||type==ViewType::list&&!pane.layout.parts[i].node->text.empty())box.top+=sizes.caption;
         // The order of the windows is the order of Tab.
         SetWindowPos(control,after,box.left,box.top,static_cast<int>(width(box)),static_cast<int>(height(box)),
             SWP_NOACTIVATE);
@@ -355,9 +381,9 @@ bool App::viewPaneKey(PluginViewPane& pane,const MSG& msg) {
     const int part=GetDlgCtrlID(msg.hwnd)-viewControlBase;
     if(part<0||part>=static_cast<int>(pane.layout.parts.size()))return false;
     const auto type=pane.layout.parts[static_cast<size_t>(part)].node->type;
-    if(type!=ViewType::button&&type!=ViewType::toggle)return false;
-    // IsDialogMessage would send Enter to the window's default button instead of the focused one.
-    if(!(msg.lParam&(1LL<<30)))SendMessageW(msg.hwnd,BM_CLICK,0,0);
+    // IsDialogMessage would turn Enter into the window's default command instead; on a slider or a list it
+    // does nothing.
+    if((type==ViewType::button||type==ViewType::toggle)&&!(msg.lParam&(1LL<<30)))SendMessageW(msg.hwnd,BM_CLICK,0,0);
     return true;
 }
 
@@ -368,6 +394,8 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     auto* pane=static_cast<PluginViewPane*>(GetPropW(hwnd,viewProp));
     if(msg==WM_NCDESTROY){
         RemovePropW(hwnd,viewProp);
+        RemovePropW(hwnd,inputContainer);
+        RemovePropW(hwnd,ui::surfaceWheelControl);
         if(pane){pane->window=nullptr;pane->controls.clear();pane->layout={};pane->scroll=0;}
     }
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
@@ -377,6 +405,11 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     auto& app=*reinterpret_cast<App*>(context);
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,viewSliderSkin,key);
     if(msg==WM_ERASEBKGND)return 1;
+    // In a view that scrolls, the wheel moves the view and not the value under the pointer.
+    if(msg==WM_MOUSEWHEEL&&(GetWindowLongPtrW(GetParent(hwnd),GWL_STYLE)&WS_VSCROLL))
+        return SendMessageW(GetParent(hwnd),msg,w,l);
+    // The knob drawn here is wider than the trackbar's own thumb, as in the settings.
+    if(app.sliderDragInput(hwnd,msg,l))return 0;
     if(msg==WM_PAINT){
         const auto* pane=static_cast<PluginViewPane*>(GetPropW(GetParent(hwnd),viewProp));
         const auto high=app.paletteFor(app.lightTheme(),true);
@@ -385,7 +418,7 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const auto c=app.palette();
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,area,GetPropW(hwnd,L"DesktopExtension.ViewCard")?c.card:c.base);
+            ui::fill(out,area,GetPropW(hwnd,L"DesktopExtension.ViewCard")?c.card:app.viewBackground(GetParent(hwnd)));
             const auto top=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0),at=SendMessageW(hwnd,TBM_GETPOS,0,0);
             const auto share=static_cast<int>(std::lround(100.0*at/std::max<LRESULT>(1,top)));
             ui::progress(out,sliderTrack(area,app.p(10),app.p(5)),share,c,IsWindowEnabled(hwnd)!=FALSE);
@@ -396,8 +429,7 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     }
     const auto result=DefSubclassProc(hwnd,msg,w,l);
     // The trackbar invalidates the area of its own thumb, which differs from the one drawn here.
-    if(msg==TBM_SETPOS||msg==TBM_SETRANGE||msg==WM_LBUTTONDOWN||(msg==WM_MOUSEMOVE&&(w&MK_LBUTTON))||
-        msg==WM_LBUTTONUP||msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||
+    if(msg==TBM_SETPOS||msg==TBM_SETRANGE||msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||
         msg==WM_ENABLE||msg==WM_UPDATEUISTATE)InvalidateRect(hwnd,nullptr,FALSE);
     return result;
 }
@@ -427,14 +459,15 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,client,palette().base);
+            ui::fill(out,client,viewBackground(hwnd));
             const int margin=p(16);
             for(const auto& part:pane.layout.parts){
                 const auto type=part.node->type;
-                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&type!=ViewType::slider)continue;
+                const bool captioned=type==ViewType::slider||type==ViewType::list;
+                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&!captioned)continue;
                 RECT box=part.box;
                 OffsetRect(&box,margin,margin-pane.scroll);
-                if(type==ViewType::slider)box.bottom=box.top+viewMetrics().caption;
+                if(captioned)box.bottom=box.top+viewMetrics().caption;
                 drawViewPart(out,*part.node,box,{});
             }
         });
@@ -447,7 +480,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         const auto& node=*pane.layout.parts[static_cast<size_t>(part)].node;
         const auto c=palette();
         const bool onCard=GetPropW(item.hwndItem,L"DesktopExtension.ViewCard")!=nullptr;
-        const COLORREF back=onCard?c.card:c.base;
+        const COLORREF back=onCard?c.card:viewBackground(hwnd);
         const bool focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT);
         if(node.type==ViewType::list){
             bufferedPaint(item.hDC,item.rcItem,[&](HDC out){
@@ -496,7 +529,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_CTLCOLORLISTBOX:{
         const auto control=reinterpret_cast<HWND>(l);
         const bool onCard=GetPropW(control,L"DesktopExtension.ViewCard")!=nullptr;
-        SetDCBrushColor(reinterpret_cast<HDC>(w),onCard?palette().card:palette().base);
+        SetDCBrushColor(reinterpret_cast<HDC>(w),onCard?palette().card:viewBackground(hwnd));
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     case WM_COMMAND:{
@@ -504,7 +537,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         if(part<0)break;
         auto& node=editable(pane,static_cast<size_t>(part));
         if(node.disabled)return 0;
-        if((node.type==ViewType::button||node.type==ViewType::toggle)&&HIWORD(w)==BN_CLICKED){
+        if((node.type==ViewType::button||node.type==ViewType::toggle)&&buttonPressed(HIWORD(w))){
             ViewEvent event{node.id};
             if(node.type==ViewType::toggle){
                 node.on=!node.on;

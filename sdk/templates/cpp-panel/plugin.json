@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.example.panel",
+  "name": "System Status Panel",
+  "version": "1.0.0",
+  "entry": "LuardexPanelPlugin.exe",
+  "contributes": [
+    "topbar",
+    "panel"
+  ],
+  "requires": [
+    "panel",
+    "native-ui"
+  ],
+  "permissions": []
+}

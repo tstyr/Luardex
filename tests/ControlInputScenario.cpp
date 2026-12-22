@@ -91,7 +91,21 @@ void checkChildAtPoint(HWND parent) {
     POINT outside = centre(right);
     outside.x += 200;
     require(dx::childAt(parent, outside) == nullptr, "a point outside every child must find nothing");
-    for (const auto child : {left, right, cover}) DestroyWindow(child);
+    // A scrolled view holds its controls, and the pointer is over those rather than over the view.
+    const auto holder = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE, 200, 0, 80, 40, parent, nullptr,
+        GetModuleHandleW(nullptr), nullptr);
+    require(holder != nullptr, "holder creation failed");
+    const auto held = CreateWindowExW(0, WC_BUTTONW, L"", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 40, 40, holder,
+        nullptr, GetModuleHandleW(nullptr), nullptr);
+    require(held != nullptr, "button creation failed");
+    require(dx::childAt(parent, centre(held)) == holder, "an ordinary child keeps what is inside it");
+    SetPropW(holder, dx::inputContainer, reinterpret_cast<HANDLE>(1));
+    require(dx::childAt(parent, centre(held)) == held, "a control inside a container must be found");
+    POINT beside = centre(held);
+    beside.x += 40;
+    require(dx::childAt(parent, beside) == holder, "a point beside them finds the container");
+    RemovePropW(holder, dx::inputContainer);
+    for (const auto child : {left, right, cover, holder}) DestroyWindow(child);
 }
 
 // The glass input window stands in for a button under the pointer, so a double-click on it must

@@ -225,6 +225,21 @@ void checkLayout() {
     const RECT refresh = box(L"refresh"), stop = box(L"stop"), mute = box(L"mute");
     require(refresh.top == stop.top && refresh.right < stop.left, "a row places its parts side by side");
     require(mute.left == 12 && mute.right == 308, "a card pads what it holds");
+    // A list is its label and then its rows, at most listRows of them.
+    const RECT files = box(L"files");
+    require(files.bottom - files.top == metrics().caption + 2 * metrics().listRow, "a list makes room for its label");
+    { // An icon may be named for screen readers.
+        const auto named = [](const std::wstring& label) {
+            return parse(column(L"{\"type\":\"icon\",\"glyph\":\"\\uE76E\",\"label\":\"" + label + L"\"}"));
+        };
+        const auto icon = named(L"Computer");
+        require(icon && icon->children[0].text == L"Computer", "an icon label");
+        require(named(std::wstring(32, L'a')).has_value() && !named(std::wstring(33, L'a')), "32 characters of label");
+        luardex::View built;
+        built.icon(L'\uE76E', {}, L"Computer");
+        const auto parsed = parse(std::wstring(built.result().Stringify()));
+        require(parsed && parsed->children[0].text == L"Computer", "the SDK names an icon");
+    }
     const auto middle = [](RECT r) { return POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
     const auto* hit = viewHit(layout, middle(refresh));
     require(hit && hit->node->id == L"refresh", "a point on a button");

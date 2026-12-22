@@ -1007,6 +1007,9 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
     {
         PluginProcess process(make(hello, "current", "", ""), quick());
         require(process.start() && process.sdkVersion() == luardex::sdkVersion, "the current SDK names its version");
+        const auto host = luardexPluginHost();
+        require(host.features == std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui"},
+            "what this app offers");
     }
     {
         std::vector<std::string> answers;

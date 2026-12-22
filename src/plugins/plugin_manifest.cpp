@@ -133,7 +133,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
     };
     return L"表示先: "+list(manifest.contributes,[](const std::wstring& value)->std::wstring {
             if(value==L"topbar")return L"トップバー";
-            if(value==L"panel")return L"展開パネル（このバージョンでは表示しません）";
+            if(value==L"panel")return L"展開パネル（トップバーのボタンから開きます）";
             if(value==L"widget")return L"ウィジェット（このバージョンでは表示しません）";
             return value;
         })+

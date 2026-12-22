@@ -74,6 +74,8 @@ void App::material() {
         InvalidateRect(dockIndicator,nullptr,FALSE);
     }
     syncSurface(bar); syncSurface(dropdown); syncSurface(dock); syncSurface(tool);
+    // The view pane takes its scroll bar theme and metrics when it is made.
+    if(panel==Panel::plugin&&pluginPane.window){panelWidgets();layoutDropdown();}
     log(barGlass?L"Glass PBGRA surface; keyed Win32 content":L"Glass surface unavailable; opaque content fallback");
     if(baseBrush)DeleteObject(baseBrush);
     if(cardBrush)DeleteObject(cardBrush);

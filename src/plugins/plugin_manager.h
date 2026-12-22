@@ -25,6 +25,7 @@ struct PluginStatus {
     PluginError code{};
     std::wstring phase;
     std::optional<PluginPanelState> panel;
+    std::wstring name; // From its manifest, once it has started.
     bool operator==(const PluginStatus&) const=default;
 };
 
