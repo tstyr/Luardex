@@ -27,6 +27,7 @@ void App::toggleDebugMenu() {
     // The page shown is the debug page on unlocking, and leaves it when the menu is hidden.
     if(cfg.debugMenu)page=debugPage;
     else if(page==debugPage)page=0;
+    if(!cfg.debugMenu)closeDebugWindows();
     measureBar();
     if(tool&&toolType==Tool::settings)buildTool();
 }

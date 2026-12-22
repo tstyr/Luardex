@@ -8,7 +8,7 @@ ui::Material App::materialFor(bool soft,bool media,float density) const {
     if(media&&albumTint!=CLR_INVALID)tint=albumTint;
     const auto base=ui::mix(c.base,tint,media?.12:cfg.wallAccent?.045:.015);
     return {ui::mix(c.raised,tint,media?.21:.055),base,
-            light?RGB(255,255,255):RGB(222,227,238),tint,light,soft||!cfg.glass,opaque,cfg.surfaceOpacity,density};
+            light?RGB(255,255,255):RGB(222,227,238),tint,light,soft||!cfg.glass,opaque,surfaceOpacity(),density};
 }
 
 void App::syncSurface(HWND target) {
@@ -22,7 +22,7 @@ void App::syncSurface(HWND target) {
         }
     }else if(target==dropdown&&dropdownGlass&&IsWindowVisible(dropdown)){
         dropdownSurface.setPlates(controlOverview()?controlCenterPlates():std::vector<ui::Plate>{});
-        if(!dropdownSurface.sync(dropdown,p(cfg.corner),p(9),materialFor(false,panel==Panel::media,panel==Panel::weather?.90f:1.f),ui::SurfaceInput::behindContent,dropdownAlpha())){
+        if(!dropdownSurface.sync(dropdown,p(panelCorner()),p(9),materialFor(false,panel==Panel::media,panel==Panel::weather?.90f:1.f),ui::SurfaceInput::behindContent,dropdownAlpha())){
             dropdownGlass=false;dropdownSurface.hide();SetLayeredWindowAttributes(dropdown,0,dropdownAlpha(),LWA_ALPHA);
             RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
         }
@@ -95,17 +95,17 @@ void App::display() {
             displayHz=mode.dmDisplayFrequency;
     }
     auto found=GetDpiForWindow(bar); dpi=found?found:96;
-    const auto face=ui::installedFace(cfg.face);
+    const auto face=ui::installedFace(appearanceFace());
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
     auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont,pluginIconFont};
     // Plugins name icons by their code in the Windows icon font.
     pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
-    font=make(ui::type::body);bold=make(ui::type::strong);smallFont=make(ui::type::caption);
-    heading=make(ui::type::title);hero=make(ui::type::hero);
-    weatherTemperatureFont=make(ui::type::numeral);
-    mono=CreateFontW(-p(ui::type::mono.size),0,0,0,ui::type::mono.weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
+    font=make(typeStyle(1));bold=make(typeStyle(2));smallFont=make(typeStyle(0));
+    heading=make(typeStyle(3));hero=make(typeStyle(4));
+    weatherTemperatureFont=make(typeStyle(5));
+    mono=CreateFontW(-p(typeStyle(6).size),0,0,0,typeStyle(6).weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
     measuredMediaWidth=0;pluginSpans.fill(0);
     for (auto& item:barItems) if(item.button) SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
@@ -114,6 +114,7 @@ void App::display() {
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     if (tool) buildTool();
     if (panel!=Panel::closed) panelWidgets(true);
+    refreshDebugFonts();
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);
     MONITORINFOEXW mi{}; mi.cbSize=sizeof(mi); GetMonitorInfoW(monitor,&mi);
     DEVMODEW mode{}; mode.dmSize=sizeof(mode); EnumDisplaySettingsW(mi.szDevice,ENUM_CURRENT_SETTINGS,&mode);

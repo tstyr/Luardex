@@ -275,7 +275,7 @@ LRESULT App::handlePaint(HWND hwnd) {
         const auto material=materialFor(true);
         ui::fill(dc,rect,material.tone);
         const auto& colors = palette();
-        ui::card(dc, rect, p(ui::cardRadius), CLR_INVALID, colors.line);
+        ui::card(dc, rect, p(cardCorner()), CLR_INVALID, colors.line);
         const int inset = p(ui::dockPreviewInset);
         const int reserved = previewClose ? p(ui::dockPreviewClose) + inset : 0;
         ui::label(dc, dockTip.lines[0], {inset, 0, rect.right - inset - reserved, p(ui::dockPreviewHeader)},

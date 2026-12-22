@@ -1,0 +1,443 @@
+#include "app/app.h"
+
+// The component window of the debug menu. Each cell is a real control drawn by the shell's own drawing
+// function, with the state of its column forced and palette() and lightTheme() giving the theme of its
+// section, so that light and dark, and every state, are seen side by side. Toggles, segments and sliders
+// can be used; nothing here reaches the settings.
+namespace dx {
+namespace {
+constexpr wchar_t componentsClass[]=L"DesktopExtension.DebugComponents";
+constexpr int windowWidth=1080, headerHeight=118, nameWidth=120, columnWidth=150, rowHeight=48;
+constexpr int sectionHeader=40, sectionGap=14;
+constexpr int categoryId=10, contrastId=11, cellBase=100;
+constexpr wchar_t debugCellTheme[]=L"DesktopExtension.DebugTheme";
+
+using Kind=DebugCell::Kind;
+using State=DebugCell::State;
+constexpr std::array<const wchar_t*,6> stateNames{L"通常",L"ホバー",L"押下",L"無効",L"フォーカス",L"選択中"};
+constexpr std::array<const wchar_t*,12> categories{L"主要な部品",L"トップバー",L"アイコン",L"文字スタイル",
+    L"メディア",L"通知",L"操作センター",L"監視",L"カレンダー",L"天気",L"壁紙",L"常駐アプリ"};
+
+struct Row { const wchar_t* name; Kind kind; std::vector<State> states; const wchar_t* caption; int module; };
+const std::vector<Row>& rowsOf(int category) {
+    static const std::vector<Row> shared{
+        {L"トグル",Kind::toggle,{State::normal,State::pressed,State::disabled,State::focus,State::selected},L"",0},
+        {L"セグメント",Kind::segment,{State::normal,State::hover,State::pressed,State::disabled,State::focus},L"",0},
+        {L"項目ボタン",Kind::command,{State::normal,State::hover,State::pressed,State::disabled,State::focus},L"開く",0},
+        {L"選択肢",Kind::choice,{State::normal,State::hover,State::pressed,State::disabled,State::focus},L"Segoe UI",0},
+        {L"文字ボタン",Kind::text,{State::normal,State::hover,State::pressed,State::disabled,State::focus,State::selected},L"ボタン",0},
+        {L"ナビ項目",Kind::nav,{State::normal,State::hover,State::pressed,State::disabled,State::focus,State::selected},L"外観",0},
+        {L"スライダー",Kind::slider,{State::normal,State::disabled},L"",0},
+    };
+    static const std::vector<Row> bar{
+        {L"検索",Kind::bar,{State::normal,State::pressed,State::focus,State::selected},L"検索",1},
+        {L"タスクビュー",Kind::bar,{State::normal,State::pressed,State::focus,State::selected},L"タスクビュー",2},
+        {L"操作",Kind::bar,{State::normal,State::pressed,State::focus,State::selected},L"操作",7},
+        {L"デバッグ",Kind::debug,{State::normal,State::pressed,State::focus},L"デバッグ",0},
+    };
+    static const std::vector<Row> none;
+    return category==0?shared:category==1?bar:none;
+}
+
+constexpr std::array<std::pair<Glyph,const wchar_t*>,43> glyphNames{{
+    {Glyph::search,L"search"},{Glyph::workspaces,L"workspaces"},{Glyph::music,L"music"},{Glyph::chart,L"chart"},
+    {Glyph::clock,L"clock"},{Glyph::bell,L"bell"},{Glyph::controls,L"controls"},{Glyph::wallpaper,L"wallpaper"},
+    {Glyph::cloud,L"cloud"},{Glyph::grid,L"grid"},{Glyph::wifi,L"wifi"},{Glyph::bluetooth,L"bluetooth"},
+    {Glyph::sound,L"sound"},{Glyph::brightness,L"brightness"},{Glyph::chevron,L"chevron"},{Glyph::back,L"back"},
+    {Glyph::play,L"play"},{Glyph::pause,L"pause"},{Glyph::previous,L"previous"},{Glyph::next,L"next"},
+    {Glyph::close,L"close"},{Glyph::check,L"check"},{Glyph::palette,L"palette"},{Glyph::settings,L"settings"},
+    {Glyph::shield,L"shield"},{Glyph::info,L"info"},{Glyph::apps,L"apps"},{Glyph::folder,L"folder"},
+    {Glyph::battery,L"battery"},{Glyph::keyboard,L"keyboard"},{Glyph::pin,L"pin"},{Glyph::trash,L"trash"},
+    {Glyph::plus,L"plus"},{Glyph::heart,L"heart"},{Glyph::monitor,L"monitor"},{Glyph::minus,L"minus"},
+    {Glyph::power,L"power"},{Glyph::droplet,L"droplet"},{Glyph::ethernet,L"ethernet"},{Glyph::moon,L"moon"},
+    {Glyph::chevronDown,L"chevronDown"},{Glyph::chevronUp,L"chevronUp"},{Glyph::bug,L"bug"},
+}};
+static_assert(static_cast<int>(Glyph::bug)+1==glyphNames.size(),"every glyph is listed");
+constexpr int glyphColumns=11, glyphCell=88, glyphHeight=64;
+
+// In the order of App::typeRamp.
+constexpr std::array<const wchar_t*,7> typeNames{L"caption 注記",L"body 本文",L"strong 強調",L"title 見出し",
+    L"hero 大見出し",L"numeral 数字",L"mono 等幅"};
+
+int sectionCount(bool contrast) { return contrast?1:2; }
+}
+
+int App::debugSectionHeight() const {
+    const auto& rows=rowsOf(debugCategory);
+    if(!rows.empty())return sectionHeader+static_cast<int>(rows.size())*rowHeight+12;
+    if(debugCategory==2)return sectionHeader+static_cast<int>((glyphNames.size()+glyphColumns-1)/glyphColumns)*glyphHeight+8;
+    if(debugCategory==3){
+        int total=sectionHeader;
+        for(size_t i=0;i<typeNames.size();++i)total+=std::max(30,typeStyle(i).size+18);
+        return total+8;
+    }
+    return sectionHeader+70;
+}
+
+Palette App::debugSectionPalette(int section) const {
+    if(debugContrast)return paletteFor(lightTheme(),true);
+    return paletteFor(section==0,false);
+}
+
+bool App::debugSectionLight(int section) const {
+    return debugContrast?lightTheme():section==0;
+}
+
+void App::showDebugComponents() {
+    if(!debugMenuShown())return;
+    if(debugComponents){
+        ShowWindow(debugComponents,SW_SHOWNORMAL);
+        SetForegroundWindow(debugComponents);
+        return;
+    }
+    static bool registered=false;
+    if(!registered){
+        WNDCLASSW type{};
+        type.hInstance=instance();type.lpszClassName=componentsClass;type.lpfnWndProc=debugComponentsProc;
+        type.hCursor=LoadCursorW(nullptr,IDC_ARROW);type.hIcon=LoadIconW(instance(),MAKEINTRESOURCEW(101));
+        if(!RegisterClassW(&type)){log(L"Debug component window class unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
+        registered=true;
+    }
+    const DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN|WS_VSCROLL;
+    debugComponents=CreateWindowExW(0,componentsClass,L"Luardex UI コンポーネント",style,
+        screen.rcWork.left+p(80),screen.rcWork.top+p(60),p(windowWidth),p(600),nullptr,nullptr,instance(),this);
+    if(!debugComponents){log(L"Debug component window could not be created");return;}
+    const BOOL dark=!lightTheme();
+    DwmSetWindowAttribute(debugComponents,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+    const auto combo=CreateWindowExW(0,WC_COMBOBOXW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_VSCROLL|
+        CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS,p(24),p(64),p(240),p(400),debugComponents,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(categoryId)),instance(),nullptr);
+    if(combo){
+        SendMessageW(combo,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+        for(const auto* name:categories)SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+        SendMessageW(combo,CB_SETCURSEL,static_cast<WPARAM>(debugCategory),0);
+        if(!lightTheme())SetWindowTheme(combo,L"DarkMode_CFD",nullptr);
+    }
+    button(debugComponents,L"ハイコントラスト",contrastId,0,0,1);
+    buildDebugComponents();
+    ShowWindow(debugComponents,SW_SHOWNORMAL);
+    log(L"Debug component window opened");
+}
+
+void App::buildDebugComponents() {
+    if(!debugComponents)return;
+    for(const auto& cell:debugCells)if(cell.window)DestroyWindow(cell.window);
+    debugCells.clear();
+    debugComponentsScroll=0;
+    const auto& rows=rowsOf(debugCategory);
+    int id=cellBase;
+    for(int section=0;section<sectionCount(debugContrast);++section){
+        for(size_t r=0;r<rows.size();++r){
+            const auto& row=rows[r];
+            for(const auto state:row.states){
+                // Each state keeps its own column, so that a row without some states leaves them empty.
+                const int column=static_cast<int>(state);
+                const auto at=[&](int segment){
+                    DebugCell cell{row.kind,state,section,static_cast<int>(r),column,segment,row.module,nullptr};
+                    if(row.kind==Kind::slider){
+                        cell.window=child(debugComponents,TRACKBAR_CLASSW,L"",id++,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
+                        if(cell.window){
+                            SetWindowSubclass(cell.window,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
+                            // Installed last, so it runs first and the slider paints in its section's theme.
+                            SetWindowSubclass(cell.window,debugThemeSkin,0,reinterpret_cast<DWORD_PTR>(this));
+                            SendMessageW(cell.window,TBM_SETRANGE,TRUE,MAKELPARAM(0,100));
+                            SendMessageW(cell.window,TBM_SETPOS,TRUE,60);
+                        }
+                    }else cell.window=button(debugComponents,row.caption,id++,0,0,1);
+                    if(!cell.window)return HWND{};
+                    SetPropW(cell.window,debugCellTheme,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(section+1)));
+                    if(state==State::disabled)EnableWindow(cell.window,FALSE);
+                    debugCells.push_back(cell);
+                    return cell.window;
+                };
+                if(row.kind==Kind::segment){
+                    const auto first=at(0);
+                    const auto second=at(1);
+                    for(const auto [control,place]:{std::pair{first,1},std::pair{second,2}}){
+                        if(!control)continue;
+                        SetWindowTextW(control,place==1?L"ライト":L"ダーク");
+                        SetPropW(control,segmentRow,first);
+                        SetPropW(control,segmentPlace,reinterpret_cast<HANDLE>(static_cast<INT_PTR>((2<<8)|place)));
+                    }
+                    if(first)SetPropW(first,segmentChosen,reinterpret_cast<HANDLE>(1));
+                }else{
+                    const auto control=at(0);
+                    if(control&&row.kind==Kind::toggle&&state==State::selected)
+                        SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1));
+                    if(control&&row.kind==Kind::command)
+                        SetPropW(control,L"DesktopExtension.SettingCommand",reinterpret_cast<HANDLE>(1));
+                    if(control&&row.kind==Kind::choice)SetPropW(control,settingChoice,reinterpret_cast<HANDLE>(1));
+                    if(control&&row.kind==Kind::text&&state==State::selected)
+                        SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
+                }
+            }
+        }
+    }
+    layoutDebugComponents();
+}
+
+void App::layoutDebugComponents() {
+    if(!debugComponents)return;
+    const int sections=sectionCount(debugContrast);
+    const int content=headerHeight+sections*(debugSectionHeight()+sectionGap);
+    RECT work=screen.rcWork;
+    const DWORD style=static_cast<DWORD>(GetWindowLongPtrW(debugComponents,GWL_STYLE));
+    RECT frame{0,0,p(windowWidth),std::min(p(content),height(work)-p(80))};
+    AdjustWindowRectExForDpi(&frame,style,FALSE,0,dpi);
+    SetWindowPos(debugComponents,nullptr,0,0,width(frame)+GetSystemMetricsForDpi(SM_CXVSCROLL,dpi),height(frame),
+        SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    RECT client{};GetClientRect(debugComponents,&client);
+    const int viewport=height(client);
+    debugComponentsScroll=std::clamp(debugComponentsScroll,0,std::max(0,p(content)-viewport));
+    SCROLLINFO info{sizeof(info),SIF_RANGE|SIF_PAGE|SIF_POS,0,p(content)-1,static_cast<UINT>(viewport),debugComponentsScroll};
+    SetScrollInfo(debugComponents,SB_VERT,&info,TRUE);
+    const int shift=-debugComponentsScroll;
+    if(const auto combo=GetDlgItem(debugComponents,categoryId))
+        SetWindowPos(combo,nullptr,p(24),p(64)+shift,p(240),p(400),SWP_NOZORDER|SWP_NOACTIVATE);
+    if(const auto toggle=GetDlgItem(debugComponents,contrastId))
+        SetWindowPos(toggle,nullptr,p(276),p(62)+shift,p(150),p(34),SWP_NOZORDER|SWP_NOACTIVATE);
+    for(const auto& cell:debugCells){
+        const int top=headerHeight+cell.section*(debugSectionHeight()+sectionGap)+sectionHeader+cell.row*rowHeight;
+        int left=24+nameWidth+cell.column*columnWidth;
+        int w=columnWidth-10;
+        if(cell.kind==Kind::segment){w/=2;left+=cell.segment*w;}
+        const int h=cell.kind==Kind::slider?32:rowHeight-6;
+        SetWindowPos(cell.window,nullptr,p(left),p(top+3)+shift+(cell.kind==Kind::slider?p(5):0),p(w),p(h),
+            SWP_NOZORDER|SWP_NOACTIVATE);
+    }
+    InvalidateRect(debugComponents,nullptr,TRUE);
+}
+
+LRESULT CALLBACK App::debugComponentsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_NCCREATE)
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    auto* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    return self?self->debugComponentsMessage(hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
+}
+
+// Paints a slider in the theme of its section: the slider's own skin asks palette() as it paints.
+LRESULT CALLBACK App::debugThemeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,debugThemeSkin,key);
+    if(msg!=WM_PAINT&&msg!=WM_PRINTCLIENT)return DefSubclassProc(hwnd,msg,w,l);
+    const int section=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd,debugCellTheme)))-1;
+    const auto colors=app.debugSectionPalette(std::max(0,section));
+    const PaletteScope scope{app,colors,app.debugSectionLight(std::max(0,section))};
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
+LRESULT App::debugComponentsMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    switch(msg){
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:paintDebugComponents(hwnd);return 0;
+    case WM_MEASUREITEM:{
+        auto& item=*reinterpret_cast<MEASUREITEMSTRUCT*>(l);
+        if(item.CtlType==ODT_COMBOBOX){item.itemHeight=static_cast<UINT>(p(28));return TRUE;}
+        break;
+    }
+    case WM_DRAWITEM:{
+        const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
+        if(item.CtlType==ODT_COMBOBOX){
+            const auto c=palette();
+            const bool selected=(item.itemState&ODS_SELECTED)!=0;
+            ui::fill(item.hDC,item.rcItem,selected?c.hover:c.card);
+            if(item.itemID<categories.size()){
+                RECT text=item.rcItem;text.left+=p(10);
+                ui::label(item.hDC,categories[item.itemID],text,font,c.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            }
+            return TRUE;
+        }
+        if(item.CtlID==contrastId){
+            const auto c=palette();
+            ui::fill(item.hDC,item.rcItem,c.base);
+            RECT box=item.rcItem;InflateRect(&box,-p(1),-p(1));
+            const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr||(item.itemState&ODS_SELECTED);
+            ui::card(item.hDC,box,p(9),hover?c.hover:debugContrast?ui::mix(c.raised,c.accent,.16):c.raised,
+                debugContrast?c.accent:c.line);
+            ui::label(item.hDC,windowText(item.hwndItem),box,font,debugContrast?c.accent:c.text,
+                DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX);
+            return TRUE;
+        }
+        drawDebugCell(item);
+        return TRUE;
+    }
+    case WM_CTLCOLORLISTBOX:{
+        // The open list of the category box.
+        static HBRUSH brush{};
+        static COLORREF color=CLR_INVALID;
+        const auto c=palette();
+        if(color!=c.card){if(brush)DeleteObject(brush);brush=CreateSolidBrush(c.card);color=c.card;}
+        SetBkColor(reinterpret_cast<HDC>(w),c.card);
+        return reinterpret_cast<LRESULT>(brush);
+    }
+    case WM_COMMAND:{
+        const int id=LOWORD(w);
+        if(id==categoryId&&HIWORD(w)==CBN_SELCHANGE){
+            const auto at=SendMessageW(reinterpret_cast<HWND>(l),CB_GETCURSEL,0,0);
+            if(at>=0&&at<static_cast<LRESULT>(categories.size())){debugCategory=static_cast<int>(at);buildDebugComponents();}
+            return 0;
+        }
+        if(HIWORD(w)!=BN_CLICKED)break;
+        if(id==contrastId){debugContrast=!debugContrast;buildDebugComponents();return 0;}
+        const auto control=reinterpret_cast<HWND>(l);
+        const auto cell=std::find_if(debugCells.begin(),debugCells.end(),[&](const DebugCell& c){return c.window==control;});
+        if(cell==debugCells.end())break;
+        // Toggles, segments and text buttons change as they would in the settings, here only.
+        if(cell->kind==Kind::toggle){
+            if(GetPropW(control,L"DesktopExtension.SettingOn"))RemovePropW(control,L"DesktopExtension.SettingOn");
+            else SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1));
+        }else if(cell->kind==Kind::text){
+            if(GetPropW(control,L"DesktopExtension.SettingSelected"))RemovePropW(control,L"DesktopExtension.SettingSelected");
+            else SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
+        }else if(cell->kind==Kind::segment){
+            const auto row=static_cast<HWND>(GetPropW(control,segmentRow));
+            if(row)SetPropW(row,segmentChosen,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(cell->segment+1)));
+            for(const auto& other:debugCells)
+                if(other.window&&GetPropW(other.window,segmentRow)==row)InvalidateRect(other.window,nullptr,FALSE);
+        }
+        InvalidateRect(control,nullptr,FALSE);
+        return 0;
+    }
+    case WM_VSCROLL:case WM_MOUSEWHEEL:{
+        RECT client{};GetClientRect(hwnd,&client);
+        SCROLLINFO info{sizeof(info),SIF_ALL};
+        GetScrollInfo(hwnd,SB_VERT,&info);
+        int next=info.nPos;
+        if(msg==WM_MOUSEWHEEL)next-=GET_WHEEL_DELTA_WPARAM(w)*p(rowHeight)/WHEEL_DELTA;
+        else switch(LOWORD(w)){
+            case SB_LINEUP:next-=p(rowHeight);break;
+            case SB_LINEDOWN:next+=p(rowHeight);break;
+            case SB_PAGEUP:next-=height(client);break;
+            case SB_PAGEDOWN:next+=height(client);break;
+            case SB_THUMBTRACK:case SB_THUMBPOSITION:next=info.nTrackPos;break;
+            default:break;
+        }
+        next=std::clamp(next,0,std::max(0,info.nMax+1-static_cast<int>(info.nPage)));
+        if(next!=debugComponentsScroll){debugComponentsScroll=next;layoutDebugComponents();}
+        return 0;
+    }
+    case WM_DPICHANGED:{
+        const auto* next=reinterpret_cast<const RECT*>(l);
+        SetWindowPos(hwnd,nullptr,next->left,next->top,width(*next),height(*next),SWP_NOZORDER|SWP_NOACTIVATE);
+        return 0;
+    }
+    case WM_CLOSE:DestroyWindow(hwnd);return 0;
+    case WM_DESTROY:
+        debugCells.clear();
+        debugComponents=nullptr;
+        log(L"Debug component window closed");
+        return 0;
+    }
+    return DefWindowProcW(hwnd,msg,w,l);
+}
+
+void App::drawDebugCell(const DRAWITEMSTRUCT& item) {
+    const auto cell=std::find_if(debugCells.begin(),debugCells.end(),[&](const DebugCell& c){return c.window==item.hwndItem;});
+    if(cell==debugCells.end())return;
+    const auto colors=debugSectionPalette(cell->section);
+    const PaletteScope scope{*this,colors,debugSectionLight(cell->section)};
+    const auto state=cell->state;
+    // Segments show hover and press on the one that is not chosen, focus on the chosen one.
+    const bool target=cell->kind!=Kind::segment||(state==State::focus?cell->segment==0:cell->segment==1);
+    const bool hover=(target&&state==State::hover)||GetPropW(item.hwndItem,buttonHover)!=nullptr;
+    const bool pressed=(target&&state==State::pressed)||(item.itemState&ODS_SELECTED)!=0;
+    const bool focused=(target&&state==State::focus)||((item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)&&
+        !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS));
+    const bool disabled=state==State::disabled;
+    const auto background=cell->kind==Kind::nav?colors.sidebar:cell->kind==Kind::bar||cell->kind==Kind::debug?colors.base:colors.card;
+    ui::fill(item.hDC,item.rcItem,background);
+    RECT cardBox=item.rcItem;
+    InflateRect(&cardBox,-p(2),-p(2));
+    const auto caption=windowText(item.hwndItem);
+    int id=static_cast<int>(item.CtlID);
+    if(cell->kind==Kind::nav)id=nav+1;
+    if(cell->kind==Kind::bar)id=cell->module;
+    const ButtonPaint paint{colors,item.hDC,item.hwndItem,item.rcItem,cardBox,caption,id,
+        disabled?colors.quiet:colors.text,hover,pressed,focused,disabled};
+    switch(cell->kind){
+    case Kind::toggle:drawSettingToggle(paint);break;
+    case Kind::nav:drawSettingsNavButton(paint,state==State::selected);break;
+    case Kind::bar:{
+        // The open module is the one the bar marks with the accent.
+        const int shown=std::exchange(selectedModule,state==State::selected?cell->module:0);
+        drawBarButton(paint);
+        selectedModule=shown;
+        break;
+    }
+    case Kind::debug:drawDebugButton(paint);break;
+    default:drawSettingsBodyButton(paint);break;
+    }
+}
+
+void App::paintDebugComponents(HWND hwnd) {
+    PAINTSTRUCT ps{};
+    const auto dc=BeginPaint(hwnd,&ps);
+    RECT area{};GetClientRect(hwnd,&area);
+    const auto c=palette();
+    const int shift=-debugComponentsScroll;
+    bufferedPaint(dc,area,[&](HDC out){
+        ui::fill(out,area,c.base);
+        const int right=area.right-p(24);
+        ui::label(out,L"UI コンポーネント",{p(24),p(16)+shift,right,p(46)+shift},heading,c.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+        ui::label(out,L"実際の描画コードで表示しています。トグル・セグメント・文字ボタン・スライダーは操作できます（設定には影響しません）。",
+            {p(24),p(100)+shift,right,p(116)+shift},smallFont,c.quiet,DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        const auto& rows=rowsOf(debugCategory);
+        for(int section=0;section<sectionCount(debugContrast);++section){
+            const auto colors=debugSectionPalette(section);
+            const PaletteScope scope{*this,colors,debugSectionLight(section)};
+            const int top=p(headerHeight+section*(debugSectionHeight()+sectionGap))+shift;
+            const RECT plate{p(12),top,area.right-p(12),top+p(debugSectionHeight())};
+            ui::card(out,plate,p(14),colors.base,colors.line);
+            const wchar_t* name=debugContrast?L"ハイコントラスト":section==0?L"ライト":L"ダーク";
+            ui::label(out,name,{p(24),top+p(8),p(24+nameWidth),top+p(32)},bold,colors.text,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            if(!rows.empty()){
+                for(size_t s=0;s<stateNames.size();++s){
+                    const int x=p(24+nameWidth+static_cast<int>(s)*columnWidth);
+                    ui::label(out,stateNames[s],{x,top+p(12),x+p(columnWidth-10),top+p(32)},smallFont,colors.quiet,
+                        DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+                }
+                for(size_t r=0;r<rows.size();++r){
+                    const int y=top+p(sectionHeader+static_cast<int>(r)*rowHeight);
+                    ui::label(out,rows[r].name,{p(24),y,p(24+nameWidth-8),y+p(rowHeight)},font,colors.text,
+                        DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+                }
+            }else if(debugCategory==2){
+                for(size_t i=0;i<glyphNames.size();++i){
+                    const int x=p(24+static_cast<int>(i%glyphColumns)*glyphCell);
+                    const int y=top+p(sectionHeader+static_cast<int>(i/glyphColumns)*glyphHeight);
+                    const int size=p(24);
+                    ui::icon(out,glyphNames[i].first,symbolAt(x+(p(glyphCell)-size)/2,y+p(4),size),colors.text);
+                    ui::label(out,glyphNames[i].second,{x,y+p(34),x+p(glyphCell),y+p(54)},smallFont,colors.quiet,
+                        DT_SINGLELINE|DT_CENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+                }
+            }else if(debugCategory==3){
+                const auto face=ui::installedFace(appearanceFace());
+                int y=top+p(sectionHeader);
+                for(size_t i=0;i<typeNames.size();++i){
+                    // The ramp as the appearance editor has it, so that an edit shows here too.
+                    const auto style=typeStyle(i);
+                    const int h=p(std::max(30,style.size+18));
+                    const auto made=CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                        OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,
+                        i+1==typeNames.size()?L"Cascadia Mono":face.c_str());
+                    ui::label(out,typeNames[i],{p(24),y,p(180),y+h},smallFont,colors.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+                    ui::label(out,std::to_wstring(style.size)+L" DIP / "+std::to_wstring(style.weight),
+                        {p(180),y,p(300),y+h},smallFont,colors.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+                    if(made){
+                        ui::label(out,L"Luardex あいう アイウ 漢字 0123456789",{p(300),y,right,y+h},made,colors.text,
+                            DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
+                        DeleteObject(made);
+                    }
+                    y+=h;
+                }
+            }else{
+                ui::label(out,std::wstring(categories[static_cast<size_t>(debugCategory)])+
+                    L"の部品は、パネルの描画を状態を受け取る関数に切り出す PR で追加します（未実装）。",
+                    {p(24),top+p(sectionHeader),right,top+p(sectionHeader+40)},font,colors.quiet,DT_WORDBREAK|DT_NOPREFIX);
+            }
+        }
+    });
+    EndPaint(hwnd,&ps);
+}
+
+} // namespace dx

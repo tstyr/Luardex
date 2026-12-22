@@ -33,7 +33,7 @@ add_executable(DesktopExtension WIN32
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
-  src/app/debug/debug_menu.cpp
+  src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
 target_compile_definitions(DesktopExtension PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -86,6 +86,17 @@ if(BUILD_TESTING)
   target_compile_options(KonamiScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET KonamiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME debug-konami COMMAND KonamiScenario)
+  add_executable(FrameProbeScenario tests/FrameProbeScenario.cpp)
+  target_compile_features(FrameProbeScenario PRIVATE cxx_std_20)
+  target_compile_options(FrameProbeScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET FrameProbeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME debug-frame-probe COMMAND FrameProbeScenario)
+  add_executable(AppearanceValuesScenario tests/AppearanceValuesScenario.cpp)
+  target_include_directories(AppearanceValuesScenario PRIVATE src)
+  target_compile_features(AppearanceValuesScenario PRIVATE cxx_std_20)
+  target_compile_options(AppearanceValuesScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET AppearanceValuesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME debug-appearance-values COMMAND AppearanceValuesScenario)
   set_tests_properties(settings-layout PROPERTIES TIMEOUT 30)
 
   add_executable(LauncherLayoutScenario tests/LauncherLayoutScenario.cpp)
