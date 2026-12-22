@@ -1,0 +1,167 @@
+#include "update/process_platform.h"
+#include "app/lifetime.h"
+#include <windows.h>
+#include <bcrypt.h>
+#include <tlhelp32.h>
+#include <algorithm>
+
+namespace dx::update {
+namespace fs = std::filesystem;
+namespace {
+struct Handle {
+    HANDLE value{};
+    ~Handle() { if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value); }
+};
+std::wstring programOf(HANDLE process) {
+    std::wstring path(32768, L'\0');
+    DWORD size = static_cast<DWORD>(path.size());
+    if (!QueryFullProcessImageNameW(process, 0, path.data(), &size)) return {};
+    path.resize(size);
+    return path;
+}
+std::wstring longForm(const fs::path& path) {
+    std::wstring result(32768, L'\0');
+    const DWORD size = GetLongPathNameW(path.c_str(), result.data(), static_cast<DWORD>(result.size()));
+    if (!size || size >= result.size()) return path.wstring();
+    result.resize(size);
+    return result;
+}
+bool below(const std::wstring& program, const std::wstring& directory) {
+    return program.size() > directory.size() && program[directory.size()] == L'\\' &&
+        CompareStringOrdinal(program.c_str(), static_cast<int>(directory.size()), directory.c_str(),
+            static_cast<int>(directory.size()), TRUE) == CSTR_EQUAL;
+}
+bool start(const fs::path& program, const std::vector<std::wstring>& arguments, PROCESS_INFORMATION& child) {
+    std::wstring command;
+    appendArgument(command, program.wstring());
+    for (const auto& argument : arguments) appendArgument(command, argument);
+    STARTUPINFOW startup{sizeof(startup)};
+    return CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
+        program.parent_path().c_str(), &startup, &child) != FALSE;
+}
+std::wstring randomToken() {
+    unsigned char bytes[16]{};
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, bytes, sizeof(bytes), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return {};
+    std::wstring token;
+    for (const auto byte : bytes) { wchar_t digits[3]; swprintf_s(digits, L"%02x", byte); token += digits; }
+    return token;
+}
+// The main window of one process, if it has one of the class.
+HWND windowOf(DWORD process, const std::wstring& windowClass) {
+    for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, windowClass.c_str(), nullptr)) != nullptr;) {
+        DWORD owner{};
+        GetWindowThreadProcessId(window, &owner);
+        if (owner == process) return window;
+    }
+    return nullptr;
+}
+}
+std::wstring healthEventName(const std::wstring& token) { return L"Local\\Luardex.Health." + token; }
+bool healthToken(const std::wstring& token) {
+    return token.size() == 32 && std::all_of(token.begin(), token.end(), [](wchar_t c) {
+        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
+    });
+}
+void appendArgument(std::wstring& command, const std::wstring& argument) {
+    if (!command.empty()) command += L' ';
+    if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
+        command += argument;
+        return;
+    }
+    command += L'"';
+    size_t slashes = 0;
+    for (const wchar_t c : argument) {
+        if (c == L'\\') { ++slashes; continue; }
+        // Backslashes count only before a quote, where each has to be doubled.
+        command.append(c == L'"' ? slashes * 2 + 1 : slashes, L'\\');
+        slashes = 0;
+        command += c;
+    }
+    command.append(slashes * 2, L'\\');
+    command += L'"';
+}
+std::vector<unsigned long> processesBelow(const fs::path& directory) {
+    std::vector<unsigned long> result;
+    const auto root = longForm(directory);
+    Handle snapshot{CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)};
+    if (snapshot.value == INVALID_HANDLE_VALUE) return result;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snapshot.value, &entry); more; more = Process32NextW(snapshot.value, &entry)) {
+        if (entry.th32ProcessID == GetCurrentProcessId()) continue;
+        Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID)};
+        if (process.value && below(longForm(programOf(process.value)), root)) result.push_back(entry.th32ProcessID);
+    }
+    return result;
+}
+bool ProcessPlatform::stop(std::wstring& error) {
+    const auto matches = [&](HWND window) { return !options_.sameProfile || options_.sameProfile(window); };
+    if (const HWND window = FindWindowW(options_.windowClass.c_str(), nullptr)) {
+        DWORD id{};
+        GetWindowThreadProcessId(window, &id);
+        Handle owner{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)};
+        // A portable copy elsewhere shares the single-instance mutex; closing it is not ours to do.
+        if (!owner.value || !below(longForm(programOf(owner.value)), longForm(options_.layout.root))) {
+            error = L"別の場所の Luardex が実行中です。終了してから実行してください";
+            return false;
+        }
+    }
+    const int closed = requestExit(options_.windowClass.c_str(), options_.mutex.c_str(), matches, options_.exitTimeout);
+    if (closed) {
+        error = closed == 4 ? L"別のプロファイルの Luardex が実行中です。終了してから実行してください"
+            : L"Luardex の終了を確認できません。終了してから再試行してください";
+        return false;
+    }
+    // The guard and any plugin leave shortly after the application. Nothing is terminated here.
+    const ULONGLONG deadline = GetTickCount64() + options_.exitTimeout;
+    while (!processesBelow(options_.layout.versions()).empty()) {
+        // This program itself runs from a version directory and is left out of the list.
+        if (GetTickCount64() >= deadline) {
+            error = L"Luardex の関連プログラムがまだ実行中です";
+            return false;
+        }
+        Sleep(50);
+    }
+    if (options_.restoreShell && !options_.restoreShell()) {
+        error = L"標準タスクバーの復旧を確認できないため中止しました";
+        return false;
+    }
+    return true;
+}
+bool ProcessPlatform::probe(const fs::path& program, std::wstring& error) {
+    const auto token = randomToken();
+    Handle healthy{token.empty() ? nullptr : CreateEventW(nullptr, TRUE, FALSE, healthEventName(token).c_str())};
+    if (!healthy.value) { error = L"起動確認を準備できません"; return false; }
+    auto arguments = options_.arguments;
+    arguments.push_back(healthOption);
+    arguments.push_back(token);
+    PROCESS_INFORMATION child{};
+    if (!start(program, arguments, child)) { error = L"起動できません"; return false; }
+    Handle process{child.hProcess}, thread{child.hThread};
+    HANDLE wait[]{healthy.value, process.value};
+    const DWORD result = WaitForMultipleObjects(2, wait, FALSE, options_.healthTimeout);
+    bool ok = result == WAIT_OBJECT_0 && WaitForSingleObject(process.value, 0) == WAIT_TIMEOUT;
+    if (ok && !options_.windowClass.empty()) {
+        // The signal says start-up finished; this says the window still answers.
+        const HWND window = windowOf(child.dwProcessId, options_.windowClass);
+        DWORD_PTR reply{};
+        ok = window && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 5000, &reply);
+    }
+    if (ok) return true;
+    error = result == WAIT_TIMEOUT ? L"起動の確認が時間内にありませんでした" : L"起動の途中で終了したか、応答がありません";
+    // This process is one this run started, and it is being given up. Its guard restores the taskbar.
+    const HWND window = windowOf(child.dwProcessId, options_.windowClass);
+    if (window) PostMessageW(window, WM_CLOSE, 0, 0);
+    if (WaitForSingleObject(process.value, window ? options_.exitTimeout : 0) != WAIT_OBJECT_0) {
+        TerminateProcess(process.value, 1);
+        WaitForSingleObject(process.value, options_.exitTimeout);
+    }
+    return false;
+}
+bool ProcessPlatform::launch(const fs::path& program) {
+    PROCESS_INFORMATION child{};
+    if (!start(program, options_.arguments, child)) return false;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return true;
+}
+}

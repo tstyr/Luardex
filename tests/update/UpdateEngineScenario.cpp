@@ -1,0 +1,557 @@
+// Checking, downloading, applying, rolling back and recovering, with real files and processes in a
+// scratch directory. Arguments: scratch folder, the stand-in application and the launcher.
+#include "test_support.h"
+#include "update/apply.h"
+#include "update/files.h"
+#include "update/process_platform.h"
+#include "core/data_profile.h"
+#include <winrt/base.h>
+#include <fstream>
+#include <map>
+
+using namespace dx::update;
+using test::fs::path;
+namespace fs = std::filesystem;
+
+namespace {
+constexpr wchar_t windowClass[] = L"Luardex.UpdateTest.Window";
+constexpr wchar_t mutexName[] = L"Local\\Luardex.UpdateTest.Instance";
+const std::wstring releasesUrl = L"https://api.github.com/repos/tstyr/Luardex/releases?per_page=20";
+const std::wstring downloads = L"https://github.com/tstyr/Luardex/releases/download/";
+
+path testApp, launcher, scratch;
+
+void write(const path& file, const std::string& bytes) {
+    fs::create_directories(file.parent_path());
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << bytes;
+}
+std::string read(const path& file) { return readSmallFile(file, 1 << 24).value_or("<missing>"); }
+
+struct FakeServer : Transport {
+    std::map<std::wstring, std::string> bodies;
+    std::wstring etag{L"\"v1\""};
+    HttpFailure failure{HttpFailure::none}; // For every request.
+    size_t cutAt{};                         // Ends the package early.
+    int requests{};
+    HttpResult get(const HttpRequest& request, const HttpSink& sink, HANDLE cancel) override {
+        ++requests;
+        if (failure != HttpFailure::none)
+            return {failure, 0, {}, failure == HttpFailure::rateLimited ? currentHost().now + 600 : 0};
+        const auto found = bodies.find(request.url);
+        if (found == bodies.end()) return {HttpFailure::status, 404};
+        if (!request.etag.empty() && request.etag == etag) return {HttpFailure::none, 304, etag};
+        const std::string& body = found->second;
+        if (body.size() > request.limit) return {HttpFailure::tooLarge, 200};
+        const size_t end = cutAt && request.url.ends_with(L".zip") ? cutAt : body.size();
+        for (size_t at = 0; at < end; at += 1000) {
+            if (cancel && WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0) return {HttpFailure::cancelled, 200};
+            if (!sink(body.data() + at, std::min<size_t>(1000, end - at), body.size()))
+                return {HttpFailure::sink, 200};
+        }
+        return {end == body.size() ? HttpFailure::none : HttpFailure::truncated, 200, etag};
+    }
+};
+
+// The files of one version of the stand-in application.
+std::vector<PackSource> sources(const path& folder, const std::string& mode, const std::wstring& version) {
+    write(folder / L"mode.txt", mode);
+    write(folder / L"about.txt", test::narrow(version));
+    return {{L"Luardex.exe", testApp}, {L"mode.txt", folder / L"mode.txt"}, {L"about.txt", folder / L"about.txt"}};
+}
+std::vector<PackageFile> describe(const std::vector<PackSource>& parts) {
+    std::vector<PackageFile> files;
+    for (const auto& part : parts) files.push_back(*describeFile(part.name, part.file));
+    return files;
+}
+
+struct World {
+    path root, data;
+    test::SigningKey key{L"current", 2};
+    std::vector<PublicKey> keys{key.publicKey()};
+    FakeServer server;
+    std::vector<std::string> statuses;
+    bool shellRestores{true};
+
+    World(const char* name) {
+        const auto base = test::freshDirectory(scratch, name);
+        root = base / L"install dir";
+        data = base / L"data";
+        fs::create_directories(data);
+        write(data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"original\"}");
+        write(data / L"plugin-settings" / L"sample.plugin.json", "{\"value\":1}");
+        write(data / L"plugins" / L"sample" / L"plugin.exe", "plugin program");
+        write(data / L"notification-history.dat", "history");
+        install(L"0.1.0", "healthy");
+        writeInstallation(Layout{root}, {L"0.1.0", {}});
+    }
+    void install(const std::wstring& version, const std::string& mode) {
+        const Layout layout{root};
+        const auto parts = sources(root.parent_path() / L"source" / version, mode, version);
+        fs::create_directories(layout.version(version));
+        for (const auto& part : parts) fs::copy_file(part.file, layout.version(version) / part.name);
+        CHECK(writeFileList(layout.version(version), describe(parts)));
+    }
+    // Publishes one release with a signed manifest.
+    void publishRelease(const std::wstring& version, const std::string& mode, unsigned long long sequence = 100) {
+        const auto folder = root.parent_path() / L"release" / version;
+        const auto parts = sources(folder, mode, version);
+        std::wstring error;
+        CHECK(writePackage(folder / L"package.zip", parts, error));
+        const auto package = read(folder / L"package.zip");
+        const auto tag = L"v" + version;
+        const auto packageUrl = downloads + tag + L"/Luardex.zip";
+        test::ManifestText text;
+        text.version = "\"" + test::narrow(version) + "\"";
+        text.packageUrl = "\"" + test::narrow(packageUrl) + "\"";
+        text.packageSize = std::to_string(package.size());
+        text.sha256 = "\"" + test::narrow(sha256Hex(package)) + "\"";
+        text.sequence = std::to_string(sequence);
+        text.publishedAt = "\"" + test::narrow(formatUtcTime(currentHost().now - 60)) + "\"";
+        text.expiresAt = "\"" + test::narrow(formatUtcTime(currentHost().now + 86400)) + "\"";
+        std::string files = "[";
+        for (const auto& file : describe(parts)) {
+            if (files.size() > 1) files += ',';
+            files += "{\"path\":\"" + test::narrow(file.path) + "\",\"size\":" + std::to_string(file.size) +
+                ",\"sha256\":\"" + test::narrow(file.sha256) + "\"}";
+        }
+        text.files = files + "]";
+        const auto manifest = text.json();
+        const auto asset = [&](const wchar_t* name) {
+            return "{\"name\":\"" + test::narrow(name) + "\",\"browser_download_url\":\"" +
+                test::narrow(downloads + tag + L"/" + name) + "\"}";
+        };
+        server.bodies[releasesUrl] = "[{\"tag_name\":\"" + test::narrow(tag) + "\",\"draft\":false,\"prerelease\":false,"
+            "\"body\":\"notes\",\"html_url\":\"https://github.com/tstyr/Luardex/releases/tag/" + test::narrow(tag) +
+            "\",\"assets\":[" + asset(L"luardex-update-win-x64.json") + "," +
+            asset(L"luardex-update-win-x64.json.sig") + "]}]";
+        server.bodies[downloads + tag + L"/luardex-update-win-x64.json"] = manifest;
+        server.bodies[downloads + tag + L"/luardex-update-win-x64.json.sig"] = test::signatureFile(manifest, {&key});
+        server.bodies[packageUrl] = package;
+        server.etag = L"\"" + version + L"\"";
+    }
+    Environment environment(Fault fault = {}) {
+        Environment result;
+        result.layout.root = root;
+        result.data = data;
+        const auto installation = readInstallation(result.layout);
+        result.installed = *parseVersion(installation ? installation->current : L"0.1.0");
+        result.keys = keys;
+        result.transport = &server;
+        result.host = currentHost();
+        result.fault = std::move(fault);
+        result.report = [this](const Status& status) { statuses.push_back(stateName(status.state)); };
+        return result;
+    }
+    PlatformOptions options() {
+        PlatformOptions options;
+        options.layout.root = root;
+        options.windowClass = windowClass;
+        options.mutex = mutexName;
+        options.healthTimeout = 4000;
+        options.exitTimeout = 5000;
+        options.restoreShell = [this] { return shellRestores; };
+        return options;
+    }
+    Status check(Fault fault = {}) { auto e = environment(std::move(fault)); return checkForUpdate(e); }
+    Status download(Fault fault = {}) { auto e = environment(std::move(fault)); return downloadUpdate(e); }
+    Status apply(Fault fault = {}) {
+        auto e = environment(std::move(fault));
+        ProcessPlatform platform(options());
+        return applyUpdate(e, platform);
+    }
+    Status rollback(Fault fault = {}) {
+        auto e = environment(std::move(fault));
+        ProcessPlatform platform(options());
+        return rollbackUpdate(e, platform);
+    }
+    Status recover() {
+        auto e = environment();
+        ProcessPlatform platform(options());
+        return recoverUpdate(e, platform, false);
+    }
+    std::wstring current() { return readInstallation(Layout{root})->current; }
+    std::wstring previous() { return readInstallation(Layout{root})->previous; }
+    std::string settings() { return read(data / L"settings.json"); }
+    // The data an update must never touch.
+    bool userDataKept() {
+        return read(data / L"plugins" / L"sample" / L"plugin.exe") == "plugin program" &&
+            read(data / L"plugin-settings" / L"sample.plugin.json") == "{\"value\":1}" &&
+            read(data / L"notification-history.dat") == "history";
+    }
+    ~World() {
+        std::wstring error;
+        ProcessPlatform platform(options());
+        shellRestores = true;
+        CHECK(platform.stop(error));
+    }
+};
+// Which version the running stand-in was started from; empty when none runs.
+std::wstring runningVersion() {
+    // A moment for a just launched copy to make its window.
+    for (int i = 0; i < 100; ++i) {
+        if (const HWND window = FindWindowW(windowClass, nullptr)) {
+            DWORD id{};
+            GetWindowThreadProcessId(window, &id);
+            const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+            wchar_t name[1024]{};
+            DWORD size = 1024;
+            const bool ok = process && QueryFullProcessImageNameW(process, 0, name, &size);
+            if (process) CloseHandle(process);
+            if (ok) return path(name).parent_path().filename().wstring();
+        }
+        Sleep(50);
+    }
+    return {};
+}
+
+void checking() {
+    World world("check");
+    world.publishRelease(L"0.2.0", "healthy");
+    auto status = world.check();
+    CHECK(status.state == State::available && status.installable && status.latest == L"0.2.0");
+    CHECK(status.notes == L"notes" && status.checkedAt > 0 && status.current == L"0.1.0");
+    CHECK(loadStatus(world.data).latest == L"0.2.0");
+    // The same list again costs one conditional request.
+    const int before = world.server.requests;
+    status = world.check();
+    CHECK(status.state == State::available && status.installable && world.server.requests == before + 3);
+
+    // Offline: a failure, and what was known stays.
+    world.server.failure = HttpFailure::offline;
+    status = world.check();
+    CHECK(status.state == State::failed && status.latest == L"0.2.0" && !status.message.empty());
+    world.server.failure = HttpFailure::rateLimited;
+    CHECK(world.check().state == State::failed);
+    const int limited = world.server.requests;
+    world.server.failure = HttpFailure::none;
+    CHECK(world.check().state == State::failed && world.server.requests == limited); // Waits it out.
+    fs::remove(world.data / L"update-releases.state");
+
+    // Without a trusted key, or as a portable copy, a new version is reported and not installable.
+    world.keys.clear();
+    status = world.check();
+    CHECK(status.state == State::available && !status.installable && !status.message.empty());
+    CHECK(world.download().state == State::failed);
+    world.keys = {world.key.publicKey()};
+    auto portable = world.environment();
+    portable.layout.root.clear();
+    status = checkForUpdate(portable);
+    CHECK(status.state == State::available && !status.installable);
+
+    // A release whose manifest names another version, and one signed by a stranger.
+    const auto signature = downloads + L"v0.2.0/luardex-update-win-x64.json.sig";
+    const auto manifest = downloads + L"v0.2.0/luardex-update-win-x64.json";
+    const test::SigningKey stranger{L"current", 2};
+    const auto good = world.server.bodies[signature];
+    world.server.bodies[signature] = test::signatureFile(world.server.bodies[manifest], {&stranger});
+    status = world.check();
+    CHECK(status.state == State::available && !status.installable);
+    world.server.bodies[signature] = good;
+
+    // Never older than what is installed.
+    auto newer = world.environment();
+    newer.installed = *parseVersion(L"0.3.0");
+    status = checkForUpdate(newer);
+    CHECK(status.state == State::idle && !status.installable);
+    CHECK(storedOffer(newer).refusal == Refusal::notNewer);
+
+    // A damaged record of what was seen stops installing.
+    write(world.data / L"update-trust.state", "junk");
+    status = world.check();
+    CHECK(status.state == State::available && !status.installable);
+
+    CHECK(savePreferences(world.data, {Channel::nightly, false, true, false}));
+    const auto preferences = loadPreferences(world.data);
+    CHECK(preferences.channel == Channel::nightly && !preferences.checkAtStartup && preferences.autoDownload &&
+        !preferences.notify);
+    write(world.data / L"update-settings.json", "junk");
+    CHECK(loadPreferences(world.data).channel == Channel::preview && !loadPreferences(world.data).autoDownload);
+}
+
+void updatingAndBack() {
+    World world("apply");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    auto status = world.download();
+    CHECK(status.state == State::ready);
+    CHECK(fs::exists(Layout{world.root}.staging() / L"0.2.0" / L"Luardex.exe"));
+    status = world.apply();
+    CHECK(status.state == State::completed && status.current == L"0.2.0" && status.previous == L"0.1.0");
+    CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
+    CHECK(runningVersion() == L"0.2.0");
+    CHECK(world.userDataKept());
+    CHECK(!interrupted(Layout{world.root}));
+    const std::vector<std::string> expected{"applying", "health-checking", "completed"};
+    CHECK(world.statuses.size() >= 3 && std::equal(expected.rbegin(), expected.rend(), world.statuses.rbegin()));
+    CHECK(world.apply().state == State::failed); // Nothing is staged any more.
+
+    // Settings the user changed since stay through a rollback.
+    write(world.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"later\"}");
+    status = world.rollback();
+    CHECK(status.state == State::completed && world.current() == L"0.1.0" && world.previous() == L"0.2.0");
+    CHECK(runningVersion() == L"0.1.0");
+    CHECK(world.settings().find("later") != std::string::npos);
+
+    // Updating again, with a version that rewrote the settings in a form the old one cannot read.
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+    CHECK(world.apply().state == State::completed);
+    write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
+    CHECK(world.rollback().state == State::completed);
+    CHECK(world.settings().find("later") != std::string::npos);
+    // The newer ones are kept aside.
+    CHECK(read(Layout{world.root}.snapshots() / L"before-rollback" / L"settings.json").find("migrated") !=
+        std::string::npos);
+
+    // A previous version that was changed on disk is not returned to.
+    write(Layout{world.root}.version(L"0.2.0") / L"about.txt", "altered");
+    CHECK(world.rollback().state == State::failed && world.current() == L"0.1.0");
+}
+
+void unhealthyVersions() {
+    for (const char* mode : {"crash", "hang", "deaf"}) {
+        World world(("bad-" + std::string(mode)).c_str());
+        world.publishRelease(L"0.2.0", mode);
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        // The new version migrates the settings as it starts.
+        const auto status = world.apply([&](const char* point) {
+            if (std::string_view(point) == "switched")
+                write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
+        });
+        CHECK(status.state == State::failed && !status.message.empty());
+        CHECK(world.current() == L"0.1.0" && world.previous().empty());
+        CHECK(!fs::exists(Layout{world.root}.version(L"0.2.0")));
+        CHECK(runningVersion() == L"0.1.0");
+        CHECK(world.settings().find("original") != std::string::npos);
+        CHECK(world.userDataKept() && !interrupted(Layout{world.root}));
+    }
+}
+
+struct Crash {};
+// As if the process were killed at a point: nothing after it runs.
+Fault crashAt(const char* where) {
+    return [where](const char* point) { if (std::string_view(point) == where) throw Crash{}; };
+}
+void interruptions() {
+    for (const char* point : {"applying", "snapshot", "placed", "switched", "healthy", "rollback"}) {
+        World world(("cut-" + std::string(point)).c_str());
+        world.publishRelease(L"0.2.0", std::string_view(point) == "rollback" ? "crash" : "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        bool crashed = false;
+        try { world.apply(crashAt(point)); } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && interrupted(Layout{world.root}));
+        if (std::string_view(point) != "healthy") CHECK(world.apply().state == State::failed); // Recovery first.
+        world.recover();
+        CHECK(world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(!fs::exists(Layout{world.root}.version(L"0.2.0")));
+        CHECK(world.settings().find("original") != std::string::npos && world.userDataKept());
+        std::wstring error;
+        CHECK(verifyFiles(Layout{world.root}.version(L"0.1.0"), *readFileList(Layout{world.root}.version(L"0.1.0")),
+            error));
+        // And the next attempt goes through.
+        world.publishRelease(L"0.2.1", "healthy", 101);
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        CHECK(world.apply().state == State::completed && world.current() == L"0.2.1");
+    }
+    // Recovering twice, or with nothing to recover, changes nothing.
+    World world("cut-nothing");
+    CHECK(world.recover().state == State::idle && world.current() == L"0.1.0");
+}
+
+void failedDownloads() {
+    World world("download");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    const auto packageUrl = downloads + L"v0.2.0/Luardex.zip";
+    const auto package = world.server.bodies[packageUrl];
+    const auto staged = Layout{world.root}.staging() / L"0.2.0";
+    const auto partial = Layout{world.root}.download() / L"package.partial";
+    const auto clean = [&] { return !fs::exists(staged) && !fs::exists(partial); };
+
+    world.server.cutAt = package.size() / 2;
+    CHECK(world.download().state == State::failed && clean());
+    world.server.cutAt = 0;
+    world.server.bodies[packageUrl] = package.substr(0, package.size() - 1) + 'x';
+    CHECK(world.download().state == State::failed && clean());
+    world.server.bodies[packageUrl] = package + "more";
+    CHECK(world.download().state == State::failed && clean());
+    world.server.bodies[packageUrl] = package;
+
+    const HANDLE cancel = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    auto environment = world.environment();
+    environment.cancel = cancel;
+    CHECK(downloadUpdate(environment).state == State::available && clean());
+    CloseHandle(cancel);
+
+    // Killed during the download or the unpacking: the next run starts over.
+    for (const char* point : {"download", "extract", "verify"}) {
+        bool crashed = false;
+        try { world.download(crashAt(point)); } catch (const Crash&) { crashed = true; }
+        CHECK(crashed);
+        CHECK(world.apply().state == State::failed && world.current() == L"0.1.0");
+        CHECK(world.download().state == State::ready);
+    }
+    // A write that fails while unpacking.
+    CHECK(world.download([&](const char* point) {
+        if (std::string_view(point) == "extract") write(staged / L"Luardex.exe", "in the way");
+    }).state == State::failed && clean());
+
+    // A staged file altered before it is applied.
+    CHECK(world.download().state == State::ready);
+    write(staged / L"about.txt", "altered");
+    CHECK(world.apply().state == State::failed && world.current() == L"0.1.0");
+}
+
+void refusedApplies() {
+    World world("refused");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+
+    world.shellRestores = false; // The taskbar cannot be confirmed.
+    CHECK(world.apply().state == State::failed && world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+    world.shellRestores = true;
+
+    // A file held by another program.
+    const HANDLE held = CreateFileW((world.data / L"settings.json").c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(held != INVALID_HANDLE_VALUE);
+    CHECK(world.apply().state == State::failed && world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+    CHECK(runningVersion() == L"0.1.0"); // Started again.
+    CloseHandle(held);
+
+    // A copy running from somewhere else is left alone.
+    std::wstring error;
+    ProcessPlatform platform(world.options());
+    CHECK(platform.stop(error));
+    const auto elsewhere = world.root.parent_path() / L"portable";
+    fs::create_directories(elsewhere);
+    fs::copy_file(testApp, elsewhere / L"Luardex.exe");
+    CHECK(platform.launch(elsewhere / L"Luardex.exe"));
+    CHECK(runningVersion() == L"portable");
+    CHECK(world.apply().state == State::failed && runningVersion() == L"portable");
+    const HWND window = FindWindowW(windowClass, nullptr);
+    DWORD id{};
+    GetWindowThreadProcessId(window, &id);
+    const HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, id);
+    PostMessageW(window, WM_CLOSE, 0, 0);
+    CHECK(process && WaitForSingleObject(process, 5000) == WAIT_OBJECT_0);
+    if (process) CloseHandle(process);
+    CHECK(world.apply().state == State::completed);
+}
+
+void hostileFiles() {
+    World world("hostile");
+    const auto base = world.root.parent_path();
+    const auto parts = sources(base / L"pack", "healthy", L"0.2.0");
+    auto files = describe(parts);
+    std::wstring error;
+    CHECK(writePackage(base / L"good.zip", parts, error));
+    const auto good = read(base / L"good.zip");
+    int attempt = 0;
+    const auto extracts = [&](const std::string& bytes, const std::vector<PackageFile>& expected) {
+        const auto archive = base / L"bad.zip";
+        write(archive, bytes);
+        std::wstring why;
+        const auto target = base / (L"out" + std::to_wstring(attempt++));
+        const bool ok = extractPackage(archive, expected, target, why);
+        CHECK(ok || !why.empty());
+        return ok;
+    };
+    CHECK(extracts(good, files));
+    const auto central = good.find("PK\x01\x02");
+    const auto patched = [&](size_t at, char value) { auto copy = good; copy[at] = value; return copy; };
+    CHECK(!extracts(patched(central + 10, 8), files));      // Compressed: how a bomb would be made.
+    CHECK(!extracts(patched(central + 8, 1), files));       // Encrypted.
+    CHECK(!extracts(patched(central + 27, 0x7f), files));   // A size far beyond the listed one.
+    CHECK(!extracts(patched(central + 46, 'l'), files));    // A name the manifest does not list.
+    CHECK(!extracts(good.substr(0, good.size() - 1), files));
+    CHECK(!extracts(good + "x", files));
+    CHECK(!extracts("", files));
+    auto fewer = files;
+    fewer.pop_back();
+    CHECK(!extracts(good, fewer));
+    // A traversal name of the same length, in the archive and in the list.
+    auto traversal = good;
+    for (size_t at = 0; (at = traversal.find("about.txt", at)) != std::string::npos; ++at)
+        traversal.replace(at, 9, "../up.txt");
+    CHECK(!extracts(traversal, files));
+    auto listed = files;
+    listed.back().path = L"../up.txt";
+    CHECK(!extracts(traversal, listed) && !fs::exists(base / L"up.txt"));
+    CHECK(!writePackage(base / L"x.zip", {{L"../up.txt", testApp}}, error));
+    // An existing directory is not written into.
+    write(base / L"there" / L"keep.txt", "keep");
+    std::wstring why;
+    CHECK(!extractPackage(base / L"good.zip", files, base / L"there", why));
+
+    // Junctions are neither written through nor followed when removing.
+    const auto outside = base / L"outside";
+    write(outside / L"precious.txt", "precious");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    const Layout layout{world.root};
+    fs::create_directories(layout.updates());
+    const auto junction = L"cmd /d /c mklink /J \"" + layout.staging().wstring() + L"\" \"" + outside.wstring() + L"\" >nul";
+    CHECK(_wsystem(junction.c_str()) == 0 && isReparsePoint(layout.staging()));
+    CHECK(world.download().state == State::failed);
+    CHECK(read(outside / L"precious.txt") == "precious" && !fs::exists(outside / L"0.2.0"));
+    CHECK(removeTree(layout.staging()) && read(outside / L"precious.txt") == "precious");
+}
+
+void startingFromTheRoot() {
+    World world("launcher");
+    const auto program = world.root / L"Luardex.exe";
+    fs::copy_file(launcher, program);
+    const auto run = [&](const std::wstring& arguments) -> DWORD {
+        std::wstring command = L"\"" + program.wstring() + L"\" " + arguments;
+        STARTUPINFOW startup{sizeof(startup)};
+        PROCESS_INFORMATION child{};
+        if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup,
+                &child)) return 100;
+        DWORD code = 100;
+        if (WaitForSingleObject(child.hProcess, 15000) == WAIT_OBJECT_0) GetExitCodeProcess(child.hProcess, &code);
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+        return code;
+    };
+    const Layout layout{world.root};
+    const auto arguments = layout.version(L"0.1.0") / L"arguments.txt";
+    // The exit code of the started version comes back, and the arguments arrive as typed.
+    CHECK(run(L"--dev-profile --exit \"two words\"") == 7);
+    CHECK(read(arguments) == "--dev-profile\n--exit\ntwo words\n");
+    CHECK(run(L"") == 0);
+    CHECK(runningVersion() == L"0.1.0");
+    // The previous version stands in for a current one that is gone.
+    CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+    fs::remove(arguments);
+    CHECK(run(L"--exit") == 7 && fs::exists(arguments));
+    CHECK(installRootOf(layout.version(L"0.1.0") / L"Luardex.exe") == world.root);
+    CHECK(!installRootOf(program) && !installRootOf(testApp));
+    write(layout.installState(), "luardex-record 1\ncurrent ..\\..\nend\n");
+    CHECK(!readInstallation(layout));
+}
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 4) return 2;
+    winrt::init_apartment();
+    dx::setDataProfile(dx::DataProfile::development); // The diagnostic log, away from the user's own.
+    scratch = argv[1];
+    testApp = fs::path(argv[2]).make_preferred();
+    launcher = fs::path(argv[3]).make_preferred();
+    scratch.make_preferred();
+    checking();
+    updatingAndBack();
+    unhealthyVersions();
+    interruptions();
+    failedDownloads();
+    refusedApplies();
+    hostileFiles();
+    startingFromTheRoot();
+    std::printf("%d failure(s)\n", test::failures);
+    return test::failures ? 1 : 0;
+}
