@@ -224,6 +224,35 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
     if(wake_)SetEvent(wake_);
     return number;
 }
+uint64_t PluginManager::setSearch(std::wstring query) {
+    if(query.size()>luardex::wire::searchQueryUnits||std::all_of(query.begin(),query.end(),[](wchar_t c){return iswspace(c);}))
+        query.clear();
+    uint64_t generation=0;
+    {
+        std::lock_guard lock(mutex_);
+        if(query==searchQuery_)return searchGeneration_;
+        searchQuery_=std::move(query);
+        generation=++searchGeneration_;
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+    return generation;
+}
+bool PluginManager::activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation) {
+    {
+        std::lock_guard lock(mutex_);
+        if(generation!=searchGeneration_||chosen_.size()>=pluginMaxRunning)return false;
+        const auto current=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==id;});
+        if(current==status_.end()||current->state!=PluginState::running||!current->search||
+            current->search->generation!=generation||
+            std::none_of(current->search->results.begin(),current->search->results.end(),
+                [&](const PluginSearchResult& found){return found.id==result;}))return false;
+        chosen_.push_back({id,result,generation});
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+    return true;
+}
 std::vector<PluginStatus> PluginManager::status() const {
     std::lock_guard lock(mutex_);
     return status_;
@@ -267,6 +296,7 @@ void PluginManager::run() {
                     }else{
                         if(panel_&&panel_->plugin==id)inputs_.clear(); // They were for the previous process.
                         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
+                        std::erase_if(chosen_,[&](const Chosen& waiting){return waiting.plugin==id;});
                         PluginStatus added;
                         added.id=std::move(id);
                         added.generation=++generation;
@@ -414,6 +444,13 @@ void PluginManager::run() {
                                 ULONGLONG rendered{};
                                 bool stale{true};
                             };
+                            // Candidates go only to a plugin that declares it receives what is typed.
+                            const bool searches=manifest.offers(L"search")&&manifest.has(L"launcher:query")&&
+                                std::find(host_.features.begin(),host_.features.end(),L"search")!=host_.features.end();
+                            // The launcher query last seen and last asked about, and whether an answer is out.
+                            uint64_t searchSeen=0,searchAsked=0;
+                            bool searching=false;
+                            ULONGLONG searchSent=0;
                             std::vector<ShownWidget> widgets; // Those on screen.
                             const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
                             if(!topbar){
@@ -563,6 +600,47 @@ void PluginManager::run() {
                                         publish(status);
                                     }
                                 }
+                                if(searches){
+                                    std::wstring query;
+                                    uint64_t wanted=0;
+                                    std::vector<Chosen> picked;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        wanted=searchGeneration_;
+                                        if(wanted!=searchAsked)query=searchQuery_;
+                                        for(auto at=chosen_.begin();at!=chosen_.end();){
+                                            if(at->plugin!=status.id){++at;continue;}
+                                            picked.push_back(std::move(*at));
+                                            at=chosen_.erase(at);
+                                        }
+                                    }
+                                    // Before the query is let go: choosing closes the launcher.
+                                    for(const auto& chosen:picked)process.activateSearch(chosen.result,chosen.generation);
+                                    if(searching){
+                                        if(auto answer=process.takeSearch()){
+                                            searching=false;
+                                            if(searchAsked==wanted){
+                                                status.search=PluginSearchState{searchAsked,std::move(*answer)};
+                                                publish(status);
+                                            }
+                                        }else if(now>=searchSent+limits_.requestMs){
+                                            // Too late to be of use; the plugin goes on running.
+                                            process.abandonSearch();
+                                            searching=false;
+                                        }
+                                    }
+                                    if(wanted!=searchSeen){
+                                        if(searching&&searchAsked==searchSeen)process.cancelSearch(searchAsked);
+                                        searchSeen=wanted;
+                                        if(status.search){status.search.reset();publish(status);}
+                                    }
+                                    // One question at a time; a newer query waits and only the latest is asked.
+                                    if(!searching&&searchAsked!=wanted&&!query.empty()){
+                                        searchAsked=wanted;
+                                        searching=process.sendSearch(query,wanted);
+                                        searchSent=now;
+                                    }
+                                }
                                 if(arrived&&now>=drained+drainMs){
                                     arrived=false;
                                     drained=now;
@@ -585,8 +663,10 @@ void PluginManager::run() {
                                 if(panelStale&&!openedPanel.empty())
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
                                 if(sliderWaiting)timeout=std::min(timeout,timeoutAt(sliderSent+sliderMs));
+                                if(searching)timeout=std::min(timeout,timeoutAt(searchSent+limits_.requestMs));
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
-                                const auto result=WaitForMultipleObjects(arrived?2:3,events,FALSE,timeout);
+                                // An awaited search answer is taken as soon as it arrives.
+                                const auto result=WaitForMultipleObjects(arrived&&!searching?2:3,events,FALSE,timeout);
                                 if(result==WAIT_OBJECT_0+2)arrived=true;
                                 if(result==WAIT_OBJECT_0+1||result==WAIT_FAILED)break;
                             }
@@ -610,6 +690,7 @@ void PluginManager::run() {
                             status.items.clear();
                             status.panel.reset();
                             status.widgets.clear();
+                            status.search.reset();
                             process.stop();
                             publish(status);
                         }

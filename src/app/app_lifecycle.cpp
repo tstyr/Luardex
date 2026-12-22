@@ -192,14 +192,12 @@ bool App::handleWeatherKey(const MSG& msg) {
     return false;
 }
 
-namespace {
 bool composingLauncherText(HWND edit){
     const auto ime=ImmGetContext(edit);
     if(!ime)return false;
     const bool composing=ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
     ImmReleaseContext(edit,ime);
     return composing;
-}
 }
 
 bool App::handleGridKey(const MSG& msg) {

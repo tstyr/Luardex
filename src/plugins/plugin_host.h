@@ -51,6 +51,14 @@ public:
     std::optional<ViewNode> renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values={});
     bool sendWidgetInput(std::wstring_view widget,const PluginPanelInput& input);
     bool sendWidgetState(std::wstring_view widget,bool shown); // "widget.shown" or "widget.hidden"
+    // The launcher search, refused unless the manifest offers it. Asking does not wait: the answer is taken
+    // later, and one question is out at a time.
+    bool sendSearch(std::wstring_view query,uint64_t generation);
+    // The answer to the question out, once it has arrived. An error answer is an empty one.
+    std::optional<std::vector<PluginSearchResult>> takeSearch();
+    bool cancelSearch(uint64_t generation); // Tells the plugin that its answer is no longer wanted.
+    void abandonSearch();                   // A later answer to the question out is ignored.
+    bool activateSearch(std::wstring_view result,uint64_t generation);
     void stop();
 
     bool running() const;
@@ -88,6 +96,10 @@ private:
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};
     int nextId_{};
+    // Searches are numbered apart, so that a late answer is told from an answer to the wrong request.
+    static constexpr int searchIdBase=1<<30;
+    int nextSearchId_{searchIdBase},searchId_{}; // searchId_ is 0 while no answer is awaited.
+    std::optional<std::vector<PluginSearchResult>> searchAnswer_;
     bool invalidated_{},started_{},asked_{};
     HANDLE arrival_{};
     std::vector<std::wstring> log_;

@@ -32,7 +32,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -183,6 +183,37 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 - ウィジェットのウィンドウは Explorer のデスクトップに属するため、本体の UI スレッドが止まるとデスクトップの操作も待たされることがあります。本体の UI スレッドはプラグインを待ちません。
 
 C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, shown)` で表示の開始と終了を受け取ります。`input` の `widget` に操作されたウィジェットが入ります。
+
+## ランチャー検索
+
+`contributes` に `search` を宣言し、`permissions` に `launcher:query` を書きます。2 つは組で、片方だけの manifest は拒否します。有効化の確認画面には、入力した語がこのプラグインへ渡ることを表示します。`search` を足した版は、もう一度確認します。`features` に `search` がある本体で使えます。全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。
+
+| 向き | 名前 | params / result |
+| --- | --- | --- |
+| 本体 → 要求 | `search` | `{"query":"...","generation":n,"limit":8}`。result は `{"results":[...]}` |
+| 本体 → 通知 | `search.cancel` | `{"generation":n}`。語が変わったか、検索を閉じました |
+| 本体 → 通知 | `search.activate` | `{"id":"...","generation":n}`。利用者がその結果を選びました |
+
+result の形は [search.schema.json](../sdk/schemas/search.schema.json) です。
+
+| 結果のキー | 内容 |
+| --- | --- |
+| `id` | 必須。`a-z 0-9 . - _` の 32 文字以内。1 回の応答の中で一意 |
+| `title` | 必須。80 UTF-16 コード単位以内 |
+| `description` | 省略可。160 以内 |
+| `category` | 省略可。32 以内 |
+| `glyph` | 省略可。Windows のアイコンフォントの 1 文字（U+E000〜U+F8FF） |
+
+- 本体は、検索欄の入力が 125 ms 止まった後の語を送ります。空白だけの語と 256 UTF-16 コード単位を超える語は送りません。IME の変換中の文字は送らず、変換が終わってから送ります。アプリ一覧（グリッド）の絞り込みの語は送りません。
+- 1 つのプラグインへの問い合わせは同時に 1 件です。返事を待つ間に語が変わった場合は、`search.cancel` を送り、返事の後で最新の語だけを送ります。
+- 500 ms 以内に返らない結果は捨てます。この問い合わせではプラグインを停止しません。ただし C++ SDK は要求を 1 つずつ処理するため、`search` が長くかかると、その間に届いた描画の要求が期限を超えて停止することがあります。
+- 結果が 9 件以上、または形が違う場合は、そのプラグインを停止して理由を持ちます。RPC のエラー応答は「候補なし」として扱い、停止しません。
+- 本体は結果を組み込みの候補（アプリ、設定、ファイル）の後ろに、全プラグインの合計 16 件まで並べます。プラグイン名、分類、説明を 2 行目に表示します。
+- 結果の選択で本体が何かを起動することはありません。表示中の結果の id を `search.activate` で知らせ、ランチャーを閉じます。
+- 本体は入力した語を記録しません。プラグインも、記録、保存、外部への送信をしないでください。プロセス分離はサンドボックスではないため、本体はこれを強制できません。
+- 有効にした検索のプラグインは、ランチャーを閉じている間もプロセスとして動いています。閉じている間は何も送りません。
+
+C++ SDK では `search(query)` が `luardex::Results` を返し、`activate(id)` で選ばれた結果を受け取ります。
 
 ## 実行管理
 

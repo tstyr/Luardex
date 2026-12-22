@@ -42,6 +42,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     std::wstring name,secondary;
     ui::Glyph glyph=ui::Glyph::folder;
     HICON iconValue=nullptr;
+    wchar_t pluginGlyph=0;
     auto at=static_cast<size_t>(item.itemID);
     if(search&&at<results.size()){
         const auto& row=results[at];name=row.name;
@@ -49,8 +50,11 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
         case AppKind::application: secondary=L"アプリケーション";glyph=Glyph::apps;break;
         case AppKind::settings: secondary=L"Windows 設定";glyph=Glyph::settings;break;
         case AppKind::file: secondary=L"ファイル";glyph=Glyph::folder;break;
+        case AppKind::plugin: secondary=L"プラグイン";glyph=Glyph::apps;
+            if(const auto* offered=searchRow(row.target)){secondary=offered->secondary;pluginGlyph=offered->glyph;}
+            break;
         }
-        if(row.kind!=AppKind::settings)iconValue=icon(row.target);
+        if(row.kind!=AppKind::settings&&row.kind!=AppKind::plugin)iconValue=icon(row.target);
     } else if(notification&&at<visibleNotices.size()){
         const auto& notice=visibleNotices[at];name=notice.app;
         secondary=notice.title;
@@ -88,6 +92,11 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     }
     if(thumb){}
     else if(iconValue)DrawIconEx(item.hDC,ix,iy,iconValue,p(22),p(22),0,nullptr,DI_NORMAL);
+    else if(pluginGlyph){
+        const wchar_t text[]{pluginGlyph,0};
+        ui::label(item.hDC,text,{ix,iy,ix+p(22),iy+p(22)},pluginIconFont,c.accent,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    }
     else ui::icon(item.hDC,glyph,symbolAt(ix,iy,p(22)),c.accent);
     RECT headingBox{r.left+p(thumb?93:45),r.top,r.right-p(15),r.bottom};
     if(secondary.empty())surfaceText(item.hDC,name,headingBox,font,c.text);

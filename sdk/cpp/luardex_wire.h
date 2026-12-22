@@ -18,6 +18,8 @@ inline constexpr int apiVersion = 0;
 inline constexpr size_t lineBytes = 64 * 1024, maxItems = 8;
 inline constexpr int jsonDepth = 32;
 inline constexpr size_t textUnits = 128, labelUnits = 32, buttonUnits = 32, unitUnits = 8;
+// Launcher search. A longer query is not sent.
+inline constexpr size_t searchResults = 8, searchQueryUnits = 256, searchTitleUnits = 80, searchNoteUnits = 160;
 // Views. A view also has to fit in one line of lineBytes.
 inline constexpr size_t viewNodes = 64, viewEntries = 100, listEntries = 50;
 inline constexpr int viewDepth = 6;
