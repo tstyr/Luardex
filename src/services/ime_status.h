@@ -10,10 +10,12 @@ namespace dx {
 struct ImeFocus {
     HWND window{};
     HKL keyboard{};
+    bool japanese() const { return PRIMARYLANGID(LOWORD(reinterpret_cast<ULONG_PTR>(keyboard))) == LANG_JAPANESE; }
     bool operator==(const ImeFocus&) const = default;
 };
 
-std::optional<ImeFocus> foregroundJapaneseIme();
+// No window while Windows switches from one foreground window to the next.
+ImeFocus foregroundIme();
 std::optional<bool> shellJapaneseMode(std::wstring_view name);
 
 // Reading the mode asks other processes, and the user changes it through input. So it is read every 100 ms
@@ -24,11 +26,35 @@ constexpr ULONGLONG imeRescanMs=1000,imeIdleRescanMs=10000;
 // Both are GetTickCount values; the difference stays right when the counter wraps.
 inline bool imeInputRecent(DWORD now,DWORD lastInput){return now-lastInput<imeInputRecentMs;}
 
+// unknown: no foreground window, or its mode has not been read yet. unreadable: it was asked and gave no answer.
+enum class ImeReading { unknown, unreadable, notJapanese, alphanumeric, japanese };
+
+// How long an unreadable window keeps the last mode. A window that is still being built answers late.
+constexpr ULONGLONG imeUnreadableHoldMs=2000;
+
+// What the indicator shows. Hiding it changes the width of the bar, so a switch between windows keeps the last
+// mode until the new window's mode is known.
+struct ImeIndicatorState {
+    std::optional<bool> mode;
+    std::optional<ULONGLONG> unreadableSince;
+
+    void update(ImeReading reading, ULONGLONG now) {
+        if (reading == ImeReading::unreadable) {
+            if (!unreadableSince) unreadableSince = now;
+            if (now - *unreadableSince >= imeUnreadableHoldMs) mode.reset();
+            return;
+        }
+        unreadableSince.reset();
+        if (reading == ImeReading::notJapanese) mode.reset();
+        else if (reading != ImeReading::unknown) mode = reading == ImeReading::japanese;
+    }
+};
+
 class ImeStatusReader {
 public:
     ImeStatusReader(HWND owner, UINT changed);
     void request(ImeFocus focus);
-    std::optional<bool> mode(ImeFocus focus);
+    ImeReading reading(ImeFocus focus);
 
 private:
     void run(std::stop_token stop, HWND owner, UINT changed);

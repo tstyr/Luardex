@@ -397,7 +397,7 @@ private:
         FrameScope(const FrameScope&)=delete;
         FrameScope& operator=(const FrameScope&)=delete;
     };
-    std::optional<bool> imeJapanese;
+    ImeIndicatorState imeState;
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
     std::array<BarItem,trayIconSlots+1> trayButtons;
