@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 
 namespace {
 using namespace dx;
@@ -26,17 +27,23 @@ std::vector<std::wstring> labels(const std::vector<SettingOption>& options) {
 int main() {
     int selected = -1;
     auto options = fontOptions(L"Yu Gothic UI", recommended(), true, selected);
-    require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI", loadFontsLabel},
+    require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI",
+        L"Roboto + Noto Sans JP", loadFontsLabel},
         "the first list holds the recommended faces and then the load row");
     require(selected == 1, "a saved recommended face is selected in place");
     require(options.back().value == loadFontsOption, "the load row is marked by its value");
     for (size_t i = 0; i + 1 < options.size(); ++i)
         require(options[i].value != loadFontsOption, "faces are never taken for the load row");
 
+    options = fontOptions(L"Roboto + Noto Sans JP", recommended(), true, selected);
+    require(selected == 3 && options.size() == 5, "a saved pair of faces is selected in place");
+    require(std::wcslen(ui::robotoNoto.name) < LF_FACESIZE, "the name of a pair fits the stored setting");
+
     options = fontOptions(L"BIZ UDPGothic", recommended(), true, selected);
-    require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI", L"BIZ UDPGothic",
-        loadFontsLabel}, "a saved face outside the recommended ones stays before the load row");
-    require(selected == 3 && options[static_cast<size_t>(selected)].value != loadFontsOption,
+    require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI",
+        L"Roboto + Noto Sans JP", L"BIZ UDPGothic", loadFontsLabel},
+        "a saved face outside the recommended ones stays before the load row");
+    require(selected == 4 && options[static_cast<size_t>(selected)].value != loadFontsOption,
         "the saved face, not the load row, is selected");
 
     options = fontOptions(L"BIZ UDPGothic", {L"Segoe UI", L"Arial", L"BIZ UDPGothic"}, false, selected);

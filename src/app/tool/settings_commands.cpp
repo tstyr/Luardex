@@ -5,6 +5,14 @@
 namespace dx {
 namespace {
 constexpr int recolorFade=220;
+
+// A pair is offered only while both of its faces are installed; the others are drawn with Segoe UI if missing.
+std::vector<std::wstring> recommendedFaces() {
+    std::vector<std::wstring> faces;
+    for(const std::wstring_view name:fontChoices)
+        if(name!=ui::robotoNoto.name||ui::installedPair(name))faces.emplace_back(name);
+    return faces;
+}
 }
 
 void App::settingsCommand(int id,int event) {
@@ -238,7 +246,7 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         // Installed faces are listed only when asked for, from the last row.
         const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
         int selected{};
-        auto options=fontOptions(face,std::vector<std::wstring>(fontChoices.begin(),fontChoices.end()),true,selected);
+        auto options=fontOptions(face,recommendedFaces(),true,selected);
         openSettingChoices(id,std::move(options),selected);
         break;
     }
@@ -261,7 +269,7 @@ void App::selectSettingChoice(int optionIndex) {
         auto faces=ui::installedFaces(fontChoices);
         if(faces.empty()){
             log(L"Could not list installed fonts; offering the recommended faces");
-            faces.assign(fontChoices.begin(),fontChoices.end());
+            faces=recommendedFaces();
         }
         const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
         int selected{};

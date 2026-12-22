@@ -12,6 +12,7 @@ ComPtr<ID2D1Factory> factory;
 ComPtr<ID2D1DCRenderTarget> target;
 ComPtr<IDWriteFactory2> typography;
 ComPtr<IDWriteFontFallback> japaneseFallback;
+const wchar_t* japaneseFace{}; // The chosen pair's Japanese face; null keeps the default order.
 constexpr wchar_t defaultFace[]=L"Segoe UI";
 constexpr wchar_t typographyLocale[]=L"ja-JP";
 constexpr int unboundedTextExtent=32000;
@@ -58,15 +59,16 @@ void textError(const wchar_t* operation,HRESULT status) {
 HRESULT createJapaneseFallback() {
     constexpr DWRITE_UNICODE_RANGE ranges[]{
         {0x3000,0x30ff}, // CJK punctuation, hiragana and katakana
-        {0x31f0,0x31ff}, {0xff65,0xff9f}, {0x1aff0,0x1b16f}, // Additional kana
+        {0x31f0,0x31ff}, {0xff01,0xff9f}, {0x1aff0,0x1b16f}, // Additional kana and full-width forms
         {0x3400,0x4dbf}, {0x4e00,0x9fff}, {0xf900,0xfaff}, {0x20000,0x2fa1f}
     };
-    const wchar_t* families[]{L"Yu Gothic UI",L"Meiryo UI"};
+    std::vector<const wchar_t*> families{L"Yu Gothic UI",L"Meiryo UI"};
+    if(japaneseFace)families.insert(families.begin(),japaneseFace);
     ComPtr<IDWriteFontFallbackBuilder> builder;
     ComPtr<IDWriteFontFallback> systemFallback;
     HRESULT status=typography->CreateFontFallbackBuilder(&builder);
     if(FAILED(status))return status;
-    status=builder->AddMapping(ranges,static_cast<UINT32>(std::size(ranges)),families,
+    status=builder->AddMapping(ranges,static_cast<UINT32>(std::size(ranges)),families.data(),
         static_cast<UINT32>(std::size(families)),nullptr,typographyLocale,nullptr,1.f);
     if(FAILED(status))return status;
     status=typography->GetSystemFontFallback(&systemFallback);
@@ -74,6 +76,11 @@ HRESULT createJapaneseFallback() {
     status=builder->AddMappings(systemFallback.Get());
     if(FAILED(status))return status;
     return builder->CreateFontFallback(&japaneseFallback);
+}
+void loadJapaneseFallback() {
+    // DirectWrite uses the system mappings when no custom fallback is set.
+    const auto status=createJapaneseFallback();
+    if(FAILED(status))textError(L"create Japanese font fallback",status);
 }
 bool typographyReady() {
     if(typography)return true;
@@ -83,9 +90,7 @@ bool typographyReady() {
         textError(L"create DirectWrite factory",status);
         return false;
     }
-    // DirectWrite uses the system mappings when no custom fallback is set.
-    const auto fallbackStatus=createJapaneseFallback();
-    if(FAILED(fallbackStatus))textError(L"create Japanese font fallback",fallbackStatus);
+    loadJapaneseFallback();
     return true;
 }
 // Settings and HFONTs name faces as GDI does ("Yu Gothic UI Semibold"); DirectWrite wants a family and a weight.
@@ -102,6 +107,13 @@ bool gdiFace(const LOGFONTW& font,Face& result) {
     result={font.lfFaceName,font.lfWeight,name,match->GetWeight()};
     return true;
 }
+bool drawable(const std::wstring& name) {
+    LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
+    wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
+    Face match;
+    return !name.empty()&&gdiFace(wanted,match);
+}
+const FacePair* facePair(std::wstring_view name) {return name==robotoNoto.name?&robotoNoto:nullptr;}
 const Face& face(const LOGFONTW& font) {
     for(const auto& known:faces)if(known.weight==font.lfWeight&&known.asked==font.lfFaceName)return known;
     Face result;
@@ -199,11 +211,24 @@ COLORREF mix(COLORREF a,COLORREF b,double amount) {
 void fill(HDC dc,RECT area,COLORREF color) {
     HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&area,brush);DeleteObject(brush);
 }
+const FacePair* installedPair(std::wstring_view name) {
+    const auto pair=facePair(name);
+    return pair&&drawable(pair->latin)&&drawable(pair->japanese)?pair:nullptr;
+}
 std::wstring installedFace(const std::wstring& name) {
-    LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
-    wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
-    Face match;
-    return !name.empty()&&gdiFace(wanted,match)?name:std::wstring(defaultFace);
+    const auto pair=facePair(name);
+    const std::wstring wanted=pair?pair->latin:name;
+    return drawable(wanted)?wanted:std::wstring(defaultFace);
+}
+void useJapaneseFace(std::wstring_view name) {
+    const auto pair=facePair(name);
+    const auto wanted=pair?pair->japanese:nullptr;
+    if(wanted==japaneseFace)return;
+    japaneseFace=wanted;
+    layouts.clear();
+    japaneseFallback.Reset();
+    // Otherwise typographyReady() makes it with the factory.
+    if(typography)loadJapaneseFallback();
 }
 std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred) {
     std::sort(found.begin(),found.end());
@@ -242,6 +267,7 @@ std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferr
         return 1;
     },reinterpret_cast<LPARAM>(&found),0);
     ReleaseDC(nullptr,screen);
+    if(!found.empty()&&installedPair(robotoNoto.name))found.emplace_back(robotoNoto.name);
     auto ordered=orderFaces(std::move(found),preferred);
     if(!typographyReady())return {};
     ComPtr<IDWriteGdiInterop> interop;
@@ -252,6 +278,7 @@ std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferr
     // A name the drawing path would replace with Segoe UI is not offered. Icon fonts such as
     // Segoe Fluent Icons do not report the symbol character set, but DirectWrite marks them.
     std::erase_if(ordered,[&](const std::wstring& name) {
+        if(facePair(name))return false;
         LOGFONTW wanted{};wanted.lfWeight=FW_NORMAL;
         wcsncpy_s(wanted.lfFaceName,name.c_str(),_TRUNCATE);
         Face drawn;ComPtr<IDWriteFont> match;

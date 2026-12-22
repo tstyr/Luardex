@@ -94,7 +94,7 @@ int main() {
         std::ranges::find(faces, L"Segoe MDL2 Assets") == faces.end(), "icon fonts are not offered");
     bool drawable = true, named = true;
     for (const auto& name : faces) {
-        if (installedFace(name) != name) {
+        if (!installedPair(name) && installedFace(name) != name) {
             drawable = false;
             std::fprintf(stderr, "Listed face would fall back: %ls\n", name.c_str());
         }
@@ -109,6 +109,18 @@ int main() {
     auto unique = faces;
     std::ranges::sort(unique);
     check(std::ranges::adjacent_find(unique) == unique.end(), "each face is listed once");
+
+    const std::wstring pair = robotoNoto.name;
+    const bool latinInstalled = installedFace(robotoNoto.latin) == robotoNoto.latin;
+    const bool japaneseInstalled = installedFace(robotoNoto.japanese) == robotoNoto.japanese;
+    check(installedFace(pair) == (latinInstalled ? robotoNoto.latin : L"Segoe UI"), "a pair names its Latin face for fonts");
+    check((installedPair(pair) != nullptr) == (latinInstalled && japaneseInstalled), "a pair needs both of its faces");
+    check(!installedPair(L"Segoe UI"), "a single face is not a pair");
+    const std::array<const wchar_t*, 2> withPair{L"Segoe UI", robotoNoto.name};
+    const auto pairFaces = installedFaces(withPair);
+    const auto listed = std::ranges::find(pairFaces, pair);
+    check(installedPair(pair) ? listed == pairFaces.begin() + 1 : listed == pairFaces.end(),
+        "a pair is listed in its place only when both of its faces are installed");
 
     Canvas canvas;
     const HFONT font = make(21, L"Segoe UI");
@@ -141,6 +153,29 @@ int main() {
         check(textWidth(sample, font) == textWidth(sample, fallback), "measurement uses the same Japanese fallback");
         DeleteObject(fallback);
     }
+
+    // Kana, kanji and full-width punctuation follow the chosen pair; Latin text and other choices do not change.
+    const auto drawn = [&](const wchar_t* text, HFONT with) {
+        canvas.draw(text, {0, 0, 300, 60}, with, single);
+        return canvas.columns(300);
+    };
+    const auto kana = L"\u8a2d\u5b9a\u3092\u958b\u304f\uff08\uff01\uff09\u3001";
+    const auto usualKana = drawn(kana, font), usualLatin = drawn(L"Ag 0123", font);
+    const int usualWidth = textWidth(kana, font);
+    useJapaneseFace(pair);
+    check(drawn(L"Ag 0123", font) == usualLatin, "a pair leaves Latin text to the font");
+    if (japaneseInstalled) {
+        const HFONT japanese = make(21, robotoNoto.japanese);
+        const auto expected = drawn(kana, japanese);
+        check(drawn(kana, font) == expected && (!japaneseFace || expected != usualKana), "a pair draws Japanese with its own face");
+        check(textWidth(kana, font) == textWidth(kana, japanese), "measurement uses the pair's Japanese face");
+        DeleteObject(japanese);
+    } else {
+        check(drawn(kana, font) == usualKana, "a pair without its Japanese face keeps the default order");
+        std::puts("No Noto Sans JP: the pair's Japanese checks skipped.");
+    }
+    useJapaneseFace(L"Segoe UI");
+    check(drawn(kana, font) == usualKana && textWidth(kana, font) == usualWidth, "another choice restores the default order");
 
     const HFONT missing = make(21, L"No Such Face 4821");
     canvas.draw(lines.back(), {0, 0, 300, 60}, missing, single);
