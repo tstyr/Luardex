@@ -56,6 +56,9 @@ public:
     // Posts message to owner whenever there is a new snapshot. Never waits for the worker.
     void open(HWND owner,UINT message,Sources sources={});
     void close();
+    // Closes and waits until everything that was read is let go, the icons too, which need GDI+. False when a
+    // driver or the shell did not answer in time.
+    bool finish(DWORD milliseconds);
     bool isOpen() const {return state_!=nullptr;}
     std::shared_ptr<const AudioSnapshot> snapshot() const;
     // An empty app key stands for the output itself. Returns the number that AudioSnapshot::applied reaches once
@@ -65,5 +68,7 @@ public:
     struct State;
 private:
     std::shared_ptr<State> state_;
+    struct Running;
+    std::shared_ptr<Running> running_;
 };
 } // namespace dx

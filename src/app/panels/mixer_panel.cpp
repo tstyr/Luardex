@@ -72,7 +72,6 @@ void App::mixerWidgets() {
 
 void App::closeMixer() {
     mixer.close();
-    if(mixerPane.window)hideTip(trayTip);
     mixerPane.shown.reset();
     mixerPane.scroll=0;
 }
@@ -288,7 +287,9 @@ void App::pressMixer(HWND control) {
     const auto& device=audio->devices[item->row.device];
     if(control==item->toggle){
         if(!mixerPane.collapsed.erase(device.id))mixerPane.collapsed.insert(device.id);
+        const bool waited=mixerPane.waiting; // Rows that came while the button was held are not in `audio`.
         showMixer(audio,false);
+        if(waited)mixerChanged();
     }else if(control==item->mute&&item->adjustable){
         item->muted=!item->muted;
         item->sent=mixer.setMuted(device.id,
@@ -575,6 +576,7 @@ LRESULT CALLBACK App::mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         pane->window=pane->bar=nullptr;
         pane->items.clear();
         pane->hover=-1;
+        self->hideTip(self->trayTip); // It may name a row of this pane.
         break;
     }
     return DefWindowProcW(hwnd,msg,w,l);

@@ -119,6 +119,7 @@ void App::shutdown() {
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
+    if(!mixer.finish(1000))log(L"Audio mixer did not end in time"); // It may still load icons, which need GDI+.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
