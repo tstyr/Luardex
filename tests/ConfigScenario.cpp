@@ -47,7 +47,8 @@ void checkConfig(const dx::fs::path& directory) {
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
         legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty() && legacy.launcherPinned && legacy.launcherFrequent &&
-        legacy.launcherAll && !legacy.launcherCollapsed,
+        legacy.launcherAll && !legacy.launcherCollapsed && legacy.launcherDensity == 1 && !legacy.launcherOrder &&
+        legacy.launcherPosition == 1,
         "previous settings must receive the launcher defaults");
     legacy.launcherList = true;
     legacy.launcherRecent = legacy.launcherMotion = legacy.launcherSmooth = false;
@@ -57,6 +58,9 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherWidth = 990;
     legacy.launcherHeight = 580;
     legacy.launcherSpeed = 125;
+    legacy.launcherDensity = 2;
+    legacy.launcherOrder = 3;
+    legacy.launcherPosition = 0;
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
     legacy.debugMenu = true;
@@ -82,6 +86,8 @@ void checkConfig(const dx::fs::path& directory) {
         "launcher preferences or favorite order changed during export and import");
     require(!roundTrip.launcherPinned && !roundTrip.launcherFrequent && !roundTrip.launcherAll && roundTrip.launcherCollapsed == 9,
         "launcher sections changed during export and import");
+    require(roundTrip.launcherDensity == 2 && roundTrip.launcherOrder == 3 && roundTrip.launcherPosition == 0,
+        "launcher spacing, order or position changed during export and import");
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // Entries that cannot be used are left out; the rest of the file is read.

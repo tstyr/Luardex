@@ -24,12 +24,18 @@ LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR 
 
 RECT App::toolPlacement(Tool type) const {
     const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
-    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
+    int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
     const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
-    const int spare=height(screen.rcWork)-h;
-    // The launcher can be set to the top or the bottom; there is always this much room beside it.
-    const int y=screen.rcWork.top+(type==Tool::search?spare/3:type!=Tool::apps||cfg.launcherPosition==1?spare/2:
-        cfg.launcherPosition==0?p(12):spare-p(12));
+    int y=screen.rcWork.top+(type==Tool::search?(height(screen.rcWork)-h)/3:(height(screen.rcWork)-h)/2);
+    if(type==Tool::apps&&cfg.launcherPosition!=1){
+        // The bar and the Dock lie over the work area unless they reserve it.
+        int top=screen.rcWork.top,bottom=screen.rcWork.bottom;
+        RECT edge{};
+        if(bar&&GetWindowRect(bar,&edge))top=std::max(top,static_cast<int>(edge.bottom));
+        if(dock&&!IsRectEmpty(&dockRect))bottom=std::min(bottom,static_cast<int>(dockRect.top));
+        h=std::min(h,bottom-top-p(24));
+        y=cfg.launcherPosition==0?top+p(12):bottom-p(12)-h;
+    }
     return {x,y,x+w,y+h};
 }
 
