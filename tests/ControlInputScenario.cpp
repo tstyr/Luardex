@@ -189,6 +189,28 @@ void checkControlSliderWheel() {
     require(dx::controlSliderWheelStep(-WHEEL_DELTA,volume)==-5&&volume==0,"a full notch is five points");
 }
 
+void checkSliderPoints() {
+    struct Range { int low, high; };
+    for (const auto [low, high] : {Range{16, 32}, Range{6, 16}, Range{75, 100}, Range{460, 1300}}) {
+        require(dx::sliderPositionAt(10, 910, low, high, 10) == low, "the line starts at the lowest value");
+        require(dx::sliderPositionAt(10, 910, low, high, 910) == high, "the line ends at the highest value");
+        require(dx::sliderPositionAt(10, 910, low, high, -500) == low &&
+            dx::sliderPositionAt(10, 910, low, high, 5000) == high, "a drag past the line stays in range");
+        for (int value = low; value <= high; ++value) {
+            const int knob = dx::sliderKnobX(10, 910, low, high, value);
+            require(dx::sliderPositionAt(10, 910, low, high, knob) == value, "a point on the knob is its value");
+            for (const int x : {knob - 14, knob - 1, knob, knob + 14})
+                require(dx::sliderPositionAt(10, 910, low, high, x - dx::sliderGrabOffset(x, knob, 14)) == value,
+                    "a press near the knob must not change the value");
+        }
+    }
+    require(dx::sliderGrabOffset(200, 100, 14) == 0 && dx::sliderGrabOffset(0, 100, 14) == 0,
+        "a press away from the knob brings the knob to the pointer");
+    require(dx::sliderPositionAt(10, 10, 16, 32, 50) == 16 && dx::sliderPositionAt(10, 910, 5, 5, 50) == 5 &&
+        dx::sliderKnobX(10, 10, 16, 32, 20) == 10 && dx::sliderKnobX(10, 910, 5, 5, 5) == 10,
+        "an empty line or range must not divide by zero");
+}
+
 void checkSeekRequests(HWND parent) {
     const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_NOTICKS,
         0, 0, 280, 31, parent, reinterpret_cast<HMENU>(2), GetModuleHandleW(nullptr), nullptr);
@@ -230,6 +252,7 @@ int main() {
     checkButtonPresses(parent);
     checkSeekRequests(parent);
     checkControlSliderWheel();
+    checkSliderPoints();
     checkImeLabels();
     checkImeInputTimes();
     checkChildAtPoint(parent);

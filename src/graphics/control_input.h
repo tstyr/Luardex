@@ -27,6 +27,23 @@ constexpr int controlSliderWheelStep(int delta,int& remainder) {
     return scaled/WHEEL_DELTA;
 }
 
+// Where a slider's knob is drawn for a position, and which position a point on its line stands for.
+inline int sliderKnobX(int left, int right, int low, int high, int position) {
+    return high > low && right > left ? left + MulDiv(right - left, position - low, high - low) : left;
+}
+inline int sliderPositionAt(int left, int right, int low, int high, int x) {
+    if (high <= low || right <= left) return low;
+    const int within = x < left ? left : x > right ? right : x;
+    return low + MulDiv(within - left, high - low, right - left);
+}
+
+// How far a press keeps from the knob's centre while dragging. A press near the knob takes hold of it
+// where it is; anywhere else the knob comes to the pointer.
+constexpr int sliderGrabOffset(int x, int knob, int reach) {
+    const int offset = x - knob;
+    return offset >= -reach && offset <= reach ? offset : 0;
+}
+
 // The media seek bar handles mouse drags itself and seeks on release. The native trackbar still
 // handles the keys and the wheel; a wheel notch sends TB_THUMBPOSITION and nothing else.
 constexpr bool seekRequested(int code) {

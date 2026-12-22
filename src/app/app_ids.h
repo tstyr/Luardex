@@ -63,5 +63,6 @@ inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int controlWallpaper=23;
 inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that open a Windows settings page.
 inline constexpr int weatherEarlier=28,weatherLater=29;
+inline constexpr int mediaSourceButton=22;
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";
 } // namespace dx
