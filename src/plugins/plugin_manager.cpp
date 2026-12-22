@@ -5,7 +5,24 @@ namespace {
 constexpr DWORD drainMs=100,renderMs=250;
 // An open panel answers sooner than the top bar, and takes slider values no faster than this.
 constexpr DWORD panelRenderMs=50,sliderMs=50;
-constexpr size_t panelInputLimit=16;
+constexpr size_t panelInputLimit=16; // Also the waiting inputs of one plugin's widgets.
+constexpr DWORD widgetRenderMs=1000;
+
+// Whether the view has an enabled part that this input can come from.
+bool viewTakes(const ViewNode& view,const PluginPanelInput& input) {
+    const auto* part=viewPart(view,input.id);
+    if(!part||part->disabled)return false;
+    const bool plain=!input.number&&!input.on&&input.item.empty();
+    switch(part->type){
+    case ViewType::button: return plain;
+    case ViewType::toggle: return input.on&&!input.number&&input.item.empty();
+    case ViewType::slider: return input.number&&!input.on&&input.item.empty()&&
+        *input.number>=part->minimum&&*input.number<=part->maximum;
+    case ViewType::list: return !input.number&&!input.on&&std::any_of(part->entries.begin(),part->entries.end(),
+        [&](const ViewEntry& entry){return entry.id==input.item;});
+    default: return false;
+    }
+}
 
 struct Owner {
     std::wstring id;
@@ -150,20 +167,7 @@ uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input
         const auto current=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==id;});
         if(current==status_.end()||current->state!=PluginState::running||!current->panel||
             current->panel->id!=panel_->panel||!current->panel->view)return 0;
-        const auto* part=viewPart(*current->panel->view,input.id);
-        if(!part||part->disabled)return 0;
-        const bool plain=!input.number&&!input.on&&input.item.empty();
-        bool fits=false;
-        switch(part->type){
-        case ViewType::button: fits=plain; break;
-        case ViewType::toggle: fits=input.on&&!input.number&&input.item.empty(); break;
-        case ViewType::slider: fits=input.number&&!input.on&&input.item.empty()&&
-            *input.number>=part->minimum&&*input.number<=part->maximum; break;
-        case ViewType::list: fits=!input.number&&!input.on&&std::any_of(part->entries.begin(),part->entries.end(),
-            [&](const ViewEntry& entry){return entry.id==input.item;}); break;
-        default: break;
-        }
-        if(!fits)return 0;
+        if(!viewTakes(*current->panel->view,input))return 0;
         // A newer value takes the place of one not yet sent, at the end so that the numbers stay in order.
         if(input.number)std::erase_if(inputs_,[&](const PanelInput& waiting){
             return waiting.input.number&&waiting.input.id==input.id;
@@ -171,6 +175,50 @@ uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input
         if(inputs_.size()>=panelInputLimit)return 0;
         number=++sequence_;
         inputs_.push_back({number,std::move(input)});
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+    return number;
+}
+void PluginManager::setWidgets(std::vector<PluginWidgetRequest> widgets) {
+    std::vector<PluginWidgetRequest> next;
+    const auto same=[](const auto& a,const auto& b){return a.plugin==b.plugin&&a.widget==b.widget;};
+    for(auto& request:widgets){
+        if(next.size()>=pluginWidgetsShown)break;
+        if(std::none_of(next.begin(),next.end(),[&](const PluginWidgetRequest& other){return same(other,request);}))
+            next.push_back(std::move(request));
+    }
+    {
+        std::lock_guard lock(mutex_);
+        if(next==widgets_)return;
+        widgets_=std::move(next);
+        std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
+            return std::none_of(widgets_.begin(),widgets_.end(),
+                [&](const PluginWidgetRequest& request){return same(request,waiting);});
+        });
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input) {
+    uint64_t number=0;
+    {
+        std::lock_guard lock(mutex_);
+        if(std::none_of(widgets_.begin(),widgets_.end(),[&](const PluginWidgetRequest& request){
+            return request.plugin==id&&request.widget==widget;
+        }))return 0;
+        const auto current=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==id;});
+        if(current==status_.end()||current->state!=PluginState::running)return 0;
+        const auto shown=std::find_if(current->widgets.begin(),current->widgets.end(),
+            [&](const PluginWidgetState& state){return state.id==widget;});
+        if(shown==current->widgets.end()||!shown->view||!viewTakes(*shown->view,input))return 0;
+        if(input.number)std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
+            return waiting.plugin==id&&waiting.widget==widget&&waiting.input.number&&waiting.input.id==input.id;
+        });
+        if(static_cast<size_t>(std::count_if(widgetInputs_.begin(),widgetInputs_.end(),
+            [&](const WidgetInput& waiting){return waiting.plugin==id;}))>=panelInputLimit)return 0;
+        number=++sequence_;
+        widgetInputs_.push_back({number,id,widget,std::move(input)});
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
@@ -218,6 +266,7 @@ void PluginManager::run() {
                         next.push_back(*old);
                     }else{
                         if(panel_&&panel_->plugin==id)inputs_.clear(); // They were for the previous process.
+                        std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
                         PluginStatus added;
                         added.id=std::move(id);
                         added.generation=++generation;
@@ -276,7 +325,7 @@ void PluginManager::run() {
             auto owner=std::make_unique<Owner>();
             std::wstring unmet;
             if(entry!=found->end())unmet=pluginUnmetRequirement(*entry->manifest,host_);
-            const bool unsupported=entry!=found->end()&&(!unmet.empty()||!entry->manifest->offers(L"topbar"));
+            const bool unsupported=entry!=found->end()&&(!unmet.empty()||!pluginRunnable(*entry->manifest,host_));
             if(entry==found->end())status.error=L"the plugin was not found in the plugins folder";
             else if(!unmet.empty())status.error=unmet; // Says more than the missing topbar would.
             else if(unsupported)status.error=L"this app requires a topbar contribution";
@@ -296,7 +345,7 @@ void PluginManager::run() {
                 slot.worker=std::thread([this,&slot,status,manifest=*entry->manifest]() mutable {
                     winrt::init_apartment();
                     const auto fresh=loadPluginManifest(manifest.folder);
-                    const bool usable=fresh.manifest&&fresh.manifest->id==status.id&&fresh.manifest->offers(L"topbar");
+                    const bool usable=fresh.manifest&&fresh.manifest->id==status.id&&pluginRunnable(*fresh.manifest,host_);
                     std::optional<PluginEntryFile> entry; // Held from the check until the program has started.
                     if(usable&&!profile_.empty())entry.emplace(fresh.manifest->entry);
                     if(!usable||!pluginApproved(profile_,*fresh.manifest,entry?entry->sha256():std::wstring{})){
@@ -352,15 +401,36 @@ void PluginManager::run() {
                         if(started){
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
+                            const bool topbar=manifest.offers(L"topbar");
+                            // A host without widgets is asked nothing about them.
+                            const bool showsWidgets=!manifest.widgets.empty()&&
+                                std::find(host_.features.begin(),host_.features.end(),L"widget")!=host_.features.end();
                             bool stale=true,arrived=false,panelStale=false;
+                            struct ShownWidget {
+                                std::wstring id;
+                                std::vector<PluginValue> values;
+                                std::shared_ptr<const ViewNode> view;
+                                uint64_t delivered{},reflected{};
+                                ULONGLONG rendered{};
+                                bool stale{true};
+                            };
+                            std::vector<ShownWidget> widgets; // Those on screen.
+                            const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
+                            if(!topbar){
+                                status.state=PluginState::running;
+                                publish(status);
+                            }
                             ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
                             uint64_t opened=0,delivered=0; // The open request and the input last passed on.
                             std::wstring openedPanel;        // Empty while closed.
                             while(!slot.cancel.stop_requested()){
                                 const auto now=GetTickCount64();
-                                if(states(slot.settingsDirty.exchange(false)))stale=panelStale=true;
+                                if(states(slot.settingsDirty.exchange(false))){
+                                    stale=panelStale=true;
+                                    redrawWidgets();
+                                }
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
-                                if(stale&&(!rendered||now>=rendered+renderMs)){
+                                if(stale&&topbar&&(!rendered||now>=rendered+renderMs)){
                                     rendered=now;
                                     stale=false;
                                     auto items=process.render(L"topbar");
@@ -427,10 +497,79 @@ void PluginManager::run() {
                                         publish(status);
                                     }
                                 }
+                                if(showsWidgets){
+                                    std::vector<PluginWidgetRequest> wanted;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        for(const auto& request:widgets_)
+                                            if(request.plugin==status.id)wanted.push_back(request);
+                                    }
+                                    std::vector<ShownWidget> next;
+                                    for(auto& request:wanted){
+                                        if(!manifest.widget(request.widget))continue;
+                                        const auto old=std::find_if(widgets.begin(),widgets.end(),
+                                            [&](const ShownWidget& widget){return widget.id==request.widget;});
+                                        if(old==widgets.end()){
+                                            process.sendWidgetState(request.widget,true);
+                                            next.push_back({std::move(request.widget),std::move(request.values)});
+                                            continue;
+                                        }
+                                        if(old->values!=request.values){
+                                            old->values=std::move(request.values);
+                                            old->stale=true;
+                                        }
+                                        next.push_back(std::move(*old));
+                                        widgets.erase(old);
+                                    }
+                                    for(const auto& gone:widgets)process.sendWidgetState(gone.id,false);
+                                    widgets=std::move(next);
+                                    std::vector<WidgetInput> used;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        for(auto at=widgetInputs_.begin();at!=widgetInputs_.end();){
+                                            if(at->plugin!=status.id){++at;continue;}
+                                            if(at->input.number){
+                                                if(sliderSent&&now<sliderSent+sliderMs){sliderWaiting=true;break;}
+                                                sliderSent=now;
+                                            }
+                                            used.push_back(std::move(*at));
+                                            at=widgetInputs_.erase(at);
+                                        }
+                                    }
+                                    for(const auto& sent:used){
+                                        const auto widget=std::find_if(widgets.begin(),widgets.end(),
+                                            [&](const ShownWidget& each){return each.id==sent.widget;});
+                                        if(widget==widgets.end()||!process.sendWidgetInput(widget->id,sent.input))continue;
+                                        widget->delivered=sent.sequence;
+                                        widget->rendered=0; // The redraw the plugin asks for is not held back.
+                                    }
+                                    bool failed=false;
+                                    for(auto& widget:widgets){
+                                        if(!widget.stale||(widget.rendered&&now<widget.rendered+widgetRenderMs))continue;
+                                        widget.rendered=now;
+                                        widget.stale=false;
+                                        const auto reflected=widget.delivered;
+                                        auto view=process.renderWidget(widget.id,widget.values);
+                                        if(!view||slot.cancel.stop_requested()){failed=true;break;}
+                                        if(!widget.view||*widget.view!=*view)
+                                            widget.view=std::make_shared<const ViewNode>(std::move(*view));
+                                        widget.reflected=reflected;
+                                    }
+                                    if(failed)break;
+                                    std::vector<PluginWidgetState> drawn;
+                                    for(const auto& widget:widgets)drawn.push_back({widget.id,widget.view,widget.reflected});
+                                    if(drawn!=status.widgets){
+                                        status.widgets=std::move(drawn);
+                                        publish(status);
+                                    }
+                                }
                                 if(arrived&&now>=drained+drainMs){
                                     arrived=false;
                                     drained=now;
-                                    if(process.takeInvalidated())stale=panelStale=true;
+                                    if(process.takeInvalidated()){
+                                        stale=panelStale=true;
+                                        redrawWidgets();
+                                    }
                                     forward();
                                     continue;
                                 }
@@ -439,7 +578,9 @@ void PluginManager::run() {
                                     const auto tick=GetTickCount64();
                                     return tick<due?static_cast<DWORD>(due-tick):0;
                                 };
-                                DWORD timeout=stale?timeoutAt(rendered+renderMs):INFINITE;
+                                DWORD timeout=stale&&topbar?timeoutAt(rendered+renderMs):INFINITE;
+                                for(const auto& widget:widgets)if(widget.stale)
+                                    timeout=std::min(timeout,timeoutAt(widget.rendered?widget.rendered+widgetRenderMs:0));
                                 if(arrived)timeout=std::min(timeout,timeoutAt(drained+drainMs));
                                 if(panelStale&&!openedPanel.empty())
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
@@ -468,6 +609,7 @@ void PluginManager::run() {
                             status.pid=0;
                             status.items.clear();
                             status.panel.reset();
+                            status.widgets.clear();
                             process.stop();
                             publish(status);
                         }

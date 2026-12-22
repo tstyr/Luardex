@@ -78,6 +78,13 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     json.SetNamedValue(L"contributes",declaration(manifest.contributes));
     json.SetNamedValue(L"permissions",declaration(manifest.permissions));
     json.SetNamedValue(L"settings",JsonValue::CreateBooleanValue(manifest.settings.has_value()));
+    // Only when widgets are declared, so that other records stay as they were. An approval given before the
+    // plugin had them, or by a build that did not record them, is asked for again.
+    if(!manifest.widgets.empty()){
+        std::vector<std::wstring> widgets;
+        for(const auto& widget:manifest.widgets)widgets.push_back(widget.id);
+        json.SetNamedValue(L"widgets",declaration(std::move(widgets)));
+    }
     return json;
 }
 }
@@ -179,13 +186,19 @@ PluginValues loadPluginValues(const fs::path& profile,const PluginManifest& mani
     }
     return result;
 }
+JsonObject pluginSettingsData(const PluginSettings& definition,const std::vector<PluginValue>& values) {
+    JsonObject data,settings;
+    data.SetNamedValue(L"schemaVersion",JsonValue::CreateNumberValue(definition.version));
+    for(size_t index=0;index<definition.fields.size();++index){
+        const auto& field=definition.fields[index];
+        const bool given=index<values.size()&&accepts(field,values[index]);
+        settings.SetNamedValue(field.key,toJson(given?values[index]:field.initial));
+    }
+    data.SetNamedValue(L"values",settings);
+    return data;
+}
 JsonObject pluginValuesEvent(const PluginManifest& manifest,const PluginValues& values) {
-    JsonObject event,settings;
-    event.SetNamedValue(L"schemaVersion",JsonValue::CreateNumberValue(manifest.settings->version));
-    for(size_t index=0;index<values.values.size();++index)
-        settings.SetNamedValue(manifest.settings->fields[index].key,toJson(values.values[index]));
-    event.SetNamedValue(L"values",settings);
-    return event;
+    return pluginSettingsData(*manifest.settings,values.values);
 }
 bool savePluginValues(const fs::path& profile,const PluginManifest& manifest,const std::vector<PluginValue>& values) {
     if(!manifest.settings||manifest.settings->fields.size()!=values.size())return false;
@@ -231,7 +244,9 @@ bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::
             json->GetNamedString(L"sha256")==expected.GetNamedString(L"sha256")&&
             json->GetNamedBoolean(L"settings")==manifest.settings.has_value()&&
             json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
-            json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify();
+            json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify()&&
+            (manifest.widgets.empty()||
+                json->GetNamedArray(L"widgets").Stringify()==expected.GetNamedArray(L"widgets").Stringify());
     }catch(const winrt::hresult_error&){return false;}
 }
 bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {

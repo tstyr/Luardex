@@ -17,7 +17,7 @@ LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change -
 | 3 | manifest、entry、API またはアプリの表示先が不適合 |
 | 4 | 実行検証に失敗 |
 
-`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
+`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render（`topbar` がある場合）、宣言したウィジェットの描画、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
 
 `validate` と `smoke` はアプリの承認の記録を使いません。アプリで有効にした後に実行ファイルを作り直すと、承認した内容（SHA-256）と一致しないため起動しません。設定の「プラグイン」で一度オフにしてからオンにし、確認して有効にします。
 
@@ -59,6 +59,19 @@ plugin.panelState = [&](std::wstring_view, bool open) { watching = open; };
 ```
 
 `panelState` は、開いている間だけ必要な処理（値の監視など）の開始と停止に使います。`input` はすぐに返し、時間のかかる処理は別のスレッドで行います。
+
+### ウィジェット
+
+manifest の `widgets` で宣言し、次のコールバックでビューを返します。本体の画面はまだないため、今の版で確認できるのは CLI の `smoke` までです。 [仕様](plugin-protocol.md#ウィジェット)
+
+```cpp
+plugin.widget = [&](std::wstring_view id, const luardex::JsonObject& settings) {
+    luardex::View view;
+    view.text(id == L"clock" ? now() : L"", L"title"); // now() はプラグイン側の関数
+    return view;
+};
+plugin.widgetState = [&](std::wstring_view, bool shown) { if (!shown) stopTimer(); };
+```
 
 ### バックグラウンドで状態を更新する例
 

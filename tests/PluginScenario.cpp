@@ -585,6 +585,209 @@ void checkPanels(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return shown(broken) != nullptr; }), "a failed panel comes back after a restart");
 }
 
+void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
+    const std::string declared = R"(,"widgets":[
+      {"id":"counter","name":"Counter","settings":{"schemaVersion":1,"fields":[
+        {"key":"label","label":"Label","type":"string","default":"initial","maxLength":16}]}},
+      {"id":"clock","name":"Clock","width":200,"height":64}])";
+    const auto add = [&](const std::string& name, const std::string& mode, const std::string& contributes) {
+        fs::create_directories(root / name);
+        fs::copy_file(testPlugin, root / name / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / name / "mode.txt", mode);
+        auto text = manifest("test.widgets." + name, "plugin.exe", declared);
+        text.replace(text.find("[\"topbar\"]"), 10, contributes);
+        write(root / name / "plugin.json", text);
+    };
+    add("both", "widgets", "[\"topbar\",\"widget\"]");
+    add("only", "widgets", "[\"widget\"]");
+    for (const auto* mode : {"widgets-busy", "widgets-crash", "widgets-hang"}) add(mode, mode, "[\"widget\"]");
+
+    { // Declarations.
+        const auto loaded = loadPluginManifest(root / "both");
+        require(loaded.manifest && loaded.manifest->widgets.size() == 2, "a widget manifest");
+        const auto* counter = loaded.manifest->widget(L"counter");
+        const auto* clock = loaded.manifest->widget(L"clock");
+        require(counter && counter->width == 240 && counter->height == 120 && counter->settings &&
+            clock && clock->width == 200 && clock->height == 64 && !clock->settings &&
+            !loaded.manifest->widget(L"none"), "declared widgets");
+        const auto refused = [&](const std::string& widgets, const std::string& contributes = "[\"topbar\",\"widget\"]") {
+            auto text = manifest("test.widgets.bad", "plugin.exe", ",\"widgets\":" + widgets);
+            text.replace(text.find("[\"topbar\"]"), 10, contributes);
+            return !parsePluginManifest(text, root / "both").manifest;
+        };
+        require(!refused(R"([{"id":"a","name":"A"}])"), "one widget");
+        require(refused(R"([{"id":"a","name":"A"}])", "[\"topbar\"]") && refused("[]") && refused("{}") &&
+            refused(R"([{"id":"a","name":"A"},{"id":"a","name":"B"}])") && refused(R"([{"id":"A B","name":"A"}])") &&
+            refused(R"([{"id":"a"}])") && refused(R"([{"id":"a","name":"A","width":119}])") &&
+            refused(R"([{"id":"a","name":"A","height":481}])") && refused(R"([{"id":"a","name":"A","width":150.5}])") &&
+            refused(R"([{"id":"a","name":"A","settings":{"schemaVersion":1,"fields":[]}}])") &&
+            refused(R"([{"id":"a","name":"A"},{"id":"b","name":"A"},{"id":"c","name":"A"},{"id":"d","name":"A"},{"id":"e","name":"A"}])"),
+            "widget declarations that are refused");
+    }
+    { // What the user agreed to includes the widgets.
+        const auto loaded = loadPluginManifest(root / "both");
+        require(describePluginDeclaration(*loaded.manifest).find(L"デスクトップウィジェット") != std::wstring::npos,
+            "widgets are named for approval");
+        auto without = *loaded.manifest;
+        without.widgets.clear();
+        auto more = *loaded.manifest;
+        more.widgets.push_back({L"extra", L"Extra", 240, 120});
+        const auto profile = root / "approval";
+        const std::wstring hash(64, L'a');
+        require(approvePlugin(profile, without, hash) && pluginApproved(profile, without, hash) &&
+            !pluginApproved(profile, *loaded.manifest, hash), "declaring widgets asks for approval again");
+        require(approvePlugin(profile, *loaded.manifest, hash) && pluginApproved(profile, *loaded.manifest, hash) &&
+            !pluginApproved(profile, more, hash), "so does another widget");
+    }
+    PluginHostInfo host = luardexPluginHost();
+    host.features.push_back(L"widget");
+    { // The process calls.
+        const auto loaded = loadPluginManifest(root / "only");
+        PluginProcess plugin(*loaded.manifest, quick(), {}, host);
+        require(plugin.start(), "widgets: start");
+        require(!plugin.renderWidget(L"none") && !plugin.sendWidgetState(L"none", true) &&
+            !plugin.sendWidgetInput(L"none", {L"add"}) && plugin.running() && plugin.error().empty(),
+            "nothing is asked about a widget that is not declared");
+        require(plugin.sendWidgetState(L"counter", true), "widget.shown");
+        const auto initial = plugin.renderWidget(L"counter");
+        require(initial && initial->children.front().text == L"initial", "a widget with default settings");
+        const auto given = plugin.renderWidget(L"counter", {PluginValue{std::wstring(L"mine")}});
+        require(given && given->children.front().text == L"mine", "a widget with its own settings");
+        const auto unfit = plugin.renderWidget(L"counter", {PluginValue{true}});
+        require(unfit && unfit->children.front().text == L"initial", "an unfit value is the default");
+    }
+
+    std::mutex mutex;
+    std::vector<std::wstring> lines;
+    const auto logged = [&](std::wstring_view start) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const std::wstring& line) { return line.starts_with(start); });
+    };
+    const auto settled = [](auto done) {
+        for (int i = 0; i < 2000; ++i) {
+            if (done()) return true;
+            Sleep(10);
+        }
+        return false;
+    };
+    const std::wstring both = L"test.widgets.both", only = L"test.widgets.only";
+    { // A host without widgets keeps running what else the plugin offers, and refuses the rest.
+        PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+            std::lock_guard lock(mutex);
+            lines.push_back(line);
+        });
+        const auto find = [&](std::wstring_view id) -> PluginStatus {
+            for (const auto& status : manager.status())
+                if (status.id == id) return status;
+            return {};
+        };
+        manager.setEnabled({both, only});
+        require(settled([&] { return find(both).state == PluginState::running &&
+            find(only).state == PluginState::failed; }) && find(only).code == PluginError::unsupported,
+            "widgets only, on a host without them");
+        manager.setWidgets({{both, L"counter"}});
+        Sleep(500);
+        require(find(both).widgets.empty() && !logged(L"shown") && !logged(L"widget-render"),
+            "a host without widgets asks nothing about them");
+    }
+
+    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.push_back(line);
+    }, {}, host);
+    const auto find = [&](std::wstring_view id) -> PluginStatus {
+        for (const auto& status : manager.status())
+            if (status.id == id) return status;
+        return {};
+    };
+    const auto shown = [&](std::wstring_view id, std::wstring_view widget) -> std::shared_ptr<const ViewNode> {
+        for (const auto& state : find(id).widgets)
+            if (state.id == widget) return state.view;
+        return nullptr;
+    };
+    const auto reflected = [&](std::wstring_view id, std::wstring_view widget) -> uint64_t {
+        for (const auto& state : find(id).widgets)
+            if (state.id == widget) return state.inputs;
+        return 0;
+    };
+    const auto first = [&](std::wstring_view id, std::wstring_view widget) {
+        const auto view = shown(id, widget);
+        return view ? view->children.at(0).text : std::wstring{};
+    };
+    manager.setEnabled({only});
+    require(settled([&] { return find(only).state == PluginState::running; }), "a widget-only plugin runs");
+    Sleep(300);
+    require(find(only).widgets.empty() && !logged(L"widget-render") && !logged(L"shown"),
+        "nothing is drawn before a widget is on screen");
+    require(!manager.widgetInput(only, L"counter", {L"add"}), "no input to a widget that is not shown");
+
+    manager.setWidgets({{only, L"counter", {PluginValue{std::wstring(L"mine")}}}, {only, L"clock"},
+        {only, L"none"}, {only, L"counter"}});
+    require(settled([&] { return shown(only, L"counter") && shown(only, L"clock"); }), "both widgets are drawn");
+    require(find(only).widgets.size() == 2 && first(only, L"counter") == L"mine", "only declared ones, once each");
+    require(settled([&] { return logged(L"shown counter") == 1 && logged(L"shown clock") == 1; }), "they are told");
+
+    // Held to the redraw interval, five presses one after another would take four seconds or more.
+    const auto pressed = GetTickCount64();
+    for (int press = 1; press <= 5; ++press) {
+        const auto number = manager.widgetInput(only, L"counter", {L"add"});
+        require(number && settled([&] { return reflected(only, L"counter") >= number &&
+            shown(only, L"counter")->children.at(1).text == std::to_wstring(press); }),
+            "a press reaches the plugin and shows");
+    }
+    require(GetTickCount64() - pressed < 3500, "what the user did is not held to the redraw interval");
+    require(!manager.widgetInput(only, L"counter", {L"none"}) && !manager.widgetInput(only, L"clock", {L"add"}) &&
+        !manager.widgetInput(only, L"counter", {L"level", 101.0}) && !manager.widgetInput(both, L"counter", {L"add"}),
+        "inputs the shown widget does not take");
+
+    manager.setWidgets({{only, L"counter", {PluginValue{std::wstring(L"other")}}}, {only, L"clock"}});
+    require(settled([&] { return first(only, L"counter") == L"other"; }), "changed settings are drawn");
+    require(logged(L"shown counter") == 1, "without being shown anew");
+
+    manager.setWidgets({{only, L"clock"}});
+    require(settled([&] { return find(only).widgets.size() == 1 && logged(L"hidden counter") == 1; }), "one leaves");
+    manager.setWidgets({});
+    require(settled([&] { return find(only).widgets.empty() && logged(L"hidden clock") == 1; }), "all leave");
+    Sleep(200);
+    const auto quiet = logged(L"widget-render");
+    Sleep(1300);
+    require(logged(L"widget-render") == quiet && find(only).state == PluginState::running,
+        "nothing is drawn while none is on screen");
+
+    // However often it asks, a widget is drawn at most about once a second.
+    const std::wstring busy = L"test.widgets.widgets-busy";
+    manager.setEnabled({busy, only});
+    require(settled([&] { return find(busy).state == PluginState::running; }), "busy runs");
+    manager.setWidgets({{busy, L"clock"}});
+    require(settled([&] { return shown(busy, L"clock") != nullptr; }), "busy is drawn");
+    const auto start = logged(L"widget-render clock");
+    const auto since = GetTickCount64();
+    Sleep(2500);
+    const auto drawn = logged(L"widget-render clock") - start;
+    const auto most = static_cast<long long>((GetTickCount64() - since) / 1000) + 2;
+    require(drawn >= 1 && drawn <= most, "redraws are held to the interval: " + std::to_string(drawn));
+
+    manager.setEnabled({only});
+    manager.setWidgets({{only, L"counter"}});
+    require(settled([&] { return shown(only, L"counter") != nullptr; }), "it is drawn again");
+    for (const auto* mode : {"widgets-crash", "widgets-hang"}) {
+        const auto broken = L"test.widgets." + std::wstring(mode, mode + std::strlen(mode));
+        manager.setEnabled({broken, only});
+        manager.setWidgets({{broken, L"counter"}, {only, L"counter"}});
+        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
+        require(find(broken).widgets.empty() && !find(broken).error.empty(), std::string("says why: ") + mode);
+        require(find(only).state == PluginState::running && shown(only, L"counter") != nullptr,
+            std::string("the others keep their widgets: ") + mode);
+    }
+    // The request stays across a restart.
+    write(root / "widgets-crash" / "mode.txt", "widgets");
+    const std::wstring crashed = L"test.widgets.widgets-crash";
+    manager.setEnabled({crashed});
+    manager.setWidgets({{crashed, L"counter"}});
+    manager.restart(crashed);
+    require(settled([&] { return shown(crashed, L"counter") != nullptr; }), "a widget comes back after a restart");
+}
+
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
 void checkManager(const fs::path& testPlugin, const fs::path& root) {
     for (const auto* mode : {"ok", "crash", "init-error", "ignore-shutdown", "orphan", "counting", "bad-items",
@@ -1073,6 +1276,7 @@ int wmain(int argc, wchar_t** argv) {
     checkLogBudget();
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkPanels(argv[1], scratch / L"panels");
+    checkWidgets(argv[1], scratch / L"widgets");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],

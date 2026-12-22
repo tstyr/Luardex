@@ -13,7 +13,7 @@
 // so a caller with a window makes these calls from a worker thread. One thread uses a PluginProcess.
 namespace dx {
 enum class PluginError { none, manifest, unsupported, launch, rpc, timeout, protocol, exited, capacity };
-// Something the user did with a part of a panel. Exactly one of number, on and item is set, or none for a button.
+// Something the user did with a part of a panel or a widget. Exactly one of number, on and item is set, or none for a button.
 struct PluginPanelInput {
     std::wstring id;                  // The part.
     std::optional<double> number;     // slider
@@ -47,6 +47,10 @@ public:
     std::optional<ViewNode> renderPanel(std::wstring_view panel);
     bool sendPanelInput(std::wstring_view panel,const PluginPanelInput& input);
     bool sendPanelState(std::wstring_view panel,bool open); // "panel.opened" or "panel.closed"
+    // Likewise for a widget the manifest declares. values are its settings, in the order declared.
+    std::optional<ViewNode> renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values={});
+    bool sendWidgetInput(std::wstring_view widget,const PluginPanelInput& input);
+    bool sendWidgetState(std::wstring_view widget,bool shown); // "widget.shown" or "widget.hidden"
     void stop();
 
     bool running() const;
@@ -65,6 +69,8 @@ public:
     std::wstring errorPhase() const;
 
 private:
+    std::optional<ViewNode> renderView(const winrt::Windows::Data::Json::JsonObject& params,const wchar_t* what);
+    bool sendInput(const wchar_t* target,std::wstring_view name,const PluginPanelInput& input);
     std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
         const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout);
     bool send(std::string line);

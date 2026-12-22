@@ -385,20 +385,37 @@ std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
     JsonObject params;
     params.SetNamedValue(L"target",JsonValue::CreateStringValue(L"panel"));
     params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
+    return renderView(params,L"panel");
+}
+std::optional<ViewNode> PluginProcess::renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values) {
+    const auto* declared=manifest_.widget(widget);
+    if(!declared)return std::nullopt;
+    JsonObject params;
+    params.SetNamedValue(L"target",JsonValue::CreateStringValue(L"widget"));
+    params.SetNamedValue(L"widget",JsonValue::CreateStringValue(winrt::hstring(widget)));
+    if(declared->settings)params.SetNamedValue(L"settings",pluginSettingsData(*declared->settings,values));
+    return renderView(params,L"widget");
+}
+std::optional<ViewNode> PluginProcess::renderView(const JsonObject& params,const wchar_t* what) {
     const auto result=request(L"render",params,limits_.requestMs);
     if(!result)return std::nullopt;
     std::wstring reason;
     auto view=parsePluginView(*result,reason);
-    if(!view)fail(L"invalid panel view: "+reason,PluginError::protocol);
+    if(!view)fail(L"invalid "+std::wstring(what)+L" view: "+reason,PluginError::protocol);
     else { std::lock_guard lock(mutex_); phase_=L"running"; }
     return view;
 }
 bool PluginProcess::sendPanelInput(std::wstring_view panel,const PluginPanelInput& input) {
-    if(!manifest_.offers(L"panel"))return false;
+    return manifest_.offers(L"panel")&&sendInput(L"panel",panel,input);
+}
+bool PluginProcess::sendWidgetInput(std::wstring_view widget,const PluginPanelInput& input) {
+    return manifest_.widget(widget)&&sendInput(L"widget",widget,input);
+}
+bool PluginProcess::sendInput(const wchar_t* target,std::wstring_view name,const PluginPanelInput& input) {
     drain();
     JsonObject params;
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(input.id)));
-    params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
+    params.SetNamedValue(target,JsonValue::CreateStringValue(winrt::hstring(name)));
     if(input.number)params.SetNamedValue(L"value",JsonValue::CreateNumberValue(*input.number));
     if(input.on)params.SetNamedValue(L"value",JsonValue::CreateBooleanValue(*input.on));
     if(!input.item.empty())params.SetNamedValue(L"item",JsonValue::CreateStringValue(winrt::hstring(input.item)));
@@ -410,6 +427,13 @@ bool PluginProcess::sendPanelState(std::wstring_view panel,bool open) {
     JsonObject params;
     params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
     return send(pluginNotification(open?L"panel.opened":L"panel.closed",params));
+}
+bool PluginProcess::sendWidgetState(std::wstring_view widget,bool shown) {
+    if(!manifest_.widget(widget))return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"widget",JsonValue::CreateStringValue(winrt::hstring(widget)));
+    return send(pluginNotification(shown?L"widget.shown":L"widget.hidden",params));
 }
 bool PluginProcess::takeInvalidated() {
     drain();

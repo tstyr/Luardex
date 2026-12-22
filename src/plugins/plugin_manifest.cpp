@@ -78,6 +78,38 @@ std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,std:
     }
     return result;
 }
+int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int high) {
+    if(!json.HasKey(key))return initial;
+    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Number||
+        !luardex::wire::integral(json.GetNamedNumber(key),low,high))refuse(std::wstring(L"invalid widget ")+key);
+    return static_cast<int>(json.GetNamedNumber(key));
+}
+std::vector<PluginWidget> widgetList(const JsonObject& json) {
+    std::vector<PluginWidget> result;
+    if(!json.HasKey(L"widgets"))return result;
+    if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets");
+    for(const auto& value:json.GetNamedArray(L"widgets")){
+        if(value.ValueType()!=JsonValueType::Object)refuse(L"not a list of objects: widgets");
+        const auto object=value.GetObject();
+        PluginWidget widget;
+        widget.id=text(object,L"id",32);
+        if(!luardex::wire::buttonId(widget.id))refuse(L"invalid widget id");
+        if(std::any_of(result.begin(),result.end(),[&](const PluginWidget& other){return other.id==widget.id;}))
+            refuse(L"repeated widget id");
+        widget.name=text(object,L"name",32);
+        widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth);
+        widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight);
+        if(object.HasKey(L"settings")){
+            if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)
+                widget.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
+            if(!widget.settings)refuse(L"invalid widget settings definition");
+        }
+        if(result.size()>=pluginWidgetLimit)refuse(L"too many widgets");
+        result.push_back(std::move(widget));
+    }
+    if(result.empty())refuse(L"widgets must not be empty");
+    return result;
+}
 bool inside(const fs::path& folder,const fs::path& file) {
     auto at=file.begin();
     for(const auto& part:folder){
@@ -104,6 +136,10 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
 bool PluginManifest::has(std::wstring_view permission) const {
     return std::find(permissions.begin(),permissions.end(),permission)!=permissions.end();
 }
+const PluginWidget* PluginManifest::widget(std::wstring_view wanted) const {
+    const auto found=std::find_if(widgets.begin(),widgets.end(),[&](const PluginWidget& each){return each.id==wanted;});
+    return found==widgets.end()?nullptr:&*found;
+}
 bool PluginManifest::offers(std::wstring_view target) const {
     return std::find(contributes.begin(),contributes.end(),target)!=contributes.end();
 }
@@ -121,6 +157,11 @@ std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginH
     return missing.empty()?std::wstring{}:L"この版の Luardex にない機能が必要です: "+missing;
 }
 
+bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host) {
+    return manifest.offers(L"topbar")||(!manifest.widgets.empty()&&
+        std::find(host.features.begin(),host.features.end(),L"widget")!=host.features.end());
+}
+
 std::wstring describePluginDeclaration(const PluginManifest& manifest) {
     // Only the names this build knows reach here; anything it cannot deliver yet says so.
     const auto list=[](const std::vector<std::wstring>& values,auto name) {
@@ -131,10 +172,12 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
         }
         return text.empty()?std::wstring(L"なし"):text;
     };
-    return L"表示先: "+list(manifest.contributes,[](const std::wstring& value)->std::wstring {
+    const bool declared=!manifest.widgets.empty();
+    return L"表示先: "+list(manifest.contributes,[declared](const std::wstring& value)->std::wstring {
             if(value==L"topbar")return L"トップバー";
             if(value==L"panel")return L"展開パネル（トップバーのボタンから開きます）";
-            if(value==L"widget")return L"ウィジェット（このバージョンでは表示しません）";
+            if(value==L"widget")return declared?L"デスクトップウィジェット（設定で置いたものだけ表示。このバージョンではまだ置けません）":
+                L"ウィジェット（このバージョンでは表示しません）";
             return value;
         })+
         L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
@@ -175,6 +218,8 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget",L"panel"});
         // A panel is opened from a button of the plugin on the top bar.
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
+        manifest.widgets=widgetList(object);
+        if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
         manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));

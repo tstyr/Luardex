@@ -7,7 +7,22 @@
 namespace dx {
 inline constexpr size_t pluginMaxRunning=8;
 
+inline constexpr size_t pluginWidgetsShown=8; // Across all plugins.
+
 enum class PluginState { starting, running, failed };
+// A widget on screen, as the app asks for it.
+struct PluginWidgetRequest {
+    std::wstring plugin,widget;
+    std::vector<PluginValue> values; // Its settings, in the order the manifest declares them.
+    bool operator==(const PluginWidgetRequest&) const=default;
+};
+// A widget of a plugin while it is on screen.
+struct PluginWidgetState {
+    std::wstring id;
+    std::shared_ptr<const ViewNode> view; // Null until the plugin has answered.
+    uint64_t inputs{};                    // The number of the last input this view reflects.
+    bool operator==(const PluginWidgetState&) const=default;
+};
 // The panel of a plugin while it is open.
 struct PluginPanelState {
     std::wstring id;
@@ -26,6 +41,7 @@ struct PluginStatus {
     std::wstring phase;
     std::optional<PluginPanelState> panel;
     std::wstring name; // From its manifest, once it has started.
+    std::vector<PluginWidgetState> widgets; // The requested ones it declares, in the order requested.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -68,6 +84,11 @@ public:
     // A part of the shown panel was used. Returns a number that PluginPanelState::inputs reaches once a view
     // reflects it, or 0 if the view does not take this input. Only the newest waiting value of a slider is sent.
     uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
+    // The widgets on screen now, at most pluginWidgetsShown; pass none of those that are covered or the
+    // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used.
+    void setWidgets(std::vector<PluginWidgetRequest> widgets);
+    // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
+    uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
 
 private:
@@ -90,10 +111,13 @@ private:
     std::vector<std::wstring> restart_;
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
+    struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };
     std::optional<PanelRequest> panel_;
     std::vector<PanelInput> inputs_; // For panel_, oldest first.
     uint64_t sequence_{};
-    bool panelDirty_{};
+    bool panelDirty_{}; // Something about the panel or the widgets changed.
+    std::vector<PluginWidgetRequest> widgets_;
+    std::vector<WidgetInput> widgetInputs_; // Oldest first.
     std::optional<PluginTheme> theme_;
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};

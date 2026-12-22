@@ -23,7 +23,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.3.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.4.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 
@@ -91,13 +91,14 @@ struct Host {
     }
 };
 
-// Something the user did with a part of a panel. number is set for a slider, on for a toggle and item for a
-// list; none of them for a button.
+// Something the user did with a part of a panel or a widget; one of panel and widget names it. number is set
+// for a slider, on for a toggle and item for a list; none of them for a button.
 struct Input {
     std::wstring panel, id;
     std::optional<double> number;
     std::optional<bool> on;
     std::wstring item;
+    std::wstring widget;
 };
 
 struct Plugin {
@@ -109,9 +110,14 @@ struct Plugin {
     // Panels need "panel" in contributes. panel() draws an open one and is asked again after invalidate().
     std::function<View(std::wstring_view panel)> panel;
     std::function<void(std::wstring_view panel, bool open)> panelState; // It was opened or closed.
-    // A part of a panel was used. Return quickly: the panel is drawn only after this returns. Without it,
+    // A part of a panel or widget was used. Return quickly: it is drawn only after this returns. Without it,
     // action() still receives the ids of pressed buttons.
     std::function<void(const Input& input)> input;
+    // Widgets need "widgets" in the manifest. widget() draws one that is on screen and is asked again after
+    // invalidate(), at most once a second unless it was just used. settings is as in "settings.changed" for
+    // that widget, and empty if it declares none.
+    std::function<View(std::wstring_view widget, const JsonObject& settings)> widget;
+    std::function<void(std::wstring_view widget, bool shown)> widgetState; // It came on screen or left it.
 };
 
 inline void write(const JsonObject& message) {
@@ -169,9 +175,10 @@ inline int run(const Plugin& plugin) try {
                 if (method == L"action") {
                     const auto part = params.GetNamedString(L"id");
                     if (!wire::buttonId(std::wstring_view(part))) continue;
-                    if (params.HasKey(L"panel") && plugin.input) {
+                    if ((params.HasKey(L"panel") || params.HasKey(L"widget")) && plugin.input) {
                         Input input;
-                        input.panel = params.GetNamedString(L"panel");
+                        input.panel = params.GetNamedString(L"panel", L"");
+                        input.widget = params.GetNamedString(L"widget", L"");
                         input.id = part;
                         input.item = params.GetNamedString(L"item", L"");
                         if (params.HasKey(L"value")) {
@@ -188,6 +195,10 @@ inline int run(const Plugin& plugin) try {
                     const auto panel = params.GetNamedString(L"panel");
                     if (wire::buttonId(std::wstring_view(panel)))
                         plugin.panelState(std::wstring_view(panel), method == L"panel.opened");
+                } else if ((method == L"widget.shown" || method == L"widget.hidden") && plugin.widgetState) {
+                    const auto widget = params.GetNamedString(L"widget");
+                    if (wire::buttonId(std::wstring_view(widget)))
+                        plugin.widgetState(std::wstring_view(widget), method == L"widget.shown");
                 } else if (method == L"event" && plugin.event) {
                     const auto name = params.GetNamedString(L"name");
                     if (!name.empty()) plugin.event(std::wstring_view(name), params.GetNamedObject(L"data"));
@@ -225,6 +236,15 @@ inline int run(const Plugin& plugin) try {
                     code = -32602; reason = L"Invalid render state or panel";
                 } else {
                     result = plugin.panel(std::wstring_view(panel)).result();
+                }
+            } else if (method == L"render" && plugin.widget && params.GetNamedString(L"target", L"") == L"widget" &&
+                params.HasKey(L"widget")) {
+                const auto widget = params.GetNamedString(L"widget", L"");
+                if (!initialized || !wire::buttonId(std::wstring_view(widget))) {
+                    code = -32602; reason = L"Invalid render state or widget";
+                } else {
+                    result = plugin.widget(std::wstring_view(widget), params.GetNamedObject(L"settings", JsonObject{}))
+                        .result();
                 }
             } else if (method == L"render" && plugin.render) {
                 const auto target = params.GetNamedString(L"target", L"");
