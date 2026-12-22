@@ -405,7 +405,7 @@ void App::filterGrid(bool late) {
     gridCategorized=categorized;
     if(!categorized){
         if(!gridFileQuery.empty()){requestFiles({});gridFileQuery.clear();}
-    }else if(newSearch)SetTimer(bar,searchTimer,125,nullptr);
+    }else if(newSearch&&!toolClosing)SetTimer(bar,searchTimer,125,nullptr);
     const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
     const auto prefix=folder+L"\\";
     const auto recents=recentTargets();
@@ -459,8 +459,8 @@ void App::filterGrid(bool late) {
     gridBindingsDirty=true;
     positionGrid();
     if(!held)return;
-    for(size_t slot=0;slot<results.size()&&slot<gridButtons.size();++slot)
-        if(results[slot].kind==held->kind&&results[slot].target==held->target){SetFocus(gridButtons[slot]);break;}
+    for(size_t at=0;at<gridMatches.size();++at)
+        if(gridMatches[at].kind==held->kind&&gridMatches[at].target==held->target){focusGridItem(at);break;}
 }
 
 std::vector<std::wstring> App::recentTargets() const {
@@ -530,7 +530,7 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
 
 // Files and plugins are asked once typing rests, as in the search window. Apps and settings follow each key.
 void App::askGridSources() {
-    if(!gridCategorized)return;
+    if(!gridCategorized||toolClosing)return; // Nobody will see what a closing launcher asks for.
     if(gridFileQuery!=latestSearch){gridFileQuery=latestSearch;requestFiles(latestSearch);}
     askSearchPlugins(latestSearch);
 }
@@ -548,6 +548,9 @@ void App::buildSearchSections(const std::wstring& query) {
     std::vector<AppItem> files;
     if(gridFileQuery==query)appendFileResults(query,files,18); // Files found for an earlier text are not listed.
     add(L"ファイル",files);
+    // Said where the files would stand, as the search window says it below its list.
+    if(files.empty()&&gridFileQuery==query&&fileUnavailable)
+        gridSections.push_back({gridMatches.size(),0,-1,L"ファイル：Windows のファイル索引を利用できません"});
     searchRows=pluginSearchRows();
     std::vector<AppItem> offered;
     for(const auto& row:searchRows)offered.push_back({row.title,row.key,AppKind::plugin});
