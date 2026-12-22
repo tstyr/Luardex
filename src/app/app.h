@@ -519,6 +519,7 @@ private:
         std::wstring key,plugin,id,title,secondary;
         uint64_t generation{};
         wchar_t glyph{};
+        bool quickAction{}; // Matched by the app itself; choosing it runs the action id.
         bool operator==(const PluginSearchRow&) const=default;
     };
     std::vector<PluginSearchRow> searchRows;

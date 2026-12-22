@@ -237,7 +237,10 @@ void App::openResult() {
     const auto item=results[at];
     if(item.kind==AppKind::plugin){
         const auto* row=searchRow(item.target);
-        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        if(row&&row->quickAction){
+            runPluginQuickAction(row->plugin,row->id);
+            refreshPluginSearch(); // The launcher stays, so that the row can say how it went.
+        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
         return;
     }
     if(!launchTarget(item.target))return;
