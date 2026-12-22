@@ -84,6 +84,30 @@ int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int 
         !luardex::wire::integral(json.GetNamedNumber(key),low,high))refuse(std::wstring(L"invalid widget ")+key);
     return static_cast<int>(json.GetNamedNumber(key));
 }
+std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json) {
+    std::vector<PluginQuickActionDeclaration> result;
+    if(!json.HasKey(L"quickActions"))return result;
+    if(json.GetNamedValue(L"quickActions").ValueType()!=JsonValueType::Array)refuse(L"not a list: quickActions");
+    const auto list=json.GetNamedArray(L"quickActions");
+    if(list.Size()>pluginQuickActionMax)refuse(L"too many quick actions");
+    for(const auto& value:list){
+        if(value.ValueType()!=JsonValueType::Object)refuse(L"invalid quick action");
+        const auto item=value.GetObject();
+        PluginQuickActionDeclaration action;
+        action.id=text(item,L"id",luardex::wire::buttonUnits);
+        if(!luardex::wire::buttonId(action.id))refuse(L"invalid quick action id");
+        action.label=text(item,L"label",luardex::wire::labelUnits);
+        if(item.HasKey(L"description"))action.description=text(item,L"description",128);
+        if(item.HasKey(L"glyph")){
+            const auto glyph=text(item,L"glyph",1);
+            if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid quick action glyph");
+            action.glyph=glyph[0];
+        }
+        for(const auto& other:result)if(other.id==action.id)refuse(L"repeated quick action id");
+        result.push_back(std::move(action));
+    }
+    return result;
+}
 std::vector<PluginWidget> widgetList(const JsonObject& json) {
     std::vector<PluginWidget> result;
     if(!json.HasKey(L"widgets"))return result;
@@ -162,7 +186,7 @@ bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host) {
         return std::find(host.features.begin(),host.features.end(),feature)!=host.features.end();
     };
     return manifest.offers(L"topbar")||(!manifest.widgets.empty()&&has(L"widget"))||
-        (manifest.offers(L"search")&&has(L"search"));
+        (manifest.offers(L"search")&&has(L"search"))||(!manifest.quickActions.empty()&&has(L"quick-actions"));
 }
 
 std::wstring describePluginDeclaration(const PluginManifest& manifest) {
@@ -187,13 +211,19 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
         L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
             if(value==L"launcher:query")return L"ランチャー検索に入力した語（このプラグインに渡ります）";
             if(value==L"events:theme")return L"テーマの変更";
-            if(value==L"events:media")return L"メディア（このバージョンでは送りません）";
-            if(value==L"events:window")return L"ウィンドウ（このバージョンでは送りません）";
+            if(value==L"events:media")return L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）";
+            if(value==L"events:window")return L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）";
             return value;
         })+
         L"\n個別設定: "+(manifest.settings?L"あり":
             std::any_of(manifest.widgets.begin(),manifest.widgets.end(),
-                [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし");
+                [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし")+
+        [&]{
+            std::wstring actions;
+            for(const auto& action:manifest.quickActions)
+                actions+=(actions.empty()?L"\nクイックアクション: ":L"、")+action.label;
+            return actions;
+        }();
 }
 
 bool validPluginId(std::wstring_view id) { return validId(id); }
@@ -228,6 +258,7 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
         manifest.widgets=widgetList(object);
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
+        manifest.quickActions=quickActionList(object);
         manifest.permissions=choices(object,L"permissions",
             {L"events:theme",L"events:media",L"events:window",L"launcher:query"});
         // What is typed goes only to a plugin that both offers candidates and declares that it receives it.

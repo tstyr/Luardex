@@ -10,7 +10,7 @@ using namespace winrt::Windows::Data::Json;
 
 struct Options {
     fs::path folder,out,package;
-    std::wstring action,query;
+    std::wstring action,query,quickAction;
     bool smoke{},json{},expectChange{},pack{},inspect{};
 };
 std::optional<Options> parse(int argc,wchar_t** argv) {
@@ -30,6 +30,9 @@ std::optional<Options> parse(int argc,wchar_t** argv) {
         else if(options.smoke&&key==L"--action"&&options.action.empty()&&index+1<argc){
             options.action=argv[++index];
             if(!luardex::wire::buttonId(options.action))return std::nullopt;
+        }else if(options.smoke&&key==L"--quick-action"&&options.quickAction.empty()&&index+1<argc){
+            options.quickAction=argv[++index];
+            if(!luardex::wire::buttonId(options.quickAction))return std::nullopt;
         }else if(options.smoke&&key==L"--search"&&options.query.empty()&&index+1<argc){
             options.query=argv[++index];
             if(options.query.empty()||options.query.size()>luardex::wire::searchQueryUnits)return std::nullopt;
@@ -160,6 +163,16 @@ int run(const Options& options,Report& report) {
             return failure(L"theme",plugin);
         report.step(L"theme",L"ok",L"Synthetic theme queued.");
     }
+    if(loaded.manifest->has(L"events:media")){
+        if(!plugin.sendEvent(L"media.changed",pluginMediaEvent({true,L"Sample title",L"Sample artist"})))
+            return failure(L"media",plugin);
+        report.step(L"media",L"ok",L"Synthetic media queued.");
+    }
+    if(loaded.manifest->has(L"events:window")){
+        if(!plugin.sendEvent(L"window.foreground",pluginForegroundEvent(L"notepad.exe")))
+            return failure(L"window",plugin);
+        report.step(L"window",L"ok",L"Synthetic foreground program queued.");
+    }
     const bool topbar=loaded.manifest->offers(L"topbar");
     std::optional<std::vector<PluginItem>> items{std::in_place};
     if(topbar){
@@ -186,6 +199,18 @@ int run(const Options& options,Report& report) {
         report.step(L"widget",L"ok",L"Widget \""+widget.id+L"\" drawn with "+std::to_wstring(parts(*view))+L" parts.");
         plugin.sendWidgetState(widget.id,false);
     }
+    if(!options.quickAction.empty()){
+        const auto outcome=plugin.runQuickAction(options.quickAction);
+        if(!outcome){
+            if(!plugin.error().empty())return failure(L"quickAction",plugin);
+            report.step(L"quickAction",L"failed",L"The manifest declares no quick action with this id.");
+            return 2;
+        }
+        report.step(L"quickAction",outcome->done?L"ok":L"failed",outcome->message);
+        if(!outcome->done)return 4;
+    }else if(!loaded.manifest->quickActions.empty())
+        report.step(L"quickAction",L"ok",std::to_wstring(loaded.manifest->quickActions.size())+
+            L" declared; --quick-action ID runs one.");
     if(loaded.manifest->offers(L"search")){
         // A plugin may have nothing for this text; that it answers in time is what is checked.
         if(!plugin.sendSearch(options.query.empty()?std::wstring(L"1+1"):options.query,1))
@@ -259,7 +284,7 @@ int wmain(int argc,wchar_t** argv) {
     if(!options){
         const bool json=std::any_of(argv+1,argv+argc,[](const wchar_t* arg){return std::wstring_view(arg)==L"--json";});
         report.step(L"arguments",L"usage",
-            L"LuardexPluginTool (validate|smoke) --plugin-dir FOLDER [--json] [--action ID [--expect-change]] | "
+            L"LuardexPluginTool (validate|smoke) --plugin-dir FOLDER [--json] [--action ID [--expect-change]] [--quick-action ID] | "
             L"pack --plugin-dir FOLDER --out FILE [--json] | inspect --package FILE [--json]");
         return report.print(2,json);
     }

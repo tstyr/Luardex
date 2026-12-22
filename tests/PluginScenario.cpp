@@ -50,7 +50,7 @@ void checkManifests(const fs::path& folder) {
     full.settings.emplace();
     require(describePluginDeclaration(full) ==
         L"表示先: トップバー、ウィジェット（このバージョンでは表示しません）\n"
-        L"受け取る通知: テーマの変更、メディア（このバージョンでは送りません）、ウィンドウ（このバージョンでは送りません）\n"
+        L"受け取る通知: テーマの変更、再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）、前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）\n"
         L"個別設定: あり", "every declared value is named for the user");
 
     const auto refused = [&](const std::string& json, const char* what) {
@@ -1143,6 +1143,198 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
 }
 
 
+// Media and the program in front reach only a plugin that declares them, the newest at most four times a second.
+void checkEvents(const fs::path& testPlugin, const fs::path& root) {
+    const auto plugins = root / "plugins";
+    const auto profile = profileDirectory(root, DataProfile::development);
+    const auto prepare = [&](const std::string& id, const std::string& declaration) {
+        const auto folder = plugins / id;
+        fs::create_directories(folder);
+        fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(folder / "mode.txt", "events");
+        write(folder / "plugin.json", manifest(id, "plugin.exe", declaration));
+        const auto loaded = loadPluginManifest(folder);
+        require(loaded.manifest.has_value(), "events: manifest");
+        return *loaded.manifest;
+    };
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window"])");
+    const auto deaf = prepare("test.events.none", "");
+    const auto hash = PluginEntryFile(hears.entry).sha256();
+    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()),
+        "events: approved");
+
+    // An approval given while the confirmation said that these are not sent is asked again.
+    const auto record = profile / "plugin-approvals" / "test.events.both.json";
+    std::string saved;
+    {
+        std::ifstream input(record, std::ios::binary);
+        saved.assign(std::istreambuf_iterator<char>(input), {});
+    }
+    const auto at = saved.find("\"version\":2");
+    require(at != std::string::npos, "events: the approval records version 2");
+    auto old = saved;
+    old.replace(at, 11, "\"version\":1");
+    write(record, old);
+    require(!pluginApproved(profile, hears, hash), "events: an earlier approval does not cover delivery");
+    require(approvePlugin(profile, hears, hash) && pluginApproved(profile, hears, hash), "events: approved again");
+
+    std::mutex mutex;
+    std::vector<std::pair<std::wstring, std::wstring>> lines;
+    PluginManager manager(plugins, [] {}, quick(), [&](const std::wstring& id, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.emplace_back(id, line);
+    }, profile);
+    const auto got = [&](std::wstring_view line) {
+        std::lock_guard lock(mutex);
+        return std::any_of(lines.begin(), lines.end(), [&](const auto& each) { return each.second == line; });
+    };
+    const auto count = [&](std::wstring_view prefix) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const auto& each) { return each.second.starts_with(prefix); });
+    };
+    require(!manager.wantsForeground(), "events: nothing is asked for before a plugin runs");
+    manager.setForeground(L"early.exe"); // Nobody is listening, so it is not kept.
+    manager.setMedia({true, L"Song", L"Singer"});
+    manager.setEnabled({L"test.events.both", L"test.events.none"});
+    require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
+        "events: a plugin that starts is told what is playing");
+    require(count(L"app ") == 0, "events: a program from before is not kept");
+
+    manager.setForeground(L"editor.exe");
+    require(eventually([&] { return got(L"app editor.exe"); }), "events: the program in front");
+    const auto before = count(L"app ");
+    const auto started = GetTickCount64();
+    for (int i = 0; i < 60; ++i) {
+        manager.setForeground(L"app" + std::to_wstring(i) + L".exe");
+        Sleep(10);
+    }
+    require(eventually([&] { return got(L"app app59.exe"); }), "events: the last program is delivered");
+    const auto most = static_cast<std::ptrdiff_t>((GetTickCount64() - started) / 250 + 1);
+    require(count(L"app ") - before <= most, "events: at most four programs a second");
+
+    manager.setMedia({false, L"Song", L"Singer"});
+    require(eventually([&] { return got(L"media paused Song / Singer"); }), "events: paused");
+    manager.setMedia({false, L"", L""});
+    require(eventually([&] { return got(L"media none  / "); }), "events: nothing playing");
+    {
+        std::lock_guard lock(mutex);
+        require(std::none_of(lines.begin(), lines.end(), [](const auto& each) { return each.first == L"test.events.none"; }),
+            "events: nothing reaches a plugin without the permissions");
+    }
+    manager.setEnabled({});
+    require(eventually([&] { return !manager.wantsForeground(); }), "events: not asked for once it stops");
+
+    require(pluginForegroundEvent(L"C:\\Folder\\tool.exe").GetNamedString(L"app") == L"tool.exe",
+        "events: a folder is not passed on");
+    const auto media = pluginMediaEvent({true, std::wstring(199, L'a') + L"\xD83C\xDFB5", L"line\r\nbreak"});
+    require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
+        "events: long text is cut between characters, without control characters");
+}
+// A plugin that only has quick actions runs when one is used, says how it went and is ended afterwards.
+void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
+    const auto plugins = root / "plugins";
+    const auto profile = profileDirectory(root, DataProfile::development);
+    const auto folder = plugins / "test.quick";
+    fs::create_directories(folder);
+    fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+    write(folder / "mode.txt", "quick");
+    const std::string declared = R"(,"quickActions":[{"id":"slow","label":"Slow","glyph":"\uE768"},
+        {"id":"no","label":"No","description":"Refuses"},{"id":"fail","label":"Fail"},{"id":"crash","label":"Crash"}])";
+    const auto only = [&](const std::string& extra) {
+        return "{\"manifestVersion\":1,\"apiVersion\":0,\"name\":\"Quick\",\"version\":\"1.0.0\",\"id\":\"test.quick\","
+            "\"entry\":\"plugin.exe\"" + extra + "}";
+    };
+    write(folder / "plugin.json", only(declared));
+    const auto loaded = loadPluginManifest(folder);
+    require(loaded.manifest.has_value(), "quick: manifest");
+    const auto& manifest = *loaded.manifest;
+    require(manifest.quickActions.size() == 4 && manifest.quickActions[0].glyph == 0xE768 &&
+        manifest.quickActions[1].description == L"Refuses" && manifest.onDemand() && pluginRunnable(manifest),
+        "quick: declaration");
+    require(describePluginDeclaration(manifest).ends_with(
+        L"\nクイックアクション: Slow、No、Fail、Crash"), "quick: the labels are approved");
+    for (const auto* bad : {R"(,"quickActions":{})", R"(,"quickActions":[{"id":"a"}])",
+        R"(,"quickActions":[{"id":"A","label":"x"}])", R"(,"quickActions":[{"id":"a","label":"x","glyph":"x"}])",
+        R"(,"quickActions":[{"id":"a","label":"x"},{"id":"a","label":"y"}])",
+        R"(,"quickActions":[{"id":"a","label":"x"},{"id":"b","label":"x"},{"id":"c","label":"x"},{"id":"d","label":"x"},{"id":"e","label":"x"}])"})
+        require(!parsePluginManifest(only(bad), folder).manifest, "quick: a bad declaration was accepted");
+
+    const auto hash = PluginEntryFile(manifest.entry).sha256();
+    auto renamed = manifest;
+    renamed.quickActions[0].label = L"Other";
+    require(approvePlugin(profile, manifest, hash) && pluginApproved(profile, manifest, hash) &&
+        !pluginApproved(profile, renamed, hash), "quick: a changed label is asked again");
+    auto before = manifest; // As approved by the version that declared none: the update asks again.
+    before.quickActions.clear();
+    require(approvePlugin(profile, before, hash) && pluginApproved(profile, before, hash) &&
+        !pluginApproved(profile, manifest, hash), "quick: actions added by an update are asked");
+    require(approvePlugin(profile, manifest, hash), "quick: approved");
+
+    auto limits = quick();
+    limits.idleMs = 2000;
+    PluginManager manager(plugins, [] {}, limits, {}, profile);
+    const auto state = [&] {
+        const auto all = manager.status();
+        return all.empty() ? PluginState::failed : all.front().state;
+    };
+    const auto action = [&](std::wstring_view id) {
+        for (const auto& each : manager.quickActions()) if (each.id == id) return each;
+        return PluginQuickAction{};
+    };
+    manager.setEnabled({L"test.quick"});
+    require(eventually([&] { return state() == PluginState::idle; }), "quick: waits without a process");
+    const auto listed = manager.quickActions();
+    require(manager.status().front().pid == 0 && listed.size() == 4 && listed[0].id == L"slow" &&
+        listed[1].id == L"no" && listed[3].id == L"crash" && listed[0].pluginName == L"Quick" && listed[0].enabled,
+        "quick: listed before it runs");
+    manager.runQuickAction(L"test.quick", L"nothing");
+    manager.runQuickAction(L"test.other", L"slow");
+    require(state() == PluginState::idle, "quick: an unknown action starts nothing");
+
+    manager.runQuickAction(L"test.quick", L"slow");
+    require(action(L"slow").state == PluginQuickActionState::running && action(L"slow").message.empty(),
+        "quick: shown as running at once");
+    manager.runQuickAction(L"test.quick", L"slow"); // Ignored while it runs.
+    require(eventually([&] { return action(L"slow").state == PluginQuickActionState::ready; }), "quick: done");
+    require(action(L"slow").message == L"done 1" && state() == PluginState::running, "quick: the plugin says how");
+    manager.runQuickAction(L"test.quick", L"no");
+    require(eventually([&] { return action(L"no").state == PluginQuickActionState::failed; }) &&
+        action(L"no").message == L"cannot now" && action(L"no").enabled, "quick: refused by the plugin");
+    manager.runQuickAction(L"test.quick", L"fail");
+    require(eventually([&] { return action(L"fail").state == PluginQuickActionState::failed; }) &&
+        action(L"fail").message == L"実行できませんでした" && state() == PluginState::running,
+        "quick: an error answer does not end the plugin");
+
+    require(eventually([&] { return state() == PluginState::idle; }), "quick: ended when unused");
+    require(manager.status().front().pid == 0 && action(L"slow").message == L"done 1", "quick: the outcome stays");
+    manager.runQuickAction(L"test.quick", L"slow");
+    require(eventually([&] { return action(L"slow").message == L"done 1" &&
+        action(L"slow").state == PluginQuickActionState::ready; }), "quick: started again");
+
+    manager.runQuickAction(L"test.quick", L"crash");
+    require(eventually([&] { return state() == PluginState::failed; }), "quick: a crash is shown");
+    require(eventually([&] { return action(L"crash").state == PluginQuickActionState::failed; }) &&
+        action(L"crash").message == L"停止しました" && !action(L"crash").enabled && !action(L"slow").enabled,
+        "quick: nothing can be run after a crash");
+    manager.runQuickAction(L"test.quick", L"slow");
+    require(state() == PluginState::failed, "quick: a use does not restart a failed plugin");
+    manager.restart(L"test.quick");
+    require(eventually([&] { return state() == PluginState::idle; }) && action(L"crash").enabled &&
+        action(L"crash").message.empty(), "quick: restarted");
+    manager.stop(L"test.quick");
+    require(eventually([&] { return state() == PluginState::failed; }) && !action(L"slow").enabled,
+        "quick: stopped by the user");
+    manager.restart(L"test.quick");
+    require(eventually([&] { return state() == PluginState::idle; }), "quick: waiting again");
+    // The program changes after it was listed: the press must not start it, nor stay running.
+    std::ofstream(folder / "plugin.exe", std::ios::binary | std::ios::app) << 'x';
+    manager.runQuickAction(L"test.quick", L"slow");
+    require(eventually([&] { return state() == PluginState::failed; }) &&
+        action(L"slow").state == PluginQuickActionState::failed && action(L"slow").message == L"停止しました",
+        "quick: a changed program is not run");
+    manager.setEnabled({});
+    require(eventually([&] { return manager.quickActions().empty(); }), "quick: turned off");
+}
 void checkState(const fs::path& program,const fs::path& root) {
     const auto plugins=root/"plugins";
     const auto profile=profileDirectory(root,DataProfile::development);
@@ -1376,7 +1568,8 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         require(process.start() && process.sdkVersion() == luardex::sdkVersion, "the current SDK names its version");
         const auto host = luardexPluginHost();
         require(host.features ==
-            std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search"},
+            std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
+                L"media-events", L"window-events", L"quick-actions"},
             "what this app offers");
     }
     {
@@ -1445,6 +1638,8 @@ int wmain(int argc, wchar_t** argv) {
     checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
+    checkEvents(argv[1], scratch / L"events");
+    checkQuickActions(argv[1], scratch / L"quick");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],
         scratch / L"negotiation");
     return 0;

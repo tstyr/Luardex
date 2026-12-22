@@ -23,9 +23,12 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.5.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.6.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
+// Sent only with the events:media and events:window permissions. Call invalidate() to be drawn again.
+inline constexpr std::wstring_view mediaChanged = L"media.changed";
+inline constexpr std::wstring_view windowForeground = L"window.foreground";
 
 // What to draw. The host accepts at most 8 items.
 class Items {
@@ -134,6 +137,12 @@ struct Input {
     std::wstring widget;
 };
 
+// What a quick action did. message is shown to the user in one line.
+struct ActionResult {
+    bool ok = true;
+    std::wstring message;
+};
+
 struct Plugin {
     std::function<Items(std::wstring_view target)> render;               // "topbar" or "widget"
     std::function<void(std::wstring_view buttonId)> action;              // A drawn button was pressed.
@@ -155,6 +164,9 @@ struct Plugin {
     // dropped, and do not log or keep the text. activate() is called with the id of a result that was chosen.
     std::function<Results(std::wstring_view query)> search;
     std::function<void(std::wstring_view id)> activate;
+    // One of "quickActions" in the manifest was used. Answer within three seconds. A plugin that offers nothing
+    // else is started for it and ended half a minute after the last one, so keep what must survive in a file.
+    std::function<ActionResult(std::wstring_view id)> quickAction;
 };
 
 inline void write(const JsonObject& message) {
@@ -269,6 +281,16 @@ inline int run(const Plugin& plugin) try {
                     initialized = true;
                     result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
                     result.SetNamedValue(L"sdkVersion", JsonValue::CreateStringValue(winrt::hstring(sdkVersion)));
+                }
+            } else if (method == L"quickAction" && plugin.quickAction) {
+                const auto action = params.GetNamedString(L"id", L"");
+                if (!initialized || !wire::buttonId(std::wstring_view(action))) {
+                    code = -32602; reason = L"Invalid state or quick action id";
+                } else {
+                    const auto done = plugin.quickAction(std::wstring_view(action));
+                    result.SetNamedValue(L"ok", JsonValue::CreateBooleanValue(done.ok));
+                    if (!done.message.empty())
+                        result.SetNamedValue(L"message", JsonValue::CreateStringValue(winrt::hstring(done.message)));
                 }
             } else if (method == L"search" && plugin.search) {
                 const auto query = params.GetNamedString(L"query", L"");

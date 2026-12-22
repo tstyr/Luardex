@@ -324,6 +324,14 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
+        } else if (method == L"event" && mode == "events") {
+            // What arrived is written to the log, where the test reads it.
+            const auto params=message.GetNamedObject(L"params");
+            const auto data=params.GetNamedObject(L"data");
+            const auto name=params.GetNamedString(L"name");
+            if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
+                std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
+            if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));
         } else if (method == L"event" && mode == "state") {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");
@@ -333,6 +341,15 @@ int main(int argc, char** argv) {
                 theme=data.GetNamedBoolean(L"highContrast")?L"contrast":data.GetNamedBoolean(L"light")?L"light":L"dark";
                 theme+=L" "+std::wstring(data.GetNamedString(L"accent"));
             }
+        } else if (method == L"quickAction" && mode == "quick") {
+            const std::wstring action{message.GetNamedObject(L"params").GetNamedString(L"id", L"")};
+            if (action == L"slow") {
+                Sleep(400);
+                raw(message, "{\"message\":\"done " + std::to_string(++presses) + "\"}");
+            } else if (action == L"no") raw(message, R"({"ok":false,"message":"cannot\nnow"})");
+            else if (action == L"crash") return 3;
+            else std::cout << "{\"jsonrpc\":\"2.0\",\"id\":" << static_cast<int>(message.GetNamedNumber(L"id"))
+                << ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n" << std::flush;
         } else if (method == L"action" && mode == "counting" &&
             message.GetNamedObject(L"params").GetNamedString(L"id", L"") == L"go") {
             ++presses;

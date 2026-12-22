@@ -16,6 +16,12 @@ struct PluginWidget {
 inline constexpr size_t pluginWidgetLimit=4; // For one plugin.
 inline constexpr int widgetMinWidth=120,widgetMaxWidth=480,widgetMinHeight=48,widgetMaxHeight=480;
 
+// A command the plugin offers without drawing anything: the host shows the label and names the id back.
+inline constexpr size_t pluginQuickActionMax=4;
+struct PluginQuickActionDeclaration {
+    std::wstring id,label,description;
+    wchar_t glyph{}; // Of the Windows icon fonts; 0 when none.
+};
 struct PluginManifest {
     std::wstring id,name,version;
     std::wstring minHostVersion;           // Empty when the manifest asks for none.
@@ -26,6 +32,9 @@ struct PluginManifest {
     std::vector<std::wstring> permissions; // "events:theme", "events:media", "events:window"
     std::optional<PluginSettings> settings;
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
+    std::vector<PluginQuickActionDeclaration> quickActions;
+    // Only quick actions are offered, so nothing has to run until one is used.
+    bool onDemand() const { return !quickActions.empty()&&!offers(L"topbar")&&!offers(L"search")&&widgets.empty(); }
     const PluginWidget* widget(std::wstring_view id) const;
     bool has(std::wstring_view permission) const;
     bool offers(std::wstring_view target) const;
@@ -41,14 +50,14 @@ struct PluginHostInfo {
     std::vector<std::wstring> features;
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
-inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search"}}; }
+inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // What the manifest declares, in the words the user is asked to approve. An approval records the same.
 // Whether the host has somewhere to show the plugin: a top bar item, or widgets it can put on screen.
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
-// The form a manifest id has to have. It names files and folders, so what comes from elsewhere is checked too.
+// Two or more dot-separated parts of a-z, 0-9 and inner hyphens. Only such an id names a folder or a file.
 bool validPluginId(std::wstring_view id);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);

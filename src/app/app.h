@@ -194,7 +194,7 @@ public:
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
     ~App();
 private:
-    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{};
+    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{},pluginFilterEdit{};
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
@@ -310,13 +310,29 @@ private:
     WidgetHost widgets;
     // Exists only once a plugin has been turned on; its thread runs them.
     std::unique_ptr<PluginManager> plugins;
+    // The window last looked up for events:window, so that its program is read once.
+    HWND pluginForegroundWindow{};
+    DWORD pluginForegroundPid{};
+    std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     std::wstring pluginEditId;
     std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
+    std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
+    void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
+    void addPluginPackage();
+    void removePlugin(const std::wstring& id);
+    void closePluginEditor(const std::wstring& id);
     void syncPlugins();
+    void sendPluginMedia();
+    void sendPluginForeground(); // Only while a running plugin asks for it.
+    // Quick actions of the enabled plugins, for the panels that offer them. Neither call waits for a plugin;
+    // a change arrives as pluginsChanged().
+    std::vector<PluginQuickAction> pluginQuickActions() const;
+    void runPluginQuickAction(const std::wstring& plugin,const std::wstring& action);
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
     struct DeskWidget {

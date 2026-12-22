@@ -27,6 +27,8 @@ struct PluginPackage {
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
     const fs::path& staging,std::wstring& error,const PluginHostInfo& host=luardexPluginHost());
 void discardPluginPackage(const PluginPackage& package);
+// What the user is asked before the package is installed.
+std::wstring describePluginPackage(const PluginPackage& package);
 
 // Named points of install and uninstall, where a test makes a step fail. Programs pass none.
 using PluginFault=std::function<void(const char* point)>;
@@ -36,6 +38,10 @@ using PluginFault=std::function<void(const char* point)>;
 // installed folder is as it was.
 bool installPluginPackage(const PluginPackage& package,const fs::path& profile,std::wstring& error,
     const PluginFault& fault={});
+// For the next start after a program stopped while it was replacing a folder: a plugin that was moved aside
+// under staging goes back to plugins/<id> when no folder holds that id. Returns the ids put back. Nothing is
+// deleted unless it was put back.
+std::vector<std::wstring> restorePluginPackages(const fs::path& plugins,const fs::path& staging);
 // Removes the folder of the plugin with this id and its approval. Its settings stay.
 bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::path& profile,
     std::wstring_view id,std::wstring& error);
