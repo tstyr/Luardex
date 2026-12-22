@@ -12,25 +12,25 @@ enum SectionKind { sectionPinned, sectionFrequent, sectionRecent, sectionAll, se
 
 // What surrounds the list: the search field with its actions, and the rows above the list. Sizes in DIP
 // are turned into pixels at the given DPI.
-inline constexpr int inset = 20;
+inline constexpr int inset = 22, fieldHeight = 48, searchRowHeight = 44, searchRows = 8;
 struct Chrome {
     RECT back{}, field{}, icon{}, clear{}, options{}, mode{};
     int editLeft{}, editRight{};
     int captionTop{}, captionBottom{}; // Names the folder, filter or order; empty without one.
     int listTop{}, listBottom{};
 };
-inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool caption) {
+inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool caption, bool search = false, bool close = false) {
     const auto p = [dpi](int value) { return MulDiv(value, dpi, 96); };
     const int left = p(inset), right = std::max(left + 1, width - left);
-    const int top = p(16), field = p(40), action = p(36), compact = p(28), gap = p(4), glyph = p(16);
+    const int top = p(16), field = p(fieldHeight), action = p(36), compact = p(30), gap = p(5), glyph = p(19);
     const int actionTop = top + (field - action) / 2;
     Chrome c;
     c.back = {left, actionTop, left + action, actionTop + action};
     c.mode = {right - action, actionTop, right, actionTop + action};
     c.options = {c.mode.left - gap - action, actionTop, c.mode.left - gap, actionTop + action};
     const int fieldLeft = folder ? c.back.right + gap : left;
-    c.field = {fieldLeft, top, std::max(fieldLeft + p(90), static_cast<int>(c.options.left) - p(8)), top + field};
-    c.icon = {c.field.left + p(13), top + (field - glyph) / 2, c.field.left + p(13) + glyph, top + (field - glyph) / 2 + glyph};
+    c.field = {fieldLeft, top, std::max(fieldLeft + 1, search ? (close ? static_cast<int>(c.mode.left) - gap : right) : static_cast<int>(c.options.left) - p(8)), top + field};
+    c.icon = {c.field.left + p(15), top + (field - glyph) / 2, c.field.left + p(15) + glyph, top + (field - glyph) / 2 + glyph};
     const int clearTop = top + (field - compact) / 2;
     c.clear = {c.field.right - p(6) - compact, clearTop, c.field.right - p(6), clearTop + compact};
     c.editLeft = c.icon.right + p(9);
@@ -41,7 +41,7 @@ inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool ca
         next = c.captionBottom = c.captionTop + p(20);
     }
     c.listTop = next + p(12);
-    c.listBottom = std::max(c.listTop + p(18), height - p(10));
+    c.listBottom = std::max(c.listTop + p(18), height - p(14));
     return c;
 }
 
@@ -52,7 +52,7 @@ struct Thumb { int top{}, length{}; };
 // Sections follow one another and together hold every item; a folded one holds none.
 struct Section {
     size_t first{}, count{};
-    int header{};
+    int header{}, columns{}, rowHeight{};
 };
 
 struct Layout {
@@ -60,9 +60,14 @@ struct Layout {
     size_t count{};
     std::vector<Section> sections; // Empty for a list without headings.
 
-    size_t rows(const Section& section) const { return (section.count + columns - 1) / columns; }
+    int columnsIn(const Section& section) const { return section.columns > 0 ? section.columns : columns; }
+    int heightIn(const Section& section) const { return section.rowHeight > 0 ? section.rowHeight : rowHeight; }
+    size_t rows(const Section& section) const {
+        const int across = columnsIn(section);
+        return (section.count + across - 1) / across;
+    }
     int sectionHeight(const Section& section) const {
-        return section.header + static_cast<int>(rows(section)) * rowHeight;
+        return section.header + static_cast<int>(rows(section)) * heightIn(section);
     }
     int sectionTop(size_t index) const {
         int top = 0;
@@ -84,7 +89,7 @@ struct Layout {
             const int items = top + section.header;
             top += sectionHeight(section);
             if (!section.count || top <= from) continue;
-            return section.first + static_cast<size_t>(std::max(0, from - items) / rowHeight) * columns;
+            return section.first + static_cast<size_t>(std::max(0, from - items) / heightIn(section)) * columnsIn(section);
         }
         return count;
     }
@@ -100,12 +105,21 @@ struct Layout {
             const int items = top + section.header;
             top += sectionHeight(section);
             if (!section.count || items >= to) continue;
-            const auto visible = static_cast<size_t>((to - items + rowHeight - 1) / rowHeight) * columns;
+            const int step = heightIn(section);
+            const auto visible = static_cast<size_t>((to - items + step - 1) / step) * columnsIn(section);
             end = std::max(end, section.first + std::min(section.count, visible));
         }
         return end;
     }
-    size_t poolSize() const { return static_cast<size_t>(height / rowHeight + 2) * columns; }
+    size_t poolSize() const {
+        auto pool = static_cast<size_t>(height / rowHeight + 2) * columns;
+        for (const auto& section : sections) {
+            if (!section.columns && !section.rowHeight) continue;
+            // The regular pool already covers regular rows on either side of this section.
+            pool += std::min(section.count, static_cast<size_t>(height / heightIn(section) + 2) * columnsIn(section));
+        }
+        return pool;
+    }
 
     // The section that holds an item.
     size_t sectionOf(size_t item) const {
@@ -118,12 +132,12 @@ struct Layout {
         const auto index = sectionOf(item);
         if (index == sections.size()) return static_cast<int>(item / columns) * rowHeight;
         const auto& section = sections[index];
-        return sectionTop(index) + section.header + static_cast<int>((item - section.first) / columns) * rowHeight;
+        return sectionTop(index) + section.header + static_cast<int>((item - section.first) / columnsIn(section)) * heightIn(section);
     }
     int rowTopWithHeading(size_t item) const {
         const auto index = sectionOf(item);
         const int top = rowTop(item);
-        return index < sections.size() && item - sections[index].first < static_cast<size_t>(columns)
+        return index < sections.size() && item - sections[index].first < static_cast<size_t>(columnsIn(sections[index]))
             ? top - sections[index].header : top;
     }
     // The item a row up or down in the same column, across headings. None past the first or the last row.
@@ -131,19 +145,21 @@ struct Layout {
         const auto index = sectionOf(item);
         const size_t first = index < sections.size() ? sections[index].first : 0;
         const size_t end = index < sections.size() ? first + sections[index].count : count;
-        const size_t column = (item - first) % columns;
+        const int across = index < sections.size() ? columnsIn(sections[index]) : columns;
+        const size_t column = (item - first) % across;
         if (down) {
-            const size_t next = item - column + columns;
+            const size_t next = item - column + across;
             if (next < end) return std::min(end - 1, next + column);
             for (size_t i = index + 1; i < sections.size(); ++i)
-                if (sections[i].count) return sections[i].first + std::min(sections[i].count - 1, column);
+                if (sections[i].count) return sections[i].first + std::min({sections[i].count - 1, static_cast<size_t>(columnsIn(sections[i]) - 1), column});
             return std::nullopt;
         }
-        if (item - first >= static_cast<size_t>(columns)) return item - columns;
+        if (item - first >= static_cast<size_t>(across)) return item - across;
         for (size_t i = std::min(index, sections.size()); i-- > 0;) {
             if (!sections[i].count) continue;
-            const size_t lastRow = (sections[i].count - 1) / columns * columns;
-            return sections[i].first + std::min(sections[i].count - 1, lastRow + column);
+            const auto previousColumns = static_cast<size_t>(columnsIn(sections[i]));
+            const auto lastRow = (sections[i].count - 1) / previousColumns * previousColumns;
+            return sections[i].first + lastRow + std::min({sections[i].count - lastRow - 1, previousColumns - 1, column});
         }
         return std::nullopt;
     }
@@ -162,9 +178,11 @@ struct Layout {
     RECT bounds(size_t item, int scroll) const {
         const auto index = sectionOf(item);
         const size_t first = index < sections.size() ? sections[index].first : 0;
-        const int column = static_cast<int>((item - first) % columns);
+        const int across = index < sections.size() ? columnsIn(sections[index]) : columns;
+        const int step = index < sections.size() ? heightIn(sections[index]) : rowHeight;
+        const int column = static_cast<int>((item - first) % across);
         const int top = rowTop(item) - offset(scroll);
-        return {width * column / columns, top, width * (column + 1) / columns, top + rowHeight};
+        return {width * column / across, top, width * (column + 1) / across, top + step};
     }
     // The offset that puts a row at the top, so many rows from the one nearest to the given offset. The end
     // of the list and a dragged thumb leave a part of a row there; counting from the nearest row keeps the
@@ -177,7 +195,7 @@ struct Layout {
         for (const auto& section : sections) {
             stops.push_back(top);
             for (size_t row = 1; row < rows(section); ++row)
-                stops.push_back(top + section.header + static_cast<int>(row) * rowHeight);
+                stops.push_back(top + section.header + static_cast<int>(row) * heightIn(section));
             top += sectionHeight(section);
         }
         const int from = offset(scroll);
@@ -189,8 +207,9 @@ struct Layout {
         return offset(stops[static_cast<size_t>(target)]);
     }
     int reveal(size_t item, int scroll) const {
-        const int top = rowTop(item), bottom = top + rowHeight, heading = rowTopWithHeading(item);
-        if (height < rowHeight) return offset(top);
+        const auto box = bounds(item, 0);
+        const int top = box.top, bottom = box.bottom, heading = rowTopWithHeading(item);
+        if (height < box.bottom - box.top) return offset(top);
         // The heading comes along when it fits.
         if (heading < scroll) return offset(bottom - heading <= height ? heading : top);
         return bottom > scroll + height ? offset(bottom - height) : offset(scroll);

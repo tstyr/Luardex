@@ -46,14 +46,23 @@ const App::PluginSearchRow* App::searchRow(std::wstring_view key) const {
 
 // Answers arrive after the list was filled. A newer text is left to the search timer.
 void App::refreshPluginSearch() {
-    if(!tool||toolClosing||toolType!=Tool::search||!find||windowText(find)!=latestSearch)return;
+    if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||windowText(find)!=latestSearch)return;
     if(pluginSearchRows()!=searchRows)fillResults();
 }
 
 // The end of an input method composition may leave the text as it was, with no change to search for.
 LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
-    if(message==WM_IME_ENDCOMPOSITION)SetTimer(reinterpret_cast<App*>(context)->bar,searchTimer,125,nullptr);
-    else if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,searchInputSkin,key);
+    if(message==WM_IME_STARTCOMPOSITION)SetPropW(hwnd,launcherImeActive,reinterpret_cast<HANDLE>(1));
+    if(message==WM_IME_ENDCOMPOSITION){
+        const auto result=DefSubclassProc(hwnd,message,w,l);
+        RemovePropW(hwnd,launcherImeActive);
+        SetTimer(reinterpret_cast<App*>(context)->bar,searchTimer,1,nullptr);
+        return result;
+    }
+    if(message==WM_NCDESTROY){
+        RemovePropW(hwnd,launcherImeActive);
+        RemoveWindowSubclass(hwnd,searchInputSkin,key);
+    }
     return DefSubclassProc(hwnd,message,w,l);
 }
 } // namespace dx

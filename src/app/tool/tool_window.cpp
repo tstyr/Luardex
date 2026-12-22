@@ -26,6 +26,7 @@ void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
+        fillResults();
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -34,11 +35,15 @@ void App::showTool(Tool type) {
     const bool fresh=tool==nullptr;
     endToolFade(); // Its image belongs to what the window showed until now.
     toolType=type;
+    const auto foreground=GetForegroundWindow();
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
+    appSearch=false;browserBounds={};filePending=fileUnavailable=false;
+    searchReveal.reset();searchRevealAmount=1.;
+    requestFiles({});
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
@@ -49,20 +54,29 @@ void App::showTool(Tool type) {
     DwmSetWindowAttribute(tool,DWMWA_BORDER_COLOR,&border,sizeof(border));
     const auto corners=DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(tool,DWMWA_WINDOW_CORNER_PREFERENCE,&corners,sizeof(corners));
-    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
-    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
-    const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
-    const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
-    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
+    RECT work=screen.rcWork;
+    if(type!=Tool::settings){
+        MONITORINFO chosen{sizeof(chosen)};
+        const auto reference=type==Tool::search&&foreground?foreground:dock?dock:bar;
+        if(GetMonitorInfoW(MonitorFromWindow(reference,MONITOR_DEFAULTTOPRIMARY),&chosen))work=chosen.rcWork;
+        launcherDpi=GetDpiForWindow(reference);
+    }
+    const int w=std::max(1,std::min(type==Tool::settings?p(settingsSize.cx?settingsSize.cx:805):
+        lp(type==Tool::search?668:cfg.launcherWidth),width(work)-p(24)));
+    const int h=std::max(1,std::min(type==Tool::settings?p(settingsSize.cy?settingsSize.cy:687):
+        lp(type==Tool::search?450:cfg.launcherHeight),height(work)-p(24)));
+    const int x=work.left+(width(work)-w)/2;
+    const int y=work.top+(height(work)-h)/(type==Tool::search?3:2);
+    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,type==Tool::settings?p(23):lp(ui::panelRadius));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
     // over 100 ms for the launcher. It stays hidden until its controls are in place.
-    const bool launcher=fresh&&type==Tool::apps;
+    const bool launcher=fresh&&type!=Tool::settings;
     if(launcher){
         toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
-        SetWindowPos(tool,HWND_TOP,x,y+p(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+        SetWindowPos(tool,HWND_TOP,x,y+lp(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
     }else if(fresh&&animations&&!cfg.reduceMotion){
         toolStart=ticks();
         SetLayeredWindowAttributes(tool,0,40,LWA_ALPHA);
@@ -78,6 +92,7 @@ void App::showTool(Tool type) {
     SetForegroundWindow(tool);
     if(find)SetFocus(find);
     if(type==Tool::apps)refreshDockVisibility();
+    if(!launcher&&type!=Tool::settings)presentLauncher();
     if(launcher){
         // Painted while still transparent, so that the fade starts from a complete launcher and none of it
         // passes during the painting.
@@ -91,17 +106,13 @@ void App::showTool(Tool type) {
 void App::closeTool() {
     if(!tool||toolClosing)return;
     KillTimer(bar,searchTimer);
+    searchReveal.reset();searchRevealAmount=1.;
     endPluginSearch();
+    if(toolType!=Tool::settings)requestFiles({});
     endToolFade();
-    BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
-    if(toolType==Tool::apps){
-        if(!gridMotionEnabled()){DestroyWindow(tool);return;}
-        toolClosing=true;startLauncherMotion();
-        return;
-    }
-    if(toolType!=Tool::search||!animations||cfg.reduceMotion){DestroyWindow(tool);return;}
-    toolClosing=true;toolStart=ticks();
-    SetTimer(bar,toolTimer,10,nullptr);
+    if(toolType==Tool::settings||!gridMotionEnabled()){DestroyWindow(tool);return;}
+    toolClosing=true;
+    startLauncherMotion();
 }
 
 void App::animateTool() {
@@ -146,22 +157,25 @@ void App::finishLauncherMotion() {
 // The material behind the content fades and moves with it. Shown at once, it would be an empty panel.
 void App::presentLauncher() {
     RECT bounds=toolFinal;
-    OffsetRect(&bounds,0,static_cast<int>((1-launcherAlpha)*p(toolClosing?6:launcherRise)));
+    OffsetRect(&bounds,0,static_cast<int>((1-launcherAlpha)*lp(toolClosing?6:launcherRise)));
     toolSurface.present(bounds,launcherOpacity());
-    SetLayeredWindowAttributes(tool,0,launcherOpacity(),LWA_ALPHA);
+    const bool translucent=cfg.glass&&!opaque&&!safe&&!GetSystemMetrics(SM_REMOTESESSION);
+    const auto opacity=static_cast<BYTE>(std::lround(launcherAlpha*(translucent?248.:255.)));
+    SetLayeredWindowAttributes(tool,0,opacity,LWA_ALPHA);
     SetWindowPos(tool,nullptr,bounds.left,bounds.top,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
 }
 
 // Keeps the current look of the settings window above it while it changes underneath. A duration of
 // 0 removes the image as soon as the new look is painted, so it appears in one frame, not in parts.
 void App::beginToolFade(int duration) {
-    if(!tool||toolType!=Tool::settings||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
+    if(!tool||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
+    if(toolType!=Tool::settings&&(!gridMotionEnabled()||launcherStarted))return;
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(!animations||cfg.reduceMotion)duration=0;
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
-    if(!toolFade.capture(tool,p(23))||!toolFade.show(1)){
+    if(!toolFade.capture(tool,p(toolType==Tool::settings?23:ui::panelRadius))||!toolFade.show(1)){
         static bool reported;
-        if(!std::exchange(reported,true))log(L"Settings transition image unavailable; drawing directly");
+        if(!std::exchange(reported,true))log(L"Tool transition image unavailable; drawing directly");
         endToolFade();
         return;
     }
@@ -217,11 +231,13 @@ void App::buildTool() {
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
+    if(toolType==Tool::settings)releaseLauncherFonts();
+    else updateLauncherFonts();
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
-    const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
+    const int w=layoutUnits(width(area),dpi,cfg.uiScale);
     // The launcher has no close button: Esc and a click elsewhere close it.
-    if(toolType!=Tool::apps)toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
+    if(toolType==Tool::settings)toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
     if(toolType==Tool::settings) {
         buildSettings();
         if(settingsBody.window){
@@ -240,17 +256,11 @@ void App::buildTool() {
     }
     else if(toolType==Tool::apps)buildLauncher();
     else {
-        find=child(tool,L"EDIT",L"",setting+90,62,27,w-126,32,WS_TABSTOP|ES_AUTOHSCROLL);
-        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
-        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
-        SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
-        toolChildren.push_back(find);
-        toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
-            WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
-        SetWindowSubclass(toolList,scrollSkin,0,0);
-        SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
-        toolChildren.push_back(toolList);
-        indexApps();fillResults();
+        buildSearchField();
+        toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
+        buildSearchList();
+        indexApps();
+        fillResults();
     }
     if(!gridButtons.empty()&&focusId)SetFocus(find);
     InvalidateRect(tool,nullptr,FALSE);
@@ -258,26 +268,8 @@ void App::buildTool() {
 
 void App::drawTool(HDC dc,RECT rect) {
     const auto& c=palette();
-    if(toolType==Tool::apps){drawLauncher(dc,rect);return;}
+    if(toolType!=Tool::settings){drawLauncher(dc,rect);return;}
     ui::fill(dc,rect,c.base);
-    if(toolType!=Tool::settings){
-        const int fieldTop=p(13);
-        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(cardCorner()),c.card,c.line);
-        ui::icon(dc,Glyph::search,symbolAt(p(32),fieldTop+p(15),p(21)),c.accent);
-        const auto title=latestSearch.empty()?(recentApps.empty()?L"アプリケーション":L"最近使ったアプリ"):L"検索結果";
-        surfaceText(dc,title,{p(23),p(69),rect.right-p(21),p(90)},smallFont,c.quiet);
-        if(results.empty()){
-            const int y=height(rect)/2-p(40);
-            ui::icon(dc,Glyph::search,symbolAt((width(rect)-p(38))/2,y,p(38)),c.accent);
-            const auto empty=!indexReady||filePending?L"検索しています…":L"一致する項目がありません";
-            ui::label(dc,empty,{p(24),y+p(49),rect.right-p(24),y+p(78)},bold,c.text,DT_VCENTER|DT_SINGLELINE|DT_CENTER);
-        }
-        ui::fill(dc,{p(20),rect.bottom-p(42),rect.right-p(20),rect.bottom-p(41)},c.line);
-        surfaceText(dc,fileUnavailable?L"Windows のファイル索引を利用できません":L"↑ ↓  選択     Enter  開く     Esc  閉じる",
-            {p(23),rect.bottom-p(36),rect.right-p(24),rect.bottom-p(10)},smallFont,c.quiet);
-        ui::card(dc,rect,p(23),CLR_INVALID,c.line);
-        return;
-    }
     const int sidebar=p(settingsSidebar);
     ui::fill(dc,{0,0,sidebar,rect.bottom},c.sidebar);
     ui::fill(dc,{sidebar,p(1),sidebar+1,rect.bottom-p(1)},c.line);
@@ -298,6 +290,59 @@ void App::drawTool(HDC dc,RECT rect) {
     ui::card(dc,rect,p(23),CLR_INVALID,c.line);
 }
 
+HFONT App::launcherFont(HFONT normal) const {
+    const std::array faces{font,bold,smallFont,pluginIconFont};
+    const auto at=std::find(faces.begin(),faces.end(),normal);
+    const auto replacement=at==faces.end()?nullptr:launcherFonts[at-faces.begin()];
+    return replacement?replacement:normal;
+}
+
+void App::releaseLauncherFonts() {
+    for(auto& face:launcherFonts)if(face)DeleteObject(std::exchange(face,nullptr));
+}
+
+void App::updateLauncherFonts() {
+    auto previous=std::exchange(launcherFonts,{});
+    if(launcherDpi&&launcherDpi!=dpi){
+        const std::array faces{font,bold,smallFont,pluginIconFont};
+        for(size_t i=0;i<faces.size();++i){
+            LOGFONTW description{};
+            if(GetObjectW(faces[i],sizeof(description),&description)){
+                description.lfHeight=MulDiv(description.lfHeight,launcherDpi,dpi);
+                launcherFonts[i]=CreateFontIndirectW(&description);
+            }
+        }
+    }
+    if(find)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+    for(const auto tile:gridButtons)
+        SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+    for(const auto face:previous)if(face)DeleteObject(face);
+}
+
+void App::launcherDpiChanged(UINT next,RECT bounds) {
+    if(!next||next==launcherDpi)return;
+    const auto prior=launcherDpi?launcherDpi:dpi;
+    launcherDpi=next;
+    // Before buildTool has created the children, the opening window still needs the suggested geometry.
+    if(!find)return;
+    endToolFade();
+    stopGridScroll();
+    updateLauncherFonts();
+    gridOffset=MulDiv(gridOffset,next,prior);
+    for(auto& level:gridFolders)level.parentOffset=MulDiv(level.parentOffset,next,prior);
+    if(appSearch){
+        const int wide=MulDiv(width(browserBounds),next,prior),tall=MulDiv(height(browserBounds),next,prior);
+        const int center=bounds.left+width(bounds)/2;
+        browserBounds={center-wide/2,bounds.top,center-wide/2+wide,bounds.top+tall};
+    }
+    resizeLauncher(bounds);
+    if(searchVisible()&&toolList){
+        SendMessageW(toolList,LB_SETITEMHEIGHT,0,lp(launcher::searchRowHeight));
+        positionSearchResults();
+    }else filterGrid();
+    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+}
+
 bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto& c=paint.colors;
     auto dc=paint.dc;
@@ -307,14 +352,14 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto isHover=paint.hover;
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
-    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
+    if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
         if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        if(isHover||pressed||focused)ui::card(dc,cardBox,lp(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
             cfg.launcherList?Glyph::grid:Glyph::list;
         // The accent says that the list is narrowed or reordered.
         const bool active=id==gridOptionsId&&(gridFilter!=launcher::Filter::all||gridOrder!=launcher::Order::name);
-        paint.centered(glyph,p(id==gridClearId?14:17),active?c.accent:tint);return true;
+        paint.centered(glyph,lp(id==gridClearId?14:17),active?c.accent:tint);return true;
     }
     if(id==setting+98){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);

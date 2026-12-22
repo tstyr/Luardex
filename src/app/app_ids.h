@@ -7,6 +7,7 @@ inline constexpr wchar_t dockIndicatorClass[] = L"DesktopExtension.DockIndicator
 inline constexpr wchar_t dropdownClass[] = L"DesktopExtension.Dropdown";
 inline constexpr wchar_t reserveClass[] = L"DesktopExtension.Reserve";
 inline constexpr wchar_t tipClass[]=L"DesktopExtension.Tooltip";
+inline constexpr wchar_t launcherImeActive[]=L"DesktopExtension.LauncherImeActive";
 inline constexpr wchar_t launcherViewportClass[]=L"DesktopExtension.LauncherViewport";
 inline constexpr wchar_t previewClass[] = L"DesktopExtension.Preview";
 inline constexpr int previewCloseId = 1, previewOpenId = 2;

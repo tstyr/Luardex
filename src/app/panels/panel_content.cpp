@@ -25,7 +25,7 @@ void App::requestRadios() {
 int App::listItemHeight(int id) const {
     if(id==detail+40)return 76;
     if(id==detail+41||id==setting+93)return 56;
-    if(id==setting+91)return 52;
+    if(id==setting+91)return launcher::searchRowHeight;
     if(id==detail+42||id==detail+43)return 43;
     return 34;
 }
@@ -35,27 +35,15 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     RECT r=item.rcItem;
     const bool selected=(item.itemState&ODS_SELECTED)!=0;
     const auto id=static_cast<int>(item.CtlID);
-    const bool search=id==setting+91,notification=id==detail+40,wall=id==detail+41||id==setting+93;
+    const bool notification=id==detail+40,wall=id==detail+41||id==setting+93;
     ui::fill(item.hDC,r,parent==dropdown?(dropdownGlass?paintKey:c.base):
         parent==tool&&toolType==Tool::settings?c.card:c.base);
     if(item.itemID==static_cast<UINT>(-1))return;
     std::wstring name,secondary;
     ui::Glyph glyph=ui::Glyph::folder;
     HICON iconValue=nullptr;
-    wchar_t pluginGlyph=0;
     auto at=static_cast<size_t>(item.itemID);
-    if(search&&at<results.size()){
-        const auto& row=results[at];name=row.name;
-        switch(row.kind){
-        case AppKind::application: secondary=L"アプリケーション";glyph=Glyph::apps;break;
-        case AppKind::settings: secondary=L"Windows 設定";glyph=Glyph::settings;break;
-        case AppKind::file: secondary=L"ファイル";glyph=Glyph::folder;break;
-        case AppKind::plugin: secondary=L"プラグイン";glyph=Glyph::apps;
-            if(const auto* offered=searchRow(row.target)){secondary=offered->secondary;pluginGlyph=offered->glyph;}
-            break;
-        }
-        if(row.kind!=AppKind::settings&&row.kind!=AppKind::plugin)iconValue=icon(row.target);
-    } else if(notification&&at<visibleNotices.size()){
+    if(notification&&at<visibleNotices.size()){
         const auto& notice=visibleNotices[at];name=notice.app;
         secondary=notice.title;
         glyph=Glyph::bell;
@@ -82,7 +70,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
         if(id==detail+43&&at<audio.size())iconValue=icon(audio[at].path);
     }
     InflateRect(&r,-p(3),-p(3));
-    const bool cardRow=selected||notification||wall||search;
+    const bool cardRow=selected||notification||wall;
     if(cardRow)ui::card(item.hDC,r,p(11),selected?c.hover:c.card,
        selected?c.focus:notification?c.line:CLR_INVALID);
     const int ix=r.left+p(12),iy=r.top+(height(r)-p(22))/2;
@@ -92,11 +80,6 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     }
     if(thumb){}
     else if(iconValue)DrawIconEx(item.hDC,ix,iy,iconValue,p(22),p(22),0,nullptr,DI_NORMAL);
-    else if(pluginGlyph){
-        const wchar_t text[]{pluginGlyph,0};
-        ui::label(item.hDC,text,{ix,iy,ix+p(22),iy+p(22)},pluginIconFont,c.accent,
-            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-    }
     else ui::icon(item.hDC,glyph,symbolAt(ix,iy,p(22)),c.accent);
     RECT headingBox{r.left+p(thumb?93:45),r.top,r.right-p(15),r.bottom};
     if(secondary.empty())surfaceText(item.hDC,name,headingBox,font,c.text);
@@ -111,7 +94,6 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
             surfaceText(item.hDC,notice.body,body,smallFont,c.quiet);
         }
     }
-    if(search&&selected)ui::icon(item.hDC,Glyph::chevron,symbolAt(r.right-p(26),iy+p(2),p(17)),c.accent);
 }
 
 void App::audioChanged(HWND ctrl) {

@@ -17,8 +17,8 @@ std::vector<std::wstring> recommendedFaces() {
 
 void App::settingsCommand(int id,int event) {
     if(id==90&&event==EN_CHANGE){
-        if(toolType==Tool::apps)filterGrid();
-        else SetTimer(bar,searchTimer,125,nullptr);
+        if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
+        else if(!toolClosing&&!composingLauncherText(find))SetTimer(bar,searchTimer,32,nullptr);
         return;
     }
     if(id==98&&buttonPressed(event)){closeTool();return;}
@@ -30,12 +30,12 @@ void App::settingsCommand(int id,int event) {
         }
         return;
     }
-    if(toolType==Tool::apps)return;
-    if(id==91&&toolType==Tool::search){
+    if(id==91&&toolType!=Tool::settings){
         if(event==LBN_SELCHANGE)searchSelectionExplicit=true;
         if(event==LBN_DBLCLK)openResult();
         return;
     }
+    if(toolType!=Tool::settings)return;
     if(id==93&&event==LBN_DBLCLK&&toolList){
         auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
         if(at>=0&&static_cast<size_t>(at)<cfg.gallery.size())applyWallpaper(std::wstring(cfg.gallery[at]),tool);

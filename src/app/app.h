@@ -252,6 +252,36 @@ private:
     std::optional<std::uint64_t> noticeDismissedAt;
     std::vector<AppItem> recentApps;
     std::wstring latestSearch;
+    bool appSearch{};
+    UINT launcherDpi{};
+    std::array<HFONT,4> launcherFonts{};
+    UINT launcherScale() const { return scaledDpi(launcherDpi?launcherDpi:dpi,cfg.uiScale); }
+    int lp(int value) const { return dip(value,launcherScale()); }
+    HFONT launcherFont(HFONT normal) const;
+    void updateLauncherFonts();
+    void releaseLauncherFonts();
+    void launcherDpiChanged(UINT next,RECT bounds);
+    RECT browserBounds{};
+    std::vector<AppItem> visibleGrid;
+    bool searchVisible() const { return toolType==Tool::search||appSearch; }
+    bool globalSearch() const {
+        return toolType==Tool::search||(gridFolders.empty()&&gridFilter==launcher::Filter::all);
+    }
+    void buildSearchField();
+    void buildSearchList();
+    void positionLauncherHeader();
+    void positionSearchResults();
+    void resizeLauncher(RECT bounds);
+    void drawSearchRow(const DRAWITEMSTRUCT& item);
+    static LRESULT CALLBACK searchListSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    int searchHover{-1};
+    std::optional<std::chrono::steady_clock::time_point> searchReveal;
+    double searchRevealAmount{1.};
+    void animateSearchReveal();
+    void drawLauncherIcon(HDC dc, const AppItem& item, RECT area);
+    void collectGridMatches(const std::wstring& query);
+    int gridRecentColumns() const;
+    void openGridFolder(const AppItem& item);
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
     ULONGLONG toolStart{};
