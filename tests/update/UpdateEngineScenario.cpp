@@ -139,7 +139,9 @@ struct World {
         result.installed = *parseVersion(installation ? installation->current : L"0.1.0");
         result.keys = keys;
         result.transport = &server;
+        // A supported Windows 11 whatever the tests run on: the CI runner is older than the releases require.
         result.host = currentHost();
+        result.host.windows = {10, 0, 26100};
         result.fault = std::move(fault);
         result.report = [this](const Status& status) { statuses.push_back(stateName(status.state)); };
         return result;
