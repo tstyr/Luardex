@@ -27,6 +27,8 @@ struct PluginPackage {
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
     const fs::path& staging,std::wstring& error,const PluginHostInfo& host=luardexPluginHost());
 void discardPluginPackage(const PluginPackage& package);
+// What the user is asked before the package is installed.
+std::wstring describePluginPackage(const PluginPackage& package);
 
 // Named points of install and uninstall, where a test makes a step fail. Programs pass none.
 using PluginFault=std::function<void(const char* point)>;

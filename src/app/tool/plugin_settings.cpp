@@ -72,6 +72,21 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
+    if(id==pluginAdd){
+        addPluginPackage();
+        return true;
+    }
+    if(id==pluginFilterApply){
+        if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
+            pluginFilter=windowText(control);
+        buildTool();
+        return true;
+    }
+    const int removeRow=id-pluginRemove;
+    if(removeRow>=0&&removeRow<static_cast<int>(pluginRows.size())){
+        removePlugin(std::wstring(pluginRows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
+        return true;
+    }
     const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
         for(auto& result:discoverPlugins(pluginFolder()))
             if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);

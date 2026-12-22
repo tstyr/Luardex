@@ -432,9 +432,18 @@ struct App::SettingsPageBuilder {
         const auto folder=pluginFolder();
         const auto found=folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
         const auto running=app.plugins?app.plugins->status():std::vector<PluginStatus>{};
-        const auto listed=[&](const std::wstring& id){
-            return std::find(app.pluginRows.begin(),app.pluginRows.end(),id)!=app.pluginRows.end();
+        const auto installed=[&](const std::wstring& id){
+            return std::any_of(found.begin(),found.end(),
+                [&](const PluginManifestResult& result){return result.manifest&&result.manifest->id==id;});
         };
+        const auto matches=[&](const std::wstring& name,const std::wstring& id){
+            return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
+        };
+        if(!found.empty()||!app.pluginFilter.empty()){
+            const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
+            SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
+            add(49,SettingsColumns::action,true,{field,action(L"絞り込む",pluginFilterApply)});
+        }
         const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
@@ -471,15 +480,23 @@ struct App::SettingsPageBuilder {
                 else change(name.c_str(),L"個別設定",editId);
             }
             if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
+            // One that is on has to be turned off first: its files are in use.
+            if(!on&&manifest)change(L"導入したファイル",L"削除",pluginRemove+number);
         };
         for(const auto& result:found)
-            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
+            if(result.manifest&&matches(result.manifest->name,result.manifest->id))
+                row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
         // Turned on but no longer there: listed so that it can be turned off.
-        for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
+        for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
+        const bool none=app.pluginRows.empty();
         if(!app.deskWidgets.empty())change(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         for(const auto& result:found)
             if(!result.manifest)note(result.folder.filename().wstring()+L"\n"+result.error,52);
-        if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
+        if(found.empty())note(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
+        else if(none&&!app.pluginFilter.empty())note(L"一致するプラグインはありません。",32);
+        group(L"追加と削除");
+        change(L"パッケージ（.luardex-plugin）",L"追加",pluginAdd);
+        note(L"削除と入れ替えは、そのプラグインを無効にしてから行います。",32);
         group(L"置き場所");
         change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
         change(L"一覧の更新",L"再読み込み",pluginReload);
@@ -497,10 +514,13 @@ void App::buildSettings() {
     if(!settingsBody.window||!settingsNav.window)return;
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
-    if(page!=pluginsPage)pluginEditId.clear();
+    if(page!=pluginsPage){
+        pluginEditId.clear();
+        pluginFilter.clear();
+    }
     if(pluginEditId.empty())pluginEditWidget.clear();
     settingsBuiltPage=page;
-    settingsRows.clear();settingsLinks.clear();
+    settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
     find=child(tool,L"EDIT",L"",setting+90,40,55,145,30,WS_TABSTOP|ES_AUTOHSCROLL);
     toolChildren.push_back(find);
     SendMessageW(find,EM_SETCUEBANNER,FALSE,reinterpret_cast<LPARAM>(settingsSearchCue));
@@ -610,7 +630,7 @@ void App::layoutSettings() {
         inSection=row.grouped;
         for(size_t i=0;i<row.controls.size();++i) {
             const auto control=row.controls[i];
-            const bool framed=control==gameEdit||control==ruleEdit||control==cityEdit;
+            const bool framed=control==gameEdit||control==ruleEdit||control==cityEdit||control==pluginFilterEdit;
             const auto cell=ui::settingsCell(layout,static_cast<int>(i),framed,rowMetrics);
             if(framed)moveEdit(control,left+cell.x,y+cell.y,cell.width,p(settingsFieldPadding));
             else move(control,left+cell.x,y+cell.y,cell.width,cell.height);
@@ -649,7 +669,7 @@ void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
 }
 
 bool App::focusSettingsEditAt(HWND parent,POINT point) const {
-    for(auto edit:{find,gameEdit,ruleEdit,cityEdit}){
+    for(auto edit:{find,gameEdit,ruleEdit,cityEdit,pluginFilterEdit}){
         if(!edit||GetParent(edit)!=parent)continue;
         const auto frame=settingsEditFrame(edit);
         if(PtInRect(&frame,point)){SetFocus(edit);return true;}
@@ -1002,7 +1022,7 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
             for(const auto& section:pane.sections)if(RectVisible(output,&section))ui::card(output,section,p(11),c.card);
             for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,c.line);
             if(window==settingsBody.window)
-                for(auto edit:{gameEdit,ruleEdit,cityEdit})drawSettingsEdit(output,edit,c);
+                for(auto edit:{gameEdit,ruleEdit,cityEdit,pluginFilterEdit})drawSettingsEdit(output,edit,c);
             auto track=settingsScrollTrack(pane);
             if(!IsRectEmpty(&track)){
                 InflateRect(&track,-p(4),0);

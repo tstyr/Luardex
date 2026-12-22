@@ -124,6 +124,11 @@ void checkPackInstallUpdate(const fs::path& work) {
         CHECK(package.manifest.id==L"test.package.sample"&&package.sha256.size()==64);
         CHECK(package.target==at.plugins/L"test.package.sample");
         CHECK(entries(at.plugins)==0); // Opening changes nothing there.
+        const auto asked=describePluginPackage(package);
+        for(const std::wstring_view part:{std::wstring_view(L"test.package.sample"),std::wstring_view(package.sha256),
+            std::wstring_view(L"新しく追加します。"),std::wstring_view(L"作者を証明しません")})
+            CHECK(asked.find(part)!=std::wstring::npos);
+        CHECK(asked.find(L"実行許可は取り消し")==std::wstring::npos);
         CHECK(installPluginPackage(package,at.profile,error));
     }
     auto current=installed(at);
@@ -154,6 +159,8 @@ void checkPackInstallUpdate(const fs::path& work) {
         discardPluginPackage(again);
         const auto older=open(at,first);
         CHECK(older.change==PluginChange::downgrade);
+        CHECK(describePluginPackage(older).find(L"版 1.0.1 から古い版 1.0.0 へ戻します。\nこれまでの実行許可は取り消し")
+            !=std::wstring::npos);
         discardPluginPackage(older);
     }
     CHECK(entries(at.staging)==0);
