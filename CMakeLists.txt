@@ -64,12 +64,13 @@ option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON
 if(LUARDEX_BUILD_PLUGIN_TOOL)
   add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
     src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp src/plugins/plugin_view.cpp
-    src/core/storage.cpp src/core/data_profile.cpp)
+    src/plugins/plugin_package.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
   target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(LuardexPluginTool PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(LuardexPluginTool PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  # The plugin package is the update package's archive format.
+  target_link_libraries(LuardexPluginTool PRIVATE LuardexUpdateCore windowsapp user32 shell32 ole32 uuid bcrypt)
 endif()
 
 include(CTest)
@@ -320,6 +321,13 @@ if(BUILD_TESTING)
   add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginMetrics/$<CONFIG>")
   set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  # Plugin packages: install, update, removal and refusals. No plugin is started.
+  add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp)
+  target_link_libraries(PluginPackageScenario PRIVATE LuardexUpdateCore bcrypt)
+  add_test(NAME plugin-package COMMAND PluginPackageScenario
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
+  set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
   # The views plugins describe: parsing, limits, the SDK builder and layout.
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -354,7 +362,7 @@ if(BUILD_TESTING)
   add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
   set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
-  foreach(plugin_target PluginScenario PluginMetricsScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
       LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

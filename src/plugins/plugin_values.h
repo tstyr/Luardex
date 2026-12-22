@@ -54,6 +54,9 @@ private:
 };
 bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256);
 bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256);
+// Forgets the approval of an id, so that its plugin runs only after the user turns it on again. True when
+// no approval is left.
+bool revokePluginApproval(const fs::path& profile,std::wstring_view id);
 
 struct PluginTheme {
     bool light{},highContrast{};
