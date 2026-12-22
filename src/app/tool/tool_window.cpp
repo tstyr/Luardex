@@ -217,7 +217,8 @@ void App::buildTool() {
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
-    toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
+    // The launcher has no close button: Esc and a click elsewhere close it.
+    if(toolType!=Tool::apps)toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
     if(toolType==Tool::settings) {
         buildSettings();
         if(settingsBody.window){
@@ -302,9 +303,14 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto isHover=paint.hover;
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
-    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId)){
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),c.hover,focused?c.focus:CLR_INVALID);
-        paint.centered(id==gridBackId?Glyph::back:Glyph::close,p(17),tint);return true;
+    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
+        if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
+        if(isHover||pressed||focused)ui::card(dc,cardBox,p(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
+            cfg.launcherList?Glyph::grid:Glyph::list;
+        // The accent says that the list is narrowed or reordered.
+        const bool active=id==gridOptionsId&&(gridFilter!=launcher::Filter::all||gridOrder!=launcher::Order::name);
+        paint.centered(glyph,p(id==gridClearId?14:17),active?c.accent:tint);return true;
     }
     if(id==setting+98){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);

@@ -369,6 +369,7 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         break;
     case Glyph::droplet:
         poly({{12,3},{17.2f,10},{18,13.5f},{17,16.5f},{14.5f,19},{12,19.5f},{9.5f,19},{7,16.5f},{6,13.5f},{6.8f,10},{12,3}});break;
+    case Glyph::list:for(float y:{6.f,12.f,18.f}){dot(5,y,1.2f);line({9,y},{20,y});}break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
     case Glyph::wifi:{
         ComPtr<ID2D1PathGeometry> arcs;

@@ -1,12 +1,12 @@
 #include "app/app.h"
-#include <span>
 
 namespace dx {
 namespace {
-constexpr int recentHeadingTop=116, recentTop=141, recentHeight=34, footerHeight=38;
-constexpr int controlsHeight=30, listHeight=50, gridHeight=96;
+constexpr int listHeight=50, gridHeight=96;
 constexpr std::array filters{L"すべて", L"フォルダ", L"お気に入り", L"最近使用"};
 constexpr std::array orders{L"名前順", L"最近使用順", L"お気に入り順"};
+constexpr wchar_t backTip[]=L"上のフォルダーへ", clearTip[]=L"検索を消去", optionsTip[]=L"並べ替えと絞り込み";
+constexpr wchar_t listTip[]=L"リスト表示に切り替え", gridTip[]=L"グリッド表示に切り替え";
 
 bool sameTarget(const AppItem& item,std::wstring_view target) { return equal(item.target,target); }
 
@@ -81,20 +81,18 @@ void App::buildLauncher() {
         if(control)toolChildren.push_back(control);
         return control;
     };
-    add(L"上のフォルダーへ",gridBackId);
+    add(backTip,gridBackId);
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     if(find){
         toolChildren.push_back(find);
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
-        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリを検索"));
         SetWindowTextW(find,latestSearch.c_str());
     }
-    add(L"検索を消去",gridClearId);
+    add(clearTip,gridClearId);
+    add(optionsTip,gridOptionsId);
+    add(listTip,gridModeId);
     for(int i=0;i<static_cast<int>(gridRecentButtons.size());++i)
         gridRecentButtons[i]=add(L"",gridRecentId+i);
-    add(L"すべて",gridFilterId);
-    add(L"名前順",gridOrderId);
-    add(L"リスト",gridModeId);
 
     gridViewport=CreateWindowExW(WS_EX_CONTROLPARENT,launcherViewportClass,L"アプリ一覧",
         WS_CHILD|WS_VISIBLE|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
@@ -110,25 +108,51 @@ void App::buildLauncher() {
     if(gridTooltip){
         toolChildren.push_back(gridTooltip);
         SendMessageW(gridTooltip,TTM_SETMAXTIPWIDTH,0,p(310));
+        // The actions show an icon only, so each says what it does.
+        const std::array<std::pair<int,const wchar_t*>,4> tips{{{gridBackId,backTip},{gridClearId,clearTip},
+            {gridOptionsId,optionsTip},{gridModeId,cfg.launcherList?gridTip:listTip}}};
+        for(const auto& [id,text]:tips){
+            TTTOOLINFOW tip{sizeof(tip)};
+            tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+            tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(GetDlgItem(tool,id));
+            tip.lpszText=const_cast<wchar_t*>(text);
+            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
+        }
     }
     indexApps();
     filterGrid();
 }
 
+std::wstring App::launcherCaption() const {
+    std::wstring caption=!gridFolders.empty()?gridFolders.back().item.name:
+        gridFilter!=launcher::Filter::all?filters[static_cast<size_t>(gridFilter)]:L"";
+    if(gridOrder!=launcher::Order::name){
+        if(!caption.empty())caption+=L"  ·  ";
+        caption+=orders[static_cast<size_t>(gridOrder)];
+    }
+    return caption;
+}
+
+launcher::Chrome App::launcherChrome() const {
+    RECT area{};GetClientRect(tool,&area);
+    return launcher::measureChrome(width(area),height(area),static_cast<int>(scaledDpi(dpi,cfg.uiScale)),
+        !gridFolders.empty(),!launcherCaption().empty(),!gridRecent.empty());
+}
+
 void App::positionGrid() {
     if(!gridViewport||!find)return;
-    RECT area{};GetClientRect(tool,&area);
-    const int left=p(gridInset),right=std::max(left+1,static_cast<int>(area.right)-left);
-    const int w=right-left, h=height(area);
-    const bool recent=!gridRecent.empty();
-    const int chrome=p(recent?198:124), row=p(controlsHeight);
+    const auto chrome=launcherChrome();
+    const int left=p(launcher::inset),w=std::max(1,static_cast<int>(chrome.mode.right)-left);
     const auto place=[&](HWND control,int x,int y,int width,int height,bool show=true) {
         if(!control)return;
         SetWindowPos(control,nullptr,x,y,std::max(1,width),std::max(1,height),
             SWP_NOZORDER|SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     };
     const auto byId=[&](int id){return GetDlgItem(tool,id);};
-    place(byId(gridBackId),left,p(13),p(32),p(32),!gridFolders.empty());
+    const auto placeIn=[&](int id,const RECT& box,bool show=true){
+        place(byId(id),box.left,box.top,width(box),height(box),show);
+    };
+    placeIn(gridBackId,chrome.back,!gridFolders.empty());
     TEXTMETRICW text{};
     if(const auto dc=GetDC(find)){
         const auto old=SelectObject(dc,font);
@@ -137,30 +161,38 @@ void App::positionGrid() {
         ReleaseDC(find,dc);
     }
     const int editHeight=std::max(p(18),static_cast<int>(text.tmHeight));
-    place(find,left+p(34),p(gridSearchTop)+(p(42)-editHeight)/2,w-p(76),editHeight);
-    place(byId(gridClearId),right-p(36),p(gridSearchTop+6),p(30),p(30),!latestSearch.empty());
+    place(find,chrome.editLeft,chrome.field.top+(height(chrome.field)-editHeight)/2,
+        chrome.editRight-chrome.editLeft,editHeight);
+    const auto cue=gridFolders.empty()?std::wstring(L"アプリを検索"):L"「"+gridFolders.back().item.name+L"」内を検索";
+    SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
+    placeIn(gridClearId,chrome.clear,!latestSearch.empty());
+    placeIn(gridOptionsId,chrome.options);
+    placeIn(gridModeId,chrome.mode);
+    const auto mode=cfg.launcherList?gridTip:listTip;
+    if(windowText(byId(gridModeId))!=mode){
+        SetDlgItemTextW(tool,gridModeId,mode);
+        if(gridTooltip){
+            TTTOOLINFOW tip{sizeof(tip)};
+            tip.uFlags=TTF_IDISHWND;tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(byId(gridModeId));
+            tip.lpszText=const_cast<wchar_t*>(mode);
+            SendMessageW(gridTooltip,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));
+        }
+    }
     const int recentCount=static_cast<int>(gridRecent.size());
     for(int i=0;i<static_cast<int>(gridRecentButtons.size());++i){
         const auto button=gridRecentButtons[i];
         if(i<recentCount&&button){
             if(windowText(button)!=gridRecent[i].name)SetWindowTextW(button,gridRecent[i].name.c_str());
             const int from=w*i/recentCount, to=w*(i+1)/recentCount;
-            place(button,left+from,p(recentTop),to-from-p(6),p(recentHeight));
+            place(button,left+from,chrome.recentTop,to-from-(i+1<recentCount?p(6):0),chrome.recentBottom-chrome.recentTop);
         }else if(button&&(GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE))ShowWindow(button,SW_HIDE);
     }
-    const int filterWidth=std::min(p(150),w/3), orderWidth=std::min(p(150),w/3);
-    place(byId(gridFilterId),left,chrome,filterWidth,row);
-    place(byId(gridOrderId),left+filterWidth+p(6),chrome,orderWidth,row);
-    const int modeWidth=std::min(p(94),w/4);
-    place(byId(gridModeId),right-modeWidth,chrome,modeWidth,row);
-    SetDlgItemTextW(tool,gridFilterId,filters[static_cast<size_t>(gridFilter)]);
-    SetDlgItemTextW(tool,gridOrderId,orders[static_cast<size_t>(gridOrder)]);
-    SetDlgItemTextW(tool,gridModeId,cfg.launcherList?L"グリッドへ":L"リストへ");
 
-    const int viewportTop=chrome+row+p(7);
-    const int viewportHeight=std::max(p(18),h-viewportTop-p(footerHeight));
+    const int viewportTop=chrome.listTop;
+    const int viewportHeight=chrome.listBottom-viewportTop;
     const int gutter=std::max(p(16),GetSystemMetricsForDpi(SM_CXVSCROLL,dpi));
     const int viewportWidth=std::max(1,w-gutter-p(4));
+    const int right=left+w;
     const int rowHeight=p(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
     gridLayout=launcher::measure(viewportWidth,viewportHeight,p(104),rowHeight,gridMatches.size(),cfg.launcherList);
     place(gridViewport,left,viewportTop,viewportWidth,viewportHeight);
@@ -233,7 +265,7 @@ void App::filterGrid() {
     }
     RECT area{};GetClientRect(tool,&area);
     if(root&&cfg.launcherRecent&&query.empty()&&gridFilter==launcher::Filter::all&&height(area)>=p(370)){
-        const auto capacity=static_cast<size_t>(std::clamp((width(area)-2*p(gridInset))/std::max(1,p(142)),1,4));
+        const auto capacity=static_cast<size_t>(std::clamp((width(area)-2*p(launcher::inset))/std::max(1,p(142)),1,4));
         for(const auto& app:recentApps){
             if(app.kind==AppKind::application)gridRecent.push_back(app);
             if(gridRecent.size()>=capacity)break;
@@ -453,26 +485,34 @@ void App::launcherCommand(int id) {
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
         gridOffset=0;positionGrid();return;
     }
-    if(id!=gridFilterId&&id!=gridOrderId)return;
-    const bool filter=id==gridFilterId;
-    if(filter&&!gridFolders.empty())return;
+    if(id!=gridOptionsId)return;
     const auto menu=CreatePopupMenu();
     if(!menu)return;
-    const auto selected=filter?static_cast<size_t>(gridFilter):static_cast<size_t>(gridOrder);
-    const auto options=filter?std::span(filters.data(),filters.size()):std::span(orders.data(),orders.size());
-    for(size_t i=0;i<options.size();++i)
-        AppendMenuW(menu,MF_STRING|(i==selected?MF_CHECKED:MF_UNCHECKED),i+1,options[i]);
+    // One menu holds the order and what to show. The second does not apply inside a folder.
+    constexpr UINT orderId=1,filterId=11;
+    AppendMenuW(menu,MF_STRING|MF_DISABLED,0,L"並び順");
+    for(size_t i=0;i<orders.size();++i)AppendMenuW(menu,MF_STRING,orderId+i,orders[i]);
+    CheckMenuRadioItem(menu,orderId,orderId+static_cast<UINT>(orders.size())-1,
+        orderId+static_cast<UINT>(gridOrder),MF_BYCOMMAND);
+    if(gridFolders.empty()){
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        AppendMenuW(menu,MF_STRING|MF_DISABLED,0,L"表示する項目");
+        for(size_t i=0;i<filters.size();++i)AppendMenuW(menu,MF_STRING,filterId+i,filters[i]);
+        CheckMenuRadioItem(menu,filterId,filterId+static_cast<UINT>(filters.size())-1,
+            filterId+static_cast<UINT>(gridFilter),MF_BYCOMMAND);
+    }
     RECT anchor{};GetWindowRect(GetDlgItem(tool,id),&anchor);
     gridMenuOpen=true;
-    const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_LEFTALIGN,
-        anchor.left,anchor.bottom,0,tool,nullptr);
+    const auto command=static_cast<UINT>(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,
+        anchor.right,anchor.bottom,0,tool,nullptr));
     gridMenuOpen=false;
     DestroyMenu(menu);
     if(!command||!tool||toolType!=Tool::apps)return;
-    if(filter)gridFilter=static_cast<launcher::Filter>(command-1);
-    else gridOrder=static_cast<launcher::Order>(command-1);
+    if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
+    else gridOrder=static_cast<launcher::Order>(command-orderId);
     gridOffset=0;
     filterGrid();
+    InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
 }
 
 void App::paintGridTile(const DRAWITEMSTRUCT& item) {
@@ -567,25 +607,17 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item) {
 void App::drawLauncher(HDC dc,RECT area) {
     const auto colors=palette();
     ui::fill(dc,area,launcherBackground());
-    const auto left=p(gridInset);
-    const bool folder=!gridFolders.empty();
-    if(!folder){
-        const auto logo=LoadIconW(instance(),MAKEINTRESOURCEW(101));
-        if(logo)DrawIconEx(dc,left,p(14),logo,p(28),p(28),0,nullptr,DI_NORMAL);
-        surfaceText(dc,L"Luardex",{left+p(38),p(9),left+p(118),p(48)},bold,colors.text);
-    }
-    const auto title=folder?gridFolders.back().item.name.c_str():L"アプリ一覧";
-    surfaceText(dc,title,{left+p(folder?42:120),p(9),area.right-p(62),p(48)},folder?heading:font,folder?colors.text:colors.quiet);
-    const auto y=p(gridSearchTop);
-    const RECT field{left,y,area.right-left,y+p(42)};
-    ui::card(dc,field,p(12),colors.card,GetFocus()==find?colors.quiet:CLR_INVALID);
-    ui::icon(dc,Glyph::search,symbolAt(left+p(11),y+p(12),p(18)),colors.quiet);
-    if(!gridRecent.empty()){
-        surfaceText(dc,L"最近使ったアプリ",{left,p(recentHeadingTop),area.right-left,p(recentTop)},smallFont,colors.quiet);
-    }
-    ui::fill(dc,{left,area.bottom-p(footerHeight),area.right-left,area.bottom-p(footerHeight)+1},colors.line);
-    surfaceText(dc,L"矢印で移動   Enterで開く   Ctrl+Fで検索   Escで戻る",
-        {left,area.bottom-p(footerHeight),area.right-left,area.bottom},smallFont,colors.quiet);
+    const auto chrome=launcherChrome();
+    const int left=p(launcher::inset),right=area.right-left;
+    const bool focused=GetFocus()==find;
+    // The field is a surface, not a box: only the focus gives it an edge. High contrast always does.
+    ui::card(dc,chrome.field,p(12),colors.card,highContrast()?focused?colors.focus:colors.line:
+        focused?ui::mix(colors.card,colors.accent,.55):CLR_INVALID);
+    ui::icon(dc,Glyph::search,chrome.icon,focused?colors.text:colors.quiet);
+    if(const auto caption=launcherCaption();!caption.empty())
+        surfaceText(dc,caption,{left+p(4),chrome.captionTop,right,chrome.captionBottom},bold,colors.text);
+    if(!gridRecent.empty())
+        surfaceText(dc,L"最近使ったアプリ",{left+p(4),chrome.recentHeadingTop,right,chrome.recentTop},smallFont,colors.quiet);
     ui::card(dc,area,p(ui::panelRadius),CLR_INVALID,colors.line);
 }
 }
