@@ -39,6 +39,12 @@ struct Index {
     bool ready{}, imagesPosted{};
 };
 struct DockItem { std::wstring exe,name; std::vector<HWND> windows; };
+// One window on the Dock preview. The buttons are kept for the next preview, so `target` is empty when unused.
+struct DockPreviewTile {
+    HWND open{},close{}; // `open` covers the title and the image and brings the window forward.
+    HWND target{};
+    HTHUMBNAIL thumbnail{};
+};
 struct Tooltip {
     HWND window{};
     ui::GlassSurface surface;
