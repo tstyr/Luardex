@@ -31,6 +31,7 @@
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
+#include "update/state.h"
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
@@ -64,6 +65,8 @@
 struct IAccPropServices;
 
 namespace dx {
+bool updaterRunning();                 // Whether any updater is at work, this program's or another.
+const wchar_t* updateChannelName(int channel);
 inline constexpr int tooltipHeight=29;
 inline constexpr int mediaTimelineTop=156;
 // Every module with text puts its icon in the same slot and starts the text at the same place.
@@ -77,7 +80,7 @@ inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOf
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int pluginsPage=14, launcherPage=15, debugPage=16;
+inline constexpr int aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
@@ -183,6 +186,9 @@ class App {
 public:
     Config cfg;
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
+    // Set by the command line and the settings load, for the health check of an update.
+    std::wstring healthToken;
+    bool settingsDamaged{};
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
@@ -676,6 +682,27 @@ private:
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
+    // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
+    HANDLE updater{};
+    bool updateCheckQuiet{},updateNoticeShown{};
+    update::Status updateStatus;
+    update::State updatePageState{};
+    bool updatePageRunning{};
+    std::wstring updateProblem; // What the status file cannot say: the updater did not start or end.
+    void reportHealth();
+    bool updatesInstalled() const; // Whether this copy was installed and can update itself.
+    std::wstring installedPreviousVersion() const; // The version a rollback would return to, if any.
+    bool startUpdater(const wchar_t* command);
+    void pollUpdater();
+    update::Status currentUpdateStatus() const;
+    std::wstring updateProgressText(const update::Status& status) const;
+    void updateCommand(int id,int wasToggle);
+    void selectUpdateChannel(int channel);
+    void scheduleUpdateCheck();
+    void checkForUpdatesQuietly();
+    void showUpdateNotice();
+    void updateNoticeEvent(UINT event);
+    void removeUpdateNotice();
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
     bool lightTheme() const { return forcedLight?*forcedLight:cfg.systemTheme?systemLight:cfg.light; }
     Palette palette() const { return forcedPalette?*forcedPalette:paletteFor(lightTheme(),contrast); }
