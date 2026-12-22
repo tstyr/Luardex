@@ -26,7 +26,7 @@ int App::listItemHeight(int id) const {
     if(id==detail+40)return 76;
     if(id==detail+41||id==setting+93)return 56;
     if(id==setting+91)return 52;
-    if(id==detail+42||id==detail+43)return 43;
+    if(id==detail+42)return 43;
     return 34;
 }
 
@@ -78,8 +78,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
             SendMessageW(item.hwndItem,LB_GETTEXT,item.itemID,reinterpret_cast<LPARAM>(name.data()));
             name.resize(static_cast<size_t>(length));
         }
-        glyph=id==detail+42?Glyph::sound:id==detail+43?Glyph::apps:Glyph::controls;
-        if(id==detail+43&&at<audio.size())iconValue=icon(audio[at].path);
+        glyph=id==detail+42?Glyph::sound:Glyph::controls;
     }
     InflateRect(&r,-p(3),-p(3));
     const bool cardRow=selected||notification||wall||search;
@@ -121,13 +120,6 @@ void App::audioChanged(HWND ctrl) {
         const float level=static_cast<float>(value)/100;float actual{};bool muted{};
         if(FAILED(defaultVolume(actual,muted,&level)))return;
     }
-    if(GetDlgCtrlID(ctrl)==detail+32&&list){
-        const auto at=SendMessageW(list,LB_GETCURSEL,0,0);
-        if(at>=0&&static_cast<size_t>(at)<audio.size()){
-            const float level=static_cast<float>(value)/100;
-            if(SUCCEEDED(audio[at].control->SetMasterVolume(level,nullptr)))audio[at].volume=level;
-        }
-    }
     if(GetDlgCtrlID(ctrl)==detail+33&&async){
         std::thread([state=async,display=monitor,target=static_cast<int>(value)]{
             auto verified=monitorBrightness(display,target);
@@ -157,7 +149,6 @@ void App::drawPanelContent(HDC dc,RECT area) {
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
             drawPanelTitle(dc,caption,area.right-p(64));
-            if(controlPage==ControlPage::mixer&&audio.empty())text(L"現在の出力にアプリ セッションはありません。",24,113,380,32,font,c.quiet);
             if(controlPage==ControlPage::network||controlPage==ControlPage::radio){
                 const bool network=controlPage==ControlPage::network;
                 ui::card(dc,dropdownContent({p(21),p(105),p(403),p(186)}),p(14),c.card,c.line);
@@ -232,6 +223,7 @@ void App::panelWidgets(bool refresh) {
     panelChildren.clear();list=nullptr;slider=nullptr;
     dropdownVisual.restingControls.clear();
     dropdownVisual.contentOffset=0;
+    if(!mixerPage())closeMixer();
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -311,14 +303,9 @@ void App::panelWidgets(bool refresh) {
             }
             add(L"Windows サウンド設定を開く",19,21,293,232);
         }else if(controlPage==ControlPage::mixer){
-            selection(43,20,99,387,145,L"アプリ別オーディオ セッション");
-            for(const auto& stream:audio)row(stream.name);
-            if(!audio.empty()){
-                SendMessageW(list,LB_SETCURSEL,0,0);
-                range(32,L"選択したアプリの音量",20,249,288,100,static_cast<int>(std::lround(audio.front().volume*100)));
-                add(audio.front().muted?L"消音解除":L"消音",26,316,249,88,31);
-            }
-            add(L"Windows 音量ミキサー",27,21,298,192);
+            mixerWidgets();
+            const auto* link=L"Windows の音量ミキサーを開く";
+            add(link,mixerLink,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
         }else add(controlPage==ControlPage::network?networkSettingsLabel():L"Windows Bluetooth 設定を開く",19,21,221,243);
         break;
     }
@@ -392,10 +379,8 @@ void App::panelCommand(int id,int event) {
         panelWidgets();layoutDropdown();
     }
     if(id==9||id==10||id==11||id==17||id==25){
-        audio.clear();
         controlPage=id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
             ControlPage::mixer:ControlPage::overview;
-        if(controlPage==ControlPage::mixer)audio=audioStreams();
         panelWidgets();layoutDropdown();
     }
     if(id==13)showTool(Tool::settings);
@@ -428,18 +413,7 @@ void App::panelCommand(int id,int event) {
         auto at=SendMessageW(list,LB_GETCURSEL,0,0);
         if(at>=0&&static_cast<size_t>(at)<cfg.gallery.size())applyWallpaper(std::wstring(cfg.gallery[at]),dropdown);
     }
-    if((id==26||id==43)&&list){
-        const auto at=SendMessageW(list,LB_GETCURSEL,0,0);
-        if(at>=0&&static_cast<size_t>(at)<audio.size()){
-            auto& stream=audio[at];
-            if(id==26){
-                if(SUCCEEDED(stream.control->SetMute(!stream.muted,nullptr)))stream.muted=!stream.muted;
-            }
-            if(slider)SendMessageW(slider,TBM_SETPOS,TRUE,static_cast<LPARAM>(std::lround(stream.volume*100)));
-            SetDlgItemTextW(dropdown,detail+26,stream.muted?L"消音解除":L"消音");
-        }
-    }
-    if(id==27)launchTarget(L"ms-settings:apps-volume");
+    if(id==mixerLink)launchTarget(L"ms-settings:apps-volume");
     if(id==40&&event==LBN_SELCHANGE&&list)
         EnableWindow(GetDlgItem(dropdown,detail+7),SendMessageW(list,LB_GETCURSEL,0,0)>=0);
 }
@@ -522,6 +496,12 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
     if(choice==25){
         ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:c.card,focused?c.focus:c.line);
         paint.centered(Glyph::back,p(19),tint);return true;
+    }
+    if(mixerPage()&&choice==mixerLink){
+        if(isHover||pressed||focused)ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        surfaceText(dc,paint.caption,{cardBox.left+p(12),cardBox.top,cardBox.right-p(24),cardBox.bottom},smallFont,c.quiet);
+        ui::icon(dc,Glyph::chevron,symbolAt(cardBox.right-p(22),(cardBox.top+cardBox.bottom-p(12))/2,p(12)),c.quiet);
+        return true;
     }
     return false;
 }

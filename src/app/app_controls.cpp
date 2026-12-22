@@ -31,7 +31,7 @@ bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
     // The control centre overview shows hover as a plate (updateControlHover).
-    if(parent==dropdown)return panel!=Panel::media&&panel!=Panel::control;
+    if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||mixerPage());
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }

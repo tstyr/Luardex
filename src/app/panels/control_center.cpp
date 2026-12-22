@@ -176,7 +176,7 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
             return;
         }
     }
-    paintOnPlates(target,targetArea,surfaceArea,controlCenterPlates(),paint);
+    paintOnPlates(target,targetArea,surfaceArea,dropdownPlates(),paint);
 }
 
 void App::drawControlCenter(HDC dc,RECT area) {
