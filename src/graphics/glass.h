@@ -17,8 +17,11 @@ struct Material {
     bool light{}, frost{}, opaque{};
     int opacity{97};
     float density{};
+    bool darkBehind{}; // What shows through is usually dark, as when Windows apps use the dark mode.
     bool operator==(const Material&) const = default;
 };
+// Share of the material's own colour inside the outline; the rest is what lies behind it.
+float bodyAlpha(const Material& material);
 struct SurfaceShape {
     int width{}, height{}, radius{};
     float distance(float x, float y) const;

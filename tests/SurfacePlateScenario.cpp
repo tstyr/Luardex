@@ -1,3 +1,4 @@
+#include "graphics/design.h"
 #include "graphics/glass.h"
 
 #include <cstdio>
@@ -94,6 +95,41 @@ void checkUnderlayBeforeDrawing() {
     std::array<DWORD, 4> out{};
     require(!surface.underlay({0, 0, 2, 2}, out), "there is no underlay before the material exists");
 }
+
+double luminance(COLORREF color, float share) {
+    const auto linear = [&](BYTE value) {
+        const double v = value * share / 255.0;
+        return v <= .04045 ? v / 12.92 : std::pow((v + .055) / 1.055, 2.4);
+    };
+    return .2126 * linear(GetRValue(color)) + .7152 * linear(GetGValue(color)) + .0722 * linear(GetBValue(color));
+}
+
+void checkLightOverDark() {
+    Material thin{day.raised, day.base, RGB(255, 255, 255), day.accent, true};
+    for (const bool frost : {false, true})
+        for (int opacity = 75; opacity <= 100; ++opacity) {
+            thin.frost = frost;
+            thin.opacity = opacity;
+            auto covering = thin;
+            covering.darkBehind = true;
+            const float share = bodyAlpha(covering);
+            // Secondary text on the darkest part of the surface, over black.
+            require((luminance(day.raised, share) + .05) / (luminance(day.quiet, 1) + .05) >= 3.4,
+                "secondary text should stay readable on a light surface over dark windows");
+            require(share >= bodyAlpha(thin) && share < 1, "the surface gets denser but stays translucent");
+            covering.light = false;
+            auto dark = thin;
+            dark.light = false;
+            require(bodyAlpha(covering) == bodyAlpha(dark), "a dark surface over dark windows keeps its density");
+        }
+    Material panel{day.raised, day.base, RGB(255, 255, 255), day.accent, true};
+    panel.density = 1;
+    auto covering = panel;
+    covering.darkBehind = true;
+    require(bodyAlpha(covering) == bodyAlpha(panel), "a panel that is already dense stays as it is");
+    covering.opaque = true;
+    require(bodyAlpha(covering) == 1, "without transparency the surface is opaque");
+}
 }
 
 int main() {
@@ -102,6 +138,7 @@ int main() {
     checkChanges();
     checkKeyedPaint();
     checkUnderlayBeforeDrawing();
+    checkLightOverDark();
     std::puts("surface plates OK");
     return 0;
 }

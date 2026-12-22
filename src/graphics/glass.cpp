@@ -134,9 +134,7 @@ struct Shader {
     Shader(const SurfaceShape& s, int margin, const Material& m)
         : shape(s), fringe(margin), material(m), tone(fromColor(m.tone)), shade(fromColor(m.shade)),
           rim(fromColor(m.rim)), tint(fromColor(m.tint)) {
-        const float compactAlpha = std::clamp(m.opacity / 100.f * (m.frost ? .978f : .88f), .66f, .986f);
-        const float dense = .981f + m.opacity * .00016f;
-        body = m.opaque ? 1.0f : std::lerp(compactAlpha,dense,m.density);
+        body = bodyAlpha(m);
         shadowFalloff = static_cast<float>(std::max(1, fringe));
         shadowStrength = m.light ? .12f : .27f;
     }
@@ -180,6 +178,15 @@ void alongRow(int from, int to, int left, int right, int margin, const Value& va
     }
     for (; x < to; ++x) use(x, value(x));
 }
+}
+float bodyAlpha(const Material& m) {
+    if (m.opaque) return 1.0f;
+    const float compactAlpha = std::clamp(m.opacity / 100.f * (m.frost ? .978f : .88f), .66f, .986f);
+    const float dense = .981f + m.opacity * .00016f;
+    // Nothing blurs what is behind, so dark windows turn a thin light surface grey: secondary text fades
+    // into it, and anti-aliased edges, drawn for the light colour, stand out as a pale outline.
+    const float density = m.light && m.darkBehind ? std::max(m.density, .75f) : m.density;
+    return std::lerp(compactAlpha, dense, density);
 }
 float Plate::coverage(int x, int y) const {
     const int w = width(area), h = height(area);
