@@ -320,6 +320,7 @@ private:
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void addPluginPackage();
     void removePlugin(const std::wstring& id);
+    void closePluginEditor(const std::wstring& id);
     void syncPlugins();
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.

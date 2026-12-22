@@ -9,6 +9,12 @@ void say(HWND owner,const std::wstring& text,UINT icon) {
     MessageBoxW(owner,text.c_str(),L"プラグイン",MB_OK|icon);
 }
 }
+// An editor left open for a plugin that is gone or replaced would keep the page from being refreshed.
+void App::closePluginEditor(const std::wstring& id) {
+    if(pluginEditId!=id)return;
+    pluginEditId.clear();
+    pluginEditWidget.clear();
+}
 void App::addPluginPackage() {
     const auto profile=dataPath(),folder=pluginFolder();
     if(safe||exercise||!reviewAssets.empty()||folder.empty())return;
@@ -39,6 +45,7 @@ void App::addPluginPackage() {
         say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
         return;
     }
+    closePluginEditor(id);
     pluginFilter.clear(); // The new one is listed even if it does not match.
     deskPlugins.reset();
     syncDeskWidgets();
@@ -54,6 +61,7 @@ void App::removePlugin(const std::wstring& id) {
     std::wstring error;
     if(!uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error))
         say(tool,L"削除できませんでした。\n\n"+error,MB_ICONWARNING);
+    else closePluginEditor(id);
     deskPlugins.reset();
     syncDeskWidgets();
     if(tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
