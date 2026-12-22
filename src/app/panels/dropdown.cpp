@@ -45,7 +45,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,203};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size=controlOverview()?controlCenterSize():mixerPage()?mixerPanelSize():SIZE{430,340};
+        size=controlOverview()?controlCenterSize():mixerPage()?mixerPanelSize():listPage()?listPanelSize():SIZE{430,340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -75,7 +75,7 @@ void App::layoutDropdown() {
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
-    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||mixerPage()){
+    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||mixerPage()||listPage()){
         moveDropdownContent(0);
         dropdownVisual.restingControls.clear();
     }
@@ -90,6 +90,7 @@ void App::layoutDropdown() {
     if(panel==Panel::tray)layoutTrayPanel(w,h);
     if(panel==Panel::plugin)layoutPluginPanel(w,h);
     if(mixerPage())layoutMixerPanel(w,h);
+    if(listPage())layoutListPanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
@@ -133,7 +134,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
-    if(controlOverview()||mixerPage())pose.contentOffset=0; // Keep the controls aligned with their plates.
+    if(controlOverview()||mixerPage()||listPage())pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){

@@ -14,8 +14,10 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/wifi.h"
 #include "app/panels/control_center.h"
 #include "app/panels/mixer_panel.h"
+#include "app/panels/list_pane.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -918,13 +920,41 @@ private:
     void showMixerName();
     std::wstring mixerOutputNote(const MixerItem& item) const;
     std::vector<ui::Plate> mixerPlates() const;
-    std::vector<ui::Plate> dropdownPlates() const {
-        return controlOverview()?controlCenterPlates():mixerPage()?mixerPlates():std::vector<ui::Plate>{};
-    }
     void drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const;
     void paintMixer(HDC dc);
     static LRESULT CALLBACK mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     static LRESULT CALLBACK mixerSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    // The pages of the control panel that are a list (panels/list_pane.cpp).
+    ListPane listPane;
+    bool listPage() const {return networkPage();}
+    int listPaneHeight() const;
+    SIZE listPanelSize() const;
+    void listWidgets(const wchar_t* title);
+    void showList(std::vector<ListRow> rows,std::wstring empty);
+    void layoutListPanel(int w,int h);
+    void layoutList();
+    void scrollList(int to);
+    RECT listRowArea(size_t row) const;
+    RECT listActionArea(size_t row) const;
+    RECT listNameArea(size_t row) const;
+    void pressList(HWND button);
+    void listAction(const std::wstring& key);
+    bool listKey(const MSG& msg);
+    void updateListHover();
+    void showListName();
+    std::vector<ui::Plate> listPlates() const;
+    void drawListRow(HDC dc,RECT r,size_t at) const;
+    void paintList(HDC dc);
+    static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    std::vector<ui::Plate> dropdownPlates() const {
+        return controlOverview()?controlCenterPlates():mixerPage()?mixerPlates():listPage()?listPlates():std::vector<ui::Plate>{};
+    }
+    // The network page (panels/network_page.cpp).
+    Wifi wifi; // Open only while its page is shown.
+    bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
+    void networkWidgets();
+    void networkChanged();
     void openRoute(unsigned route);
     // The debug menu exists in the development profile once the key sequence has unlocked it.
     bool debugMenuShown() const { return dataProfile()==DataProfile::development&&cfg.debugMenu; }
