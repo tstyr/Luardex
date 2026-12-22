@@ -21,6 +21,8 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 
 [独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md)
 
+次に足す機能の案は [次期プラグイン API の設計案](plugin-roadmap.md) にまとめています（未実装）。
+
 ## アプリで使う
 
 1. 設定の「プラグイン」で「フォルダーを開く」を押します（`%LOCALAPPDATA%\DesktopExtension\plugins`）。

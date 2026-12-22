@@ -16,6 +16,7 @@ Codex Cloud、Codex CLI、Claude Code などで共通に適用します。開発
 - 新規コミットの前に `git var GIT_AUTHOR_IDENT` と `git var GIT_COMMITTER_IDENT` を確認します。本人に関連付けられるメールをリポジトリ単位で使います。Codex Cloud とローカル環境でそれぞれ確認し、既存コミットの作者と履歴を維持します。 [開発ガイド](CONTRIBUTING.md#issue-からマージまで)
 - 手書きするコミットと Squash Merge の最終メッセージは、件名を `type(scope): 要約` とし、本文に変更理由を書きます。関連 Issue があれば `Refs:` に記録します。 [コミットメッセージ](CONTRIBUTING.md#コミットメッセージ)
 - 作業前に Issue、作業中の PR、担当範囲を確認し、終わりに変更点と検証結果を残します。melo の接続を利用できる場合は共有コンテキストも参照できます。 [引き継ぎ手順](docs/melo-handoff.md)
+- PR の「Merged」表示だけで作業完了と判定しません。積み重ねた PR は親ブランチへマージしても `main` に届きません。子 PR は親のマージ後にベースを `main` へ変え、完了前に `git fetch` して `git merge-base --is-ancestor <PR の先頭コミット> origin/main` を確認します。Squash Merge した場合は内容の差分で確認します。取りこぼしの回収は、最新の `main` からブランチを作ってマージコミットで取り込み、回収 PR も Squash Merge しません。 [開発ガイド](CONTRIBUTING.md#issue-からマージまで)
 - エラーを握り潰さず、Windows API の失敗時は現在の動作と代替経路を確認します。ダミーは完成扱いにせず、要求台帳と PR で実装済み・未実装、検証済み・未検証を区別します。 [開発ガイド](CONTRIBUTING.md) · [要求・検証台帳](docs/requirements.md)
 
 ## 性能と検証
