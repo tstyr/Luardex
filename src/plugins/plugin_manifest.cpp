@@ -196,6 +196,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
                 [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし");
 }
 
+bool validPluginId(std::wstring_view id) { return validId(id); }
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {
     PluginManifestResult result;
     result.folder=folder;

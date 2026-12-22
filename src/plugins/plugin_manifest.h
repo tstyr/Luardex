@@ -48,6 +48,8 @@ std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginH
 // Whether the host has somewhere to show the plugin: a top bar item, or widgets it can put on screen.
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
+// The form a manifest id has to have. It names files and folders, so what comes from elsewhere is checked too.
+bool validPluginId(std::wstring_view id);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);
 // One result for every folder directly under root, in name order. A second folder with the same id is refused.
