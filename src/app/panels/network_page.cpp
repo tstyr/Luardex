@@ -31,13 +31,15 @@ void App::networkChanged() {
     showList(std::move(shown.rows),std::move(shown.empty));
 }
 
-void App::listAction(const std::wstring& key) {
+void App::listAction(const ListRow& pressed) {
     if(!networkPage())return;
-    if(key==locationRow){launchTarget(L"ms-settings:privacy-location");return;}
+    if(pressed.key==locationRow){launchTarget(L"ms-settings:privacy-location");return;}
     const auto now=wifi.snapshot();
-    for(const auto& network:now->networks)if(network.key==key){
-        if(network.connected||network.connecting)wifi.disconnect(key);
-        else if(network.saved())wifi.connect(key);
+    // Windows may have joined it at the moment of the press: "接続" must not cut that off.
+    if(!stillOffered(networkRows(*now).rows,pressed))return; // What changed is on its way to the page.
+    for(const auto& network:now->networks)if(network.key==pressed.key){
+        if(network.connected||network.connecting)wifi.disconnect(pressed.key);
+        else if(network.saved())wifi.connect(pressed.key);
         else launchTarget(L"ms-settings:network-wifi"); // A new network needs its password, which Windows asks for.
         return;
     }

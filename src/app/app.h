@@ -906,7 +906,7 @@ private:
     RECT listActionArea(size_t row) const;
     RECT listNameArea(size_t row) const;
     void pressList(HWND button);
-    void listAction(const std::wstring& key);
+    void listAction(const ListRow& pressed);
     bool listKey(const MSG& msg);
     void updateListHover();
     void showListName();
