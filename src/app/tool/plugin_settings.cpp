@@ -36,6 +36,14 @@ void App::sendPluginForeground() {
     plugins->setForeground(pluginForegroundApp);
 }
 
+std::vector<PluginQuickAction> App::pluginQuickActions() const {
+    return plugins?plugins->quickActions():std::vector<PluginQuickAction>{};
+}
+
+void App::runPluginQuickAction(const std::wstring& plugin,const std::wstring& action) {
+    if(plugins)plugins->runQuickAction(plugin,action);
+}
+
 void App::pluginsChanged() {
     if(!plugins)return;
     sendPluginForeground(); // One that has just started is told what is in front.

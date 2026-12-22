@@ -88,6 +88,12 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
         for(const auto& widget:manifest.widgets)widgets.push_back(widget.id);
         json.SetNamedValue(L"widgets",declaration(std::move(widgets)));
     }
+    // Likewise for quick actions. The label is recorded with the id: it is what the user reads before pressing.
+    if(!manifest.quickActions.empty()){
+        std::vector<std::wstring> actions;
+        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+action.label);
+        json.SetNamedValue(L"quickActions",declaration(std::move(actions)));
+    }
     return json;
 }
 }
@@ -257,7 +263,9 @@ bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::
             json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
             json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify()&&
             (manifest.widgets.empty()||
-                json->GetNamedArray(L"widgets").Stringify()==expected.GetNamedArray(L"widgets").Stringify());
+                json->GetNamedArray(L"widgets").Stringify()==expected.GetNamedArray(L"widgets").Stringify())&&
+            (manifest.quickActions.empty()||
+                json->GetNamedArray(L"quickActions").Stringify()==expected.GetNamedArray(L"quickActions").Stringify());
     }catch(const winrt::hresult_error&){return false;}
 }
 bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {
