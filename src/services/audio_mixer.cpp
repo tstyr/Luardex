@@ -4,6 +4,7 @@
 #include <appmodel.h>
 #include <atomic>
 #include <audiopolicy.h>
+#include <condition_variable>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <shlwapi.h>
@@ -29,6 +30,13 @@ struct Wake {
     ~Wake(){if(event)CloseHandle(event);}
 };
 }
+
+// The workers that have not ended, of every opening.
+struct AudioMixer::Running {
+    std::mutex mutex;
+    std::condition_variable ended;
+    int count{};
+};
 
 struct AudioMixer::State {
     HWND owner{};
@@ -494,14 +502,23 @@ void AudioMixer::open(HWND owner,UINT message,Sources sources) {
     auto state=std::make_shared<State>();
     if(!state->wake.event){log(L"Audio mixer could not start");return;}
     state->owner=owner;state->message=message;state->sources=std::move(sources);
+
+    if(!running_)running_=std::make_shared<Running>();
+    {std::lock_guard lock(running_->mutex);++running_->count;}
+    const auto ended=[](Running& running){
+        {std::lock_guard lock(running.mutex);--running.count;}
+        running.ended.notify_all();
+    };
     try{
         // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-        std::thread([state]{
+        std::thread([state,running=running_,ended]() mutable {
             const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
             {Worker worker(state);worker.run();}
             if(SUCCEEDED(apartment))CoUninitialize();
+            state.reset(); // With the last snapshot.
+            ended(*running);
         }).detach();
-    }catch(const std::system_error&){log(L"Audio mixer could not start");return;}
+    }catch(const std::system_error&){ended(*running_);log(L"Audio mixer could not start");return;}
     state_=std::move(state);
 }
 
@@ -510,6 +527,13 @@ void AudioMixer::close() {
     state_->stop=true;
     state_->signal();
     state_.reset();
+}
+
+bool AudioMixer::finish(DWORD milliseconds) {
+    close();
+    if(!running_)return true;
+    std::unique_lock lock(running_->mutex);
+    return running_->ended.wait_for(lock,std::chrono::milliseconds(milliseconds),[&]{return running_->count==0;});
 }
 
 std::shared_ptr<const AudioSnapshot> AudioMixer::snapshot() const {

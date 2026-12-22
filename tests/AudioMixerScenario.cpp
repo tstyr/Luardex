@@ -3,6 +3,7 @@
 #include "AudioFakes.h"
 #include "app/panels/mixer_layout.h"
 #include "services/audio_mixer.h"
+#include <atomic>
 #include <cstdio>
 
 using namespace dx;
@@ -128,6 +129,24 @@ void model() {
         mixer.close();
     }
     check(within([&]{return !devices->listeners.count();}),"nothing is left after many openings");
+
+    // The end of the program: icons must be gone before GDI+ is.
+    std::atomic<int> alive{};
+    std::atomic<bool> loading{},go{};
+    const auto icon=[&](const std::wstring&)->std::shared_ptr<const void>{
+        loading=true;
+        while(!go)Sleep(5);
+        ++alive;
+        return {new int,[&](const void* p){delete static_cast<const int*>(p);--alive;}};
+    };
+    check(mixer.finish(1000),"nothing is waited for when all have ended");
+    auto last=devices->plug(L"{last}",L"出力");
+    auto player=last->play(L"プレーヤー",GetCurrentProcessId(),L"player",L"player|1");
+    mixer.open(nullptr,0,{[&](ComPtr<IMMDeviceEnumerator>& out){return devices.As(&out);},icon});
+    check(within([&]{return loading.load();}),"an icon is asked for");
+    check(!mixer.finish(50),"a loader that hangs does not hold the end for long");
+    go=true;
+    check(mixer.finish(5000)&&!alive,"the end waits for the icon and its release");
 
     mixer.open(nullptr,0,{[](ComPtr<IMMDeviceEnumerator>&){return E_ACCESSDENIED;},{}});
     check(within([&]{return mixer.snapshot()->ready;})&&mixer.snapshot()->status==E_ACCESSDENIED,"a failure is not an empty list");
