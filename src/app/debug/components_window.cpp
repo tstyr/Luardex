@@ -235,10 +235,11 @@ void App::layoutDebugComponents() {
     const int content=headerHeight+sections*(debugSectionHeight()+sectionGap);
     RECT work=screen.rcWork;
     const DWORD style=static_cast<DWORD>(GetWindowLongPtrW(debugComponents,GWL_STYLE));
-    RECT frame{0,0,p(windowWidth),std::min(p(content),height(work)-p(80))};
+    RECT frame{0,0,p(windowWidth),p(content)};
     AdjustWindowRectExForDpi(&frame,style,FALSE,0,dpi);
-    SetWindowPos(debugComponents,nullptr,0,0,width(frame)+GetSystemMetricsForDpi(SM_CXVSCROLL,dpi),height(frame),
-        SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+    // The limit is for the whole window, so that its caption does not push the end below the work area.
+    SetWindowPos(debugComponents,nullptr,0,0,width(frame)+GetSystemMetricsForDpi(SM_CXVSCROLL,dpi),
+        std::min(height(frame),height(work)-p(80)),SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
     RECT client{};GetClientRect(debugComponents,&client);
     const int viewport=height(client);
     debugComponentsScroll=std::clamp(debugComponentsScroll,0,std::max(0,p(content)-viewport));
