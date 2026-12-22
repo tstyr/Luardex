@@ -31,7 +31,7 @@ inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayApps
 inline constexpr UINT pluginsReady=WM_APP+33;
 inline constexpr UINT imeStatusReady=WM_APP+34;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
-inline constexpr UINT healthDue=WM_APP+35, updateNoticeMessage=WM_APP+36;
+inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
 inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTimer=4, saveTimer=5, frameTimer=6, searchTimer=7, exerciseTimer=8, toolTimer=9, dockTimer=10, mediaTimer=11;
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
@@ -43,7 +43,7 @@ inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
-inline constexpr UINT_PTR updateTimer=30, updateStartTimer=31, updateNoticeTimer=32;
+inline constexpr UINT_PTR updateTimer=40, updateStartTimer=41, updateNoticeTimer=42;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
