@@ -94,28 +94,33 @@ std::vector<unsigned long> processesBelow(const fs::path& directory) {
     return result;
 }
 bool ProcessPlatform::stop(std::wstring& error) {
-    const auto matches = [&](HWND window) { return !options_.sameProfile || options_.sameProfile(window); };
-    if (const HWND window = FindWindowW(options_.windowClass.c_str(), nullptr)) {
+    // Only a copy of this installation is closed: a portable copy elsewhere shares the single-instance mutex.
+    // Checked on the very window that is about to be closed, which may appear only during the wait.
+    bool elsewhere = false;
+    const auto matches = [&](HWND window) {
         DWORD id{};
         GetWindowThreadProcessId(window, &id);
         Handle owner{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id)};
-        // A portable copy elsewhere shares the single-instance mutex; closing it is not ours to do.
-        if (!owner.value || !below(longForm(programOf(owner.value)), longForm(options_.layout.root))) {
-            error = L"別の場所の Luardex が実行中です。終了してから実行してください";
+        elsewhere = !owner.value || !below(longForm(programOf(owner.value)), longForm(options_.layout.root));
+        return !elsewhere && (!options_.sameProfile || options_.sameProfile(window));
+    };
+    // The guard and any plugin leave shortly after the application, and a copy that was only just started may
+    // still be about to make its window: it is asked again until nothing is left. Nothing is terminated here.
+    const ULONGLONG deadline = GetTickCount64() + 2ull * options_.exitTimeout;
+    for (;;) {
+        const int closed = requestExit(options_.windowClass.c_str(), options_.mutex.c_str(), matches,
+            options_.exitTimeout);
+        if (closed) {
+            error = elsewhere ? L"別の場所の Luardex が実行中です。終了してから実行してください"
+                : closed == 4 ? L"別のプロファイルの Luardex が実行中です。終了してから実行してください"
+                : L"Luardex の終了を確認できません。終了してから再試行してください";
             return false;
         }
-    }
-    const int closed = requestExit(options_.windowClass.c_str(), options_.mutex.c_str(), matches, options_.exitTimeout);
-    if (closed) {
-        error = closed == 4 ? L"別のプロファイルの Luardex が実行中です。終了してから実行してください"
-            : L"Luardex の終了を確認できません。終了してから再試行してください";
-        return false;
-    }
-    // The guard and any plugin leave shortly after the application. Nothing is terminated here.
-    const ULONGLONG deadline = GetTickCount64() + options_.exitTimeout;
-    while (!processesBelow(options_.layout.versions()).empty()) {
         // This program itself runs from a version directory and is left out of the list.
+        if (processesBelow(options_.layout.versions()).empty()) break;
         if (GetTickCount64() >= deadline) {
+            // The application has left; show the taskbar even though something else lingers.
+            if (options_.restoreShell) options_.restoreShell();
             error = L"Luardex の関連プログラムがまだ実行中です";
             return false;
         }
@@ -158,6 +163,11 @@ bool ProcessPlatform::probe(const fs::path& program, std::wstring& error) {
     return false;
 }
 bool ProcessPlatform::launch(const fs::path& program) {
+    // A second copy would exit at once; started while the first is closing, it could appear unasked.
+    if (const HANDLE running = OpenMutexW(SYNCHRONIZE, FALSE, options_.mutex.c_str())) {
+        CloseHandle(running);
+        return true;
+    }
     PROCESS_INFORMATION child{};
     if (!start(program, options_.arguments, child)) return false;
     CloseHandle(child.hThread);

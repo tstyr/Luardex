@@ -19,7 +19,17 @@ bool write(const Layout& layout, const Transaction& transaction) {
     return makeDirectories(layout.updates()) && writeRecord(layout.transactionState(),
         {{"from", transaction.from}, {"to", transaction.to}, {"step", steps[static_cast<size_t>(transaction.step)]},
          {"manual", transaction.manual ? L"1" : L"0"}, {"ran", transaction.ran ? L"1" : L"0"},
-         {"earlier", transaction.earlier}, {"error", transaction.error}});
+         {"earlier", transaction.earlier}, {"error", transaction.error},
+         {"profile", transaction.development ? L"development" : L"product"}});
+}
+// A record that the next start depends on: a brief hold by another program is waited out.
+bool writeDurably(const Layout& layout, const Transaction& transaction) {
+    for (int attempt = 0; attempt < 5; ++attempt) {
+        if (attempt) Sleep(200);
+        if (write(layout, transaction)) return true;
+    }
+    log(L"Update: the transaction record could not be written");
+    return false;
 }
 bool copySetting(const fs::path& from, const fs::path& to) {
     if (!fileExists(from)) return true;
@@ -45,11 +55,10 @@ bool takeSnapshot(const Environment& environment, const std::wstring& name) {
     return noReparsePoints(environment.layout.root, folder) && removeTree(folder) && makeDirectories(folder) &&
         copySettings(environment.data, folder);
 }
-void restoreSnapshot(const Environment& environment, const std::wstring& name) {
+bool restoreSnapshot(const Environment& environment, const std::wstring& name) {
     const auto folder = environment.layout.snapshots() / name;
     std::error_code error;
-    if (fs::is_directory(folder, error) && !copySettings(folder, environment.data))
-        log(L"Update: settings snapshot could not be restored");
+    return !fs::is_directory(folder, error) || copySettings(folder, environment.data);
 }
 double settingsSchema(const fs::path& file) {
     const auto bytes = readSmallFile(file, 4 * 1024 * 1024);
@@ -106,11 +115,12 @@ struct Run {
     }
     Status refuse(const std::wstring& message) { return finish(State::failed, message); }
     // Ends a transaction that changed nothing.
-    Status abandon(Transaction transaction, const std::wstring& reason, bool restart) {
+    Status abandon(Transaction transaction, const std::wstring& reason) {
         transaction.step = Step::failed;
         transaction.error = reason;
         write(environment.layout, transaction);
-        if (restart) platform.launch(program(environment.layout, transaction.from));
+        // Even after a failed stop: the application may already have left. A second copy exits by itself.
+        platform.launch(program(environment.layout, transaction.from));
         return refuse(reason);
     }
     // Puts `from` back in use after a transaction that must not be kept. Safe to repeat.
@@ -130,14 +140,21 @@ struct Run {
             return refuse(L"戻す先の版が壊れています。インストーラーの修復を実行してください");
         }
         // Only a version that ran can have changed them; the snapshot of one that did not may be stale.
-        if (transaction.ran) restoreSnapshot(environment, transaction.manual ? beforeRollback : transaction.to);
+        if (transaction.ran && !restoreSnapshot(environment, transaction.manual ? beforeRollback : transaction.to)) {
+            // Left unfinished, with the copy intact, for a later run to try again.
+            log(L"Update: settings snapshot could not be restored");
+            return refuse(L"設定を元に戻せません。空き容量と設定ファイルを確認してください");
+        }
         const bool discard = !transaction.manual && transaction.to != transaction.from;
         Installation installation{transaction.from, transaction.earlier};
         if (discard && installation.previous == transaction.to) installation.previous.clear();
         if (!writeInstallation(layout, installation)) return refuse(L"現在の版を記録できません");
+        // The settings are back: repeating this must not put the copy over what changes from now on.
+        transaction.ran = false;
+        writeDurably(layout, transaction);
         if (discard) removeTree(layout.version(transaction.to));
         transaction.step = Step::failed;
-        write(layout, transaction);
+        writeDurably(layout, transaction);
         if (launch) platform.launch(program(layout, transaction.from));
         return finish(State::failed, reason);
     }
@@ -163,7 +180,11 @@ struct Run {
         }
         reach(environment.fault, "healthy");
         transaction.step = Step::completed;
-        write(layout, transaction);
+        // Without this record the next start would undo the update over later changes; undo it now instead.
+        if (!writeDurably(layout, transaction)) {
+            reach(environment.fault, "unrecorded");
+            return undo(transaction, L"更新の記録を書けないため、元の版に戻しました。", true);
+        }
         prune(layout, {transaction.to, transaction.from});
         status.installable = false;
         return finish(State::completed, transaction.manual ? L"前の版に戻しました" : L"更新しました");
@@ -183,6 +204,7 @@ std::optional<Transaction> readTransaction(const Layout& layout) {
     transaction.manual = value("manual") == L"1";
     transaction.ran = value("ran") == L"1";
     transaction.earlier = value("earlier");
+    transaction.development = value("profile") == L"development";
     transaction.error = value("error");
     bool known = false;
     for (size_t i = 0; i < std::size(steps); ++i)
@@ -216,18 +238,19 @@ Status applyUpdate(Environment& environment, Platform& platform) {
     transaction.to = to;
     transaction.step = Step::applying;
     transaction.earlier = installation->previous;
+    transaction.development = environment.development;
     if (!write(layout, transaction)) return run.refuse(L"更新の記録を書けません");
     reach(environment.fault, "applying");
     run.status.state = State::applying;
     publish(environment, run.status);
-    if (!platform.stop(error)) return run.abandon(transaction, error, false);
+    if (!platform.stop(error)) return run.abandon(transaction, error);
     if (!takeSnapshot(environment, to))
-        return run.abandon(transaction, L"設定の控えを作れないため中止しました", true);
+        return run.abandon(transaction, L"設定の控えを作れないため中止しました");
     reach(environment.fault, "snapshot");
     const auto target = layout.version(to);
     if (!makeDirectories(layout.versions()) || !noReparsePoints(layout.root, target) || !removeTree(target) ||
         !MoveFileExW(staged.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH))
-        return run.abandon(transaction, L"新しい版を配置できないため中止しました", true);
+        return run.abandon(transaction, L"新しい版を配置できないため中止しました");
     reach(environment.fault, "placed");
     return run.activate(transaction);
 }
@@ -245,13 +268,14 @@ Status rollbackUpdate(Environment& environment, Platform& platform) {
     transaction.step = Step::applying;
     transaction.manual = true;
     transaction.earlier = installation->previous;
+    transaction.development = environment.development;
     if (!write(layout, transaction)) return run.refuse(L"更新の記録を書けません");
     run.status.state = State::applying;
     publish(environment, run.status);
-    if (!platform.stop(error)) return run.abandon(transaction, error, false);
+    if (!platform.stop(error)) return run.abandon(transaction, error);
     // For the case that the older version does not start, and for the user to recover newer settings from.
     if (!takeSnapshot(environment, beforeRollback))
-        return run.abandon(transaction, L"設定の控えを作れないため中止しました", true);
+        return run.abandon(transaction, L"設定の控えを作れないため中止しました");
     // Settings stay as they are, unless the version returned to could not read them: then the copy
     // taken before the update goes back.
     const auto before = layout.snapshots() / transaction.from;
@@ -259,7 +283,7 @@ Status rollbackUpdate(Environment& environment, Platform& platform) {
     if (oldSchema && settingsSchema(environment.data / L"settings.json") > oldSchema) {
         // Recorded before the live settings are touched, so that a cut here puts them back.
         transaction.ran = true;
-        if (!write(layout, transaction)) return run.abandon(transaction, L"更新の記録を書けないため中止しました", true);
+        if (!write(layout, transaction)) return run.abandon(transaction, L"更新の記録を書けないため中止しました");
         if (!copySettings(before, environment.data))
             return run.undo(transaction, L"設定を戻せないため中止しました", true);
         reach(environment.fault, "restored");
@@ -275,6 +299,9 @@ Status recoverUpdate(Environment& environment, Platform& platform, bool launch) 
         if (launch && installation) platform.launch(program(layout, installation->current));
         return run.status;
     }
+    // The settings copies belong to one profile; the other one's must not be overwritten with them.
+    if (transaction->development != environment.development)
+        return run.refuse(L"別のプロファイルの更新が途中です");
     log(L"Update: recovering an interrupted transaction");
     return run.undo(*transaction, L"更新が途中で止まったため、元の版に戻しました。", launch);
 }

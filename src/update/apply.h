@@ -22,6 +22,7 @@ struct Transaction {
     bool manual{};        // A rollback the user asked for, not an update.
     bool ran{};           // `to` has been started, so it may have rewritten settings.
     std::wstring earlier; // The previous version before this transaction.
+    bool development{};   // The data profile it works on; recovery has to use the same one.
     std::wstring error;
 };
 std::optional<Transaction> readTransaction(const Layout& layout);

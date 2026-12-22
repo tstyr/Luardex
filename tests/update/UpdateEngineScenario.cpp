@@ -71,6 +71,7 @@ struct World {
     FakeServer server;
     std::vector<std::string> statuses;
     bool shellRestores{true};
+    bool development{};
 
     World(const char* name) {
         const auto base = test::freshDirectory(scratch, name);
@@ -133,6 +134,7 @@ struct World {
         Environment result;
         result.layout.root = root;
         result.data = data;
+        result.development = development;
         const auto installation = readInstallation(result.layout);
         result.installed = *parseVersion(installation ? installation->current : L"0.1.0");
         result.keys = keys;
@@ -328,6 +330,19 @@ void unhealthyVersions() {
     }
 }
 
+// A file that another program holds, so that it can neither be read nor replaced.
+struct Held {
+    HANDLE file{INVALID_HANDLE_VALUE};
+    void take(const path& target) {
+        file = CreateFileW(target.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(file != INVALID_HANDLE_VALUE);
+    }
+    void release() {
+        if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+        file = INVALID_HANDLE_VALUE;
+    }
+    ~Held() { release(); }
+};
 struct Crash {};
 // As if the process were killed at a point: nothing after it runs.
 Fault crashAt(const char* where) {
@@ -374,6 +389,55 @@ void interruptions() {
         world.recover();
         CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && !interrupted(Layout{world.root}));
         CHECK(world.settings().find("migrated") != std::string::npos);
+    }
+    // The record of success cannot be written: the update is undone at once, not at some later start.
+    {
+        World world("unrecorded");
+        world.publishRelease(L"0.2.0", "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        Held held;
+        const auto status = world.apply([&](const char* point) {
+            if (std::string_view(point) == "healthy") held.take(Layout{world.root}.transactionState());
+            if (std::string_view(point) == "unrecorded") held.release();
+        });
+        CHECK(status.state == State::failed && world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(world.settings().find("original") != std::string::npos && runningVersion() == L"0.1.0");
+    }
+    // Settings that cannot be put back keep the transaction open until they can.
+    {
+        World world("unrestored");
+        world.publishRelease(L"0.2.0", "crash");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        Held held;
+        const auto status = world.apply([&](const char* point) {
+            if (std::string_view(point) == "switched")
+                write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
+            if (std::string_view(point) == "rollback") held.take(world.data / L"settings.json");
+        });
+        CHECK(status.state == State::failed && interrupted(Layout{world.root}));
+        held.release();
+        world.recover();
+        CHECK(world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(world.settings().find("original") != std::string::npos);
+    }
+    // The settings copies of one profile are never put over the other's.
+    {
+        World world("profile");
+        world.publishRelease(L"0.2.0", "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        bool crashed = false;
+        try { world.apply(crashAt("switched")); } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && !readTransaction(Layout{world.root})->development);
+        write(world.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"other\"}");
+        world.development = true;
+        CHECK(world.recover().state == State::failed && interrupted(Layout{world.root}));
+        CHECK(world.settings().find("other") != std::string::npos);
+        world.development = false;
+        world.recover();
+        CHECK(world.current() == L"0.1.0" && world.settings().find("original") != std::string::npos);
     }
     // Recovering twice, or with nothing to recover, changes nothing.
     World world("cut-nothing");
@@ -432,6 +496,7 @@ void refusedApplies() {
 
     world.shellRestores = false; // The taskbar cannot be confirmed.
     CHECK(world.apply().state == State::failed && world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+    CHECK(runningVersion() == L"0.1.0"); // Not left without the application.
     world.shellRestores = true;
 
     // A file held by another program.
@@ -575,6 +640,15 @@ void startingFromTheRoot() {
     ReleaseMutex(busy);
     CloseHandle(busy);
     CHECK(runningVersion() == L"0.1.0" && !fs::exists(recovered));
+    CHECK(platform.stop(error));
+    // A recovery that could not finish: only the version it returns to is started.
+    world.install(L"0.2.0", "healthy");
+    CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+    CHECK(transaction(L"health-checking")); // The stand-in updater leaves it as it is.
+    CHECK(run(L"") == 0 && fs::exists(recovered));
+    CHECK(runningVersion() == L"0.1.0");
+    CHECK(platform.stop(error));
+    CHECK(writeInstallation(layout, {L"0.1.0", {}}));
     CHECK(installRootOf(layout.version(L"0.1.0") / L"Luardex.exe") == world.root);
     CHECK(!installRootOf(program) && !installRootOf(testApp));
     write(layout.installState(), "luardex-record 1\ncurrent ..\\..\nend\n");

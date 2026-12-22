@@ -27,11 +27,18 @@ fs::path ownPath() {
 int run(std::vector<std::wstring>& arguments) {
     const auto profile = takeDataProfile(arguments);
     if (!profile || arguments.empty()) return 2;
-    setDataProfile(*profile);
     const auto command = arguments[0];
     const bool launch = command == L"recover" && arguments.size() == 2 && arguments[1] == L"--launch";
     if (arguments.size() != (launch ? 2u : 1u) || (command != L"check" && command != L"download" &&
             command != L"apply" && command != L"rollback" && command != L"recover")) return 2;
+
+    // An interrupted update is recovered in the profile it was made in, whatever this run was given: its
+    // settings copies belong to that one.
+    bool development = *profile == DataProfile::development;
+    const auto root = installRootOf(ownPath());
+    if (command == L"recover" && root && interrupted(Layout{*root}))
+        development = readTransaction(Layout{*root})->development;
+    setDataProfile(development ? DataProfile::development : DataProfile::product);
 
     const HANDLE single = CreateMutexW(nullptr, TRUE, updaterMutex);
     if (!single || GetLastError() == ERROR_ALREADY_EXISTS) return 4;
@@ -40,8 +47,9 @@ int run(std::vector<std::wstring>& arguments) {
 
     WinHttpTransport transport;
     Environment environment;
-    if (const auto root = installRootOf(ownPath())) environment.layout.root = *root;
+    if (root) environment.layout.root = *root;
     environment.data = dataPath();
+    environment.development = development;
     environment.installed = *parseVersion(LUARDEX_VERSION_WIDE);
     environment.keys = productionKeys();
     environment.transport = &transport;
@@ -53,11 +61,10 @@ int run(std::vector<std::wstring>& arguments) {
     options.layout = environment.layout;
     options.windowClass = barClass;
     options.mutex = instanceMutex;
-    if (*profile == DataProfile::development) options.arguments.push_back(developmentProfileOption);
+    if (development) options.arguments.push_back(developmentProfileOption);
     options.restoreShell = [] { return restoreTaskbar(false, 10000, false); };
-    options.sameProfile = [profile = *profile](void* window) {
-        return (GetPropW(static_cast<HWND>(window), developmentBarProperty) != nullptr) ==
-            (profile == DataProfile::development);
+    options.sameProfile = [development](void* window) {
+        return (GetPropW(static_cast<HWND>(window), developmentBarProperty) != nullptr) == development;
     };
     ProcessPlatform platform(std::move(options));
 

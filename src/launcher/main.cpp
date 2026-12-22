@@ -104,7 +104,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
     }
     const auto installation = readInstallation(layout);
     fs::path program;
-    if (installation) {
+    // A recovery that could not finish leaves the switch half done: then only the version it returns to
+    // has ever reported healthy.
+    if (const auto from = command ? std::wstring{} : unfinished(layout); !from.empty())
+        program = layout.version(from) / L"Luardex.exe";
+    if (installation && !fileExists(program)) {
         program = layout.version(installation->current) / L"Luardex.exe";
         if (!fileExists(program) && !installation->previous.empty())
             program = layout.version(installation->previous) / L"Luardex.exe";

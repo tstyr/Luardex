@@ -39,6 +39,7 @@ inline constexpr wchar_t releaseDownloadPrefix[] = L"https://github.com/tstyr/Lu
 struct Environment {
     Layout layout;              // Empty root: a portable copy, which checks but cannot apply.
     std::filesystem::path data; // The data profile directory.
+    bool development{};         // Which profile that is.
     Version installed;
     std::span<const PublicKey> keys;
     std::wstring releases{releaseListUrl};
