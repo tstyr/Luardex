@@ -77,6 +77,11 @@ int run(const Options& options,Report& report) {
         report.step(L"validate",L"manifest",loaded.error);
         return 3;
     }
+    const auto host=luardexPluginHost();
+    if(const auto unmet=pluginUnmetRequirement(*loaded.manifest,host);!unmet.empty()){
+        report.step(L"validate",L"unsupported",unmet);
+        return 3;
+    }
     if(!loaded.manifest->offers(L"topbar")){
         report.step(L"validate",L"unsupported",L"The application requires a topbar contribution.");
         return 3;
@@ -98,7 +103,7 @@ int run(const Options& options,Report& report) {
     PluginProcess plugin(*loaded.manifest,limits);
     plugin.signalOnArrival(arrival.value);
     if(!plugin.start())return failure(L"initialize",plugin);
-    report.step(L"initialize",L"ok");
+    report.step(L"initialize",L"ok",plugin.sdkVersion().empty()?std::wstring{}:L"SDK "+plugin.sdkVersion());
     if(loaded.manifest->settings){
         if(!plugin.sendEvent(L"settings.changed",pluginValuesEvent(*loaded.manifest,loadPluginValues({},*loaded.manifest))))
             return failure(L"settings",plugin);

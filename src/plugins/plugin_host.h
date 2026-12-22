@@ -23,7 +23,9 @@ struct PluginLimits {
 
 class PluginProcess {
 public:
-    explicit PluginProcess(PluginManifest manifest,PluginLimits limits={},std::stop_token cancel={});
+    // host is what initialize announces and what the manifest's requirements are checked against.
+    explicit PluginProcess(PluginManifest manifest,PluginLimits limits={},std::stop_token cancel={},
+        PluginHostInfo host=luardexPluginHost());
     ~PluginProcess() { stop(); }
     PluginProcess(const PluginProcess&)=delete;
     PluginProcess& operator=(const PluginProcess&)=delete;
@@ -43,6 +45,7 @@ public:
     bool waitForExit(DWORD ms) const;
     HANDLE processHandle() const { return process_; } // Signaled once the plugin itself has exited.
     DWORD processId() const { return pid_; }
+    const std::wstring& sdkVersion() const { return sdkVersion_; } // What the plugin said; empty for old SDKs.
     bool takeInvalidated(); // The plugin asked to be rendered again.
     std::vector<std::wstring> takeLog();
     std::wstring error() const;
@@ -62,6 +65,8 @@ private:
     PluginManifest manifest_;
     PluginLimits limits_;
     std::stop_token cancel_;
+    PluginHostInfo host_;
+    std::wstring sdkVersion_;
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};
     int nextId_{};

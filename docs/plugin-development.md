@@ -23,6 +23,12 @@ LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change -
 
 ## SDK の callback
 
+本体の版と対応機能は、`plugin.connected` で最初の描画の前に一度だけ受け取ります。`host.has(L"theme")` のように確認してから、新しい機能を使ってください。必須の機能は manifest の `requires` に書くと、対応しない本体では起動せず理由を表示します。
+
+```cpp
+plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme"); };
+```
+
 `run()` を呼んだスレッドが render、action、event を順に実行します。文字列 view は callback の呼び出し中だけ有効です。保存する場合は `std::wstring` にコピーし、JSON データの独立した写しが必要な場合は Stringify/Parse します。render は現在の状態を読み、短時間で返すようにします。
 
 バックグラウンドスレッドは WinRT を初期化した上で `log()` と `invalidate()` を使用できます。stdout は SDK が行単位で直列化します。状態は mutex や atomic で共有し、`run()` の終了後に `std::jthread::request_stop()` と join で回収します。入出力が不要な処理は callback から外し、更新があったときだけ invalidate します。

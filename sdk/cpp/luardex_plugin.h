@@ -4,12 +4,14 @@
 #include "luardex_wire.h"
 #include <fcntl.h>
 #include <io.h>
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <iostream>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <vector>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
@@ -20,6 +22,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
+inline constexpr std::wstring_view sdkVersion = L"0.2.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 
@@ -69,10 +72,22 @@ private:
     JsonArray list_;
 };
 
+// What the host said about itself in initialize. A host from before this existed says nothing:
+// version is then empty and has() is false for everything.
+struct Host {
+    std::wstring version;               // Four numbers, such as L"0.1.0.6".
+    std::vector<std::wstring> features; // Such as L"topbar", L"theme", L"settings".
+    bool has(std::wstring_view feature) const {
+        return std::find(features.begin(), features.end(), feature) != features.end();
+    }
+};
+
 struct Plugin {
     std::function<Items(std::wstring_view target)> render;               // "topbar" or "widget"
     std::function<void(std::wstring_view buttonId)> action;              // A drawn button was pressed.
     std::function<void(std::wstring_view name, const JsonObject& data)> event; // Needs the permission.
+    // Called once, before anything else. Check has() here before using something not every host offers.
+    std::function<void(const Host& host)> connected;
 };
 
 inline void write(const JsonObject& message) {
@@ -149,8 +164,17 @@ inline int run(const Plugin& plugin) try {
                 if (params.GetNamedNumber(L"apiVersion", -1) != apiVersion || params.GetNamedString(L"id", L"").empty()) {
                     code = -32602; reason = L"Invalid initialize parameters";
                 } else {
+                    if (plugin.connected) {
+                        Host host;
+                        host.version = params.GetNamedString(L"hostVersion", L"");
+                        for (const auto& value : params.GetNamedArray(L"features", JsonArray{}))
+                            if (value.ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
+                                host.features.emplace_back(value.GetString());
+                        plugin.connected(host);
+                    }
                     initialized = true;
                     result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
+                    result.SetNamedValue(L"sdkVersion", JsonValue::CreateStringValue(winrt::hstring(sdkVersion)));
                 }
             } else if (method == L"render" && plugin.render) {
                 const auto target = params.GetNamedString(L"target", L"");

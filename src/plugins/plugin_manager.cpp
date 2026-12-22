@@ -41,8 +41,10 @@ bool hasButton(const PluginStatus& status,std::wstring_view id) {
 }
 }
 
-PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged,fs::path profile)
-    :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),logged_(std::move(logged)),changed_(std::move(changed)) {
+PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged,fs::path profile,
+    PluginHostInfo host)
+    :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),host_(std::move(host)),logged_(std::move(logged)),
+    changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(wake_)worker_=std::thread([this]{run();});
 }
@@ -208,13 +210,17 @@ void PluginManager::run() {
                 return candidate.manifest&&candidate.manifest->id==status.id;
             });
             auto owner=std::make_unique<Owner>();
+            std::wstring unmet;
+            if(entry!=found->end())unmet=pluginUnmetRequirement(*entry->manifest,host_);
+            const bool unsupported=entry!=found->end()&&(!unmet.empty()||!entry->manifest->offers(L"topbar"));
             if(entry==found->end())status.error=L"the plugin was not found in the plugins folder";
-            else if(!entry->manifest->offers(L"topbar"))status.error=L"this app requires a topbar contribution";
+            else if(!unmet.empty())status.error=unmet; // Says more than the missing topbar would.
+            else if(unsupported)status.error=L"this app requires a topbar contribution";
             else if(!owner->command||!owner->arrival)status.error=L"the plugin could not be watched";
             if(!status.error.empty()){
                 status.state=PluginState::failed;
                 status.code=entry==found->end()?PluginError::manifest:
-                    !entry->manifest->offers(L"topbar")?PluginError::unsupported:PluginError::launch;
+                    unsupported?PluginError::unsupported:PluginError::launch;
                 status.phase=L"validate";
                 publish(status);
                 continue;
@@ -238,7 +244,7 @@ void PluginManager::run() {
                         publish(status);
                     }else{
                         manifest=*fresh.manifest;
-                        PluginProcess process(manifest,limits_,slot.cancel.get_token());
+                        PluginProcess process(manifest,limits_,slot.cancel.get_token(),host_);
                         process.signalOnArrival(slot.arrival);
                         PluginLogBudget budget;
                         const auto forward=[&]{

@@ -324,6 +324,7 @@ struct App::SettingsPageBuilder {
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
+            if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
             if(on){
                 state=L"起動中";
                 for(const auto& plugin:running){

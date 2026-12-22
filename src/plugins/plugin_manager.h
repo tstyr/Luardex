@@ -39,7 +39,8 @@ class PluginManager {
 public:
     // changed may run on an owner or the coordinator after status() would answer differently; it must only post
     // a message or signal, not call back into the manager. logged calls are serialized.
-    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={},fs::path profile={});
+    PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={},fs::path profile={},
+        PluginHostInfo host=luardexPluginHost());
     ~PluginManager(); // Stops every plugin and waits for the worker.
     PluginManager(const PluginManager&)=delete;
     PluginManager& operator=(const PluginManager&)=delete;
@@ -60,6 +61,7 @@ private:
     const fs::path root_;
     const PluginLimits limits_;
     const fs::path profile_;
+    const PluginHostInfo host_;
     const PluginLogSink logged_;
     HANDLE wake_{};
     mutable std::mutex mutex_;

@@ -30,6 +30,20 @@
       "pattern": "\\.[eE][xX][eE]$"
     },
     "settings": {"$ref": "settings.schema.json"},
+    "minHostVersion": {
+      "type": "string",
+      "maxLength": 27,
+      "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){2,3}$"
+    },
+    "requires": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9-]{1,32}$"
+      },
+      "uniqueItems": true
+    },
     "contributes": {
       "type": "array",
       "items": {

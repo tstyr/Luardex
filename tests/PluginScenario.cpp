@@ -742,8 +742,139 @@ void checkState(const fs::path& program,const fs::path& root) {
 }
 
 
+// What an SDK plugin answers to these lines, and what its connected callback was told.
+std::vector<luardex::Host> serve(const std::string& lines, std::vector<std::string>& answers) {
+    std::stringstream input(lines), output;
+    std::vector<luardex::Host> seen;
+    luardex::Plugin plugin;
+    plugin.render = [](std::wstring_view) { return luardex::Items{}; };
+    plugin.connected = [&](const luardex::Host& host) { seen.push_back(host); };
+    const auto tied = std::cin.tie();
+    auto* originalInput = std::cin.rdbuf(input.rdbuf());
+    auto* originalOutput = std::cout.rdbuf(output.rdbuf());
+    luardex::run(plugin);
+    std::cin.rdbuf(originalInput);
+    std::cout.rdbuf(originalOutput);
+    std::cin.tie(tied);
+    for (std::string line; std::getline(output, line);) answers.push_back(line);
+    return seen;
+}
+
+void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const fs::path& hello,
+    const fs::path& appResource, const fs::path& folder) {
+    fs::create_directories(folder);
+    write(folder / "plugin.exe", "x");
+    const auto parsed = [&](const std::string& extra) {
+        return parsePluginManifest(manifest("test.plugin.one", "plugin.exe", extra), folder);
+    };
+    for (const auto* extra : {",\"minHostVersion\":\"1\"", ",\"minHostVersion\":\"0.1\"",
+             ",\"minHostVersion\":\"0.1.0.6.1\"", ",\"minHostVersion\":\"0.1.x\"", ",\"minHostVersion\":6",
+             ",\"requires\":\"panel\"", ",\"requires\":[\"Panel\"]", ",\"requires\":[\"panel\",\"panel\"]",
+             ",\"requires\":[1]", ",\"requires\":[\"\"]"})
+        require(!parsed(extra).manifest, std::string("accepted: ") + extra);
+    const auto unknown = parsePluginManifest(
+        "{\"manifestVersion\":1,\"apiVersion\":0,\"name\":\"T\",\"version\":\"1.0.0\",\"id\":\"test.plugin.one\","
+        "\"entry\":\"plugin.exe\",\"contributes\":[\"hologram\"]}", folder);
+    require(!unknown.manifest && unknown.error.find(L"newer Luardex") != std::wstring::npos,
+        "a value this build does not know says so");
+
+    const PluginHostInfo host{L"0.1.0.6", {L"topbar", L"theme"}};
+    const auto unmet = [&](const std::string& extra) {
+        const auto result = parsed(extra);
+        require(result.manifest.has_value(), "negotiation manifest");
+        return pluginUnmetRequirement(*result.manifest, host);
+    };
+    for (const auto* extra : {"", ",\"minHostVersion\":\"0.1.0\"", ",\"minHostVersion\":\"0.1.0.6\"",
+             ",\"minHostVersion\":\"0.0.9.9\"", ",\"requires\":[\"topbar\",\"theme\"]", ",\"requires\":[]"})
+        require(unmet(extra).empty(), std::string("refused: ") + extra);
+    require(unmet(",\"minHostVersion\":\"0.1.0.7\"").find(L"0.1.0.7") != std::wstring::npos &&
+        !unmet(",\"minHostVersion\":\"0.2.0\"").empty() && !unmet(",\"minHostVersion\":\"0.1.0.10\"").empty(),
+        "a newer host version is asked for by number");
+    require(unmet(",\"requires\":[\"theme\",\"panel\",\"search\"]").find(L"panel、search") != std::wstring::npos,
+        "missing features are named");
+
+    // The version plugins are told is the one in the program's own version resource.
+    std::ifstream resource(appResource);
+    std::string rc((std::istreambuf_iterator<char>(resource)), std::istreambuf_iterator<char>());
+    std::string numbers = pluginUtf8(luardexPluginHost().version);
+    std::replace(numbers.begin(), numbers.end(), '.', ',');
+    require(rc.find("FILEVERSION " + numbers) != std::string::npos, "the plugin host version matches app.rc");
+
+    const auto make = [&](const fs::path& program, const std::string& name, const std::string& mode,
+                          const std::string& extra, const std::string& id = "test.plugin.one") {
+        const auto target = folder / name;
+        fs::create_directories(target);
+        fs::copy_file(program, target / "plugin.exe", fs::copy_options::overwrite_existing);
+        if (!mode.empty()) write(target / "mode.txt", mode);
+        write(target / "plugin.json", manifest(id, "plugin.exe", extra));
+        const auto loaded = loadPluginManifest(target);
+        require(loaded.manifest.has_value(), "negotiation fixture");
+        return *loaded.manifest;
+    };
+    {
+        PluginProcess process(make(testPlugin, "host", "host", ""), quick(), {}, host);
+        require(process.start(), "host fixture start");
+        const auto items = process.render(L"topbar");
+        require(items && items->size() == 1 && (*items)[0].text == L"0.1.0.6 topbar theme",
+            "initialize tells the plugin the host version and features");
+    }
+    {
+        PluginProcess process(make(testPlugin, "unmet", "ok", ",\"requires\":[\"panel\"]"), quick(), {}, host);
+        require(!process.start() && process.errorCode() == PluginError::unsupported && !process.processId(),
+            "a plugin whose requirements are not met is not started");
+    }
+    {
+        PluginProcess process(make(frozen, "frozen", "", ""), quick());
+        require(process.start() && process.sdkVersion().empty(), "a plugin built with the old SDK starts");
+        auto items = process.render(L"topbar");
+        require(items && (*items)[0].text == L"Frozen" && process.sendAction(L"greet"), "old SDK render and action");
+        require(eventually([&] { return process.takeInvalidated(); }), "old SDK invalidate");
+        items = process.render(L"topbar");
+        require(items && (*items)[0].text == L"Changed" && process.error().empty(), "old SDK render after action");
+    }
+    {
+        PluginProcess process(make(hello, "current", "", ""), quick());
+        require(process.start() && process.sdkVersion() == luardex::sdkVersion, "the current SDK names its version");
+    }
+    {
+        std::vector<std::string> answers;
+        const auto seen = serve(
+            R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"a.b"}})" "\n", answers);
+        require(seen.size() == 1 && seen[0].version.empty() && seen[0].features.empty() && !seen[0].has(L"topbar") &&
+            answers.size() == 1, "a host from before negotiation");
+        answers.clear();
+        const auto told = serve(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,)"
+            R"("id":"a.b","hostVersion":"0.1.0.6","features":["topbar",7],"future":true}})" "\n", answers);
+        require(told.size() == 1 && told[0].version == L"0.1.0.6" && told[0].has(L"topbar") &&
+            !told[0].has(L"panel") && told[0].features.size() == 1 && answers.size() == 1,
+            "the SDK passes the host to the plugin");
+        const auto reply = parsePluginMessage(answers[0]);
+        require(reply && reply->body.GetNamedString(L"sdkVersion") == luardex::sdkVersion, "SDK version in the answer");
+    }
+    {
+        const auto root = folder / "managed";
+        fs::create_directories(root);
+        const auto add = [&](const std::string& name, const std::string& extra, const std::string& id) {
+            fs::create_directories(root / name);
+            fs::copy_file(testPlugin, root / name / "plugin.exe", fs::copy_options::overwrite_existing);
+            write(root / name / "mode.txt", "ok");
+            write(root / name / "plugin.json", manifest(id, "plugin.exe", extra));
+        };
+        add("plain", "", "test.manager.plain");
+        add("newer", ",\"minHostVersion\":\"9.0.0\"", "test.manager.newer");
+        PluginManager manager(root, [] {}, quick(), {}, {}, host);
+        manager.setEnabled({L"test.manager.plain", L"test.manager.newer"});
+        require(eventually([&] {
+            const auto status = manager.status();
+            return status.size() == 2 && status[0].state == PluginState::running &&
+                status[1].state == PluginState::failed && status[1].code == PluginError::unsupported &&
+                !status[1].pid && status[1].error.find(L"9.0.0") != std::wstring::npos;
+        }), "the manager runs what it can and explains what it cannot");
+    }
+}
+
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 7, "expected: test-plugin hello counter samples-folder scratch-folder wire-fixture-folder");
+    require(argc == 8, "expected: test-plugin hello counter samples-folder scratch-folder wire-fixture-folder frozen-plugin");
     winrt::init_apartment();
     const fs::path scratch{argv[5]};
     std::error_code error;
@@ -762,5 +893,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
+    checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc",
+        scratch / L"negotiation");
     return 0;
 }

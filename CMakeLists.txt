@@ -309,11 +309,19 @@ if(BUILD_TESTING)
   foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
-  add_dependencies(PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+  # Built against the SDK headers from before capability negotiation, to show old plugins still run.
+  add_executable(LuardexFrozenPlugin tests/plugins/FrozenSdkPlugin.cpp)
+  target_compile_features(LuardexFrozenPlugin PRIVATE cxx_std_20)
+  target_compile_definitions(LuardexFrozenPlugin PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(LuardexFrozenPlugin PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET LuardexFrozenPlugin PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_include_directories(LuardexFrozenPlugin PRIVATE tests/plugins/sdk-v0)
+  target_link_libraries(LuardexFrozenPlugin PRIVATE windowsapp user32)
+  add_dependencies(PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexFrozenPlugin)
   add_test(NAME plugin-host COMMAND PluginScenario $<TARGET_FILE:PluginTestProcess>
     $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
     "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0" $<TARGET_FILE:LuardexFrozenPlugin>)
   set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
 
   # Share the app's precompiled header. It only fits targets built with the same definitions and options.

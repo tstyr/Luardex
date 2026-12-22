@@ -9,6 +9,8 @@ inline constexpr size_t pluginManifestBytes=64*1024;
 
 struct PluginManifest {
     std::wstring id,name,version;
+    std::wstring minHostVersion;           // Empty when the manifest asks for none.
+    std::vector<std::wstring> needs;       // "requires": feature names the plugin cannot do without.
     fs::path folder;                       // Canonical plugin folder.
     fs::path entry;                        // Canonical path of the program inside it.
     std::vector<std::wstring> contributes; // "topbar", "widget"
@@ -22,6 +24,15 @@ struct PluginManifestResult {
     std::wstring error; // Empty when manifest is set.
     fs::path folder;
 };
+// What a host tells each plugin at initialize, and what a manifest's requirements are checked against.
+struct PluginHostInfo {
+    std::wstring version;              // The app's file version, four numbers.
+    std::vector<std::wstring> features;
+};
+// This build of Luardex. A feature is listed only once the application really provides it.
+inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings"}}; }
+// Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
+std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // What the manifest declares, in the words the user is asked to approve. An approval records the same.
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
