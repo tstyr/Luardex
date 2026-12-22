@@ -31,6 +31,7 @@
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
+#include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
@@ -532,7 +533,17 @@ private:
     void commitMediaSeek();
     void updateMediaControls();
     void updateMediaProgress(bool timelineChanged=false);
-    void drawMediaDetails(HDC dc,RECT area);
+    void drawMediaDetails(HDC dc,RECT area,bool focused);
+    std::vector<ui::Plate> mediaPlates() const;
+    // The wave behind the media panel (app/panels/media_wave.cpp).
+    ui::Wave wave;
+    bool waveListening{},waveMoving{};
+    unsigned waveFrames{};
+    long long waveFrame{};
+    bool waveShown() const { return panel==Panel::media&&!highContrast(); }
+    void updateWaveActivity();
+    void animateWave(long long now);
+    void paintWave(const ui::OverlayPixels& target) const;
     ui::CapsuleMotion motion;
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
@@ -805,6 +816,8 @@ private:
     }
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    // Panels that show hover as a plate in the material (updateControlHover).
+    bool plateHover() const {return controlOverview()||panel==Panel::media;}
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
@@ -948,7 +961,8 @@ private:
     static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<ui::Plate> dropdownPlates() const {
-        return controlOverview()?controlCenterPlates():mixerPage()?mixerPlates():listPage()?listPlates():std::vector<ui::Plate>{};
+        return controlOverview()?controlCenterPlates():mixerPage()?mixerPlates():listPage()?listPlates():
+            panel==Panel::media?mediaPlates():std::vector<ui::Plate>{};
     }
     // The network page (panels/network_page.cpp).
     Wifi wifi; // Open only while its page is shown.

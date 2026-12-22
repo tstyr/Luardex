@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "services/audio_endpoint.h"
+#include "services/media_source.h"
 
 namespace dx {
 namespace {
@@ -252,6 +253,7 @@ void App::panelWidgets(bool refresh) {
         add(L"次のページ",trayNext,0,0,1);
         break;
     case Panel::media:{
+        add(L"",mediaOpenSource,12,12,382,94);
         add(L"前の曲",1,126,111,38,38);
         add(L"再生",2,179,106,48,48);
         add(L"次の曲",3,242,111,38,38);
@@ -400,6 +402,7 @@ void App::panelCommand(int id,int event) {
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
     if(id==21)launchTarget(L"https://open-meteo.com/");
+    if(id==mediaOpenSource&&showMediaSource(snapshot.media.app,snapshot.media.title)){setPanel(Panel::closed);return;}
     if(id==mediaSourceButton&&services){
         const auto menu=CreatePopupMenu();
         AppendMenuW(menu,MF_STRING,1,L"自動（Windows が選ぶアプリ）");
@@ -444,7 +447,6 @@ void App::drawDropdownContent(HDC dc,RECT area) {
     if(panel==Panel::tray){drawTrayPanel(dc,area);return;}
     if(panel==Panel::plugin){drawPluginPanel(dc,area);if(!dropdownGlass)ui::card(dc,area,p(panelCorner()),CLR_INVALID,palette().line);return;}
 
-    if(panel==Panel::media)drawMediaDetails(dc,area);
     drawPanelContent(dc,area);
     if(panel==Panel::monitor){
         drawPanelTitle(dc,L"システム監視",area.right-p(20));
@@ -491,6 +493,7 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
         paint.centered(choice==calendarPrevious?Glyph::back:Glyph::chevron,p(15),tint);
         return true;
     }
+    if(panel==Panel::media&&choice==mediaOpenSource){drawMediaDetails(dc,paint.rect,focused);return true;}
     if(panel==Panel::media&&(choice<=3||choice==mediaSourceButton)){
         if(choice==2||pressed||focused||isHover)
             ui::card(dc,cardBox,p(choice==2?24:20),choice==2?(disabled?c.card:pressed?ui::mix(c.accent,c.text,.14):c.accent):

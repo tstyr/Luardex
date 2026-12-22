@@ -389,6 +389,27 @@ void GlassSurface::setPlates(std::vector<Plate> plates) {
     plates_ = std::move(plates);
     UnionRect(&plateDirty_, &plateDirty_, &changed);
 }
+void GlassSurface::setOverlay(std::function<void(const OverlayPixels&)> paint) { overlay_ = std::move(paint); }
+void GlassSurface::copyUnder(bool restore) {
+    const int w = width_ - fringe_ * 2, h = height_ - fringe_ * 2;
+    under_.resize(static_cast<size_t>(w) * h);
+    for (int y = 0; y < h; ++y) {
+        auto* row = pixels_ + static_cast<size_t>(y + fringe_) * stride_ + fringe_;
+        auto* kept = under_.data() + static_cast<size_t>(y) * w;
+        std::memcpy(restore ? row : kept, restore ? kept : row, w * sizeof(DWORD));
+    }
+}
+void GlassSurface::paintOverlay() {
+    GdiFlush();
+    overlay_({pixels_ + static_cast<size_t>(fringe_) * stride_ + fringe_, stride_,
+        {width_ - fringe_ * 2, height_ - fringe_ * 2, radius_}});
+}
+bool GlassSurface::refreshOverlay() {
+    if (!window_ || !pixels_ || radius_ < 0 || !overlay_ || under_.empty()) return false;
+    copyUnder(true);
+    paintOverlay();
+    return updateDirty({fringe_, fringe_, width_ - fringe_, height_ - fringe_});
+}
 bool GlassSurface::underlay(const RECT& area, std::span<DWORD> out) const {
     const int w = width(area), h = height(area);
     if (!pixels_ || radius_ < 0 || w <= 0 || h <= 0 || out.size() < static_cast<size_t>(w) * h) return false;
@@ -459,20 +480,26 @@ bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& ma
     const bool inputAboveContent = input == SurfaceInput::aboveContent;
     if (inputAboveContent && !input_) return false;
     const bool repaint = !pixels_ || width_ != w || height_ != h || radius_ != radius || fringe_ != fringe || !(material_ == material);
+    const bool overlayChanged = overlay_ ? under_.empty() : !under_.empty();
     RECT partial{};
     if (repaint) {
         if (!allocate(w, h)) return false;
+        under_.clear();
         rasterize({width(contentRect), height(contentRect), radius}, fringe, material);
         material_ = material; radius_ = radius; fringe_ = fringe;
         composePlates({0, 0, w, h});
-    } else if (!IsRectEmpty(&plateDirty_)) {
+    } else if (!IsRectEmpty(&plateDirty_) || overlayChanged) {
+        if (!under_.empty()) copyUnder(true);
         // Only the rows and columns under changed plates are drawn again.
         partial = plateDirty_;
         OffsetRect(&partial, fringe_, fringe_);
         const RECT bitmap{0, 0, width_, height_};
         if (IntersectRect(&partial, &partial, &bitmap)) repaintArea(partial);
+        if (overlay_ || overlayChanged) partial = {fringe_, fringe_, width_ - fringe_, height_ - fringe_};
     }
     plateDirty_ = {};
+    if (!overlay_) std::vector<DWORD>().swap(under_);
+    else if (repaint || !IsRectEmpty(&partial)) { copyUnder(false); paintOverlay(); }
     if(repaint||opacity!=opacity_){
         if(!updateLayer(contentRect,opacity)){radius_=-1;hide();return false;}
     }else if(!IsRectEmpty(&partial)&&!updateDirty(partial)){radius_=-1;hide();return false;}
@@ -525,6 +552,7 @@ void GlassSurface::reset() {
     if (input_) DestroyWindow(input_);
     if (window_) DestroyWindow(window_);
     window_ = input_ = nullptr;
+    under_.clear();
     releaseBitmap();
 }
 }

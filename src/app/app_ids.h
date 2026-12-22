@@ -89,6 +89,6 @@ inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that op
 inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int weatherEarlier=28,weatherLater=29;
-inline constexpr int mediaSourceButton=22;
+inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";
 } // namespace dx
