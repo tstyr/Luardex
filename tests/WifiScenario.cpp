@@ -90,8 +90,11 @@ void joins() {
     auto air=street();
     Page page(air);
     check(page.read(__LINE__),"the networks are read");
+    const auto shown=*rowOf(dx::networkRows(*page.wifi.snapshot()),L"Office");
+    check(dx::stillOffered(dx::networkRows(*page.wifi.snapshot()).rows,shown),"a row that did not change can be used");
     page.wifi.connect(page.network(L"Office").key);
     check(page.until([&](const auto&){return page.network(L"Office").connected;}),"a saved network is joined");
+    check(!dx::stillOffered(dx::networkRows(*page.wifi.snapshot()).rows,shown),"\"join\" is not taken for \"leave\" once it is joined");
     check(!page.network(L"Home").connected&&air->connects==1,"and the other one left");
     page.wifi.disconnect(page.network(L"Office").key);
     check(page.until([&](const auto&){return !page.network(L"Office").connected;})&&air->disconnects==1,"and left again");

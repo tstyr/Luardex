@@ -152,8 +152,8 @@ void App::scrollList(int to) {
 void App::pressList(HWND button) {
     const auto& pane=listPane;
     for(size_t i=0;i<pane.buttons.size();++i)if(pane.buttons[i]==button){
-        const auto key=pane.rows[i].key; // The page may show other rows at once.
-        listAction(key);
+        const auto row=pane.rows[i]; // The page may show other rows at once.
+        listAction(row);
         return;
     }
 }
@@ -360,6 +360,7 @@ LRESULT CALLBACK App::listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_NCDESTROY:
         for(const auto prop:{listProp,inputContainer,ui::surfaceWheelControl})RemovePropW(hwnd,prop);
         *pane={};
+        self->hideTip(self->trayTip); // It may name a row of this list.
         break;
     }
     return DefWindowProcW(hwnd,msg,w,l);

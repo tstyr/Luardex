@@ -40,6 +40,12 @@ inline bool sameListRows(const std::vector<ListRow>& a,const std::vector<ListRow
         return x.kind==y.kind&&x.key==y.key&&x.action.empty()==y.action.empty();
     });
 }
+// Whether the page still offers what the button of `pressed` said.
+inline bool stillOffered(const std::vector<ListRow>& rows,const ListRow& pressed) {
+    return std::any_of(rows.begin(),rows.end(),[&](const ListRow& row){
+        return row.key==pressed.key&&row.action==pressed.action&&row.name==pressed.name;
+    });
+}
 
 constexpr int listScrollClamp(int scroll,int content,int view) {
     const int limit=content>view?content-view:0;
