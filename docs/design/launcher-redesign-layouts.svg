@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="420" viewBox="0 0 1140 420" font-family="Segoe UI, Yu Gothic UI, sans-serif" font-size="12">
+  <title>ランチャーのレイアウト3案（配置の比較用。実画面ではない）</title>
+  <rect width="1140" height="420" fill="#14161b"/>
+  <g fill="#f1f3f6" font-size="14">
+    <text x="20" y="28">A　コマンドバー型（1列のリスト）</text>
+    <text x="400" y="28">B　全面グリッド型</text>
+    <text x="780" y="28">C　検索入口＋区分グリッド（採用）</text>
+  </g>
+
+  <g transform="translate(20,42)">
+    <rect width="340" height="300" rx="18" fill="#2b2e36"/>
+    <rect x="14" y="14" width="312" height="34" rx="10" fill="#383d47"/>
+    <text x="42" y="36" fill="#a0a6b0">アプリを検索</text>
+    <circle cx="28" cy="31" r="5" fill="none" stroke="#a0a6b0" stroke-width="1.5"/>
+    <text x="18" y="68" fill="#a0a6b0" font-size="10">最近使ったもの</text>
+    <g fill="#4b515d">
+      <rect x="18" y="80" width="22" height="22" rx="6"/><rect x="18" y="114" width="22" height="22" rx="6"/>
+      <rect x="18" y="148" width="22" height="22" rx="6"/><rect x="18" y="182" width="22" height="22" rx="6"/>
+      <rect x="18" y="216" width="22" height="22" rx="6"/><rect x="18" y="250" width="22" height="22" rx="6"/>
+    </g>
+    <g fill="#f1f3f6">
+      <text x="50" y="96">アプリ名</text><text x="50" y="130">アプリ名</text><text x="50" y="164">アプリ名</text>
+      <text x="50" y="198">アプリ名</text><text x="50" y="232">アプリ名</text><text x="50" y="266">アプリ名</text>
+    </g>
+    <g fill="#a0a6b0" font-size="10" text-anchor="end">
+      <text x="322" y="96">アプリ</text><text x="322" y="130">アプリ</text><text x="322" y="164">アプリ</text>
+    </g>
+  </g>
+
+  <g transform="translate(400,42)">
+    <rect width="340" height="300" rx="18" fill="#2b2e36"/>
+    <rect x="90" y="14" width="160" height="28" rx="14" fill="#383d47"/>
+    <text x="170" y="32" fill="#a0a6b0" text-anchor="middle">検索</text>
+    <g fill="#4b515d">
+      <rect x="34" y="66" width="34" height="34" rx="9"/><rect x="94" y="66" width="34" height="34" rx="9"/><rect x="154" y="66" width="34" height="34" rx="9"/><rect x="214" y="66" width="34" height="34" rx="9"/><rect x="274" y="66" width="34" height="34" rx="9"/>
+      <rect x="34" y="132" width="34" height="34" rx="9"/><rect x="94" y="132" width="34" height="34" rx="9"/><rect x="154" y="132" width="34" height="34" rx="9"/><rect x="214" y="132" width="34" height="34" rx="9"/><rect x="274" y="132" width="34" height="34" rx="9"/>
+      <rect x="34" y="198" width="34" height="34" rx="9"/><rect x="94" y="198" width="34" height="34" rx="9"/><rect x="154" y="198" width="34" height="34" rx="9"/><rect x="214" y="198" width="34" height="34" rx="9"/><rect x="274" y="198" width="34" height="34" rx="9"/>
+    </g>
+    <g fill="#a0a6b0"><circle cx="158" cy="272" r="3"/><circle cx="170" cy="272" r="3" fill="#f1f3f6"/><circle cx="182" cy="272" r="3"/></g>
+  </g>
+
+  <g transform="translate(780,42)">
+    <rect width="340" height="300" rx="18" fill="#2b2e36"/>
+    <rect x="14" y="14" width="248" height="32" rx="10" fill="#383d47"/>
+    <circle cx="28" cy="30" r="5" fill="none" stroke="#a0a6b0" stroke-width="1.5"/>
+    <text x="42" y="34" fill="#a0a6b0">アプリを検索</text>
+    <g fill="none" stroke="#a0a6b0" stroke-width="1.5">
+      <path d="M274 25h14M274 35h14"/><circle cx="279" cy="25" r="2.5" fill="#2b2e36"/><circle cx="284" cy="35" r="2.5" fill="#2b2e36"/>
+      <path d="M304 24h14M304 30h14M304 36h14"/>
+    </g>
+    <text x="18" y="68" fill="#a0a6b0" font-size="10">ピン留め</text>
+    <g fill="#4b515d">
+      <rect x="28" y="78" width="30" height="30" rx="8"/><rect x="92" y="78" width="30" height="30" rx="8"/><rect x="156" y="78" width="30" height="30" rx="8"/><rect x="220" y="78" width="30" height="30" rx="8"/>
+    </g>
+    <text x="18" y="142" fill="#a0a6b0" font-size="10">よく使う</text>
+    <g fill="#4b515d">
+      <rect x="28" y="152" width="30" height="30" rx="8"/><rect x="92" y="152" width="30" height="30" rx="8"/><rect x="156" y="152" width="30" height="30" rx="8"/><rect x="220" y="152" width="30" height="30" rx="8"/><rect x="284" y="152" width="30" height="30" rx="8"/>
+    </g>
+    <text x="18" y="216" fill="#a0a6b0" font-size="10">すべてのアプリ　A</text>
+    <g fill="#4b515d">
+      <rect x="28" y="226" width="30" height="30" rx="8"/><rect x="92" y="226" width="30" height="30" rx="8"/><rect x="156" y="226" width="30" height="30" rx="8"/>
+    </g>
+    <rect x="330" y="76" width="3" height="70" rx="1.5" fill="#6b7280"/>
+  </g>
+
+  <g fill="#a0a6b0" font-size="11">
+    <text x="20" y="366">検索は速いが、一覧性が低く、Start メニュー</text><text x="20" y="382">フォルダーやピン留めの置き場が弱い。</text>
+    <text x="400" y="366">見た目は静かだが、ページ送りになり、現在の</text><text x="400" y="382">縦スクロールと検索の操作性を失う。</text>
+    <text x="780" y="366">縦スクロールを保ち、区分で密集を避ける。</text><text x="780" y="382">検索中は同じ窓が情報量の多いリストに変わる。</text>
+  </g>
+</svg>

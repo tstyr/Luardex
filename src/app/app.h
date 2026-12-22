@@ -68,7 +68,7 @@ inline constexpr int mediaTimelineTop=156;
 inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
 inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=40, gridInset=22, gridSearchTop=63;
+inline constexpr int gridMaxItems=40;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
@@ -277,6 +277,7 @@ private:
         ULONGLONG previewDue{};
         POINT previewFrom{},previewReach{}; // Where the pointer left the icon of the preview, and was last seen.
         ULONGLONG previewReachAt{};
+        RECT previewHeld{}; // The area of the preview before it shrank under the pointer.
         int dragItem{-1};
         POINT dragOrigin{};
         bool dragActive{};
@@ -584,6 +585,8 @@ private:
     COLORREF launcherBackground() const;
     void drawLauncher(HDC dc,RECT area);
     void drawGridItem(const DRAWITEMSTRUCT& item);
+    launcher::Chrome launcherChrome() const;
+    std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
     unsigned displayHz{60};
     HANDLE frameClock{};
