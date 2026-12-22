@@ -78,7 +78,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `name` | 表示名。64 文字以内 |
 | `version` | `1.0.0` の形の 3 つの数字 |
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
-| `contributes` | `topbar`、`widget` |
+| `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。画面への表示はまだありません） |
 | `permissions` | `events:theme`、`events:media`、`events:window`。知らない値があると読み込みません |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
 | `requires` | 省略可。必要な本体の機能名（例 `["theme"]`）。[版と対応機能](plugin-protocol.md#版と対応機能) |

@@ -8,6 +8,13 @@ namespace dx {
 inline constexpr size_t pluginMaxRunning=8;
 
 enum class PluginState { starting, running, failed };
+// The panel of a plugin while it is open.
+struct PluginPanelState {
+    std::wstring id;
+    std::shared_ptr<const ViewNode> view; // Null until the plugin has answered.
+    uint64_t inputs{};                    // The number of the last input this view reflects.
+    bool operator==(const PluginPanelState&) const=default;
+};
 struct PluginStatus {
     std::wstring id;
     PluginState state{PluginState::starting};
@@ -17,6 +24,7 @@ struct PluginStatus {
     uint64_t generation{};
     PluginError code{};
     std::wstring phase;
+    std::optional<PluginPanelState> panel;
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -52,6 +60,13 @@ public:
     void restart(std::wstring id); // Replaces only an enabled generation.
     void press(std::wstring id,std::wstring button,uint64_t generation=0); // Tells a running plugin that its button was pressed.
     void quit();    // Begins stopping and returns at once; changed is not called afterwards.
+    // One panel is open at a time; opening another closes it. The request stays across a restart of the
+    // plugin, so that a failed panel can be tried again. A panel is only drawn while it is open.
+    void openPanel(std::wstring id,std::wstring panel);
+    void closePanel();
+    // A part of the shown panel was used. Returns a number that PluginPanelState::inputs reaches once a view
+    // reflects it, or 0 if the view does not take this input. Only the newest waiting value of a slider is sent.
+    uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
 
 private:
@@ -72,6 +87,12 @@ private:
     struct Press { uint64_t generation; std::wstring button; };
     std::vector<Press> pressed_;
     std::vector<std::wstring> restart_;
+    struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
+    struct PanelInput { uint64_t sequence; PluginPanelInput input; };
+    std::optional<PanelRequest> panel_;
+    std::vector<PanelInput> inputs_; // For panel_, oldest first.
+    uint64_t sequence_{};
+    bool panelDirty_{};
     std::optional<PluginTheme> theme_;
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};

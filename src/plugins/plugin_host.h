@@ -1,6 +1,7 @@
 #pragma once
 #include "plugins/plugin_manifest.h"
 #include "plugins/plugin_protocol.h"
+#include "plugins/plugin_view.h"
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -12,6 +13,13 @@
 // so a caller with a window makes these calls from a worker thread. One thread uses a PluginProcess.
 namespace dx {
 enum class PluginError { none, manifest, unsupported, launch, rpc, timeout, protocol, exited, capacity };
+// Something the user did with a part of a panel. Exactly one of number, on and item is set, or none for a button.
+struct PluginPanelInput {
+    std::wstring id;                  // The part.
+    std::optional<double> number;     // slider
+    std::optional<bool> on;           // toggle
+    std::wstring item;                // list: the chosen row
+};
 const char* pluginErrorName(PluginError code);
 inline constexpr size_t pluginIncomingBytes=256*1024,pluginOutgoingBytes=128*1024;
 struct PluginLimits {
@@ -35,6 +43,10 @@ public:
     // Refused without the matching permission: "theme.changed" needs "events:theme".
     bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
     bool sendAction(std::wstring_view buttonId);
+    // The panel calls are refused, without ending the plugin, unless its manifest offers "panel".
+    std::optional<ViewNode> renderPanel(std::wstring_view panel);
+    bool sendPanelInput(std::wstring_view panel,const PluginPanelInput& input);
+    bool sendPanelState(std::wstring_view panel,bool open); // "panel.opened" or "panel.closed"
     void stop();
 
     bool running() const;

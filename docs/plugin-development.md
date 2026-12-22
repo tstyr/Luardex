@@ -35,6 +35,31 @@ plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme");
 
 `Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
 
+### 展開パネル
+
+`contributes` に `panel` を加え、ボタンを `panelButton` で作ります。次のコールバックは任意で、指定しなければ何も起きません。**この版の Luardex はパネルをまだ画面に表示しません。** `smoke` はパネルを 1 回描画して検査します。
+
+```cpp
+plugin.render = [](std::wstring_view) {
+    luardex::Items items;
+    items.panelButton(L"open", L"状態", L"main"); // パネルのない本体では action(L"open") になります
+    return items;
+};
+plugin.panel = [&](std::wstring_view) {
+    luardex::View view;
+    view.slider(L"volume", L"音量", volume, 0, 100, 5).toggle(L"sync", L"同期", sync);
+    return view;
+};
+plugin.input = [&](const luardex::Input& input) {
+    if (input.number) volume = *input.number;
+    if (input.on) sync = *input.on;
+    luardex::invalidate(); // 開いていれば描き直します
+};
+plugin.panelState = [&](std::wstring_view, bool open) { watching = open; };
+```
+
+`panelState` は、開いている間だけ必要な処理（値の監視など）の開始と停止に使います。`input` はすぐに返し、時間のかかる処理は別のスレッドで行います。
+
 ### バックグラウンドで状態を更新する例
 
 ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。

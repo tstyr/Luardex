@@ -3,6 +3,9 @@
 namespace dx {
 namespace {
 constexpr DWORD drainMs=100,renderMs=250;
+// An open panel answers sooner than the top bar, and takes slider values no faster than this.
+constexpr DWORD panelRenderMs=50,sliderMs=50;
+constexpr size_t panelInputLimit=16;
 
 struct Owner {
     std::wstring id;
@@ -119,6 +122,60 @@ void PluginManager::press(std::wstring id,std::wstring button,uint64_t generatio
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::openPanel(std::wstring id,std::wstring panel) {
+    if(!luardex::wire::buttonId(panel))return;
+    {
+        std::lock_guard lock(mutex_);
+        panel_=PanelRequest{std::move(id),std::move(panel),++sequence_};
+        inputs_.clear();
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::closePanel() {
+    {
+        std::lock_guard lock(mutex_);
+        if(!panel_)return;
+        panel_.reset();
+        inputs_.clear();
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input) {
+    uint64_t number=0;
+    {
+        std::lock_guard lock(mutex_);
+        if(!panel_||panel_->plugin!=id)return 0;
+        const auto current=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==id;});
+        if(current==status_.end()||current->state!=PluginState::running||!current->panel||
+            current->panel->id!=panel_->panel||!current->panel->view)return 0;
+        const auto* part=viewPart(*current->panel->view,input.id);
+        if(!part||part->disabled)return 0;
+        const bool plain=!input.number&&!input.on&&input.item.empty();
+        bool fits=false;
+        switch(part->type){
+        case ViewType::button: fits=plain; break;
+        case ViewType::toggle: fits=input.on&&!input.number&&input.item.empty(); break;
+        case ViewType::slider: fits=input.number&&!input.on&&input.item.empty()&&
+            *input.number>=part->minimum&&*input.number<=part->maximum; break;
+        case ViewType::list: fits=!input.number&&!input.on&&std::any_of(part->entries.begin(),part->entries.end(),
+            [&](const ViewEntry& entry){return entry.id==input.item;}); break;
+        default: break;
+        }
+        if(!fits)return 0;
+        // A newer value takes the place of one not yet sent, at the end so that the numbers stay in order.
+        if(input.number)std::erase_if(inputs_,[&](const PanelInput& waiting){
+            return waiting.input.number&&waiting.input.id==input.id;
+        });
+        if(inputs_.size()>=panelInputLimit)return 0;
+        number=++sequence_;
+        inputs_.push_back({number,std::move(input)});
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+    return number;
+}
 std::vector<PluginStatus> PluginManager::status() const {
     std::lock_guard lock(mutex_);
     return status_;
@@ -143,7 +200,7 @@ void PluginManager::run() {
         std::vector<Press> buttons;
         std::vector<PluginStatus> snapshot;
         std::vector<std::wstring> reload;
-        bool themeChanged=false;
+        bool themeChanged=false,panelChanged=false;
         {
             std::lock_guard lock(mutex_);
             const bool again=std::exchange(retry_,false);
@@ -160,6 +217,7 @@ void PluginManager::run() {
                         std::find(restart.begin(),restart.end(),id)==restart.end()){
                         next.push_back(*old);
                     }else{
+                        if(panel_&&panel_->plugin==id)inputs_.clear(); // They were for the previous process.
                         PluginStatus added;
                         added.id=std::move(id);
                         added.generation=++generation;
@@ -172,6 +230,11 @@ void PluginManager::run() {
                         next.push_back(std::move(added));
                     }
                 }
+                // A plugin that was turned off does not get its panel back when turned on again.
+                if(panel_&&std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==panel_->plugin;})){
+                    panel_.reset();
+                    inputs_.clear();
+                }
                 if(next!=status_){
                     status_=std::move(next);
                     if(changed_)changed_();
@@ -181,6 +244,7 @@ void PluginManager::run() {
             buttons.swap(pressed_);
             reload.swap(reloadSettings_);
             themeChanged=std::exchange(themeDirty_,false);
+            panelChanged=std::exchange(panelDirty_,false);
         }
         std::erase_if(owners,[](const auto& owner){return owner->done.load();});
         const auto deadline=GetTickCount64()+limits_.stopMs;
@@ -192,7 +256,7 @@ void PluginManager::run() {
         for(auto& owner:owners){
             const bool settings=std::find(reload.begin(),reload.end(),owner->id)!=reload.end();
             if(settings)owner->settingsDirty=true;
-            if(settings||themeChanged)SetEvent(owner->command);
+            if(settings||themeChanged||panelChanged)SetEvent(owner->command);
         }
         for(auto& button:buttons){
             for(auto& owner:owners)
@@ -287,11 +351,13 @@ void PluginManager::run() {
                         if(started){
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
-                            bool stale=true,arrived=false;
-                            ULONGLONG rendered=0,drained=0;
+                            bool stale=true,arrived=false,panelStale=false;
+                            ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
+                            uint64_t opened=0,delivered=0; // The open request and the input last passed on.
+                            std::wstring openedPanel;        // Empty while closed.
                             while(!slot.cancel.stop_requested()){
                                 const auto now=GetTickCount64();
-                                stale=states(slot.settingsDirty.exchange(false))||stale;
+                                if(states(slot.settingsDirty.exchange(false)))stale=panelStale=true;
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
                                 if(stale&&(!rendered||now>=rendered+renderMs)){
                                     rendered=now;
@@ -299,6 +365,7 @@ void PluginManager::run() {
                                     auto items=process.render(L"topbar");
                                     if(!items)break;
                                     if(slot.cancel.stop_requested())break;
+                                    if(!manifest.offers(L"panel"))for(auto& item:*items)item.panel.clear();
                                     status.items=std::move(*items);
                                     status.state=PluginState::running;
                                     publish(status);
@@ -312,10 +379,57 @@ void PluginManager::run() {
                                     if(slot.cancel.stop_requested())break;
                                     if(hasButton(status,action))process.sendAction(action);
                                 }
+                                bool sliderWaiting=false;
+                                if(manifest.offers(L"panel")){
+                                    std::optional<PanelRequest> wanted;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        if(panel_&&panel_->plugin==status.id)wanted=panel_;
+                                    }
+                                    if((wanted?wanted->sequence:0)!=opened){
+                                        if(!openedPanel.empty())process.sendPanelState(openedPanel,false);
+                                        opened=wanted?wanted->sequence:0;
+                                        openedPanel=wanted?wanted->panel:std::wstring{};
+                                        status.panel.reset();
+                                        panelStale=wanted.has_value();
+                                        panelRendered=0;
+                                        if(wanted){
+                                            process.sendPanelState(openedPanel,true);
+                                            status.panel=PluginPanelState{openedPanel};
+                                        }
+                                        publish(status);
+                                    }
+                                    std::vector<PanelInput> inputs;
+                                    if(wanted){
+                                        std::lock_guard lock(mutex_);
+                                        // The request may have changed since it was read.
+                                        while(panel_&&panel_->sequence==opened&&!inputs_.empty()){
+                                            if(inputs_.front().input.number){
+                                                if(sliderSent&&now<sliderSent+sliderMs){sliderWaiting=true;break;}
+                                                sliderSent=now;
+                                            }
+                                            inputs.push_back(std::move(inputs_.front()));
+                                            inputs_.erase(inputs_.begin());
+                                        }
+                                    }
+                                    for(const auto& entry:inputs){
+                                        if(process.sendPanelInput(openedPanel,entry.input))delivered=entry.sequence;
+                                    }
+                                    if(panelStale&&!openedPanel.empty()&&(!panelRendered||now>=panelRendered+panelRenderMs)){
+                                        panelRendered=now;
+                                        panelStale=false;
+                                        const auto reflected=delivered;
+                                        auto view=process.renderPanel(openedPanel);
+                                        if(!view||slot.cancel.stop_requested())break;
+                                        status.panel=PluginPanelState{openedPanel,
+                                            std::make_shared<const ViewNode>(std::move(*view)),reflected};
+                                        publish(status);
+                                    }
+                                }
                                 if(arrived&&now>=drained+drainMs){
                                     arrived=false;
                                     drained=now;
-                                    stale=process.takeInvalidated()||stale;
+                                    if(process.takeInvalidated())stale=panelStale=true;
                                     forward();
                                     continue;
                                 }
@@ -326,6 +440,9 @@ void PluginManager::run() {
                                 };
                                 DWORD timeout=stale?timeoutAt(rendered+renderMs):INFINITE;
                                 if(arrived)timeout=std::min(timeout,timeoutAt(drained+drainMs));
+                                if(panelStale&&!openedPanel.empty())
+                                    timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
+                                if(sliderWaiting)timeout=std::min(timeout,timeoutAt(sliderSent+sliderMs));
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
                                 const auto result=WaitForMultipleObjects(arrived?2:3,events,FALSE,timeout);
                                 if(result==WAIT_OBJECT_0+2)arrived=true;
@@ -349,6 +466,7 @@ void PluginManager::run() {
                             status.state=PluginState::failed;
                             status.pid=0;
                             status.items.clear();
+                            status.panel.reset();
                             process.stop();
                             publish(status);
                         }
