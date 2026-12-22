@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include <unordered_map>
 
 namespace dx {
 enum class AppKind { application,settings,file,folder };
@@ -8,8 +9,20 @@ struct AppItem {
     AppKind kind{AppKind::application};
     std::wstring group;
 };
-std::vector<AppItem> startMenuApps(std::vector<AppItem> apps);
+struct StartMenuShortcut {
+    AppItem item;
+    std::wstring appId;
+};
+struct StartMenuScan {
+    std::vector<StartMenuShortcut> shortcuts;
+    std::vector<AppItem> folders;
+};
+// Reading the Start menu and listing installed apps do not depend on each other, so they can run together.
+StartMenuScan scanStartMenu();
+std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps);
 std::vector<AppItem> installedApps();
+// The applications a folder tile shows as its icon, up to four, for every folder that holds one.
+std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu);
 bool launchTarget(const std::wstring& target);
 HICON targetIcon(const std::wstring& target);
 }

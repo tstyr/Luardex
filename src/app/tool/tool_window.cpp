@@ -253,7 +253,8 @@ void App::drawTool(HDC dc,RECT rect) {
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
         L"再生中の情報をカプセルで表示します。",L"アクセス許可と履歴を管理します。",L"予報を表示する場所を選びます。",
         L"システムの使用状況を表示します。",L"キーボードでの操作を確認します。",L"描画と再生の設定を確認します。",
-        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。"};
+        L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。",
+        L"動き、部品、見た目を確かめる開発用の機能です。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
     surfaceText(dc,descriptions[page],{sidebar+p(23),p(61),rect.right-p(28),p(83)},smallFont,c.quiet);
     ui::fill(dc,{sidebar+p(23),p(91),rect.right-p(24),p(91)+1},c.line);

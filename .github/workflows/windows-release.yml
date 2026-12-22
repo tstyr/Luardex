@@ -4,15 +4,15 @@ on:
   push:
     branches: [main]
     paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
-    branches: [main]
+    branches: [main, 'codex/plugin-*']
+    # Nothing in the build or the tests reads the documents. Pushes to main still build every commit,
+    # because a release candidate needs a checked SHA on main.
     paths-ignore:
-      - '**/*.md'
-      - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:

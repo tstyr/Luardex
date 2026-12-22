@@ -37,6 +37,7 @@ void App::measureBar() {
     const auto previousTray=trayButtons;
     const auto previousIme=imeIndicator;
     const auto previousPlugins=pluginButtons;
+    const auto previousDebug=debugButton;
     const auto& media=snapshot.media;
     clock=clockText();
     auto clockCaption=clock;
@@ -58,7 +59,10 @@ void App::measureBar() {
     const int trayReserve = reserveTray ? p(38) : 0;
     const int imeWidth = imeJapanese && maximum - trayReserve >= p(clockWidth + iconButtonWidth + cfg.spacing * 2 + 32)
         ? p(32) : 0;
-    const int regularMaximum = maximum - trayReserve - imeWidth;
+    // The debug button keeps the right end, so it is reserved like the tray before the modules are placed.
+    const int debugWidth=debugButton.button&&debugMenuShown()&&
+        maximum-trayReserve-imeWidth>=p(clockWidth+iconButtonWidth*2+cfg.spacing*2)?p(iconButtonWidth):0;
+    const int regularMaximum = maximum - trayReserve - imeWidth - debugWidth;
     int total=p(cfg.spacing*2);
     for (size_t i=0;i<barItems.size();++i) {
         auto& item=barItems[i]; item.size=0;
@@ -80,11 +84,14 @@ void App::measureBar() {
     imeIndicator.size = imeWidth;
     total += imeWidth;
     total=measurePluginButtons(total,maximum);
-    total=measureTrayButtons(total,maximum);
+    total=measureTrayButtons(total,maximum-debugWidth);
+    debugButton.pos=total-p(cfg.spacing);
+    debugButton.size=debugWidth;
+    total+=debugWidth;
     if(motion.targetWidth()==total&&(!motion.active()||animationsEnabled())){
         const auto samePlacement=[](const auto& a,const auto& b){return a.pos==b.pos&&a.size==b.size;};
         const bool moved=!std::equal(previous.begin(),previous.end(),barItems.begin(),samePlacement)||
-            !samePlacement(previousIme,imeIndicator)||
+            !samePlacement(previousIme,imeIndicator)||!samePlacement(previousDebug,debugButton)||
             !std::equal(previousTray.begin(),previousTray.end(),trayButtons.begin(),samePlacement)||
             !std::equal(previousPlugins.begin(),previousPlugins.end(),pluginButtons.begin(),samePlacement);
         if(moved)layoutBar();
@@ -123,7 +130,8 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-surfaceStart);
     }
     struct Placement { HWND window; RECT bounds; UINT flags; };
-    std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+2> placements{};
+    // The modules, the plugin slots, the tray icons and their expander, the IME indicator and the debug button.
+    std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+3> placements{};
     size_t count{};
     RECT dirty{};
     constexpr UINT moveFlags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOCOPYBITS|SWP_NOREDRAW;
@@ -150,6 +158,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
     place(imeIndicator);
     for(const auto& item:pluginButtons)place(item);
     for(const auto& item:trayButtons)place(item);
+    place(debugButton);
     if(count){
         auto batch=BeginDeferWindowPos(static_cast<int>(count));
         for(size_t i=0;batch&&i<count;++i){

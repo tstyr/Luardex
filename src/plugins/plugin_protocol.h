@@ -1,15 +1,15 @@
 #pragma once
 #include "core/common.h"
-#include <optional>
+#include "../../sdk/cpp/luardex_wire.h"
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
 
 // JSON-RPC 2.0, one UTF-8 message per line over the plugin's standard input and output.
 namespace dx {
-inline constexpr size_t pluginLineBytes=64*1024;
-inline constexpr size_t pluginMaxItems=8;
-inline constexpr int pluginJsonDepth=32;
+inline constexpr size_t pluginLineBytes=luardex::wire::lineBytes;
+inline constexpr size_t pluginMaxItems=luardex::wire::maxItems;
+inline constexpr int pluginJsonDepth=luardex::wire::jsonDepth;
 
 // Looked at before the parser, so that its recursion is never given thousands of levels.
 bool pluginJsonTooDeep(std::string_view json);
@@ -20,13 +20,7 @@ std::string pluginUtf8(std::wstring_view text);
 std::string pluginRequest(int id,std::wstring_view method,const winrt::Windows::Data::Json::JsonObject& params);
 std::string pluginNotification(std::wstring_view method,const winrt::Windows::Data::Json::JsonObject& params);
 
-struct PluginMessage {
-    enum class Kind { response, failure, notification, request };
-    Kind kind{Kind::notification};
-    double id{};
-    std::wstring method;                                    // notification and request
-    winrt::Windows::Data::Json::JsonObject body{nullptr};   // result, error or params; never null
-};
+using PluginMessage = luardex::wire::Message;
 std::optional<PluginMessage> parsePluginMessage(std::string_view line);
 
 // What a plugin may ask to have drawn. The host draws it; a plugin never touches a window of the app.

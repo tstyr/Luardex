@@ -33,6 +33,7 @@
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
 #include "graphics/control_input.h"
+#include "app/debug/konami.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -62,21 +63,22 @@ inline constexpr int mediaTimelineTop=156;
 inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
 inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
 inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=24, gridInset=22, gridSearchTop=63;
+inline constexpr int gridMaxItems=40, gridInset=22, gridSearchTop=63;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
 inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
 // New pages go at the end: the others are referred to by number.
-inline const std::array<const wchar_t*,16> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー"};
-inline constexpr int pluginsPage=14, launcherPage=15;
+// The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
+inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
+inline constexpr int pluginsPage=14, launcherPage=15, debugPage=16;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
 inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
     Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,16> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
+inline constexpr std::array<Glyph,17> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
     Glyph::grid,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
-    Glyph::plus,Glyph::grid};
+    Glyph::plus,Glyph::grid,Glyph::bug};
 static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
 inline void fill(HDC dc, RECT rect, COLORREF color) {
     auto brush=CreateSolidBrush(color);
@@ -154,9 +156,15 @@ inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLOR
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 }
 inline constexpr int settingsSidebar = 206;
+inline bool containsText(std::wstring_view text,std::wstring_view needle) {
+    return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
+        static_cast<int>(text.size()),needle.data(),static_cast<int>(needle.size()),nullptr,nullptr,nullptr,0)>=0;
+}
+// The typed text itself is always searched; a well-known abbreviation such as "vscode" adds the full names.
 inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
-    return query.empty()||FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
-        static_cast<int>(text.size()),query.c_str(),static_cast<int>(query.size()),nullptr,nullptr,nullptr,0)>=0;
+    if(query.empty()||containsText(text,query))return true;
+    for(const auto term:abbreviationTerms(query))if(containsText(text,term))return true;
+    return false;
 }
 class App {
 public:
@@ -241,6 +249,19 @@ private:
         double offset{},from{},to{};
         std::vector<double> magnification, magnificationFrom;
         ULONGLONG magnificationStarted{};
+        // A reorder slides every button from its old place: start distances in slots, per button.
+        std::vector<double> slide;
+        ULONGLONG slideStarted{};
+        int slot{};
+        // While an app is dragged: the buttons in between make way (distance in slots, per button), and the
+        // dragged one follows the pointer (its place in slots).
+        std::vector<double> shift;
+        std::vector<std::wstring> order; // The order of apps that are not pinned, as just chosen by a drag.
+        double dragPos{};
+        int dragGrab{};
+        bool dragVisual{};
+        ULONGLONG dragFrame{};
+        int lifted{-1}; // The button that was raised above the others by a drag; it paints what it covers.
         int hovered{-1};
         ULONGLONG previewDue{};
         int dragItem{-1};
@@ -314,6 +335,9 @@ private:
     Tool toolType{Tool::settings};
     std::array<BarItem,9> barItems;
     BarItem imeIndicator;
+    // The right end of the bar while the debug menu is unlocked. Created in the development profile only.
+    BarItem debugButton;
+    debug::KonamiDetector konami;
     std::optional<bool> imeJapanese;
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
@@ -561,6 +585,7 @@ private:
     };
     void drawButton(const DRAWITEMSTRUCT& item,HWND parent);
     void drawDockButton(const ButtonPaint& paint);
+    void paintDockBeneath(const ButtonPaint& paint);
     void drawBarButton(const ButtonPaint& paint);
     void drawPluginButton(const ButtonPaint& paint);
     void drawWeatherButton(const ButtonPaint& paint);
@@ -602,6 +627,13 @@ private:
     void reorderDock(int from,int to);
     void audioChanged(HWND control);
     void openRoute(unsigned route);
+    // The debug menu exists in the development profile once the key sequence has unlocked it.
+    bool debugMenuShown() const { return dataProfile()==DataProfile::development&&cfg.debugMenu; }
+    int settingsPageCount() const { return static_cast<int>(pages.size())-(debugMenuShown()?0:1); }
+    bool watchDebugSequence(const MSG& msg);
+    void toggleDebugMenu();
+    void openDebugPage();
+    void drawDebugButton(const ButtonPaint& paint);
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
@@ -643,6 +675,17 @@ private:
     void indexApps();
     void refreshWindows();
     void layoutDock();
+    void placeDockButtons();
+    void placeDockButton(size_t button);
+    double dockSlideOffset(size_t button) const;
+    double dockButtonSlot(size_t button) const;
+    void beginDockDrag(HWND grabbed);
+    void moveDockDrag();
+    int endDockDrag();
+    int dockDragInsertion() const;
+    int dockDragLimit() const;
+    bool dockPinned(const std::wstring& exe) const;
+    int dockPinnedCount() const;
     void refreshDockVisibility();
     void selectDock(int at);
     void contextDock(int at);

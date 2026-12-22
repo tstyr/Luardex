@@ -1,6 +1,7 @@
 #include "core/common.h"
 #include "services/search_logic.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -32,6 +33,19 @@ int main() {
     likeIs(L"[%_]'",L"[[][%][_]]''","adjacent metacharacters");
     likeIs(L"^a-b]",L"^a-b]","characters that are special only inside a set");
     likeIs(L"会議_メモ",L"会議[_]メモ","Japanese text passes through");
+
+    const auto has=[](std::wstring_view query,std::wstring_view name){
+        const auto terms=abbreviationTerms(query);
+        return std::find(terms.begin(),terms.end(),name)!=terms.end();
+    };
+    require(has(L"vscode",L"Visual Studio Code"),"vscode abbreviates Visual Studio Code");
+    require(has(L"VSCode",L"Visual Studio Code"),"abbreviations ignore case");
+    require(has(L"vs code",L"Visual Studio Code"),"a spaced spelling reaches the same alias");
+    require(has(L" v s c ",L"Visual Studio Code"),"spaces inside the query are ignored");
+    require(has(L"ps",L"PowerShell")&&has(L"ps",L"Photoshop"),"an abbreviation may name several apps");
+    require(has(L"taskmgr",L"タスク マネージャー"),"localized names are offered too");
+    require(abbreviationTerms(L"vsco").empty(),"a partial abbreviation is only a substring search");
+    require(abbreviationTerms(L"").empty()&&abbreviationTerms(L"unknown").empty(),"no alias, no extra terms");
 
     // Kinds and targets identify a row; names may repeat.
     const std::vector<Row> first{{0,L"app-a"},{0,L"app-b"},{1,L"ms-settings:sound"}};

@@ -55,6 +55,10 @@ void App::settingsCommand(int id,int event) {
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         return;
     }
+    if(page==debugPage&&id==debugHideSetting){
+        if(debugMenuShown())toggleDebugMenu();
+        return;
+    }
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
@@ -170,6 +174,8 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
+        // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
+        next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
         syncTrayApps();
         if(write&&!cfg.replaceFile(file))
@@ -226,20 +232,10 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         break;
     }
     case appearanceFontChoice:{
+        // Installed faces are listed only when asked for, from the last row.
         const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
-        // Listed only while the choices are open, so nothing stays resident.
-        auto faces=ui::installedFaces(fontChoices);
-        if(faces.empty()){
-            log(L"Could not list installed fonts; offering the recommended faces");
-            faces.assign(fontChoices.begin(),fontChoices.end());
-        }
-        std::vector<SettingOption> options;
-        options.reserve(faces.size()+1);
-        for(auto& label:faces)options.push_back({std::move(label)});
-        const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==face;});
-        const int selected=static_cast<int>(current-options.begin());
-        // A saved face that is no longer installed stays visible and selected at the end.
-        if(current==options.end())options.push_back({std::wstring(face)});
+        int selected{};
+        auto options=fontOptions(face,std::vector<std::wstring>(fontChoices.begin(),fontChoices.end()),true,selected);
         openSettingChoices(id,std::move(options),selected);
         break;
     }
@@ -257,6 +253,21 @@ void App::selectSettingChoice(int optionIndex) {
     auto& popup=settingsChoicePopup;
     if(!popup.anchor||optionIndex<0||static_cast<size_t>(optionIndex)>=popup.options.size())return;
     const int id=GetDlgCtrlID(popup.anchor)-setting;
+    if(id==appearanceFontChoice&&popup.options[optionIndex].value==loadFontsOption){
+        // Enumerated now and dropped with the list, so nothing stays resident.
+        auto faces=ui::installedFaces(fontChoices);
+        if(faces.empty()){
+            log(L"Could not list installed fonts; offering the recommended faces");
+            faces.assign(fontChoices.begin(),fontChoices.end());
+        }
+        const std::wstring_view face=cfg.face.empty()?std::wstring_view(fontChoices.front()):cfg.face;
+        int selected{};
+        auto options=fontOptions(face,std::move(faces),false,selected);
+        // Reopened rather than refilled, so the longer list is placed again from the field.
+        closeSettingChoices();
+        openSettingChoices(id,std::move(options),selected);
+        return;
+    }
     const bool changed=optionIndex!=popup.selected;
     auto value=std::move(popup.options[optionIndex]);
     closeSettingChoices(true);

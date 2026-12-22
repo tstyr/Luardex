@@ -84,7 +84,7 @@ void checkProtocol() {
         return message && message->kind == expected;
     };
     require(kind(R"({"jsonrpc":"2.0","id":1,"result":{}})", Kind::response), "response");
-    require(kind(R"({"jsonrpc":"2.0","id":1,"error":{"code":1}})", Kind::failure), "failure");
+    require(kind(R"({"jsonrpc":"2.0","id":1,"error":{"code":1,"message":"Failure"}})", Kind::failure), "failure");
     require(kind(R"({"jsonrpc":"2.0","method":"log","params":{}})", Kind::notification), "notification");
     require(kind(R"({"jsonrpc":"2.0","id":7,"method":"x"})", Kind::request), "request");
     for (const auto* line : {"", "x", "[]", R"({"id":1,"result":{}})", R"({"jsonrpc":"2.0"})",
@@ -111,6 +111,42 @@ void checkProtocol() {
              LR"({"items":[{"type":"text","text":"a\nb"}]})",
              LR"({"items":[{},{},{},{},{},{},{},{},{}]})"})
         require(!items(json), "an invalid item list was accepted");
+}
+
+void checkWireFixtures(const fs::path& folder) {
+    for (bool valid : {true, false}) {
+        std::ifstream input(folder / (valid ? L"valid.jsonl" : L"invalid.jsonl"), std::ios::binary);
+        require(input.is_open(), "wire fixture missing");
+        unsigned count = 0;
+        for (std::string line; std::getline(input, line); ++count) {
+            const auto parsed = parsePluginMessage(line);
+            require(parsed.has_value() == valid && luardex::wire::parse(line).has_value() == valid,
+                "wire fixture row " + std::to_string(count + 1));
+            if (parsed && parsed->kind == PluginMessage::Kind::response && parsed->body.HasKey(L"items")) {
+                std::wstring error;
+                require(parsePluginItems(parsed->body, error).has_value(), "wire render fixture");
+            }
+        }
+        require(count > 0, "wire fixture was empty");
+    }
+    const std::string prefix = R"({"jsonrpc":"2.0","method":"unknown","params":{"text":")";
+    const std::string suffix = R"("}})";
+    const auto boundary = prefix + std::string(pluginLineBytes - prefix.size() - suffix.size(), 'a') + suffix;
+    require(parsePluginMessage(boundary + "\r") && !parsePluginMessage(boundary + " "), "wire frame byte boundary");
+    require(!parsePluginMessage(prefix + "\xc0\xaf" + suffix), "invalid UTF-8");
+    require(!parsePluginMessage("\xef\xbb\xbf" + boundary), "wire BOM");
+    std::wstring supplementary;
+    for (int index = 0; index < 64; ++index) supplementary += L"\U0001F44B";
+    JsonObject text, result;
+    winrt::Windows::Data::Json::JsonArray items;
+    text.SetNamedValue(L"type", JsonValue::CreateStringValue(L"text"));
+    items.Append(text);
+    result.SetNamedValue(L"items", items);
+    std::wstring error;
+    text.SetNamedValue(L"text", JsonValue::CreateStringValue(supplementary));
+    require(parsePluginItems(result, error).has_value(), "supplementary UTF-16 boundary");
+    text.SetNamedValue(L"text", JsonValue::CreateStringValue(supplementary + L"x"));
+    require(!parsePluginItems(result, error), "supplementary UTF-16 overflow");
 }
 
 struct Fixture {
@@ -189,7 +225,7 @@ void checkFailures(const Fixture& fixture) {
         require(ticks() - before < 5000, "stop with a pipe end held elsewhere");
         CloseHandle(reinterpret_cast<HANDLE>(static_cast<uintptr_t>(std::wcstoull(lines[0].c_str(), nullptr, 10))));
     }
-    for (const auto* mode : {"exit-mid", "hang", "garbage", "long-line", "bad-items", "huge-number", "chatty"}) {
+    for (const auto* mode : {"exit-mid", "hang", "garbage", "long-line", "bad-id", "bad-items", "huge-number", "chatty"}) {
         PluginProcess plugin(fixture.make(mode), quick());
         require(plugin.start(), std::string("start: ") + mode);
         const DWORD pid = plugin.processId();
@@ -306,8 +342,8 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         fs::copy_file(testPlugin, root / mode / "plugin.exe", fs::copy_options::overwrite_existing);
         write(root / mode / "mode.txt", mode);
         auto text = manifest(std::string("test.manager.") + mode);
-        // Never asked to draw, so only its process ending can tell the manager that the orphan has gone.
-        if (std::string_view(mode) == "orphan" || std::string_view(mode) == "widget")
+        // A widget-only manifest remains valid at the host layer.
+        if (std::string_view(mode) == "widget")
             text.replace(text.find("\"topbar\""), 8, "\"widget\"");
         write(root / mode / "plugin.json", text);
     }
@@ -380,7 +416,7 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
         manager.press(L"test.manager.counting", L"go");
         require(settled([&] { return shows(L"test.manager.counting", L"2"); }), "manager: a second press did not arrive");
 
-        // Every kind of item comes through, and a plugin without a top bar part runs without one.
+        // Every kind of item comes through, and a plugin without a top bar part is reported as unsupported.
         manager.setEnabled({L"test.manager.ok", L"test.manager.mixed", L"test.manager.widget"});
         require(settled([&] {
             const auto status = find(L"test.manager.mixed");
@@ -391,7 +427,7 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
             mixed[2].type == PluginItemType::number && mixed[2].value == 42.5 && mixed[2].text == L"ms" &&
             mixed[2].color == RGB(0x20, 0xC0, 0x60) && mixed[3].type == PluginItemType::button,
             "manager: an item lost something on the way");
-        require(settled([&] { return is(L"test.manager.widget", PluginState::running); }) &&
+        require(settled([&] { return is(L"test.manager.widget", PluginState::failed); }) &&
             find(L"test.manager.widget")->items.empty(), "manager: a widget-only plugin was given a top bar part");
 
         manager.setEnabled({L"test.manager.ignore-shutdown"});
@@ -403,7 +439,7 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 6, "expected: test-plugin hello counter samples-folder scratch-folder");
+    require(argc == 7, "expected: test-plugin hello counter samples-folder scratch-folder wire-fixture-folder");
     winrt::init_apartment();
     const fs::path scratch{argv[5]};
     std::error_code error;
@@ -411,6 +447,7 @@ int wmain(int argc, wchar_t** argv) {
     fs::create_directories(scratch);
     checkManifests(scratch / L"manifests");
     checkProtocol();
+    checkWireFixtures(argv[6]);
     const Fixture fixture{argv[1], scratch / L"modes"};
     checkWellBehaved(fixture);
     checkFailures(fixture);

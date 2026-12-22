@@ -20,6 +20,8 @@ ctest --preset win-x64-release
 
 Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。
 
+標準ライブラリと Windows のヘッダーはプリコンパイル済みヘッダーにまとめています。各ソースには、使うヘッダーの `#include` をこれまでどおり書きます。書き漏れは、別のビルド先で `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` を指定してビルドすると確認できます。
+
 開発版を起動する前に稼働中の Luardex を終了してください。同じ Windows セッションでは単一インスタンスを共有します。設定を隔離する場合は下の開発プロファイルを使います。ソース構造と担当範囲は [アーキテクチャ](docs/architecture.md) を参照してください。
 
 ## 開発プロファイル
@@ -53,7 +55,9 @@ git pull --ff-only
 git switch -c fix/2-animation-performance
 ```
 
-ブランチ名の例は `feat/media-panel`、`fix/3-mixed-dpi`、`refactor/settings-controller`、`perf/rendering`、`docs/development-guide`、`chore/github-infrastructure`、`test/recovery` です。
+ブランチ名は `種類/短い説明`、Issue があるときは `種類/Issue番号-短い説明` とします。種類は `feature`、`fix`、`refactor`、`docs`、`test`、`chore` から主目的に合うものを選びます。性能改善は、不具合の解消なら `fix`、振る舞いを保つ改善なら `refactor` とします。コミットの `type` は下の書式に従うため、機能追加のブランチは `feature/`、コミットは `feat` になります。
+
+例は `feature/media-panel`、`fix/3-mixed-dpi`、`refactor/settings-controller`、`docs/development-guide`、`chore/github-infrastructure`、`test/recovery` です。
 
 ## コミットメッセージ
 
@@ -100,7 +104,7 @@ Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 
 
 配布の基準は Git タグと GitHub Releases のプレリリースです。ローカル生成物は `work/`、配布物は `outputs/` に置きます。リリース前に変更履歴、要求台帳、テスト結果と既知の問題を確認します。 [リリース手順](docs/github-maintenance.md#リリース)
 
-CI は、ビルドと CTest が通ると同じ ZIP と SHA-256 を成果物 `portable-x64-<コミット>` として 14 日間保存します（未署名の確認用で、リリースではありません。fork からの PR では作りません）。
+CI は、ビルドと CTest が通ると同じ ZIP と SHA-256 を成果物 `portable-x64-<コミット>` として 14 日間保存します（未署名の確認用で、リリースではありません。fork からの PR では作りません）。文書（`docs/` と `*.md`）だけを変更した PR では CI を省き、main への push では毎回実行します。
 
 x64 Release をビルドした後、ポータブル ZIP と SHA-256 を生成します。
 
