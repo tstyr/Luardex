@@ -259,6 +259,7 @@ struct App::SettingsPageBuilder {
         note(L"設定とは別のウィンドウで開きます。",32);
         change(L"アニメーション確認",L"開く",debugAnimationSetting);
         change(L"UI コンポーネント",L"開く",debugComponentsSetting);
+        change(L"プラグインの画面部品",L"開く",debugViewsSetting);
         change(L"見た目エディタ",L"開く",debugAppearanceSetting);
         group(L"デバッグメニュー");
         note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);

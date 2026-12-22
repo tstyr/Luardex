@@ -55,6 +55,7 @@
 #include <unordered_map>
 #include "app/panels/weather_art.h"
 #include "app/panels/weather_chart.h"
+#include "app/panels/plugin_view_pane.h"
 
 // Defined by <oleacc.h>. weather_ui.cpp includes it after <initguid.h>.
 struct IAccPropServices;
@@ -154,6 +155,11 @@ inline int mediaSliderValue(long long position,long long length) {
     return length>0?static_cast<int>(std::lround(mediaSliderMax*(static_cast<double>(position)/length))):0;
 }
 inline RECT symbolAt(int x,int y,int s) {return {x,y,x+s,y+s};}
+// The line of a slider inside its control, inset by pad at both ends.
+inline RECT sliderTrack(RECT area,int pad,int line) {
+    const int middle=height(area)/2;
+    return {pad,middle-line/2,area.right-pad,middle+line/2+1};
+}
 inline Glyph networkGlyph(const RadioStatus& radio) {return radio.usesEthernet()?Glyph::ethernet:Glyph::wifi;}
 inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
@@ -745,6 +751,28 @@ private:
     int debugSectionHeight() const;
     Palette debugSectionPalette(int section) const;
     bool debugSectionLight(int section) const;
+    // Views plugins describe (app/panels/plugin_view_pane.cpp).
+    ViewMetrics viewMetrics() const;
+    void drawViewPart(HDC dc,const ViewNode& node,RECT area,const ViewPartState& state) const;
+    bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
+    void showView(PluginViewPane& pane,ViewNode root);
+    void layoutViewPane(PluginViewPane& pane);
+    void scrollViewPane(PluginViewPane& pane,int to);
+    void revealViewControl(PluginViewPane& pane,HWND control);
+    bool viewPaneKey(PluginViewPane& pane,const MSG& msg);
+    static LRESULT CALLBACK viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    LRESULT viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    // The plugin part window of the debug menu (app/debug/plugin_view_window.cpp).
+    HWND debugViews{};
+    PluginViewPane debugViewPane;
+    bool debugViewContrast{};
+    double debugViewLevel{40};
+    bool debugViewOn{true};
+    std::wstring debugViewChosen{L"notes"},debugViewNote;
+    void showDebugViews();
+    void rebuildDebugViews();
+    static LRESULT CALLBACK debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     // The appearance editor of the debug menu (app/debug/appearance_window.cpp).
     HWND debugAppearance{};
     bool debugEditLight{};

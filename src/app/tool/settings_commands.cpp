@@ -69,6 +69,7 @@ void App::settingsCommand(int id,int event) {
     }
     if(page==debugPage&&id==debugAnimationSetting){showDebugAnimation();return;}
     if(page==debugPage&&id==debugComponentsSetting){showDebugComponents();return;}
+    if(page==debugPage&&id==debugViewsSetting){showDebugViews();return;}
     if(page==debugPage&&id==debugAppearanceSetting){showDebugAppearance();return;}
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
