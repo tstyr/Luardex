@@ -36,6 +36,7 @@ void App::syncSurface(HWND target) {
 }
 
 void App::material() {
+    gridPictures.clear(); // Drawn in the colours until now.
     DWORD transparency=1,size=sizeof(transparency);
     HIGHCONTRASTW high{sizeof(high)};
     SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0);

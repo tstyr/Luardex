@@ -156,11 +156,22 @@ bool App::handleGridWheel(const MSG& msg) {
     UINT lines=3;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
     if(!lines)return true;
-    const auto step=lines==WHEEL_PAGESCROLL?gridLayout.height:
-        static_cast<int>(std::min(12u,lines))*std::max(1,gridLayout.rowHeight/4);
-    const auto delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
-    if(gridScrollStarted&&((gridScrollTarget-gridOffset>0)==(delta>0)))gridScrollTarget=gridOffset;
-    gridWheelRemainder+=delta*step;
+    const int delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
+    if(!delta)return true;
+    // One row a notch, whatever the number of text lines set in Windows.
+    const int rows=lines==WHEEL_PAGESCROLL?std::max(1,gridLayout.height/gridLayout.rowHeight):1;
+    if((gridWheelRemainder>0)!=(delta>0))gridWheelRemainder=0;
+    if(gridScrollMotion.active&&(gridScrollTarget-gridOffset>0)==(delta>0)){
+        // Turned back on the way: answer at once, from the place on screen.
+        gridScrollTarget=gridOffset;stopGridScroll();
+    }
+    if(delta%WHEEL_DELTA==0){
+        gridWheelRemainder=0;
+        scrollGrid(gridLayout.rowStop(gridScrollTarget,-delta/WHEEL_DELTA*rows),true);
+        return true;
+    }
+    // Touchpads and finer wheels send parts of a notch, which move the list by as much of a row.
+    gridWheelRemainder+=delta*rows*gridLayout.rowHeight;
     const int movement=gridWheelRemainder/WHEEL_DELTA;
     gridWheelRemainder%=WHEEL_DELTA;
     if(movement)scrollGrid(gridScrollTarget-movement,true);

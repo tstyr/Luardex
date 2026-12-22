@@ -79,7 +79,6 @@ void App::timer(UINT_PTR id) {
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
     case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
-    case launcherScrollTimer:animateGridScroll();break;
     case spectrumTimer:refreshSpectrum();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
@@ -298,6 +297,8 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             surfaceText(item.hDC,reinterpret_cast<const wchar_t*>(item.itemData),area,font,c.text);
         }else if(item.CtlType==ODT_LISTBOX){
             drawList(item,hwnd);
+        }else if(hwnd==gridViewport&&toolType==Tool::apps){
+            paintGridTile(item);
         }else{
             auto* trace=hwnd==bar?capsuleTrace.get():hwnd==dropdown?dropdownTrace.get():nullptr;
             auto* sample=trace?trace->currentFrame():nullptr;
@@ -305,7 +306,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
                 auto frame=item;
                 frame.hDC=output;
-                if(toolType==Tool::apps&&(hwnd==gridViewport||(hwnd==tool&&item.CtlID>=gridRecentId&&item.CtlID<gridRecentId+gridRecentButtons.size())))
+                if(toolType==Tool::apps&&hwnd==tool&&item.CtlID>=gridRecentId&&item.CtlID<gridRecentId+gridRecentButtons.size())
                     drawGridItem(frame);
                 else drawButton(frame,hwnd);
             });
@@ -511,8 +512,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             switch(LOWORD(w)){
             case SB_TOP:next=0;break;
             case SB_BOTTOM:next=gridLayout.maximum();break;
-            case SB_LINEUP:next-=gridLayout.rowHeight/2;break;
-            case SB_LINEDOWN:next+=gridLayout.rowHeight/2;break;
+            case SB_LINEUP:next=gridLayout.rowStop(gridOffset,-1);break;
+            case SB_LINEDOWN:next=gridLayout.rowStop(gridOffset,1);break;
             case SB_PAGEUP:next-=gridLayout.height;break;
             case SB_PAGEDOWN:next+=gridLayout.height;break;
             case SB_THUMBTRACK:case SB_THUMBPOSITION:next=info.nTrackPos;break;
@@ -784,7 +785,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             gridButtons.clear();gridMatches.clear();gridRecent.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
-            gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);gridMenuOpen=false;results.clear();
+            stopGridScroll();gridMenuOpen=false;results.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();
