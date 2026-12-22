@@ -45,6 +45,15 @@ target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore msimg32)
+# Parsing these headers takes most of the compile time. List only headers from outside the project, so
+# editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
+# Sources still include what they use: configure with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON to check.
+target_precompile_headers(DesktopExtension PRIVATE
+  <windows.h> <windowsx.h> <shellapi.h> <shlobj.h> <shobjidl.h> <shlwapi.h> <commctrl.h> <dwmapi.h> <gdiplus.h>
+  <wrl/client.h>
+  <algorithm> <array> <chrono> <filesystem> <fstream> <functional> <memory> <mutex> <optional> <string>
+  <string_view> <thread> <unordered_map> <vector>
+  <winrt/Windows.Foundation.h> <winrt/Windows.Foundation.Collections.h> <winrt/Windows.Data.Json.h>)
 
 
 include(CTest)
@@ -272,6 +281,16 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0")
   set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
+
+  # Share the app's precompiled header. It only fits targets built with the same definitions and options.
+  # The sample plugins stay out: they are built the way a plugin author builds them.
+  foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
+      SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
+      GuardScenario DataScenario ConfigScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
+      PluginScenario)
+    target_compile_options(${shared_target} PRIVATE /permissive- /EHsc)
+    target_precompile_headers(${shared_target} REUSE_FROM DesktopExtension)
+  endforeach()
 endif()
 
 
