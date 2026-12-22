@@ -28,8 +28,6 @@ bool App::contextLauncher(HWND button,POINT position) {
     const AppItem* entry=nullptr;
     if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<results.size())
         entry=&results[id-gridItemId];
-    if(parent==tool&&id>=gridRecentId&&static_cast<size_t>(id-gridRecentId)<gridRecent.size())
-        entry=&gridRecent[id-gridRecentId];
     if(!entry||entry->kind!=AppKind::application)return false;
     const auto app=*entry;
     const auto favorite=std::find_if(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),

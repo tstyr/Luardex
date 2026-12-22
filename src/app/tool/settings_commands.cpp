@@ -45,7 +45,8 @@ void App::settingsCommand(int id,int event) {
     if((id>=90&&id<=93)||!buttonPressed(event))return;
     // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
     const int wasToggle=settingToggleState(id);
-    if(page==launcherPage&&id>=launcherListSetting&&id<=launcherFavoritesSetting){
+    if(page==launcherPage&&id>=launcherListSetting&&id<=launcherForgetSetting){
+        if(id==launcherForgetSetting){forgetLauncherUses();return;}
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
             if(tool&&toolType==Tool::apps){
@@ -57,6 +58,9 @@ void App::settingsCommand(int id,int event) {
         }
         if(id==launcherListSetting)cfg.launcherList=!cfg.launcherList;
         if(id==launcherRecentSetting)cfg.launcherRecent=!cfg.launcherRecent;
+        if(id==launcherPinnedSetting)cfg.launcherPinned=!cfg.launcherPinned;
+        if(id==launcherFrequentSetting)cfg.launcherFrequent=!cfg.launcherFrequent;
+        if(id==launcherAllSetting)cfg.launcherAll=!cfg.launcherAll;
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);

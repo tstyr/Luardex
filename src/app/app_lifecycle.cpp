@@ -209,29 +209,59 @@ bool App::handleGridKey(const MSG& msg) {
         if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
         return true;
     }
+    const auto headed=std::find(gridHeadings.begin(),gridHeadings.end(),msg.hwnd);
+    if(msg.hwnd&&headed!=gridHeadings.end()){
+        const auto kind=static_cast<int>(headed-gridHeadings.begin());
+        if(key==VK_RETURN){
+            if(!(msg.lParam&(1LL<<30)))toggleGridSection(kind);
+            return true;
+        }
+        if(key!=VK_DOWN&&key!=VK_UP)return false;
+        const auto section=std::find_if(gridSections.begin(),gridSections.end(),
+            [kind](const GridSection& entry){return entry.kind==kind;});
+        if(section==gridSections.end())return false;
+        if(key==VK_UP&&!section->first){SetFocus(find);return true;}
+        if(key==VK_DOWN&&section->first>=gridMatches.size())return true;
+        focusGridItem(key==VK_UP?section->first-1:section->first);
+        return true;
+    }
     const int count=static_cast<int>(gridMatches.size());
     if(count==0)return false;
     const int at=static_cast<int>(gridFirst+(tile?slot:0));
-    const int pageStep=std::max(1,gridLayout.height/gridLayout.rowHeight)*gridLayout.columns;
-    int selected=at;
-    if(key==VK_PRIOR||key==VK_NEXT)selected+=key==VK_PRIOR?-pageStep:pageStep;
+    int selected=std::min(at,count-1);
+    // Up and down keep the column, across headings and rows that are not full.
+    const auto vertical=[&](bool down,int rows){
+        for(int row=0;row<rows;++row){
+            const auto next=gridLayout.step(static_cast<size_t>(selected),down);
+            if(!next){
+                if(rows>1)selected=down?count-1:0;
+                return row>0;
+            }
+            selected=static_cast<int>(*next);
+        }
+        return true;
+    };
+    if(key==VK_PRIOR||key==VK_NEXT)vertical(key==VK_NEXT,std::max(1,gridLayout.height/gridLayout.rowHeight));
     else if(tile){
         switch(key){
         case VK_LEFT:--selected;break;
         case VK_RIGHT:++selected;break;
         case VK_UP:
-            if(at<gridLayout.columns){SetFocus(find);return true;}
-            selected-=gridLayout.columns;break;
-        case VK_DOWN:selected+=gridLayout.columns;break;
+            if(!vertical(false,1)){SetFocus(find);return true;}
+            break;
+        case VK_DOWN:vertical(true,1);break;
         case VK_HOME:selected=0;break;
         case VK_END:selected=count-1;break;
         default:return false;
         }
     }else if(key!=VK_DOWN||msg.hwnd!=find)return false;
-    const auto next=static_cast<size_t>(std::clamp(selected,0,count-1));
-    scrollGrid(gridLayout.reveal(next,gridOffset),false);
-    if(next>=gridFirst&&next-gridFirst<results.size())SetFocus(gridButtons[next-gridFirst]);
+    focusGridItem(static_cast<size_t>(std::clamp(selected,0,count-1)));
     return true;
+}
+
+void App::focusGridItem(size_t at) {
+    scrollGrid(gridLayout.reveal(at,gridOffset),false);
+    if(at>=gridFirst&&at-gridFirst<results.size())SetFocus(gridButtons[at-gridFirst]);
 }
 
 bool App::handleSearchKey(const MSG& msg) {
