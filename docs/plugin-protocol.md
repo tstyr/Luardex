@@ -17,7 +17,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- | --- |
 | トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |
 | 展開パネル | `contributes: ["topbar","panel"]` | render / action / panel.opened / panel.closed | ボタンから開くパネルに表示・操作対応 |
-| ウィジェット | `contributes: ["widget"]` と `widgets` 定義 | render / action / widget.shown / widget.hidden | 本体の画面は未対応。topbar のない個体は起動を保留 |
+| ウィジェット | `contributes: ["widget"]` と `widgets` 定義 | render / action / widget.shown / widget.hidden | 設定で置いたものをデスクトップに表示・操作対応 |
 | テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
 | 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
 | メディア・ウィンドウ | `events:media`、`events:window` | 低レベルの event の権限を認識 | 配送なし |
@@ -32,7 +32,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -147,7 +147,7 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 ## ウィジェット
 
-デスクトップに置く小さな画面を宣言します。本体の画面（配置と編集）はまだありません。`features` に `widget` がない本体は、下の `render`・通知を送りません。今の版で使えるのは、宣言の確認と、CLI の `smoke` での描画の確認です。ウィジェットを置けることが必要なプラグインは、`requires` に `widget` と `native-ui` を書いてください。
+デスクトップに置く小さな画面を宣言します。`features` に `widget` がない本体は、下の `render`・通知を送りません。ウィジェットを置けることが必要なプラグインは、`requires` に `widget` と `native-ui` を書いてください。全体の例は [sdk/templates/cpp-widgets](../sdk/templates/cpp-widgets/README.md) です。
 
 確認画面の承認には、宣言したウィジェットの id も記録します。ウィジェットを足したり id を変えたりすると、もう一度確認します。
 
@@ -167,10 +167,19 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 - 画面に出ると `widget.shown`、続けて `render`（`target:"widget"`）を送ります。結果は「ビュー」の形です。`settings` は定義があるときだけ付き、`settings.changed` の data と同じ `{schemaVersion, values}` です。
 - 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。
-- 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。
+- 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。直前と同じビューを返したときは画面を描き直さないので、値は表示の細かさに丸めてください。
 - 操作は `action` で `{id, widget, value?, item?}` として届きます。扱いは展開パネルと同じです。
 - 画面に出すのは、本体全体で 8 個までです。
 - 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。
+
+本体での扱い:
+
+- 有効にしたプラグインの設定に、ウィジェットごとの「デスクトップに置く」「表示」と、`settings` があれば「ウィジェットの設定」を出します。置いた場所は画面の右上から空いている所を選び、本体の設定に保存します。設定の読み込み（インポート）は置いたウィジェットを変えません。初期化は外します。
+- 通常のウィンドウより後ろ、デスクトップアイコンより前に表示します。操作できる部品があるときだけクリックを受け取り、ないときはアイコンへ通します。クリックしても使用中のウィンドウのフォーカスは移りません。
+- 幅と高さは宣言の値です。高さに収まらない部品は切れ、一覧はスクロールせず先頭から 6 行までを描きます。
+- 全画面アプリ、ロック、画面オフ、スリープの間と、セーフモードでは表示せず、`render` を要求しません。最大化したウィンドウの後ろにある間は要求します。
+- 複数の画面では、主画面の表示倍率で描きます。
+- ウィジェットのウィンドウは Explorer のデスクトップに属するため、本体の UI スレッドが止まるとデスクトップの操作も待たされることがあります。本体の UI スレッドはプラグインを待ちません。
 
 C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, shown)` で表示の開始と終了を受け取ります。`input` の `widget` に操作されたウィジェットが入ります。
 

@@ -19,5 +19,6 @@ void keepSavedHistory(const Config& stored, Config& next) {
 }
 void keepPluginChoice(const Config& current, Config& imported) {
     imported.plugins = current.plugins;
+    imported.pluginWidgets = current.pluginWidgets; // Where they are on this desktop, and their settings.
 }
 }

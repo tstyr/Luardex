@@ -24,6 +24,65 @@ std::vector<std::wstring> readStrings(const JsonObject& json, const wchar_t* key
     }
     return result;
 }
+std::wstring shortText(const JsonObject& json, const wchar_t* key, size_t most) {
+    if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::String) return {};
+    std::wstring text{json.GetNamedString(key)};
+    return text.size() > most ? std::wstring{} : text;
+}
+int numberOr(const JsonObject& json, const wchar_t* key, int otherwise, int low, int high) {
+    if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::Number) return otherwise;
+    return static_cast<int>(std::clamp(json.GetNamedNumber(key), static_cast<double>(low), static_cast<double>(high)));
+}
+// An entry that cannot be used is left out rather than making the whole file unreadable.
+std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json) {
+    std::vector<PluginWidgetPlacement> result;
+    if (!json.HasKey(L"pluginWidgets")) return result;
+    for (const auto& value : json.GetNamedArray(L"pluginWidgets")) {
+        if (result.size() == pluginPlacementLimit) break;
+        if (value.ValueType() != JsonValueType::Object) continue;
+        const auto entry = value.GetObject();
+        PluginWidgetPlacement placed;
+        placed.plugin = shortText(entry, L"plugin", 64);
+        placed.widget = shortText(entry, L"widget", 32);
+        if (placed.plugin.empty() || placed.widget.empty()) continue;
+        if (std::any_of(result.begin(), result.end(), [&](const PluginWidgetPlacement& other) {
+                return other.plugin == placed.plugin && other.widget == placed.widget;
+            })) continue;
+        placed.monitor = shortText(entry, L"monitor", 512);
+        placed.x = numberOr(entry, L"x", 0, -32000, 32000);
+        placed.y = numberOr(entry, L"y", 0, -32000, 32000);
+        placed.width = numberOr(entry, L"width", 240, 120, 480);
+        placed.height = numberOr(entry, L"height", 120, 48, 480);
+        placed.visible = !entry.HasKey(L"visible") || entry.GetNamedValue(L"visible").ValueType() != JsonValueType::Boolean ||
+            entry.GetNamedBoolean(L"visible");
+        if (entry.HasKey(L"settings") && entry.GetNamedValue(L"settings").ValueType() == JsonValueType::Object) {
+            const std::wstring settings{entry.GetNamedObject(L"settings").Stringify()};
+            if (settings.size() <= 4096) placed.settings = settings;
+        }
+        result.push_back(std::move(placed));
+    }
+    return result;
+}
+JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
+    JsonArray result;
+    for (const auto& placed : input) {
+        JsonObject entry;
+        const auto text = [&](const wchar_t* key, const std::wstring& value) {
+            entry.SetNamedValue(key, JsonValue::CreateStringValue(value));
+        };
+        const auto number = [&](const wchar_t* key, int value) {
+            entry.SetNamedValue(key, JsonValue::CreateNumberValue(value));
+        };
+        text(L"plugin", placed.plugin); text(L"widget", placed.widget); text(L"monitor", placed.monitor);
+        number(L"x", placed.x); number(L"y", placed.y); number(L"width", placed.width); number(L"height", placed.height);
+        entry.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(placed.visible));
+        JsonObject settings;
+        if (!placed.settings.empty() && JsonObject::TryParse(placed.settings, settings))
+            entry.SetNamedValue(L"settings", settings);
+        result.Append(entry);
+    }
+    return result;
+}
 Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
     if (version != 0 && version != 1) throw hresult_invalid_argument();
@@ -77,6 +136,7 @@ Config interpret(const JsonObject& json) {
     c.launcherSpeed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherSpeed",c.launcherSpeed),60.0,160.0));
     c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
     c.plugins = readStrings(json, L"enabledPlugins", 32);
+    c.pluginWidgets = readPlacements(json);
     c.debugMenu = json.GetNamedBoolean(L"debugMenu", c.debugMenu);
     if (json.HasKey(L"modules")) {
         c.modules.clear();
@@ -129,6 +189,7 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"launcherSpeed",JsonValue::CreateNumberValue(c.launcherSpeed));
     json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
+    json.SetNamedValue(L"pluginWidgets", placements(c.pluginWidgets));
     flag(L"debugMenu", c.debugMenu);
     return to_string(json.Stringify()) + "\n";
 }

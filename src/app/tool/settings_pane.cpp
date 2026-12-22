@@ -273,12 +273,17 @@ struct App::SettingsPageBuilder {
     }
 
     void pluginSettings(const PluginManifest& manifest) {
-        app.pluginEditDefinition=manifest.settings;
         const auto current=loadPluginValues(dataPath(),manifest);
         if(current.recovered)note(L"設定の一部を既定値またはバックアップから復旧しました。",44);
+        settingsFields(*manifest.settings,current.values);
+    }
+
+    // The editor of a plugin's settings or of one placed widget's.
+    void settingsFields(const PluginSettings& definition,const std::vector<PluginValue>& values) {
+        app.pluginEditDefinition=definition;
         int fieldIndex=0;
-        for(const auto& field:manifest.settings->fields){
-            const auto& value=current.values[static_cast<size_t>(fieldIndex)];
+        for(const auto& field:definition.fields){
+            const auto& value=values[static_cast<size_t>(fieldIndex)];
             const int id=pluginValue+fieldIndex++;
             const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
                 field.type==PluginField::Type::number?L"（数値）":L"");
@@ -307,10 +312,31 @@ struct App::SettingsPageBuilder {
         add(49,SettingsColumns::equal,true,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
     }
 
+    void pluginWidget(const std::wstring& plugin,const PluginWidget& widget) {
+        if(app.pluginWidgetRows.size()>=static_cast<size_t>(pluginWidgetRowLimit))return;
+        const int row=static_cast<int>(app.pluginWidgetRows.size());
+        app.pluginWidgetRows.emplace_back(plugin,widget.id);
+        const auto placed=std::find_if(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
+            [&](const PluginWidgetPlacement& each){return each.plugin==plugin&&each.widget==widget.id;});
+        const bool on=placed!=app.cfg.pluginWidgets.end();
+        toggle((widget.name+L"をデスクトップに置く").c_str(),pluginWidgetPlace+row,on);
+        if(!on)return;
+        toggle((widget.name+L"を表示").c_str(),pluginWidgetShow+row,placed->visible);
+        if(!widget.settings)return;
+        if(app.pluginEditId!=plugin||app.pluginEditWidget!=widget.id){
+            change(widget.name.c_str(),L"ウィジェットの設定",pluginWidgetEdit+row);
+            return;
+        }
+        winrt::Windows::Data::Json::JsonObject stored;
+        if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed->settings,stored))stored={};
+        settingsFields(*widget.settings,pluginValuesFrom(*widget.settings,stored));
+    }
+
     void plugins() {
         group(L"プラグイン");
         note(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",50);
         app.pluginRows.clear();
+        app.pluginWidgetRows.clear();
         if(app.safe){
             note(L"セーフモードではプラグインを起動しません。",32);
             return;
@@ -340,9 +366,10 @@ struct App::SettingsPageBuilder {
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
             if(manifest&&manifest->settings){
-                if(app.pluginEditId==id)pluginSettings(*manifest);
+                if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else change(name.c_str(),L"個別設定",editId);
             }
+            if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
         };
         for(const auto& result:found)
             if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
@@ -369,6 +396,7 @@ void App::buildSettings() {
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
     if(page!=pluginsPage)pluginEditId.clear();
+    if(pluginEditId.empty())pluginEditWidget.clear();
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();
     find=child(tool,L"EDIT",L"",setting+90,40,55,145,30,WS_TABSTOP|ES_AUTOHSCROLL);

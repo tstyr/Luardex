@@ -34,7 +34,7 @@ add_executable(DesktopExtension WIN32
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
-  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/debug/plugin_view_window.cpp
+  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
@@ -323,17 +323,27 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>")
   set_tests_properties(plugin-panel-sample PROPERTIES TIMEOUT 60)
   set_tests_properties(plugin-view PROPERTIES TIMEOUT 60)
+  # The widget template, checked the same way.
+  add_executable(LuardexWidgetPlugin sdk/templates/cpp-widgets/main.cpp)
+  set_target_properties(LuardexWidgetPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/WidgetSample/$<CONFIG>")
+  add_custom_command(TARGET LuardexWidgetPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-widgets/plugin.json" "$<TARGET_FILE_DIR:LuardexWidgetPlugin>")
+  add_test(NAME plugin-widget-sample COMMAND LuardexPluginTool smoke --plugin-dir
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/WidgetSample/$<CONFIG>")
+  set_tests_properties(plugin-widget-sample PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
   foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
-      LuardexPanelPlugin)
+      LuardexPanelPlugin LuardexWidgetPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
     set_property(TARGET ${plugin_target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
   endforeach()
-  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin)
+  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin
+      LuardexWidgetPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
   # Built against the SDK headers from before capability negotiation, to show old plugins still run.

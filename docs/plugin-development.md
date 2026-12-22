@@ -62,7 +62,7 @@ plugin.panelState = [&](std::wstring_view, bool open) { watching = open; };
 
 ### ウィジェット
 
-manifest の `widgets` で宣言し、次のコールバックでビューを返します。本体の画面はまだないため、今の版で確認できるのは CLI の `smoke` までです。 [仕様](plugin-protocol.md#ウィジェット)
+manifest の `widgets` で宣言し、次のコールバックでビューを返します。CLI の `smoke` で描画を確認し、開発プロファイルに置いて設定の「デスクトップに置く」で表示します。時計、システム情報、カウンターの全体の例は [sdk/templates/cpp-widgets](../sdk/templates/cpp-widgets/README.md) です。 [仕様](plugin-protocol.md#ウィジェット)
 
 ```cpp
 plugin.widget = [&](std::wstring_view id, const luardex::JsonObject& settings) {

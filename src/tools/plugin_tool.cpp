@@ -89,7 +89,7 @@ int run(const Options& options,Report& report) {
         return 3;
     }
     if(!pluginRunnable(*loaded.manifest,host)){
-        report.step(L"validate",L"unsupported",L"The application requires a topbar contribution.");
+        report.step(L"validate",L"unsupported",L"The application has nowhere to show this plugin: a topbar contribution or widgets are needed.");
         return 3;
     }
     report.step(L"validate",L"ok",L"Manifest, entry path, API and contribution checked.");

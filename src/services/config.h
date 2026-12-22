@@ -6,6 +6,17 @@ namespace dx {
 std::vector<std::wstring> defaultPins();
 // Keep the old ID reserved so saved module orders retain all other IDs.
 inline constexpr int retiredWallpaperModule=8;
+// One widget of a plugin that the user put on the desktop (docs/plugins.md). Kept while the plugin is off.
+struct PluginWidgetPlacement {
+    std::wstring plugin, widget;
+    std::wstring monitor;             // Device path of the display it is on; empty is the primary one.
+    int x{}, y{}, width{}, height{};  // DIP, from the top left of that display's work area.
+    bool visible{true};
+    std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
+    bool operator==(const PluginWidgetPlacement&) const=default;
+};
+inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
+
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
     bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{}, widgetTransparent{};
@@ -23,6 +34,7 @@ struct Config {
     std::vector<std::wstring> launcherFavorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
+    std::vector<PluginWidgetPlacement> pluginWidgets;
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};

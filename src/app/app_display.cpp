@@ -49,6 +49,7 @@ void App::material() {
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
     if(plugins)plugins->setTheme({lightTheme(),contrast,palette().accent});
+    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
         if(!surface)return false;
@@ -147,6 +148,7 @@ void App::settleDesktop() {
         auto path=video;startVideo(path);
     }
     widgets.relayout();updateWidgets();
+    syncDeskWidgets(); // Their place and size follow the display.
 }
 
 void App::reserve() {
@@ -217,6 +219,10 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
 void App::reconnect() {
     const auto current=shellSnapshot();
     const auto change=shellChange(explorer,current);
+    // A plugin widget has no window, or no desktop behind it, after Explorer went away.
+    if (std::any_of(deskWidgets.begin(),deskWidgets.end(),[](const auto& widget){
+            return !widget->window||!IsWindow(GetWindow(widget->window,GW_OWNER));
+        })) syncDeskWidgets();
     if (change==ShellChange::none) return;
     explorer=current;
     const bool restarted=change==ShellChange::restarted;

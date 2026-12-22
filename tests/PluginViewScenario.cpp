@@ -1,6 +1,7 @@
 // The view a plugin describes: what the host accepts and refuses, what the SDK builds, and where parts go.
 #include "../sdk/cpp/luardex_view.h"
 #include "plugins/plugin_view.h"
+#include "plugins/widget_place.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -295,7 +296,31 @@ void checkDamaged() {
 }
 }
 
+// Where widgets go on the desktop.
+void checkWidgetPlace() {
+    using dx::freeWidgetSpot;
+    using dx::keepWidgetInside;
+    const SIZE work{1000, 600};
+    const auto at = [&](SIZE size, const std::vector<RECT>& taken, LONG x, LONG y) {
+        const POINT spot = freeWidgetSpot(work, size, taken);
+        require(spot.x == x && spot.y == y, "widget spot " + std::to_string(spot.x) + "," + std::to_string(spot.y));
+    };
+    at({200, 100}, {}, 784, 16);                                     // Top right.
+    at({200, 100}, {{784, 16, 984, 116}}, 784, 144);                 // Below the one there, a gap apart, in 16 steps.
+    at({200, 100}, {{700, 0, 1000, 600}}, 352, 16);                  // Past a column that is full.
+    at({200, 100}, {{0, 0, 1000, 600}}, 784, 16);                    // No room: the corner, overlapping.
+    const auto inside = [&](RECT box, const RECT& expected) {
+        const RECT kept = keepWidgetInside(work, box);
+        require(EqualRect(&kept, &expected) != FALSE, "widget kept inside");
+    };
+    inside({10, 20, 210, 120}, {10, 20, 210, 120});
+    inside({-50, -20, 150, 80}, {0, 0, 200, 100});
+    inside({1900, 900, 2100, 1000}, {800, 500, 1000, 600});
+    inside({0, 0, 1200, 700}, {0, 0, 1000, 600});                    // Larger than the screen.
+}
+
 int main() {
+    checkWidgetPlace();
     winrt::init_apartment();
     checkRoundTrip();
     checkRefusals();

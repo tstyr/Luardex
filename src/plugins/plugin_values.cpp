@@ -197,6 +197,14 @@ JsonObject pluginSettingsData(const PluginSettings& definition,const std::vector
     data.SetNamedValue(L"values",settings);
     return data;
 }
+std::vector<PluginValue> pluginValuesFrom(const PluginSettings& definition,const JsonObject& values) {
+    std::vector<PluginValue> result;
+    for(const auto& field:definition.fields){
+        const auto value=values.HasKey(field.key)?fromJson(field,values.GetNamedValue(field.key)):std::nullopt;
+        result.push_back(value?*value:field.initial);
+    }
+    return result;
+}
 JsonObject pluginValuesEvent(const PluginManifest& manifest,const PluginValues& values) {
     return pluginSettingsData(*manifest.settings,values.values);
 }

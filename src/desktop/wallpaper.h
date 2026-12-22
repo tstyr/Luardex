@@ -9,6 +9,9 @@ namespace dx {
 class DesktopHost {
 public:
     static HWND attach(HWND child, RECT display);
+    // The top window that holds the desktop icons. A popup it owns takes clicks over the desktop, stays behind
+    // the windows of applications and is still there after "show desktop". Null while there is no desktop.
+    static HWND icons();
     static void inspect();
 };
 class Wallpaper {

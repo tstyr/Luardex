@@ -103,6 +103,7 @@ void App::policy() {
         if (full) closePreview();
         updateSpectrumActivity();
         refreshDockVisibility();
+        syncDeskWidgets(); // A plugin draws nothing while its widget is covered or the session cannot show it.
     }
     if (!wallpaper||!wallpaper->loaded()) return;
     const bool game=foregroundFull&&knownGame(active,gameRule.empty()?cfg.game:gameRule,cfg.keepPlaying);

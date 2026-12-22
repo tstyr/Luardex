@@ -34,6 +34,9 @@ winrt::Windows::Data::Json::JsonObject pluginValuesEvent(const PluginManifest& m
 // The same shape for any settings definition. A value that is missing or does not fit is its default.
 winrt::Windows::Data::Json::JsonObject pluginSettingsData(const PluginSettings& definition,
     const std::vector<PluginValue>& values);
+// The values of an object like the "values" member above, one for each field; a missing or unfit one is its default.
+std::vector<PluginValue> pluginValuesFrom(const PluginSettings& definition,
+    const winrt::Windows::Data::Json::JsonObject& values);
 
 // Approval is tied to the bytes of the entry program. While this object lives, nobody can write, rename
 // or delete that file, so the program that was hashed is the one that gets started. This notices a changed
