@@ -671,7 +671,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd!=dropdown)return 0;
         if(controlOverview()){updateControlHover();return 0;}
         auto next=reinterpret_cast<HWND>(w);
-        if(!next||GetParent(next)!=dropdown||!tracksButtonHover(next))next=nullptr;
+        // The controls of a plugin view are one level down.
+        const auto holder=next?GetParent(next):nullptr;
+        if(!next||(holder!=dropdown&&holder!=pluginPane.window)||!tracksButtonHover(next))next=nullptr;
         if(next!=dropdownHover){
             if(dropdownHover&&IsWindow(dropdownHover)){
                 RemovePropW(dropdownHover,buttonHover);InvalidateRect(dropdownHover,nullptr,FALSE);
