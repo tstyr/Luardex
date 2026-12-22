@@ -8,7 +8,7 @@ constexpr int listHeight=50, gridHeight=96, headingHeight=32, headingGap=8, lett
 constexpr std::uint32_t frequentUses=2;
 constexpr std::array sectionNames{L"お気に入り", L"よく使うアプリ", L"最近使ったアプリ", L"すべてのアプリ"};
 constexpr std::array filters{L"すべて", L"フォルダ", L"お気に入り", L"最近使用"};
-constexpr std::array orders{L"名前順", L"最近使用順", L"お気に入り順", L"使用頻度順"};
+constexpr const auto& orders=launcher::orderNames;
 constexpr wchar_t backTip[]=L"上のフォルダーへ", clearTip[]=L"検索を消去", optionsTip[]=L"並べ替えと絞り込み";
 constexpr wchar_t listTip[]=L"リスト表示に切り替え", gridTip[]=L"グリッド表示に切り替え";
 
@@ -351,7 +351,8 @@ void App::positionGrid() {
     const int viewportWidth=gridViewportWidth();
     const int right=left+w;
     const int rowHeight=p(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
-    gridLayout=launcher::measure(viewportWidth,viewportHeight,p(104),rowHeight,gridMatches.size(),cfg.launcherList);
+    gridLayout=launcher::measure(viewportWidth,viewportHeight,p(launcher::tileWidths[cfg.launcherDensity]),rowHeight,
+        gridMatches.size(),cfg.launcherList);
     for(const auto& section:gridSections)
         gridLayout.sections.push_back({section.first,section.count,gridHeadingHeight(section)});
     place(gridViewport,left,viewportTop,viewportWidth,viewportHeight);
@@ -451,7 +452,7 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
     const auto folded=[&](int kind){return (cfg.launcherCollapsed>>kind&1)!=0;};
     // One row of the grid, a few lines of the list, for the sections that would otherwise grow without end.
     const auto row=cfg.launcherList?size_t{4}:static_cast<size_t>(launcher::measure(
-        gridViewportWidth(),1,p(104),1,0,false).columns);
+        gridViewportWidth(),1,p(launcher::tileWidths[cfg.launcherDensity]),1,0,false).columns);
     std::vector<std::wstring> placed; // Shown by a section further up.
     const auto add=[&](int kind,const std::vector<std::wstring>& targets,size_t most){
         std::vector<AppItem> found;

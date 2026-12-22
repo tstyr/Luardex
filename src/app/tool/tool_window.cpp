@@ -26,7 +26,10 @@ RECT App::toolPlacement(Tool type) const {
     const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
     const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
     const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
-    const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
+    const int spare=height(screen.rcWork)-h;
+    // The launcher can be set to the top or the bottom; there is always this much room beside it.
+    const int y=screen.rcWork.top+(type==Tool::search?spare/3:type!=Tool::apps||cfg.launcherPosition==1?spare/2:
+        cfg.launcherPosition==0?p(12):spare-p(12));
     return {x,y,x+w,y+h};
 }
 
@@ -47,7 +50,7 @@ void App::showTool(Tool type) {
     if(!tool)return;
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
-    gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");

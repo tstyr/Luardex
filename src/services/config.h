@@ -34,6 +34,8 @@ struct Config {
     bool launcherPinned{true},launcherFrequent{true},launcherAll{true};
     int launcherCollapsed{};
     int launcherIcon{40},launcherWidth{850},launcherHeight{665},launcherSpeed{100};
+    // Tile spacing (close, standard, open), the order it opens with (launcher::Order) and where (top, centre, bottom).
+    int launcherDensity{1},launcherOrder{},launcherPosition{1};
     std::vector<std::wstring> launcherFavorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
