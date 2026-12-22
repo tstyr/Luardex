@@ -73,6 +73,21 @@ plugin.widget = [&](std::wstring_view id, const luardex::JsonObject& settings) {
 plugin.widgetState = [&](std::wstring_view, bool shown) { if (!shown) stopTimer(); };
 ```
 
+### ランチャー検索
+
+`contributes` に `search`、`permissions` に `launcher:query` を書き、次の 2 つを指定します。四則演算、単位換算、コピーするコマンドの全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。 [仕様](plugin-protocol.md#ランチャー検索)
+
+```cpp
+plugin.search = [&](std::wstring_view query) {
+    luardex::Results results;
+    if (query == L"hello") results.add(L"hello", L"こんにちは", L"選ぶと記録します", L"例");
+    return results;
+};
+plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wstring(id)); };
+```
+
+`search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
+
 ### バックグラウンドで状態を更新する例
 
 ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。

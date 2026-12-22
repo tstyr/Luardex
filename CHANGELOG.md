@@ -2,6 +2,7 @@
 
 ## 未リリース
 
+- プラグインがランチャーの検索に候補を出せるようにした。manifest の `contributes` の `search` と権限 `launcher:query`（確認画面に、入力した語が渡ることを表示）、C++ SDK の `search`・`activate`、CLI の `smoke --search` に対応する。候補は組み込みの結果の後ろに並び、選ぶとそのプラグインへ id だけを知らせる。四則演算・単位換算・コマンドの雛形 `sdk/templates/cpp-search` を追加した。C++ SDK は 0.5.0-preview.1。
 - プラグインのデスクトップウィジェットの宣言と通信を追加した。manifest の `widgets`、C++ SDK の `widget`・`widgetState`、CLI の `smoke` での描画に対応する。
 - デスクトップのプラグインのウィジェットを画面上で並べ替えられるようにした。設定の「配置を編集」で、ドラッグで移動、右下の角で大きさを変え、16 DIP の単位にそろえる。確定・キャンセル・既定に戻すと、キー操作（矢印、Shift+矢印、F6、Enter、Esc）に対応する。
 - プラグインのウィジェットをデスクトップに置けるようにした。プラグインの設定で置く・外す・表示を切り替え、ウィジェットごとの設定を編集する。位置と設定は本体の設定 `pluginWidgets` に保存する（古い版で保存すると失われる）。`features` に `widget` を追加し、時計・システム情報・カウンターの雛形 `sdk/templates/cpp-widgets` を追加した。

@@ -1,0 +1,59 @@
+// Candidates that plugins offer for the launcher search. They are listed after the built-in results, and a
+// chosen one is only named to the plugin that offered it: nothing is launched by the app.
+#include "app/app.h"
+
+namespace dx {
+namespace {
+constexpr size_t searchRowsMax=16; // Over all plugins; one plugin may offer luardex::wire::searchResults.
+}
+
+// Sends the typed text to the plugins that may be given it. Text still being composed is not sent.
+void App::askSearchPlugins(const std::wstring& query) {
+    if(!plugins||query==pluginQuery||composingLauncherText(find))return;
+    pluginQuery=query;
+    pluginQueryGeneration=plugins->setSearch(query);
+}
+
+// The launcher no longer shows a search: plugins are told, and what they offered can no longer be chosen.
+void App::endPluginSearch() {
+    if(plugins&&!pluginQuery.empty())plugins->setSearch({});
+    pluginQuery.clear();
+}
+
+std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
+    std::vector<PluginSearchRow> rows;
+    if(pluginQuery.empty()||pluginQuery!=latestSearch)return rows;
+    for(const auto& plugin:pluginSeen){
+        if(!plugin.search||plugin.search->generation!=pluginQueryGeneration)continue;
+        for(const auto& found:plugin.search->results){
+            if(rows.size()>=searchRowsMax)return rows;
+            auto secondary=plugin.name.empty()?plugin.id:plugin.name;
+            for(const auto* part:{&found.category,&found.note})
+                if(!part->empty())secondary+=L"  ·  "+*part;
+            // The key starts with a control character, which no path or address does.
+            rows.push_back({L"\x1f"+plugin.id+L"\x1f"+found.id,plugin.id,found.id,found.title,std::move(secondary),
+                plugin.search->generation,found.glyph});
+        }
+    }
+    return rows;
+}
+
+const App::PluginSearchRow* App::searchRow(std::wstring_view key) const {
+    const auto found=std::find_if(searchRows.begin(),searchRows.end(),
+        [&](const PluginSearchRow& row){return row.key==key;});
+    return found==searchRows.end()?nullptr:&*found;
+}
+
+// Answers arrive after the list was filled. A newer text is left to the search timer.
+void App::refreshPluginSearch() {
+    if(!tool||toolClosing||toolType!=Tool::search||!find||windowText(find)!=latestSearch)return;
+    if(pluginSearchRows()!=searchRows)fillResults();
+}
+
+// The end of an input method composition may leave the text as it was, with no change to search for.
+LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if(message==WM_IME_ENDCOMPOSITION)SetTimer(reinterpret_cast<App*>(context)->bar,searchTimer,125,nullptr);
+    else if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,searchInputSkin,key);
+    return DefSubclassProc(hwnd,message,w,l);
+}
+} // namespace dx

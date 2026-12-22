@@ -158,8 +158,11 @@ std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginH
 }
 
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host) {
-    return manifest.offers(L"topbar")||(!manifest.widgets.empty()&&
-        std::find(host.features.begin(),host.features.end(),L"widget")!=host.features.end());
+    const auto has=[&](const wchar_t* feature){
+        return std::find(host.features.begin(),host.features.end(),feature)!=host.features.end();
+    };
+    return manifest.offers(L"topbar")||(!manifest.widgets.empty()&&has(L"widget"))||
+        (manifest.offers(L"search")&&has(L"search"));
 }
 
 std::wstring describePluginDeclaration(const PluginManifest& manifest) {
@@ -178,9 +181,11 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             if(value==L"panel")return L"展開パネル（トップバーのボタンから開きます）";
             if(value==L"widget")return declared?L"デスクトップウィジェット（設定で置いたものだけ表示）":
                 L"ウィジェット（このバージョンでは表示しません）";
+            if(value==L"search")return L"ランチャー検索の候補";
             return value;
         })+
         L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
+            if(value==L"launcher:query")return L"ランチャー検索に入力した語（このプラグインに渡ります）";
             if(value==L"events:theme")return L"テーマの変更";
             if(value==L"events:media")return L"メディア（このバージョンでは送りません）";
             if(value==L"events:window")return L"ウィンドウ（このバージョンでは送りません）";
@@ -217,12 +222,16 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }
         manifest.needs=featureNames(object,L"requires");
-        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget",L"panel"});
+        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget",L"panel",L"search"});
         // A panel is opened from a button of the plugin on the top bar.
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
         manifest.widgets=widgetList(object);
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
-        manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
+        manifest.permissions=choices(object,L"permissions",
+            {L"events:theme",L"events:media",L"events:window",L"launcher:query"});
+        // What is typed goes only to a plugin that both offers candidates and declares that it receives it.
+        if(manifest.offers(L"search")!=manifest.has(L"launcher:query"))
+            refuse(L"the search contribution and the launcher:query permission go together");
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!manifest.settings)refuse(L"invalid plugin settings definition");

@@ -162,6 +162,7 @@ inline RECT sliderTrack(RECT area,int pad,int line) {
     return {pad,middle-line/2,area.right-pad,middle+line/2+1};
 }
 inline Glyph networkGlyph(const RadioStatus& radio) {return radio.usesEthernet()?Glyph::ethernet:Glyph::wifi;}
+bool composingLauncherText(HWND edit); // Whether an input method is still composing in it.
 inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 }
@@ -480,6 +481,22 @@ private:
     static LRESULT CALLBACK settingsSearchSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<DockItem> dockItems;
     std::vector<AppItem> results;
+    // Candidates from plugins, at the end of results as AppKind::plugin items whose target is their key.
+    struct PluginSearchRow {
+        std::wstring key,plugin,id,title,secondary;
+        uint64_t generation{};
+        wchar_t glyph{};
+        bool operator==(const PluginSearchRow&) const=default;
+    };
+    std::vector<PluginSearchRow> searchRows;
+    std::wstring pluginQuery; // What plugins were last asked; empty while no search is shown.
+    uint64_t pluginQueryGeneration{};
+    void askSearchPlugins(const std::wstring& query);
+    void endPluginSearch();
+    std::vector<PluginSearchRow> pluginSearchRows() const;
+    const PluginSearchRow* searchRow(std::wstring_view key) const;
+    void refreshPluginSearch();
+    static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<unsigned> noticeIds;
     IconCache icons;
     DockImages dockImages;

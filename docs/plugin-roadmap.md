@@ -27,7 +27,7 @@ API 0 の上に何を、どの順で足すかの案です。**「実装の順序
 | --- | --- | --- | --- |
 | デスクトップウィジェット | 既存の `contributes: ["widget"]`、`render {target:"widget"}` | 本体の 1 ウィンドウに本体の部品で描く。位置と大きさは本体が保存 | 8 個、更新は 1 秒以上の間隔。全画面や非表示の間は要求しない。失敗時は枠に理由を表示 |
 | 展開パネル | button に `"panel":true`、`render {target:"panel",id}`、`panel.closed` 通知 | 既存の展開パネルの素材と動きを使う | 同時に 1 枚。開くときは仮の表示を出し、500 ms で失敗表示 |
-| ランチャー検索 | 要求 `search {query,generation,limit}`、通知 `activate {id}` | 権限 `launcher:query`（入力した語が渡ることを確認画面に表示）。結果は名前、説明、アイコン文字 | 8 件、150 ms。古い `generation` の結果は捨てる。ランチャーを開いていない間は起動も送信もしない |
+| ランチャー検索 | 要求 `search {query,generation,limit}`、通知 `search.cancel`、`search.activate {id,generation}` | 権限 `launcher:query`（入力した語が渡ることを確認画面に表示）。結果は名前、説明、アイコン文字 | 実装済み。8 件、500 ms（超えた結果は捨て、停止しない）。古い `generation` の結果は捨てる。ランチャーを開いていない間は何も送らない（有効な個体はほかの機能と同じく動いたまま） |
 | クイックアクション | manifest の `quickActions: [{id,label,glyph}]`、通知 `action` | コントロールセンターに本体が並べる。宣言だけで表示でき、押されるまで起動しない | 1 プラグイン 4 件 |
 | メディアイベント | 既存の権限 `events:media`、event `media.changed` | 再生状態、曲名、演者。曲名は利用者の情報として確認画面に表示 | 変化時だけ。連続する変化は最新値にまとめる |
 | ウィンドウイベント | 既存の権限 `events:window`、event `window.foreground` | 前面アプリの実行ファイル名だけ。ウィンドウ名、パス、ハンドルは渡さない | 毎秒 4 回まで |

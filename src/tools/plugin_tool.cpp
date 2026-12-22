@@ -9,7 +9,7 @@ using namespace winrt::Windows::Data::Json;
 
 struct Options {
     fs::path folder;
-    std::wstring action;
+    std::wstring action,query;
     bool smoke{},json{},expectChange{};
 };
 std::optional<Options> parse(int argc,wchar_t** argv) {
@@ -25,6 +25,9 @@ std::optional<Options> parse(int argc,wchar_t** argv) {
         else if(options.smoke&&key==L"--action"&&options.action.empty()&&index+1<argc){
             options.action=argv[++index];
             if(!luardex::wire::buttonId(options.action))return std::nullopt;
+        }else if(options.smoke&&key==L"--search"&&options.query.empty()&&index+1<argc){
+            options.query=argv[++index];
+            if(options.query.empty()||options.query.size()>luardex::wire::searchQueryUnits)return std::nullopt;
         }else if(options.smoke&&key==L"--expect-change"&&!options.expectChange)options.expectChange=true;
         else return std::nullopt;
     }
@@ -89,7 +92,7 @@ int run(const Options& options,Report& report) {
         return 3;
     }
     if(!pluginRunnable(*loaded.manifest,host)){
-        report.step(L"validate",L"unsupported",L"The application has nowhere to show this plugin: a topbar contribution or widgets are needed.");
+        report.step(L"validate",L"unsupported",L"The application has nowhere to show this plugin: a topbar contribution, widgets or search are needed.");
         return 3;
     }
     report.step(L"validate",L"ok",L"Manifest, entry path, API and contribution checked.");
@@ -145,6 +148,23 @@ int run(const Options& options,Report& report) {
         if(!view)return failure(L"widget",plugin);
         report.step(L"widget",L"ok",L"Widget \""+widget.id+L"\" drawn with "+std::to_wstring(parts(*view))+L" parts.");
         plugin.sendWidgetState(widget.id,false);
+    }
+    if(loaded.manifest->offers(L"search")){
+        // A plugin may have nothing for this text; that it answers in time is what is checked.
+        if(!plugin.sendSearch(options.query.empty()?std::wstring(L"1+1"):options.query,1))
+            return failure(L"search",plugin);
+        const auto due=GetTickCount64()+limits.requestMs;
+        std::optional<std::vector<PluginSearchResult>> answer;
+        while(!(answer=plugin.takeSearch())&&plugin.connected()&&plugin.error().empty()){
+            const auto now=GetTickCount64();
+            if(now>=due||WaitForSingleObject(arrival.value,static_cast<DWORD>(due-now))!=WAIT_OBJECT_0)break;
+        }
+        if(!answer){
+            if(!plugin.error().empty()||!plugin.connected())return failure(L"search",plugin);
+            report.step(L"search",L"timeout",L"No answer within "+std::to_wstring(limits.requestMs)+L" ms.");
+            return 4;
+        }
+        report.step(L"search",L"ok",L"Results: "+std::to_wstring(answer->size()));
     }
     if(!options.action.empty()){
         const bool drawn=std::any_of(items->begin(),items->end(),[&](const PluginItem& item){

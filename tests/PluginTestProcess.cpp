@@ -135,6 +135,28 @@ int serveWidgets(const std::string& mode) {
     return run(plugin);
 }
 
+// Offers one candidate that repeats the query length; the query itself is never logged.
+int serveSearch(const std::string& mode) {
+    using namespace luardex;
+    Plugin plugin;
+    plugin.render = [](std::wstring_view) {
+        Items items;
+        items.button(L"poke", L"Poke");
+        return items;
+    };
+    plugin.search = [&](std::wstring_view query) {
+        if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
+        if (mode == "search-crash") std::exit(3);
+        if (mode == "search-error") throw std::runtime_error("no");
+        Results results;
+        results.add(L"length", std::to_wstring(query.size()), L"characters", L"Test", 0xE721);
+        results.add(L"second", L"Second");
+        return results;
+    };
+    plugin.activate = [](std::wstring_view id) { log(L"chosen " + std::wstring(id)); };
+    return run(plugin);
+}
+
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -161,6 +183,7 @@ int main(int argc, char** argv) {
     const bool brokenPanel = mode == "panel-bad" || mode == "panel-hang" || mode == "panel-crash";
     if (mode.starts_with("panel") && !brokenPanel) return servePanel(mode);
     if (mode.starts_with("widgets")) return serveWidgets(mode);
+    if (mode.starts_with("search") && mode != "search-bad") return serveSearch(mode);
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
@@ -209,6 +232,8 @@ int main(int argc, char** argv) {
             if (mode == "deaf") Sleep(60000);
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
+        } else if (mode == "search-bad" && method == L"search") {
+            raw(message, R"({"results":[{"id":"Not An Id","title":"x"}]})");
         } else if (method == L"render") {
             if (brokenPanel && message.GetNamedObject(L"params").GetNamedString(L"target") == L"panel") {
                 if (mode == "panel-crash") return 4;

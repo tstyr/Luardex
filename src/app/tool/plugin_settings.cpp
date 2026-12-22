@@ -30,6 +30,7 @@ void App::pluginsChanged() {
     updatePluginItems();
     updatePluginPanel();
     updateDeskWidgets();
+    refreshPluginSearch();
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 

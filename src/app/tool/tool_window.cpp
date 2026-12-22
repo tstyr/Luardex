@@ -37,6 +37,7 @@ void App::showTool(Tool type) {
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
+    endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
     KillTimer(bar,searchTimer);
@@ -89,6 +90,7 @@ void App::showTool(Tool type) {
 
 void App::closeTool() {
     if(!tool||toolClosing)return;
+    endPluginSearch();
     endToolFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(toolType==Tool::apps){
@@ -239,6 +241,7 @@ void App::buildTool() {
         find=child(tool,L"EDIT",L"",setting+90,62,27,w-126,32,WS_TABSTOP|ES_AUTOHSCROLL);
         SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
+        SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         toolChildren.push_back(find);
         toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
