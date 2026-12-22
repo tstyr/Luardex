@@ -543,6 +543,8 @@ private:
     std::vector<GridSection> gridSections;
     std::array<HWND,launcher::sectionKinds> gridHeadings{};
     int gridHeadingHeight(const GridSection& section) const;
+    int gridGutter() const;
+    int gridViewportWidth() const;
     int gridHeadingTop(size_t index) const;
     void placeGridHeadings();
     void drawGridHeading(const DRAWITEMSTRUCT& item);

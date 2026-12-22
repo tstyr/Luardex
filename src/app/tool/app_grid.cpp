@@ -152,6 +152,13 @@ launcher::Chrome App::launcherChrome() const {
         !gridFolders.empty(),!launcherCaption().empty());
 }
 
+// The room for the scroll bar beside the list, and the width that is left for the columns.
+int App::gridGutter() const { return std::max(p(16),GetSystemMetricsForDpi(SM_CXVSCROLL,dpi)); }
+int App::gridViewportWidth() const {
+    RECT area{};GetClientRect(tool,&area);
+    return std::max(1,width(area)-2*p(launcher::inset)-gridGutter()-p(4));
+}
+
 void App::positionGrid() {
     if(!gridViewport||!find)return;
     const auto chrome=launcherChrome();
@@ -193,8 +200,8 @@ void App::positionGrid() {
     }
     const int viewportTop=chrome.listTop;
     const int viewportHeight=chrome.listBottom-viewportTop;
-    const int gutter=std::max(p(16),GetSystemMetricsForDpi(SM_CXVSCROLL,dpi));
-    const int viewportWidth=std::max(1,w-gutter-p(4));
+    const int gutter=gridGutter();
+    const int viewportWidth=gridViewportWidth();
     const int right=left+w;
     const int rowHeight=p(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
     gridLayout=launcher::measure(viewportWidth,viewportHeight,p(104),rowHeight,gridMatches.size(),cfg.launcherList);
@@ -296,9 +303,8 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
     gridMatches.clear();
     const auto folded=[&](int kind){return (cfg.launcherCollapsed>>kind&1)!=0;};
     // One row of the grid, a few lines of the list, for the sections that would otherwise grow without end.
-    RECT area{};GetClientRect(tool,&area);
     const auto row=cfg.launcherList?size_t{4}:static_cast<size_t>(launcher::measure(
-        width(area)-2*p(launcher::inset),1,p(104),1,0,false).columns);
+        gridViewportWidth(),1,p(104),1,0,false).columns);
     std::vector<std::wstring> placed; // Shown by a section further up.
     const auto add=[&](int kind,const std::vector<std::wstring>& targets,size_t most){
         std::vector<AppItem> found;
