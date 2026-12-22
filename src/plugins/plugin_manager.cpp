@@ -226,9 +226,12 @@ void PluginManager::run() {
                 slot.worker=std::thread([this,&slot,status,manifest=*entry->manifest]() mutable {
                     winrt::init_apartment();
                     const auto fresh=loadPluginManifest(manifest.folder);
-                    if(!fresh.manifest||fresh.manifest->id!=status.id||!fresh.manifest->offers(L"topbar")||
-                        !pluginApproved(profile_,*fresh.manifest)){
-                        status.error=L"manifest or permissions changed; verify the plugin and enable it again";
+                    const bool usable=fresh.manifest&&fresh.manifest->id==status.id&&fresh.manifest->offers(L"topbar");
+                    std::optional<PluginEntryFile> entry; // Held from the check until the program has started.
+                    if(usable&&!profile_.empty())entry.emplace(fresh.manifest->entry);
+                    if(!usable||!pluginApproved(profile_,*fresh.manifest,entry?entry->sha256():std::wstring{})){
+                        status.error=usable?L"再承認が必要です。オフにしてからオンにしてください。":
+                            L"the manifest changed; verify the plugin and enable it again";
                         status.state=PluginState::failed;
                         status.code=PluginError::manifest;
                         status.phase=L"validate";
@@ -274,6 +277,7 @@ void PluginManager::run() {
                             return updated;
                         };
                         const bool started=process.start();
+                        entry.reset();
                         if(started){
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();

@@ -109,10 +109,16 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             MessageBoxW(tool,L"トップバーに対応したプラグインが必要です。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
-        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\n同じ ID と権限・機能の宣言であれば、ファイルを差し替えた後も確認せず実行します。\n有効にしますか？";
+        // Read before asking: a program swapped while the question is open does not match and does not run.
+        const std::wstring hash=PluginEntryFile(manifest->entry).sha256();
+        if(hash.empty()){
+            MessageBoxW(tool,L"プラグインのプログラムを読み取れませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
+            return true;
+        }
+        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\nプログラムの内容か権限・機能の宣言が変わった場合は起動せず、有効にし直すまで停止します。\n有効にしますか？";
         if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return true;
         if(exiting)return true;
-        if(!approvePlugin(dataPath(),*manifest)){
+        if(!approvePlugin(dataPath(),*manifest,hash)){
             MessageBoxW(tool,L"プラグインの実行許可を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }

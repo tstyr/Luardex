@@ -53,6 +53,14 @@ try {
         [ordered]@{manifestVersion=1;apiVersion=0;id=$id;name=$id;version='1.0.0';entry='PluginBenchFixture.exe';contributes=@('topbar')} |
             ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $folder 'plugin.json') -Encoding ascii
     }
+    # Enabling in settings records the program hash; a synthetic profile has to do the same.
+    $approvals = Join-Path $profilePath 'plugin-approvals'
+    New-Item -ItemType Directory -Path $approvals | Out-Null
+    $hash = (Get-FileHash -LiteralPath $Fixture -Algorithm SHA256).Hash.ToLowerInvariant()
+    foreach ($id in $ids) {
+        [ordered]@{version=1;contributes=@('topbar');permissions=@();settings=$false;sha256=$hash} |
+            ConvertTo-Json -Compress | Set-Content -LiteralPath (Join-Path $approvals "$id.json") -Encoding ascii
+    }
     foreach ($case in $Conditions) {
         foreach ($count in $EnabledCounts) {
             if ($case -ne 'idle' -and $count -eq 0) { continue }
