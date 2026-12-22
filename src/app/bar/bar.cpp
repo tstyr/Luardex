@@ -2,8 +2,8 @@
 namespace dx {
 void App::updateImeIndicator() {
     if (!imeIndicator.button || !IsWindowVisible(bar)) return;
-    const auto focus = foregroundJapaneseIme();
-    if (focus && !imeReader && !imeReaderFailed) {
+    const auto focus = foregroundIme();
+    if (focus.japanese() && !imeReader && !imeReaderFailed) {
         try {
             imeReader = std::make_unique<ImeStatusReader>(bar, imeStatusReady);
         } catch (const std::system_error&) {
@@ -11,17 +11,19 @@ void App::updateImeIndicator() {
             log(L"IME status worker could not start");
         }
     }
-    if (focus && imeReader) imeReader->request(*focus);
+    if (focus.japanese() && imeReader) imeReader->request(focus);
     applyImeIndicator();
 }
 
 void App::applyImeIndicator() {
     if (!imeIndicator.button) return;
-    const auto focus = foregroundJapaneseIme();
-    const auto next = focus && imeReader ? imeReader->mode(*focus) : std::nullopt;
-    if (imeJapanese == next) return;
-    const bool visibilityChanged = imeJapanese.has_value() != next.has_value();
-    imeJapanese = next;
+    const auto focus = foregroundIme();
+    const auto shown = imeState.mode;
+    imeState.update(!focus.window ? ImeReading::unknown : !focus.japanese() ? ImeReading::notJapanese :
+        imeReader ? imeReader->reading(focus) : ImeReading::unreadable, ticks());
+    const auto& next = imeState.mode;
+    if (shown == next) return;
+    const bool visibilityChanged = shown.has_value() != next.has_value();
     SetWindowTextW(imeIndicator.button, next ? (*next ? L"あ" : L"A") : L"");
     if (visibilityChanged) measureBar();
     InvalidateRect(imeIndicator.button, nullptr, FALSE);
@@ -57,7 +59,7 @@ void App::measureBar() {
     const int maximum=std::max(p(160),std::min(p(960),width(screen.rcMonitor)-p(32)));
     const bool reserveTray=trayStarted&&maximum>=p(clockWidth+iconButtonWidth+barSpacing()*2+38);
     const int trayReserve = reserveTray ? p(38) : 0;
-    const int imeWidth = imeJapanese && maximum - trayReserve >= p(clockWidth + iconButtonWidth + barSpacing() * 2 + 32)
+    const int imeWidth = imeState.mode && maximum - trayReserve >= p(clockWidth + iconButtonWidth + barSpacing() * 2 + 32)
         ? p(32) : 0;
     // The debug button keeps the right end, so it is reserved like the tray before the modules are placed.
     const int debugWidth=debugButton.button&&debugMenuShown()&&
