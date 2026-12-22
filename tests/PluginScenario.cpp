@@ -552,6 +552,22 @@ void checkPanels(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return find(second).state == PluginState::running; }) && !find(second).panel,
         "a plugin turned off and on again has no panel open");
 
+    { // The permission gate: a plugin without the contribution gets no panel, whatever is asked for.
+        const std::wstring unlisted = L"test.panel.unlisted";
+        manager.setEnabled({unlisted});
+        require(settled([&] { return find(unlisted).state == PluginState::running; }), "unlisted runs");
+        require(find(unlisted).items.size() == 2 && find(unlisted).items[0].panel.empty(),
+            "its button opens no panel");
+        Sleep(200); // For lines of the plugins just turned off.
+        const auto opened = logged(L"opened"), drawn = logged(L"panel-render");
+        manager.openPanel(unlisted, L"main");
+        manager.press(unlisted, L"poke");
+        Sleep(500);
+        require(!find(unlisted).panel && logged(L"opened") == opened && logged(L"panel-render") == drawn,
+            "nothing about panels reaches it");
+        manager.closePanel();
+    }
+
     for (const auto* mode : {"panel-bad", "panel-hang", "panel-crash"}) {
         const auto broken = L"test.panel." + std::wstring(mode, mode + std::strlen(mode));
         manager.setEnabled({broken, second});
