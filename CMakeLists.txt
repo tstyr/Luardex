@@ -11,7 +11,7 @@ add_executable(DesktopExtension WIN32
   src/app/app_wallpaper.cpp
   src/app/bar/bar.cpp
   src/app/main.cpp
-  src/app/panels/media.cpp src/app/panels/control_center.cpp
+  src/app/panels/media.cpp src/app/panels/control_center.cpp src/app/panels/wallpaper_panel.cpp
   src/app/panels/panel_content.cpp
   src/app/panels/plugin_panel.cpp
   src/app/tool/search.cpp
@@ -267,6 +267,14 @@ if(BUILD_TESTING)
   target_compile_options(ConfigScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET ConfigScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(ConfigScenario PRIVATE user32 shell32 ole32 oleaut32 uuid windowsapp runtimeobject crypt32)
+  add_executable(WallpaperScenario tests/WallpaperScenario.cpp src/graphics/thumbnails.cpp)
+  target_compile_features(WallpaperScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WallpaperScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WallpaperScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WallpaperScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WallpaperScenario PRIVATE windowscodecs user32 gdi32 msimg32 shell32 ole32 uuid windowsapp runtimeobject)
+  add_test(NAME wallpaper-library COMMAND WallpaperScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/Wallpapers/$<CONFIG>")
+
   add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigScenario/$<CONFIG>")
 
   add_test(NAME config-profile-isolation COMMAND ConfigScenario
@@ -423,7 +431,7 @@ if(BUILD_TESTING)
   # The sample plugins stay out: they are built the way a plugin author builds them.
   foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
       SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
-      GuardScenario DataScenario ConfigScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
+      GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
       PluginScenario PluginViewScenario)
     target_compile_options(${shared_target} PRIVATE /permissive- /EHsc)
     target_precompile_headers(${shared_target} REUSE_FROM DesktopExtension)

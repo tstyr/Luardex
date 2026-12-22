@@ -388,7 +388,7 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
 bool App::handleWallpaperSettings(int id,SettingsChange& change) {
     switch(id){
     case 18:addWallpaper(tool);return true;
-    case 19:cfg.video.clear();startVideo({});refreshWallpaperTint();change.changed=true;break;
+    case 19:stopVideo();change.changed=true;break;
     case 20:cfg.saver=!cfg.saver;change.changed=true;break;
     case 21:cfg.game=filename(windowText(gameEdit));cfg.keepPlaying=filename(windowText(ruleEdit));change.changed=true;break;
     case 53:case 54:galleryPage+=id==53?-1:1;galleryChoice=-1;buildTool();return true;
