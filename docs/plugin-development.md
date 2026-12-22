@@ -19,6 +19,8 @@ LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change -
 
 `validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
 
+`validate` と `smoke` はアプリの承認の記録を使いません。アプリで有効にした後に実行ファイルを作り直すと、承認した内容（SHA-256）と一致しないため起動しません。設定の「プラグイン」で一度オフにしてからオンにし、確認して有効にします。
+
 ## SDK の callback
 
 `run()` を呼んだスレッドが render、action、event を順に実行します。文字列 view は callback の呼び出し中だけ有効です。保存する場合は `std::wstring` にコピーし、JSON データの独立した写しが必要な場合は Stringify/Parse します。render は現在の状態を読み、短時間で返すようにします。
