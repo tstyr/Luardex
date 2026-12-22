@@ -41,6 +41,17 @@ void checkManifests(const fs::path& folder) {
         !good.manifest->offers(L"widget") && !good.manifest->has(L"events:theme"), "manifest fields");
     require(parsePluginManifest("\xEF\xBB\xBF" + manifest(), folder).manifest.has_value(), "a BOM was refused");
 
+    require(describePluginDeclaration(*good.manifest) == L"表示先: トップバー\n受け取る通知: なし\n個別設定: なし",
+        "what a minimal manifest asks to be approved");
+    auto full = *good.manifest;
+    full.contributes = {L"topbar", L"widget"};
+    full.permissions = {L"events:theme", L"events:media", L"events:window"};
+    full.settings.emplace();
+    require(describePluginDeclaration(full) ==
+        L"表示先: トップバー、ウィジェット（このバージョンでは表示しません）\n"
+        L"受け取る通知: テーマの変更、メディア（このバージョンでは送りません）、ウィンドウ（このバージョンでは送りません）\n"
+        L"個別設定: あり", "every declared value is named for the user");
+
     const auto refused = [&](const std::string& json, const char* what) {
         const auto result = parsePluginManifest(json, folder);
         require(!result.manifest && !result.error.empty(), std::string("accepted: ") + what);

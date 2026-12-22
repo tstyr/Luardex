@@ -84,6 +84,30 @@ bool PluginManifest::offers(std::wstring_view target) const {
     return std::find(contributes.begin(),contributes.end(),target)!=contributes.end();
 }
 
+std::wstring describePluginDeclaration(const PluginManifest& manifest) {
+    // Only the names this build knows reach here; anything it cannot deliver yet says so.
+    const auto list=[](const std::vector<std::wstring>& values,auto name) {
+        std::wstring text;
+        for(const auto& value:values){
+            if(!text.empty())text+=L"、";
+            text+=name(value);
+        }
+        return text.empty()?std::wstring(L"なし"):text;
+    };
+    return L"表示先: "+list(manifest.contributes,[](const std::wstring& value)->std::wstring {
+            if(value==L"topbar")return L"トップバー";
+            if(value==L"widget")return L"ウィジェット（このバージョンでは表示しません）";
+            return value;
+        })+
+        L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
+            if(value==L"events:theme")return L"テーマの変更";
+            if(value==L"events:media")return L"メディア（このバージョンでは送りません）";
+            if(value==L"events:window")return L"ウィンドウ（このバージョンでは送りません）";
+            return value;
+        })+
+        L"\n個別設定: "+(manifest.settings?L"あり":L"なし");
+}
+
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {
     PluginManifestResult result;
     result.folder=folder;

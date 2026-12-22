@@ -22,6 +22,8 @@ struct PluginManifestResult {
     std::wstring error; // Empty when manifest is set.
     fs::path folder;
 };
+// What the manifest declares, in the words the user is asked to approve. An approval records the same.
+std::wstring describePluginDeclaration(const PluginManifest& manifest);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);
 // One result for every folder directly under root, in name order. A second folder with the same id is refused.

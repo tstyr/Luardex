@@ -115,7 +115,9 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             MessageBoxW(tool,L"プラグインのプログラムを読み取れませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
-        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\nプログラムの内容か権限・機能の宣言が変わった場合は起動せず、有効にし直すまで停止します。\n有効にしますか？";
+        const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\n\n"+
+            describePluginDeclaration(*manifest)+
+            L"\n\n上の項目はアプリが渡す表示先と情報の範囲で、プログラムの動作を制限しません。ファイルの読み書きや通信もできます。\nプログラムの内容か権限・機能の宣言が変わった場合は起動せず、有効にし直すまで停止します。\n有効にしますか？";
         if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return true;
         if(exiting)return true;
         if(!approvePlugin(dataPath(),*manifest,hash)){
