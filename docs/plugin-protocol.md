@@ -17,7 +17,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- | --- |
 | トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |
 | 展開パネル | `contributes: ["topbar","panel"]` | render / action / panel.opened / panel.closed | ボタンから開くパネルに表示・操作対応 |
-| ウィジェット | `contributes: ["widget"]` | render / action | 表示未対応。topbar のない個体は起動を保留 |
+| ウィジェット | `contributes: ["widget"]` と `widgets` 定義 | render / action / widget.shown / widget.hidden | 本体の画面は未対応。topbar のない個体は起動を保留 |
 | テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
 | 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
 | メディア・ウィンドウ | `events:media`、`events:window` | 低レベルの event の権限を認識 | 配送なし |
@@ -55,10 +55,12 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | 方向 | メソッド | 種別 | 値・順序 |
 | --- | --- | --- | --- |
 | ホスト → 個体 | initialize | 要求 | `{apiVersion,id,hostVersion,features}` → `{apiVersion,sdkVersion?}`。最初の要求 |
-| ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar または widget |
+| ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar（widget の items は旧形式で、アプリは送らない） |
 | ホスト → 個体 | render（パネル） | 要求 | `{target:"panel",panel}` → `{view}`。パネルが開いている間だけ |
 | ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子。パネルからは `{id,panel,value?,item?}` |
 | ホスト → 個体 | panel.opened、panel.closed | 通知 | `{panel}` |
+| ホスト → 個体 | render（ウィジェット） | 要求 | `{target:"widget",widget,settings?}` → `{view}`。画面に出ている間だけ。操作の action は `{id,widget,value?,item?}` |
+| ホスト → 個体 | widget.shown、widget.hidden | 通知 | `{widget}` |
 | ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |
 | ホスト → 個体 | shutdown | 通知 | 終了要求 |
 | 個体 → ホスト | invalidate | 通知 | 描画更新を要求 |
@@ -87,7 +89,8 @@ button の任意キー `panel`（`id` と同じ形式）は、押すと開くパ
 | 同時有効 | 8 | `pluginMaxRunning` |
 | 起動・要求・停止 | 3000 / 500 / 500 ms | `PluginLimits`、plugin-host |
 | 未読・未送信 | 256 / 64 行。追加で方向別に 256 / 128 KiB のキュー容量 | `PluginLimits`、`outgoingLines`、plugin-host |
-| 描画間隔 | 250 ms | `renderMs` |
+| 描画間隔 | 250 ms。ウィジェットは 1 秒 | `renderMs`、`widgetRenderMs` |
+| ウィジェット | 1 プラグインの宣言 4、画面全体 8 | `pluginWidgetLimit`、`pluginWidgetsShown` |
 | ログ | 512 UTF-16 コード単位、未取得 50 件 | `logCharacters`、`logLines` |
 | Job Object | 4 プロセス、1 プロセス 256 MiB | `PluginLimits`、plugin-host |
 
@@ -141,6 +144,35 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 - `action` の処理はすぐに返してください。パネルの `render` はその後で処理されるため、500 ms を超えると応答なしとして個体を終了します。
 - 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。開く指示は残るため、再起動すると同じパネルを描き直します。
 - 1 行に収まらない大きさの応答は、C++ SDK がエラー応答（`-32603`）にします。
+
+## ウィジェット
+
+デスクトップに置く小さな画面を宣言します。本体の画面（配置と編集）はまだありません。`features` に `widget` がない本体は、下の `render`・通知を送りません。今の版で使えるのは、宣言の確認と、CLI の `smoke` での描画の確認です。ウィジェットを置けることが必要なプラグインは、`requires` に `widget` と `native-ui` を書いてください。
+
+確認画面の承認には、宣言したウィジェットの id も記録します。ウィジェットを足したり id を変えたりすると、もう一度確認します。
+
+```json
+"contributes": ["topbar", "widget"],
+"widgets": [{"id": "clock", "name": "時計", "width": 240, "height": 120}]
+```
+
+| キー | 内容 |
+| --- | --- |
+| `id` | `a-z 0-9 . - _` の 32 文字以内。プラグイン内で一意 |
+| `name` | 表示名。32 UTF-16 コード単位以内 |
+| `width`、`height` | 置いたときの大きさ（DIP）。幅 120〜480（既定 240）、高さ 48〜480（既定 120） |
+| `settings` | 省略可。個別設定と同じ形の定義。値は置いたウィジェットごとに本体が持ちます |
+
+1 つのプラグインで 4 個まで宣言でき、`widgets` には `contributes` の `widget` が必要です。`widgets` のない `widget` の宣言は読み込めますが、何も描きません。topbar のないプラグインは、`features` に `widget` がある本体だけが起動します。
+
+- 画面に出ると `widget.shown`、続けて `render`（`target:"widget"`）を送ります。結果は「ビュー」の形です。`settings` は定義があるときだけ付き、`settings.changed` の data と同じ `{schemaVersion, values}` です。
+- 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。
+- 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。
+- 操作は `action` で `{id, widget, value?, item?}` として届きます。扱いは展開パネルと同じです。
+- 画面に出すのは、本体全体で 8 個までです。
+- 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。
+
+C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, shown)` で表示の開始と終了を受け取ります。`input` の `widget` に操作されたウィジェットが入ります。
 
 ## 実行管理
 

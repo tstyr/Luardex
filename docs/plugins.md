@@ -15,7 +15,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 
 アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)を組み込んでいます。まだ実装していないもの:
 
-- ウィジェット（`widget`）の描画。`topbar` を持たない個体は起動せず、設定に理由を表示します。
+- ウィジェット（`widget`）の画面。[宣言と通信](plugin-protocol.md#ウィジェット) と SDK はありますが、本体はまだ置けません。`topbar` を持たない個体は起動せず、設定に理由を表示します。
 - ステータス、メディア、クイック操作、テーマ、外部サービス、ランチャーの各種類
 - メディア・ウィンドウイベントの配送、C++ 以外の SDK
 
@@ -80,6 +80,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
 | `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面） |
 | `permissions` | `events:theme`、`events:media`、`events:window`。知らない値があると読み込みません |
+| `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
 | `requires` | 省略可。必要な本体の機能名（例 `["theme"]`）。[版と対応機能](plugin-protocol.md#版と対応機能) |
 
@@ -94,7 +95,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | メッセージ | 種類 | 内容 |
 | --- | --- | --- |
 | `initialize` | 要求 | `{"apiVersion":0,"id":"...","hostVersion":"0.1.0.6","features":["topbar","theme","settings"]}`。`{"apiVersion":0}` を返します |
-| `render` | 要求 | `{"target":"topbar"}` または `{"target":"widget"}`。`{"items":[...]}` を返します |
+| `render` | 要求 | `{"target":"topbar"}`。`{"items":[...]}` を返します。パネルとウィジェットは `{"view":{...}}` を返します（[公開契約](plugin-protocol.md)） |
 | `action` | 通知 | `{"id":"ボタンの id"}` |
 | `event` | 通知 | `{"name":"theme.changed","data":{...}}`。名前の最初の部分に対応する権限がある場合だけ送ります |
 | `shutdown` | 通知 | 終了します |
@@ -176,7 +177,7 @@ Windows SDK の C++/WinRT を使うため、C++20 でビルドし、`windowsapp.
 | サンプル | 内容 |
 | --- | --- |
 | `samples/plugins/hello` | トップバーのモジュール。アイコン、テキスト、ボタン |
-| `samples/plugins/counter` | ウィジェット。数値、ボタン、テーマ変更イベント |
+| `samples/plugins/counter` | 旧形式（items）のウィジェット。数値、ボタン、テーマ変更イベント。アプリは表示しません |
 
 `work\ninja\Release` にできた `LuardexHelloPlugin.exe` と `samples\plugins\hello\plugin.json` を同じフォルダーに置くと、1 つのプラグインになります。
 

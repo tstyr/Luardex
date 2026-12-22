@@ -88,7 +88,7 @@ int run(const Options& options,Report& report) {
         report.step(L"validate",L"unsupported",unmet);
         return 3;
     }
-    if(!loaded.manifest->offers(L"topbar")){
+    if(!pluginRunnable(*loaded.manifest,host)){
         report.step(L"validate",L"unsupported",L"The application requires a topbar contribution.");
         return 3;
     }
@@ -120,9 +120,13 @@ int run(const Options& options,Report& report) {
             return failure(L"theme",plugin);
         report.step(L"theme",L"ok",L"Synthetic theme queued.");
     }
-    const auto items=plugin.render(L"topbar");
-    if(!items)return failure(L"render",plugin);
-    report.step(L"render",L"ok",L"Top bar items: "+std::to_wstring(items->size()));
+    const bool topbar=loaded.manifest->offers(L"topbar");
+    std::optional<std::vector<PluginItem>> items{std::in_place};
+    if(topbar){
+        items=plugin.render(L"topbar");
+        if(!items)return failure(L"render",plugin);
+        report.step(L"render",L"ok",L"Top bar items: "+std::to_wstring(items->size()));
+    }
     if(loaded.manifest->offers(L"panel")){
         const auto opener=std::find_if(items->begin(),items->end(),[](const PluginItem& item){return !item.panel.empty();});
         if(opener==items->end())report.step(L"panel",L"ok",L"No top bar button opens a panel now.");
@@ -134,6 +138,13 @@ int run(const Options& options,Report& report) {
                 std::to_wstring(parts(*view))+L" parts.");
             plugin.sendPanelState(opener->panel,false);
         }
+    }
+    for(const auto& widget:loaded.manifest->widgets){
+        if(!plugin.sendWidgetState(widget.id,true))return failure(L"widget",plugin);
+        const auto view=plugin.renderWidget(widget.id);
+        if(!view)return failure(L"widget",plugin);
+        report.step(L"widget",L"ok",L"Widget \""+widget.id+L"\" drawn with "+std::to_wstring(parts(*view))+L" parts.");
+        plugin.sendWidgetState(widget.id,false);
     }
     if(!options.action.empty()){
         const bool drawn=std::any_of(items->begin(),items->end(),[&](const PluginItem& item){
@@ -159,7 +170,7 @@ int run(const Options& options,Report& report) {
                 return 4;
             }
             report.step(L"invalidate",L"ok");
-            const auto next=plugin.render(L"topbar");
+            const auto next=plugin.render(L"topbar"); // --action names a top bar button.
             if(!next)return failure(L"render_after_action",plugin);
             if(*next==*items){
                 report.step(L"render_after_action",L"unchanged");

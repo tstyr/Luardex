@@ -95,6 +95,46 @@ int servePanel(const std::string& mode) {
     return run(plugin);
 }
 
+// Widgets, again written with the SDK. "counter" has a setting; "clock" only counts how often it was drawn.
+int serveWidgets(const std::string& mode) {
+    using namespace luardex;
+    int presses = 0, renders = 0;
+    double level = 0;
+    Plugin plugin;
+    plugin.render = [](std::wstring_view) {
+        Items items;
+        items.button(L"poke", L"Poke");
+        return items;
+    };
+    plugin.action = [](std::wstring_view) { invalidate(); };
+    plugin.widgetState = [](std::wstring_view widget, bool shown) {
+        log((shown ? L"shown " : L"hidden ") + std::wstring(widget));
+    };
+    plugin.input = [&](const Input& input) {
+        if (input.number) level = *input.number;
+        else ++presses;
+        log(L"input " + input.widget + L" " + input.id);
+        invalidate();
+    };
+    plugin.widget = [&](std::wstring_view widget, const JsonObject& settings) {
+        log(L"widget-render " + std::wstring(widget));
+        if (widget == L"counter") {
+            if (mode == "widgets-crash") std::exit(3);
+            if (mode == "widgets-hang") Sleep(10000);
+        }
+        std::wstring label = L"none";
+        if (settings.HasKey(L"values")) label = settings.GetNamedObject(L"values").GetNamedString(L"label", L"none");
+        View view;
+        view.text(label).text(std::to_wstring(presses));
+        if (widget == L"counter")
+            view.button(L"add", L"Add").slider(L"level", L"Level", level, 0, 100, 1);
+        else view.text(mode == "widgets-busy" ? std::to_wstring(++renders) : L"clock");
+        if (mode == "widgets-busy") invalidate(); // Asks again as fast as it is drawn.
+        return view;
+    };
+    return run(plugin);
+}
+
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -120,6 +160,7 @@ int main(int argc, char** argv) {
     // These three misbehave when the panel is drawn; the loop below serves them.
     const bool brokenPanel = mode == "panel-bad" || mode == "panel-hang" || mode == "panel-crash";
     if (mode.starts_with("panel") && !brokenPanel) return servePanel(mode);
+    if (mode.starts_with("widgets")) return serveWidgets(mode);
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
