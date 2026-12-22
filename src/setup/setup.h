@@ -17,6 +17,7 @@ struct Places {
 // entry launcherEntry; every other entry belongs to the version directory.
 inline constexpr wchar_t launcherEntry[] = L"launcher/Luardex.exe";
 inline constexpr wchar_t setupName[] = L"LuardexSetup.exe";
+inline constexpr wchar_t markerName[] = L"setup.marker";
 struct Payload {
     std::filesystem::path archive;
     std::vector<update::PackageFile> files;
@@ -34,7 +35,7 @@ struct Report {
     std::wstring message; // Japanese.
 };
 // Whether a directory may be installed into: absolute, not a drive, apart from the data directory,
-// and either empty or holding nothing but an installation's own files.
+// and either empty or an installation of the same profile that holds nothing but its own files.
 bool acceptableRoot(const Places& places, const std::filesystem::path& root, std::wstring& error);
 // The directory registered for the product, if any.
 std::optional<std::filesystem::path> registeredRoot(const Places& places);

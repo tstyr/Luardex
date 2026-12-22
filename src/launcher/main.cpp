@@ -114,7 +114,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             program = layout.version(installation->previous) / L"Luardex.exe";
     }
     if (program.empty() || !fileExists(program)) {
-        MessageBoxW(nullptr, L"Luardex の本体が見つかりません。インストーラーの修復を実行してください。", L"Luardex",
+        MessageBoxW(nullptr, L"Luardex の本体が見つかりません。最新の LuardexSetup.exe をダウンロードして実行してください。", L"Luardex",
             MB_OK | MB_ICONERROR);
         return 1;
     }

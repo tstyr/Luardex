@@ -11,7 +11,44 @@ namespace fs = std::filesystem;
 using namespace dx::update;
 namespace {
 // The entries an installation consists of. Nothing else in the directory is ever removed.
-constexpr const wchar_t* ownEntries[] = {L"versions", L"updates", L"install.state", L"Luardex.exe", setupName};
+constexpr const wchar_t* ownEntries[] = {L"versions", L"updates", L"install.state", L"Luardex.exe", setupName,
+    markerName};
+// What a run that was cut off while writing one of them leaves behind.
+bool leftover(const std::wstring& name) {
+    const auto starts = [&](const std::wstring& prefix) {
+        return name.size() > prefix.size() &&
+            CompareStringOrdinal(name.c_str(), static_cast<int>(prefix.size()), prefix.c_str(), -1, TRUE) == CSTR_EQUAL;
+    };
+    return starts(L"install.state.tmp-") || starts(std::wstring(markerName) + L".tmp-") ||
+        CompareStringOrdinal(name.c_str(), -1, L"LuardexSetup.exe.new", -1, TRUE) == CSTR_EQUAL;
+}
+void removeLeftovers(const fs::path& root) {
+    std::error_code code;
+    std::vector<fs::path> files;
+    for (const auto& entry : fs::directory_iterator(root, code))
+        if (leftover(entry.path().filename().wstring())) files.push_back(entry.path());
+    for (const auto& file : files) DeleteFileW(file.c_str());
+}
+// The marker the installer writes before anything else. It tells its own directory from one that
+// merely holds the same names, and says which profile the installation belongs to.
+std::string markerText(bool development) {
+    return std::string("luardex-setup 1\nprofile=") + (development ? "development" : "release") + "\n";
+}
+std::optional<bool> markedProfile(const fs::path& root) {
+    const auto text = readSmallFile(root / markerName, 256);
+    if (text == markerText(false)) return false;
+    if (text == markerText(true)) return true;
+    return std::nullopt;
+}
+// An installation of the other profile is never repaired or removed: its menu entries, registry values
+// and settings are others than the ones in Places.
+bool otherProfile(const Places& places, const fs::path& root, std::wstring& error) {
+    const auto marked = markedProfile(root);
+    if (!marked || *marked == places.development) return false;
+    error = *marked ? L"開発版のインストールです。--dev-profile を付けて実行してください"
+                    : L"製品版のインストールです。--dev-profile を付けずに実行してください";
+    return true;
+}
 
 bool same(const std::wstring& a, const std::wstring& b) {
     return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
@@ -122,16 +159,20 @@ bool acceptableRoot(const Places& places, const fs::path& root, std::wstring& er
         error = L"インストール先がフォルダーではありません";
         return false;
     }
+    bool empty = true, foreign = false;
     for (const auto& entry : fs::directory_iterator(root, code)) {
         const auto name = entry.path().filename().wstring();
-        if (std::none_of(std::begin(ownEntries), std::end(ownEntries),
-                [&](const wchar_t* own) { return same(name, own); })) {
-            error = L"インストール先に別のファイルがあります。空のフォルダーを指定してください";
-            return false;
-        }
+        empty = false;
+        if (!leftover(name) && std::none_of(std::begin(ownEntries), std::end(ownEntries),
+                [&](const wchar_t* own) { return same(name, own); })) foreign = true;
     }
     if (code) { error = L"インストール先を読めません"; return false; }
-    return true;
+    // The names alone are not enough: a portable copy or a folder of the user's own may have the same ones.
+    if (!empty && (foreign || (!markedProfile(root) && !readInstallation(Layout{root})))) {
+        error = L"インストール先に別のファイルがあります。空のフォルダーを指定してください";
+        return false;
+    }
+    return !otherProfile(places, root, error);
 }
 std::optional<fs::path> registeredRoot(const Places& places) {
     const auto location = readValue(uninstallKey(places), L"InstallLocation");
@@ -162,8 +203,11 @@ Report install(const Places& places, const fs::path& root, const Payload& payloa
     // Everything is unpacked and checked before anything of an existing installation is touched.
     const auto staging = layout.staging() / L"setup";
     // Checked first: creating the folders would already write through a junction.
-    if (!noReparsePoints(root, staging) || !makeDirectories(layout.staging()) || !removeTree(staging))
+    if (!noReparsePoints(root, staging) || !makeDirectories(root) ||
+        !dx::atomicWrite(root / markerName, markerText(places.development)))
         return failed(L"インストール先に書き込めません");
+    removeLeftovers(root);
+    if (!makeDirectories(layout.staging()) || !removeTree(staging)) return failed(L"インストール先に書き込めません");
     const auto discard = [&](Report report) {
         removeTree(staging);
         return report;
@@ -231,8 +275,27 @@ Report install(const Places& places, const fs::path& root, const Payload& payloa
     const auto trust = places.data / L"update-trust.state";
     if (!loadTrustState(trust)) DeleteFileW(trust.c_str());
 
+    // Listed among the apps before anything optional: a blocked shortcut must still leave a way to remove it.
     const auto program = root / L"Luardex.exe";
     const auto arguments = profileArguments(places);
+    {
+        Key key;
+        // The profile switch is only accepted as the first argument.
+        auto uninstaller = quoted(setup);
+        if (places.development) uninstaller += L" " + profileArguments(places);
+        uninstaller += L" --uninstall";
+        unsigned long long bytes = 0;
+        for (const auto& file : payload.files) bytes += file.size;
+        if (!createKey(uninstallKey(places), key) || !setText(key.value, L"DisplayName", places.product) ||
+            !setText(key.value, L"DisplayVersion", payload.version) || !setText(key.value, L"Publisher", L"tstyr") ||
+            !setText(key.value, L"InstallLocation", root.wstring()) || !setText(key.value, L"DisplayIcon", program.wstring()) ||
+            !setText(key.value, L"UninstallString", uninstaller) ||
+            !setText(key.value, L"QuietUninstallString", uninstaller + L" --silent") ||
+            !setNumber(key.value, L"EstimatedSize", static_cast<DWORD>(bytes / 1024)) ||
+            !setNumber(key.value, L"NoModify", 1) || !setNumber(key.value, L"NoRepair", 1))
+            return failed(L"インストールしましたが、アプリの一覧に登録できません");
+    }
+
     if (startMenu ? !saveLink(startLink, program, arguments) : linksHere(startLink, root) && !DeleteFileW(startLink.c_str()))
         return failed(L"インストールしましたが、スタートメニューの登録を変更できません");
     if (desktop ? !saveLink(desktopLink, program, arguments)
@@ -244,21 +307,6 @@ Report install(const Places& places, const fs::path& root, const Payload& payloa
             return failed(L"インストールしましたが、自動起動を設定できません");
     } else if (startsThis(places, root)) removeRunValue(places);
 
-    Key key;
-    // The profile switch is only accepted as the first argument.
-    auto uninstaller = quoted(setup);
-    if (places.development) uninstaller += L" " + profileArguments(places);
-    uninstaller += L" --uninstall";
-    unsigned long long bytes = 0;
-    for (const auto& file : payload.files) bytes += file.size;
-    if (!createKey(uninstallKey(places), key) || !setText(key.value, L"DisplayName", places.product) ||
-        !setText(key.value, L"DisplayVersion", payload.version) || !setText(key.value, L"Publisher", L"tstyr") ||
-        !setText(key.value, L"InstallLocation", root.wstring()) || !setText(key.value, L"DisplayIcon", program.wstring()) ||
-        !setText(key.value, L"UninstallString", uninstaller) ||
-        !setText(key.value, L"QuietUninstallString", uninstaller + L" --silent") ||
-        !setNumber(key.value, L"EstimatedSize", static_cast<DWORD>(bytes / 1024)) ||
-        !setNumber(key.value, L"NoModify", 1) || !setNumber(key.value, L"NoRepair", 1))
-        return failed(L"インストールしましたが、アプリの一覧に登録できません");
     return {Outcome::ok, L"インストールしました（" + payload.version + L"）"};
 }
 
@@ -267,15 +315,20 @@ Report uninstall(const Places& places, const fs::path& root, bool deleteData, Pl
     const auto registered = registeredRoot(places);
     const bool isRegistered = registered && same(registered->wstring(), root.wstring());
     std::wstring error;
-    // Nothing is removed from a directory that does not show itself to be an installation.
+    // Nothing is removed from a directory that does not show itself to be an installation. A registration
+    // whose directory is gone is only an entry left to clean up; names alone prove nothing.
+    std::error_code missing;
     if (!root.is_absolute() || !root.has_relative_path() || isReparsePoint(root) ||
-        (!readInstallation(layout) && !isRegistered))
+        (!markedProfile(root) && !readInstallation(layout) && !(isRegistered && !fs::exists(root, missing))))
         return failed(L"このフォルダーには Luardex がインストールされていません");
+    if (otherProfile(places, root, error)) return failed(error);
     if (!platform.stop(error)) return {Outcome::running, error};
 
     for (const auto& path : {layout.versions(), layout.updates()})
         if (!removeTree(path)) return failed(L"使用中のファイルがあります。閉じてから、もう一度アンインストールしてください");
-    for (const auto* name : {L"install.state", L"Luardex.exe", setupName}) {
+    removeLeftovers(root);
+    // The marker goes last: as long as it is there, a removal that failed part way can be run again.
+    for (const auto* name : {L"install.state", L"Luardex.exe", setupName, markerName}) {
         const auto file = root / name;
         std::error_code code;
         if (!fileExists(file) || fs::equivalent(file, self, code)) continue;

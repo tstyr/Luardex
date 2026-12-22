@@ -234,6 +234,57 @@ void refusedDirectories() {
         std::distance(fs::directory_iterator(outside), fs::directory_iterator()) == 1);
 }
 
+// Folders that only look like an installation, leftovers of a cut-off run and the other profile.
+void ownership() {
+    World world("ownership");
+    // The names an installation uses, holding the user's own files.
+    write(world.root / L"versions" / L"1.0.0" / L"thesis.txt", "mine");
+    write(world.root / L"updates" / L"download" / L"notes.txt", "mine");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::failed);
+    CHECK(world.remove().outcome == Outcome::failed);
+    CHECK(read(world.root / L"versions" / L"1.0.0" / L"thesis.txt") == "mine");
+    CHECK(read(world.root / L"updates" / L"download" / L"notes.txt") == "mine");
+    fs::remove_all(world.root);
+    // A portable copy in a folder of its own is not taken over.
+    write(world.root / L"Luardex.exe", "portable copy");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::failed && read(world.root / L"Luardex.exe") == "portable copy");
+    fs::remove_all(world.root);
+
+    // A registration alone does not make a folder removable.
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    fs::remove(world.root / L"install.state");
+    fs::remove(world.root / L"setup.marker");
+    CHECK(world.remove().outcome == Outcome::failed && fs::exists(world.root / L"versions"));
+    // But an entry whose folder is gone can be cleaned up.
+    fs::remove_all(world.root);
+    CHECK(world.remove().outcome == Outcome::ok && !registeredRoot(world.places) && !fs::exists(world.startLink()));
+
+    // What a cut-off run leaves behind does not block the next one, and is removed with the rest.
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    write(world.root / L"LuardexSetup.exe.new", "half");
+    write(world.root / L"install.state.tmp-12-34", "half");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok && !fs::exists(world.root / L"LuardexSetup.exe.new"));
+    write(world.root / L"LuardexSetup.exe.new", "half");
+    CHECK(world.remove().outcome == Outcome::ok && !fs::exists(world.root));
+
+    // The other profile is refused both ways, with nothing touched.
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    auto other = world.places;
+    other.development = true;
+    CHECK(uninstall(other, world.root, true, world.platform, world.self()).outcome == Outcome::failed);
+    CHECK(install(other, world.root, world.payload(L"0.1.0"), {}, world.platform, world.self()).outcome ==
+        Outcome::failed);
+    CHECK(world.intact() && world.dataKept() && fs::exists(world.startLink()));
+    CHECK(world.remove().outcome == Outcome::ok);
+
+    // A blocked shortcut is reported, and the program can still be found and removed.
+    fs::remove_all(world.places.programs);
+    write(world.places.programs, "not a folder");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::failed);
+    CHECK(registeredRoot(world.places) == world.root && world.intact());
+    CHECK(world.remove().outcome == Outcome::ok && !fs::exists(world.root));
+}
+
 void removing() {
     World world("remove");
     CHECK(world.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
@@ -288,6 +339,7 @@ int wmain(int argc, wchar_t** argv) {
     updatingOver();
     interruptions();
     refusedDirectories();
+    ownership();
     removing();
     RegDeleteTreeW(HKEY_CURRENT_USER, registry.c_str());
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LuardexSetupTest"); // Only when empty.

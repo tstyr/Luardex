@@ -192,7 +192,11 @@ INT_PTR CALLBACK installDialog(HWND window, UINT message, WPARAM wParam, LPARAM 
 }
 // For an existing installation: repair (or update), or remove. 0 for neither.
 int chooseForExisting(const std::wstring& installed) {
-    const std::wstring content = L"バージョン " + installed + L" がインストールされています。";
+    // An automatic update leaves the older installer behind, which cannot repair what is newer than itself.
+    const auto have = parseVersion(installed), own = parseVersion(LUARDEX_VERSION_WIDE);
+    const bool newer = have && own && compareVersions(*have, *own) > 0;
+    std::wstring content = L"バージョン " + installed + L" がインストールされています。";
+    if (newer) content += L"\n修復するには、同じ版か新しい版の LuardexSetup.exe をダウンロードしてください。";
     const std::wstring repair = installed == LUARDEX_VERSION_WIDE
         ? L"修復する\nプログラムのファイルを入れ直します。設定は変わりません。"
         : std::wstring(LUARDEX_VERSION_WIDE) + L" にする\n設定は引き継ぎます。";
@@ -203,8 +207,8 @@ int chooseForExisting(const std::wstring& installed) {
     config.pszWindowTitle = L"Luardex";
     config.pszMainInstruction = L"Luardex のセットアップ";
     config.pszContent = content.c_str();
-    config.pButtons = buttons;
-    config.cButtons = 2;
+    config.pButtons = newer ? buttons + 1 : buttons;
+    config.cButtons = newer ? 1 : 2;
     config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     int pressed{};
     if (FAILED(TaskDialogIndirect(&config, &pressed, nullptr, nullptr))) return 0;
@@ -266,6 +270,7 @@ int run(std::vector<std::wstring>& list) {
     // The updater's mutex: neither starts while the other changes the installation.
     const HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Luardex.Updater");
     Report report;
+    bool removeOwnCopy = false;
     if (!single || GetLastError() == ERROR_ALREADY_EXISTS) {
         report = {Outcome::running, L"更新かインストールが実行中です。終わってから実行してください"};
     } else {
@@ -275,7 +280,7 @@ int run(std::vector<std::wstring>& list) {
             std::error_code error;
             const bool ownCopy = fs::equivalent(self, root / setupName, error);
             report = uninstall(places, root, arguments->deleteData, platform, self);
-            if (report.outcome == Outcome::ok && ownCopy) removeSelf(self, root);
+            removeOwnCopy = report.outcome == Outcome::ok && ownCopy;
         } else {
             const Unpacked unpacked;
             report = unpacked.payload
@@ -288,6 +293,8 @@ int run(std::vector<std::wstring>& list) {
     if (!(arguments->uninstall && arguments->deleteData && report.outcome == Outcome::ok))
         log(L"Setup: " + report.message);
     if (!arguments->silent) show(report);
+    // Only now: the command for another drive deletes this program shortly after it is started.
+    if (removeOwnCopy) removeSelf(self, root);
     if (report.outcome == Outcome::ok && arguments->launch && !arguments->uninstall) {
         if (single) { ReleaseMutex(single); CloseHandle(single); } // The launcher waits for no one.
         startInstalled(root, development);
