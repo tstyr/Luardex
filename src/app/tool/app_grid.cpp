@@ -707,9 +707,16 @@ void App::showGridOffset(int offset) {
         const auto slotOf=[&](HWND control){
             return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
         };
+        // File results are added below rows that stay where they are: a press on one of those goes on.
+        const auto unmoved=[&](size_t slot){
+            return gridCategorized&&priorFirst==gridFirst&&slot<visible&&slot<shown&&
+                results[slot].kind==gridMatches[gridFirst+slot].kind&&results[slot].target==gridMatches[gridFirst+slot].target;
+        };
         if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport&&slotOf(capture)<gridButtons.size()&&
-            !kept(slotOf(capture)))
+            !kept(slotOf(capture))&&!unmoved(slotOf(capture)))
             SendMessageW(capture,WM_CANCELMODE,0,0);
+        const auto focus=slotOf(GetFocus());
+        const bool leaveRow=focus<gridButtons.size()&&!kept(focus)&&!unmoved(focus); // Asked before results changes.
         if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
         results.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
         for(size_t slot=0;slot<visible;++slot){
@@ -720,7 +727,7 @@ void App::showGridOffset(int offset) {
             if(windowText(tile)!=results[slot].name)SetWindowTextW(tile,results[slot].name.c_str());
             InvalidateRect(tile,nullptr,FALSE);
         }
-        if(const auto focus=slotOf(GetFocus());focus<gridButtons.size()&&!kept(focus))SetFocus(find);
+        if(leaveRow)SetFocus(find);
         gridBindingsDirty=false;
         queueGridImages();
     }
