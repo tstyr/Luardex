@@ -319,8 +319,31 @@ void checkWidgetPlace() {
     inside({0, 0, 1200, 700}, {0, 0, 1000, 600});                    // Larger than the screen.
 }
 
+// Places and sizes chosen on screen.
+void checkWidgetGrid() {
+    const SIZE work{1000, 600};
+    const auto spot = [&](POINT wanted, LONG x, LONG y) {
+        const POINT got = dx::snapWidgetSpot(work, {200, 100}, wanted);
+        require(got.x == x && got.y == y, "snapped spot " + std::to_string(got.x) + "," + std::to_string(got.y));
+    };
+    spot({0, 0}, 0, 0);
+    spot({23, 25}, 16, 32);
+    spot({-40, -3}, 0, 0);
+    spot({900, 599}, 800, 500);                                    // Kept inside, off the grid at the edge.
+    const auto size = [&](SIZE wanted, SIZE room, LONG wide, LONG tall) {
+        const SIZE got = dx::snapWidgetSize(wanted, room);
+        require(got.cx == wide && got.cy == tall, "snapped size " + std::to_string(got.cx) + "," + std::to_string(got.cy));
+    };
+    size({239, 119}, work, 240, 112);
+    size({10, 10}, work, 120, 48);
+    size({2000, 2000}, work, 480, 480);
+    size({400, 400}, {300, 90}, 300, 90);                          // No more than is left of the screen.
+    size({400, 400}, {10, 10}, 120, 48);                           // Never under the smallest.
+}
+
 int main() {
     checkWidgetPlace();
+    checkWidgetGrid();
     winrt::init_apartment();
     checkRoundTrip();
     checkRefusals();

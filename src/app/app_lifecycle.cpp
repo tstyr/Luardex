@@ -261,6 +261,7 @@ bool App::handleSearchKey(const MSG& msg) {
 }
 
 bool App::handleInput(const MSG& msg) {
+    if(widgetArrangeKey(msg))return true;
     if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType==Tool::search&&toolList&&msg.hwnd==toolList){
@@ -350,6 +351,8 @@ int App::run() {
                 continue;
             }
         }
+        // Tab moves among the buttons of the widget arranging bar.
+        if(widgetToolbar&&IsDialogMessageW(widgetToolbar,&msg))continue;
         if(pluginPane.window&&(msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd))){
             if(viewPaneKey(pluginPane,msg))continue;
             const auto previousFocus=GetFocus();

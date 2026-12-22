@@ -1,5 +1,4 @@
 #include "app/app.h"
-#include "plugins/widget_place.h"
 
 namespace dx {
 void App::syncPlugins() {
@@ -163,6 +162,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         return row>=0&&row<static_cast<int>(pluginWidgetRows.size())?row:-1;
     };
     const int place=rowOf(pluginWidgetPlace),show=rowOf(pluginWidgetShow),edit=rowOf(pluginWidgetEdit);
+    if(id==pluginWidgetArrange){ startWidgetArrange(); return true; }
     const int row=place>=0?place:show>=0?show:edit;
     if(row<0)return false;
     if(safe)return true;
@@ -199,21 +199,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
 
 // Puts a widget on the primary display where no other widget is, going down from the top right.
 void App::addDeskWidget(const std::wstring& plugin,const PluginWidget& widget) {
-    const int scale=std::max(1,p(96));
-    const SIZE work{MulDiv(static_cast<int>(width(screen.rcWork)),96,scale),
-        MulDiv(static_cast<int>(height(screen.rcWork)),96,scale)};
-    std::vector<RECT> taken;
-    for(const auto& each:cfg.pluginWidgets)
-        if(each.monitor.empty())taken.push_back({each.x,each.y,each.x+each.width,each.y+each.height});
-    const auto keepOff=[&](const RECT& box){ // On screen; taken in DIP of the work area.
-        const auto dip=[&](LONG pixels){return MulDiv(static_cast<int>(pixels),96,scale);};
-        taken.push_back({dip(box.left-screen.rcWork.left),dip(box.top-screen.rcWork.top),
-            dip(box.right-screen.rcWork.left),dip(box.bottom-screen.rcWork.top)});
-    };
-    if(const auto built=widgets.area())keepOff(*built); // The built-in widgets.
-    // The bar covers the top of the work area unless it reserves it.
-    if(RECT box{};bar&&GetWindowRect(bar,&box))keepOff(box);
-    const POINT spot=freeWidgetSpot(work,{widget.width,widget.height},taken);
+    const POINT spot=defaultWidgetSpot({widget.width,widget.height},cfg.pluginWidgets);
     cfg.pluginWidgets.push_back({plugin,widget.id,{},spot.x,spot.y,widget.width,widget.height,true,{}});
 }
 } // namespace dx
