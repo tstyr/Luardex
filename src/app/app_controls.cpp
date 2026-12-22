@@ -14,7 +14,8 @@ HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x
 
 HWND App::button(HWND parent,const wchar_t* text,int id,int x,int y,int w,int h) {
     // Dock buttons slide past one another, and a color-keyed surface must not let one paint over the next.
-    const DWORD style=BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY|(parent==bar||parent==dock?WS_CLIPSIBLINGS:0);
+    // On the preview the close button lies on the button of its window.
+    const DWORD style=BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY|(parent==bar||parent==dock||parent==preview?WS_CLIPSIBLINGS:0);
     auto handle=child(parent,L"BUTTON",text,id,x,y,w,h,style,true);
     if(handle) {
         SetWindowSubclass(handle,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
@@ -330,14 +331,8 @@ void App::ButtonPaint::centered(Glyph glyph,int size,COLORREF color) const {
 }
 
 void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
-    if (parent == preview && item.hwndItem == previewClose) {
-        const auto rect = item.rcItem;
-        ui::fill(item.hDC, rect, materialFor(true).tone);
-        const auto red = (item.itemState & ODS_SELECTED) ? RGB(151, 28, 42) : RGB(190, 35, 55);
-        ui::card(item.hDC, rect, std::max(0, p(cardCorner()) - p(ui::dockPreviewInset)), red, CLR_INVALID);
-        const int size = p(14);
-        ui::icon(item.hDC, Glyph::close,
-            symbolAt((width(rect) - size) / 2, (height(rect) - size) / 2, size), RGB(255, 255, 255));
+    if (preview && parent == preview) {
+        drawPreviewButton(item);
         return;
     }
     if(parent==dropdown&&drawControlCenterButton(item))return;

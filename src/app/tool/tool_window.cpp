@@ -26,6 +26,9 @@ void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
+        // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
+        SetForegroundWindow(tool);
+        if(find)SetFocus(find);
         return;
     }
     const bool fresh=tool==nullptr;

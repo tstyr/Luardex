@@ -148,7 +148,7 @@ void App::timer(UINT_PTR id) {
             PtInRect(&dockIndicatorBounds,mouse);
         const bool interacting=inside||atEdge||dockUi.menuOpen||dockUi.dragActive||overDockPreview(mouse)||
             (tool&&toolType==Tool::apps)||
-            (previewClose&&GetCapture()==previewClose);
+            pressingDockPreview();
         if(interacting)dockUi.insideAt=now;
         if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
             if(!dockUi.edgeSince)dockUi.edgeSince=now;
@@ -275,10 +275,6 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,material.tone);
         const auto& colors = palette();
         ui::card(dc, rect, p(cardCorner()), CLR_INVALID, colors.line);
-        const int inset = p(ui::dockPreviewInset);
-        const int reserved = previewClose ? p(ui::dockPreviewClose) + inset : 0;
-        ui::label(dc, dockTip.lines[0], {inset, 0, rect.right - inset - reserved, p(ui::dockPreviewHeader)},
-            smallFont, colors.text, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     EndPaint(hwnd,&drawing);return 0;
 }
@@ -338,11 +334,15 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if((id<detail+40&&buttonPressed(event))||id>=detail+40)panelCommand(id-detail,event);
         return 0;
     }
-    if (hwnd == preview && id == previewCloseId && previewClose && reinterpret_cast<HWND>(l) == previewClose) {
-        if (event == BN_CLICKED) closeDockPreviewWindow();
+    if (preview && hwnd == preview) {
+        if (event == BN_CLICKED && l) dockPreviewCommand(reinterpret_cast<HWND>(l));
         return 0;
     }
-    if(hwnd==dock&&id>=dockId){if(event==BN_CLICKED)selectDock(id-dockId);return 0;}
+    if(hwnd==dock&&id>=dockId){
+        // The launcher button toggles, so a quick second press counts. On an app it would start the app twice.
+        if(event==BN_CLICKED||(id==dockId&&buttonPressed(event)))selectDock(id-dockId);
+        return 0;
+    }
     if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
@@ -575,12 +575,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==dock){updateDockHover();return 0;}
         break;
     case WM_NCHITTEST:
-        if (hwnd == preview) {
-            RECT bounds{};
-            if (previewClose && GetWindowRect(previewClose, &bounds) &&
-                PtInRect(&bounds, {GET_X_LPARAM(l), GET_Y_LPARAM(l)})) return HTCLIENT;
-            return HTTRANSPARENT;
-        }
+        // Clicks on a capture reach the button below it.
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
