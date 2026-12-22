@@ -8,7 +8,7 @@ ui::Material App::materialFor(bool soft,bool media,float density) const {
     if(media&&albumTint!=CLR_INVALID)tint=albumTint;
     const auto base=ui::mix(c.base,tint,media?.12:cfg.wallAccent?.045:.015);
     return {ui::mix(c.raised,tint,media?.21:.055),base,
-            light?RGB(255,255,255):RGB(222,227,238),tint,light,soft||!cfg.glass,opaque,surfaceOpacity(),density};
+            light?RGB(255,255,255):RGB(222,227,238),tint,light,soft||!cfg.glass,opaque,surfaceOpacity(),density,!systemLight};
 }
 
 void App::syncSurface(HWND target) {
