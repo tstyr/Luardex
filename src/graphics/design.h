@@ -22,7 +22,7 @@ enum class Glyph {
     search, workspaces, music, chart, clock, bell, controls, wallpaper, cloud, grid, wifi, bluetooth, sound,
     brightness, chevron, back, play, pause, previous, next, close, check, palette, settings, shield, info,
     apps, folder, battery, keyboard, pin, trash, plus, heart, monitor, minus, power,
-    droplet, ethernet, moon, chevronDown, chevronUp, bug, list
+    droplet, ethernet, moon, chevronDown, chevronUp, bug, list, lock
 };
 struct Theme {
     COLORREF base,card,sidebar,text,quiet,line,accent,hover,raised,focus,track;
@@ -58,6 +58,8 @@ COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
+// The strength of a signal: the dot and as many of the three arcs as bars tells in color, the others in rest.
+void signal(HDC dc,RECT area,int bars,COLORREF color,COLORREF rest);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);
 // Sizes as label() draws them. textSize wraps at wrapWidth, or measures one line when it is 0.
 SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth=0);

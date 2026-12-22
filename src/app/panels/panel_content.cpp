@@ -158,12 +158,10 @@ void App::drawPanelContent(HDC dc,RECT area) {
                 controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
             drawPanelTitle(dc,caption,area.right-p(64));
             if(controlPage==ControlPage::mixer&&audio.empty())text(L"現在の出力にアプリ セッションはありません。",24,113,380,32,font,c.quiet);
-            if(controlPage==ControlPage::network||controlPage==ControlPage::radio){
-                const bool network=controlPage==ControlPage::network;
+            if(controlPage==ControlPage::radio){
                 ui::card(dc,dropdownContent({p(21),p(105),p(403),p(186)}),p(14),c.card,c.line);
-                const auto glyph=network?networkGlyph(radio):Glyph::bluetooth;
-                ui::icon(dc,glyph,dropdownContent(symbolAt(p(42),p(128),p(28))),c.accent);
-                text(network?radio.networkStatus():radio.bluetooth,86,123,280,39,heading,c.text);
+                ui::icon(dc,Glyph::bluetooth,dropdownContent(symbolAt(p(42),p(128),p(28))),c.accent);
+                text(radio.bluetooth,86,123,280,39,heading,c.text);
             }
         }
     }
@@ -232,6 +230,7 @@ void App::panelWidgets(bool refresh) {
     panelChildren.clear();list=nullptr;slider=nullptr;
     dropdownVisual.restingControls.clear();
     dropdownVisual.contentOffset=0;
+    if(!networkPage())wifi.close();
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -319,7 +318,13 @@ void App::panelWidgets(bool refresh) {
                 add(audio.front().muted?L"消音解除":L"消音",26,316,249,88,31);
             }
             add(L"Windows 音量ミキサー",27,21,298,192);
-        }else add(controlPage==ControlPage::network?networkSettingsLabel():L"Windows Bluetooth 設定を開く",19,21,221,243);
+        }else if(networkPage()){
+            networkWidgets();
+            const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
+            add(networkSettingsLabel(),19,12,298,wide(L"Windows イーサネット設定を開く",42),32); // The kind of network may turn out later.
+            add(L"再検索",listRefresh,320,298,wide(L"検索しています…",36),32);
+            networkChanged();
+        }else add(L"Windows Bluetooth 設定を開く",19,21,221,243);
         break;
     }
     case Panel::weather:
@@ -405,6 +410,7 @@ void App::panelCommand(int id,int event) {
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
     if(id==16){cfg.video.clear();startVideo({});refreshWallpaperTint();dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
+    if(id==listRefresh&&buttonPressed(event))wifi.scan(); // From 40 on every notice of a control arrives here.
     if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
@@ -522,6 +528,14 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
     if(choice==25){
         ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:c.card,focused?c.focus:c.line);
         paint.centered(Glyph::back,p(19),tint);return true;
+    }
+    if(listPage()&&(choice==19||choice==listRefresh)){
+        const bool link=choice==19;
+        if(isHover||pressed||focused)ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        ui::label(dc,paint.caption,{cardBox.left+p(12),cardBox.top,cardBox.right-p(link?24:12),cardBox.bottom},smallFont,
+            link||disabled?c.quiet:c.accent,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|(link?0:DT_RIGHT));
+        if(link)ui::icon(dc,Glyph::chevron,symbolAt(cardBox.right-p(22),(cardBox.top+cardBox.bottom-p(12))/2,p(12)),c.quiet);
+        return true;
     }
     return false;
 }

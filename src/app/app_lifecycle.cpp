@@ -108,6 +108,7 @@ void App::shutdown() {
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     audio.clear();
+    wifi.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -316,6 +317,7 @@ bool App::handleInput(const MSG& msg) {
             }
         }
         if(handleWeatherKey(msg))return true;
+        if(listKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();

@@ -332,6 +332,31 @@ void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UI
         target.Reset();
     }
 }
+void signal(HDC dc,RECT area,int bars,COLORREF tint,COLORREF rest) {
+    if(width(area)<=1||height(area)<=1||FAILED(prepare(dc,area)))return;
+    const auto ink=[](COLORREF value){return D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);};
+    ComPtr<ID2D1SolidColorBrush> brush;if(FAILED(target->CreateSolidColorBrush(ink(tint),&brush)))return;
+    const float scale=std::min(width(area),height(area))/24.0f,stroke=std::max(1.25f,1.7f*scale);
+    constexpr float centerX=12.f,centerY=19.f,diagonal=.70710678f;
+    target->BeginDraw();
+    for(int arc=3;arc>=1;--arc){
+        const float radius=1.f+4.f*arc,reach=radius*diagonal;
+        ComPtr<ID2D1PathGeometry> line;
+        ComPtr<ID2D1GeometrySink> sink;
+        if(FAILED(factory->CreatePathGeometry(&line))||FAILED(line->Open(&sink)))continue;
+        sink->BeginFigure(D2D1::Point2F((centerX-reach)*scale,(centerY-reach)*scale),D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F((centerX+reach)*scale,(centerY-reach)*scale),
+            D2D1::SizeF(radius*scale,radius*scale),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        brush->SetColor(ink(arc<=bars?tint:rest));
+        if(SUCCEEDED(sink->Close()))target->DrawGeometry(line.Get(),brush.Get(),stroke);
+    }
+    brush->SetColor(ink(tint));
+    target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(centerX*scale,centerY*scale),1.3f*scale,1.3f*scale),brush.Get());
+    const auto status=target->EndDraw();
+    if(status==D2DERR_RECREATE_TARGET)target.Reset();
+}
+
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     if(width(area)<=1||height(area)<=1||FAILED(prepare(dc,area)))return;
     const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
@@ -369,6 +394,7 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         break;
     case Glyph::droplet:
         poly({{12,3},{17.2f,10},{18,13.5f},{17,16.5f},{14.5f,19},{12,19.5f},{9.5f,19},{7,16.5f},{6,13.5f},{6.8f,10},{12,3}});break;
+    case Glyph::lock:rect(5.5f,10.5f,13,9.5f,2);poly({{8.5f,10.5f},{8.5f,7.5f},{10,5},{14,5},{15.5f,7.5f},{15.5f,10.5f}});break;
     case Glyph::list:for(float y:{6.f,12.f,18.f}){dot(5,y,1.2f);line({9,y},{20,y});}break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
     case Glyph::wifi:{
