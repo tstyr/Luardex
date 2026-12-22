@@ -147,14 +147,11 @@ private:
 };
 }
 
-std::optional<ImeFocus> foregroundJapaneseIme() {
+ImeFocus foregroundIme() {
     const auto window = GetForegroundWindow();
     const auto thread = window ? GetWindowThreadProcessId(window, nullptr) : 0;
-    if (!thread) return std::nullopt;
-    const auto keyboard = GetKeyboardLayout(thread);
-    if (PRIMARYLANGID(LOWORD(reinterpret_cast<ULONG_PTR>(keyboard))) != LANG_JAPANESE)
-        return std::nullopt;
-    return ImeFocus{window, keyboard};
+    if (!thread) return {};
+    return {window, GetKeyboardLayout(thread)};
 }
 
 std::optional<bool> shellJapaneseMode(std::wstring_view name) {
@@ -185,12 +182,18 @@ void ImeStatusReader::request(ImeFocus focus) {
     wake_.notify_one();
 }
 
-std::optional<bool> ImeStatusReader::mode(ImeFocus focus) {
+ImeReading ImeStatusReader::reading(ImeFocus focus) {
     std::lock_guard lock(mutex_);
-    return result_ && result_->focus == focus ? result_->mode : std::nullopt;
+    if (!result_ || result_->focus != focus) return ImeReading::unknown;
+    if (!result_->mode) return ImeReading::unreadable;
+    return *result_->mode ? ImeReading::japanese : ImeReading::alphanumeric;
 }
 
 void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
+    const auto japaneseFocus = [owner]() -> std::optional<ImeFocus> {
+        const auto focus = IsWindowVisible(owner) ? foregroundIme() : ImeFocus{};
+        return focus.japanese() ? std::optional{focus} : std::nullopt;
+    };
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return;
     {
         ShellImeMode reader;
@@ -207,7 +210,7 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
             pending_.reset();
 
             lock.unlock();
-            const auto focus = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
+            const auto focus = japaneseFocus();
             const bool input = recentInput();
             if (!asked && !input && focus == readFocus) {
                 lock.lock();
@@ -215,7 +218,7 @@ void ImeStatusReader::run(std::stop_token stop, HWND owner, UINT changed) {
                 continue;
             }
             const auto status = focus ? reader.read(*focus, input) : std::nullopt;
-            const auto current = IsWindowVisible(owner) ? foregroundJapaneseIme() : std::nullopt;
+            const auto current = japaneseFocus();
             lock.lock();
 
             active = current.has_value();

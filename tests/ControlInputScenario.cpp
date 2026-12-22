@@ -194,6 +194,33 @@ void checkImeInputTimes() {
     require(!dx::imeInputRecent(1000, 0xFFFFFF00u), "old input stays old across the wrap");
 }
 
+void checkImeIndicatorState() {
+    using enum dx::ImeReading;
+    constexpr auto hold = dx::imeUnreadableHoldMs;
+    dx::ImeIndicatorState state;
+    state.update(unknown, 1000);
+    require(!state.mode, "nothing is shown before the first mode is read");
+    state.update(japanese, 1000);
+    require(state.mode == true, "a read mode is shown at once");
+    state.update(unknown, 1000 + hold * 10);
+    require(state.mode == true, "switching windows keeps the last mode, and with it the width of the bar");
+    state.update(alphanumeric, 1000 + hold * 10);
+    require(state.mode == false, "the new window's mode replaces the kept one");
+
+    state.update(unreadable, 50000);
+    state.update(unreadable, 50000 + hold - 1);
+    require(state.mode == false, "a window that is still being built keeps the last mode");
+    state.update(alphanumeric, 50000 + hold - 1);
+    state.update(unreadable, 50000 + hold);
+    require(state.mode == false, "an answer in between starts the wait again");
+    state.update(unreadable, 50000 + hold * 2);
+    require(!state.mode, "a mode that stays unreadable is hidden");
+
+    state.update(japanese, 90000);
+    state.update(notJapanese, 90000);
+    require(!state.mode, "another keyboard layout hides the indicator at once");
+}
+
 void checkControlSliderWheel() {
     int volume{},brightness{};
     require(dx::controlSliderWheelStep(12,volume)==0,"a fractional notch waits");
@@ -269,6 +296,7 @@ int main() {
     checkSliderPoints();
     checkImeLabels();
     checkImeInputTimes();
+    checkImeIndicatorState();
     checkChildAtPoint(parent);
     DestroyWindow(parent);
     checkGlassPresses(type.lpszClassName);
