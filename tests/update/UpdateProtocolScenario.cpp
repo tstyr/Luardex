@@ -1,0 +1,227 @@
+// SemVer, manifest form, signatures and the rules that decide whether an offer is taken.
+#include "test_support.h"
+#include "update/package_path.h"
+#include "update/policy.h"
+#include "update/trusted_keys.h"
+#include <winrt/base.h>
+#include <fstream>
+
+using namespace dx::update;
+using test::ManifestText;
+using test::SigningKey;
+using test::signatureFile;
+
+namespace {
+int order(const wchar_t* left, const wchar_t* right) {
+    const auto a = parseVersion(left), b = parseVersion(right);
+    CHECK(a && b);
+    return a && b ? compareVersions(*a, *b) : 0;
+}
+void versions() {
+    // The precedence example of semver.org.
+    const wchar_t* ascending[] = {L"1.0.0-alpha", L"1.0.0-alpha.1", L"1.0.0-alpha.beta", L"1.0.0-beta",
+        L"1.0.0-beta.2", L"1.0.0-beta.11", L"1.0.0-rc.1", L"1.0.0", L"1.0.1", L"1.1.0", L"2.0.0"};
+    for (size_t i = 1; i < std::size(ascending); ++i) {
+        CHECK(order(ascending[i - 1], ascending[i]) < 0);
+        CHECK(order(ascending[i], ascending[i - 1]) > 0);
+    }
+    CHECK(order(L"v0.1.0-alpha.6", L"0.1.0-alpha.6") == 0);
+    CHECK(order(L"0.1.0-alpha.9", L"0.1.0-alpha.10") < 0);
+    CHECK(order(L"1.0.0+build.7", L"1.0.0+other") == 0);
+    for (const auto* bad : {L"", L"1.0", L"1.0.0.0", L"01.0.0", L"1.0.0-", L"1.0.0-a..b", L"1.0.0-01",
+             L"1.0.0+", L"1.0.0-a_b", L"a.b.c", L" 1.0.0"})
+        CHECK(!parseVersion(bad));
+    CHECK(parseVersion(L"v1.2.3-rc.1+x")->text() == L"1.2.3-rc.1");
+}
+void paths() {
+    for (const auto* good : {L"Luardex.exe", L"data/a.json", L"a/b/c/d.txt"}) CHECK(safePackagePath(good));
+    for (const auto* bad : {L"", L"/a", L"a/", L"a//b", L"..", L"../a", L"a/../b", L".", L"a\\b", L"C:/a",
+             L"a:stream", L"CON", L"nul.txt", L"com1", L"LPT9.log", L"a.", L"a ", L" a", L"a*b", L"a?b",
+             L"LUARDE~1.EXE", L"a/b/c/d/e", L"é.txt", L"a\tb"})
+        CHECK(!safePackagePath(bad));
+}
+void forms() {
+    CHECK(parseManifest(ManifestText{}.json()).manifest);
+    const auto refused = [](auto change) {
+        ManifestText text;
+        change(text);
+        const auto result = parseManifest(text.json());
+        return !result.manifest && !result.error.empty();
+    };
+    CHECK(refused([](auto& m) { m.schemaVersion = "2"; }));
+    CHECK(refused([](auto& m) { m.product = "\"other\""; }));
+    CHECK(refused([](auto& m) { m.version = "\"1\""; }));
+    CHECK(refused([](auto& m) { m.channel = "\"beta\""; }));
+    CHECK(refused([](auto& m) { m.channel = "\"stable\""; m.version = "\"1.0.0-rc.1\""; }));
+    CHECK(refused([](auto& m) { m.packageSize = "0"; }));
+    CHECK(refused([](auto& m) { m.packageSize = "68000000"; }));
+    CHECK(refused([](auto& m) { m.packageSize = "10.5"; }));
+    CHECK(refused([](auto& m) { m.sha256 = "\"ABC\""; }));
+    CHECK(refused([](auto& m) { m.files = "[]"; }));
+    CHECK(refused([](auto& m) { m.sequence = "0"; }));
+    CHECK(refused([](auto& m) { m.publishedAt = "\"2026-13-01T00:00:00Z\""; }));
+    CHECK(refused([](auto& m) { m.expiresAt = m.publishedAt; }));
+    CHECK(refused([](auto& m) { m.minimumWindowsVersion = "\"11\""; }));
+    CHECK(refused([](auto& m) { m.signingKeyId = ""; }));
+    const std::string digest(64, 'b');
+    const auto files = [&](std::initializer_list<std::pair<const char*, const char*>> entries) {
+        std::string result = "[";
+        for (const auto& [path, size] : entries) {
+            if (result.size() > 1) result += ',';
+            result += std::string("{\"path\":\"") + path + "\",\"size\":" + size + ",\"sha256\":\"" + digest + "\"}";
+        }
+        return result + "]";
+    };
+    CHECK(refused([&](auto& m) { m.files = files({{"../evil.exe", "1"}}); }));
+    CHECK(refused([&](auto& m) { m.files = files({{"a.exe", "1"}, {"A.EXE", "1"}}); }));
+    CHECK(refused([&](auto& m) { m.files = files({{"a", "1"}, {"a/b", "1"}}); }));
+    CHECK(refused([&](auto& m) { m.files = files({{"a", "100000000"}, {"b", "100000000"}}); }));
+    CHECK(!parseManifest("").manifest);
+    CHECK(!parseManifest("[]").manifest);
+    CHECK(!parseManifest("\xff\xfe").manifest);
+    CHECK(!parseManifest(std::string(20000, '[') + std::string(20000, ']')).manifest);
+    CHECK(!parseManifest(std::string(manifestBytesLimit + 1, ' ')).manifest);
+    CHECK(parseUtcTime(L"1970-01-02T00:00:00Z") == 86400);
+    CHECK(!parseUtcTime(L"2026-02-30T00:00:00Z"));
+}
+
+struct Fixture {
+    SigningKey previous{L"previous", 1}, current{L"current", 2}, next{L"next", 3}, stranger{L"current", 2};
+    std::vector<PublicKey> keys{previous.publicKey(), current.publicKey(), next.publicKey()};
+    Host host{L"x64", {10, 0, 26100}, 1, *parseUtcTime(L"2026-12-22T00:00:00Z")};
+    TrustState state;
+    Request request() const {
+        return {*parseVersion(L"0.1.0"), Channel::preview, keys,
+            {L"https://github.com/tstyr/Luardex/releases/download/"}};
+    }
+    Offer offer(const ManifestText& text) {
+        const auto json = text.json();
+        return evaluateOffer(json, signatureFile(json, {&current}), request(), host, state);
+    }
+};
+void signatures(Fixture& f) {
+    const auto json = ManifestText{}.json();
+    const auto good = signatureFile(json, {&f.current});
+    CHECK(evaluateOffer(json, good, f.request(), f.host, f.state).accepted());
+    // One changed byte, a signature by a key of the same name, and nothing at all.
+    auto tampered = json;
+    tampered[tampered.find("0.2.0")] = '9';
+    CHECK(evaluateOffer(tampered, good, f.request(), f.host, f.state).refusal == Refusal::untrusted);
+    CHECK(evaluateOffer(json + " ", good, f.request(), f.host, f.state).refusal == Refusal::untrusted);
+    CHECK(evaluateOffer(json, signatureFile(json, {&f.stranger}), f.request(), f.host, f.state).refusal ==
+        Refusal::untrusted);
+    for (const auto* bad : {"", "{}", "{\"signatures\":[]}", "{\"signatures\":[1]}",
+             "{\"signatures\":[{\"keyId\":\"current\",\"algorithm\":\"none\",\"signature\":\"\"}]}", "not json"})
+        CHECK(!evaluateOffer(json, bad, f.request(), f.host, f.state).accepted());
+    // A tampered manifest is refused before its content is judged.
+    CHECK(evaluateOffer("{", good, f.request(), f.host, f.state).refusal == Refusal::untrusted);
+    // signingKeyId must be among the signatures.
+    ManifestText other;
+    other.signingKeyId = "\"next\"";
+    CHECK(f.offer(other).refusal == Refusal::untrusted);
+    // A rotation release carries both signatures; a client that knows only the older key accepts it.
+    const auto both = other.json();
+    const std::vector<PublicKey> older{f.current.publicKey()};
+    auto request = f.request();
+    request.keys = older;
+    CHECK(evaluateOffer(both, signatureFile(both, {&f.next, &f.current}), request, f.host, f.state).accepted());
+    // No production key is compiled in yet, so nothing can verify there.
+    CHECK(!updatesCanBeApplied());
+    request.keys = productionKeys();
+    CHECK(evaluateOffer(json, good, request, f.host, f.state).refusal == Refusal::untrusted);
+}
+void rules(Fixture& f) {
+    const auto refusal = [&](auto change) {
+        ManifestText text;
+        change(text);
+        return f.offer(text).refusal;
+    };
+    CHECK(refusal([](auto&) {}) == Refusal::none);
+    CHECK(refusal([](auto& m) { m.channel = "\"nightly\""; }) == Refusal::channel);
+    CHECK(refusal([](auto& m) { m.channel = "\"stable\""; }) == Refusal::none);
+    CHECK(refusal([](auto& m) { m.architecture = "\"arm64\""; }) == Refusal::architecture);
+    CHECK(refusal([](auto& m) { m.packageUrl = "\"https://example.com/a.zip\""; }) == Refusal::untrustedUrl);
+    CHECK(refusal([](auto& m) {
+        m.packageUrl = "\"https://github.com/tstyr/Luardex/releases/download/../../x.zip\"";
+    }) == Refusal::untrustedUrl);
+    CHECK(refusal([](auto& m) {
+        m.packageUrl = "\"http://github.com/tstyr/Luardex/releases/download/v1/x.zip\"";
+    }) == Refusal::untrustedUrl);
+    CHECK(refusal([](auto& m) { m.publishedAt = "\"2027-01-01T00:00:00Z\""; }) == Refusal::notYetValid);
+    CHECK(refusal([](auto& m) { m.expiresAt = "\"2026-12-21T00:00:00Z\""; }) == Refusal::expired);
+    CHECK(refusal([](auto& m) { m.minimumUpdaterVersion = "2"; }) == Refusal::updaterTooOld);
+    CHECK(refusal([](auto& m) { m.minimumWindowsVersion = "\"10.0.30000\""; }) == Refusal::windowsTooOld);
+    CHECK(refusal([](auto& m) { m.version = "\"0.1.0\""; }) == Refusal::notNewer);
+    CHECK(refusal([](auto& m) { m.version = "\"0.0.9\""; }) == Refusal::notNewer);
+    CHECK(refusal([](auto& m) { m.version = "\"0.1.0-rc.1\""; }) == Refusal::notNewer);
+    for (int i = 0; i <= static_cast<int>(Refusal::notNewer); ++i)
+        CHECK(!refusalText(static_cast<Refusal>(i)).empty());
+    CHECK(currentHost().windows[2] > 0 && currentHost().now > 1'700'000'000);
+}
+void replayAndRevocation(Fixture& f) {
+    ManifestText first;
+    const auto accepted = f.offer(first);
+    rememberOffer(accepted, f.keys, f.state);
+    CHECK(f.state.highest[static_cast<size_t>(Channel::preview)].sequence == 100);
+    CHECK(f.offer(first).accepted()); // The same manifest again is not a replay.
+    ManifestText older = first;
+    older.sequence = "99";
+    CHECK(f.offer(older).refusal == Refusal::replayed);
+    ManifestText forked = first;
+    forked.version = "\"0.3.0\"";
+    CHECK(f.offer(forked).refusal == Refusal::replayed);
+    ManifestText otherChannel = older;
+    otherChannel.channel = "\"stable\"";
+    CHECK(f.offer(otherChannel).accepted());
+    // A refused offer records nothing.
+    ManifestText expired = first;
+    expired.sequence = "500";
+    expired.expiresAt = "\"2026-12-21T00:00:00Z\"";
+    rememberOffer(f.offer(expired), f.keys, f.state);
+    CHECK(f.state.highest[static_cast<size_t>(Channel::preview)].sequence == 100);
+
+    // The current key revokes the previous one, but cannot revoke a later one or itself.
+    ManifestText revoking = first;
+    revoking.sequence = "101";
+    revoking.extra = ",\"revokedKeyIds\":[\"previous\",\"next\",\"current\",\"unknown\"]";
+    rememberOffer(f.offer(revoking), f.keys, f.state);
+    CHECK(f.state.revokedKeys == std::vector<std::wstring>{L"previous"});
+    ManifestText byPrevious = first;
+    byPrevious.sequence = "102";
+    byPrevious.signingKeyId = "\"previous\"";
+    const auto json = byPrevious.json();
+    CHECK(evaluateOffer(json, signatureFile(json, {&f.previous}), f.request(), f.host, f.state).refusal ==
+        Refusal::untrusted);
+}
+void stored(const test::fs::path& root, const Fixture& f) {
+    const auto folder = test::freshDirectory(root, "trust");
+    const auto file = folder / L"trust.state";
+    const auto fresh = loadTrustState(file);
+    CHECK(fresh && !fresh->highest[1].sequence);
+    CHECK(saveTrustState(file, f.state));
+    const auto loaded = loadTrustState(file);
+    CHECK(loaded && loaded->revokedKeys == f.state.revokedKeys &&
+        loaded->highest[1].sequence == f.state.highest[1].sequence &&
+        loaded->highest[1].sha256 == f.state.highest[1].sha256);
+    // A damaged record must not read as "nothing seen yet".
+    for (const char* bad : {"", "junk", "luardex-update-trust 1\nseen 1 5", "luardex-update-trust 1\nseen 9 5 x\nend\n"}) {
+        std::ofstream(file, std::ios::binary) << bad;
+        CHECK(!loadTrustState(file));
+    }
+}
+}
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc != 2) return 2;
+    winrt::init_apartment();
+    versions();
+    paths();
+    forms();
+    Fixture fixture;
+    signatures(fixture);
+    rules(fixture);
+    replayAndRevocation(fixture);
+    stored(argv[1], fixture);
+    std::printf("%d failure(s)\n", test::failures);
+    return test::failures ? 1 : 0;
+}

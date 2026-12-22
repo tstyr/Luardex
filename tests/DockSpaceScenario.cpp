@@ -123,6 +123,16 @@ void checkPreviewInteraction() {
     require(!dockPreviewContains(preview, 780, {-450, 780}), "the gap ends where the Dock begins");
     require(!dockPreviewContains({}, 780, {0, 740}), "a missing preview has no interactive gap");
 
+    const RECT wide{-765, 600, -165, 760};
+    auto held = dockPreviewHeld(wide, preview, 780, {-200, 620});
+    require(EqualRect(&held, &wide), "a preview that shrank away from the pointer stays open");
+    held = dockPreviewHeld(wide, preview, 780, {-350, 620});
+    require(IsRectEmpty(&held), "reaching the smaller preview releases the old area");
+    held = dockPreviewHeld(wide, preview, 780, {-100, 620});
+    require(IsRectEmpty(&held), "leaving the old area releases it");
+    held = dockPreviewHeld({}, preview, 780, {-200, 620});
+    require(IsRectEmpty(&held), "nothing is held unless the preview shrank");
+
     const POINT icon{-470, 810};
     require(dockPreviewAhead(preview, icon, {-420, 790}), "a slanted way up leads to the preview");
     require(dockPreviewAhead(preview, icon, {-470, 809}), "straight up leads to the preview");
