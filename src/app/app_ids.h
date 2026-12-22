@@ -50,6 +50,7 @@ inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, plugi
 inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginValue=800;
 // One per widget listed on the plugin page: put it on the desktop, show it there, edit its own settings.
 inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEdit=924, pluginWidgetRowLimit=32;
+inline constexpr int pluginWidgetArrange=956;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 // Settings commands of the debug page.

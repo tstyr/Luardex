@@ -3,23 +3,12 @@
 // painted here from the parts alone, without child controls, so that a click never takes the focus from the
 // window the user is working in.
 #include "app/app.h"
+#include "app/panels/plugin_widgets.h"
 #include "plugins/widget_place.h"
 #include <windowsx.h>
 
 namespace dx {
-namespace {
-constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
-constexpr wchar_t deskWidgetProp[]=L"DesktopExtension.DeskWidget";
-constexpr int widgetPadding=14,widgetRadius=18; // DIP.
-
-// sliderTrack() answers inside a control; a widget paints its slider where it is.
-RECT sliderLine(RECT area,int pad,int line) {
-    RECT track=sliderTrack({0,0,static_cast<LONG>(width(area)),static_cast<LONG>(height(area))},pad,line);
-    OffsetRect(&track,area.left,area.top);
-    return track;
-}
-
-std::wstring displayPath(HMONITOR monitor) {
+std::wstring displayDevicePath(HMONITOR monitor) {
     MONITORINFOEXW info{};
     info.cbSize=sizeof(info);
     DISPLAY_DEVICEW device{sizeof(device)};
@@ -33,12 +22,24 @@ RECT widgetWork(const std::wstring& path,const RECT& fallback) {
     if(!path.empty())EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR monitor,HDC,LPRECT,LPARAM context)->BOOL{
         auto& wanted=*reinterpret_cast<Search*>(context);
         MONITORINFO info{sizeof(info)};
-        if(displayPath(monitor)!=*wanted.path||!GetMonitorInfoW(monitor,&info))return TRUE;
+        if(displayDevicePath(monitor)!=*wanted.path||!GetMonitorInfoW(monitor,&info))return TRUE;
         wanted.work=info.rcWork;
         return FALSE;
     },reinterpret_cast<LPARAM>(&search));
     return search.work;
 }
+namespace {
+constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
+constexpr wchar_t deskWidgetProp[]=L"DesktopExtension.DeskWidget";
+constexpr int widgetPadding=14,widgetRadius=18; // DIP.
+
+// sliderTrack() answers inside a control; a widget paints its slider where it is.
+RECT sliderLine(RECT area,int pad,int line) {
+    RECT track=sliderTrack({0,0,static_cast<LONG>(width(area)),static_cast<LONG>(height(area))},pad,line);
+    OffsetRect(&track,area.left,area.top);
+    return track;
+}
+
 // Null unless exactly one installed plugin has this id and declares this widget.
 const PluginWidget* declaredWidget(const std::vector<PluginManifestResult>& found,const std::wstring& plugin,
     const std::wstring& widget) {
@@ -51,6 +52,7 @@ const PluginWidget* declaredWidget(const std::vector<PluginManifestResult>& foun
 }
 
 void App::closeDeskWidgets() {
+    if(widgetToolbar)DestroyWindow(std::exchange(widgetToolbar,nullptr));
     for(const auto& widget:deskWidgets)if(widget->window)DestroyWindow(widget->window);
     deskWidgets.clear();
 }
@@ -59,6 +61,7 @@ void App::syncDeskWidgets() {
     if(exiting)return;
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
+    if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<PluginWidgetRequest> requests;
     std::vector<std::unique_ptr<DeskWidget>> next;
     const auto wanted=[&](const PluginWidgetPlacement& placed){
@@ -90,12 +93,13 @@ void App::syncDeskWidgets() {
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
             widget->name=declared->name;
-            placeDeskWidget(*widget,placed,owner);
+            placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
         }
     }
     for(const auto& widget:deskWidgets)if(widget&&widget->window)DestroyWindow(widget->window);
     deskWidgets=std::move(next);
+    if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
     if(plugins)plugins->setWidgets(std::move(requests));
     updateDeskWidgets();
 }
@@ -127,9 +131,12 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
         widget.layout={};
     }
     SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
-    // Below every other window the owner has; applications are above the owner itself.
-    SetWindowPos(widget.window,HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
+    // Below every other window the owner has; applications are above the owner itself. Above them all while
+    // being arranged.
+    SetWindowPos(widget.window,widgetToolbar?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
         static_cast<int>(height(box)),SWP_NOACTIVATE);
+    // The arranging bar stays above, so that a widget put over it does not take its buttons.
+    if(widgetToolbar)SetWindowPos(widgetToolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     crop(widget.window,static_cast<int>(width(box)),static_cast<int>(height(box)),p(widgetRadius));
     layoutDeskWidget(widget);
     ShowWindow(widget.window,full?SW_HIDE:SW_SHOWNOACTIVATE);
@@ -186,8 +193,9 @@ void App::updateDeskWidgets() {
             changed=true;
         }
         // With nothing to use, clicks pass to the desktop icons underneath.
-        const bool usable=widget->message.empty()&&std::any_of(widget->layout.parts.begin(),widget->layout.parts.end(),
-            [](const ViewPlacement& part){return viewInteractive(part.node->type)&&!part.node->disabled;});
+        const bool usable=widgetToolbar||(widget->message.empty()&&std::any_of(widget->layout.parts.begin(),
+            widget->layout.parts.end(),
+            [](const ViewPlacement& part){return viewInteractive(part.node->type)&&!part.node->disabled;}));
         const auto style=GetWindowLongPtrW(widget->window,GWL_EXSTYLE);
         const auto wanted=usable?style&~static_cast<LONG_PTR>(WS_EX_TRANSPARENT):style|WS_EX_TRANSPARENT;
         if(wanted!=style)SetWindowLongPtrW(widget->window,GWL_EXSTYLE,wanted);
@@ -206,6 +214,7 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
             DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
         ui::label(dc,widget.message,{pad,top+p(24),client.right-pad,client.bottom-pad},font,c.text,
             DT_WORDBREAK|DT_END_ELLIPSIS);
+        if(widgetToolbar)paintArrangeMarks(widget,dc,client);
         return;
     }
     const auto sizes=viewMetrics();
@@ -236,6 +245,7 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
             }
         }else drawViewPart(dc,node,box,state);
     }
+    if(widgetToolbar)paintArrangeMarks(widget,dc,client);
 }
 
 LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
@@ -279,6 +289,9 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         InvalidateRect(hwnd,nullptr,FALSE);
         send({node.id,value});
     };
+    // While arranging, the pointer moves and sizes the widget instead of using it.
+    if(widgetToolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
+        return arrangeDeskWidget(widget,hwnd,msg,w,l);
     switch(msg){
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
     case WM_ERASEBKGND:return 1;

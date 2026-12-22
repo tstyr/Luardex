@@ -375,6 +375,7 @@ struct App::SettingsPageBuilder {
             if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
+        if(!app.deskWidgets.empty())change(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         for(const auto& result:found)
             if(!result.manifest)note(result.folder.filename().wstring()+L"\n"+result.error,52);
         if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);

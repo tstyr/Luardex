@@ -313,10 +313,30 @@ private:
         std::wstring message;                  // Shown instead of the view: loading, or why it stopped.
         std::wstring hover,pressed;            // Ids of the parts under the pointer and being pressed.
         uint64_t generation{},sent{},reflected{}; // The process, the last input given it and the one drawn.
+        bool moving{},sizing{};                // Being dragged while the widgets are arranged.
+        POINT dragFrom{};                      // Where the drag began, on screen.
+        RECT dragBox{};                        // Where the window was then.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
     std::optional<std::vector<PluginManifestResult>> deskPlugins;
+    // Arranging: the widgets come above the windows and are dragged and resized instead of used.
+    // app/panels/plugin_widget_edit.cpp.
+    HWND widgetToolbar{};                  // Set while arranging.
+    // The places being tried out. The settings keep the old ones until they are confirmed.
+    std::vector<PluginWidgetPlacement> widgetDraft;
+    size_t widgetSelected{};               // The one the keys move.
+    void startWidgetArrange();
+    void finishWidgetArrange(bool keep);
+    void resetWidgetPlaces();
+    bool widgetArrangeKey(const MSG& msg);
+    LRESULT arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    void moveDeskWidget(DeskWidget& widget,RECT box,bool sizing);
+    void paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) const;
+    PluginWidgetPlacement* draftOf(const DeskWidget& widget);
+    const PluginWidgetPlacement& shownPlacement(const PluginWidgetPlacement& placed) const;
+    POINT defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>& others) const;
+    static LRESULT CALLBACK widgetToolbarProc(HWND,UINT,WPARAM,LPARAM);
     void syncDeskWidgets();   // Which are on screen and where, after a change of settings, display or cover.
     void updateDeskWidgets(); // Their views, after the plugins changed.
     void closeDeskWidgets();
