@@ -43,5 +43,37 @@ int main() {
     const auto whole=dx::launcher::measure(361,175,100,80,3,false);
     require(whole.thumb(200,32,0).length==200&&whole.offsetAt(50,200,32)==0,"a list that fits does not scroll");
     require(bar.thumb(0,32,0).length==0,"an empty track has no thumb");
+    // A notch of the wheel: rows of 80 in a 175 high view, so the end leaves a part of a row at the top.
+    require(grid.rowStop(0,1)==80&&grid.rowStop(80,1)==160&&grid.rowStop(160,-1)==80,"a notch moves one row");
+    require(grid.rowStop(0,-1)==0&&grid.rowStop(grid.maximum(),1)==grid.maximum(),"a notch stops at both ends");
+    for(const int height:{161,175,200,239}){
+        const auto view=dx::launcher::measure(361,height,100,80,1000,false);
+        const int up=view.maximum()-view.rowStop(view.maximum(),-1);
+        require(view.rowStop(view.maximum(),-1)%80==0&&up>=40&&up<=120,"the first notch up from the end reaches a row and is no small step");
+    }
+    require(grid.rowStop(130,1)==240&&grid.rowStop(130,-1)==80&&grid.rowStop(110,1)==160,"a step from a part of a row ends on a row");
+    require(whole.rowStop(0,1)==0,"a list that fits stays in place");
+
+    // The movement reaches its target, in time, at any frame rate and without passing it.
+    for(const double frame:{1000./60,1000./120,1000./200}){
+        dx::launcher::ScrollMotion motion;
+        motion.start(0);
+        int at=0,frames=0;
+        while(motion.active&&frames<1000){
+            const int next=motion.advance(120,frame);
+            require(next>=at&&next<=120,"a row is a movement in one direction");
+            at=next;++frames;
+        }
+        require(at==120&&frames*frame>120&&frames*frame<320,"a row settles on its place in time");
+    }
+    dx::launcher::ScrollMotion once,twice;
+    once.start(0);twice.start(0);
+    twice.advance(120,20);
+    require(std::abs(once.advance(120,40)-twice.advance(120,20))<=1,"a late frame continues where the movement would be");
+    const double speed=twice.velocity;
+    twice.start(500);
+    require(twice.velocity==speed&&twice.position<120,"another notch keeps the place and the speed");
+    twice.advance(240,1);
+    require(std::abs(twice.velocity-speed)<speed*.5,"the speed does not jump with a new target");
     return failures?1:0;
 }

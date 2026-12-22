@@ -209,7 +209,7 @@ void App::buildTool() {
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
     gridButtons.clear();gridRecentButtons.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
-    gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);
+    stopGridScroll();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);

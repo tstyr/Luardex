@@ -512,8 +512,24 @@ private:
     launcher::Filter gridFilter{};
     launcher::Order gridOrder{};
     size_t gridFirst{};
-    int gridOffset{},gridScrollFrom{},gridScrollTarget{},gridWheelRemainder{};
-    ULONGLONG gridScrollStarted{};
+    int gridOffset{},gridScrollTarget{},gridWheelRemainder{};
+    // Runs with the frame clock of App::animate().
+    launcher::ScrollMotion gridScrollMotion;
+    std::chrono::steady_clock::time_point gridScrollFrame;
+    // Tiles cut off by the edge of the list show another strip in every frame. While it moves they are drawn
+    // once and copied from there.
+    struct GridPicture {
+        HBITMAP bitmap{};
+        UINT state{};
+        bool hover{};
+        GridPicture()=default;
+        GridPicture(const GridPicture&)=delete;
+        GridPicture& operator=(const GridPicture&)=delete;
+        ~GridPicture(){if(bitmap)DeleteObject(bitmap);}
+    };
+    std::unordered_map<HWND,GridPicture> gridPictures;
+    void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
+    void paintGridTile(const DRAWITEMSTRUCT& item);
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
     std::optional<std::chrono::steady_clock::time_point> launcherStarted;
@@ -527,6 +543,7 @@ private:
     void buildLauncher();
     void filterGrid();
     void showGridOffset(int offset);
+    void turnGridTiles(size_t from);
     void queueGridImages();
     void showGridImages(const std::vector<std::wstring>& arrived);
     void scrollGrid(int offset,bool animate);
