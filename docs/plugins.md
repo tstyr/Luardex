@@ -81,7 +81,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `version` | `1.0.0` の形の 3 つの数字 |
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
 | `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面）、`search`（`launcher:query` 権限が必要。ランチャー検索の候補） |
-| `permissions` | `events:theme`、`events:media`、`events:window`。知らない値があると読み込みません |
+| `permissions` | `events:theme`、`events:media`、`events:window`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。知らない値があると読み込みません |
 | `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
 | `requires` | 省略可。必要な本体の機能名（例 `["theme"]`）。[版と対応機能](plugin-protocol.md#版と対応機能) |

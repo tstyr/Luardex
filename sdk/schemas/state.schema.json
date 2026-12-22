@@ -42,6 +42,67 @@
       ],
       "properties": {
         "name": {
+          "const": "media.changed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "state",
+            "title",
+            "artist"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "playing",
+                "paused",
+                "none"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "artist": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
+          "const": "window.foreground"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "app"
+          ],
+          "properties": {
+            "app": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
           "const": "settings.changed"
         },
         "data": {
