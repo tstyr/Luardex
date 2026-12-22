@@ -1,4 +1,7 @@
 #include "app/app.h"
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
 
 namespace dx {
 void App::syncPlugins() {
@@ -42,6 +45,48 @@ void App::sendPluginDisplay() {
         static_cast<int>(screen.rcMonitor.bottom-screen.rcMonitor.top),MulDiv(dpi,100,96)});
 }
 
+void App::sendPluginApps() {
+    if(!plugins||!plugins->wantsApps())return;
+    plugins->setApps(tracker.programs());
+}
+
+void App::watchPluginNetwork() {
+    const bool wanted=plugins&&!exiting&&plugins->wantsNetwork();
+    if(!wanted){
+        if(pluginNetworkWatch){CancelMibChangeNotify2(pluginNetworkWatch);pluginNetworkWatch=nullptr;}
+        return;
+    }
+    if(!pluginNetworkWatch){
+        const auto error=NotifyNetworkConnectivityHintChange([](PVOID context,NL_NETWORK_CONNECTIVITY_HINT){
+            PostMessageW(static_cast<HWND>(context),pluginNetworkReady,0,0);
+        },bar,FALSE,&pluginNetworkWatch);
+        if(error!=NO_ERROR){ // The state is then read whenever a plugin changes.
+            pluginNetworkWatch=nullptr;
+            log(L"Network changes are not watched: "+std::to_wstring(error));
+        }
+    }
+    // Plugins redraw far more often than they start: a held value is kept up to date by the report.
+    if(!pluginNetworkWatch||plugins->needsNetwork())sendPluginNetwork();
+}
+
+void App::sendPluginNetwork() {
+    if(!plugins||!plugins->wantsNetwork())return;
+    NL_NETWORK_CONNECTIVITY_HINT hint{};
+    PluginNetwork network{L"unknown",false};
+    if(GetNetworkConnectivityHint(&hint)==NO_ERROR){
+        switch(hint.ConnectivityLevel){
+        case NetworkConnectivityLevelHintNone:network.connectivity=L"none";break;
+        case NetworkConnectivityLevelHintLocalAccess:network.connectivity=L"local";break;
+        case NetworkConnectivityLevelHintInternetAccess:network.connectivity=L"internet";break;
+        case NetworkConnectivityLevelHintConstrainedInternetAccess:network.connectivity=L"constrained";break;
+        default:break;
+        }
+        network.metered=hint.ConnectivityCost==NetworkConnectivityCostHintFixed||
+            hint.ConnectivityCost==NetworkConnectivityCostHintVariable||hint.OverDataLimit||hint.Roaming;
+    }
+    plugins->setNetwork(std::move(network));
+}
+
 void App::sendPluginForeground() {
     if(!plugins||!plugins->wantsForeground())return;
     const auto window=GetForegroundWindow();
@@ -67,6 +112,8 @@ void App::runPluginQuickAction(const std::wstring& plugin,const std::wstring& ac
 void App::pluginsChanged() {
     if(!plugins)return;
     sendPluginForeground(); // One that has just started is told what is in front.
+    if(plugins->needsApps())sendPluginApps(); // Later changes come with the windows.
+    watchPluginNetwork();
     auto next=plugins->status();
     for(const auto& plugin:next)
         if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&

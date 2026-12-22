@@ -1157,7 +1157,7 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(loaded.manifest.has_value(), "events: manifest");
         return *loaded.manifest;
     };
-    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display"])");
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display","events:network","events:apps"])");
     const auto deaf = prepare("test.events.none", "");
     const auto powered = prepare("test.events.power", R"(,"permissions":["events:power"])");
     const auto hash = PluginEntryFile(hears.entry).sha256();
@@ -1196,6 +1196,9 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     };
     require(!manager.wantsForeground(), "events: nothing is asked for before a plugin runs");
     manager.setForeground(L"early.exe"); // Nobody is listening, so it is not kept.
+    require(!manager.wantsNetwork() && !manager.wantsApps(), "events: no watching before a plugin runs");
+    manager.setNetwork({L"none", true});
+    manager.setApps({L"early.exe"});
     manager.setMedia({true, L"Song", L"Singer"});
     manager.setPower({L"battery", 80, 0});
     manager.setDisplay({2, 1920, 1080, 150});
@@ -1208,6 +1211,28 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     require(eventually([&] { return got(L"power ac -1 1"); }), "events: a resume is not missed");
     manager.setDisplay({1, 2560, 1440, 100});
     require(eventually([&] { return got(L"screens 1 2560x1440 100"); }), "events: the screens changed");
+
+    require(manager.wantsNetwork() && manager.wantsApps() && count(L"net ") == 0 && count(L"programs ") == 0,
+        "events: the network and programs from before are not kept");
+    require(manager.needsNetwork() && manager.needsApps(), "events: a first reading is needed");
+    manager.setNetwork({L"internet", false});
+    manager.setApps({L"C:\\Folder\\zeta.exe", L"alpha.exe", L"", L"D:\\alpha.exe"});
+    require(eventually([&] { return got(L"net internet free") && got(L"programs alpha.exe;zeta.exe;"); }),
+        "events: the network, and each program once without its folder");
+    require(!manager.needsNetwork() && !manager.needsApps(), "events: no further reading for a redraw");
+    const auto listed = count(L"programs ");
+    manager.setApps({L"zeta.exe", L"alpha.exe"}); // The same programs, in another order.
+    manager.setNetwork({L"local", true});
+    require(eventually([&] { return got(L"net local metered"); }), "events: the network changed");
+    require(count(L"programs ") == listed, "events: an unchanged list is not sent again");
+    manager.setApps({L"alpha.exe"});
+    require(eventually([&] { return got(L"programs alpha.exe;"); }), "events: a program that left");
+    {
+        std::vector<std::wstring> many;
+        for (int i = 0; i < 100; ++i) many.push_back(L"p" + std::to_wstring(100 + i) + L".exe");
+        require(pluginAppNames(many).size() == pluginAppMax &&
+            pluginAppsEvent(many).GetNamedArray(L"apps").Size() == pluginAppMax, "events: a long list is cut");
+    }
     require(count(L"app ") == 0, "events: a program from before is not kept");
 
     manager.setForeground(L"editor.exe");
@@ -1238,7 +1263,8 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         }), "events: and it is told the power");
     }
     manager.setEnabled({});
-    require(eventually([&] { return !manager.wantsForeground(); }), "events: not asked for once it stops");
+    require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
+        "events: not asked for once it stops");
 
     require(pluginForegroundEvent(L"C:\\Folder\\tool.exe").GetNamedString(L"app") == L"tool.exe",
         "events: a folder is not passed on");
@@ -1586,7 +1612,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         require(host.features ==
             std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
                 L"media-events", L"window-events", L"quick-actions",
-                L"power-events", L"display-events"},
+                L"power-events", L"display-events", L"network-events", L"app-events"},
             "what this app offers");
     }
     {

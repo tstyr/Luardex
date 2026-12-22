@@ -313,6 +313,27 @@ JsonObject pluginDisplayEvent(const PluginDisplay& display) {
     event.SetNamedValue(L"scale",JsonValue::CreateNumberValue(display.scale));
     return event;
 }
+JsonObject pluginNetworkEvent(const PluginNetwork& network) {
+    JsonObject event;
+    event.SetNamedValue(L"connectivity",JsonValue::CreateStringValue(winrt::hstring(network.connectivity)));
+    event.SetNamedValue(L"metered",JsonValue::CreateBooleanValue(network.metered));
+    return event;
+}
+std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
+    for(auto& path:paths)if(const auto at=path.find_last_of(L"\\/");at!=std::wstring::npos)path.erase(0,at+1);
+    std::erase(paths,std::wstring{});
+    std::sort(paths.begin(),paths.end());
+    paths.erase(std::unique(paths.begin(),paths.end()),paths.end());
+    if(paths.size()>pluginAppMax)paths.resize(pluginAppMax);
+    return paths;
+}
+JsonObject pluginAppsEvent(const std::vector<std::wstring>& names) {
+    winrt::Windows::Data::Json::JsonArray apps;
+    for(const auto& name:pluginAppNames(names))apps.Append(eventText(name,128));
+    JsonObject event;
+    event.SetNamedValue(L"apps",apps);
+    return event;
+}
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;
     event.SetNamedValue(L"light",JsonValue::CreateBooleanValue(theme.light));

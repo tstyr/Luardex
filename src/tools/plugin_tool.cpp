@@ -183,6 +183,16 @@ int run(const Options& options,Report& report) {
             return failure(L"display",plugin);
         report.step(L"display",L"ok",L"Synthetic screen layout queued.");
     }
+    if(loaded.manifest->has(L"events:network")){
+        if(!plugin.sendEvent(L"network.changed",pluginNetworkEvent({L"internet",false})))
+            return failure(L"network",plugin);
+        report.step(L"network",L"ok",L"Synthetic network state queued.");
+    }
+    if(loaded.manifest->has(L"events:apps")){
+        if(!plugin.sendEvent(L"apps.changed",pluginAppsEvent({L"notepad.exe",L"explorer.exe"})))
+            return failure(L"apps",plugin);
+        report.step(L"apps",L"ok",L"Synthetic program list queued.");
+    }
     const bool topbar=loaded.manifest->offers(L"topbar");
     std::optional<std::vector<PluginItem>> items{std::in_place};
     if(topbar){
