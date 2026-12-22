@@ -227,8 +227,8 @@ private:
     void syncTip(Tooltip& tip);
     int currentBarRadius() const;
     HFONT hero{},mono{};
-    HTHUMBNAIL thumbnail{};
-    HWND previewImage{}, previewClose{};
+    HWND previewImage{};
+    std::vector<DockPreviewTile> previewTiles;
     HMONITOR monitor{};
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
@@ -255,7 +255,8 @@ private:
     ULONGLONG toolStart{};
     RECT toolFinal{};
     struct DockUiState {
-        ULONGLONG animationStarted{};
+        // Rising and sinking run on the frame clock of App::animate(); nothing here means that it is at rest.
+        std::optional<std::chrono::steady_clock::time_point> moveStarted;
         double offset{},from{},to{};
         std::vector<double> magnification, magnificationFrom;
         ULONGLONG magnificationStarted{};
@@ -274,13 +275,17 @@ private:
         int lifted{-1}; // The button that was raised above the others by a drag; it paints what it covers.
         int hovered{-1};
         ULONGLONG previewDue{};
+        POINT previewFrom{},previewReach{}; // Where the pointer left the icon of the preview, and was last seen.
+        ULONGLONG previewReachAt{};
         int dragItem{-1};
         POINT dragOrigin{};
         bool dragActive{};
         ULONGLONG edgeSince{},insideAt{},visibleUntil{};
         bool shown{},overlap{},forced{},menuOpen{};
     } dockUi;
-    HWND dockForeground{},previewSource{};
+    HWND dockForeground{};
+    // The windows the open preview was made for, including any that could not be captured.
+    std::vector<HWND> previewWindows;
     std::unique_ptr<Services> services;
     bool noticePolling{};
     NoticeArrival bannerArrival; // pending until the banner is painted once
@@ -946,11 +951,20 @@ private:
     bool dockPinned(const std::wstring& exe) const;
     int dockPinnedCount() const;
     void refreshDockVisibility();
+    int dockHiddenOffset() const;
+    void startDockMove(double to);
+    void animateDockMove();
+    void finishDockMove();
+    void placeDock();
     void selectDock(int at);
     void contextDock(int at);
-    HWND dockPreviewSource() const;
+    std::vector<HWND> dockPreviewWindows() const;
     bool overDockPreview(POINT point) const;
-    void closeDockPreviewWindow();
+    bool pressingDockPreview() const;
+    bool reachingDockPreview(int at,POINT point);
+    bool showPreviewTiles(int centerX,LONG anchorTop);
+    void dockPreviewCommand(HWND control);
+    void drawPreviewButton(const DRAWITEMSTRUCT& item);
     void showDockPreview();
     void closePreview();
     HICON icon(const std::wstring& path);

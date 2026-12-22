@@ -68,6 +68,53 @@ void checkPreviewLayout() {
     require(!dockPreviewLayout({0, 100}, {250, 166}, 126, 8, 36), "invalid source geometry has no layout");
 }
 
+void checkPreviewGrid() {
+    const auto grid = [](const std::vector<SIZE>& naturals, SIZE limit) {
+        return dockPreviewGrid(naturals, {250, 166}, limit, 126, 8, 36);
+    };
+    const auto inside = [](const DockPreviewGrid& value, SIZE limit) {
+        const RECT card{0, 0, value.card.cx, value.card.cy};
+        for (size_t i = 0; i < value.cells.size(); ++i) {
+            const auto& [cell, image] = value.cells[i];
+            RECT shared{};
+            if (!UnionRect(&shared, &card, &cell) || !EqualRect(&shared, &card)) return false;
+            if (image.left < cell.left + 8 || image.right > cell.right - 8 || image.top < cell.top + 36 ||
+                image.bottom > cell.bottom - 8) return false;
+            for (size_t j = i + 1; j < value.cells.size(); ++j)
+                if (IntersectRect(&shared, &cell, &value.cells[j].cell)) return false;
+        }
+        return value.card.cx <= limit.cx && value.card.cy <= limit.cy;
+    };
+    const SIZE desktop{1902, 980}, wide{1920, 1080}, tall{600, 1000};
+
+    for (const auto natural : {wide, tall, SIZE{1920, 540}}) {
+        const auto one = grid({natural}, desktop);
+        const auto layout = dockPreviewLayout(natural, {250, 166}, 126, 8, 36);
+        require(one.cells.size() == 1 && one.card.cx == layout->card.cx && one.card.cy == layout->card.cy &&
+            EqualRect(&one.cells[0].image, &layout->image), "one window keeps its layout");
+    }
+    const auto two = grid({wide, tall}, desktop);
+    require(two.cells.size() == 2 && inside(two, desktop), "two windows are both shown");
+    require(two.cells[0].cell.right == two.cells[1].cell.left && two.cells[0].cell.top == two.cells[1].cell.top &&
+        two.cells[0].cell.bottom == two.cells[1].cell.bottom, "two windows share a row");
+    require(two.card.cx == 266 + 126, "two windows keep the usual size");
+
+    const auto shrunk = grid(std::vector<SIZE>(9, wide), desktop);
+    require(shrunk.cells.size() == 9 && inside(shrunk, desktop), "a long row fits the screen");
+    require(shrunk.cells.front().cell.top == shrunk.cells.back().cell.top, "a long row shrinks before it wraps");
+
+    const auto rows = grid(std::vector<SIZE>(17, wide), desktop);
+    require(rows.cells.size() == 17 && inside(rows, desktop), "many windows are all shown");
+    require(rows.cells.back().cell.top > rows.cells.front().cell.top, "many windows wrap into rows");
+
+    const SIZE narrow{300, 400};
+    const auto capped = grid(std::vector<SIZE>(60, wide), narrow);
+    require(!capped.cells.empty() && capped.cells.size() < 60 && inside(capped, narrow),
+        "a small screen shows the windows that fit");
+    require(grid({}, desktop).cells.empty() && grid({wide, {0, 100}}, desktop).cells.empty(),
+        "no windows or invalid geometry has no layout");
+}
+
 void checkPreviewInteraction() {
     const RECT preview{-600, 600, -330, 760};
     require(dockPreviewContains(preview, 780, {-470, 700}), "the preview itself keeps the Dock open");
@@ -75,6 +122,14 @@ void checkPreviewInteraction() {
     require(!dockPreviewContains(preview, 780, {-300, 772}), "beside the preview is outside the gap");
     require(!dockPreviewContains(preview, 780, {-450, 780}), "the gap ends where the Dock begins");
     require(!dockPreviewContains({}, 780, {0, 740}), "a missing preview has no interactive gap");
+
+    const POINT icon{-470, 810};
+    require(dockPreviewAhead(preview, icon, {-420, 790}), "a slanted way up leads to the preview");
+    require(dockPreviewAhead(preview, icon, {-470, 809}), "straight up leads to the preview");
+    require(!dockPreviewAhead(preview, icon, {-400, 809}), "a move along the Dock leads past the preview");
+    require(!dockPreviewAhead(preview, icon, {-420, 810}) && !dockPreviewAhead(preview, icon, {-460, 820}),
+        "level and downward moves do not lead to the preview");
+    require(!dockPreviewAhead({}, icon, {-470, 800}), "a missing preview is never ahead");
 }
 
 void checkGeometry() {
@@ -149,6 +204,7 @@ int main() {
     checkGeometry();
     checkPreviewInteraction();
     checkPreviewLayout();
+    checkPreviewGrid();
     checkDismissal();
     checkSlide();
     return failures ? 1 : 0;

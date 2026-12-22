@@ -10,7 +10,7 @@ inline constexpr int dockIcon=42;
 inline constexpr int dockIconHover=52;
 inline constexpr int panelRadius=26;
 inline constexpr int cardRadius=14;
-inline constexpr int dockPreviewInset=8, dockPreviewHeader=36, dockPreviewClose=20;
+inline constexpr int dockPreviewInset=8, dockPreviewHeader=36, dockPreviewClose=20, dockPreviewEdge=3;
 inline constexpr int widthDuration=220;
 inline constexpr int fadeDuration=150;
 inline constexpr int dockDuration=195;

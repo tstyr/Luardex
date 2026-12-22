@@ -9,7 +9,7 @@ inline constexpr wchar_t reserveClass[] = L"DesktopExtension.Reserve";
 inline constexpr wchar_t tipClass[]=L"DesktopExtension.Tooltip";
 inline constexpr wchar_t launcherViewportClass[]=L"DesktopExtension.LauncherViewport";
 inline constexpr wchar_t previewClass[] = L"DesktopExtension.Preview";
-inline constexpr int previewCloseId = 1;
+inline constexpr int previewCloseId = 1, previewOpenId = 2;
 inline constexpr wchar_t settingsPaneClass[] = L"DesktopExtension.SettingsViewport";
 inline constexpr wchar_t developmentBarProperty[] = L"DesktopExtension.DevelopmentProfile";
 inline constexpr wchar_t instanceMutex[] = L"Local\\DesktopExtension.ShellHost";
@@ -53,6 +53,8 @@ inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEd
 inline constexpr int pluginWidgetArrange=956;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
+// The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
+inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;

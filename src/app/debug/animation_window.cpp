@@ -139,10 +139,7 @@ void App::stopDebugReplay() {
     KillTimer(debugAnimation,replayTimer);
     if(debugReplayKind>=0)frameProbe.disarm();
     // The Dock replay sinks a shown Dock; nothing else would raise it again while it stays shown.
-    if(debugReplayKind==3&&dockUi.shown){
-        dockUi.from=dockUi.offset;dockUi.to=0;dockUi.animationStarted=ticks();
-        SetTimer(bar,dockTimer,10,nullptr);
-    }
+    if(debugReplayKind==3&&dockUi.shown)startDockMove(0);
     debugReplayKind=-1;debugReplayStep=0;
 }
 
@@ -183,12 +180,10 @@ void App::stepDebugReplay() {
             if(!dockUi.shown){debugReplayNote=L"全画面表示中などで Dock を表示できません";break;}
             wait=rising?rising:1;
         }else if(step==1&&dockUi.shown){
-            dockUi.from=dockUi.offset;dockUi.to=static_cast<double>(p(68));dockUi.animationStarted=ticks();
-            SetTimer(bar,dockTimer,10,nullptr);
+            startDockMove(dockHiddenOffset());
             wait=scaled(ui::dockDismissDuration)+settle;
         }else if(step==2&&dockUi.shown){
-            dockUi.from=dockUi.offset;dockUi.to=0;dockUi.animationStarted=ticks();
-            SetTimer(bar,dockTimer,10,nullptr);
+            startDockMove(0);
             wait=scaled(ui::dockDuration)+settle;
         }
         break;
