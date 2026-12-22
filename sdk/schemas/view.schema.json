@@ -26,7 +26,7 @@
         {"type": "object", "properties": {"type": {"const": "text"}, "text": {"$ref": "#/$defs/text"}, "style": {"enum": ["body", "strong", "title"]}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "text"]},
         {"type": "object", "properties": {"type": {"const": "label"}, "text": {"$ref": "#/$defs/text"}}, "required": ["type", "text"]},
         {"type": "object", "properties": {"type": {"const": "number"}, "value": {"$ref": "#/$defs/number"}, "unit": {"$ref": "#/$defs/unit"}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "value"]},
-        {"type": "object", "properties": {"type": {"const": "icon"}, "glyph": {"$ref": "#/$defs/glyph"}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "glyph"]},
+        {"type": "object", "properties": {"type": {"const": "icon"}, "glyph": {"$ref": "#/$defs/glyph"}, "label": {"$ref": "#/$defs/short"}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "glyph"]},
         {"type": "object", "properties": {"type": {"const": "badge"}, "text": {"$ref": "#/$defs/short"}, "tone": {"enum": ["neutral", "accent", "warning", "danger"]}}, "required": ["type", "text"]},
         {"type": "object", "properties": {"type": {"const": "separator"}}, "required": ["type"]},
         {"type": "object", "properties": {"type": {"const": "spacer"}, "size": {"type": "integer", "minimum": 0, "maximum": 64}}, "required": ["type"]},

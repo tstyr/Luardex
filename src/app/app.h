@@ -48,6 +48,7 @@
 #include <wtsapi32.h>
 #include <winrt/base.h>
 #include <chrono>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <mutex>
@@ -625,7 +626,7 @@ private:
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
     int dropdownInset() const {
-        return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||controlOverview()?0:p(26);
+        return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||panel==Panel::plugin||controlOverview()?0:p(26);
     }
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
@@ -756,7 +757,33 @@ private:
     int debugSectionHeight() const;
     Palette debugSectionPalette(int section) const;
     bool debugSectionLight(int section) const;
+    // The panel a plugin button opens (app/panels/plugin_panel.cpp).
+    struct PluginPanelUi {
+        std::wstring plugin,panel,name;
+        std::wstring error;                   // Why the plugin stopped; empty while it runs.
+        std::shared_ptr<const ViewNode> view; // What it last drew; null while loading or stopped.
+        RECT anchor{};                        // The button that opened it.
+        uint64_t generation{};
+        // A value the user set and the plugin has not drawn yet, with the number of that input.
+        struct Held { uint64_t input; ViewType type; double number; bool on; std::wstring item; };
+        std::map<std::wstring,Held> held;
+        bool open{};                          // The manager has been told that it is open.
+    } pluginPanel;
+    PluginViewPane pluginPane;
+    void openPluginPanel(int slot);
+    void closePluginPanel();
+    void updatePluginPanel();
+    void invalidatePluginButtons();
+    RECT pluginPanelAnchor() const;
+    SIZE pluginPanelSize() const;
+    ViewNode pluginPanelRoot() const;
+    void pluginPanelWidgets();
+    void layoutPluginPanel(int w,int h);
+    void pluginPanelInput(const ViewEvent& event);
+    void pluginPanelCommand(int id,int event);
+    void drawPluginPanel(HDC dc,RECT area);
     // Views plugins describe (app/panels/plugin_view_pane.cpp).
+    COLORREF viewBackground(HWND pane) const;
     ViewMetrics viewMetrics() const;
     void drawViewPart(HDC dc,const ViewNode& node,RECT area,const ViewPartState& state) const;
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);

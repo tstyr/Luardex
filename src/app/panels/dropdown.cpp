@@ -10,7 +10,8 @@ bool App::animationsEnabled() const {
 RECT App::placeDropdown(int w,int h) const {
     RECT barBounds{},anchor{};
     if(!GetWindowRect(bar,&barBounds))return {};
-    if(panelModule){
+    if(panel==Panel::plugin)anchor=pluginPanelAnchor();
+    else if(panelModule){
         const auto& item=panelModule==trayModule?trayButtons.back():barItems[panelModule-1];
         if(IsWindowVisible(item.button))GetWindowRect(item.button,&anchor);
         else if(item.size){
@@ -55,6 +56,7 @@ void App::layoutDropdown() {
     case Panel::wallpaper:size={480,312};break;
     case Panel::weather:size={508,forecast.current.empty()?106:weatherPanelHeight};break;
     case Panel::fresh:size={328,94};break;
+    case Panel::plugin:size=pluginPanelSize();break;
     case Panel::tray:
         size={330,100+34*std::clamp(traySnapshot?static_cast<int>(traySnapshot->items.size()):0,1,trayRows)};
         break;
@@ -73,7 +75,7 @@ void App::layoutDropdown() {
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
-    if(panel==Panel::weather||panel==Panel::tray){
+    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin){
         moveDropdownContent(0);
         dropdownVisual.restingControls.clear();
     }
@@ -86,6 +88,7 @@ void App::layoutDropdown() {
         describeWeather();
     }
     if(panel==Panel::tray)layoutTrayPanel(w,h);
+    if(panel==Panel::plugin)layoutPluginPanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
@@ -263,6 +266,7 @@ void App::changePanel(bool changingTab) {
         trayPage=0;
         SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
     }
+    if(panel==Panel::plugin)SetWindowTextW(dropdown,(L"Luardex "+pluginPanel.name).c_str());
     if(panel==Panel::notice&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     if(panel==Panel::media)SetTimer(bar,mediaTimer,230,nullptr);
     else KillTimer(bar,mediaTimer);
@@ -292,6 +296,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
         if(auto button=moduleButton(previous))InvalidateRect(button,nullptr,FALSE);
         if(auto button=moduleButton(module))InvalidateRect(button,nullptr,FALSE);
     }
+    if(next!=Panel::plugin)closePluginPanel(); // Also while it fades out: the plugin stops drawing now.
     if(next==requestedPanel&&!full)return;
     if(next==Panel::tray)trayApps.refreshHidden();
     requestedPanel=next;

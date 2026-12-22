@@ -37,7 +37,7 @@ plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme");
 
 ### 展開パネル
 
-`contributes` に `panel` を加え、ボタンを `panelButton` で作ります。次のコールバックは任意で、指定しなければ何も起きません。**この版の Luardex はパネルをまだ画面に表示しません。** `smoke` はパネルを 1 回描画して検査します。
+`contributes` に `panel` を加え、ボタンを `panelButton` で作ります。次のコールバックは任意で、指定しなければ何も起きません。全部品を使う例は [sdk/templates/cpp-panel](../sdk/templates/cpp-panel/README.md) です。manifest の `requires` に `panel` と `native-ui` を書いてください。`smoke` はパネルを 1 回描画して検査します。
 
 ```cpp
 plugin.render = [](std::wstring_view) {

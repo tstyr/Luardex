@@ -115,6 +115,7 @@ struct Reader {
             break;
         case ViewType::icon:
             result.glyph=glyphField(object,true);
+            result.text=textField(object,L"label",wire::labelUnits,false); // For screen readers; an icon without it is decoration.
             break;
         case ViewType::badge: {
             result.text=textField(object,L"text",wire::labelUnits,true);
@@ -233,7 +234,7 @@ struct Arranger {
         case ViewType::slider: height=metrics.caption+metrics.slider; break;
         case ViewType::list: {
             const int rows=std::clamp(static_cast<int>(node.entries.size()),1,std::max(1,metrics.listRows));
-            height=rows*metrics.listRow;
+            height=(node.text.empty()?0:metrics.caption)+rows*metrics.listRow; // Its label, then the rows.
             break;
         }
         }

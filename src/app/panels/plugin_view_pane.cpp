@@ -25,7 +25,8 @@ std::wstring viewText(const ViewNode& node) {
     case ViewType::number: return viewNumber(node);
     case ViewType::progress: return (node.text.empty()?std::wstring(L"進捗"):node.text)+L" "+viewPercent(node.value);
     case ViewType::toggle: return node.text+(node.on?L" オン":L" オフ");
-    case ViewType::icon: case ViewType::separator: case ViewType::spacer: return {};
+    case ViewType::separator: case ViewType::spacer: return {};
+    // An icon is named by its label; one without is decoration.
     default: return node.text;
     }
 }
@@ -169,8 +170,15 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
         ui::label(dc,viewSliderText(node),r,smallFont,ink,line|DT_RIGHT);
         break;
     }
-    case ViewType::column: case ViewType::row: case ViewType::spacer: case ViewType::list: break;
+    case ViewType::list: // The label above the rows; the rows belong to the list box.
+        ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
+    case ViewType::column: case ViewType::row: case ViewType::spacer: break;
     }
+}
+
+// On the glass panel the color key stands for the material behind it.
+COLORREF App::viewBackground(HWND pane) const {
+    return GetParent(pane)==dropdown&&dropdownGlass?paintKey:palette().base;
 }
 
 bool App::createViewPane(PluginViewPane& pane,HWND parent,const RECT& area) {
@@ -310,7 +318,8 @@ void App::layoutViewPane(PluginViewPane& pane) {
         RECT box=pane.layout.parts[i].box;
         OffsetRect(&box,margin,margin-pane.scroll);
         const auto type=pane.layout.parts[i].node->type;
-        if(type==ViewType::slider)box.top+=sizes.caption; // The pane paints the caption above it.
+        // The pane paints the caption above these two.
+        if(type==ViewType::slider||type==ViewType::list&&!pane.layout.parts[i].node->text.empty())box.top+=sizes.caption;
         // The order of the windows is the order of Tab.
         SetWindowPos(control,after,box.left,box.top,static_cast<int>(width(box)),static_cast<int>(height(box)),
             SWP_NOACTIVATE);
@@ -385,7 +394,7 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const auto c=app.palette();
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,area,GetPropW(hwnd,L"DesktopExtension.ViewCard")?c.card:c.base);
+            ui::fill(out,area,GetPropW(hwnd,L"DesktopExtension.ViewCard")?c.card:app.viewBackground(GetParent(hwnd)));
             const auto top=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0),at=SendMessageW(hwnd,TBM_GETPOS,0,0);
             const auto share=static_cast<int>(std::lround(100.0*at/std::max<LRESULT>(1,top)));
             ui::progress(out,sliderTrack(area,app.p(10),app.p(5)),share,c,IsWindowEnabled(hwnd)!=FALSE);
@@ -427,14 +436,15 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,client,palette().base);
+            ui::fill(out,client,viewBackground(hwnd));
             const int margin=p(16);
             for(const auto& part:pane.layout.parts){
                 const auto type=part.node->type;
-                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&type!=ViewType::slider)continue;
+                const bool captioned=type==ViewType::slider||type==ViewType::list;
+                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&!captioned)continue;
                 RECT box=part.box;
                 OffsetRect(&box,margin,margin-pane.scroll);
-                if(type==ViewType::slider)box.bottom=box.top+viewMetrics().caption;
+                if(captioned)box.bottom=box.top+viewMetrics().caption;
                 drawViewPart(out,*part.node,box,{});
             }
         });
@@ -447,7 +457,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         const auto& node=*pane.layout.parts[static_cast<size_t>(part)].node;
         const auto c=palette();
         const bool onCard=GetPropW(item.hwndItem,L"DesktopExtension.ViewCard")!=nullptr;
-        const COLORREF back=onCard?c.card:c.base;
+        const COLORREF back=onCard?c.card:viewBackground(hwnd);
         const bool focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT);
         if(node.type==ViewType::list){
             bufferedPaint(item.hDC,item.rcItem,[&](HDC out){
@@ -496,7 +506,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_CTLCOLORLISTBOX:{
         const auto control=reinterpret_cast<HWND>(l);
         const bool onCard=GetPropW(control,L"DesktopExtension.ViewCard")!=nullptr;
-        SetDCBrushColor(reinterpret_cast<HDC>(w),onCard?palette().card:palette().base);
+        SetDCBrushColor(reinterpret_cast<HDC>(w),onCard?palette().card:viewBackground(hwnd));
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
     case WM_COMMAND:{

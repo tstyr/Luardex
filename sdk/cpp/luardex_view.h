@@ -1,6 +1,6 @@
 #pragma once
 // Builds the view a plugin asks the host to draw: {"view": node}. The host checks the same limits.
-// No surface of the current app shows views yet; see docs/plugin-protocol.md.
+// The app shows it in the panel a top bar button opens; see docs/plugin-protocol.md.
 #include "luardex_wire.h"
 #include <memory>
 #include <set>
@@ -61,11 +61,14 @@ public:
         tint(node, color);
         return *this;
     }
-    View& icon(wchar_t glyph, std::wstring_view color = {}) {
+    // label: what a screen reader says for it; an icon without one is decoration.
+    View& icon(wchar_t glyph, std::wstring_view color = {}, std::wstring_view label = {}) {
         require(iconGlyph(glyph), "invalid icon glyph");
+        require(label.empty() || wire::itemText(label, wire::labelUnits), "invalid icon label");
         checkColor(color);
         auto node = add(L"icon");
         set(node, L"glyph", std::wstring_view(&glyph, 1));
+        if (!label.empty()) set(node, L"label", label);
         tint(node, color);
         return *this;
     }

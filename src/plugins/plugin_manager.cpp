@@ -308,6 +308,7 @@ void PluginManager::run() {
                         publish(status);
                     }else{
                         manifest=*fresh.manifest;
+                        status.name=manifest.name;
                         PluginProcess process(manifest,limits_,slot.cancel.get_token(),host_);
                         process.signalOnArrival(slot.arrival);
                         PluginLogBudget budget;
@@ -412,8 +413,8 @@ void PluginManager::run() {
                                             inputs_.erase(inputs_.begin());
                                         }
                                     }
-                                    for(const auto& entry:inputs){
-                                        if(process.sendPanelInput(openedPanel,entry.input))delivered=entry.sequence;
+                                    for(const auto& sent:inputs){
+                                        if(process.sendPanelInput(openedPanel,sent.input))delivered=sent.sequence;
                                     }
                                     if(panelStale&&!openedPanel.empty()&&(!panelRendered||now>=panelRendered+panelRenderMs)){
                                         panelRendered=now;

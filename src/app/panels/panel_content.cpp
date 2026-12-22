@@ -243,6 +243,7 @@ void App::panelWidgets(bool refresh) {
     };
     const auto row=[&](const std::wstring& value){SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(value.c_str()));};
     switch(panel){
+    case Panel::plugin:pluginPanelWidgets();break;
     case Panel::tray:
         for(int i=0;i<trayRows;++i)
             if(auto row=add(L"",trayRowFirst+i,0,0,1))SetPropW(row,ui::immediateSurfaceClick,reinterpret_cast<HANDLE>(1));
@@ -334,6 +335,7 @@ void App::panelWidgets(bool refresh) {
 
 void App::panelCommand(int id,int event) {
     if(panel==Panel::tray){trayPanelCommand(id,event);return;}
+    if(panel==Panel::plugin){pluginPanelCommand(id,event);return;}
     if(panel==Panel::control&&id==controlWallpaper){setPanel(Panel::wallpaper);return;}
     if(panel==Panel::wallpaper&&id==25){setPanel(Panel::control);return;}
     if(panel==Panel::weather&&(id==weatherEarlier||id==weatherLater)){
@@ -451,6 +453,7 @@ void App::drawDropdownContent(HDC dc,RECT area) {
     if(panel==Panel::calendar){drawCalendar(dc,area);return;}
     if(panel==Panel::weather){drawWeather(dc,area);return;}
     if(panel==Panel::tray){drawTrayPanel(dc,area);return;}
+    if(panel==Panel::plugin){drawPluginPanel(dc,area);if(!dropdownGlass)ui::card(dc,area,p(panelCorner()),CLR_INVALID,palette().line);return;}
 
     if(panel==Panel::media)drawMediaDetails(dc,area);
     drawPanelContent(dc,area);
