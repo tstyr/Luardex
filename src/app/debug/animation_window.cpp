@@ -194,10 +194,10 @@ void App::stepDebugReplay() {
     case 5: // The launcher opens and closes at its own speed setting.
         if(step==0){
             showTool(Tool::apps);
-            wait=scaled(190.0*100/cfg.launcherSpeed)+settle+600;
+            wait=scaled(launcher::showMs*100/cfg.launcherSpeed)+settle+600;
         }else if(step==1&&tool&&toolType==Tool::apps){
             closeTool();
-            wait=scaled(140.0*100/cfg.launcherSpeed)+settle;
+            wait=scaled(launcher::hideMs*100/cfg.launcherSpeed)+settle;
         }
         break;
     default:break;

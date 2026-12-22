@@ -40,6 +40,7 @@ inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
