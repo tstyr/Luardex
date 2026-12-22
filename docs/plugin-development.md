@@ -115,6 +115,24 @@ worker.join();
 return result;
 ```
 
+### 表示中だけ定期処理を動かす
+
+`sdk/cpp/luardex_refresher.h` の `luardex::Refresher` は、専用のスレッドで一定の間隔ごとに処理を呼びます。処理を省くと `invalidate` を送ります。`panelState` と `widgetState` で開始と停止を切り替え、何も表示していない間は動かさないでください。`start`、`every`、`stop` は `run()` の callback のスレッドから呼びます。間隔は 100 ms より短くなりません。
+
+callback の後ろでは本体の次の要求が待っているため、`start` と `stop` は実行中の処理の終了を待たずに戻ります。処理が使うハンドルなどは処理のスレッドだけで扱い、後始末は `stopped`（最後の処理の後に同じスレッドで呼びます）で行ってください。`Refresher` は、処理が使う物より後に宣言します。
+
+```cpp
+luardex::Refresher timer;
+plugin.widgetState = [&](std::wstring_view, bool shown) {
+    if (shown) timer.every(std::chrono::seconds(2), [&] { sample(); luardex::invalidate(); }, true);
+    else timer.stop();
+};
+```
+
+### 公式サンプル
+
+時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給の 6 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+
 ## 配布物
 
 Windows Release CI の `plugin-sdk-x64-<コミット>` artifact を展開すると、SDK、C++ 雛形、CLI、仕様、外部ビルドと実行検証の JSON が揃います。`sdk/VERSION.json` で SDK の版とコミットを確認します。
