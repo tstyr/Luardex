@@ -1,0 +1,44 @@
+# 公式サンプル
+
+本体の描く部品だけで作ったプラグインです。外部サービスと API キーは使いません。
+
+| フォルダー | 内容 | 表示先 | 定期処理 |
+| --- | --- | --- | --- |
+| [clock](clock/main.cpp) | 時計。秒、24 時間表示、日付をウィジェットごとに設定 | ウィジェット | 表示中だけ。秒ありは 1 秒、なしは 1 分ごと |
+| [system-monitor](system-monitor/main.cpp) | CPU とメモリの使用量 | トップバー、パネル、ウィジェット | パネルかウィジェットの表示中だけ 2 秒ごと |
+| [gpu-monitor](gpu-monitor/main.cpp) | GPU の使用率と専用メモリ（Windows の性能カウンター） | 同上 | 同上。カウンターは表示中だけ開く |
+| [media-control](media-control/main.cpp) | 再生中の曲と、前へ・再生・次へ | 同上 | なし。表示中だけ Windows のイベントを受け取る |
+| [pomodoro](pomodoro/main.cpp) | 25 分と 5 分のタイマー。長さは個別設定 | 同上 | 停止中はなし。実行中は 1 分ごと、パネルかウィジェットの表示中は 1 秒ごと |
+| [hydration](hydration/main.cpp) | 飲んだ水の数。slider、button、progress の例 | ウィジェット | なし |
+
+`hello` と `counter` は、通信層の確認に使う最小の例です。
+
+## ビルドと導入
+
+SDK の zip を展開した場合は `sdk\samples`、リポジトリではこのフォルダーで実行します。
+
+```powershell
+cmake -S . -B build
+cmake --build build --config Release
+cmake --install build --config Release --prefix dist
+```
+
+別の場所にコピーしてビルドするときは、`-DLUARDEX_SDK=<sdk フォルダー>` を指定します。
+
+`dist` の下の 1 フォルダーが 1 つのプラグインです。
+
+```powershell
+..\..\bin\LuardexPluginTool.exe smoke --plugin-dir dist\clock
+```
+
+使うプラグインのフォルダーを、設定の「プラグイン」の「フォルダーを開く」で開く場所へコピーし、「再読み込み」の後で有効にします。
+
+## 利用者の情報
+
+`media-control` は、再生中の曲名と演者を Windows から直接読みます。manifest の `permissions` は本体が渡す情報だけを制限するため、この読み取りは有効化の確認画面に出ません。プラグインは利用者の権限で動くので、信頼できるものだけを有効にしてください。
+
+## 制約
+
+- トップバーの項目は、画面に出ているかを本体が知らせません。値を出し続けるサンプルは常に動くことになるため、`system-monitor` と `gpu-monitor` はボタンだけを置き、値はパネルに出します。
+- `system-monitor` の CPU は Windows の `GetSystemTimes` の値です。論理プロセッサが 64 を超える PC では、一部のプロセッサグループだけが対象になります。
+- `pomodoro` と `hydration` の状態は、プラグインを終了すると消えます。

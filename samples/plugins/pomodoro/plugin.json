@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.pomodoro",
+  "name": "Pomodoro",
+  "version": "1.0.0",
+  "entry": "LuardexPomodoroPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "widget", "native-ui", "settings"],
+  "permissions": [],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "work", "label": "作業の長さ（分）", "type": "integer", "default": 25, "minimum": 1, "maximum": 90},
+      {"key": "rest", "label": "休憩の長さ（分）", "type": "integer", "default": 5, "minimum": 1, "maximum": 30}
+    ]
+  },
+  "widgets": [{"id": "timer", "name": "Pomodoro", "width": 280, "height": 184}]
+}
