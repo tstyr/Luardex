@@ -4,6 +4,7 @@
 #include <sstream>
 #include "plugins/plugin_manager.h"
 #include "core/data_profile.h"
+#include "luardex_version.h"
 
 #include <atomic>
 #include <cstdio>
@@ -1328,12 +1329,15 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
     require(unmet(",\"requires\":[\"theme\",\"panel\",\"search\"]").find(L"panel、search") != std::wstring::npos,
         "missing features are named");
 
-    // The version plugins are told is the one in the program's own version resource.
+    // The version plugins are told is the one in the program's own version resource. Both follow
+    // cmake/LuardexVersion.cmake: the resource by these macros, the host version by hand.
     std::ifstream resource(appResource);
     std::string rc((std::istreambuf_iterator<char>(resource)), std::istreambuf_iterator<char>());
-    std::string numbers = pluginUtf8(luardexPluginHost().version);
-    std::replace(numbers.begin(), numbers.end(), '.', ',');
-    require(rc.find("FILEVERSION " + numbers) != std::string::npos, "the plugin host version matches app.rc");
+    require(rc.find("FILEVERSION LUARDEX_VERSION_MAJOR,LUARDEX_VERSION_MINOR,LUARDEX_VERSION_PATCH,"
+        "LUARDEX_VERSION_BUILD") != std::string::npos, "app.rc takes its version from the build");
+    const std::string numbers = std::to_string(LUARDEX_VERSION_MAJOR) + "." + std::to_string(LUARDEX_VERSION_MINOR) +
+        "." + std::to_string(LUARDEX_VERSION_PATCH) + "." + std::to_string(LUARDEX_VERSION_BUILD);
+    require(pluginUtf8(luardexPluginHost().version) == numbers, "the plugin host version matches the build");
 
     const auto make = [&](const fs::path& program, const std::string& name, const std::string& mode,
                           const std::string& extra, const std::string& id = "test.plugin.one") {

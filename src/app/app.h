@@ -278,6 +278,7 @@ private:
         ULONGLONG previewDue{};
         POINT previewFrom{},previewReach{}; // Where the pointer left the icon of the preview, and was last seen.
         ULONGLONG previewReachAt{};
+        RECT previewHeld{}; // The area of the preview before it shrank under the pointer.
         int dragItem{-1};
         POINT dragOrigin{};
         bool dragActive{};

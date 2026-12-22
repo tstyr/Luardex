@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 4.2)
 project(DesktopExtension VERSION 0.1.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
+include(cmake/LuardexVersion.cmake)
 add_executable(DesktopExtension WIN32
   src/app/app_controls.cpp
   src/app/app_display.cpp
@@ -383,3 +384,6 @@ if(BUILD_TESTING)
 endif()
 
 
+
+# Update, installer and packaging targets (docs/distribution.md).
+add_subdirectory(src/update)
