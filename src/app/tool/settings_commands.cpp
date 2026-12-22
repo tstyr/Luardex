@@ -18,7 +18,7 @@ std::vector<std::wstring> recommendedFaces() {
 void App::settingsCommand(int id,int event) {
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
-        else if(!toolClosing&&!composingLauncherText(find))SetTimer(bar,searchTimer,32,nullptr);
+        else if(!toolClosing&&!composingLauncherText(find))SetTimer(bar,searchTimer,1,nullptr);
         return;
     }
     if(id==98&&buttonPressed(event)){closeTool();return;}

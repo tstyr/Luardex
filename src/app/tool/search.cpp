@@ -172,6 +172,7 @@ void App::buildSearchList() {
 
 LRESULT CALLBACK App::searchListSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
+    if(message==WM_CONTEXTMENU&&app.contextLauncher(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))return 0;
     if(message==WM_MOUSEMOVE||message==WM_MOUSELEAVE||message==WM_MOUSEWHEEL||message==WM_VSCROLL){
         int hovered=-1;
         if(message==WM_MOUSEMOVE){

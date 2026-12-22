@@ -296,8 +296,13 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             area.left+=p(11);area.right-=p(8);
             surfaceText(item.hDC,reinterpret_cast<const wchar_t*>(item.itemData),area,font,c.text);
         }else if(item.CtlType==ODT_LISTBOX){
-            if(hwnd==tool&&toolType!=Tool::settings&&item.hwndItem==toolList)drawSearchRow(item);
-            else drawList(item,hwnd);
+            if(hwnd==tool&&toolType!=Tool::settings&&item.hwndItem==toolList){
+                bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
+                    auto frame=item;
+                    frame.hDC=output;
+                    drawSearchRow(frame);
+                });
+            }else drawList(item,hwnd);
         }else if(hwnd==gridViewport&&toolType==Tool::apps){
             if(item.CtlID<gridItemId)drawGridHeading(item);
             else paintGridTile(item);
