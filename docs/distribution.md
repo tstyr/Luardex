@@ -9,7 +9,8 @@
 | 版の定義、SemVer、チャンネル、署名付きマニフェスト、再送・ダウングレード対策（`src/update`） | 実装済み。CTest `update-protocol` |
 | ダウンロード、展開、バージョン別ディレクトリ、トランザクション、ロールバック、`LuardexUpdater.exe`、起動用の `Luardex.exe` | 実装済み。CTest `update-engine`、`update-http`。本体からは未呼び出し。Windows 11 実機と実際の配布元では未検証 |
 | `LuardexSetup.exe` | 実装済み。CTest `setup-install`。開発版プロファイルで導入・修復・削除を確認。Windows 11 実機は未検証 |
-| 配布 CI、SBOM、リリースワークフロー | 未実装 |
+| 配布 CI、SBOM | 実装済み。PR と main で配布物を作り、実行ごとの鍵で署名の検証、導入・起動・削除を確認 |
+| リリースワークフロー | 実装済み。本番の鍵がないため一度も実行していない |
 | 更新 UI、起動確認の合図 | 未実装 |
 | 本番の署名鍵 | 未発行。この状態のビルドは更新を適用しない |
 
@@ -71,6 +72,24 @@ LuardexSetup.exe [--dev-profile] --uninstall [--silent] [--delete-data] [--dir <
 - アンインストールは本体を終了して標準タスクバーを戻し、インストーラーが置いたものだけを削除します。設定とプラグインは、`--delete-data` か画面のチェックを選んだ場合だけ削除します。
 - インストール先の外で動く Luardex（ポータブル版）があると、終了させずに中止します。MSIX 版は検出しません。同じ多重起動の防止を使うため、同時には動きません。
 - インストール先の `LuardexSetup.exe` からアンインストールすると、実行中の自身は一時フォルダーへ移します（`LuardexSetup-removed-*.exe`。一時ファイルの整理で消えます）。
+
+## CI とリリース
+
+`Windows Release` は PR と main で次を行います。
+
+- Release と Debug のビルドと CTest。更新とロールバックの失敗系（改ざん、不正な署名、期限切れ、ダウングレード、パスの細工、ジャンクション、途中の打ち切り、起動できない版）は CTest に含みます。
+- [packaging/Build-Distribution.ps1](../packaging/Build-Distribution.ps1): インストーラー、アップデーター、更新パッケージ、ポータブル ZIP、SDK ZIP、テスト結果、CycloneDX の SBOM、`SHA256SUMS`。
+- [packaging/Test-Distribution.ps1](../packaging/Test-Distribution.ps1): 実行ごとに作る鍵で署名し、正しい組は受け入れ、別の鍵、書き換えたマニフェスト、壊れたパッケージは拒否することと、開発版プロファイルでの導入・起動・削除。
+
+main の配布物は 7 日だけ保存します。署名していない試験用で、リリースではありません。
+
+`Draft Release` は手動でだけ実行します。指定した既存のタグをビルドし、タグと版の一致を確かめ、マニフェストに署名し、クライアントと同じ方法で検証してから **下書き** のリリースを作ります。タグの作成と公開はしません。実行の前に次が必要です。
+
+1. `packaging/New-UpdateSigningKey.ps1` で鍵を作り（保存先はリポジトリの外）、公開鍵を `src/update/trusted_keys.h` に追加する。
+2. Environment `release-signing` を作り、必須レビュアーと main だけの制限を設定してから、secret `LUARDEX_UPDATE_SIGNING_KEY` に秘密鍵のファイルの中身を登録する。設定のない Environment は GitHub が保護なしで作るため、secret より先に保護を設定する。
+3. 版を上げてマージし、タグ `v<版>` を作る。
+
+鍵の交換で新旧の両方の署名を付ける手順は、まだ用意していません。
 
 ## 版
 
