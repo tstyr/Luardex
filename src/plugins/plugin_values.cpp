@@ -2,6 +2,7 @@
 #include "core/storage.h"
 #include "plugins/plugin_manifest.h"
 
+#include <bcrypt.h>
 #include <charconv>
 #include <fstream>
 
@@ -69,8 +70,10 @@ JsonArray declaration(std::vector<std::wstring> names) {
     for(const auto& name:names)result.Append(JsonValue::CreateStringValue(name));
     return result;
 }
-JsonObject approval(const PluginManifest& manifest) {
+JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     JsonObject json;
+    // Added to version 1: an older build ignores it, so its approvals keep working after going back.
+    json.SetNamedValue(L"sha256",JsonValue::CreateStringValue(sha256));
     json.SetNamedValue(L"version",JsonValue::CreateNumberValue(1));
     json.SetNamedValue(L"contributes",declaration(manifest.contributes));
     json.SetNamedValue(L"permissions",declaration(manifest.permissions));
@@ -196,26 +199,43 @@ bool savePluginValues(const fs::path& profile,const PluginManifest& manifest,con
     return writeObject(file,pluginValuesEvent(manifest,{values}),backup);
 }
 
-bool pluginApproved(const fs::path& profile,const PluginManifest& manifest) {
-    if(profile.empty())return true; // Direct runtime tests and explicit standalone smoke.
-    const auto file=storePath(profile,L"plugin-approvals",manifest);
-    if(const auto json=readObject(file)){
-        try{
-            const auto expected=approval(manifest);
-            return json->GetNamedNumber(L"version")==1&&
-                json->GetNamedBoolean(L"settings")==manifest.settings.has_value()&&
-                json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
-                json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify();
-        }catch(const winrt::hresult_error&){return false;}
+PluginEntryFile::PluginEntryFile(const fs::path& entry) {
+    file_=CreateFileW(entry.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+    BCRYPT_HASH_HANDLE hash{};
+    if(file_==INVALID_HANDLE_VALUE||
+        !BCRYPT_SUCCESS(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE,&hash,nullptr,0,nullptr,0,0)))return;
+    std::vector<unsigned char> chunk(64*1024);
+    unsigned char digest[32]{};
+    DWORD read{};
+    bool ok=true;
+    while((ok=ReadFile(file_,chunk.data(),static_cast<DWORD>(chunk.size()),&read,nullptr)!=0)&&read)
+        if(!(ok=BCRYPT_SUCCESS(BCryptHashData(hash,chunk.data(),read,0))))break;
+    if(ok&&BCRYPT_SUCCESS(BCryptFinishHash(hash,digest,sizeof(digest),0))){
+        for(const auto byte:digest){
+            sha256_+=L"0123456789abcdef"[byte>>4];
+            sha256_+=L"0123456789abcdef"[byte&15];
+        }
     }
-    std::error_code error;
-    const bool exists=fs::exists(file,error);
-    // Existing enabled v0 topbar plugins with the minimal declaration already have consent.
-    return !error&&!exists&&!manifest.settings&&manifest.permissions.empty()&&
-        manifest.contributes==std::vector<std::wstring>{L"topbar"};
+    BCryptDestroyHash(hash);
 }
-bool approvePlugin(const fs::path& profile,const PluginManifest& manifest) {
-    return writeObject(storePath(profile,L"plugin-approvals",manifest),approval(manifest),false);
+PluginEntryFile::~PluginEntryFile() {
+    if(file_!=INVALID_HANDLE_VALUE)CloseHandle(file_);
+}
+bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {
+    if(profile.empty())return true; // Direct runtime tests and explicit standalone smoke.
+    const auto json=readObject(storePath(profile,L"plugin-approvals",manifest));
+    if(!json||sha256.empty())return false;
+    try{
+        const auto expected=approval(manifest,sha256);
+        return json->GetNamedNumber(L"version")==1&&
+            json->GetNamedString(L"sha256")==expected.GetNamedString(L"sha256")&&
+            json->GetNamedBoolean(L"settings")==manifest.settings.has_value()&&
+            json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
+            json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify();
+    }catch(const winrt::hresult_error&){return false;}
+}
+bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {
+    return !sha256.empty()&&writeObject(storePath(profile,L"plugin-approvals",manifest),approval(manifest,sha256),false);
 }
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;

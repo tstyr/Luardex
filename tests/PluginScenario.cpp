@@ -651,22 +651,53 @@ void checkState(const fs::path& program,const fs::path& root) {
     write(blocked,"file");
     require(!savePluginValues(blocked,plugin,newer)&&loadPluginValues(profile,plugin).values==defaults.values,
         "save failure does not apply values");
-    require(!pluginApproved(profile,plugin)&&approvePlugin(profile,plugin)&&pluginApproved(profile,plugin)&&
-        !pluginApproved(product,plugin),"approval is explicit and profile-scoped");
+    write(root/"abc","abc");
+    require(PluginEntryFile(root/"abc").sha256()==L"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        "program hash is SHA-256");
+    require(PluginEntryFile(root/"absent").sha256().empty(),"an unreadable program has no hash");
+    {
+        const PluginEntryFile held(root/"abc");
+        std::ofstream writer(root/"abc",std::ios::binary|std::ios::app);
+        std::error_code renamed;
+        fs::rename(root/"abc",root/"moved",renamed);
+        require(!writer&&renamed,"the program cannot be swapped while it is being checked");
+    }
+    const auto hash=PluginEntryFile(plugin.entry).sha256();
+    require(!pluginApproved(profile,plugin,hash)&&approvePlugin(profile,plugin,hash)&&pluginApproved(profile,plugin,hash)&&
+        !pluginApproved(product,plugin,hash),"approval is explicit and profile-scoped");
+    require(!pluginApproved(profile,plugin,std::wstring(64,L'0'))&&!pluginApproved(profile,plugin,L"")&&
+        !approvePlugin(profile,plugin,L""),"another program is not approved");
     auto unapproved=plugin;
     unapproved.permissions.push_back(L"events:media");
-    require(!pluginApproved(profile,unapproved),"changed permissions require new approval");
+    require(!pluginApproved(profile,unapproved,hash),"changed permissions require new approval");
+    write(profile/"plugin-approvals"/"test.state.opted.json",
+        R"({"version":1,"contributes":["topbar"],"permissions":["events:theme"],"settings":true})");
+    require(!pluginApproved(profile,plugin,hash)&&approvePlugin(profile,plugin,hash),
+        "an approval that does not name the program is asked again");
     require(!prepare("test.state.bad",R"(,"settings":{"schemaVersion":1,"fields":[{"key":"bad","label":"bad",
         "type":"integer","default":2.5}]})").manifest,"invalid settings definition rejected");
-    require(prepare("test.state.minimal","").manifest.has_value(),"legacy manifest");
+    const auto minimal=prepare("test.state.minimal","");
+    require(minimal.manifest.has_value(),"legacy manifest");
 
     const auto shows=[&](PluginManager& manager,std::wstring_view id,std::wstring_view caption){
         for(const auto& status:manager.status())
             if(status.id==id)return status.items.size()==1&&status.items[0].text==caption;
         return false;
     };
+    const auto approve=[&](const PluginManifest& manifest){
+        return approvePlugin(profile,manifest,PluginEntryFile(manifest.entry).sha256());
+    };
     PluginManager manager(plugins,[]{},quick(),{},profile);
+    const auto refused=[&](std::wstring_view id){
+        for(const auto& status:manager.status())
+            if(status.id==id)return status.state==PluginState::failed&&status.code==PluginError::manifest&&!status.pid;
+        return false;
+    };
     manager.setTheme({true,false,RGB(1,2,3)});
+    manager.setEnabled({L"test.state.minimal"});
+    require(eventually([&]{return refused(L"test.state.minimal");}),"a plugin without a recorded approval is not started");
+    manager.setEnabled({});
+    require(approve(*minimal.manifest),"minimal approved");
     manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
     require(eventually([&]{return shows(manager,L"test.state.opted",L"saved light #010203")&&
         shows(manager,L"test.state.minimal",L"none none");}),"initial settings and permitted theme before first render");
@@ -683,6 +714,20 @@ void checkState(const fs::path& program,const fs::path& root) {
             return shows(manager,L"test.state.opted",L"new contrast #102030");
         return false;
     }),"state after target restart");
+
+    // A changed program waits for a new approval; the plugin that did not change keeps running.
+    manager.setEnabled({L"test.state.opted"});
+    require(eventually([&]{ // The old process may still hold its program for a moment.
+        std::ofstream changed(minimal.manifest->entry,std::ios::binary|std::ios::app);
+        return static_cast<bool>(changed.put('\0').flush());
+    }),"program changed");
+    manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
+    require(eventually([&]{return refused(L"test.state.minimal");})&&shows(manager,L"test.state.opted",L"new contrast #102030"),
+        "a changed program is not started");
+    manager.setEnabled({L"test.state.opted"});
+    require(approve(*minimal.manifest),"changed program approved");
+    manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
+    require(eventually([&]{return shows(manager,L"test.state.minimal",L"none none");}),"approved program runs again");
 }
 
 

@@ -32,8 +32,22 @@ PluginValues loadPluginValues(const fs::path& profile,const PluginManifest& mani
 bool savePluginValues(const fs::path& profile,const PluginManifest& manifest,const std::vector<PluginValue>& values);
 winrt::Windows::Data::Json::JsonObject pluginValuesEvent(const PluginManifest& manifest,const PluginValues& values);
 
-bool pluginApproved(const fs::path& profile,const PluginManifest& manifest);
-bool approvePlugin(const fs::path& profile,const PluginManifest& manifest);
+// Approval is tied to the bytes of the entry program. While this object lives, nobody can write, rename
+// or delete that file, so the program that was hashed is the one that gets started. This notices a changed
+// file; it is no barrier against a program that already runs with the user's rights.
+class PluginEntryFile {
+public:
+    explicit PluginEntryFile(const fs::path& entry);
+    ~PluginEntryFile();
+    PluginEntryFile(const PluginEntryFile&)=delete;
+    PluginEntryFile& operator=(const PluginEntryFile&)=delete;
+    const std::wstring& sha256() const { return sha256_; } // Empty if the file could not be read.
+private:
+    HANDLE file_{INVALID_HANDLE_VALUE};
+    std::wstring sha256_;
+};
+bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256);
+bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256);
 
 struct PluginTheme {
     bool light{},highContrast{};
