@@ -106,6 +106,10 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         if(!validVersion(manifest.version))refuse(L"version must be three numbers, such as 1.0.0");
         manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget"});
         manifest.permissions=choices(object,L"permissions",{L"events:theme",L"events:media",L"events:window"});
+        if(object.HasKey(L"settings")){
+            manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
+            if(!manifest.settings)refuse(L"invalid plugin settings definition");
+        }
         std::error_code error;
         manifest.folder=fs::canonical(folder,error);
         if(error)refuse(L"plugin folder not found");

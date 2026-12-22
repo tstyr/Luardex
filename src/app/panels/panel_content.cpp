@@ -438,7 +438,7 @@ void App::drawDropdown(HDC dc,RECT area,int contentOffset) {
         BitBlt(dc,0,contentOffset,width(area),height(area)-contentOffset,dc,0,0,SRCCOPY)){
         ui::fill(dc,{0,0,area.right,contentOffset},background);
     }
-    if(!dropdownGlass)ui::card(dc,area,p(cfg.corner),CLR_INVALID,c.line);
+    if(!dropdownGlass)ui::card(dc,area,p(panelCorner()),CLR_INVALID,c.line);
 }
 
 void App::drawDropdownContent(HDC dc,RECT area) {

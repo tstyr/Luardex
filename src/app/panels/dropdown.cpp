@@ -86,7 +86,7 @@ void App::layoutDropdown() {
         describeWeather();
     }
     if(panel==Panel::tray)layoutTrayPanel(w,h);
-    const int radius=p(cfg.corner);
+    const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
         dropdownVisual.radius=radius;
@@ -210,7 +210,7 @@ void App::startDropdown(bool opening,bool changingTab) {
 void App::animateDropdown(long long now) {
     if(!dropdownVisual.motion.started)return;
     const double elapsed=std::max(0LL,now-dropdownVisual.motion.started)*1000.0/motionFrequency;
-    const double t=std::min(1.0,elapsed/dropdownVisual.motion.duration);
+    const double t=std::min(1.0,elapsed*motionSpeed/dropdownVisual.motion.duration);
     const bool opening=dropdownVisual.motion.to.opacity>dropdownVisual.motion.from.opacity;
     const auto pose=ui::samplePanel(dropdownVisual.motion.from,dropdownVisual.motion.to,t);
     auto* sample=dropdownTrace?dropdownTrace->beginFrame(elapsed):nullptr;
@@ -238,7 +238,7 @@ bool App::overDropdown(POINT position) const {
     if(!dropdown||!IsWindowVisible(dropdown))return false;
     RECT r{};
     GetWindowRect(dropdown,&r);
-    return ui::SurfaceShape{width(r),height(r),p(cfg.corner)}.contains(position.x-r.left,position.y-r.top);
+    return ui::SurfaceShape{width(r),height(r),p(panelCorner())}.contains(position.x-r.left,position.y-r.top);
 }
 
 void App::changePanel(bool changingTab) {

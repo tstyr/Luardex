@@ -322,7 +322,7 @@ void App::scrollGrid(int offset,bool animate) {
 void App::animateGridScroll() {
     if(!gridScrollStarted||!gridViewport){KillTimer(bar,launcherScrollTimer);return;}
     const double duration=120.*100./cfg.launcherSpeed;
-    const auto fraction=std::min(1.,(ticks()-gridScrollStarted)/duration);
+    const auto fraction=std::min(1.,motionSince(gridScrollStarted)/duration);
     const auto position=gridScrollFrom+static_cast<int>(std::lround((gridScrollTarget-gridScrollFrom)*ui::ease(fraction)));
     if(position!=gridOffset)showGridOffset(position);
     if(fraction>=1){gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);}

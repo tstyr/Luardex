@@ -146,7 +146,7 @@ void App::layoutDock() {
 }
 double App::dockSlideOffset(size_t button) const {
     if(!dockUi.slideStarted||button>=dockUi.slide.size())return 0.0;
-    return dockUi.slide[button]*dockSlideRemaining(static_cast<double>(ticks()-dockUi.slideStarted),ui::dockReorderDuration);
+    return dockUi.slide[button]*dockSlideRemaining(static_cast<double>(motionSince(dockUi.slideStarted)),ui::dockReorderDuration);
 }
 // Where a button is drawn, in slots from the first one: in its own slot, plus a running slide, or, while an
 // app is dragged, the pointer's place for that app and the room made by the others.
@@ -429,7 +429,7 @@ void App::showDockPreview() {
     dockTip.lines[0]=windowText(dockChildren[dockUi.hovered]);
     const int availableWidth=width(screen.rcMonitor)-2*p(9);
     const int inset = p(ui::dockPreviewInset), header = p(ui::dockPreviewHeader), gap = p(13);
-    const int outerRadius = p(ui::cardRadius), innerRadius = std::max(0, outerRadius - inset);
+    const int outerRadius = p(cardCorner()), innerRadius = std::max(0, outerRadius - inset);
     const int centerX = anchor.left + width(anchor) / 2;
     const SIZE imageLimit{std::min(p(250), availableWidth - 2 * inset),
         std::min<LONG>(p(166), anchor.top - screen.rcMonitor.top - gap - header - inset)};
@@ -534,10 +534,12 @@ void App::hoverDock(int at) {
     SetTimer(bar,dockTimer,10,nullptr);
 }
 void App::animateDock() {
+    const FrameScope probe{*this};
     const auto now=ticks();
     if(dockUi.animationStarted){
-        const auto age=now-dockUi.animationStarted;
-        const int duration=dockUi.shown?ui::dockDuration:ui::dockDismissDuration;
+        const auto age=motionSince(dockUi.animationStarted);
+        // Rising takes the show duration, sinking the dismiss one. The debug replay sinks a shown Dock.
+        const int duration=dockUi.to<dockUi.from?ui::dockDuration:ui::dockDismissDuration;
         dockUi.offset=dockUi.from+(dockUi.to-dockUi.from)*ui::ease(static_cast<double>(age)/duration);
         if(age>=static_cast<ULONGLONG>(duration)){
             dockUi.animationStarted=0;
@@ -548,7 +550,7 @@ void App::animateDock() {
         syncSurface(dock);
     }
     if(dockUi.magnificationStarted){
-        const auto age=now-dockUi.magnificationStarted;
+        const auto age=motionSince(dockUi.magnificationStarted);
         const auto blend=ui::ease(static_cast<double>(age)/ui::hoverDuration);
         for(size_t i=0;i<dockUi.magnification.size()&&i<dockChildren.size();++i){
             const double ending=dockMagnification(static_cast<int>(i),dockUi.hovered);
@@ -561,7 +563,7 @@ void App::animateDock() {
     }
     if(dockUi.dragActive&&dockUi.dragVisual){
         // The buttons in between ease aside, whatever the frame rate.
-        const double blend=1.0-std::exp(-static_cast<double>(now-dockUi.dragFrame)/ui::dockMakeWayMs);
+        const double blend=1.0-std::exp(-static_cast<double>(now-dockUi.dragFrame)*motionSpeed/ui::dockMakeWayMs);
         dockUi.dragFrame=now;
         const int insertion=dockDragInsertion();
         for(size_t i=1;i<dockUi.shift.size();++i){
@@ -570,7 +572,7 @@ void App::animateDock() {
         }
         placeDockButtons();
     }else if(dockUi.slideStarted){
-        if(now-dockUi.slideStarted>=static_cast<ULONGLONG>(ui::dockReorderDuration)){
+        if(motionSince(dockUi.slideStarted)>=static_cast<ULONGLONG>(ui::dockReorderDuration)){
             // Placed once more without the offsets, so that the buttons end exactly on their slots.
             dockUi.slideStarted=0;dockUi.slide.clear();
         }

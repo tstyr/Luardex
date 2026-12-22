@@ -32,8 +32,8 @@ add_executable(DesktopExtension WIN32
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
-  src/app/debug/debug_menu.cpp
+  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
+  src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
 target_compile_definitions(DesktopExtension PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -56,6 +56,18 @@ target_precompile_headers(DesktopExtension PRIVATE
   <winrt/Windows.Foundation.h> <winrt/Windows.Foundation.Collections.h> <winrt/Windows.Data.Json.h>)
 
 
+option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
+if(LUARDEX_BUILD_PLUGIN_TOOL)
+  add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp
+    src/core/storage.cpp src/core/data_profile.cpp)
+  target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
+  target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(LuardexPluginTool PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(LuardexPluginTool PRIVATE windowsapp user32 shell32 ole32 uuid)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(SettingsLayoutScenario tests/SettingsLayoutScenario.cpp src/app/tool/settings_layout.cpp)
@@ -74,6 +86,17 @@ if(BUILD_TESTING)
   target_compile_options(KonamiScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET KonamiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME debug-konami COMMAND KonamiScenario)
+  add_executable(FrameProbeScenario tests/FrameProbeScenario.cpp)
+  target_compile_features(FrameProbeScenario PRIVATE cxx_std_20)
+  target_compile_options(FrameProbeScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET FrameProbeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME debug-frame-probe COMMAND FrameProbeScenario)
+  add_executable(AppearanceValuesScenario tests/AppearanceValuesScenario.cpp)
+  target_include_directories(AppearanceValuesScenario PRIVATE src)
+  target_compile_features(AppearanceValuesScenario PRIVATE cxx_std_20)
+  target_compile_options(AppearanceValuesScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET AppearanceValuesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  add_test(NAME debug-appearance-values COMMAND AppearanceValuesScenario)
   set_tests_properties(settings-layout PROPERTIES TIMEOUT 30)
 
   add_executable(LauncherLayoutScenario tests/LauncherLayoutScenario.cpp)
@@ -261,7 +284,9 @@ if(BUILD_TESTING)
   set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
   # Plugin host and manager checks, and the sample plugins.
   add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
-    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_manager.cpp)
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_manager.cpp
+    src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)

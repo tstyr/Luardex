@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Luardex v0 state notifications",
+  "oneOf": [
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
+          "const": "theme.changed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "light",
+            "highContrast",
+            "accent"
+          ],
+          "properties": {
+            "light": {
+              "type": "boolean"
+            },
+            "highContrast": {
+              "type": "boolean"
+            },
+            "accent": {
+              "type": "string",
+              "pattern": "^#[A-Fa-f0-9]{6}$"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
+          "const": "settings.changed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "values"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "values": {
+              "type": "object",
+              "maxProperties": 8,
+              "additionalProperties": {
+                "type": [
+                  "boolean",
+                  "string",
+                  "number"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

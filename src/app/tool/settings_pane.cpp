@@ -256,13 +256,10 @@ struct App::SettingsPageBuilder {
 
     void debug() {
         group(L"確認用ウィンドウ");
-        note(L"設定とは別のウィンドウで開きます。各ウィンドウは順次追加します。",32);
-        for(const auto& [name,id]:{std::pair{L"アニメーション確認",debugAnimationSetting},
-                std::pair{L"UI コンポーネント",debugComponentsSetting},std::pair{L"見た目エディタ",debugAppearanceSetting}}){
-            auto control=action(L"準備中",id);
-            EnableWindow(control,FALSE);
-            add(49,SettingsColumns::action,true,{label(name),control});
-        }
+        note(L"設定とは別のウィンドウで開きます。",32);
+        change(L"アニメーション確認",L"開く",debugAnimationSetting);
+        change(L"UI コンポーネント",L"開く",debugComponentsSetting);
+        change(L"見た目エディタ",L"開く",debugAppearanceSetting);
         group(L"デバッグメニュー");
         note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);
         change(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
@@ -272,6 +269,41 @@ struct App::SettingsPageBuilder {
         group(L"バージョン");
         note(L"Luardex v0.1.0-alpha.6");
         note(L"Windows 11 x64");
+    }
+
+    void pluginSettings(const PluginManifest& manifest) {
+        app.pluginEditDefinition=manifest.settings;
+        const auto current=loadPluginValues(dataPath(),manifest);
+        if(current.recovered)note(L"設定の一部を既定値またはバックアップから復旧しました。",44);
+        int fieldIndex=0;
+        for(const auto& field:manifest.settings->fields){
+            const auto& value=current.values[static_cast<size_t>(fieldIndex)];
+            const int id=pluginValue+fieldIndex++;
+            const std::wstring title=field.label+(field.type==PluginField::Type::integer?L"（整数）":
+                field.type==PluginField::Type::number?L"（数値）":L"");
+            const auto caption=label(title);
+            HWND input{};
+            if(std::holds_alternative<bool>(value)||field.type==PluginField::Type::choice){
+                const bool boolean=std::holds_alternative<bool>(value);
+                const auto options=boolean?std::vector<std::wstring>{L"false",L"true"}:field.choices;
+                const auto selected=boolean?(std::get<bool>(value)?L"true":L"false"):std::get<std::wstring>(value);
+                input=app.child(body,L"COMBOBOX",L"",setting+id,0,0,1,1,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST);
+                for(const auto& option:options){
+                    const auto index=SendMessageW(input,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
+                    if(index>=0&&option==selected)SendMessageW(input,CB_SETCURSEL,index,0);
+                }
+            }else if(const auto valueText=std::get_if<std::wstring>(&value)){
+                input=edit(*valueText,id);
+                SendMessageW(input,EM_SETLIMITTEXT,field.maxLength,0);
+            }else{
+                wchar_t numberText[64]{};
+                swprintf_s(numberText,L"%.17g",std::get<double>(value));
+                input=edit(numberText,id);
+                SendMessageW(input,EM_SETLIMITTEXT,48,0);
+            }
+            add(49,SettingsColumns::action,true,{caption,input});
+        }
+        add(49,SettingsColumns::equal,true,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
     }
 
     void plugins() {
@@ -288,7 +320,7 @@ struct App::SettingsPageBuilder {
         const auto listed=[&](const std::wstring& id){
             return std::find(app.pluginRows.begin(),app.pluginRows.end(),id)!=app.pluginRows.end();
         };
-        const auto row=[&](const std::wstring& name,const std::wstring& id){
+        const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
@@ -301,11 +333,17 @@ struct App::SettingsPageBuilder {
                 }
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
+            if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
+            const int editId=pluginEdit+static_cast<int>(app.pluginRows.size());
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
+            if(manifest&&manifest->settings){
+                if(app.pluginEditId==id)pluginSettings(*manifest);
+                else change(name.c_str(),L"個別設定",editId);
+            }
         };
         for(const auto& result:found)
-            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id);
+            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
         for(const auto& result:found)
@@ -313,7 +351,8 @@ struct App::SettingsPageBuilder {
         if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
         group(L"置き場所");
         change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
-        change(L"一覧の更新と再試行",L"再読み込み",pluginReload);
+        change(L"一覧の更新",L"再読み込み",pluginReload);
+        change(L"停止したプラグイン",L"再試行",pluginRetry);
     }
 };
 
@@ -632,7 +671,7 @@ void App::revealSettingChoices() {
     RECT client{};
     GetClientRect(popup.window,&client);
     const int w=width(client),h=height(client);
-    const auto elapsed=popup.started?ticks()-popup.started:choiceRevealMs;
+    const auto elapsed=popup.started?motionSince(popup.started):choiceRevealMs;
     if(elapsed>=choiceRevealMs&&popup.started){
         KillTimer(popup.window,choiceRevealTimer);
         popup.started=0;
@@ -961,7 +1000,7 @@ void App::drawMaterialChoice(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
     const bool frost=id==setting+7;
-    const int inset=p(8),outerRadius=p(ui::cardRadius);
+    const int inset=p(8),outerRadius=p(cardCorner());
     ui::card(dc,r,outerRadius,pressed?c.raised:isHover?c.hover:c.card,focused?c.focus:chosen?c.accent:c.line);
     const int top=r.top+inset,bottom=r.bottom-inset-p(22),middle=(r.left+r.right)/2;
     ui::card(dc,{r.left+inset,top,r.right-inset,bottom},outerRadius-inset,
@@ -994,7 +1033,7 @@ void App::drawSettingToggle(const ButtonPaint& paint) {
     if(pressed||focused)ui::card(dc,toggleSpace,p(8),pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     // 0 is off and 1 is on; it is in between while the knob slides.
     const double at=toggleSlide.start&&paint.id==setting+toggleSlide.id?
-        ui::segmentPosition(toggleSlide.from,toggleSlide.to,ticks()-toggleSlide.start):enabled?1.0:0.0;
+        ui::segmentPosition(toggleSlide.from,toggleSlide.to,motionSince(toggleSlide.start)):enabled?1.0:0.0;
     const auto onKnob=lightTheme()?c.card:c.base;
     ui::card(dc,{x,y,x+p(38),y+p(21)},p(11),ui::mix(c.track,c.accent,at));
     // Each end is rounded on its own, as it was before the slide, so a still toggle is unchanged at any scale.
@@ -1058,7 +1097,7 @@ void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
     const int index=(packed&0xff)-1,count=packed>>8,w=width(r);
     const int chosen=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row,segmentChosen)))-1;
     const double at=segmentSlide.start&&segmentSlide.row==row?
-        ui::segmentPosition(segmentSlide.from,segmentSlide.to,ticks()-segmentSlide.start):chosen;
+        ui::segmentPosition(segmentSlide.from,segmentSlide.to,motionSince(segmentSlide.start)):chosen;
     const RECT track{-index*w,p(4),(count-index)*w,r.bottom-p(4)};
     ui::card(dc,track,p(10),c.base,c.line);
     const RECT inner{p(3),track.top+p(3),w-p(3),track.bottom-p(3)};

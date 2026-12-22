@@ -96,7 +96,7 @@ void App::animateWeatherHours() {
     if(!weatherHourSlide)return;
     constexpr double durationMs=180;
     const auto elapsed=std::chrono::steady_clock::now()-weatherHourSlide->started;
-    const double progress=std::chrono::duration<double,std::milli>(elapsed).count()/durationMs;
+    const double progress=std::chrono::duration<double,std::milli>(elapsed).count()*motionSpeed/durationMs;
     if(progress>=1||cfg.reduceMotion||requestedPanel!=Panel::weather)weatherHourSlide.reset();
     else weatherHourSlide->position=std::lerp(weatherHourSlide->from,static_cast<double>(weatherHourOffset),ui::ease(progress));
     RECT area{};

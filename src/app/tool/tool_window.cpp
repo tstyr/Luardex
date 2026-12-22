@@ -92,8 +92,9 @@ void App::closeTool() {
 }
 
 void App::animateTool() {
+    const FrameScope probe{*this};
     if(!tool||!toolStart){KillTimer(bar,toolTimer);return;}
-    const auto age=ticks()-toolStart;
+    const auto age=motionSince(toolStart);
     if(toolType==Tool::apps){
         const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
         const auto progress=std::min(1.,age/duration);
@@ -149,8 +150,9 @@ void App::startToolFade() {
 }
 
 void App::animateToolFade() {
+    const FrameScope probe{*this};
     if(!tool||!toolFadeStart){endToolFade();return;}
-    const double progress=static_cast<double>(ticks()-toolFadeStart)/std::max(1,toolFadeLength);
+    const double progress=static_cast<double>(motionSince(toolFadeStart))/std::max(1,toolFadeLength);
     if(progress>=1||!toolFade.show(1-ui::ease(progress)))endToolFade();
 }
 
@@ -225,7 +227,7 @@ void App::drawTool(HDC dc,RECT rect) {
     ui::fill(dc,rect,c.base);
     if(toolType!=Tool::settings){
         const int fieldTop=p(13);
-        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(ui::cardRadius),c.card,c.line);
+        ui::card(dc,{p(18),fieldTop,rect.right-p(56),fieldTop+p(51)},p(cardCorner()),c.card,c.line);
         ui::icon(dc,Glyph::search,symbolAt(p(32),fieldTop+p(15),p(21)),c.accent);
         const auto title=latestSearch.empty()?(recentApps.empty()?L"アプリケーション":L"最近使ったアプリ"):L"検索結果";
         surfaceText(dc,title,{p(23),p(69),rect.right-p(21),p(90)},smallFont,c.quiet);
