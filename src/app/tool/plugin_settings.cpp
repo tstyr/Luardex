@@ -60,11 +60,17 @@ void App::watchPluginNetwork() {
         const auto error=NotifyNetworkConnectivityHintChange([](PVOID context,NL_NETWORK_CONNECTIVITY_HINT){
             PostMessageW(static_cast<HWND>(context),pluginNetworkReady,0,0);
         },bar,FALSE,&pluginNetworkWatch);
-        if(error!=NO_ERROR){ // The state is still sent whenever a plugin changes.
+        if(error!=NO_ERROR){ // The state is then read whenever a plugin changes.
             pluginNetworkWatch=nullptr;
             log(L"Network changes are not watched: "+std::to_wstring(error));
         }
     }
+    // Plugins redraw far more often than they start: a held value is kept up to date by the report.
+    if(!pluginNetworkWatch||plugins->needsNetwork())sendPluginNetwork();
+}
+
+void App::sendPluginNetwork() {
+    if(!plugins||!plugins->wantsNetwork())return;
     NL_NETWORK_CONNECTIVITY_HINT hint{};
     PluginNetwork network{L"unknown",false};
     if(GetNetworkConnectivityHint(&hint)==NO_ERROR){
@@ -106,7 +112,7 @@ void App::runPluginQuickAction(const std::wstring& plugin,const std::wstring& ac
 void App::pluginsChanged() {
     if(!plugins)return;
     sendPluginForeground(); // One that has just started is told what is in front.
-    sendPluginApps();
+    if(plugins->needsApps())sendPluginApps(); // Later changes come with the windows.
     watchPluginNetwork();
     auto next=plugins->status();
     for(const auto& plugin:next)

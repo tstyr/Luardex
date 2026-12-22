@@ -177,6 +177,14 @@ bool PluginManager::wantsApps() const {
     std::lock_guard lock(mutex_);
     return appListeners_>0;
 }
+bool PluginManager::needsNetwork() const {
+    std::lock_guard lock(mutex_);
+    return networkListeners_>0&&!network_;
+}
+bool PluginManager::needsApps() const {
+    std::lock_guard lock(mutex_);
+    return appListeners_>0&&!apps_;
+}
 bool PluginManager::wantsForeground() const {
     std::lock_guard lock(mutex_);
     return windowListeners_>0;

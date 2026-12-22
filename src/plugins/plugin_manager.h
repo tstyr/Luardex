@@ -111,6 +111,9 @@ public:
     void setApps(std::vector<std::wstring> paths);
     bool wantsNetwork() const;
     bool wantsApps() const;
+    // Asked for, and no value held yet: the only time a change of the plugins themselves needs a reading.
+    bool needsNetwork() const;
+    bool needsApps() const;
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.

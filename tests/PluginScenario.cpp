@@ -1214,10 +1214,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
 
     require(manager.wantsNetwork() && manager.wantsApps() && count(L"net ") == 0 && count(L"programs ") == 0,
         "events: the network and programs from before are not kept");
+    require(manager.needsNetwork() && manager.needsApps(), "events: a first reading is needed");
     manager.setNetwork({L"internet", false});
     manager.setApps({L"C:\\Folder\\zeta.exe", L"alpha.exe", L"", L"D:\\alpha.exe"});
     require(eventually([&] { return got(L"net internet free") && got(L"programs alpha.exe;zeta.exe;"); }),
         "events: the network, and each program once without its folder");
+    require(!manager.needsNetwork() && !manager.needsApps(), "events: no further reading for a redraw");
     const auto listed = count(L"programs ");
     manager.setApps({L"zeta.exe", L"alpha.exe"}); // The same programs, in another order.
     manager.setNetwork({L"local", true});

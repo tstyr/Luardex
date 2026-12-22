@@ -663,7 +663,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(tool&&toolType==Tool::search)fillResults();
         return 0;
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
-    case pluginNetworkReady:if(hwnd==bar&&!exiting)watchPluginNetwork();return 0;
+    case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
