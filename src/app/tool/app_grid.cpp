@@ -187,7 +187,9 @@ void App::positionGrid() {
         }
     }
     scrollGrid(gridOffset,false);
-    InvalidateRect(gridViewport,nullptr,FALSE);
+    gridPictures.clear();
+    // showGridOffset() repaints only the tiles whose item changed. Here their size may have changed as well.
+    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
     InvalidateRect(tool,nullptr,FALSE);
 }
 
@@ -241,30 +243,61 @@ void App::filterGrid() {
     positionGrid();
 }
 
+// Turns the ring of tiles so that each one stays with its item when the first visible item changes: the tiles
+// of the rows that left take the rows that arrive. Control IDs and the Tab order follow the new places.
+void App::turnGridTiles(size_t from) {
+    const auto count=gridButtons.size();
+    const bool down=gridFirst>from;
+    const auto turned=down?gridFirst-from:from-gridFirst;
+    if(!turned||turned>=count)return;
+    const auto place=[&](HWND tile,HWND after){
+        SetWindowPos(tile,after,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
+    };
+    if(down){
+        std::rotate(gridButtons.begin(),gridButtons.begin()+turned,gridButtons.end());
+        for(auto slot=count-turned;slot<count;++slot)place(gridButtons[slot],HWND_BOTTOM);
+    }else{
+        std::rotate(gridButtons.begin(),gridButtons.end()-turned,gridButtons.end());
+        for(auto slot=turned;slot-->0;)place(gridButtons[slot],HWND_TOP);
+    }
+    for(size_t slot=0;slot<count;++slot)SetWindowLongPtrW(gridButtons[slot],GWLP_ID,gridItemId+static_cast<int>(slot));
+}
+
 void App::showGridOffset(int offset) {
     const auto priorFirst=gridFirst;
-    const auto oldFocus=GetFocus();
-    const auto focused=std::find(gridButtons.begin(),gridButtons.end(),oldFocus);
-    const auto logicalFocus=focused!=gridButtons.end()?
-        priorFirst+static_cast<size_t>(focused-gridButtons.begin()):SIZE_MAX;
+    const auto priorOffset=gridOffset;
     gridOffset=gridLayout.offset(offset);
     gridFirst=gridLayout.first(gridOffset);
     const auto last=gridLayout.last(gridOffset);
     const auto visible=std::min(last-gridFirst,gridButtons.size());
+    // Windows moves the tiles that stay on screen together with their picture. Moving each of them on its own
+    // painted nearly all of them again.
+    const int moved=gridBindingsDirty?0:priorOffset-gridOffset;
+    // Where this fails, the tiles are placed one by one below.
+    if(moved&&std::abs(moved)<gridLayout.height)
+        ScrollWindowEx(gridViewport,0,moved,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE);
     if(gridBindingsDirty||priorFirst!=gridFirst||results.size()!=visible){
-        if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport)
+        const auto shown=results.size();
+        if(!gridBindingsDirty)turnGridTiles(priorFirst);
+        const auto kept=[&](size_t slot){
+            const auto item=gridFirst+slot;
+            return !gridBindingsDirty&&slot<visible&&item>=priorFirst&&item<priorFirst+shown;
+        };
+        const auto slotOf=[&](HWND control){
+            return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
+        };
+        if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport&&!kept(slotOf(capture)))
             SendMessageW(capture,WM_CANCELMODE,0,0);
         if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
         results.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
         for(size_t slot=0;slot<visible;++slot){
+            if(kept(slot))continue;
             const auto tile=gridButtons[slot];
+            gridPictures.erase(tile);
             if(windowText(tile)!=results[slot].name)SetWindowTextW(tile,results[slot].name.c_str());
             InvalidateRect(tile,nullptr,FALSE);
         }
-        if(logicalFocus!=SIZE_MAX){
-            if(gridBindingsDirty||logicalFocus<gridFirst||logicalFocus>=gridFirst+visible)SetFocus(find);
-            else SetFocus(gridButtons[logicalFocus-gridFirst]);
-        }
+        if(const auto focus=slotOf(GetFocus());focus<gridButtons.size()&&!kept(focus))SetFocus(find);
         gridBindingsDirty=false;
         queueGridImages();
     }
@@ -291,6 +324,11 @@ void App::showGridOffset(int offset) {
         // The control would draw its own face at once, so it is only told to repaint.
         SetScrollInfo(gridScroll,SB_CTL,&info,FALSE);
         InvalidateRect(gridScroll,nullptr,FALSE);
+    }
+    // The rows that arrive are painted in the same frame, not after the messages that wait.
+    if(moved){
+        RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        if(gridScroll)UpdateWindow(gridScroll);
     }
 }
 
@@ -326,30 +364,33 @@ void App::showGridImages(const std::vector<std::wstring>& arrived) {
         const auto group=gridFolderIcons.find(item.target);
         return group!=gridFolderIcons.end()&&std::any_of(group->second.begin(),group->second.end(),has);
     };
-    for(size_t at=0;at<results.size();++at)if(shows(results[at]))InvalidateRect(gridButtons[at],nullptr,FALSE);
+    for(size_t at=0;at<results.size();++at){
+        if(!shows(results[at]))continue;
+        gridPictures.erase(gridButtons[at]);
+        InvalidateRect(gridButtons[at],nullptr,FALSE);
+    }
     for(size_t at=0;at<gridRecent.size();++at)if(shows(gridRecent[at]))InvalidateRect(gridRecentButtons[at],nullptr,FALSE);
 }
 
 void App::scrollGrid(int offset,bool animate) {
-    const auto target=gridLayout.offset(offset);
-    gridScrollTarget=target;
-    if(animate&&cfg.launcherSmooth&&target!=gridOffset&&gridMotionEnabled()){
-        gridScrollFrom=gridOffset;
-        gridScrollStarted=ticks();
-        if(SetTimer(bar,launcherScrollTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))return;
+    gridScrollTarget=gridLayout.offset(offset);
+    if(animate&&cfg.launcherSmooth&&(gridScrollMotion.active||gridScrollTarget!=gridOffset)&&gridMotionEnabled()){
+        if(!gridScrollMotion.active)gridScrollFrame=std::chrono::steady_clock::now();
+        gridScrollMotion.start(gridOffset);
+        scheduleFrame();
+        if(frameArmed)return;
     }
-    gridScrollStarted=0;
-    KillTimer(bar,launcherScrollTimer);
-    showGridOffset(target);
+    stopGridScroll();
+    showGridOffset(gridScrollTarget);
 }
 
 void App::animateGridScroll() {
-    if(!gridScrollStarted||!gridViewport){KillTimer(bar,launcherScrollTimer);return;}
-    const double duration=120.*100./cfg.launcherSpeed;
-    const auto fraction=std::min(1.,motionSince(gridScrollStarted)/duration);
-    const auto position=gridScrollFrom+static_cast<int>(std::lround((gridScrollTarget-gridScrollFrom)*ui::ease(fraction)));
+    if(!gridScrollMotion.active||!gridViewport)return;
+    const auto now=std::chrono::steady_clock::now();
+    const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(gridScrollFrame,now);
+    const auto position=gridScrollMotion.advance(gridScrollTarget,elapsed.count()*motionSpeed*cfg.launcherSpeed/100.);
     if(position!=gridOffset)showGridOffset(position);
-    if(fraction>=1){gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);}
+    if(!gridScrollMotion.active)gridPictures.clear();
 }
 
 void App::showGridLocation(int offset,std::wstring query) {
@@ -432,6 +473,35 @@ void App::launcherCommand(int id) {
     else gridOrder=static_cast<launcher::Order>(command-1);
     gridOffset=0;
     filterGrid();
+}
+
+void App::paintGridTile(const DRAWITEMSTRUCT& item) {
+    // A button draws itself at once when it is renamed, also where the list has scrolled it out of sight.
+    if(!RectVisible(item.hDC,&item.rcItem))return;
+    auto frame=item;
+    if(gridScrollMotion.active)if(const auto source=CreateCompatibleDC(item.hDC)){
+        auto& picture=gridPictures[item.hwndItem];
+        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
+        const bool fresh=!picture.bitmap;
+        if(fresh)picture.bitmap=CreateCompatibleBitmap(item.hDC,width(item.rcItem),height(item.rcItem));
+        const auto old=picture.bitmap?SelectObject(source,picture.bitmap):nullptr;
+        if(old){
+            if(fresh||picture.state!=item.itemState||picture.hover!=hover){
+                frame.hDC=source;
+                drawGridItem(frame);
+                picture.state=item.itemState;picture.hover=hover;
+            }
+            BitBlt(item.hDC,0,0,width(item.rcItem),height(item.rcItem),source,0,0,SRCCOPY);
+            SelectObject(source,old);
+        }
+        DeleteDC(source);
+        if(old)return;
+        gridPictures.erase(item.hwndItem);
+    }
+    bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
+        frame.hDC=output;
+        drawGridItem(frame);
+    });
 }
 
 void App::drawGridItem(const DRAWITEMSTRUCT& item) {
