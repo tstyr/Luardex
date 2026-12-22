@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "plugins/widget_place.h"
 
 namespace dx {
 void App::syncPlugins() {
@@ -13,6 +14,8 @@ void App::syncPlugins() {
         plugins->setTheme({lightTheme(),contrast,palette().accent});
     }
     plugins->setEnabled(cfg.plugins);
+    deskPlugins.reset();
+    syncDeskWidgets();
 }
 
 void App::pluginsChanged() {
@@ -27,6 +30,7 @@ void App::pluginsChanged() {
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
+    updateDeskWidgets();
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
@@ -42,10 +46,13 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(id==pluginReload||id==pluginRetry){
         if(id==pluginRetry&&plugins)plugins->retry();
+        deskPlugins.reset();
+        syncDeskWidgets();
         buildTool();
         return true;
     }
     if(page!=pluginsPage)return false;
+    if(handlePluginWidgetSettings(id,change))return true;
     const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
         for(auto& result:discoverPlugins(pluginFolder()))
             if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);
@@ -53,17 +60,21 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     };
     if(id==pluginCloseEditor){
         pluginEditId.clear();
+        pluginEditWidget.clear();
         buildTool();
         return true;
     }
     if(id==pluginSave){
         const auto manifest=find(pluginEditId);
-        if(!manifest||!manifest->settings||manifest->settings!=pluginEditDefinition){
+        const auto* widget=manifest&&!pluginEditWidget.empty()?manifest->widget(pluginEditWidget):nullptr;
+        const auto* definition=!manifest?nullptr:!pluginEditWidget.empty()?(widget?&widget->settings:nullptr):
+            &manifest->settings;
+        if(!definition||!*definition||*definition!=pluginEditDefinition){
             MessageBoxW(tool,L"設定の定義を読み込めませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
         std::vector<PluginValue> values;
-        for(const auto& field:manifest->settings->fields){
+        for(const auto& field:(*definition)->fields){
             const int controlId=setting+pluginValue+static_cast<int>(values.size());
             const auto control=GetDlgItem(settingsBody.window,controlId);
             const auto value=control?readPluginValue(field,windowText(control)):std::nullopt;
@@ -74,18 +85,28 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             }
             values.push_back(*value);
         }
-        if(!savePluginValues(dataPath(),*manifest,values)){
-            MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
-            return true;
+        if(widget){
+            const auto placed=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
+                [&](const PluginWidgetPlacement& each){return each.plugin==pluginEditId&&each.widget==pluginEditWidget;});
+            if(placed!=cfg.pluginWidgets.end())placed->settings=
+                pluginSettingsData(**definition,values).GetNamedObject(L"values").Stringify();
+            change.changed=true;
+        }else{
+            if(!savePluginValues(dataPath(),*manifest,values)){
+                MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
+                return true;
+            }
+            if(plugins)plugins->settingsChanged(pluginEditId);
         }
-        if(plugins)plugins->settingsChanged(pluginEditId);
         pluginEditId.clear();
+        pluginEditWidget.clear();
         buildTool();
         return true;
     }
     const int editorRow=id-pluginEdit;
     if(editorRow>=0&&editorRow<static_cast<int>(pluginRows.size())){
         pluginEditId=pluginRows[static_cast<size_t>(editorRow)];
+        pluginEditWidget.clear();
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
@@ -110,8 +131,8 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             MessageBoxW(tool,unmet.c_str(),L"プラグイン",MB_OK|MB_ICONWARNING);
             return true;
         }
-        if(!manifest||!manifest->offers(L"topbar")){
-            MessageBoxW(tool,L"トップバーに対応したプラグインが必要です。",L"Luardex",MB_OK|MB_ICONWARNING);
+        if(!manifest||!pluginRunnable(*manifest)){
+            MessageBoxW(tool,L"このプラグインには、この版で表示できる場所がありません。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
         // Read before asking: a program swapped while the question is open does not match and does not run.
@@ -134,5 +155,62 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     change.effects.plugins=true;
     change.changed=true;
     return true;
+}
+// The buttons of one widget on the plugin page. A widget is kept in the settings until it is taken off.
+bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
+    const auto rowOf=[&](int first){
+        const int row=id-first;
+        return row>=0&&row<static_cast<int>(pluginWidgetRows.size())?row:-1;
+    };
+    const int place=rowOf(pluginWidgetPlace),show=rowOf(pluginWidgetShow),edit=rowOf(pluginWidgetEdit);
+    const int row=place>=0?place:show>=0?show:edit;
+    if(row<0)return false;
+    if(safe)return true;
+    const auto [plugin,widget]=pluginWidgetRows[static_cast<size_t>(row)];
+    const auto placed=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
+        [&](const PluginWidgetPlacement& each){return each.plugin==plugin&&each.widget==widget;});
+    if(edit>=0){
+        pluginEditId=plugin;
+        pluginEditWidget=widget;
+        buildTool();
+        if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
+        return true;
+    }
+    if(show>=0){
+        if(placed!=cfg.pluginWidgets.end()){ placed->visible=!placed->visible; change.changed=true; }
+    }else if(placed!=cfg.pluginWidgets.end()){
+        cfg.pluginWidgets.erase(placed);
+        change.changed=true;
+    }else{
+        for(const auto& result:discoverPlugins(pluginFolder()))
+            if(result.manifest&&result.manifest->id==plugin)if(const auto* declared=result.manifest->widget(widget)){
+                if(cfg.pluginWidgets.size()>=pluginPlacementLimit){
+                    MessageBoxW(tool,(L"デスクトップに置けるプラグインのウィジェットは "+
+                        std::to_wstring(pluginPlacementLimit)+L" 個までです。").c_str(),L"プラグイン",MB_OK|MB_ICONINFORMATION);
+                    return true;
+                }
+                addDeskWidget(plugin,*declared);
+                change.changed=true;
+                break;
+            }
+    }
+    return true;
+}
+
+// Puts a widget on the primary display where no other widget is, going down from the top right.
+void App::addDeskWidget(const std::wstring& plugin,const PluginWidget& widget) {
+    const int scale=std::max(1,p(96));
+    const SIZE work{MulDiv(static_cast<int>(width(screen.rcWork)),96,scale),
+        MulDiv(static_cast<int>(height(screen.rcWork)),96,scale)};
+    std::vector<RECT> taken;
+    for(const auto& each:cfg.pluginWidgets)
+        if(each.monitor.empty())taken.push_back({each.x,each.y,each.x+each.width,each.y+each.height});
+    if(const auto built=widgets.area()){ // The built-in widgets.
+        const auto dip=[&](LONG pixels){return MulDiv(static_cast<int>(pixels),96,scale);};
+        taken.push_back({dip(built->left-screen.rcWork.left),dip(built->top-screen.rcWork.top),
+            dip(built->right-screen.rcWork.left),dip(built->bottom-screen.rcWork.top)});
+    }
+    const POINT spot=freeWidgetSpot(work,{widget.width,widget.height},taken);
+    cfg.pluginWidgets.push_back({plugin,widget.id,{},spot.x,spot.y,widget.width,widget.height,true,{}});
 }
 } // namespace dx

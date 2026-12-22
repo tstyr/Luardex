@@ -176,7 +176,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
     return L"表示先: "+list(manifest.contributes,[declared](const std::wstring& value)->std::wstring {
             if(value==L"topbar")return L"トップバー";
             if(value==L"panel")return L"展開パネル（トップバーのボタンから開きます）";
-            if(value==L"widget")return declared?L"デスクトップウィジェット（設定で置いたものだけ表示。このバージョンではまだ置けません）":
+            if(value==L"widget")return declared?L"デスクトップウィジェット（設定で置いたものだけ表示）":
                 L"ウィジェット（このバージョンでは表示しません）";
             return value;
         })+
@@ -186,7 +186,9 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             if(value==L"events:window")return L"ウィンドウ（このバージョンでは送りません）";
             return value;
         })+
-        L"\n個別設定: "+(manifest.settings?L"あり":L"なし");
+        L"\n個別設定: "+(manifest.settings?L"あり":
+            std::any_of(manifest.widgets.begin(),manifest.widgets.end(),
+                [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし");
 }
 
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {

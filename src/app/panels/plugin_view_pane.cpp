@@ -187,6 +187,32 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     }
 }
 
+void App::drawViewRow(HDC dc,const ViewNode& node,size_t index,RECT area,COLORREF back,bool chosen,
+    bool focused) const {
+    if(index>=node.entries.size())return;
+    const auto c=palette();
+    const auto& entry=node.entries[index];
+    RECT row=area;InflateRect(&row,-p(2),-p(2));
+    if(chosen||focused)ui::card(dc,row,p(8),chosen?ui::mix(back,c.accent,.18):CLR_INVALID,
+        focused?c.focus:highContrast()&&chosen?c.line:CLR_INVALID);
+    int left=row.left+p(10);
+    if(entry.glyph){
+        const wchar_t text[]{entry.glyph,0};
+        ui::label(dc,text,{left,row.top,left+p(20),row.bottom},pluginIconFont,c.text,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+        left+=p(28);
+    }
+    const COLORREF ink=node.disabled?c.quiet:c.text;
+    const UINT line=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
+    int right=row.right-p(10);
+    if(!entry.detail.empty()){
+        const int wide=std::min<int>(ui::textSize(entry.detail,smallFont).cx,(right-left)/2);
+        ui::label(dc,entry.detail,{right-wide,row.top,right,row.bottom},smallFont,c.quiet,line);
+        right-=wide+p(10);
+    }
+    ui::label(dc,entry.title,{left,row.top,right,row.bottom},font,ink,line);
+}
+
 // On the glass panel the color key stands for the material behind it.
 COLORREF App::viewBackground(HWND pane) const {
     return GetParent(pane)==dropdown&&dropdownGlass?paintKey:palette().base;
@@ -484,31 +510,9 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         const bool focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT);
         if(node.type==ViewType::list){
             bufferedPaint(item.hDC,item.rcItem,[&](HDC out){
-                RECT r=item.rcItem;
-                ui::fill(out,r,back);
-                const auto index=static_cast<size_t>(item.itemID);
-                if(item.itemID==static_cast<UINT>(-1)||index>=node.entries.size())return;
-                const auto& entry=node.entries[index];
-                const bool chosen=(item.itemState&ODS_SELECTED)!=0;
-                RECT row=r;InflateRect(&row,-p(2),-p(2));
-                if(chosen||focused)ui::card(out,row,p(8),chosen?ui::mix(back,c.accent,.18):CLR_INVALID,
-                    focused?c.focus:highContrast()&&chosen?c.line:CLR_INVALID);
-                int left=row.left+p(10);
-                if(entry.glyph){
-                    const wchar_t text[]{entry.glyph,0};
-                    ui::label(out,text,{left,row.top,left+p(20),row.bottom},pluginIconFont,c.text,
-                        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-                    left+=p(28);
-                }
-                const COLORREF ink=node.disabled?c.quiet:c.text;
-                const UINT line=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
-                int right=row.right-p(10);
-                if(!entry.detail.empty()){
-                    const int wide=std::min<int>(ui::textSize(entry.detail,smallFont).cx,(right-left)/2);
-                    ui::label(out,entry.detail,{right-wide,row.top,right,row.bottom},smallFont,c.quiet,line);
-                    right-=wide+p(10);
-                }
-                ui::label(out,entry.title,{left,row.top,right,row.bottom},font,ink,line);
+                ui::fill(out,item.rcItem,back);
+                if(item.itemID!=static_cast<UINT>(-1))drawViewRow(out,node,static_cast<size_t>(item.itemID),item.rcItem,
+                    back,(item.itemState&ODS_SELECTED)!=0,focused);
             });
             return TRUE;
         }

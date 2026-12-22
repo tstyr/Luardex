@@ -515,7 +515,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(id==63||change.effects.clocks)updateCalendarClocks();
     if(change.effects.plugins)syncPlugins(); // Before the page is rebuilt below.
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
-    measureBar();refreshWindows();policy();updateWidgets();
+    measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
     // display() also rebuilds the tool window and reserves the work area.
     if(id==47||id==52||change.effects.display){display();layoutSettings();}

@@ -41,7 +41,7 @@ struct PluginHostInfo {
     std::vector<std::wstring> features;
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
-inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui"}}; }
+inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // What the manifest declares, in the words the user is asked to approve. An approval records the same.

@@ -13,13 +13,13 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 - 有効にしたプラグインだけを作業スレッドで動かすこと、有効の一覧の保存
 - C++ 用 SDK（`sdk/cpp/luardex_plugin.h`）と、サンプル 2 つ
 
-アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)を組み込んでいます。まだ実装していないもの:
+アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)を組み込んでいます。まだ実装していないもの:
 
-- ウィジェット（`widget`）の画面。[宣言と通信](plugin-protocol.md#ウィジェット) と SDK はありますが、本体はまだ置けません。`topbar` を持たない個体は起動せず、設定に理由を表示します。
+- デスクトップウィジェットの位置と大きさを画面上で変える編集モード。置く・外す・表示の切り替え・ウィジェットごとの設定は対応しています。旧形式（items）のウィジェットは表示せず、`topbar` も `widgets` もない個体は起動せず、設定に理由を表示します。
 - ステータス、メディア、クイック操作、テーマ、外部サービス、ランチャーの各種類
 - メディア・ウィンドウイベントの配送、C++ 以外の SDK
 
-[独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md)
+[独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md)
 
 次に足す機能の案は [次期プラグイン API の設計案](plugin-roadmap.md) にまとめています（未実装）。
 
@@ -177,7 +177,7 @@ Windows SDK の C++/WinRT を使うため、C++20 でビルドし、`windowsapp.
 | サンプル | 内容 |
 | --- | --- |
 | `samples/plugins/hello` | トップバーのモジュール。アイコン、テキスト、ボタン |
-| `samples/plugins/counter` | 旧形式（items）のウィジェット。数値、ボタン、テーマ変更イベント。アプリは表示しません |
+| `samples/plugins/counter` | 旧形式（items）のウィジェット。数値、ボタン、テーマ変更イベント。アプリは表示しません。ウィジェットの作り方は [cpp-widgets](../sdk/templates/cpp-widgets/README.md) |
 
 `work\ninja\Release` にできた `LuardexHelloPlugin.exe` と `samples\plugins\hello\plugin.json` を同じフォルダーに置くと、1 つのプラグインになります。
 

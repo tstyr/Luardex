@@ -328,7 +328,7 @@ void PluginManager::run() {
             const bool unsupported=entry!=found->end()&&(!unmet.empty()||!pluginRunnable(*entry->manifest,host_));
             if(entry==found->end())status.error=L"the plugin was not found in the plugins folder";
             else if(!unmet.empty())status.error=unmet; // Says more than the missing topbar would.
-            else if(unsupported)status.error=L"this app requires a topbar contribution";
+            else if(unsupported)status.error=L"this app has nowhere to show the plugin";
             else if(!owner->command||!owner->arrival)status.error=L"the plugin could not be watched";
             if(!status.error.empty()){
                 status.state=PluginState::failed;
