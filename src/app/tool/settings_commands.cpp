@@ -45,6 +45,7 @@ void App::settingsCommand(int id,int event) {
     if((id>=90&&id<=93)||!buttonPressed(event))return;
     // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
     const int wasToggle=settingToggleState(id);
+    if(page==aboutPage&&id>=updateFirstSetting&&id<=updateLastSetting){updateCommand(id,wasToggle);return;}
     if(page==launcherPage&&id>=launcherListSetting&&id<=launcherForgetSetting){
         if(id==launcherForgetSetting){forgetLauncherUses();return;}
         if(id==launcherFavoritesSetting){
@@ -292,6 +293,7 @@ void App::selectSettingChoice(int optionIndex) {
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
+    case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
     default:return;
     }
     SettingsChange change;
