@@ -46,8 +46,7 @@ const App::PluginSearchRow* App::searchRow(std::wstring_view key) const {
 
 // Answers arrive after the list was filled. A newer text is left to the search timer.
 void App::refreshPluginSearch() {
-    if(!tool||toolClosing||!find||windowText(find)!=latestSearch)return;
-    if(toolType!=Tool::search&&!(toolType==Tool::apps&&gridCategorized))return;
+    if(!tool||toolClosing||toolType!=Tool::search||!find||windowText(find)!=latestSearch)return;
     if(pluginSearchRows()!=searchRows)fillResults();
 }
 

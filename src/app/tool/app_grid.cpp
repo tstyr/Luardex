@@ -448,7 +448,6 @@ void App::filterGrid(bool late) {
         });
     }
     if(categorized)buildSearchSections(query);
-    else{searchRows.clear();endPluginSearch();}
     const auto sameRow=[](const AppItem& a,const AppItem& b){return a.kind==b.kind&&a.target==b.target&&a.name==b.name;};
     if(compare&&std::ranges::equal(listed,gridMatches,sameRow)&&std::ranges::equal(listedSections,gridSections,
         [](const GridSection& a,const GridSection& b){return a.first==b.first&&a.count==b.count&&a.letter==b.letter;})){
@@ -528,11 +527,10 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
     }
 }
 
-// Files and plugins are asked once typing rests, as in the search window. Apps and settings follow each key.
+// Files are asked once typing rests, as in the search window. Apps and settings follow each key.
 void App::askGridSources() {
     if(!gridCategorized||toolClosing)return; // Nobody will see what a closing launcher asks for.
     if(gridFileQuery!=latestSearch){gridFileQuery=latestSearch;requestFiles(latestSearch);}
-    askSearchPlugins(latestSearch);
 }
 
 // Apps first, then what else the search finds. Answers that arrive later never change which row is first
@@ -551,17 +549,12 @@ void App::buildSearchSections(const std::wstring& query) {
     // Said where the files would stand, as the search window says it below its list.
     if(files.empty()&&gridFileQuery==query&&fileUnavailable)
         gridSections.push_back({gridMatches.size(),0,-1,L"ファイル：Windows のファイル索引を利用できません"});
-    searchRows=pluginSearchRows();
-    std::vector<AppItem> offered;
-    for(const auto& row:searchRows)offered.push_back({row.title,row.key,AppKind::plugin});
-    add(L"プラグイン",offered);
 }
 
 // What a row says after the name.
 std::wstring App::gridDetail(const AppItem& item) const {
     if(!gridCategorized)return {};
     if(item.kind==AppKind::file)return fs::path(item.target).parent_path().wstring();
-    if(item.kind==AppKind::plugin)if(const auto* row=searchRow(item.target))return row->secondary;
     return {};
 }
 
@@ -778,7 +771,7 @@ void App::queueGridImages() {
             index.pending.push_back(target);
     };
     const auto add=[&](const AppItem& item){
-        if(item.kind==AppKind::settings||item.kind==AppKind::plugin)return; // They are drawn as symbols.
+        if(item.kind==AppKind::settings)return; // Drawn as a symbol.
         if(item.kind!=AppKind::folder)queue(item.target);
         else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
             for(const auto& target:group->second)queue(target);
@@ -864,14 +857,7 @@ void App::openGridItem(size_t at) {
 }
 
 void App::launchGridApp(AppItem item) {
-    if(toolClosing)return;
-    if(item.kind==AppKind::plugin){
-        // Only the plugin that offered the row is told its id. The app launches nothing for it.
-        const auto* row=searchRow(item.target);
-        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
-        return;
-    }
-    if(!launchTarget(item.target))return;
+    if(toolClosing||!launchTarget(item.target))return;
     if(item.kind==AppKind::settings||item.kind==AppKind::file){closeTool();return;}
     if(item.kind==AppKind::application&&!safe){
         recordLauncherUse(launcherUses,item.target,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
@@ -1009,15 +995,9 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
                 paintIcon(children->second[i],symbolAt(x,y,cell));
             }
         }
-    }else if(entry.kind==AppKind::settings||entry.kind==AppKind::plugin){
-        const auto* offered=entry.kind==AppKind::plugin?searchRow(entry.target):nullptr;
-        if(offered&&offered->glyph){
-            const wchar_t text[]{offered->glyph,0};
-            ui::label(dc,text,iconArea,pluginIconFont,colors.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-        }else{
-            auto glyph=iconArea;InflateRect(&glyph,-size/7,-size/7);
-            ui::icon(dc,entry.kind==AppKind::settings?Glyph::settings:Glyph::apps,glyph,colors.accent);
-        }
+    }else if(entry.kind==AppKind::settings){
+        auto glyph=iconArea;InflateRect(&glyph,-size/7,-size/7);
+        ui::icon(dc,Glyph::settings,glyph,colors.accent);
     }else paintIcon(entry.target,iconArea);
     if(line){
         RECT name{iconArea.right+p(8),bounds.top,bounds.right-p(9),bounds.bottom};
