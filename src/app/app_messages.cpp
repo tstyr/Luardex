@@ -20,6 +20,7 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);
         noticePolling=poll&&SetCoalescableTimer(bar,noticeTimer,noticePollMs,nullptr,400)!=0;
@@ -139,7 +140,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
+        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();sendPluginApps();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -662,6 +663,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(tool&&toolType==Tool::search)fillResults();
         return 0;
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
+    case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
@@ -698,6 +700,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(!exiting){
             if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
             policy();
+            sendPluginForeground();
         }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
@@ -709,7 +712,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();refreshWindows();if(trayStarted)trayApps.refresh();}
+        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
@@ -736,6 +739,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(pluginPanel.open)setPanel(Panel::closed);
         }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
+        // Every top-level window is told, so only the bar counts. A return from sleep sends the first of these
+        // once; a change of source or charge the second.
+        if(hwnd==bar&&!exiting){
+            if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+        }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))

@@ -74,7 +74,10 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     JsonObject json;
     // Added to version 1: an older build ignores it, so its approvals keep working after going back.
     json.SetNamedValue(L"sha256",JsonValue::CreateStringValue(sha256));
-    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(1));
+    // 2: given while the confirmation said that media and window events are sent. One recorded as 1 for such a
+    // plugin was given while it said they are not, so it is asked again.
+    const bool told=manifest.has(L"events:media")||manifest.has(L"events:window");
+    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(told?2:1));
     json.SetNamedValue(L"contributes",declaration(manifest.contributes));
     json.SetNamedValue(L"permissions",declaration(manifest.permissions));
     json.SetNamedValue(L"settings",JsonValue::CreateBooleanValue(manifest.settings.has_value()));
@@ -84,6 +87,12 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
         std::vector<std::wstring> widgets;
         for(const auto& widget:manifest.widgets)widgets.push_back(widget.id);
         json.SetNamedValue(L"widgets",declaration(std::move(widgets)));
+    }
+    // Likewise for quick actions. The label is recorded with the id: it is what the user reads before pressing.
+    if(!manifest.quickActions.empty()){
+        std::vector<std::wstring> actions;
+        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+action.label);
+        json.SetNamedValue(L"quickActions",declaration(std::move(actions)));
     }
     return json;
 }
@@ -248,13 +257,15 @@ bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::
     if(!json||sha256.empty())return false;
     try{
         const auto expected=approval(manifest,sha256);
-        return json->GetNamedNumber(L"version")==1&&
+        return json->GetNamedNumber(L"version")==expected.GetNamedNumber(L"version")&&
             json->GetNamedString(L"sha256")==expected.GetNamedString(L"sha256")&&
             json->GetNamedBoolean(L"settings")==manifest.settings.has_value()&&
             json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
             json->GetNamedArray(L"permissions").Stringify()==expected.GetNamedArray(L"permissions").Stringify()&&
             (manifest.widgets.empty()||
-                json->GetNamedArray(L"widgets").Stringify()==expected.GetNamedArray(L"widgets").Stringify());
+                json->GetNamedArray(L"widgets").Stringify()==expected.GetNamedArray(L"widgets").Stringify())&&
+            (manifest.quickActions.empty()||
+                json->GetNamedArray(L"quickActions").Stringify()==expected.GetNamedArray(L"quickActions").Stringify());
     }catch(const winrt::hresult_error&){return false;}
 }
 bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {
@@ -265,6 +276,63 @@ bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
     std::error_code error;
     fs::remove(profile/L"plugin-approvals"/(std::wstring(id)+L".json"),error);
     return !error;
+}
+// Another program wrote these: cut to a length that fits a message, without control characters.
+static JsonValue eventText(std::wstring_view value,size_t units) {
+    std::wstring text(value.substr(0,units));
+    if(!text.empty()&&text.back()>=0xD800&&text.back()<0xDC00)text.pop_back(); // Half of a pair.
+    for(auto& c:text)if(c<32||c==127)c=L' ';
+    return JsonValue::CreateStringValue(winrt::hstring(text));
+}
+JsonObject pluginMediaEvent(const PluginMedia& media) {
+    const bool present=!media.title.empty();
+    JsonObject event;
+    event.SetNamedValue(L"state",JsonValue::CreateStringValue(!present?L"none":media.playing?L"playing":L"paused"));
+    event.SetNamedValue(L"title",eventText(present?std::wstring_view(media.title):std::wstring_view{},200));
+    event.SetNamedValue(L"artist",eventText(present?std::wstring_view(media.artist):std::wstring_view{},200));
+    return event;
+}
+JsonObject pluginForegroundEvent(std::wstring_view app) {
+    if(const auto at=app.find_last_of(L"\\/");at!=std::wstring_view::npos)app.remove_prefix(at+1);
+    JsonObject event;
+    event.SetNamedValue(L"app",eventText(app,128));
+    return event;
+}
+JsonObject pluginPowerEvent(const PluginPower& power) {
+    JsonObject event;
+    event.SetNamedValue(L"source",JsonValue::CreateStringValue(winrt::hstring(power.source)));
+    if(power.percent>=0)event.SetNamedValue(L"percent",JsonValue::CreateNumberValue(std::min(power.percent,100)));
+    event.SetNamedValue(L"resumes",JsonValue::CreateNumberValue(static_cast<double>(power.resumes)));
+    return event;
+}
+JsonObject pluginDisplayEvent(const PluginDisplay& display) {
+    JsonObject event;
+    event.SetNamedValue(L"count",JsonValue::CreateNumberValue(display.count));
+    event.SetNamedValue(L"width",JsonValue::CreateNumberValue(display.width));
+    event.SetNamedValue(L"height",JsonValue::CreateNumberValue(display.height));
+    event.SetNamedValue(L"scale",JsonValue::CreateNumberValue(display.scale));
+    return event;
+}
+JsonObject pluginNetworkEvent(const PluginNetwork& network) {
+    JsonObject event;
+    event.SetNamedValue(L"connectivity",JsonValue::CreateStringValue(winrt::hstring(network.connectivity)));
+    event.SetNamedValue(L"metered",JsonValue::CreateBooleanValue(network.metered));
+    return event;
+}
+std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
+    for(auto& path:paths)if(const auto at=path.find_last_of(L"\\/");at!=std::wstring::npos)path.erase(0,at+1);
+    std::erase(paths,std::wstring{});
+    std::sort(paths.begin(),paths.end());
+    paths.erase(std::unique(paths.begin(),paths.end()),paths.end());
+    if(paths.size()>pluginAppMax)paths.resize(pluginAppMax);
+    return paths;
+}
+JsonObject pluginAppsEvent(const std::vector<std::wstring>& names) {
+    winrt::Windows::Data::Json::JsonArray apps;
+    for(const auto& name:pluginAppNames(names))apps.Append(eventText(name,128));
+    JsonObject event;
+    event.SetNamedValue(L"apps",apps);
+    return event;
 }
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;
