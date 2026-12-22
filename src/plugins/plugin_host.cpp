@@ -292,7 +292,8 @@ void PluginProcess::handle(const PluginMessage& message) {
     // A late or unknown response is ignored.
 }
 
-std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout) {
+std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout,
+    bool* refused) {
     {
         std::lock_guard lock(mutex_);
         phase_=method;
@@ -345,6 +346,7 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
         if(method!=L"initialize")traffic_.responses.add(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now()-asked).count()));
         if(message->kind==PluginMessage::Kind::failure){
+            if(refused){*refused=true;return std::nullopt;} // The caller can go on without this one.
             // The child controls message/data. Use only the numeric code in diagnostics.
             const auto code=static_cast<int>(message->body.GetNamedNumber(L"code"));
             fail(L"RPC request failed ("+std::to_wstring(code)+L")",PluginError::rpc);
@@ -403,6 +405,26 @@ bool PluginProcess::sendAction(std::wstring_view buttonId) {
     JsonObject params;
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(buttonId)));
     return send(pluginNotification(L"action",params));
+}
+std::optional<PluginActionResult> PluginProcess::runQuickAction(std::wstring_view id) {
+    if(std::none_of(manifest_.quickActions.begin(),manifest_.quickActions.end(),
+        [&](const PluginQuickActionDeclaration& action){return action.id==id;}))return std::nullopt;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(id)));
+    bool refused=false;
+    const auto answer=request(L"quickAction",params,limits_.actionMs,&refused);
+    if(refused)return PluginActionResult{};
+    if(!answer)return std::nullopt;
+    PluginActionResult result{true};
+    if(answer->HasKey(L"ok")&&answer->GetNamedValue(L"ok").ValueType()==JsonValueType::Boolean)
+        result.done=answer->GetNamedBoolean(L"ok");
+    if(answer->HasKey(L"message")&&answer->GetNamedValue(L"message").ValueType()==JsonValueType::String){
+        result.message=std::wstring(answer->GetNamedString(L"message")).substr(0,pluginActionMessageUnits);
+        if(!result.message.empty()&&result.message.back()>=0xD800&&result.message.back()<0xDC00)result.message.pop_back();
+        for(auto& c:result.message)if(c<32||c==127)c=L' ';
+    }
+    return result;
 }
 std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
     if(!manifest_.offers(L"panel"))return std::nullopt;
