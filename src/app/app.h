@@ -961,6 +961,7 @@ private:
     bool handleWeatherSettings(int id,SettingsChange& change);
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
+    void updatePluginUsage(); // Refreshes the plugin page's figures, and ends the measuring once it is gone.
     bool handlePluginWidgetSettings(int id,SettingsChange& change);
     void addDeskWidget(const std::wstring& plugin,const PluginWidget& widget);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
