@@ -60,6 +60,20 @@
       },
       "uniqueItems": true
     },
+    "quickActions": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": ["id", "label"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9._-]{1,32}$" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 32 },
+          "description": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "glyph": { "type": "string", "pattern": "^[\\uE000-\\uF8FF]$" }
+        }
+      }
+    },
     "contributes": {
       "type": "array",
       "items": {

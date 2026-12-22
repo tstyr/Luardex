@@ -33,7 +33,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -63,6 +63,7 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | ホスト → 個体 | render（ウィジェット） | 要求 | `{target:"widget",widget,settings?}` → `{view}`。画面に出ている間だけ。操作の action は `{id,widget,value?,item?}` |
 | ホスト → 個体 | widget.shown、widget.hidden | 通知 | `{widget}` |
 | ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |
+| ホスト → 個体 | quickAction | 要求 | `{id}` → `{ok?,message?}`。manifest で宣言したクイックアクションが選ばれたとき |
 | ホスト → 個体 | shutdown | 通知 | 終了要求 |
 | 個体 → ホスト | invalidate | 通知 | 描画更新を要求 |
 | 個体 → ホスト | log | 通知 | `{message}`。文字列 |
@@ -215,6 +216,28 @@ result の形は [search.schema.json](../sdk/schemas/search.schema.json) です�
 - 有効にした検索のプラグインは、ランチャーを閉じている間もプロセスとして動いています。閉じている間は何も送りません。
 
 C++ SDK では `search(query)` が `luardex::Results` を返し、`activate(id)` で選ばれた結果を受け取ります。
+
+## クイックアクション
+
+何も描かずに「押して実行する」操作を、manifest の `quickActions` に 4 件まで宣言できます。
+
+```json
+"quickActions": [{"id":"reset","label":"タイマーを最初から","description":"残り時間を戻します","glyph":"\uE72C"}]
+```
+
+| キー | 内容 |
+| --- | --- |
+| `id` | ボタン ID と同じ形式で、プラグイン内で一意 |
+| `label` | 必須。32 UTF-16 コード単位まで。本体がプラグイン名と一緒に表示します |
+| `description` | 省略可。128 まで |
+| `glyph` | 省略可。Windows のアイコンフォントの 1 文字（U+E000～U+F8FF） |
+
+- 表示するのは有効で承認済みのプラグインのものだけです。`label` は有効化の確認画面に出て、`id` と `label` は承認の記録に入ります。変えた場合は確認し直します。
+- 本体の画面（ランチャー、コントロールセンター）にはまだ出ません。現在は本体の公開 API と CLI の `smoke --quick-action` から実行できます。
+- 実行すると `quickAction {id}` を送ります。`ok` は省略すると成功、`message` は結果の 1 行（改行と制御文字は空白にし、200 まで）です。3 秒以内に応答しないと個体を停止します。RPC の error を返した場合は「実行できませんでした」と表示し、個体は続けます。
+- 本体がコマンドやファイルを実行することはありません。manifest が持つのは表示する文字と ID だけです。
+- クイックアクションだけのプラグイン（`topbar`、`widget` の定義、`search` のいずれもない）は、有効にしても起動せず、実行するときに起動して、30 秒使われなければ終了します。残す状態はファイルに保存してください。
+- `features` に `quick-actions` がない本体は読み飛ばします。必要な場合は `requires` に書きます。
 
 ## 実行管理
 
