@@ -205,11 +205,14 @@ void App::addDeskWidget(const std::wstring& plugin,const PluginWidget& widget) {
     std::vector<RECT> taken;
     for(const auto& each:cfg.pluginWidgets)
         if(each.monitor.empty())taken.push_back({each.x,each.y,each.x+each.width,each.y+each.height});
-    if(const auto built=widgets.area()){ // The built-in widgets.
+    const auto keepOff=[&](const RECT& box){ // On screen; taken in DIP of the work area.
         const auto dip=[&](LONG pixels){return MulDiv(static_cast<int>(pixels),96,scale);};
-        taken.push_back({dip(built->left-screen.rcWork.left),dip(built->top-screen.rcWork.top),
-            dip(built->right-screen.rcWork.left),dip(built->bottom-screen.rcWork.top)});
-    }
+        taken.push_back({dip(box.left-screen.rcWork.left),dip(box.top-screen.rcWork.top),
+            dip(box.right-screen.rcWork.left),dip(box.bottom-screen.rcWork.top)});
+    };
+    if(const auto built=widgets.area())keepOff(*built); // The built-in widgets.
+    // The bar covers the top of the work area unless it reserves it.
+    if(RECT box{};bar&&GetWindowRect(bar,&box))keepOff(box);
     const POINT spot=freeWidgetSpot(work,{widget.width,widget.height},taken);
     cfg.pluginWidgets.push_back({plugin,widget.id,{},spot.x,spot.y,widget.width,widget.height,true,{}});
 }

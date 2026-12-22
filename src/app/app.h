@@ -312,6 +312,7 @@ private:
         ViewLayout layout;                     // Points into view.
         std::wstring message;                  // Shown instead of the view: loading, or why it stopped.
         std::wstring hover,pressed;            // Ids of the parts under the pointer and being pressed.
+        uint64_t generation{},sent{},reflected{}; // The process, the last input given it and the one drawn.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.

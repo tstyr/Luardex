@@ -12,6 +12,13 @@ constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
 constexpr wchar_t deskWidgetProp[]=L"DesktopExtension.DeskWidget";
 constexpr int widgetPadding=14,widgetRadius=18; // DIP.
 
+// sliderTrack() answers inside a control; a widget paints its slider where it is.
+RECT sliderLine(RECT area,int pad,int line) {
+    RECT track=sliderTrack({0,0,static_cast<LONG>(width(area)),static_cast<LONG>(height(area))},pad,line);
+    OffsetRect(&track,area.left,area.top);
+    return track;
+}
+
 std::wstring displayPath(HMONITOR monitor) {
     MONITORINFOEXW info{};
     info.cbSize=sizeof(info);
@@ -144,10 +151,13 @@ void App::updateDeskWidgets() {
         if(!widget->window)continue;
         std::shared_ptr<const ViewNode> view;
         std::wstring failed;
+        uint64_t answered=0;
         for(const auto& each:statuses){
             if(each.id!=widget->plugin)continue;
+            // A new process has not been sent the inputs the old one was.
+            if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
             if(each.state==PluginState::failed)failed=L"停止しました\n"+each.error;
-            for(const auto& state:each.widgets)if(state.id==widget->widget)view=state.view;
+            for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
         bool changed=false;
         if(!failed.empty()){
@@ -156,7 +166,9 @@ void App::updateDeskWidgets() {
             widget->shown.reset();
             widget->view={};
             widget->layout={};
-        }else if(view&&view!=widget->shown){
+        }else if(view&&answered>=widget->sent&&(view!=widget->shown||answered!=widget->reflected)){
+            // What the user did stays on screen until a view drawn after it arrives, even an unchanged one.
+            widget->reflected=answered;
             // A slider being dragged keeps the user's value: the plugin has not seen the latest one yet.
             const auto* dragged=widget->pressed.empty()?nullptr:viewPart(widget->view,widget->pressed);
             std::optional<double> kept;
@@ -209,7 +221,7 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
             const RECT area{box.left,box.top+sizes.caption,box.right,box.bottom};
             const auto share=static_cast<int>(std::lround(100.0*viewSliderPosition(node)/
                 std::max(1,viewSliderCount(node))));
-            ui::progress(dc,sliderTrack(area,p(10),p(5)),share,c,!node.disabled);
+            ui::progress(dc,sliderLine(area,p(10),p(5)),share,c,!node.disabled);
         }else if(node.type==ViewType::list){
             int top=box.top;
             if(!node.text.empty()){
@@ -246,13 +258,20 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         for(const auto& placement:widget.layout.parts)if(!id.empty()&&placement.node->id==id)return &placement;
         return nullptr;
     };
+    // Last in whatever calls it: a refused input puts the view back, so parts of the old one are gone.
     const auto send=[&](PluginPanelInput input){
-        if(plugins)plugins->widgetInput(widget.plugin,widget.widget,std::move(input));
+        if(const auto number=plugins?plugins->widgetInput(widget.plugin,widget.widget,std::move(input)):0){
+            widget.sent=number;
+        }else if(widget.shown){
+            widget.view=*widget.shown;
+            layoutDeskWidget(widget);
+            InvalidateRect(hwnd,nullptr,FALSE);
+        }
     };
     // The layout hands out const parts; the widget owns the view they are in and records the user's input there.
     const auto slide=[&](const ViewPlacement& placement){
         auto& node=const_cast<ViewNode&>(*placement.node);
-        const RECT track=sliderTrack(placement.box,p(10),p(5));
+        const RECT track=sliderLine(placement.box,p(10),p(5));
         const double share=std::clamp((at.x-track.left)/static_cast<double>(std::max<LONG>(1,width(track))),0.0,1.0);
         const double value=viewSliderValue(node,static_cast<int>(std::lround(share*viewSliderCount(node))));
         if(value==node.value)return;
