@@ -477,9 +477,9 @@ void App::dockPreviewCommand(HWND control) {
 std::vector<HWND> App::dockPreviewWindows() const {
     std::vector<HWND> result;
     if(dockUi.hovered<=0||static_cast<size_t>(dockUi.hovered)>dockItems.size())return result;
-    // A minimized window has no picture to show.
+    // DWM keeps the last picture of a minimized window, or stands in its icon if it was never shown.
     for(const auto hwnd:dockItems[dockUi.hovered-1].windows)
-        if(IsWindowVisible(hwnd)&&!IsIconic(hwnd))result.push_back(hwnd);
+        if(IsWindowVisible(hwnd))result.push_back(hwnd);
     // The Dock lists windows by Z-order. Those on the open preview keep their places when it changes.
     std::stable_sort(result.begin(),result.end(),[&](HWND a,HWND b){
         return std::find(previewWindows.begin(),previewWindows.end(),a)<
