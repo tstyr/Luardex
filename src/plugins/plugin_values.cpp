@@ -74,7 +74,10 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     JsonObject json;
     // Added to version 1: an older build ignores it, so its approvals keep working after going back.
     json.SetNamedValue(L"sha256",JsonValue::CreateStringValue(sha256));
-    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(1));
+    // 2: given while the confirmation said that media and window events are sent. One recorded as 1 for such a
+    // plugin was given while it said they are not, so it is asked again.
+    const bool told=manifest.has(L"events:media")||manifest.has(L"events:window");
+    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(told?2:1));
     json.SetNamedValue(L"contributes",declaration(manifest.contributes));
     json.SetNamedValue(L"permissions",declaration(manifest.permissions));
     json.SetNamedValue(L"settings",JsonValue::CreateBooleanValue(manifest.settings.has_value()));
@@ -248,7 +251,7 @@ bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::
     if(!json||sha256.empty())return false;
     try{
         const auto expected=approval(manifest,sha256);
-        return json->GetNamedNumber(L"version")==1&&
+        return json->GetNamedNumber(L"version")==expected.GetNamedNumber(L"version")&&
             json->GetNamedString(L"sha256")==expected.GetNamedString(L"sha256")&&
             json->GetNamedBoolean(L"settings")==manifest.settings.has_value()&&
             json->GetNamedArray(L"contributes").Stringify()==expected.GetNamedArray(L"contributes").Stringify()&&
@@ -265,6 +268,27 @@ bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
     std::error_code error;
     fs::remove(profile/L"plugin-approvals"/(std::wstring(id)+L".json"),error);
     return !error;
+}
+// Another program wrote these: cut to a length that fits a message, without control characters.
+static JsonValue eventText(std::wstring_view value,size_t units) {
+    std::wstring text(value.substr(0,units));
+    if(!text.empty()&&text.back()>=0xD800&&text.back()<0xDC00)text.pop_back(); // Half of a pair.
+    for(auto& c:text)if(c<32||c==127)c=L' ';
+    return JsonValue::CreateStringValue(winrt::hstring(text));
+}
+JsonObject pluginMediaEvent(const PluginMedia& media) {
+    const bool present=!media.title.empty();
+    JsonObject event;
+    event.SetNamedValue(L"state",JsonValue::CreateStringValue(!present?L"none":media.playing?L"playing":L"paused"));
+    event.SetNamedValue(L"title",eventText(present?std::wstring_view(media.title):std::wstring_view{},200));
+    event.SetNamedValue(L"artist",eventText(present?std::wstring_view(media.artist):std::wstring_view{},200));
+    return event;
+}
+JsonObject pluginForegroundEvent(std::wstring_view app) {
+    if(const auto at=app.find_last_of(L"\\/");at!=std::wstring_view::npos)app.remove_prefix(at+1);
+    JsonObject event;
+    event.SetNamedValue(L"app",eventText(app,128));
+    return event;
 }
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;

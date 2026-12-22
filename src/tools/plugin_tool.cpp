@@ -160,6 +160,16 @@ int run(const Options& options,Report& report) {
             return failure(L"theme",plugin);
         report.step(L"theme",L"ok",L"Synthetic theme queued.");
     }
+    if(loaded.manifest->has(L"events:media")){
+        if(!plugin.sendEvent(L"media.changed",pluginMediaEvent({true,L"Sample title",L"Sample artist"})))
+            return failure(L"media",plugin);
+        report.step(L"media",L"ok",L"Synthetic media queued.");
+    }
+    if(loaded.manifest->has(L"events:window")){
+        if(!plugin.sendEvent(L"window.foreground",pluginForegroundEvent(L"notepad.exe")))
+            return failure(L"window",plugin);
+        report.step(L"window",L"ok",L"Synthetic foreground program queued.");
+    }
     const bool topbar=loaded.manifest->offers(L"topbar");
     std::optional<std::vector<PluginItem>> items{std::in_place};
     if(topbar){
