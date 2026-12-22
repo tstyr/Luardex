@@ -40,6 +40,7 @@ void App::showTool(Tool type) {
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridCategorized=false;gridFileQuery.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");
@@ -92,6 +93,7 @@ void App::closeTool() {
     if(!tool||toolClosing)return;
     KillTimer(bar,searchTimer);
     endPluginSearch();
+    if(!gridFileQuery.empty())requestFiles({}); // Nobody will see what is still being searched.
     endToolFade();
     endGridFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
