@@ -342,7 +342,11 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if (event == BN_CLICKED) closeDockPreviewWindow();
         return 0;
     }
-    if(hwnd==dock&&id>=dockId){if(event==BN_CLICKED)selectDock(id-dockId);return 0;}
+    if(hwnd==dock&&id>=dockId){
+        // The launcher button toggles, so a quick second press counts. On an app it would start the app twice.
+        if(event==BN_CLICKED||(id==dockId&&buttonPressed(event)))selectDock(id-dockId);
+        return 0;
+    }
     if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
