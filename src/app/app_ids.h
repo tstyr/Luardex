@@ -34,8 +34,8 @@ inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTim
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
-inline constexpr int gridBackId=setting+95, gridClearId=680, gridFilterId=681,
-    gridOrderId=682, gridModeId=683, gridScrollId=684, gridRecentId=700;
+inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
+    gridModeId=683, gridScrollId=684, gridRecentId=700;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.

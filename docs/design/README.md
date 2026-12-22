@@ -1,6 +1,6 @@
 # デザイン資料
 
-現行の再設計: [トップバーと展開パネル](topbar-redesign.md) · [ランチャー（Lunar Glass）](launcher-lunar-glass.md)
+現行の再設計: [トップバーと展開パネル](topbar-redesign.md) · [ランチャーの再設計](launcher-redesign.md)（[第1段階の Lunar Glass](launcher-lunar-glass.md)）
 
 ## alpha.3 デザイン原画
 

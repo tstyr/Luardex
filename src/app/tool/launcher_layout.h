@@ -7,6 +7,47 @@ namespace dx::launcher {
 enum class Filter { all, folders, favorites, recent };
 enum class Order { name, recent, favorites };
 
+// What surrounds the list: the search field with its actions, and the rows above the list. Sizes in DIP
+// are turned into pixels at the given DPI.
+inline constexpr int inset = 20;
+struct Chrome {
+    RECT back{}, field{}, icon{}, clear{}, options{}, mode{};
+    int editLeft{}, editRight{};
+    int captionTop{}, captionBottom{}; // Names the folder, filter or order; empty without one.
+    int recentHeadingTop{}, recentTop{}, recentBottom{}; // Empty without recent apps.
+    int listTop{}, listBottom{};
+};
+inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool caption, bool recent) {
+    const auto p = [dpi](int value) { return MulDiv(value, dpi, 96); };
+    const int left = p(inset), right = std::max(left + 1, width - left);
+    const int top = p(16), field = p(40), action = p(36), compact = p(28), gap = p(4), glyph = p(16);
+    const int actionTop = top + (field - action) / 2;
+    Chrome c;
+    c.back = {left, actionTop, left + action, actionTop + action};
+    c.mode = {right - action, actionTop, right, actionTop + action};
+    c.options = {c.mode.left - gap - action, actionTop, c.mode.left - gap, actionTop + action};
+    const int fieldLeft = folder ? c.back.right + gap : left;
+    c.field = {fieldLeft, top, std::max(fieldLeft + p(90), static_cast<int>(c.options.left) - p(8)), top + field};
+    c.icon = {c.field.left + p(13), top + (field - glyph) / 2, c.field.left + p(13) + glyph, top + (field - glyph) / 2 + glyph};
+    const int clearTop = top + (field - compact) / 2;
+    c.clear = {c.field.right - p(6) - compact, clearTop, c.field.right - p(6), clearTop + compact};
+    c.editLeft = c.icon.right + p(9);
+    c.editRight = std::max(c.editLeft + 1, static_cast<int>(c.clear.left) - p(4));
+    int next = c.field.bottom;
+    if (caption) {
+        c.captionTop = next + p(8);
+        next = c.captionBottom = c.captionTop + p(20);
+    }
+    if (recent) {
+        c.recentHeadingTop = next + p(10);
+        c.recentTop = c.recentHeadingTop + p(22);
+        next = c.recentBottom = c.recentTop + p(34);
+    }
+    c.listTop = next + p(12);
+    c.listBottom = std::max(c.listTop + p(18), height - p(10));
+    return c;
+}
+
 // The scroll thumb within a track of the given length.
 struct Thumb { int top{}, length{}; };
 
