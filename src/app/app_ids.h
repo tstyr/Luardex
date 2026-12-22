@@ -52,6 +52,7 @@ inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
+inline constexpr int debugViewsSetting=254;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;

@@ -317,4 +317,18 @@ const ViewPlacement* viewHit(const ViewLayout& layout,POINT point) {
         if(viewInteractive(part.node->type)&&!part.node->disabled&&PtInRect(&part.box,point))return &part;
     return nullptr;
 }
+
+int viewSliderCount(const ViewNode& slider) {
+    // A last, shorter step reaches the maximum when the range is not a whole number of steps.
+    return static_cast<int>(std::ceil((slider.maximum-slider.minimum)/slider.step-1e-6));
+}
+int viewSliderPosition(const ViewNode& slider) {
+    if(slider.value>=slider.maximum)return viewSliderCount(slider);
+    return std::clamp(static_cast<int>(std::lround((slider.value-slider.minimum)/slider.step)),0,viewSliderCount(slider));
+}
+double viewSliderValue(const ViewNode& slider,int position) {
+    if(position>=viewSliderCount(slider))return slider.maximum;
+    const double value=slider.minimum+std::max(0,position)*slider.step;
+    return std::abs(value)<slider.step*1e-9?0:value; // Binary fractions leave a trace where zero is meant.
+}
 }

@@ -1,0 +1,131 @@
+#include "app/app.h"
+#include "../../../sdk/cpp/luardex_view.h"
+
+// The plugin part window of the debug menu: every part a plugin view can hold, drawn and operated as a
+// plugin's would be. The view is built and read by the same code as a plugin's answer.
+namespace dx {
+namespace {
+constexpr wchar_t viewsClass[]=L"DesktopExtension.DebugViews";
+constexpr int contrastId=10;
+constexpr int barHeight=48;
+}
+
+void App::rebuildDebugViews() {
+    luardex::View view;
+    view.text(L"プラグインの画面部品",L"title").label(L"プラグインが宣言し、本体が描きます。");
+    auto state=view.row();
+    state.icon(L'\uE9D9').text(L"状態",L"strong").badge(L"新着",L"accent").badge(L"注意",L"warning")
+        .badge(L"失敗",L"danger").badge(L"下書き");
+    auto numbers=view.card();
+    numbers.progress(debugViewLevel/100,L"音量").number(debugViewLevel,L"%");
+    numbers.slider(L"level",L"音量",debugViewLevel,0,100,5);
+    numbers.slider(L"interval",L"更新の間隔（秒）",debugViewSeconds,5,95,10);
+    numbers.toggle(L"sync",L"自動で同期する",debugViewOn);
+    numbers.toggle(L"locked",L"変更できない項目",false,true);
+    view.separator();
+    auto group=view.group(L"ファイル");
+    group.list(L"files",L"ファイル",{{L"notes",L"メモ.txt",L"1 KB",L'\uE8A5'},{L"photo",L"写真.png",L"2 MB",L'\uEB9F'},
+        {L"music",L"曲.flac",L"31 MB",L'\uE8D6'},{L"sheet",L"表.csv",L"4 KB",L'\uE80A'},{L"book",L"本.pdf",L"3 MB",L'\uE736'},
+        {L"clip",L"動画.mp4",L"88 MB",L'\uE714'},{L"more",L"長い名前のファイルは末尾を省略して表示します.txt",L"9 KB"}},
+        debugViewChosen);
+    auto actions=view.row();
+    actions.button(L"reload",L"更新",L'\uE72C').button(L"reset",L"初期値に戻す").button(L"off",L"無効",0,true);
+    if(!debugViewNote.empty())view.label(debugViewNote);
+    view.spacer(4).text(L"長い本文は折り返します。表示面の幅に収まらない内容は、画面内でスクロールして読みます。");
+    std::wstring error;
+    if(auto root=parsePluginView(view.result(),error))showView(debugViewPane,std::move(*root));
+    else log(L"Debug plugin view refused: "+error);
+}
+
+void App::showDebugViews() {
+    if(!debugMenuShown())return;
+    if(debugViews){
+        ShowWindow(debugViews,SW_SHOWNORMAL);
+        SetForegroundWindow(debugViews);
+        return;
+    }
+    static bool classReady=false;
+    if(!classReady){
+        WNDCLASSW type{};type.hInstance=instance();type.lpszClassName=viewsClass;type.lpfnWndProc=debugViewsProc;
+        type.hCursor=LoadCursorW(nullptr,IDC_ARROW);type.hIcon=LoadIconW(instance(),MAKEINTRESOURCEW(101));
+        if(!RegisterClassW(&type)){log(L"Debug view window class unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
+        classReady=true;
+    }
+    const DWORD style=WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN;
+    debugViews=CreateWindowExW(WS_EX_CONTROLPARENT,viewsClass,L"Luardex プラグインの画面部品",style,
+        screen.rcWork.left+p(100),screen.rcWork.top+p(60),p(440),
+        std::min(p(720),static_cast<int>(height(screen.rcWork))-p(80)),nullptr,nullptr,instance(),this);
+    if(!debugViews){log(L"Debug view window could not be created");return;}
+    const BOOL dark=!lightTheme();
+    DwmSetWindowAttribute(debugViews,DWMWA_USE_IMMERSIVE_DARK_MODE,&dark,sizeof(dark));
+    child(debugViews,L"BUTTON",L"高コントラストの描画 オフ",contrastId,12,8,240,32,BS_OWNERDRAW|WS_TABSTOP);
+    debugViewContrast=false;
+    debugViewPane={};
+    debugViewPane.act=[this](const ViewEvent& event){
+        // Stands in for the plugin: it records what happened and answers with a new view.
+        if(event.id==L"level"&&event.number)debugViewLevel=*event.number;
+        else if(event.id==L"interval"&&event.number)debugViewSeconds=*event.number;
+        else if(event.id==L"sync"&&event.on)debugViewOn=*event.on;
+        else if(event.id==L"files")debugViewChosen=event.item;
+        else if(event.id==L"reset"){debugViewLevel=40;debugViewSeconds=15;debugViewOn=true;debugViewChosen=L"notes";}
+        debugViewNote=L"最後の操作: "+event.id+(event.number?L" = "+std::to_wstring(std::lround(*event.number)):
+            event.on?std::wstring(*event.on?L" = オン":L" = オフ"):event.item.empty()?std::wstring{}:L" = "+event.item);
+        rebuildDebugViews();
+    };
+    RECT client{};GetClientRect(debugViews,&client);
+    client.top=p(barHeight);
+    if(!createViewPane(debugViewPane,debugViews,client)){DestroyWindow(debugViews);return;}
+    debugViewNote.clear();
+    rebuildDebugViews();
+    ShowWindow(debugViews,SW_SHOWNORMAL);
+    SetForegroundWindow(debugViews);
+    log(L"Debug view window opened");
+}
+
+LRESULT CALLBACK App::debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_NCCREATE)
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    auto* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    if(!self)return DefWindowProcW(hwnd,msg,w,l);
+    switch(msg){
+    case WM_SIZE:
+        if(const auto pane=self->debugViewPane.window)
+            SetWindowPos(pane,nullptr,0,self->p(barHeight),LOWORD(l),std::max(0,HIWORD(l)-self->p(barHeight)),
+                SWP_NOZORDER|SWP_NOACTIVATE);
+        return 0;
+    case WM_ERASEBKGND:{
+        RECT client{};GetClientRect(hwnd,&client);
+        ui::fill(reinterpret_cast<HDC>(w),client,self->palette().base);
+        return 1;
+    }
+    case WM_DRAWITEM:{
+        // The preview switch is drawn as a toggle of a view is, so that it reads in either theme.
+        const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
+        if(item.CtlID!=contrastId)break;
+        ViewNode node;
+        node.type=ViewType::toggle;node.text=L"高コントラストの描画";node.on=self->debugViewContrast;
+        ViewPartState state;
+        state.pressed=(item.itemState&ODS_SELECTED)!=0;
+        state.focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT);
+        ui::fill(item.hDC,item.rcItem,self->palette().base);
+        self->drawViewPart(item.hDC,node,item.rcItem,state);
+        return TRUE;
+    }
+    case WM_COMMAND:
+        if(LOWORD(w)==IDCANCEL){DestroyWindow(hwnd);return 0;}
+        if(LOWORD(w)==contrastId&&HIWORD(w)==BN_CLICKED){
+            self->debugViewContrast=!self->debugViewContrast;
+            SetDlgItemTextW(hwnd,contrastId,self->debugViewContrast?L"高コントラストの描画 オン":L"高コントラストの描画 オフ");
+            self->debugViewPane.contrast=self->debugViewContrast;
+            if(self->debugViewPane.window)
+                RedrawWindow(self->debugViewPane.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+        }
+        return 0;
+    case WM_DESTROY:
+        self->debugViews=nullptr;
+        log(L"Debug view window closed");
+        return 0;
+    }
+    return DefWindowProcW(hwnd,msg,w,l);
+}
+}

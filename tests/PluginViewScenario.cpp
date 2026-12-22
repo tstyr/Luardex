@@ -238,6 +238,24 @@ void checkLayout() {
 }
 
 // Damaged input must be refused or accepted, never crash.
+void checkSliderSteps() {
+    const auto slider = [](double minimum, double maximum, double value, double step) {
+        ViewNode node;
+        node.type = ViewType::slider;
+        node.minimum = minimum, node.maximum = maximum, node.value = value, node.step = step;
+        return node;
+    };
+    const auto offered = [&](const ViewNode& node) { return viewSliderValue(node, viewSliderPosition(node)); };
+    require(viewSliderCount(slider(0, 100, 40, 5)) == 20 && offered(slider(0, 100, 40, 5)) == 40, "whole steps");
+    const auto shifted = slider(5, 95, 15, 10);
+    require(viewSliderPosition(shifted) == 1 && offered(shifted) == 15, "steps count from the minimum");
+    const auto uneven = slider(0, 10, 10, 3);
+    require(viewSliderCount(uneven) == 4 && offered(uneven) == 10 && viewSliderValue(uneven, 3) == 9, "the maximum is offered");
+    require(viewSliderCount(slider(0, 1, 0, 0.1)) == 10, "a binary fraction adds no step");
+    require(viewSliderValue(slider(-0.3, 0.3, 0, 0.1), 3) == 0, "zero stays zero");
+    require(viewSliderValue(uneven, -1) == 0 && viewSliderValue(uneven, 99) == 10, "positions outside are clamped");
+}
+
 void checkDamaged() {
     const std::wstring whole{everything().result().Stringify()};
     unsigned seed = 7;
@@ -268,6 +286,7 @@ int main() {
     checkRefusals();
     checkLimits();
     checkLayout();
+    checkSliderSteps();
     checkDamaged();
     return 0;
 }

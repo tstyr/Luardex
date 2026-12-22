@@ -1,13 +1,6 @@
 #include "app/app.h"
 
 namespace dx {
-namespace {
-RECT sliderTrack(RECT area,int pad,int line) {
-    const int middle=height(area)/2;
-    return {pad,middle-line/2,area.right-pad,middle+line/2+1};
-}
-}
-
 HWND App::window(const wchar_t* cls,const wchar_t* title,DWORD style,DWORD ex,int w,int h) {
     return CreateWindowExW(ex,cls,title,style,CW_USEDEFAULT,CW_USEDEFAULT,w,h,nullptr,nullptr,instance(),this);
 }

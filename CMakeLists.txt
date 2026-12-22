@@ -33,6 +33,7 @@ add_executable(DesktopExtension WIN32
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
+  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
@@ -44,7 +45,7 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore msimg32 bcrypt)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt)
 # Parsing these headers takes most of the compile time. List only headers from outside the project, so
 # editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
 # Sources still include what they use: configure with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON to check.

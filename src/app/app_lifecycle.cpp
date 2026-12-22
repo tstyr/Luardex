@@ -330,6 +330,15 @@ int App::run() {
                 continue;
             }
         }
+        if(debugViews&&(msg.hwnd==debugViews||IsChild(debugViews,msg.hwnd))){
+            if(viewPaneKey(debugViewPane,msg))continue;
+            const auto previousFocus=GetFocus();
+            if(IsDialogMessageW(debugViews,&msg)){
+                const auto focused=GetFocus();
+                if(focused!=previousFocus)revealViewControl(debugViewPane,focused);
+                continue;
+            }
+        }
         if(msg.hwnd!=bar&&IsChild(bar,msg.hwnd)&&IsDialogMessageW(bar,&msg))continue;
         if(msg.hwnd!=dropdown&&IsChild(dropdown,msg.hwnd)&&IsDialogMessageW(dropdown,&msg))continue;
         TranslateMessage(&msg);DispatchMessageW(&msg);

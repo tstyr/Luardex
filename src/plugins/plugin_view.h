@@ -59,4 +59,9 @@ struct ViewLayout {
 ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& metrics);
 // The part under the point that takes input and is not disabled, or null.
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point);
+
+// A slider offers its minimum, every whole step from it and its maximum.
+int viewSliderCount(const ViewNode& slider);                  // The last position.
+int viewSliderPosition(const ViewNode& slider);               // The position nearest the value.
+double viewSliderValue(const ViewNode& slider,int position);  // The value a position stands for.
 }
