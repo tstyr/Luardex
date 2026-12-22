@@ -738,9 +738,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(pluginPanel.open)setPanel(Panel::closed);
         }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
-        // Every return from sleep sends the first of these once; a change of source or charge the second.
-        if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
-        if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+        // Every top-level window is told, so only the bar counts. A return from sleep sends the first of these
+        // once; a change of source or charge the second.
+        if(hwnd==bar&&!exiting){
+            if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+        }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))
