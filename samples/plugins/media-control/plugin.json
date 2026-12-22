@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.media-control",
+  "name": "メディア操作",
+  "version": "1.0.0",
+  "entry": "LuardexMediaControlPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "widget", "native-ui"],
+  "permissions": [],
+  "widgets": [{"id": "media", "name": "メディア操作", "width": 320, "height": 148}]
+}

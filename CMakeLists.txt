@@ -372,6 +372,17 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0" $<TARGET_FILE:LuardexFrozenPlugin>)
   set_tests_properties(plugin-host PROPERTIES TIMEOUT 120) # It waits on real timeouts and restarts.
 
+  # The official sample plugins, each smoke-tested, and the logic inside them.
+  add_subdirectory(samples/plugins samples)
+  add_executable(PluginSamplesScenario tests/PluginSamplesScenario.cpp)
+  target_compile_features(PluginSamplesScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginSamplesScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginSamplesScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginSamplesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginSamplesScenario PRIVATE windowsapp)
+  add_test(NAME plugin-sample-logic COMMAND PluginSamplesScenario)
+  set_tests_properties(plugin-sample-logic PROPERTIES TIMEOUT 60)
+
   # Share the app's precompiled header. It only fits targets built with the same definitions and options.
   # The sample plugins stay out: they are built the way a plugin author builds them.
   foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario

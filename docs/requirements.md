@@ -124,4 +124,5 @@
 
 版と対応機能の交渉（#218）を追加した。CTest `plugin-host` は、旧 SDK のヘッダーを凍結して作ったプラグインが新しい本体で動くことも確認する。Windows 11 実機は未確認。
 
+公式サンプル 6 種と `sdk/cpp/luardex_refresher.h`（#261）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-*` と `plugin-sample-logic`、外部 SDK ビルドの smoke、プロトコルを直接送る確認を行った。実アプリでの表示と操作、Windows 11 実機は未確認。詳細は [プラグイン検証](plugin-validation.md#公式サンプル2612026-12-22)。電卓検索と単位換算検索のサンプルは未実装（#222 の後）。
 P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届いていなかったため 2026-12-22 に回収した。回収後の確認は Windows Server 2025 のみで、Windows 11 実機は未確認。
