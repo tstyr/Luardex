@@ -226,15 +226,16 @@ bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
         return true;
     } catch (...) { return false; }
 }
-Config Config::load(bool safe) {
+Config Config::load(bool safe,std::wstring_view* problem) {
     if (safe || dataPath().empty()) {
         Config config;
         config.hideTaskbar = false; config.reserveTop = false; config.glass = false;
         return config;
     }
-    std::wstring_view problem;
-    auto config = loadFrom(dataPath(), &problem);
-    if (!problem.empty()) log(problem);
+    std::wstring_view found;
+    auto config = loadFrom(dataPath(), &found);
+    if (!found.empty()) log(found);
+    if (problem) *problem = found;
     return config;
 }
 Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem) {

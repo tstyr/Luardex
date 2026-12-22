@@ -18,7 +18,7 @@ endfunction()
 set(core ${CMAKE_SOURCE_DIR}/src/core)
 add_library(LuardexUpdateCore STATIC
   apply.cpp engine.cpp files.cpp http.cpp layout.cpp manifest.cpp package.cpp package_path.cpp policy.cpp
-  process_platform.cpp release.cpp semver.cpp signature.cpp trust_state.cpp
+  process_platform.cpp release.cpp semver.cpp signature.cpp state.cpp trust_state.cpp
   ${core}/storage.cpp ${core}/data_profile.cpp)
 luardex_program(LuardexUpdateCore)
 target_link_libraries(LuardexUpdateCore PUBLIC bcrypt crypt32 winhttp windowsapp shell32 ole32 uuid user32)
