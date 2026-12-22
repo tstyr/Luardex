@@ -285,6 +285,22 @@ void ownership() {
     CHECK(world.remove().outcome == Outcome::ok && !fs::exists(world.root));
 }
 
+// An installation named by its 8.3 form is still recognised as its own: shortcuts hold long names.
+void shortNames() {
+    World world("short names");
+    const auto parent = world.base / L"long folder name";
+    fs::create_directories(parent);
+    wchar_t text[MAX_PATH]{};
+    const DWORD length = GetShortPathNameW(parent.c_str(), text, MAX_PATH);
+    if (!length || length >= MAX_PATH || path(text) == parent) return; // The volume makes no 8.3 names.
+    world.root = path(text) / L"Luardex";
+    CHECK(world.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+    CHECK(world.registered(L"InstallLocation") == (parent / L"Luardex").wstring());
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok && fs::exists(world.startLink()) && fs::exists(world.desktopLink()));
+    CHECK(world.remove().outcome == Outcome::ok);
+    CHECK(!fs::exists(world.startLink()) && !fs::exists(world.desktopLink()) && world.runValue().empty());
+}
+
 void removing() {
     World world("remove");
     CHECK(world.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
@@ -340,6 +356,7 @@ int wmain(int argc, wchar_t** argv) {
     interruptions();
     refusedDirectories();
     ownership();
+    shortNames();
     removing();
     RegDeleteTreeW(HKEY_CURRENT_USER, registry.c_str());
     RegDeleteKeyW(HKEY_CURRENT_USER, L"Software\\LuardexSetupTest"); // Only when empty.

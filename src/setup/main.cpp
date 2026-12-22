@@ -254,6 +254,7 @@ int run(std::vector<std::wstring>& list) {
     if (root.empty()) root = registeredRoot(places).value_or(fs::path());
     const bool installed = !root.empty() && readInstallation(Layout{root}).has_value();
     if (root.empty()) root = knownFolder(FOLDERID_UserProgramFiles) / (development ? L"LuardexDev" : L"Luardex");
+    root = longForm(root);
 
     if (!arguments->silent && !arguments->uninstall && installed && arguments->directory.empty()) {
         const int chosen = chooseForExisting(readInstallation(Layout{root})->current);
@@ -263,7 +264,7 @@ int run(std::vector<std::wstring>& list) {
         Dialog dialog{&*arguments, root};
         if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_INSTALL), nullptr, installDialog,
                 reinterpret_cast<LPARAM>(&dialog)) != IDOK) return 0;
-        root = arguments->directory;
+        root = longForm(arguments->directory);
     }
     if (!arguments->silent && arguments->uninstall && !confirmUninstall(arguments->deleteData)) return 0;
 

@@ -142,6 +142,18 @@ bool copyOver(const fs::path& from, const fs::path& to) {
 Report failed(const std::wstring& message) { return {Outcome::failed, message}; }
 }
 
+fs::path longForm(const fs::path& path) {
+    std::wstring buffer(32768, L'\0');
+    const DWORD length = GetLongPathNameW(path.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length && length < buffer.size()) {
+        buffer.resize(length);
+        return buffer;
+    }
+    // Not there (yet): expand what does exist.
+    const auto parent = path.parent_path();
+    return parent.empty() || parent == path ? path : longForm(parent) / path.filename();
+}
+
 bool acceptableRoot(const Places& places, const fs::path& root, std::wstring& error) {
     const auto text = root.wstring();
     if (!root.is_absolute() || !root.has_relative_path() || text.size() > 180 || text.starts_with(L"\\\\") ||
@@ -180,8 +192,9 @@ std::optional<fs::path> registeredRoot(const Places& places) {
     return fs::path(*location);
 }
 
-Report install(const Places& places, const fs::path& root, const Payload& payload, const Choices& choices,
+Report install(const Places& places, const fs::path& given, const Payload& payload, const Choices& choices,
     Platform& platform, const fs::path& self, const Fault& fault) {
+    const auto root = longForm(given);
     std::wstring error;
     if (!acceptableRoot(places, root, error)) return failed(error);
     const auto version = parseVersion(payload.version);
@@ -310,7 +323,8 @@ Report install(const Places& places, const fs::path& root, const Payload& payloa
     return {Outcome::ok, L"インストールしました（" + payload.version + L"）"};
 }
 
-Report uninstall(const Places& places, const fs::path& root, bool deleteData, Platform& platform, const fs::path& self) {
+Report uninstall(const Places& places, const fs::path& given, bool deleteData, Platform& platform, const fs::path& self) {
+    const auto root = longForm(given);
     const Layout layout{root};
     const auto registered = registeredRoot(places);
     const bool isRegistered = registered && same(registered->wstring(), root.wstring());

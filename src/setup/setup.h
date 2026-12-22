@@ -34,6 +34,9 @@ struct Report {
     Outcome outcome{Outcome::ok};
     std::wstring message; // Japanese.
 };
+// The path with 8.3 names expanded, as far as it exists. Shortcuts and process paths use long names, so
+// an installation is only recognised as its own by the long form.
+std::filesystem::path longForm(const std::filesystem::path& path);
 // Whether a directory may be installed into: absolute, not a drive, apart from the data directory,
 // and either empty or an installation of the same profile that holds nothing but its own files.
 bool acceptableRoot(const Places& places, const std::filesystem::path& root, std::wstring& error);
