@@ -711,7 +711,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();refreshWindows();if(trayStarted)trayApps.refresh();}
+        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
@@ -738,6 +738,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(pluginPanel.open)setPanel(Panel::closed);
         }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
+        // Every return from sleep sends the first of these once; a change of source or charge the second.
+        if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
+        if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))

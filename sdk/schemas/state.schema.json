@@ -73,6 +73,39 @@
     },
     {
       "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "power.changed" },
+        "data": {
+          "type": "object",
+          "required": ["source", "resumes"],
+          "properties": {
+            "source": { "enum": ["ac", "battery", "unknown"] },
+            "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "resumes": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "display.changed" },
+        "data": {
+          "type": "object",
+          "required": ["count", "width", "height", "scale"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "width": { "type": "integer", "minimum": 0 },
+            "height": { "type": "integer", "minimum": 0 },
+            "scale": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
       "required": [
         "name",
         "data"

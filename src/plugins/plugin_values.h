@@ -75,4 +75,18 @@ winrt::Windows::Data::Json::JsonObject pluginMediaEvent(const PluginMedia& media
 // What events:window receives: the file name of the program in front, empty when it cannot be read. A folder
 // in front of the name is dropped.
 winrt::Windows::Data::Json::JsonObject pluginForegroundEvent(std::wstring_view app);
+// What events:power receives.
+struct PluginPower {
+    std::wstring source;   // L"ac", L"battery" or L"unknown".
+    int percent{-1};       // Of the battery; -1 where there is none or it cannot be read.
+    uint64_t resumes{};    // Returns from sleep since Luardex started, so that one is never missed.
+    bool operator==(const PluginPower&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginPowerEvent(const PluginPower& power);
+// What events:display receives: how many screens, and the size and scale of the primary one.
+struct PluginDisplay {
+    int count{},width{},height{},scale{}; // Pixels and percent.
+    bool operator==(const PluginDisplay&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginDisplayEvent(const PluginDisplay& display);
 }

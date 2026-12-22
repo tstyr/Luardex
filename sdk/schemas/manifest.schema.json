@@ -93,6 +93,8 @@
           "events:theme",
           "events:media",
           "events:window",
+          "events:power",
+          "events:display",
           "launcher:query"
         ]
       },
