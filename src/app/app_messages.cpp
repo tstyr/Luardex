@@ -591,6 +591,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         break;
     case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:
         if(hwnd==dropdown&&weatherWheel(msg,w,l))return 0;
+        // With the focus on the panel itself the wheel arrives here rather than at the view.
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&panel==Panel::plugin&&pluginPane.window)
+            return SendMessageW(pluginPane.window,msg,w,l);
         break;
     case WM_COMMAND:
         if(const auto result=handleCommand(hwnd,w,l))return *result;
@@ -711,11 +714,17 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_WTSSESSION_CHANGE:
-        if(w==WTS_SESSION_LOCK)locked=true;
+        if(w==WTS_SESSION_LOCK){
+            locked=true;
+            if(pluginPanel.open)setPanel(Panel::closed); // Its plugin would go on drawing unseen.
+        }
         if(w==WTS_SESSION_UNLOCK){locked=false;if(trayStarted)trayApps.refresh();}
         policy();return 0;
     case WM_POWERBROADCAST:
-        if(w==PBT_APMSUSPEND)sleeping=true;
+        if(w==PBT_APMSUSPEND){
+            sleeping=true;
+            if(pluginPanel.open)setPanel(Panel::closed);
+        }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);

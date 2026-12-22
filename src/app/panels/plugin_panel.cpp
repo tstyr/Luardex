@@ -72,7 +72,9 @@ SIZE App::pluginPanelSize() const {
     int content=messageHigh;
     if(pluginPanel.view){
         const auto layout=layoutPluginView(*pluginPanel.view,p(panelWide)-2*p(viewMargin),viewMetrics());
-        content=MulDiv(layout.height+2*p(viewMargin),96,std::max(1,p(96)));
+        // Rounded up: a pane one pixel short would show a scroll bar.
+        const int unit=std::max(1,p(96));
+        content=((layout.height+2*p(viewMargin))*96+unit-1)/unit+1;
     }
     return {panelWide,std::min(headerHigh+content+bottomRoom,panelHighest)};
 }
@@ -106,8 +108,10 @@ void App::pluginPanelWidgets() {
 }
 
 void App::layoutPluginPanel(int w,int h) {
-    if(pluginPane.window)SetWindowPos(pluginPane.window,nullptr,0,p(headerHigh),w,std::max(0,h-p(headerHigh+bottomRoom)),
-        SWP_NOZORDER|SWP_NOACTIVATE);
+    // A scroll bar stays clear of the rounded bottom corner.
+    const int inset=pluginPanelSize().cy>=panelHighest?p(8):0;
+    if(pluginPane.window)SetWindowPos(pluginPane.window,nullptr,0,p(headerHigh),w-inset,
+        std::max(0,h-p(headerHigh+bottomRoom)),SWP_NOZORDER|SWP_NOACTIVATE);
 }
 
 void App::pluginPanelInput(const ViewEvent& event) {
@@ -145,6 +149,7 @@ void App::updatePluginPanel() {
     }
     if(view==pluginPanel.view&&error==pluginPanel.error)return;
     const bool rebuild=!view!=!pluginPanel.view||error.empty()!=pluginPanel.error.empty();
+    const SIZE before=pluginPanelSize();
     std::erase_if(pluginPanel.held,[&](const auto& entry){return entry.second.input<=answered;});
     pluginPanel.view=std::move(view);
     pluginPanel.error=std::move(error);
@@ -157,7 +162,8 @@ void App::updatePluginPanel() {
         ViewNode next=pluginPanelRoot();
         if(next!=pluginPane.root){
             showView(pluginPane,std::move(next));
-            layoutDropdown(); // The height follows the view.
+            // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
+            if(pluginPanelSize().cy!=before.cy)layoutDropdown();
         }
     }else InvalidateRect(dropdown,nullptr,FALSE);
 }

@@ -48,6 +48,17 @@ bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
         return x.id==y.id&&x.title==y.title&&x.detail==y.detail&&x.glyph==y.glyph;
     });
 }
+// A list box keeps the wheel even when all its rows are in sight, which would stop a scrolled view under the pointer.
+LRESULT CALLBACK viewListWheel(HWND list,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR) {
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(list,viewListWheel,key);
+    if(msg==WM_MOUSEWHEEL&&(GetWindowLongPtrW(GetParent(list),GWL_STYLE)&WS_VSCROLL)){
+        RECT area{};
+        GetClientRect(list,&area);
+        if(SendMessageW(list,LB_GETCOUNT,0,0)*SendMessageW(list,LB_GETITEMHEIGHT,0,0)<=area.bottom)
+            return SendMessageW(GetParent(list),msg,w,l);
+    }
+    return DefSubclassProc(list,msg,w,l);
+}
 // The layout hands out const parts; the pane owns the tree they are in and records the user's input there.
 ViewNode& editable(const PluginViewPane& pane,size_t part) {
     return const_cast<ViewNode&>(*pane.layout.parts[part].node);
@@ -193,6 +204,9 @@ bool App::createViewPane(PluginViewPane& pane,HWND parent,const RECT& area) {
         area.left,area.top,static_cast<int>(width(area)),static_cast<int>(height(area)),parent,nullptr,instance(),this);
     if(!pane.window){log(L"Plugin view could not be created");return false;}
     SetPropW(pane.window,viewProp,&pane);
+    // On glass, the pointer over a keyed pixel reaches the backing window, which looks for the control here.
+    SetPropW(pane.window,inputContainer,reinterpret_cast<HANDLE>(1));
+    SetPropW(pane.window,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
     if(!lightTheme())SetWindowTheme(pane.window,L"DarkMode_Explorer",nullptr);
     return true;
 }
@@ -261,7 +275,10 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
             }else if(node.type==ViewType::list){
                 control=child(pane.window,L"LISTBOX",text.c_str(),id,0,0,1,1,
                     WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
-                if(control)SendMessageW(control,LB_SETITEMHEIGHT,0,sizes.listRow);
+                if(control){
+                    SendMessageW(control,LB_SETITEMHEIGHT,0,sizes.listRow);
+                    SetWindowSubclass(control,viewListWheel,0,0);
+                }
                 if(control&&!lightTheme())SetWindowTheme(control,L"DarkMode_Explorer",nullptr);
             }else control=child(pane.window,L"STATIC",text.c_str(),id,0,0,1,1,SS_OWNERDRAW);
         }
@@ -364,9 +381,9 @@ bool App::viewPaneKey(PluginViewPane& pane,const MSG& msg) {
     const int part=GetDlgCtrlID(msg.hwnd)-viewControlBase;
     if(part<0||part>=static_cast<int>(pane.layout.parts.size()))return false;
     const auto type=pane.layout.parts[static_cast<size_t>(part)].node->type;
-    if(type!=ViewType::button&&type!=ViewType::toggle)return false;
-    // IsDialogMessage would send Enter to the window's default button instead of the focused one.
-    if(!(msg.lParam&(1LL<<30)))SendMessageW(msg.hwnd,BM_CLICK,0,0);
+    // IsDialogMessage would turn Enter into the window's default command instead; on a slider or a list it
+    // does nothing.
+    if((type==ViewType::button||type==ViewType::toggle)&&!(msg.lParam&(1LL<<30)))SendMessageW(msg.hwnd,BM_CLICK,0,0);
     return true;
 }
 
@@ -377,6 +394,8 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     auto* pane=static_cast<PluginViewPane*>(GetPropW(hwnd,viewProp));
     if(msg==WM_NCDESTROY){
         RemovePropW(hwnd,viewProp);
+        RemovePropW(hwnd,inputContainer);
+        RemovePropW(hwnd,ui::surfaceWheelControl);
         if(pane){pane->window=nullptr;pane->controls.clear();pane->layout={};pane->scroll=0;}
     }
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
@@ -386,6 +405,9 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     auto& app=*reinterpret_cast<App*>(context);
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,viewSliderSkin,key);
     if(msg==WM_ERASEBKGND)return 1;
+    // In a view that scrolls, the wheel moves the view and not the value under the pointer.
+    if(msg==WM_MOUSEWHEEL&&(GetWindowLongPtrW(GetParent(hwnd),GWL_STYLE)&WS_VSCROLL))
+        return SendMessageW(GetParent(hwnd),msg,w,l);
     if(msg==WM_PAINT){
         const auto* pane=static_cast<PluginViewPane*>(GetPropW(GetParent(hwnd),viewProp));
         const auto high=app.paletteFor(app.lightTheme(),true);
@@ -514,7 +536,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         if(part<0)break;
         auto& node=editable(pane,static_cast<size_t>(part));
         if(node.disabled)return 0;
-        if((node.type==ViewType::button||node.type==ViewType::toggle)&&HIWORD(w)==BN_CLICKED){
+        if((node.type==ViewType::button||node.type==ViewType::toggle)&&buttonPressed(HIWORD(w))){
             ViewEvent event{node.id};
             if(node.type==ViewType::toggle){
                 node.on=!node.on;
