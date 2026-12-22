@@ -25,6 +25,6 @@ Copy-Item dist (Join-Path $root 'sample-widgets') -Recurse
 & 'C:\Luardex\Luardex.exe' --dev-profile --keep-taskbar --settings
 ```
 
-設定の「プラグイン」で「再読み込み」の後に Sample Widgets を有効化し、各ウィジェットの「デスクトップに置く」をオンにします。削除するときは、先に設定で無効化してから `sample-widgets` フォルダーを取り除きます。
+設定の「プラグイン」で「再読み込み」の後に Sample Widgets を有効化し、各ウィジェットの「デスクトップに置く」をオンにします。位置と大きさは、同じページの「配置を編集」で変えられます。削除するときは、先に設定で無効化してから `sample-widgets` フォルダーを取り除きます。
 
 ウィジェットを置けるのは、`features` に `widget` と `native-ui` がある版の Luardex だけです。`plugin.json` の `requires` に書いてあるため、対応しない版では起動せず理由を表示します。仕様は `docs/plugin-protocol.md` を参照してください。
