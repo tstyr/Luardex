@@ -46,6 +46,7 @@ void App::reportHealth(){
         return;
     }
     const HANDLE healthy=OpenEventW(EVENT_MODIFY_STATE,FALSE,update::healthEventName(healthToken).c_str());
+    healthToken.clear(); // Asked once: from here on it is reported, or nobody waits for it any more.
     if(!healthy){log(L"Update health event unavailable");return;}
     if(!SetEvent(healthy))log(L"Update health not reported");
     CloseHandle(healthy);
