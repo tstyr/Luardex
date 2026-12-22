@@ -770,7 +770,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             toolSurface.hide();toolSurface.reset();
             const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
-            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;
+            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             gridButtons.clear();gridMatches.clear();gridRecent.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
             gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);gridMenuOpen=false;results.clear();
