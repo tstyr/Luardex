@@ -72,6 +72,7 @@ void App::indexApps() {
                                 }
                                 index.images.emplace(target,std::move(image));
                                 index.cachedOrder.push_back(target);
+                                index.arrived.push_back(target);
                                 if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
                             }
                         }

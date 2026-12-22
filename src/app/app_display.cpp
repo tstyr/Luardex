@@ -31,7 +31,8 @@ void App::syncSurface(HWND target) {
             dockGlass=false;InvalidateRect(dock,nullptr,FALSE);log(L"Dock backing unavailable; clipped opaque fallback");
         }
     }
-    else if(target==tool && tool && !toolClosing)toolSurface.sync(tool,p(25),p(13),materialFor(true));
+    else if(target==tool && tool && (!toolClosing||toolType==Tool::apps))
+        toolSurface.sync(tool,p(25),p(13),materialFor(true),ui::SurfaceInput::none,toolType==Tool::apps?launcherOpacity():BYTE{255});
 }
 
 void App::material() {

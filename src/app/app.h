@@ -490,12 +490,20 @@ private:
     int gridOffset{},gridScrollFrom{},gridScrollTarget{},gridWheelRemainder{};
     ULONGLONG gridScrollStarted{};
     bool gridBindingsDirty{}, gridMenuOpen{};
+    // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
+    std::optional<std::chrono::steady_clock::time_point> launcherStarted;
     double launcherAlpha{1.0},launcherAlphaFrom{1.0};
+    BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherAlpha*255)); }
+    void startLauncherMotion();
+    void animateLauncher();
+    void finishLauncherMotion();
+    void presentLauncher();
     std::wstring gridTooltipText;
     void buildLauncher();
     void filterGrid();
     void showGridOffset(int offset);
     void queueGridImages();
+    void showGridImages(const std::vector<std::wstring>& arrived);
     void scrollGrid(int offset,bool animate);
     void animateGridScroll();
     void showGridLocation(int offset,std::wstring query);
