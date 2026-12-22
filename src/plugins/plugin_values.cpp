@@ -298,6 +298,42 @@ JsonObject pluginForegroundEvent(std::wstring_view app) {
     event.SetNamedValue(L"app",eventText(app,128));
     return event;
 }
+JsonObject pluginPowerEvent(const PluginPower& power) {
+    JsonObject event;
+    event.SetNamedValue(L"source",JsonValue::CreateStringValue(winrt::hstring(power.source)));
+    if(power.percent>=0)event.SetNamedValue(L"percent",JsonValue::CreateNumberValue(std::min(power.percent,100)));
+    event.SetNamedValue(L"resumes",JsonValue::CreateNumberValue(static_cast<double>(power.resumes)));
+    return event;
+}
+JsonObject pluginDisplayEvent(const PluginDisplay& display) {
+    JsonObject event;
+    event.SetNamedValue(L"count",JsonValue::CreateNumberValue(display.count));
+    event.SetNamedValue(L"width",JsonValue::CreateNumberValue(display.width));
+    event.SetNamedValue(L"height",JsonValue::CreateNumberValue(display.height));
+    event.SetNamedValue(L"scale",JsonValue::CreateNumberValue(display.scale));
+    return event;
+}
+JsonObject pluginNetworkEvent(const PluginNetwork& network) {
+    JsonObject event;
+    event.SetNamedValue(L"connectivity",JsonValue::CreateStringValue(winrt::hstring(network.connectivity)));
+    event.SetNamedValue(L"metered",JsonValue::CreateBooleanValue(network.metered));
+    return event;
+}
+std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
+    for(auto& path:paths)if(const auto at=path.find_last_of(L"\\/");at!=std::wstring::npos)path.erase(0,at+1);
+    std::erase(paths,std::wstring{});
+    std::sort(paths.begin(),paths.end());
+    paths.erase(std::unique(paths.begin(),paths.end()),paths.end());
+    if(paths.size()>pluginAppMax)paths.resize(pluginAppMax);
+    return paths;
+}
+JsonObject pluginAppsEvent(const std::vector<std::wstring>& names) {
+    winrt::Windows::Data::Json::JsonArray apps;
+    for(const auto& name:pluginAppNames(names))apps.Append(eventText(name,128));
+    JsonObject event;
+    event.SetNamedValue(L"apps",apps);
+    return event;
+}
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;
     event.SetNamedValue(L"light",JsonValue::CreateBooleanValue(theme.light));

@@ -75,4 +75,30 @@ winrt::Windows::Data::Json::JsonObject pluginMediaEvent(const PluginMedia& media
 // What events:window receives: the file name of the program in front, empty when it cannot be read. A folder
 // in front of the name is dropped.
 winrt::Windows::Data::Json::JsonObject pluginForegroundEvent(std::wstring_view app);
+// What events:power receives.
+struct PluginPower {
+    std::wstring source;   // L"ac", L"battery" or L"unknown".
+    int percent{-1};       // Of the battery; -1 where there is none or it cannot be read.
+    uint64_t resumes{};    // Returns from sleep since Luardex started, so that one is never missed.
+    bool operator==(const PluginPower&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginPowerEvent(const PluginPower& power);
+// What events:display receives: how many screens, and the size and scale of the primary one.
+struct PluginDisplay {
+    int count{},width{},height{},scale{}; // Pixels and percent.
+    bool operator==(const PluginDisplay&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginDisplayEvent(const PluginDisplay& display);
+// What events:network receives. Nothing that names the network, the adapter or an address.
+struct PluginNetwork {
+    std::wstring connectivity; // L"none", L"local", L"constrained", L"internet" or L"unknown".
+    bool metered{};
+    bool operator==(const PluginNetwork&) const=default;
+};
+winrt::Windows::Data::Json::JsonObject pluginNetworkEvent(const PluginNetwork& network);
+// What events:apps receives: the file names of the programs that have a window, sorted, each once, at most
+// pluginAppMax. Folders are dropped.
+inline constexpr size_t pluginAppMax=64;
+std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths);
+winrt::Windows::Data::Json::JsonObject pluginAppsEvent(const std::vector<std::wstring>& names);
 }
