@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/lifetime.h"
 #include "services/audio_endpoint.h"
+#include "update/shared.h"
 #include <oleacc.h>
 
 namespace dx {
@@ -83,9 +84,12 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
             else if(args[i]==L"--exercise-capsule")app.exercise=true;
             else if(args[i]==L"--trace-capsule")app.traceCapsule=true;
             else if(args[i]==L"--video"&&i+1<args.size())app.testVideo=args[++i];
+            else if(args[i]==update::healthOption&&i+1<args.size())app.healthToken=args[++i];
             else if(args[i]==L"--game-executable"&&i+1<args.size())app.gameRule=args[++i];
         }
-        app.cfg=Config::load(app.safe);
+        std::wstring_view settingsProblem;
+        app.cfg=Config::load(app.safe,&settingsProblem);
+        app.settingsDamaged=!settingsProblem.empty();
         if(!app.reviewAssets.empty()){
             app.cfg.gallery.clear();app.cfg.video.clear();app.cfg.image.clear();
             app.cfg.notificationAccess=false;app.cfg.persistNotices=false;app.noTaskbar=true;

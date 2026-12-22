@@ -26,6 +26,8 @@ add_executable(DesktopExtension WIN32
   src/app/tool/app_grid.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/settings_pane.cpp
+  src/app/tool/update_settings.cpp
+  src/update/state.cpp src/update/semver.cpp src/update/layout.cpp src/update/files.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
