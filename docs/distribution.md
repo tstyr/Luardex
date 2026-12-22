@@ -31,7 +31,7 @@
   updates\             ダウンロード、展開、設定の控え、transaction.state
 ```
 
-設定、プラグイン、通知の履歴はこの外のデータフォルダー（`%LOCALAPPDATA%\DesktopExtension`、開発版は `.Dev`）に置き、版の切り替えでは動かしません。`install.state` のない場所で動く実行ファイルはポータブル版として扱い、新しい版を知らせるだけです。
+設定、プラグイン、通知の履歴はこの外のデータフォルダー（`%LOCALAPPDATA%\DesktopExtension`、開発版は `.Dev`）に置き、版の切り替えでは動かしません。`install.state` のない場所で動く実行ファイルはポータブル版として扱います。ポータブル ZIP にはアップデーターを含めないため、更新の確認も適用もせず、配布ページへのボタンだけを出します。
 
 ## 更新の流れ
 
@@ -102,7 +102,7 @@ main の配布物は 7 日だけ保存します。署名していない試験用
 
 ## 版
 
-版は [cmake/LuardexVersion.cmake](../cmake/LuardexVersion.cmake) の `LUARDEX_VERSION` だけに書きます。実行ファイルの版情報と更新の比較はここから生成します。プレリリースの末尾の番号が 4 番目のファイル版になります（`0.1.0-alpha.6` は `0.1.0.6`）。プレリリースのない版の 4 番目は 65535 です。設定画面の表示文字列と、プラグインへ伝える版（`plugin_manifest.h`）は、まだ手で合わせます。後者は版の定義とずれると CTest `plugin-host` が失敗します。
+版は [cmake/LuardexVersion.cmake](../cmake/LuardexVersion.cmake) の `LUARDEX_VERSION` だけに書きます。実行ファイルの版情報と更新の比較はここから生成します。プレリリースの末尾の番号が 4 番目のファイル版になります（`0.1.0-alpha.6` は `0.1.0.6`）。プレリリースのない版の 4 番目は 65535 です。プラグインへ伝える版（`plugin_manifest.h`）は、まだ手で合わせます。版の定義とずれると CTest `plugin-host` が失敗します。
 
 比較は [SemVer 2.0.0](https://semver.org/lang/ja/) の順序で、現在の版より新しい場合だけ更新します。古い版へ戻るのは、インストール済みの直前の版へのロールバックだけです。
 

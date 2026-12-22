@@ -41,7 +41,7 @@ inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
-inline constexpr UINT_PTR updateTimer=25, updateStartTimer=26, updateNoticeTimer=27;
+inline constexpr UINT_PTR updateTimer=30, updateStartTimer=31, updateNoticeTimer=32;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
