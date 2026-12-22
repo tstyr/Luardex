@@ -27,7 +27,6 @@ add_executable(DesktopExtension WIN32
   src/app/tool/launcher_actions.cpp
   src/app/tool/settings_pane.cpp
   src/app/tool/update_settings.cpp
-  src/update/state.cpp src/update/semver.cpp src/update/layout.cpp src/update/files.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
@@ -52,7 +51,7 @@ target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt)
-# Reading plugin packages (src/plugins/plugin_package.cpp); only what that needs is linked in.
+# Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
 # Parsing these headers takes most of the compile time. List only headers from outside the project, so
 # editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
