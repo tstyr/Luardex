@@ -93,6 +93,7 @@ void App::closeTool() {
     KillTimer(bar,searchTimer);
     endPluginSearch();
     endToolFade();
+    endGridFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(toolType==Tool::apps){
         if(!gridMotionEnabled()){DestroyWindow(tool);return;}
@@ -129,7 +130,7 @@ void App::startLauncherMotion() {
 void App::animateLauncher() {
     if(!launcherStarted)return;
     const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
-    const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
+    const double duration=(toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
     const double progress=age.count()*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
     launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
@@ -216,6 +217,7 @@ void App::buildTool() {
     gridButtons.clear();gridHeadings.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
+    stopLauncherFades();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
@@ -309,7 +311,10 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
         if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
+        const auto under=id==gridClearId?c.card:launcherBackground();
+        if(level>0||focused)ui::card(dc,cardBox,p(9),level>0?launcherFace(under,level):CLR_INVALID,
+            focused?c.focus:CLR_INVALID);
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
             cfg.launcherList?Glyph::grid:Glyph::list;
         // The accent says that the list is narrowed or reordered.
