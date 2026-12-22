@@ -15,6 +15,10 @@ struct PackSource {
     std::filesystem::path file;
 };
 bool writePackage(const std::filesystem::path& archive, const std::vector<PackSource>& sources, std::wstring& error);
+// The entries of an archive with their sizes and hashes, for extractPackage when no signed manifest
+// lists them. It shows only what the bytes are, never who made them. Names must be safe and differ by
+// more than case, and the entries together stay within unpackedBytesLimit.
+std::optional<std::vector<PackageFile>> listPackage(const std::filesystem::path& archive, std::wstring& error);
 // Writes exactly the listed files into a directory that does not exist yet. Anything missing, extra,
 // renamed, compressed, encrypted, of another size or hash fails the whole extraction.
 bool extractPackage(const std::filesystem::path& archive, const std::vector<PackageFile>& files,
