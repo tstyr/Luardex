@@ -20,7 +20,8 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | ウィジェット | `contributes: ["widget"]` と `widgets` 定義 | render / action / widget.shown / widget.hidden | 設定で置いたものをデスクトップに表示・操作対応 |
 | テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
 | 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
-| メディア・ウィンドウ | `events:media`、`events:window` | 低レベルの event の権限を認識 | 配送なし |
+| メディア | `permissions: ["events:media"]` | media.changed | 起動後と変化時（毎秒 4 回まで） |
+| 前面のアプリ | `permissions: ["events:window"]` | window.foreground | 起動後と切り替え時（毎秒 4 回まで） |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -32,7 +33,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -233,6 +234,15 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | --- | --- |
 | `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB` |
 | `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
+| `media.changed` | `state`（`playing`、`paused`、`none`）、`title`、`artist`（各 200 UTF-16 コード単位まで。`none` のときは空） |
+| `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |
+
+`media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- 曲名と演者は利用者の情報です。本体は記録や状態の表示に残しません。
+- ウィンドウの題名、フォルダー、ハンドルは渡しません。Luardex 自身の画面が前面になった場合は送らず、直前の値のままです。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
+- これらの権限を宣言したプラグインは、「このバージョンでは送りません」と表示していた版で得た承認を使えません。オフにしてからオンにして確認し直します。
+- 古い本体は送りません。必要な場合は `requires` に `media-events` や `window-events` を書きます。
 
 テーマはアプリの外観設定・OS 追従・壁紙アクセントを解決した結果です。高コントラスト時はホストの文字色を使います。SDK では両方を既存の event callback で受信できます。 [状態 schema](../sdk/schemas/state.schema.json)
 

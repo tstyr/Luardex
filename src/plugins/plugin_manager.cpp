@@ -3,6 +3,7 @@
 namespace dx {
 namespace {
 constexpr DWORD drainMs=100,renderMs=250;
+constexpr DWORD eventMs=250; // Media and foreground are sent at most this often.
 // An open panel answers sooner than the top bar, and takes slider values no faster than this.
 constexpr DWORD panelRenderMs=50,sliderMs=50;
 constexpr size_t panelInputLimit=16; // Also the waiting inputs of one plugin's widgets.
@@ -103,6 +104,29 @@ void PluginManager::setTheme(PluginTheme theme) {
         themeDirty_=true;
     }
     if(wake_)SetEvent(wake_);
+}
+void PluginManager::setMedia(PluginMedia media) {
+    {
+        std::lock_guard lock(mutex_);
+        if(media_==media)return;
+        media_=std::move(media);
+        if(!mediaListeners_)return; // A plugin that starts later reads it then.
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setForeground(std::wstring app) {
+    {
+        std::lock_guard lock(mutex_);
+        if(!windowListeners_||foreground_==app)return;
+        foreground_=std::move(app);
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+bool PluginManager::wantsForeground() const {
+    std::lock_guard lock(mutex_);
+    return windowListeners_>0;
 }
 void PluginManager::settingsChanged(std::wstring id) {
     {
@@ -315,7 +339,7 @@ void PluginManager::run() {
         std::vector<Press> buttons;
         std::vector<PluginStatus> snapshot;
         std::vector<std::wstring> reload;
-        bool themeChanged=false,panelChanged=false,monitoringChanged=false;
+        bool themeChanged=false,panelChanged=false,monitoringChanged=false,eventsChanged=false;
         {
             std::lock_guard lock(mutex_);
             const bool again=std::exchange(retry_,false);
@@ -376,6 +400,7 @@ void PluginManager::run() {
             buttons.swap(pressed_);
             reload.swap(reloadSettings_);
             themeChanged=std::exchange(themeDirty_,false);
+            eventsChanged=std::exchange(eventsDirty_,false);
             panelChanged=std::exchange(panelDirty_,false);
             monitoringChanged=std::exchange(monitoringDirty_,false);
         }
@@ -389,7 +414,7 @@ void PluginManager::run() {
         for(auto& owner:owners){
             const bool settings=std::find(reload.begin(),reload.end(),owner->id)!=reload.end();
             if(settings)owner->settingsDirty=true;
-            if(settings||themeChanged||panelChanged||monitoringChanged)SetEvent(owner->command);
+            if(settings||themeChanged||panelChanged||monitoringChanged||eventsChanged)SetEvent(owner->command);
         }
         for(auto& button:buttons){
             for(auto& owner:owners)
@@ -458,8 +483,35 @@ void PluginManager::run() {
                         };
                         std::optional<PluginTheme> previousTheme;
                         std::optional<std::vector<PluginValue>> previousValues;
+                        const bool hears=manifest.has(L"events:media"),sees=manifest.has(L"events:window");
+                        std::optional<PluginMedia> previousMedia;
+                        std::optional<std::wstring> previousApp;
+                        ULONGLONG mediaSent=0,appSent=0,eventDue=0;
+                        // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
+                        const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
+                            const auto& body){
+                            if(!latest||latest==previous)return;
+                            const auto tick=GetTickCount64();
+                            if(!sent||tick>=sent+eventMs){
+                                sent=tick;
+                                if(process.sendEvent(name,body(*latest))){previous=latest;return;}
+                            }
+                            eventDue=eventDue?std::min(eventDue,sent+eventMs):sent+eventMs;
+                        };
                         const auto states=[&](bool readSettings){
                             bool updated=false;
+                            eventDue=0;
+                            if(hears||sees){
+                                std::optional<PluginMedia> media;
+                                std::optional<std::wstring> app;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    if(hears)media=media_;
+                                    if(sees)app=foreground_;
+                                }
+                                deliver(L"media.changed",media,previousMedia,mediaSent,pluginMediaEvent);
+                                deliver(L"window.foreground",app,previousApp,appSent,pluginForegroundEvent);
+                            }
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
                                 if(previousValues!=values.values){
@@ -519,12 +571,26 @@ void PluginManager::run() {
                             usage.busy=busy;
                         };
                         if(started){
+                            // While this runs, the newest media and foreground are kept for it.
+                            struct Listening {
+                                PluginManager& manager;
+                                const bool media,window;
+                                ~Listening() {
+                                    std::lock_guard lock(manager.mutex_);
+                                    manager.mediaListeners_-=media;
+                                    manager.windowListeners_-=window;
+                                    if(!manager.windowListeners_)manager.foreground_.reset(); // Not kept unused.
+                                }
+                            };
                             {
                                 std::lock_guard lock(mutex_);
                                 auto& record=records_[status.id];
                                 ++record.usage.starts;
                                 record.startedAt=GetTickCount64();
+                                mediaListeners_+=hears;
+                                windowListeners_+=sees;
                             }
+                            const Listening listening{*this,hears,sees};
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");
@@ -767,6 +833,7 @@ void PluginManager::run() {
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
                                 if(sliderWaiting)timeout=std::min(timeout,timeoutAt(sliderSent+sliderMs));
                                 if(searching)timeout=std::min(timeout,timeoutAt(searchSent+limits_.requestMs));
+                                if(eventDue)timeout=std::min(timeout,timeoutAt(eventDue));
                                 if(monitored&&sampled)timeout=std::min(timeout,timeoutAt(sampled+sampleMs));
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
                                 // An awaited search answer is taken as soon as it arrives.
