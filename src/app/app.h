@@ -34,6 +34,7 @@
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
+#include "services/launcher_usage.h"
 #include "graphics/control_input.h"
 #include "app/debug/konami.h"
 #include "app/debug/frame_probe.h"
@@ -536,9 +537,33 @@ private:
     int gridThumbGrab{-1}; // Where the pointer holds the scroll thumb, while it is dragged.
     bool gridScrollHover{};
     static LRESULT CALLBACK gridScrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
-    std::array<HWND,4> gridRecentButtons{};
     std::vector<HWND> gridButtons;
-    std::vector<AppItem> gridMatches,gridRecent;
+    std::vector<AppItem> gridMatches; // The items of the list, without those of folded sections.
+    // The sections of the list; empty without headings. kind is set where a heading of launcher::SectionKind
+    // starts, letter where a group of the list of all apps does.
+    struct GridSection {
+        size_t first{},count{};
+        int kind{-1};
+        std::wstring letter;
+    };
+    std::vector<GridSection> gridSections;
+    std::array<HWND,launcher::sectionKinds> gridHeadings{};
+    int gridHeadingHeight(const GridSection& section) const;
+    int gridGutter() const;
+    int gridViewportWidth() const;
+    int gridHeadingTop(size_t index) const;
+    void placeGridHeadings();
+    void drawGridHeading(const DRAWITEMSTRUCT& item);
+    void buildGridSections(const std::vector<AppItem>& catalog);
+    void revealGridHeading(int kind);
+    void toggleGridSection(int kind);
+    void drawGridLetters(HDC dc,const RECT& dirty);
+    void focusGridItem(size_t at);
+    // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
+    std::vector<LauncherUse> launcherUses;
+    bool launcherUsesRead{};
+    void forgetLauncherUses();
+    std::vector<std::wstring> recentTargets() const;
     std::vector<GridFolder> gridFolders;
     std::unordered_map<std::wstring,std::vector<std::wstring>> gridFolderIcons;
     launcher::Layout gridLayout;

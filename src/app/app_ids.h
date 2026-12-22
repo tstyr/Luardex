@@ -37,7 +37,9 @@ inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,
 
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
 inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
-    gridModeId=683, gridScrollId=684, gridRecentId=700;
+    gridModeId=683, gridScrollId=684;
+// The headings of the launcher's sections, in its viewport below the ids of the tiles.
+inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
@@ -48,6 +50,8 @@ inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPla
 inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launcherMotionSetting=222,
     launcherSmoothSetting=223, launcherFavoritesSetting=224, launcherIconSetting=240,
     launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;
+inline constexpr int launcherPinnedSetting=225, launcherFrequentSetting=226, launcherAllSetting=227,
+    launcherForgetSetting=228;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.

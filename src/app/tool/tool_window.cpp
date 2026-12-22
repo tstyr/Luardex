@@ -210,7 +210,7 @@ void App::buildTool() {
     }
     settingsRows.clear();settingsLinks.clear();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
-    gridButtons.clear();gridRecentButtons.fill(nullptr);
+    gridButtons.clear();gridHeadings.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;

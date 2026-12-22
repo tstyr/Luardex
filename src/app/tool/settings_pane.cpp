@@ -98,10 +98,15 @@ struct App::SettingsPageBuilder {
     void launcherSettings() {
         group(L"表示");
         toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
-        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
         sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
         sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
         sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
+        group(L"アプリ一覧の区分");
+        toggle(L"お気に入り",launcherPinnedSetting,app.cfg.launcherPinned);
+        toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
+        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
+        toggle(L"すべてのアプリ",launcherAllSetting,app.cfg.launcherAll);
+        change(L"アプリを開いた記録",L"消去",launcherForgetSetting);
         group(L"動き");
         toggle(L"開閉アニメーション",launcherMotionSetting,app.cfg.launcherMotion);
         toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);

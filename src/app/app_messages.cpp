@@ -253,9 +253,13 @@ LRESULT App::handlePaint(HWND hwnd) {
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
     if(hwnd==gridViewport){
         ui::fill(dc,rect,launcherBackground());
-        if(gridMatches.empty()){
+        if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
+        else if(gridMatches.empty()){
             const auto message=!indexReady?L"アプリを読み込んでいます…":!latestSearch.empty()?L"一致する項目がありません":
-                !gridFolders.empty()?L"このフォルダーにアプリはありません":gridFilter==launcher::Filter::favorites?
+                !gridFolders.empty()?L"このフォルダーにアプリはありません":
+                gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
+                !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
+                L"設定の「ランチャー」で表示する区分を選べます":gridFilter==launcher::Filter::favorites?
                 L"アプリの右クリックからお気に入りに追加できます":gridFilter==launcher::Filter::recent?
                 L"最近使ったアプリはありません":L"表示する項目はありません";
             ui::label(dc,message,rect,font,palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -297,7 +301,8 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
         }else if(item.CtlType==ODT_LISTBOX){
             drawList(item,hwnd);
         }else if(hwnd==gridViewport&&toolType==Tool::apps){
-            paintGridTile(item);
+            if(item.CtlID<gridItemId)drawGridHeading(item);
+            else paintGridTile(item);
         }else{
             auto* trace=hwnd==bar?capsuleTrace.get():hwnd==dropdown?dropdownTrace.get():nullptr;
             auto* sample=trace?trace->currentFrame():nullptr;
@@ -305,9 +310,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
                 auto frame=item;
                 frame.hDC=output;
-                if(toolType==Tool::apps&&hwnd==tool&&item.CtlID>=gridRecentId&&item.CtlID<gridRecentId+gridRecentButtons.size())
-                    drawGridItem(frame);
-                else drawButton(frame,hwnd);
+                drawButton(frame,hwnd);
             });
             if(sample)sample->paintMs+=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
         }
@@ -346,16 +349,16 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(event==BN_CLICKED||(id==dockId&&buttonPressed(event)))selectDock(id-dockId);
         return 0;
     }
+    if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridSectionId&&id<gridSectionId+launcher::sectionKinds){
+        if(event==BN_SETFOCUS)revealGridHeading(id-gridSectionId);
+        else if(buttonPressed(event))toggleGridSection(id-gridSectionId);
+        return 0;
+    }
     if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
     }
     if(hwnd==tool&&toolType==Tool::apps){
-        if(id>=gridRecentId&&id<gridRecentId+static_cast<int>(gridRecentButtons.size())){
-            const auto slot=static_cast<size_t>(id-gridRecentId);
-            if(event==BN_CLICKED&&slot<gridRecent.size())launchGridApp(gridRecent[slot]);
-            return 0;
-        }
         if((id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)&&buttonPressed(event)){
             launcherCommand(id);
             return 0;
@@ -782,8 +785,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
-            gridButtons.clear();gridMatches.clear();gridRecent.clear();gridFolders.clear();gridFolderIcons.clear();
-            gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
+            gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
+            gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
             stopGridScroll();gridMenuOpen=false;results.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
