@@ -76,6 +76,9 @@ void App::init() {
     if(showSettings)showTool(Tool::settings);
     if(!initialRoute.empty())openRoute(routeNumber(initialRoute));
     initialized=true;
+    // Posted, so that the signal also shows that the message loop runs.
+    if(!healthToken.empty())PostMessageW(bar,healthDue,0,0);
+    scheduleUpdateCheck();
     if(closeRequested)PostMessageW(bar,WM_CLOSE,0,0);
 }
 
@@ -89,6 +92,8 @@ void App::shutdown() {
     exiting=true;
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
+    removeUpdateNotice();
+    if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();

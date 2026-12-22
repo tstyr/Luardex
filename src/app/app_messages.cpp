@@ -182,6 +182,9 @@ void App::timer(UINT_PTR id) {
         }
         break;
     }
+    case updateTimer:pollUpdater();break;
+    case updateStartTimer:KillTimer(bar,updateStartTimer);checkForUpdatesQuietly();break;
+    case updateNoticeTimer:removeUpdateNotice();break;
     case saveTimer:
         KillTimer(bar,saveTimer);
         if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
@@ -663,6 +666,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
+    case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
+    case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool)syncSurface(tool);
