@@ -353,13 +353,12 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
             if(event==BN_CLICKED&&slot<gridRecent.size())launchGridApp(gridRecent[slot]);
             return 0;
         }
-        if((id==gridBackId||id==gridClearId||id==gridFilterId||id==gridOrderId||id==gridModeId)&&buttonPressed(event)){
+        if((id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)&&buttonPressed(event)){
             launcherCommand(id);
             return 0;
         }
         if(id==setting+90&&(event==EN_SETFOCUS||event==EN_KILLFOCUS)){
-            RECT area{};GetClientRect(hwnd,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
+            const auto field=launcherChrome().field;
             InvalidateRect(hwnd,&field,FALSE);
         }
     }
@@ -555,8 +554,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool&&toolType==Tool::settings&&focusSettingsEditAt(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
             return 0;
         if(hwnd==tool&&toolType==Tool::apps){
-            RECT area{};GetClientRect(tool,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
+            const auto field=launcherChrome().field;
             if(PtInRect(&field,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})){SetFocus(find);return 0;}
         }
         break;
@@ -579,7 +577,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
-            if(position.y>=0&&position.y<p(toolType==Tool::apps?52:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
+            // The launcher has no title bar: the strip above its search field moves it.
+            if(position.y>=0&&position.y<p(toolType==Tool::apps?14:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }
         break;
     case WM_CONTEXTMENU:
