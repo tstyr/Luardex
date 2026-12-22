@@ -2,10 +2,13 @@
 
 #include "core/common.h"
 #include <cmath>
+#include <optional>
 
 namespace dx::launcher {
 enum class Filter { all, folders, favorites, recent };
-enum class Order { name, recent, favorites };
+enum class Order { name, recent, favorites, frequent };
+// The sections of the list of apps; each has a heading that folds it.
+enum SectionKind { sectionPinned, sectionFrequent, sectionRecent, sectionAll, sectionKinds };
 
 // What surrounds the list: the search field with its actions, and the rows above the list. Sizes in DIP
 // are turned into pixels at the given DPI.
@@ -14,10 +17,9 @@ struct Chrome {
     RECT back{}, field{}, icon{}, clear{}, options{}, mode{};
     int editLeft{}, editRight{};
     int captionTop{}, captionBottom{}; // Names the folder, filter or order; empty without one.
-    int recentHeadingTop{}, recentTop{}, recentBottom{}; // Empty without recent apps.
     int listTop{}, listBottom{};
 };
-inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool caption, bool recent) {
+inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool caption) {
     const auto p = [dpi](int value) { return MulDiv(value, dpi, 96); };
     const int left = p(inset), right = std::max(left + 1, width - left);
     const int top = p(16), field = p(40), action = p(36), compact = p(28), gap = p(4), glyph = p(16);
@@ -38,11 +40,6 @@ inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool ca
         c.captionTop = next + p(8);
         next = c.captionBottom = c.captionTop + p(20);
     }
-    if (recent) {
-        c.recentHeadingTop = next + p(10);
-        c.recentTop = c.recentHeadingTop + p(22);
-        next = c.recentBottom = c.recentTop + p(34);
-    }
     c.listTop = next + p(12);
     c.listBottom = std::max(c.listTop + p(18), height - p(10));
     return c;
@@ -51,21 +48,105 @@ inline Chrome measureChrome(int width, int height, int dpi, bool folder, bool ca
 // The scroll thumb within a track of the given length.
 struct Thumb { int top{}, length{}; };
 
+// A part of the list that starts on a row of its own, with a heading above it when header is not zero.
+// Sections follow one another and together hold every item; a folded one holds none.
+struct Section {
+    size_t first{}, count{};
+    int header{};
+};
+
 struct Layout {
     int width{1}, height{1}, columns{1}, rowHeight{1};
     size_t count{};
+    std::vector<Section> sections; // Empty for a list without headings.
 
+    size_t rows(const Section& section) const { return (section.count + columns - 1) / columns; }
+    int sectionHeight(const Section& section) const {
+        return section.header + static_cast<int>(rows(section)) * rowHeight;
+    }
+    int sectionTop(size_t index) const {
+        int top = 0;
+        for (size_t i = 0; i < index && i < sections.size(); ++i) top += sectionHeight(sections[i]);
+        return top;
+    }
     int totalHeight() const {
+        if (!sections.empty()) return sectionTop(sections.size());
         return static_cast<int>((count + columns - 1) / columns) * rowHeight;
     }
     int maximum() const { return std::max(0, totalHeight() - height); }
     int offset(int value) const { return std::clamp(value, 0, maximum()); }
-    size_t first(int scroll) const { return static_cast<size_t>(offset(scroll) / rowHeight) * columns; }
+    // The first item of the first row in view, and one past the last item of the last one.
+    size_t first(int scroll) const {
+        if (sections.empty()) return static_cast<size_t>(offset(scroll) / rowHeight) * columns;
+        const int from = offset(scroll);
+        int top = 0;
+        for (const auto& section : sections) {
+            const int items = top + section.header;
+            top += sectionHeight(section);
+            if (!section.count || top <= from) continue;
+            return section.first + static_cast<size_t>(std::max(0, from - items) / rowHeight) * columns;
+        }
+        return count;
+    }
     size_t last(int scroll) const {
-        const auto endRow = (offset(scroll) + height + rowHeight - 1) / rowHeight;
-        return std::min(count, static_cast<size_t>(endRow) * columns);
+        if (sections.empty()) {
+            const auto endRow = (offset(scroll) + height + rowHeight - 1) / rowHeight;
+            return std::min(count, static_cast<size_t>(endRow) * columns);
+        }
+        const int to = offset(scroll) + height;
+        size_t end = first(scroll);
+        int top = 0;
+        for (const auto& section : sections) {
+            const int items = top + section.header;
+            top += sectionHeight(section);
+            if (!section.count || items >= to) continue;
+            const auto visible = static_cast<size_t>((to - items + rowHeight - 1) / rowHeight) * columns;
+            end = std::max(end, section.first + std::min(section.count, visible));
+        }
+        return end;
     }
     size_t poolSize() const { return static_cast<size_t>(height / rowHeight + 2) * columns; }
+
+    // The section that holds an item.
+    size_t sectionOf(size_t item) const {
+        for (size_t i = 0; i < sections.size(); ++i)
+            if (item >= sections[i].first && item < sections[i].first + sections[i].count) return i;
+        return sections.size();
+    }
+    // Where the row of an item starts, and where it starts together with the heading above it.
+    int rowTop(size_t item) const {
+        const auto index = sectionOf(item);
+        if (index == sections.size()) return static_cast<int>(item / columns) * rowHeight;
+        const auto& section = sections[index];
+        return sectionTop(index) + section.header + static_cast<int>((item - section.first) / columns) * rowHeight;
+    }
+    int rowTopWithHeading(size_t item) const {
+        const auto index = sectionOf(item);
+        const int top = rowTop(item);
+        return index < sections.size() && item - sections[index].first < static_cast<size_t>(columns)
+            ? top - sections[index].header : top;
+    }
+    // The item a row up or down in the same column, across headings. None past the first or the last row.
+    std::optional<size_t> step(size_t item, bool down) const {
+        const auto index = sectionOf(item);
+        const size_t first = index < sections.size() ? sections[index].first : 0;
+        const size_t end = index < sections.size() ? first + sections[index].count : count;
+        const size_t column = (item - first) % columns;
+        if (down) {
+            const size_t next = item - column + columns;
+            if (next < end) return std::min(end - 1, next + column);
+            for (size_t i = index + 1; i < sections.size(); ++i)
+                if (sections[i].count) return sections[i].first + std::min(sections[i].count - 1, column);
+            return std::nullopt;
+        }
+        if (item - first >= static_cast<size_t>(columns)) return item - columns;
+        for (size_t i = std::min(index, sections.size()); i-- > 0;) {
+            if (!sections[i].count) continue;
+            const size_t lastRow = (sections[i].count - 1) / columns * columns;
+            return sections[i].first + std::min(sections[i].count - 1, lastRow + column);
+        }
+        return std::nullopt;
+    }
 
     Thumb thumb(int track, int minimum, int scroll) const {
         if (maximum() == 0 || track <= 0) return {0, std::max(0, track)};
@@ -79,20 +160,39 @@ struct Layout {
     }
 
     RECT bounds(size_t item, int scroll) const {
-        const int column = static_cast<int>(item % columns);
-        const int top = static_cast<int>(item / columns) * rowHeight - offset(scroll);
+        const auto index = sectionOf(item);
+        const size_t first = index < sections.size() ? sections[index].first : 0;
+        const int column = static_cast<int>((item - first) % columns);
+        const int top = rowTop(item) - offset(scroll);
         return {width * column / columns, top, width * (column + 1) / columns, top + rowHeight};
     }
     // The offset that puts a row at the top, so many rows from the one nearest to the given offset. The end
     // of the list and a dragged thumb leave a part of a row there; counting from the nearest row keeps the
     // next step close to a whole one.
-    int rowStop(int scroll, int rows) const {
-        return offset(((offset(scroll) + rowHeight / 2) / rowHeight + rows) * rowHeight);
+    int rowStop(int scroll, int by) const {
+        if (sections.empty()) return offset(((offset(scroll) + rowHeight / 2) / rowHeight + by) * rowHeight);
+        // Each row is a place to stop; the first row of a section stops with its heading in view.
+        std::vector<int> stops;
+        int top = 0;
+        for (const auto& section : sections) {
+            stops.push_back(top);
+            for (size_t row = 1; row < rows(section); ++row)
+                stops.push_back(top + section.header + static_cast<int>(row) * rowHeight);
+            top += sectionHeight(section);
+        }
+        const int from = offset(scroll);
+        size_t nearest = 0;
+        for (size_t i = 1; i < stops.size(); ++i)
+            if (std::abs(stops[i] - from) <= std::abs(stops[nearest] - from)) nearest = i;
+        const auto target = std::clamp<long long>(static_cast<long long>(nearest) + by, 0,
+            static_cast<long long>(stops.size()) - 1);
+        return offset(stops[static_cast<size_t>(target)]);
     }
     int reveal(size_t item, int scroll) const {
-        const int top = static_cast<int>(item / columns) * rowHeight;
-        const int bottom = top + rowHeight;
-        if (top < scroll || height < rowHeight) return offset(top);
+        const int top = rowTop(item), bottom = top + rowHeight, heading = rowTopWithHeading(item);
+        if (height < rowHeight) return offset(top);
+        // The heading comes along when it fits.
+        if (heading < scroll) return offset(bottom - heading <= height ? heading : top);
         return bottom > scroll + height ? offset(bottom - height) : offset(scroll);
     }
 };
