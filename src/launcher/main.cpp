@@ -11,6 +11,12 @@ namespace {
 using namespace dx::update;
 namespace fs = std::filesystem;
 
+constexpr wchar_t updaterMutex[] = L"Local\\Luardex.Updater"; // Held while an updater is at work.
+// The application's main window (barClass); only one running means that --open is a mere message.
+constexpr wchar_t applicationWindow[] = L"DesktopExtension.Bar";
+// Longer than an update takes: stopping the old version and waiting for the new one to report.
+constexpr DWORD settleLimit = 90000;
+
 // Everything after the program name, as it was typed.
 const wchar_t* commandTail() {
     const wchar_t* p = GetCommandLineW();
@@ -35,12 +41,41 @@ DWORD run(const fs::path& program, const std::wstring& arguments, bool wait) {
     CloseHandle(child.hProcess);
     return code;
 }
-// An updater at work holds this mutex; its transaction is not interrupted.
-bool updaterRunning() {
-    const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\Luardex.Updater");
-    if (!mutex) return GetLastError() != ERROR_FILE_NOT_FOUND;
-    CloseHandle(mutex);
-    return true;
+// The version that an unfinished transaction returns to; empty when there is none.
+std::wstring unfinished(const Layout& layout) {
+    const auto record = readRecord(layout.transactionState());
+    if (record.state != RecordState::present) return {};
+    const auto value = [&](const char* key) {
+        const auto found = record.values.find(key);
+        return found == record.values.end() ? std::wstring{} : found->second;
+    };
+    const auto step = value("step");
+    const auto from = value("from");
+    return step != L"completed" && step != L"failed" && versionName(from) ? from : std::wstring{};
+}
+// Waits for an updater that is switching versions, and has a cut-off transaction undone. False when an
+// updater is still at work after the limit: starting a version then could undo its health check.
+bool settle(const Layout& layout, bool development) {
+    const ULONGLONG deadline = GetTickCount64() + settleLimit;
+    for (;;) {
+        const auto from = unfinished(layout);
+        if (from.empty()) return true;
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline) return false;
+        if (const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, updaterMutex)) {
+            const DWORD waited = WaitForSingleObject(mutex, static_cast<DWORD>(deadline - now));
+            if (waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED) ReleaseMutex(mutex);
+            CloseHandle(mutex); // The next updater must be able to create it anew.
+            if (waited == WAIT_TIMEOUT || waited == WAIT_FAILED) return false;
+            Sleep(100); // Others may still hold the object open for a moment.
+            continue;
+        }
+        const auto updater = layout.version(from) / L"LuardexUpdater.exe";
+        if (!fileExists(updater)) return true;
+        // 4: another updater got there first; wait for that one. Anything else: recovery had its turn.
+        if (run(updater, development ? L"--dev-profile recover" : L"recover", true) != 4) return true;
+        Sleep(200);
+    }
 }
 }
 
@@ -56,23 +91,16 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
         const std::wstring_view argument = argv[i];
         if (argument == L"--dev-profile") development = true;
         // Commands whose exit code the caller waits for. They must work even when an update is pending.
-        if (argument == L"--exit" || argument == L"--restore-windows" || argument == L"--open" ||
-            argument.starts_with(L"--diagnose")) command = true;
+        // --open starts the application when none runs, and is then a normal start.
+        if (argument == L"--exit" || argument == L"--restore-windows" || argument.starts_with(L"--diagnose") ||
+            (argument == L"--open" && FindWindowW(applicationWindow, nullptr))) command = true;
     }
     if (argv) LocalFree(argv);
 
-    if (!command && !updaterRunning()) {
-        const auto record = readRecord(layout.transactionState());
-        const auto value = [&](const char* key) {
-            const auto found = record.values.find(key);
-            return found == record.values.end() ? std::wstring{} : found->second;
-        };
-        const auto step = value("step");
-        const auto from = value("from");
-        if (record.state == RecordState::present && step != L"completed" && step != L"failed" && versionName(from)) {
-            const auto updater = layout.version(from) / L"LuardexUpdater.exe";
-            if (fileExists(updater)) run(updater, development ? L"--dev-profile recover" : L"recover", true);
-        }
+    if (!command && !settle(layout, development)) {
+        MessageBoxW(nullptr, L"Luardex を更新しています。しばらくしてから、もう一度起動してください。", L"Luardex",
+            MB_OK | MB_ICONINFORMATION);
+        return 1;
     }
     const auto installation = readInstallation(layout);
     fs::path program;

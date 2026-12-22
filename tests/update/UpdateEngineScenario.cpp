@@ -342,6 +342,10 @@ void interruptions() {
         bool crashed = false;
         try { world.apply(crashAt(point)); } catch (const Crash&) { crashed = true; }
         CHECK(crashed && interrupted(Layout{world.root}));
+        // From the switch on, the new version may have been started and may have rewritten the settings.
+        const std::string_view at = point;
+        if (at == "switched" || at == "healthy" || at == "rollback")
+            write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
         if (std::string_view(point) != "healthy") CHECK(world.apply().state == State::failed); // Recovery first.
         world.recover();
         CHECK(world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
@@ -355,6 +359,21 @@ void interruptions() {
         CHECK(world.check().installable);
         CHECK(world.download().state == State::ready);
         CHECK(world.apply().state == State::completed && world.current() == L"0.2.1");
+    }
+    // A rollback cut short after it put the older settings back: the newer ones return.
+    {
+        World world("cut-restore");
+        world.publishRelease(L"0.2.0", "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        CHECK(world.apply().state == State::completed);
+        write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
+        bool crashed = false;
+        try { world.rollback(crashAt("restored")); } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && world.settings().find("original") != std::string::npos);
+        world.recover();
+        CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(world.settings().find("migrated") != std::string::npos);
     }
     // Recovering twice, or with nothing to recover, changes nothing.
     World world("cut-nothing");
@@ -529,6 +548,33 @@ void startingFromTheRoot() {
     CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
     fs::remove(arguments);
     CHECK(run(L"--exit") == 7 && fs::exists(arguments));
+    std::wstring error;
+    ProcessPlatform platform(world.options());
+    CHECK(platform.stop(error));
+    // A cut-off update is recovered by the old version's updater before a start, not before a command.
+    CHECK(writeInstallation(layout, {L"0.1.0", {}}));
+    const auto recovered = layout.version(L"0.1.0") / L"recover.txt";
+    fs::copy_file(testApp, layout.version(L"0.1.0") / L"LuardexUpdater.exe");
+    fs::create_directories(layout.updates());
+    const auto transaction = [&](const wchar_t* step) {
+        return writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"}, {"step", step}});
+    };
+    CHECK(transaction(L"applying"));
+    CHECK(run(L"--exit") == 7 && !fs::exists(recovered));
+    CHECK(run(L"") == 0 && fs::exists(recovered));
+    CHECK(runningVersion() == L"0.1.0");
+    CHECK(platform.stop(error));
+    // While an updater is at work, a start waits for it instead of starting a version in the middle.
+    fs::remove(recovered);
+    const HANDLE busy = CreateMutexW(nullptr, TRUE, L"Local\\Luardex.Updater");
+    CHECK(busy && GetLastError() != ERROR_ALREADY_EXISTS);
+    CHECK(platform.launch(program));
+    Sleep(1500);
+    CHECK(!FindWindowW(windowClass, nullptr));
+    CHECK(transaction(L"completed"));
+    ReleaseMutex(busy);
+    CloseHandle(busy);
+    CHECK(runningVersion() == L"0.1.0" && !fs::exists(recovered));
     CHECK(installRootOf(layout.version(L"0.1.0") / L"Luardex.exe") == world.root);
     CHECK(!installRootOf(program) && !installRootOf(testApp));
     write(layout.installState(), "luardex-record 1\ncurrent ..\\..\nend\n");

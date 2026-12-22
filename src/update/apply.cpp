@@ -144,12 +144,16 @@ struct Run {
     // The switch itself, then the health check. `to` is in versions already.
     Status activate(Transaction transaction) {
         const auto& layout = environment.layout;
+        // Recorded before the switch: from there on `to` may be started, even if this run ends at once,
+        // and what it did to the settings has to be undone.
+        Transaction switching = transaction;
+        switching.step = Step::healthChecking;
+        switching.ran = true;
+        if (!write(layout, switching)) return undo(transaction, L"更新の記録を書けません", true);
+        transaction = switching;
         if (!writeInstallation(layout, {transaction.to, transaction.from}))
             return undo(transaction, L"現在の版を記録できません", true);
         reach(environment.fault, "switched");
-        transaction.step = Step::healthChecking;
-        transaction.ran = true;
-        if (!write(layout, transaction)) return undo(transaction, L"更新の記録を書けません", true);
         status.state = State::healthChecking;
         publish(environment, status);
         std::wstring error;
@@ -252,9 +256,14 @@ Status rollbackUpdate(Environment& environment, Platform& platform) {
     // taken before the update goes back.
     const auto before = layout.snapshots() / transaction.from;
     const auto oldSchema = settingsSchema(before / L"settings.json");
-    if (oldSchema && settingsSchema(environment.data / L"settings.json") > oldSchema &&
-        !copySettings(before, environment.data))
-        return run.abandon(transaction, L"設定を戻せないため中止しました", true);
+    if (oldSchema && settingsSchema(environment.data / L"settings.json") > oldSchema) {
+        // Recorded before the live settings are touched, so that a cut here puts them back.
+        transaction.ran = true;
+        if (!write(layout, transaction)) return run.abandon(transaction, L"更新の記録を書けないため中止しました", true);
+        if (!copySettings(before, environment.data))
+            return run.undo(transaction, L"設定を戻せないため中止しました", true);
+        reach(environment.fault, "restored");
+    }
     return run.activate(transaction);
 }
 Status recoverUpdate(Environment& environment, Platform& platform, bool launch) {

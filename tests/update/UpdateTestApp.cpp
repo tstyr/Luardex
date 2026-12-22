@@ -3,6 +3,7 @@
 //   crash              exits during start-up
 //   hang               never reports
 //   deaf               reports and then stops answering messages
+// Copied as LuardexUpdater.exe it also stands in for the updater that the launcher runs to recover.
 #include "update/files.h"
 #include "update/process_platform.h"
 #include <windows.h>
@@ -29,6 +30,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     for (int i = 1; argv && i < argc; ++i) {
         if (std::wstring_view(argv[i]) == healthOption && i + 1 < argc) token = argv[++i];
         else record += std::wstring(argv[i]) + L"\n";
+    }
+    if (record.find(L"recover") != std::wstring::npos) {
+        const HANDLE file = CreateFileW((folder / L"recover.txt").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+            FILE_ATTRIBUTE_NORMAL, nullptr);
+        CloseHandle(file);
+        return 0;
     }
     if (mode == "crash") return 3;
     // For the launcher test: what it was started with, and an exit code of its own.
