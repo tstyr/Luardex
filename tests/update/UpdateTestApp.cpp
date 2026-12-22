@@ -48,12 +48,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         CloseHandle(file);
         return 7;
     }
-    const HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Luardex.UpdateTest.Instance");
+    // The names of the test run that started this program (UpdateEngineScenario).
+    wchar_t run[32]{};
+    GetEnvironmentVariableW(L"LUARDEX_UPDATE_TEST", run, 32);
+    const std::wstring mutexName = std::wstring(L"Local\\Luardex.UpdateTest.Instance.") + run;
+    const std::wstring className = std::wstring(L"Luardex.UpdateTest.Window.") + run;
+    const HANDLE single = CreateMutexW(nullptr, TRUE, mutexName.c_str());
     if (!single || GetLastError() == ERROR_ALREADY_EXISTS) return 4;
     WNDCLASSW windowClass{};
     windowClass.lpfnWndProc = proc;
     windowClass.hInstance = instance;
-    windowClass.lpszClassName = L"Luardex.UpdateTest.Window";
+    windowClass.lpszClassName = className.c_str();
     RegisterClassW(&windowClass);
     // Never shown: a top-level window that FindWindow finds.
     CreateWindowExW(0, windowClass.lpszClassName, L"", WS_OVERLAPPED, 0, 0, 10, 10, nullptr, nullptr, instance, nullptr);
