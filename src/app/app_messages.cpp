@@ -782,7 +782,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
-            stopGridScroll();gridMenuOpen=false;results.clear();
+            stopGridScroll();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();

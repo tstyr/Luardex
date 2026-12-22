@@ -23,7 +23,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.4.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.5.0-preview.1";
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 
@@ -81,6 +81,39 @@ private:
     JsonArray list_;
 };
 
+// Candidates for the launcher search, at most 8. Plugins need "search" in contributes and the
+// "launcher:query" permission.
+class Results {
+public:
+    // id: as for a button; it comes back in activate(). description, category and glyph may be left out.
+    Results& add(std::wstring_view id, std::wstring_view title, std::wstring_view description = {},
+        std::wstring_view category = {}, wchar_t glyph = 0) {
+        if (list_.Size() >= wire::searchResults) throw std::invalid_argument("more than eight search results");
+        if (!wire::buttonId(id)) throw std::invalid_argument("invalid result id");
+        if (!wire::itemText(title, wire::searchTitleUnits)) throw std::invalid_argument("invalid result title");
+        if (!description.empty() && !wire::itemText(description, wire::searchNoteUnits))
+            throw std::invalid_argument("invalid result description");
+        if (!category.empty() && !wire::itemText(category, wire::labelUnits))
+            throw std::invalid_argument("invalid result category");
+        if (glyph && (glyph < 0xE000 || glyph > 0xF8FF)) throw std::invalid_argument("invalid icon glyph");
+        JsonObject result;
+        const auto set = [&](const wchar_t* key, std::wstring_view value) {
+            if (!value.empty()) result.SetNamedValue(key, JsonValue::CreateStringValue(winrt::hstring(value)));
+        };
+        set(L"id", id);
+        set(L"title", title);
+        set(L"description", description);
+        set(L"category", category);
+        if (glyph) set(L"glyph", std::wstring_view(&glyph, 1));
+        list_.Append(result);
+        return *this;
+    }
+    const JsonArray& list() const { return list_; }
+
+private:
+    JsonArray list_;
+};
+
 // What the host said about itself in initialize. A host from before this existed says nothing:
 // version is then empty and has() is false for everything.
 struct Host {
@@ -118,6 +151,10 @@ struct Plugin {
     // that widget, and empty if it declares none.
     std::function<View(std::wstring_view widget, const JsonObject& settings)> widget;
     std::function<void(std::wstring_view widget, bool shown)> widgetState; // It came on screen or left it.
+    // The launcher search. search() is given what was typed: return quickly, an answer after half a second is
+    // dropped, and do not log or keep the text. activate() is called with the id of a result that was chosen.
+    std::function<Results(std::wstring_view query)> search;
+    std::function<void(std::wstring_view id)> activate;
 };
 
 inline void write(const JsonObject& message) {
@@ -199,6 +236,9 @@ inline int run(const Plugin& plugin) try {
                     const auto widget = params.GetNamedString(L"widget");
                     if (wire::buttonId(std::wstring_view(widget)))
                         plugin.widgetState(std::wstring_view(widget), method == L"widget.shown");
+                } else if (method == L"search.activate" && plugin.activate) {
+                    const auto chosen = params.GetNamedString(L"id");
+                    if (wire::buttonId(std::wstring_view(chosen))) plugin.activate(std::wstring_view(chosen));
                 } else if (method == L"event" && plugin.event) {
                     const auto name = params.GetNamedString(L"name");
                     if (!name.empty()) plugin.event(std::wstring_view(name), params.GetNamedObject(L"data"));
@@ -229,6 +269,13 @@ inline int run(const Plugin& plugin) try {
                     initialized = true;
                     result.SetNamedValue(L"apiVersion", JsonValue::CreateNumberValue(apiVersion));
                     result.SetNamedValue(L"sdkVersion", JsonValue::CreateStringValue(winrt::hstring(sdkVersion)));
+                }
+            } else if (method == L"search" && plugin.search) {
+                const auto query = params.GetNamedString(L"query", L"");
+                if (!initialized || query.empty() || query.size() > wire::searchQueryUnits) {
+                    code = -32602; reason = L"Invalid search state or query";
+                } else {
+                    result.SetNamedValue(L"results", plugin.search(std::wstring_view(query)).list());
                 }
             } else if (method == L"render" && plugin.panel && params.GetNamedString(L"target", L"") == L"panel") {
                 const auto panel = params.GetNamedString(L"panel", L"");

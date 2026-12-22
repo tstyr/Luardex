@@ -160,7 +160,8 @@ void App::requestFiles(const std::wstring& input) {
 
 void App::fillResults() {
     if(toolType==Tool::apps){filterGrid();return;}
-    if(!toolList)return;
+    // A closing window keeps the rows it shows; refilling would also ask plugins about text it gave up.
+    if(!toolList||toolClosing)return;
     std::vector<AppItem> entries;
     {std::lock_guard lock(index.mutex);entries=index.apps;indexReady=index.ready;}
     const auto query=windowText(find);
@@ -207,6 +208,10 @@ void App::fillResults() {
             appendFiles(substring.result);
         }
     }
+    // After the built-in results, so that a late answer does not change which row comes first.
+    askSearchPlugins(query);
+    searchRows=pluginSearchRows();
+    for(const auto& row:searchRows)results.push_back({row.title,row.key,AppKind::plugin});
     SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
     SendMessageW(toolList,LB_RESETCONTENT,0,0);
     for(auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
@@ -230,6 +235,11 @@ void App::openResult() {
     const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
     if(at<0||static_cast<size_t>(at)>=results.size())return;
     const auto item=results[at];
+    if(item.kind==AppKind::plugin){
+        const auto* row=searchRow(item.target);
+        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        return;
+    }
     if(!launchTarget(item.target))return;
     if(item.kind==AppKind::application){
         std::erase_if(recentApps,[&](const auto& prior){return equal(prior.target,item.target);});

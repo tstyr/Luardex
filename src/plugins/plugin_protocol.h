@@ -34,6 +34,16 @@ struct PluginItem {
     std::wstring panel; // Button only: the panel that pressing it opens. Empty: the plugin is told instead.
     bool operator==(const PluginItem&) const=default;
 };
+// A candidate a plugin offers in the launcher search. Choosing it only tells the plugin its id.
+struct PluginSearchResult {
+    std::wstring id,title,note,category; // note and category may be empty.
+    wchar_t glyph{};                     // From the Windows icon fonts, or 0.
+    bool operator==(const PluginSearchResult&) const=default;
+};
+// Refused as a whole, like items. Ids are unique within an answer.
+std::optional<std::vector<PluginSearchResult>> parsePluginSearch(const winrt::Windows::Data::Json::JsonObject& result,
+    std::wstring& error);
+
 // The whole list is refused if one item is invalid, so that a mistake is not half drawn.
 std::optional<std::vector<PluginItem>> parsePluginItems(const winrt::Windows::Data::Json::JsonObject& result,
     std::wstring& error);

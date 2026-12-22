@@ -22,7 +22,7 @@ struct PluginManifest {
     std::vector<std::wstring> needs;       // "requires": feature names the plugin cannot do without.
     fs::path folder;                       // Canonical plugin folder.
     fs::path entry;                        // Canonical path of the program inside it.
-    std::vector<std::wstring> contributes; // "topbar", "widget", "panel"
+    std::vector<std::wstring> contributes; // "topbar", "widget", "panel", "search"
     std::vector<std::wstring> permissions; // "events:theme", "events:media", "events:window"
     std::optional<PluginSettings> settings;
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
@@ -41,7 +41,7 @@ struct PluginHostInfo {
     std::vector<std::wstring> features;
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
-inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget"}}; }
+inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // What the manifest declares, in the words the user is asked to approve. An approval records the same.

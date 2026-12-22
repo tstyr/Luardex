@@ -30,6 +30,12 @@ struct PluginPanelState {
     uint64_t inputs{};                    // The number of the last input this view reflects.
     bool operator==(const PluginPanelState&) const=default;
 };
+// What a plugin offers for the launcher query numbered generation.
+struct PluginSearchState {
+    uint64_t generation{};
+    std::vector<PluginSearchResult> results;
+    bool operator==(const PluginSearchState&) const=default;
+};
 struct PluginStatus {
     std::wstring id;
     PluginState state{PluginState::starting};
@@ -42,6 +48,7 @@ struct PluginStatus {
     std::optional<PluginPanelState> panel;
     std::wstring name; // From its manifest, once it has started.
     std::vector<PluginWidgetState> widgets; // The requested ones it declares, in the order requested.
+    std::optional<PluginSearchState> search; // Its answer to the query now in the launcher, once there.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -89,6 +96,13 @@ public:
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
+    // The text in the launcher search; empty when it is cleared or closed. Running plugins that offer search and
+    // declare launcher:query are asked for candidates without being waited for. Returns the number their
+    // answers carry. The text is kept out of status() and logs.
+    uint64_t setSearch(std::wstring query);
+    // Tells the plugin that a candidate was chosen. Refused unless it is in the answer status() shows for the
+    // current query.
+    bool activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation);
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
 
 private:
@@ -118,6 +132,10 @@ private:
     bool panelDirty_{}; // Something about the panel or the widgets changed.
     std::vector<PluginWidgetRequest> widgets_;
     std::vector<WidgetInput> widgetInputs_; // Oldest first.
+    std::wstring searchQuery_;
+    uint64_t searchGeneration_{};
+    struct Chosen { std::wstring plugin,result; uint64_t generation; };
+    std::vector<Chosen> chosen_;
     std::optional<PluginTheme> theme_;
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};

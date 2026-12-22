@@ -575,7 +575,8 @@ void checkPanels(const fs::path& testPlugin, const fs::path& root) {
     for (const auto* mode : {"panel-bad", "panel-hang", "panel-crash"}) {
         const auto broken = L"test.panel." + std::wstring(mode, mode + std::strlen(mode));
         manager.setEnabled({broken, second});
-        require(settled([&] { return find(broken).state == PluginState::running; }), std::string("runs: ") + mode);
+        require(settled([&] { return find(broken).state == PluginState::running &&
+            find(second).state == PluginState::running; }), std::string("runs: ") + mode);
         manager.openPanel(broken, L"main");
         require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
         const auto status = find(broken);
@@ -791,6 +792,161 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     manager.setWidgets({{crashed, L"counter"}});
     manager.restart(crashed);
     require(settled([&] { return shown(crashed, L"counter") != nullptr; }), "a widget comes back after a restart");
+}
+
+// The launcher search: who is sent the query, what comes back, and what a choice is checked against.
+void checkSearch(const fs::path& testPlugin, const fs::path& root) {
+    const std::string declared = R"(,"permissions":["launcher:query"])";
+    const auto add = [&](const std::string& name, const std::string& mode, const std::string& contributes) {
+        fs::create_directories(root / name);
+        fs::copy_file(testPlugin, root / name / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / name / "mode.txt", mode);
+        auto text = manifest("test.search." + name, "plugin.exe", declared);
+        text.replace(text.find("[\"topbar\"]"), 10, contributes);
+        write(root / name / "plugin.json", text);
+    };
+    add("both", "search", "[\"topbar\",\"search\"]");
+    add("only", "search", "[\"search\"]");
+    for (const auto* mode : {"search-slow", "search-bad", "search-error", "search-crash"})
+        add(mode, mode, "[\"topbar\",\"search\"]");
+
+    { // The contribution and the permission go together, and are named for approval.
+        const auto refused = [&](const std::string& extra, const std::string& contributes) {
+            auto text = manifest("test.search.bad", "plugin.exe", extra);
+            text.replace(text.find("[\"topbar\"]"), 10, contributes);
+            return !parsePluginManifest(text, root / "both").manifest;
+        };
+        require(refused("", "[\"search\"]") && refused(declared, "[\"topbar\"]") && !refused(declared, "[\"search\"]"),
+            "search and launcher:query only together");
+        const auto loaded = loadPluginManifest(root / "both");
+        require(describePluginDeclaration(*loaded.manifest).find(L"入力した語") != std::wstring::npos,
+            "approval says the query is received");
+        auto without = *loaded.manifest;
+        without.contributes = {L"topbar"};
+        without.permissions.clear();
+        const auto profile = root / "approval";
+        const std::wstring hash(64, L'a');
+        require(approvePlugin(profile, without, hash) && !pluginApproved(profile, *loaded.manifest, hash),
+            "adding search asks for approval again");
+    }
+    const PluginHostInfo host = luardexPluginHost();
+    PluginHostInfo older = host; // From before the launcher asked plugins.
+    std::erase(older.features, L"search");
+    require(pluginRunnable(*loadPluginManifest(root / "only").manifest, host) &&
+        !pluginRunnable(*loadPluginManifest(root / "only").manifest, older), "search only needs the feature");
+
+    const HANDLE arrival = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    const auto answer = [&](PluginProcess& plugin, DWORD wait) {
+        const auto due = GetTickCount64() + wait;
+        std::optional<std::vector<PluginSearchResult>> found;
+        while (!(found = plugin.takeSearch()) && plugin.error().empty() && GetTickCount64() < due)
+            WaitForSingleObject(arrival, 20);
+        return found;
+    };
+    { // The process calls.
+        const auto loaded = loadPluginManifest(root / "both");
+        PluginProcess plugin(*loaded.manifest, quick(), {}, host);
+        plugin.signalOnArrival(arrival);
+        require(plugin.start(), "search: start");
+        require(plugin.sendSearch(L"abc", 1) && !plugin.sendSearch(L"abcd", 2), "one question at a time");
+        const auto found = answer(plugin, 3000);
+        require(found && found->size() == 2 && (*found)[0].id == L"length" && (*found)[0].title == L"3" &&
+            (*found)[0].note == L"characters" && (*found)[0].category == L"Test" && (*found)[0].glyph == 0xE721 &&
+            (*found)[1].note.empty() && !(*found)[1].glyph, "the results");
+        require(!plugin.sendSearch(L"", 3) && !plugin.sendSearch(std::wstring(257, L'a'), 3),
+            "nothing empty or too long is asked");
+        require(plugin.activateSearch(L"length", 1) && !plugin.activateSearch(L"Not An Id", 1), "a choice");
+    }
+    { // An answer nobody waits for any more does not count against the next request.
+        const auto loaded = loadPluginManifest(root / "search-slow");
+        PluginProcess plugin(*loaded.manifest, quick(), {}, host);
+        plugin.signalOnArrival(arrival);
+        require(plugin.start() && plugin.sendSearch(L"slow", 1), "slow search sent");
+        plugin.cancelSearch(1);
+        plugin.abandonSearch();
+        Sleep(1000);
+        require(plugin.render(L"topbar") && plugin.error().empty(), "a late answer is ignored");
+        require(!plugin.takeSearch(), "and is not taken for another");
+    }
+    { // A plugin without the permission is never asked.
+        const auto loaded = loadPluginManifest(root / "both");
+        auto silent = *loaded.manifest;
+        silent.permissions.clear();
+        PluginProcess plugin(silent, quick(), {}, host);
+        require(plugin.start() && !plugin.sendSearch(L"abc", 1), "no query without the permission");
+    }
+
+    std::mutex mutex;
+    std::vector<std::wstring> lines;
+    const auto logged = [&](std::wstring_view start) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const std::wstring& line) { return line.starts_with(start); });
+    };
+    const auto settled = [](auto done) {
+        for (int i = 0; i < 1000; ++i) {
+            if (done()) return true;
+            Sleep(10);
+        }
+        return false;
+    };
+    const std::wstring both = L"test.search.both", only = L"test.search.only", slow = L"test.search.search-slow",
+        bad = L"test.search.search-bad", failing = L"test.search.search-error", crashing = L"test.search.search-crash";
+    CloseHandle(arrival); // The processes above are gone.
+    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.push_back(line);
+    }, {}, host);
+    const auto find = [&](std::wstring_view id) -> PluginStatus {
+        for (const auto& status : manager.status())
+            if (status.id == id) return status;
+        return {};
+    };
+    const auto title = [&](std::wstring_view id, uint64_t generation) -> std::wstring {
+        const auto status = find(id);
+        if (!status.search || status.search->generation != generation || status.search->results.empty()) return {};
+        return status.search->results.front().title;
+    };
+    manager.setEnabled({both, only, failing});
+    require(settled([&] { return find(both).state == PluginState::running &&
+        find(only).state == PluginState::running && find(failing).state == PluginState::running; }), "they run");
+    const auto first = manager.setSearch(L"abc");
+    require(settled([&] { return title(both, first) == L"3" && title(only, first) == L"3"; }), "both answer");
+    require(settled([&] { return find(failing).search && find(failing).search->results.empty(); }) &&
+        find(failing).state == PluginState::running, "an error answer offers nothing");
+    require(manager.setSearch(L"abc") == first, "the same query is not asked again");
+    require(!manager.activateSearch(both, L"forged", first) && !manager.activateSearch(both, L"length", first + 1) &&
+        !manager.activateSearch(L"test.search.none", L"length", first), "a choice that was not offered is refused");
+    require(manager.activateSearch(both, L"length", first), "a choice that was offered");
+    const auto second = manager.setSearch(L"abcde");
+    require(!manager.activateSearch(both, L"length", first), "a choice from an older query is refused");
+    require(settled([&] { return logged(L"chosen length") == 1; }), "the plugin is told of the choice");
+    require(settled([&] { return title(both, second) == L"5"; }), "the new query is answered");
+    const auto closed = manager.setSearch(L"");
+    require(settled([&] { return !find(both).search && !find(only).search; }), "closing drops the candidates");
+    require(!manager.activateSearch(both, L"length", closed) && !manager.activateSearch(both, L"length", second),
+        "nothing can be chosen after closing");
+    require(manager.setSearch(L"   ") == closed, "blank is closed");
+
+    // Too late an answer is dropped without stopping the plugin, and the newest query is asked after it.
+    manager.setEnabled({slow});
+    require(settled([&] { return find(slow).state == PluginState::running; }), "slow runs");
+    manager.setSearch(L"slow");
+    Sleep(100);
+    const auto later = manager.setSearch(L"ab");
+    require(settled([&] { return title(slow, later) == L"2"; }) && find(slow).state == PluginState::running,
+        "a slow plugin stays and answers the latest");
+
+    manager.setSearch(L"");
+    manager.setEnabled({bad, crashing, both});
+    require(settled([&] { return find(bad).state == PluginState::running &&
+        find(crashing).state == PluginState::running && find(both).state == PluginState::running; }),
+        "the broken ones start");
+    const auto last = manager.setSearch(L"xy");
+    require(settled([&] { return find(bad).state == PluginState::failed &&
+        find(crashing).state == PluginState::failed; }), "invalid results and a crash stop only those");
+    require(settled([&] { return title(both, last) == L"2"; }) && find(both).state == PluginState::running,
+        "the others keep answering");
+    require(!logged(L"abcde"), "the query is not logged");
 }
 
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
@@ -1219,7 +1375,8 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         PluginProcess process(make(hello, "current", "", ""), quick());
         require(process.start() && process.sdkVersion() == luardex::sdkVersion, "the current SDK names its version");
         const auto host = luardexPluginHost();
-        require(host.features == std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget"},
+        require(host.features ==
+            std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search"},
             "what this app offers");
     }
     {
@@ -1285,6 +1442,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkPanels(argv[1], scratch / L"panels");
     checkWidgets(argv[1], scratch / L"widgets");
+    checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],

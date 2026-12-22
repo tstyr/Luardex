@@ -34,7 +34,7 @@ add_executable(DesktopExtension WIN32
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
+  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
   src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
   src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
@@ -336,8 +336,17 @@ if(BUILD_TESTING)
   set_tests_properties(plugin-widget-sample PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
+  # The search template; its smoke run asks "1+1".
+  add_executable(LuardexSearchPlugin sdk/templates/cpp-search/main.cpp)
+  set_target_properties(LuardexSearchPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
+  add_custom_command(TARGET LuardexSearchPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-search/plugin.json" "$<TARGET_FILE_DIR:LuardexSearchPlugin>")
+  add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
+  set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
   foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
-      LuardexPanelPlugin LuardexWidgetPlugin)
+      LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -345,7 +354,7 @@ if(BUILD_TESTING)
     target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
   endforeach()
   foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin
-      LuardexWidgetPlugin)
+      LuardexWidgetPlugin LuardexSearchPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
   # Built against the SDK headers from before capability negotiation, to show old plugins still run.
@@ -361,7 +370,7 @@ if(BUILD_TESTING)
     $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
     "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0" $<TARGET_FILE:LuardexFrozenPlugin>)
-  set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
+  set_tests_properties(plugin-host PROPERTIES TIMEOUT 120) # It waits on real timeouts and restarts.
 
   # The official sample plugins, each smoke-tested, and the logic inside them.
   add_subdirectory(samples/plugins samples)

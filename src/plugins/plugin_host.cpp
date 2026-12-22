@@ -263,6 +263,13 @@ void PluginProcess::handle(const PluginMessage& message) {
         reply.SetNamedValue(L"id",JsonValue::CreateNumberValue(message.id));
         reply.SetNamedValue(L"error",error);
         send(pluginUtf8(std::wstring_view(reply.Stringify()))+"\n");
+    }else if((message.kind==PluginMessage::Kind::response||message.kind==PluginMessage::Kind::failure)&&
+        message.id==searchId_&&searchId_){
+        searchId_=0;
+        if(message.kind==PluginMessage::Kind::failure){searchAnswer_.emplace();return;}
+        std::wstring reason;
+        searchAnswer_=parsePluginSearch(message.body,reason);
+        if(!searchAnswer_)fail(L"invalid search results: "+reason,PluginError::protocol);
     }else if(message.kind==PluginMessage::Kind::notification){
         if(message.method==L"invalidate")invalidated_=true;
         else if(message.method==L"log"&&message.body.HasKey(L"message")&&
@@ -286,7 +293,7 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
         received_.notify_all();
     });
     if(cancel_.stop_requested())return std::nullopt;
-    nextId_=nextId_==INT_MAX?1:nextId_+1;
+    nextId_=nextId_>=searchIdBase-1?1:nextId_+1;
     const int id=nextId_;
     if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running",PluginError::exited);return std::nullopt;}
     const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
@@ -316,7 +323,9 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
         const bool ours=message->id==id&&(message->kind==PluginMessage::Kind::response||
             message->kind==PluginMessage::Kind::failure);
         if(!ours){
-            if(message->kind==PluginMessage::Kind::response||message->kind==PluginMessage::Kind::failure){
+            // An answer to a search, on time or late, is not an answer to this request.
+            if((message->kind==PluginMessage::Kind::response||message->kind==PluginMessage::Kind::failure)&&
+                message->id<searchIdBase){
                 fail(L"the plugin answered with an unexpected id",PluginError::protocol);return std::nullopt;
             }
             handle(*message);continue;
@@ -434,6 +443,43 @@ bool PluginProcess::sendWidgetState(std::wstring_view widget,bool shown) {
     JsonObject params;
     params.SetNamedValue(L"widget",JsonValue::CreateStringValue(winrt::hstring(widget)));
     return send(pluginNotification(shown?L"widget.shown":L"widget.hidden",params));
+}
+bool PluginProcess::sendSearch(std::wstring_view query,uint64_t generation) {
+    if(!manifest_.offers(L"search")||!manifest_.has(L"launcher:query")||searchId_||query.empty()||
+        query.size()>luardex::wire::searchQueryUnits)return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"query",JsonValue::CreateStringValue(winrt::hstring(query)));
+    params.SetNamedValue(L"generation",JsonValue::CreateNumberValue(static_cast<double>(generation)));
+    params.SetNamedValue(L"limit",JsonValue::CreateNumberValue(static_cast<double>(luardex::wire::searchResults)));
+    nextSearchId_=nextSearchId_==INT_MAX?searchIdBase:nextSearchId_+1;
+    searchAnswer_.reset();
+    if(!send(pluginRequest(nextSearchId_,L"search",params)))return false;
+    searchId_=nextSearchId_;
+    return true;
+}
+std::optional<std::vector<PluginSearchResult>> PluginProcess::takeSearch() {
+    drain();
+    return std::exchange(searchAnswer_,std::nullopt);
+}
+bool PluginProcess::cancelSearch(uint64_t generation) {
+    if(!manifest_.offers(L"search"))return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"generation",JsonValue::CreateNumberValue(static_cast<double>(generation)));
+    return send(pluginNotification(L"search.cancel",params));
+}
+void PluginProcess::abandonSearch() {
+    searchId_=0;
+    searchAnswer_.reset();
+}
+bool PluginProcess::activateSearch(std::wstring_view result,uint64_t generation) {
+    if(!manifest_.offers(L"search")||!luardex::wire::buttonId(result))return false;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(result)));
+    params.SetNamedValue(L"generation",JsonValue::CreateNumberValue(static_cast<double>(generation)));
+    return send(pluginNotification(L"search.activate",params));
 }
 bool PluginProcess::takeInvalidated() {
     drain();

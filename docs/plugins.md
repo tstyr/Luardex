@@ -13,13 +13,13 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 - 有効にしたプラグインだけを作業スレッドで動かすこと、有効の一覧の保存
 - C++ 用 SDK（`sdk/cpp/luardex_plugin.h`）と、サンプル 2 つ
 
-アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)を組み込んでいます。まだ実装していないもの:
+アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)を組み込んでいます。まだ実装していないもの:
 
 - 旧形式（items）のウィジェットの表示。`topbar` も `widgets` もない個体は起動せず、設定に理由を表示します。
 - ステータス、メディア、クイック操作、テーマ、外部サービス、ランチャーの各種類
 - メディア・ウィンドウイベントの配送、C++ 以外の SDK
 
-[独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md)
+[独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md) · [ランチャー検索雛形](../sdk/templates/cpp-search/README.md)
 
 次に足す機能の案は [次期プラグイン API の設計案](plugin-roadmap.md) にまとめています（未実装）。
 
@@ -78,7 +78,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `name` | 表示名。64 文字以内 |
 | `version` | `1.0.0` の形の 3 つの数字 |
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
-| `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面） |
+| `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面）、`search`（`launcher:query` 権限が必要。ランチャー検索の候補） |
 | `permissions` | `events:theme`、`events:media`、`events:window`。知らない値があると読み込みません |
 | `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
