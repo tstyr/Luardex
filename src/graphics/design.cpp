@@ -39,7 +39,11 @@ void path(Gdiplus::GraphicsPath& result,RECT r,float radius) {
     result.AddArc(left+w-d,top+h-d,d,d,0,90);result.AddArc(left,top+h-d,d,d,90,90);
     result.CloseFigure();
 }
+HDC passDc{}; // Set while onePass() has a pass open over passArea.
+RECT passArea{};
 HRESULT prepare(HDC dc,const RECT& rect) {
+    // Binding again would break the open pass.
+    if(passDc)return E_UNEXPECTED;
     if(!factory){
         const auto status=D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf());
         if(FAILED(status))return status;
@@ -51,6 +55,28 @@ HRESULT prepare(HDC dc,const RECT& rect) {
         if(FAILED(status))return status;
     }
     return target->BindDC(dc,&rect);
+}
+// Runs draw with its coordinates starting at area's corner, inside the open pass or in a pass of its own.
+// Returns what failed; the target is the caller's to recreate.
+template<class Draw>
+HRESULT inPass(HDC dc,const RECT& area,Draw draw) {
+    if(passDc&&dc==passDc){
+        target->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(area.left-passArea.left),
+            static_cast<float>(area.top-passArea.top)));
+        // What a pass of its own would have cut off by binding only this area.
+        target->PushAxisAlignedClip(D2D1::RectF(0,0,static_cast<float>(width(area)),static_cast<float>(height(area))),
+            D2D1_ANTIALIAS_MODE_ALIASED);
+        const auto status=draw();
+        target->PopAxisAlignedClip();
+        target->SetTransform(D2D1::Matrix3x2F::Identity());
+        return status;
+    }
+    const auto bound=prepare(dc,area);
+    if(FAILED(bound))return bound;
+    target->BeginDraw();
+    const auto drawn=draw();
+    const auto ended=target->EndDraw();
+    return FAILED(drawn)?drawn:ended;
 }
 void textError(const wchar_t* operation,HRESULT status) {
     const auto message=std::wstring(L"Luardex typography: ")+operation+L" failed ("+errorHex(status)+L")\n";
@@ -316,40 +342,73 @@ void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UI
     auto layout=textLayout(value,font,width(area),height(area),flags);
     if(!layout)return;
     for(int attempt=0;attempt<2;++attempt){
-        auto status=prepare(dc,area);
-        ComPtr<ID2D1SolidColorBrush> brush;
-        if(SUCCEEDED(status))status=target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
-            GetGValue(color)/255.f,GetBValue(color)/255.f),&brush);
-        if(SUCCEEDED(status)){
-            target->BeginDraw();
+        const auto status=inPass(dc,area,[&]{
+            ComPtr<ID2D1SolidColorBrush> brush;
+            const auto made=target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
+                GetGValue(color)/255.f,GetBValue(color)/255.f),&brush);
+            if(FAILED(made))return made;
             target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             target->DrawTextLayout(D2D1::Point2F(0,0),layout,brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            status=target->EndDraw();
-        }
+            return S_OK;
+        });
         if(SUCCEEDED(status))return;
-        if(status!=D2DERR_RECREATE_TARGET||attempt>0)textError(L"draw text layout",status);
-        if(status!=D2DERR_RECREATE_TARGET)return;
+        // In an open pass onePass() recreates the target, as the pass ends.
+        const bool recreate=status==D2DERR_RECREATE_TARGET&&!passDc;
+        if(!recreate||attempt>0)textError(L"draw text layout",status);
+        if(!recreate)return;
         target.Reset();
     }
 }
+void onePass(HDC dc,const RECT& area,const std::function<void()>& draw) {
+    struct Open {
+        ~Open(){if(passDc){passDc=nullptr;target->EndDraw();}} // Only when draw threw.
+    };
+    for(int attempt=0;attempt<2;++attempt){
+        auto status=prepare(dc,area);
+        if(FAILED(status))break;
+        {
+            const Open open;
+            target->BeginDraw();
+            passDc=dc;passArea=area;
+            draw();
+            passDc=nullptr;
+            status=target->EndDraw();
+        }
+        if(SUCCEEDED(status))return;
+        if(status!=D2DERR_RECREATE_TARGET){textError(L"draw pass",status);return;}
+        target.Reset();
+    }
+    draw(); // Each call tries a pass of its own.
+}
+namespace {
+void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush);
+}
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
-    if(width(area)<=1||height(area)<=1||FAILED(prepare(dc,area)))return;
-    const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
-    ComPtr<ID2D1SolidColorBrush> brush;if(FAILED(target->CreateSolidColorBrush(tint,&brush)))return;
+    if(width(area)<=1||height(area)<=1)return;
+    const auto status=inPass(dc,area,[&]{
+        const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
+        ComPtr<ID2D1SolidColorBrush> brush;
+        const auto made=target->CreateSolidColorBrush(tint,&brush);
+        if(SUCCEEDED(made))drawGlyph(glyph,area,brush.Get());
+        return made;
+    });
+    if(status==D2DERR_RECREATE_TARGET&&!passDc)target.Reset();
+}
+namespace {
+void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush) {
     const float sx=width(area)/24.0f,sy=height(area)/24.0f;
     auto point=[&](float x,float y){return D2D1::Point2F(x*sx,y*sy);};
     const float stroke=std::max(1.25f,1.7f*std::min(sx,sy));
-    auto line=[&](XY a,XY b){target->DrawLine(point(a.first,a.second),point(b.first,b.second),brush.Get(),stroke);};
+    auto line=[&](XY a,XY b){target->DrawLine(point(a.first,a.second),point(b.first,b.second),brush,stroke);};
     auto poly=[&](std::initializer_list<XY> pts){
         if(pts.size()<2)return;
         for(auto first=pts.begin(),second=first+1;second!=pts.end();++first,++second)line(*first,*second);
     };
-    auto ell=[&](float x,float y,float rx,float ry){target->DrawEllipse(D2D1::Ellipse(point(x,y),rx*sx,ry*sy),brush.Get(),stroke);};
-    auto dot=[&](float x,float y,float radius){target->FillEllipse(D2D1::Ellipse(point(x,y),radius*sx,radius*sy),brush.Get());};
+    auto ell=[&](float x,float y,float rx,float ry){target->DrawEllipse(D2D1::Ellipse(point(x,y),rx*sx,ry*sy),brush,stroke);};
+    auto dot=[&](float x,float y,float radius){target->FillEllipse(D2D1::Ellipse(point(x,y),radius*sx,radius*sy),brush);};
     auto rect=[&](float x,float y,float w,float h,float r=2){
-        target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x*sx,y*sy,(x+w)*sx,(y+h)*sy),r*sx,r*sy),brush.Get(),stroke);
+        target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x*sx,y*sy,(x+w)*sx,(y+h)*sy),r*sx,r*sy),brush,stroke);
     };
-    target->BeginDraw();
     switch(glyph){
     case Glyph::search:ell(10.5f,10.5f,5.8f,5.8f);line({15,15},{20,20});break;
     case Glyph::workspaces:rect(3,5,14,12);poly({{19,8},{21,8},{21,20},{7,20}});line({3,8},{17,8});break;
@@ -383,7 +442,7 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
                     D2D1::SizeF(radius*sx,radius*sy),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
                 sink->EndFigure(D2D1_FIGURE_END_OPEN);
             }
-            if(SUCCEEDED(sink->Close()))target->DrawGeometry(arcs.Get(),brush.Get(),stroke);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(arcs.Get(),brush,stroke);
         }
         dot(12,19,1.3f);
         break;
@@ -436,12 +495,12 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
             sink->AddArc(D2D1::ArcSegment(point(19,14.5f),D2D1::SizeF(7.5f*sx,7.5f*sy),0,
                 D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,D2D1_ARC_SIZE_LARGE));
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            if(SUCCEEDED(sink->Close()))target->DrawGeometry(crescent.Get(),brush.Get(),stroke);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(crescent.Get(),brush,stroke);
         }
         break;
     }
     }
-    if(target->EndDraw()==D2DERR_RECREATE_TARGET)target.Reset();
+}
 }
 void progress(HDC dc,RECT track,int rate,const Theme& colors,bool knob) {
     const int radius=std::max(1,height(track)/2);
