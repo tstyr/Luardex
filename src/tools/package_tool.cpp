@@ -2,13 +2,16 @@
 //
 //   LuardexPackageTool pack <archive> <name>=<file>...
 //   LuardexPackageTool payload <folder> <name>=<file>...   what the installer carries, and payload.rc to embed it
-//   LuardexPackageToolusage: pack | payload | manifest | verify<out.json> <archive> <url> <version> <channel> <keyId> <sequence>
+//   LuardexPackageTool manifest <out.json> <archive> <url> <version> <channel> <keyId> <sequence>
 //       <publishedAt> <expiresAt> <name>=<file>...
 //   LuardexPackageTool verify <manifest> <signature> <archive> <publicKey> <keyId> <urlPrefix>
 //       checks a release as an updater would, with an earlier version installed
+//   LuardexPackageTool keys
+//       lists the production public keys built in: "<keyId> <generation> <base64 X and Y>"; fails if none
 #include "update/files.h"
 #include "update/package.h"
 #include "update/policy.h"
+#include "update/trusted_keys.h"
 #include "core/storage.h"
 #include <windows.h>
 #include <wincrypt.h>
@@ -76,6 +79,21 @@ int manifest(const std::vector<std::wstring>& a) {
     if (!parsed.manifest) return fail(L"not a valid manifest: " + parsed.error);
     return dx::atomicWrite(a[1], bytes) ? 0 : fail(L"cannot write the manifest");
 }
+int listKeys() {
+    const auto keys = productionKeys();
+    if (keys.empty()) return fail(L"no production signing key is built in (src/update/trusted_keys.h)");
+    for (const auto& key : keys) {
+        std::array<std::uint8_t, 64> point{};
+        std::copy(key.x.begin(), key.x.end(), point.begin());
+        std::copy(key.y.begin(), key.y.end(), point.begin() + 32);
+        wchar_t encoded[96]{};
+        DWORD size = static_cast<DWORD>(std::size(encoded));
+        if (!CryptBinaryToStringW(point.data(), static_cast<DWORD>(point.size()),
+                CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF, encoded, &size)) return fail(L"cannot encode a key");
+        std::fputws((key.id + L" " + std::to_wstring(key.generation) + L" " + encoded + L"\n").c_str(), stdout);
+    }
+    return 0;
+}
 int verify(const std::vector<std::wstring>& a) {
     if (a.size() != 7) return fail(L"verify: wrong arguments");
     const auto bytes = readSmallFile(a[1], manifestBytesLimit);
@@ -91,7 +109,10 @@ int verify(const std::vector<std::wstring>& a) {
     std::copy(raw + 32, raw + 64, key.y.begin());
     const std::vector<PublicKey> keys{key};
     Request request{*parseVersion(L"0.0.0"), Channel::nightly, keys, {a[6]}};
-    const auto offer = evaluateOffer(*bytes, *signature, request, currentHost(), TrustState{});
+    // Judged as on a supported Windows 11: build machines may be older than the release requires.
+    auto host = currentHost();
+    host.windows = {10, 0, 26100};
+    const auto offer = evaluateOffer(*bytes, *signature, request, host, TrustState{});
     if (!offer.accepted()) return fail(L"refused: " + refusalText(offer.refusal) + L" " + offer.detail);
     const auto archive = describeFile(L"package", a[3]);
     if (!archive || archive->size != offer.manifest->packageSize || archive->sha256 != offer.manifest->sha256)
@@ -112,7 +133,8 @@ int verify(const std::vector<std::wstring>& a) {
 int wmain(int argc, wchar_t** argv) {
     const std::vector<std::wstring> arguments(argv + 1, argv + argc);
     winrt::init_apartment();
-    if (arguments.empty()) return fail(L"usage: pack | manifest | verify");
+    if (arguments.empty()) return fail(L"usage: pack | payload | manifest | verify | keys");
+    if (arguments[0] == L"keys") return listKeys();
     if (arguments[0] == L"pack") {
         std::vector<PackSource> parts;
         std::wstring error;

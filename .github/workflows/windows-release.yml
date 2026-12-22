@@ -57,7 +57,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
           try {
-            & $ctest --preset win-x64-release
+            & $ctest --preset win-x64-release --output-junit "$PWD/work/test-report-release-x64.xml"
           } finally {
             $report = 'work/ninja/geometry-Release.txt'
             if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
@@ -106,3 +106,55 @@ jobs:
             work/portable/Luardex-win-x64.zip.sha256
           if-no-files-found: error
           retention-days: 14
+
+      # Installer, updater and update package from this build, checked with a signing key made for the run:
+      # the signed update is accepted and tampered ones are refused, then an install, start and uninstall
+      # with the development profile. Nothing here uses a secret.
+      - name: Build and check the distribution
+        shell: pwsh
+        run: |
+          ./packaging/Build-Distribution.ps1 -Output work/distribution `
+            -Sdk work/plugin-sdk/Luardex-plugin-sdk-win-x64.zip -TestReport work/test-report-release-x64.xml
+          ./packaging/Test-Distribution.ps1 -Distribution work/distribution -Installer
+
+      - name: Keep the distribution files of main
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: distribution-x64-${{ github.sha }}
+          path: work/distribution
+          if-no-files-found: error
+          retention-days: 7
+
+  debug-x64:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install and verify the build tools
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools'
+          python -m venv $tools
+          $pin = Join-Path $tools 'cmake.txt'
+          'cmake==4.4.4 --hash=sha256:ad8e0a38b5707e27882701146bdfffecacd80e7703fa0fc36c77528518d545af' | Set-Content -LiteralPath $pin
+          & (Join-Path $tools 'Scripts/python.exe') -m pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes -r $pin
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include/10.0.26100.0/um/Windows.h'
+          if (!(Test-Path -LiteralPath $sdk)) { throw 'Windows SDK 10.0.26100.0 is required.' }
+
+      - name: Build x64 Debug
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts');$env:PATH"
+          ./Build.ps1 -Configuration Debug
+
+      - name: Run non-interactive CTest checks (Debug)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
+          & $ctest --test-dir work/ninja -C Debug --output-on-failure
