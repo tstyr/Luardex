@@ -11,14 +11,34 @@ void App::syncPlugins() {
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
         plugins->setTheme({lightTheme(),contrast,palette().accent});
+        sendPluginMedia();
     }
     plugins->setEnabled(cfg.plugins);
     deskPlugins.reset();
     syncDeskWidgets();
 }
 
+void App::sendPluginMedia() {
+    if(plugins)plugins->setMedia({snapshot.media.playing,snapshot.media.title,snapshot.media.artist});
+}
+
+void App::sendPluginForeground() {
+    if(!plugins||!plugins->wantsForeground())return;
+    const auto window=GetForegroundWindow();
+    DWORD pid{};
+    if(window)GetWindowThreadProcessId(window,&pid);
+    if(!pid||pid==GetCurrentProcessId())return; // Luardex's own windows are not another program.
+    if(window!=pluginForegroundWindow||pid!=pluginForegroundPid){
+        pluginForegroundWindow=window;
+        pluginForegroundPid=pid;
+        pluginForegroundApp=fs::path(processPath(window)).filename().wstring();
+    }
+    plugins->setForeground(pluginForegroundApp);
+}
+
 void App::pluginsChanged() {
     if(!plugins)return;
+    sendPluginForeground(); // One that has just started is told what is in front.
     auto next=plugins->status();
     for(const auto& plugin:next)
         if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&
@@ -72,6 +92,21 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
+    if(id==pluginAdd){
+        addPluginPackage();
+        return true;
+    }
+    if(id==pluginFilterApply){
+        if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
+            pluginFilter=windowText(control);
+        buildTool();
+        return true;
+    }
+    const int removeRow=id-pluginRemove;
+    if(removeRow>=0&&removeRow<static_cast<int>(pluginRows.size())){
+        removePlugin(std::wstring(pluginRows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
+        return true;
+    }
     const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
         for(auto& result:discoverPlugins(pluginFolder()))
             if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);

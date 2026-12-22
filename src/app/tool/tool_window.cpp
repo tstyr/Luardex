@@ -222,7 +222,7 @@ void App::buildTool() {
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
-    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
+    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);

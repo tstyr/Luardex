@@ -20,6 +20,7 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);
         noticePolling=poll&&SetCoalescableTimer(bar,noticeTimer,noticePollMs,nullptr,400)!=0;
@@ -701,6 +702,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(!exiting){
             if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
             policy();
+            sendPluginForeground();
         }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
