@@ -130,6 +130,10 @@ Config interpret(const JsonObject& json) {
     c.launcherRecent=json.GetNamedBoolean(L"launcherRecent",c.launcherRecent);
     c.launcherMotion=json.GetNamedBoolean(L"launcherMotion",c.launcherMotion);
     c.launcherSmooth=json.GetNamedBoolean(L"launcherSmooth",c.launcherSmooth);
+    c.launcherPinned=json.GetNamedBoolean(L"launcherPinned",c.launcherPinned);
+    c.launcherFrequent=json.GetNamedBoolean(L"launcherFrequent",c.launcherFrequent);
+    c.launcherAll=json.GetNamedBoolean(L"launcherAll",c.launcherAll);
+    c.launcherCollapsed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherCollapsed",c.launcherCollapsed),0.0,15.0));
     c.launcherIcon=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherIcon",c.launcherIcon),28.0,54.0));
     c.launcherWidth=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherWidth",c.launcherWidth),460.0,1300.0));
     c.launcherHeight=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherHeight",c.launcherHeight),365.0,900.0));
@@ -183,6 +187,8 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"modules", modules);
     flag(L"launcherList",c.launcherList);flag(L"launcherRecent",c.launcherRecent);
     flag(L"launcherMotion",c.launcherMotion);flag(L"launcherSmooth",c.launcherSmooth);
+    flag(L"launcherPinned",c.launcherPinned);flag(L"launcherFrequent",c.launcherFrequent);flag(L"launcherAll",c.launcherAll);
+    json.SetNamedValue(L"launcherCollapsed",JsonValue::CreateNumberValue(c.launcherCollapsed));
     json.SetNamedValue(L"launcherIcon",JsonValue::CreateNumberValue(c.launcherIcon));
     json.SetNamedValue(L"launcherWidth",JsonValue::CreateNumberValue(c.launcherWidth));
     json.SetNamedValue(L"launcherHeight",JsonValue::CreateNumberValue(c.launcherHeight));

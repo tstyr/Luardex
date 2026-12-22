@@ -82,17 +82,17 @@ int main() {
         for(const int units:{460,850,1300}){
             for(const bool folder:{false,true}){
                 const int width=MulDiv(units,dpi,96),height=MulDiv(365,dpi,96);
-                const auto chrome=dx::launcher::measureChrome(width,height,dpi,folder,true,true);
+                const auto chrome=dx::launcher::measureChrome(width,height,dpi,folder,true);
                 require(chrome.field.right<chrome.options.left&&chrome.options.right<chrome.mode.left&&
                     chrome.mode.right<=width,"the actions stand beside the field, inside the window");
                 require(!folder||chrome.back.right<=chrome.field.left,"the back button stands before the field");
                 require(chrome.icon.right<=chrome.editLeft&&chrome.editLeft<chrome.editRight&&chrome.editRight<=chrome.clear.left&&
                     chrome.clear.right<=chrome.field.right,"the text lies between the two symbols of the field");
-                require(chrome.field.bottom<=chrome.captionTop&&chrome.captionBottom<=chrome.recentHeadingTop&&
-                    chrome.recentBottom<chrome.listTop&&chrome.listTop<chrome.listBottom&&chrome.listBottom<=height,
+                require(chrome.field.bottom<=chrome.captionTop&&chrome.captionBottom<chrome.listTop&&
+                    chrome.listTop<chrome.listBottom&&chrome.listBottom<=height,
                     "the rows follow one another and leave room for the list");
-                const auto bare=dx::launcher::measureChrome(width,height,dpi,folder,false,false);
-                require(bare.listTop<chrome.listTop&&!bare.captionTop&&!bare.recentTop,"a row that is not shown takes no room");
+                const auto bare=dx::launcher::measureChrome(width,height,dpi,folder,false);
+                require(bare.listTop<chrome.listTop&&!bare.captionTop,"a row that is not shown takes no room");
             }
         }
     }
