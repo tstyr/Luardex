@@ -175,6 +175,16 @@ Status downloadUpdate(Environment& environment) {
     const auto& layout = environment.layout;
     const auto partial = layout.download() / L"package.partial";
     const auto staged = layout.staging() / name;
+    std::wstring error;
+    // A check after the download finds the same offer again. What was staged for it is used as it is, so that it
+    // is neither fetched twice nor lost when the network is gone. The file list was written last.
+    const auto kept = noReparsePoints(layout.root, staged) ? readFileList(staged) : std::nullopt;
+    if (kept && kept->size() == manifest.files.size() && verifyFiles(staged, manifest.files, error)) {
+        status.state = State::ready;
+        status.received = status.total = 0;
+        publish(environment, status);
+        return status;
+    }
     if (!noReparsePoints(layout.root, layout.download()) || !noReparsePoints(layout.root, layout.staging()) ||
         !removeTree(layout.download()) || !removeTree(layout.staging()) ||
         !makeDirectories(layout.download()) || !makeDirectories(layout.staging()))
@@ -228,7 +238,6 @@ Status downloadUpdate(Environment& environment) {
     }
     status.state = State::staging;
     publish(environment, status);
-    std::wstring error;
     if (!extractPackage(partial, manifest.files, staged, error, environment.fault) ||
         !writeFileList(staged, manifest.files) || !verifyFiles(staged, manifest.files, error)) {
         removeTree(layout.staging());

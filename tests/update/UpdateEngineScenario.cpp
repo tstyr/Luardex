@@ -449,6 +449,31 @@ void interruptions() {
     CHECK(world.recover().state == State::idle && world.current() == L"0.1.0");
 }
 
+// The application checks at every start, also when an update is waiting to be applied.
+void checkingAgainWhenReady() {
+    World world("ready-again");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+    CHECK(world.check().state == State::available);
+    world.server.requests = 0;
+    world.server.failure = HttpFailure::offline;
+    CHECK(world.download().state == State::ready && world.server.requests == 0);
+    // Staged files that changed, or whose list is not there, are fetched again.
+    const auto staged = Layout{world.root}.staging() / L"0.2.0";
+    write(staged / L"about.txt", "altered");
+    world.server.failure = HttpFailure::none;
+    CHECK(world.download().state == State::ready && world.server.requests == 1);
+    CHECK(read(staged / L"about.txt") == "0.2.0");
+    fs::remove(staged / L"files.list");
+    CHECK(world.download().state == State::ready && world.server.requests == 2);
+    // A newer release replaces what was staged.
+    world.publishRelease(L"0.3.0", "healthy", 101);
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready && !fs::exists(staged));
+    CHECK(world.apply().state == State::completed && world.current() == L"0.3.0");
+}
+
 void failedDownloads() {
     World world("download");
     world.publishRelease(L"0.2.0", "healthy");
@@ -477,12 +502,14 @@ void failedDownloads() {
     // Killed during the download or the unpacking: the next run starts over.
     for (const char* point : {"download", "extract", "verify"}) {
         bool crashed = false;
+        fs::remove_all(staged); // What an earlier download left would be used as it is.
         try { world.download(crashAt(point)); } catch (const Crash&) { crashed = true; }
         CHECK(crashed);
         CHECK(world.apply().state == State::failed && world.current() == L"0.1.0");
         CHECK(world.download().state == State::ready);
     }
     // A write that fails while unpacking.
+    fs::remove_all(staged);
     CHECK(world.download([&](const char* point) {
         if (std::string_view(point) == "extract") write(staged / L"Luardex.exe", "in the way");
     }).state == State::failed && clean());
@@ -674,6 +701,7 @@ int wmain(int argc, wchar_t** argv) {
     updatingAndBack();
     unhealthyVersions();
     interruptions();
+    checkingAgainWhenReady();
     failedDownloads();
     refusedApplies();
     hostileFiles();
