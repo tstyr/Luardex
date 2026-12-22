@@ -660,7 +660,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool)syncSurface(tool);
         break;
-    case WM_HOTKEY:if(w==1)taskbar(false,true);else if(w==2)showTool(Tool::search);return 0;
+    case WM_HOTKEY:
+        if(w==1)taskbar(false,true);
+        else if(w==2)showTool(Tool::search);
+        else if(w==3&&!sessionEnding)taskbar(true);
+        return 0;
     case ui::WM_SURFACE_HOVER: {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
