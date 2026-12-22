@@ -11,7 +11,7 @@ add_executable(DesktopExtension WIN32
   src/app/app_wallpaper.cpp
   src/app/bar/bar.cpp
   src/app/main.cpp
-  src/app/panels/media.cpp src/app/panels/control_center.cpp
+  src/app/panels/media.cpp src/app/panels/media_wave.cpp src/app/panels/control_center.cpp
   src/app/panels/panel_content.cpp
   src/app/panels/plugin_panel.cpp
   src/app/tool/search.cpp
@@ -32,7 +32,7 @@ add_executable(DesktopExtension WIN32
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
-  src/graphics/crossfade.cpp
+  src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
   src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
@@ -231,6 +231,17 @@ if(BUILD_TESTING)
   target_link_libraries(AppNameScenario PRIVATE user32 shell32 ole32 uuid propsys)
   add_test(NAME app-name COMMAND AppNameScenario)
   set_tests_properties(app-name PROPERTIES TIMEOUT 60)
+
+  add_executable(MediaPanelScenario tests/MediaPanelScenario.cpp src/graphics/wave.cpp src/graphics/glass.cpp
+    src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+  target_include_directories(MediaPanelScenario PRIVATE src)
+  target_compile_features(MediaPanelScenario PRIVATE cxx_std_20)
+  target_compile_definitions(MediaPanelScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(MediaPanelScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET MediaPanelScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(MediaPanelScenario PRIVATE user32 shell32 ole32 uuid propsys gdi32 dwmapi)
+  add_test(NAME media-panel COMMAND MediaPanelScenario)
+  set_tests_properties(media-panel PROPERTIES TIMEOUT 30)
 
   add_executable(RecoveryJournalScenario tests/RecoveryJournalScenario.cpp src/recovery/recovery_journal.cpp)
   target_compile_features(RecoveryJournalScenario PRIVATE cxx_std_20)

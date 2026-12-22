@@ -274,6 +274,7 @@ void App::changePanel(bool changingTab) {
     panelWidgets();
     refreshDockVisibility();
     if(panel!=Panel::closed){layoutDropdown();startDropdown(true,changingTab);}
+    updateWaveActivity();
 }
 
 void App::setPanel(Panel next,int module,ControlPage detailPage) {
@@ -301,6 +302,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(next==Panel::tray)trayApps.refreshHidden();
     requestedPanel=next;
     requestedControlPage=detailPage;
+    updateWaveActivity();
     dismissAfter=ticks()+300;
     switch(ui::panelTurn(panel,next,Panel::closed,IsWindowVisible(dropdown)!=FALSE)){
     case ui::PanelTurn::reopen:startDropdown(true);break;

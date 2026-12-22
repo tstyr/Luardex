@@ -50,6 +50,12 @@ RECT changedPlates(std::span<const Plate> before,std::span<const Plate> after);
 // keyed, and the material shows through. paint receives a DC whose origin is the area's top left.
 void paintOverUnderlay(HDC target,const RECT& area,std::span<const DWORD> under,COLORREF key,bool keyed,
     const std::function<void(HDC,RECT)>& paint);
+// The content area of the material layer, premultiplied, for something drawn over the material and its plates.
+struct OverlayPixels {
+    DWORD* pixels{};
+    int stride{};
+    SurfaceShape shape;
+};
 enum class SurfaceInput { none, behindContent, aboveContent };
 class GlassSurface {
 public:
@@ -66,6 +72,10 @@ public:
     // Shapes drawn over the material. The next sync() shows them, repainting only what changed.
     void setPlates(std::vector<Plate> plates);
     std::span<const Plate> plates() const { return plates_; }
+    // Draws over the plates and under the content; empty removes it with the next sync(). underlay() leaves it out.
+    void setOverlay(std::function<void(const OverlayPixels&)> paint);
+    // Draws the overlay again over an unchanged material, for its next frame. False until sync() has shown it.
+    bool refreshOverlay();
     // The colours behind the content pixels of area, ignoring the material's translucency. False until
     // the material has been drawn.
     bool underlay(const RECT& area, std::span<DWORD> out) const;
@@ -75,6 +85,8 @@ private:
     void rasterize(const SurfaceShape& shape, int fringe, const Material& material);
     void repaintArea(RECT pixels);
     void composePlates(RECT pixels);
+    void copyUnder(bool restore);
+    void paintOverlay();
     bool updateLayer(RECT content, BYTE opacity);
     bool updateDirty(const RECT& pixels);
     void releaseBitmap();
@@ -88,6 +100,8 @@ private:
     BYTE opacity_{255};
     Material material_{};
     std::vector<Plate> plates_;
+    std::function<void(const OverlayPixels&)> overlay_;
+    std::vector<DWORD> under_; // The content area without the overlay; empty while none is shown.
     RECT plateDirty_{}; // Content coordinates; empty when the bitmap already shows plates_.
 };
 void clipSurface(HWND window, int width, int height, int radius, bool redraw = true);
