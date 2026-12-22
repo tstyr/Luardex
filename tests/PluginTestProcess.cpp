@@ -190,6 +190,7 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
     std::jthread updates;
+    std::vector<std::jthread> spinning;
     int renders = 0;
     int presses = 0;
     std::wstring greeting=L"none", theme=L"none";
@@ -220,6 +221,21 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
+            // A runaway plugin: every processor it may have, until it is ended.
+            if (mode == "spin")
+                for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+                    spinning.emplace_back([](std::stop_token stop) { while (!stop.stop_requested()) YieldProcessor(); });
+            // Asks to be redrawn far more often than anything is drawn.
+            if (mode == "storm") {
+                updates = std::jthread([](std::stop_token stop) {
+                    winrt::init_apartment();
+                    while (!stop.stop_requested()) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        if (!stop.stop_requested()) { luardex::invalidate(); luardex::invalidate(); }
+                    }
+                    winrt::uninit_apartment();
+                });
+            }
             if (mode == "updating") {
                 updates = std::jthread([](std::stop_token stop) {
                     winrt::init_apartment();
@@ -243,6 +259,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (mode == "gated-render") gate();
+            if (mode == "storm") luardex::log(L"render");
             if (mode == "render-error") {
                 std::cout << R"({"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"fixture"}})" << '\n' << std::flush;
                 continue;

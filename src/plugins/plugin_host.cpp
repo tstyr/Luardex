@@ -1,5 +1,6 @@
 #include "plugins/plugin_host.h"
 #include <chrono>
+#include <psapi.h>
 
 namespace dx {
 using namespace winrt::Windows::Data::Json;
@@ -119,6 +120,13 @@ bool PluginProcess::start() {
     if(childError.value==INVALID_HANDLE_VALUE||!job.value||
         !SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof(limits))){
         fail(L"job object unavailable");return false;
+    }
+    if(limits_.cpuPercent){
+        JOBOBJECT_CPU_RATE_CONTROL_INFORMATION rate{};
+        rate.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        rate.CpuRate=std::min<DWORD>(limits_.cpuPercent,100)*100; // In hundredths of a percent.
+        // Refused in some environments; the plugin still runs, and cpuLimited() says it is not capped.
+        cpuLimited_=SetInformationJobObject(job.value,JobObjectCpuRateControlInformation,&rate,sizeof(rate))!=FALSE;
     }
     // The child inherits these three handles and nothing else, and is in the job from its first instruction.
     HANDLE inherited[]{childInput.value,childOutput.value,childError.value};
@@ -246,6 +254,7 @@ bool PluginProcess::send(std::string line) {
         else{
             outgoingBytes_+=line.size();
             outgoing_.push_back(std::move(line));
+            ++traffic_.sent;
         }
     }
     if(full){fail(L"the plugin exceeded its output queue budget",PluginError::capacity);return false;}
@@ -271,7 +280,7 @@ void PluginProcess::handle(const PluginMessage& message) {
         searchAnswer_=parsePluginSearch(message.body,reason);
         if(!searchAnswer_)fail(L"invalid search results: "+reason,PluginError::protocol);
     }else if(message.kind==PluginMessage::Kind::notification){
-        if(message.method==L"invalidate")invalidated_=true;
+        if(message.method==L"invalidate"){invalidated_=true;++traffic_.invalidations;}
         else if(message.method==L"log"&&message.body.HasKey(L"message")&&
             message.body.GetNamedValue(L"message").ValueType()==JsonValueType::String){
             std::wstring text{message.body.GetNamedString(L"message")};
@@ -295,8 +304,9 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
     if(cancel_.stop_requested())return std::nullopt;
     nextId_=nextId_>=searchIdBase-1?1:nextId_+1;
     const int id=nextId_;
+    const auto asked=std::chrono::steady_clock::now();
     if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running",PluginError::exited);return std::nullopt;}
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
+    const auto deadline=asked+std::chrono::milliseconds(timeout);
     for(;;){
         // Checked here too: the wait below does not time out while other messages keep arriving.
         if(std::chrono::steady_clock::now()>=deadline){fail(L"the plugin did not answer in time",PluginError::timeout);return std::nullopt;}
@@ -318,6 +328,7 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
             incoming_.pop_front();
             incomingBytes_-=line.size();
         }
+        ++traffic_.received;
         const auto message=parsePluginMessage(line);
         if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return std::nullopt;}
         const bool ours=message->id==id&&(message->kind==PluginMessage::Kind::response||
@@ -330,6 +341,9 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
             }
             handle(*message);continue;
         }
+        // Starting up is not a response time: it is mostly Windows loading the program.
+        if(method!=L"initialize")traffic_.responses.add(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-asked).count()));
         if(message->kind==PluginMessage::Kind::failure){
             // The child controls message/data. Use only the numeric code in diagnostics.
             const auto code=static_cast<int>(message->body.GetNamedNumber(L"code"));
@@ -356,6 +370,7 @@ void PluginProcess::drain() {
             incoming_.pop_front();
             incomingBytes_-=line.size();
         }
+        ++traffic_.received;
         const auto message=parsePluginMessage(line);
         if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return;}
         handle(*message);
@@ -488,6 +503,31 @@ bool PluginProcess::takeInvalidated() {
 std::vector<std::wstring> PluginProcess::takeLog() {
     drain();
     return std::exchange(log_,{});
+}
+
+std::optional<PluginResources> PluginProcess::resources() const {
+    if(!job_||!running())return std::nullopt;
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION times{};
+    if(!QueryInformationJobObject(job_,JobObjectBasicAccountingInformation,&times,sizeof(times),nullptr))
+        return std::nullopt;
+    PluginResources result;
+    result.cpuTime=static_cast<uint64_t>(times.TotalUserTime.QuadPart)+static_cast<uint64_t>(times.TotalKernelTime.QuadPart);
+    // Room for more than the process limit, so that a process that is just leaving does not fail the call.
+    struct { JOBOBJECT_BASIC_PROCESS_ID_LIST list; ULONG_PTR more[31]; } ids{};
+    if(!QueryInformationJobObject(job_,JobObjectBasicProcessIdList,&ids,sizeof(ids),nullptr)&&
+        GetLastError()!=ERROR_MORE_DATA)return result;
+    for(DWORD i=0;i<ids.list.NumberOfProcessIdsInList&&i<32;++i){
+        const HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,
+            static_cast<DWORD>(ids.list.ProcessIdList[i]));
+        if(!process)continue; // It has just left.
+        PROCESS_MEMORY_COUNTERS_EX memory{sizeof(memory)};
+        if(GetProcessMemoryInfo(process,reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),sizeof(memory))){
+            result.memory+=memory.PrivateUsage;
+            ++result.processes;
+        }
+        CloseHandle(process);
+    }
+    return result;
 }
 
 void PluginProcess::stop() {

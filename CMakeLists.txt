@@ -313,6 +313,15 @@ if(BUILD_TESTING)
     src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
+  # Per-plugin measurement, stopping and the CPU cap, with the same test plugin.
+  add_executable(PluginMetricsScenario tests/PluginMetricsScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginMetricsScenario PRIVATE shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginMetricsScenario PluginTestProcess)
+  add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginMetrics/$<CONFIG>")
+  set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # The views plugins describe: parsing, limits, the SDK builder and layout.
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -347,7 +356,7 @@ if(BUILD_TESTING)
   add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
   set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
-  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
       LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)

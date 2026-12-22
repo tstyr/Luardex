@@ -61,6 +61,10 @@ void App::serviceChanged(WPARAM reason) {
 void App::timer(UINT_PTR id) {
     switch(id) {
     case animationTimer:animate();break;
+    case gridBarTimer:
+        KillTimer(bar,gridBarTimer);
+        fadeGridBar(0);
+        break;
     case dockPreviewTimer:
         updateDockHover();
         if(dockUi.previewDue&&ticks()>=dockUi.previewDue){
@@ -73,6 +77,7 @@ void App::timer(UINT_PTR id) {
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
+    case pluginUsageTimer:updatePluginUsage();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;
@@ -787,7 +792,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
-            stopGridScroll();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
+            stopGridScroll();stopLauncherFades();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();

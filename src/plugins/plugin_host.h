@@ -1,5 +1,6 @@
 #pragma once
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_metrics.h"
 #include "plugins/plugin_protocol.h"
 #include "plugins/plugin_view.h"
 #include <condition_variable>
@@ -27,6 +28,9 @@ struct PluginLimits {
     size_t queuedLines{256};                 // More unread messages than this ends the plugin.
     size_t memoryBytes{256ull*1024*1024};    // Per process.
     DWORD processes{4};                      // The plugin and what it starts.
+    // Of all processors together, as a hard cap on the plugin and what it starts, so that a runaway one
+    // leaves the rest of the computer usable. 0 leaves it free.
+    DWORD cpuPercent{25};
 };
 
 class PluginProcess {
@@ -71,6 +75,9 @@ public:
     DWORD processId() const { return pid_; }
     const std::wstring& sdkVersion() const { return sdkVersion_; } // What the plugin said; empty for old SDKs.
     bool takeInvalidated(); // The plugin asked to be rendered again.
+    const PluginTraffic& traffic() const { return traffic_; }
+    std::optional<PluginResources> resources() const; // Empty when it is not running.
+    bool cpuLimited() const { return cpuLimited_; }   // False when Windows refused the cap.
     std::vector<std::wstring> takeLog();
     std::wstring error() const;
     PluginError errorCode() const;
@@ -100,7 +107,8 @@ private:
     static constexpr int searchIdBase=1<<30;
     int nextSearchId_{searchIdBase},searchId_{}; // searchId_ is 0 while no answer is awaited.
     std::optional<std::vector<PluginSearchResult>> searchAnswer_;
-    bool invalidated_{},started_{},asked_{};
+    bool invalidated_{},started_{},asked_{},cpuLimited_{};
+    PluginTraffic traffic_;
     HANDLE arrival_{};
     std::vector<std::wstring> log_;
     mutable std::mutex mutex_;

@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/tool/launcher_layout.h"
+#include "app/tool/launcher_motion.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
@@ -596,7 +597,7 @@ private:
     struct GridPicture {
         HBITMAP bitmap{};
         UINT state{};
-        bool hover{};
+        double level{};
         GridPicture()=default;
         GridPicture(const GridPicture&)=delete;
         GridPicture& operator=(const GridPicture&)=delete;
@@ -605,6 +606,30 @@ private:
     std::unordered_map<HWND,GridPicture> gridPictures;
     void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
     void paintGridTile(const DRAWITEMSTRUCT& item);
+    // Hover and press levels, and the focus of the search field, for the controls that are away from rest.
+    struct ControlFade {
+        double level{}, target{};
+        std::chrono::steady_clock::time_point last;
+    };
+    std::unordered_map<HWND,ControlFade> launcherFades;
+    double launcherLevel(HWND control,double target);
+    void repaintLauncherControl(HWND control);
+    // The old content of the list fades out over the new one, in a window that lets the mouse through.
+    ui::Crossfade gridFade;
+    std::optional<std::chrono::steady_clock::time_point> gridFadeStarted; // Empty until its first frame.
+    int gridFadeOffset{};
+    void beginGridFade();
+    void endGridFade();
+    // The scroll bar shows while it is used and then fades away.
+    double gridBarLevel{},gridBarTarget{};
+    std::chrono::steady_clock::time_point gridBarFrame;
+    bool gridBarStays{}; // Windows or high contrast asks for scroll bars that do not hide.
+    void showGridBar();
+    void fadeGridBar(double target);
+    bool launcherFading() const;
+    void animateLauncherFades();
+    void finishLauncherFades();
+    void stopLauncherFades();
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
     std::optional<std::chrono::steady_clock::time_point> launcherStarted;
@@ -631,8 +656,9 @@ private:
     bool contextLauncher(HWND item,POINT position);
     bool gridMotionEnabled() const;
     COLORREF launcherBackground() const;
+    COLORREF launcherFace(COLORREF under,double level) const;
     void drawLauncher(HDC dc,RECT area);
-    void drawGridItem(const DRAWITEMSTRUCT& item);
+    void drawGridItem(const DRAWITEMSTRUCT& item,double level);
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
@@ -988,6 +1014,7 @@ private:
     bool handleWeatherSettings(int id,SettingsChange& change);
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
+    void updatePluginUsage(); // Refreshes the plugin page's figures, and ends the measuring once it is gone.
     bool handlePluginWidgetSettings(int id,SettingsChange& change);
     void addDeskWidget(const std::wstring& plugin,const PluginWidget& widget);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
