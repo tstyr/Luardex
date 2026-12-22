@@ -2,12 +2,16 @@
 #include "plugins/plugin_host.h"
 #include <atomic>
 #include <functional>
+#include <map>
 
 // The coordinator discovers enabled IDs. Each running generation has its own process owner.
 namespace dx {
 inline constexpr size_t pluginMaxRunning=8;
 
 inline constexpr size_t pluginWidgetsShown=8; // Across all plugins.
+
+// The phase of a plugin that the user stopped: it is not running, and that is not a failure.
+inline constexpr wchar_t pluginStoppedPhase[]=L"stopped";
 
 enum class PluginState { starting, running, failed };
 // A widget on screen, as the app asks for it.
@@ -82,6 +86,11 @@ public:
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
+    // Stops an enabled plugin without turning it off. It stays stopped until restart() or retry().
+    void stop(std::wstring id);
+    // While on, each running plugin is measured once a second. While off, nothing is read and nothing wakes for it.
+    void setMonitoring(bool on);
+    std::vector<PluginUsage> usage() const; // One for each enabled id, in their order.
     void press(std::wstring id,std::wstring button,uint64_t generation=0); // Tells a running plugin that its button was pressed.
     void quit();    // Begins stopping and returns at once; changed is not called afterwards.
     // One panel is open at a time; opening another closes it. The request stays across a restart of the
@@ -122,7 +131,11 @@ private:
     std::vector<PluginStatus> status_;
     struct Press { uint64_t generation; std::wstring button; };
     std::vector<Press> pressed_;
-    std::vector<std::wstring> restart_;
+    std::vector<std::wstring> restart_,stop_;
+    // What is counted for an id across its restarts, and the newest measurement of it.
+    struct Record { PluginUsage usage; uint64_t messagesBefore{}; ULONGLONG startedAt{}; };
+    std::map<std::wstring,Record> records_;
+    bool monitoring_{},monitoringDirty_{};
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
     struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };

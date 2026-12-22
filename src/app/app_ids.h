@@ -40,6 +40,7 @@ inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
@@ -55,6 +56,8 @@ inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginV
 // One per widget listed on the plugin page: put it on the desktop, show it there, edit its own settings.
 inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEdit=924, pluginWidgetRowLimit=32;
 inline constexpr int pluginWidgetArrange=956;
+// Stopping one plugin, and the text of what each uses; pluginListLimit rows each.
+inline constexpr int pluginStop=960, pluginUsageText=992;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
