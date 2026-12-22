@@ -1,4 +1,5 @@
 #include "plugins/plugin_host.h"
+#include "plugins/plugin_package.h"
 
 #include <iostream>
 #include <optional>
@@ -8,19 +9,23 @@ using namespace dx;
 using namespace winrt::Windows::Data::Json;
 
 struct Options {
-    fs::path folder;
+    fs::path folder,out,package;
     std::wstring action,query;
-    bool smoke{},json{},expectChange{};
+    bool smoke{},json{},expectChange{},pack{},inspect{};
 };
 std::optional<Options> parse(int argc,wchar_t** argv) {
     if(argc<2)return std::nullopt;
     const std::wstring_view mode=argv[1];
-    if(mode!=L"validate"&&mode!=L"smoke")return std::nullopt;
+    if(mode!=L"validate"&&mode!=L"smoke"&&mode!=L"pack"&&mode!=L"inspect")return std::nullopt;
     Options options;
     options.smoke=mode==L"smoke";
+    options.pack=mode==L"pack";
+    options.inspect=mode==L"inspect";
     for(int index=2;index<argc;++index){
         const std::wstring_view key=argv[index];
-        if(key==L"--plugin-dir"&&options.folder.empty()&&index+1<argc)options.folder=argv[++index];
+        if(key==L"--plugin-dir"&&!options.inspect&&options.folder.empty()&&index+1<argc)options.folder=argv[++index];
+        else if(key==L"--out"&&options.pack&&options.out.empty()&&index+1<argc)options.out=argv[++index];
+        else if(key==L"--package"&&options.inspect&&options.package.empty()&&index+1<argc)options.package=argv[++index];
         else if(key==L"--json"&&!options.json)options.json=true;
         else if(options.smoke&&key==L"--action"&&options.action.empty()&&index+1<argc){
             options.action=argv[++index];
@@ -31,7 +36,9 @@ std::optional<Options> parse(int argc,wchar_t** argv) {
         }else if(options.smoke&&key==L"--expect-change"&&!options.expectChange)options.expectChange=true;
         else return std::nullopt;
     }
-    if(options.folder.empty()||(options.expectChange&&options.action.empty()))return std::nullopt;
+    if(options.inspect)return options.package.empty()?std::nullopt:std::optional{options};
+    if(options.folder.empty()||(options.pack&&options.out.empty())||
+        (options.expectChange&&options.action.empty()))return std::nullopt;
     return options;
 }
 
@@ -80,7 +87,37 @@ struct Event {
     ~Event(){if(value)CloseHandle(value);}
 };
 
+int pack(const Options& options,Report& report) {
+    std::wstring error;
+    if(!packPlugin(options.folder,options.out,error)){
+        report.step(L"pack",L"package",error);
+        return 3;
+    }
+    report.step(L"pack",L"ok",options.out.filename().wstring());
+    return 0;
+}
+// Unpacks into a temporary folder, reports what is inside and removes it. Nothing is run or installed.
+int inspect(const Options& options,Report& report) {
+    std::error_code status;
+    const auto staging=fs::temp_directory_path(status)/(L"LuardexPluginTool-"+std::to_wstring(GetCurrentProcessId()));
+    std::wstring error=L"No temporary folder is available.";
+    const auto package=status?std::nullopt:openPluginPackage(options.package,{},staging,error);
+    if(!package){
+        fs::remove(staging,status);
+        report.step(L"inspect",L"package",error);
+        return 3;
+    }
+    const auto& manifest=package->manifest;
+    report.step(L"inspect",L"ok",manifest.id+L" "+manifest.version+L" ("+manifest.name+L")");
+    report.step(L"sha256",L"ok",package->sha256);
+    report.step(L"declaration",L"ok",describePluginDeclaration(manifest));
+    discardPluginPackage(*package);
+    fs::remove(staging,status);
+    return 0;
+}
 int run(const Options& options,Report& report) {
+    if(options.pack)return pack(options,report);
+    if(options.inspect)return inspect(options,report);
     const auto loaded=loadPluginManifest(options.folder);
     if(!loaded.manifest){
         report.step(L"validate",L"manifest",loaded.error);
@@ -222,7 +259,8 @@ int wmain(int argc,wchar_t** argv) {
     if(!options){
         const bool json=std::any_of(argv+1,argv+argc,[](const wchar_t* arg){return std::wstring_view(arg)==L"--json";});
         report.step(L"arguments",L"usage",
-            L"LuardexPluginTool (validate|smoke) --plugin-dir FOLDER [--json] [--action ID [--expect-change]]");
+            L"LuardexPluginTool (validate|smoke) --plugin-dir FOLDER [--json] [--action ID [--expect-change]] | "
+            L"pack --plugin-dir FOLDER --out FILE [--json] | inspect --package FILE [--json]");
         return report.print(2,json);
     }
     const auto result=run(*options,report);

@@ -41,7 +41,8 @@ struct Config {
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};
-    static Config load(bool safe);
+    // problem: set when a settings file exists but could not be used as it is.
+    static Config load(bool safe,std::wstring_view* problem=nullptr);
     // Reads settings.json or its backup from directory; load() logs the reported problem.
     static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr);
     bool save() const;

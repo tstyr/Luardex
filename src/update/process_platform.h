@@ -1,13 +1,8 @@
 #pragma once
 #include "update/apply.h"
+#include "update/shared.h"
 
 namespace dx::update {
-// The health signal: the updater creates the event, starts the program with its name's token after
-// healthOption, and the program sets it once it has started up and its message loop answers.
-inline constexpr wchar_t healthOption[] = L"--update-health";
-std::wstring healthEventName(const std::wstring& token);
-bool healthToken(const std::wstring& token); // 32 lower case hexadecimal digits.
-
 struct PlatformOptions {
     Layout layout;
     std::wstring windowClass; // The main window of the application.

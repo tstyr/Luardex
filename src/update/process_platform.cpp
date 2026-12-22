@@ -56,12 +56,6 @@ HWND windowOf(DWORD process, const std::wstring& windowClass) {
     return nullptr;
 }
 }
-std::wstring healthEventName(const std::wstring& token) { return L"Local\\Luardex.Health." + token; }
-bool healthToken(const std::wstring& token) {
-    return token.size() == 32 && std::all_of(token.begin(), token.end(), [](wchar_t c) {
-        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
-    });
-}
 void appendArgument(std::wstring& command, const std::wstring& argument) {
     if (!command.empty()) command += L' ';
     if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring::npos) {

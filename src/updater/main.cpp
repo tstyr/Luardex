@@ -16,9 +16,6 @@ namespace {
 using namespace dx;
 using namespace dx::update;
 
-constexpr wchar_t updaterMutex[] = L"Local\\Luardex.Updater";
-constexpr wchar_t cancelEvent[] = L"Local\\Luardex.Updater.Cancel";
-
 fs::path ownPath() {
     std::wstring path(32768, L'\0');
     path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
