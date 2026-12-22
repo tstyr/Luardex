@@ -321,7 +321,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg))return true;
         if(mixerKey(msg))return true;
         if(listKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){

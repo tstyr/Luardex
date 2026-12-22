@@ -91,7 +91,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         app.cfg=Config::load(app.safe,&settingsProblem);
         app.settingsDamaged=!settingsProblem.empty();
         if(!app.reviewAssets.empty()){
-            app.cfg.gallery.clear();app.cfg.video.clear();app.cfg.image.clear();
+            app.cfg.gallery.clear();app.cfg.wallpaperHistory.clear();app.cfg.video.clear();app.cfg.image.clear();
             app.cfg.notificationAccess=false;app.cfg.persistNotices=false;app.noTaskbar=true;
             std::error_code error;
             for(const auto& file:fs::directory_iterator(app.reviewAssets,error)){
@@ -99,6 +99,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
                     app.cfg.gallery.push_back(file.path().wstring());
                 if(app.cfg.gallery.size()==12)break;
             }
+            app.cfg.wallpaperHistory=app.cfg.gallery;
         }
         if(app.softMaterial)app.cfg.glass=false;
         if(!app.testCity.empty()){app.cfg.city=app.testCity;app.cfg.weatherBar=true;}
