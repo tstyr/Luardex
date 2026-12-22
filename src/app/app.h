@@ -253,6 +253,7 @@ private:
         int dragGrab{};
         bool dragVisual{};
         ULONGLONG dragFrame{};
+        int lifted{-1}; // The button that was raised above the others by a drag; it paints what it covers.
         int hovered{-1};
         ULONGLONG previewDue{};
         int dragItem{-1};
@@ -573,6 +574,7 @@ private:
     };
     void drawButton(const DRAWITEMSTRUCT& item,HWND parent);
     void drawDockButton(const ButtonPaint& paint);
+    void paintDockBeneath(const ButtonPaint& paint);
     void drawBarButton(const ButtonPaint& paint);
     void drawPluginButton(const ButtonPaint& paint);
     void drawWeatherButton(const ButtonPaint& paint);

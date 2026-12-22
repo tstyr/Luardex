@@ -110,7 +110,7 @@ void App::refreshWindows() {
         // A pressed button goes away with the others and gets no release, and its index may name another app.
         dockUi.dragItem=-1;
         if(std::exchange(dockUi.dragActive,false))dockUi.menuOpen=false;
-        dockUi.dragVisual=false;dockUi.shift.clear();
+        dockUi.dragVisual=false;dockUi.shift.clear();dockUi.lifted=-1;
         for (HWND hwnd:dockChildren)DestroyWindow(hwnd);
         dockChildren.clear();
         dockChildren.push_back(button(dock,L"アプリ一覧",dockId,0,0,0));
@@ -167,6 +167,9 @@ void App::placeDockButton(size_t button) {
 }
 void App::placeDockButtons() {
     for(size_t i=0;i<dockChildren.size();++i)placeDockButton(i);
+    // What the raised button shows of its neighbours depends on where they are, so it paints again.
+    if(dockUi.lifted>0&&static_cast<size_t>(dockUi.lifted)<dockChildren.size())
+        InvalidateRect(dockChildren[dockUi.lifted],nullptr,FALSE);
 }
 // The last slot the dragged app may take: a pinned app can only be moved among the pinned ones.
 int App::dockDragLimit() const {
@@ -190,6 +193,7 @@ void App::beginDockDrag(HWND grabbed) {
     for(size_t i=0;i<dockUi.shift.size();++i)dockUi.shift[i]=dockSlideOffset(i);
     dockUi.slide.clear();dockUi.slideStarted=0;
     dockUi.dragFrame=ticks();
+    dockUi.lifted=dockUi.dragItem;
     SetTimer(bar,dockTimer,10,nullptr);
 }
 void App::moveDockDrag() {
@@ -607,6 +611,27 @@ void App::reorderDock(int from,int to) {
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();
 }
 
+// The raised button covers parts of its neighbours. Every button paints on one keyed surface, so the key
+// colour it fills with would cut holes in them: it draws the covered parts again, and then itself.
+void App::paintDockBeneath(const ButtonPaint& paint) {
+    const auto at=paint.id-dockId;
+    RECT own{};
+    if(at<0||static_cast<size_t>(at)>=dockChildren.size()||!GetWindowRect(dockChildren[at],&own))return;
+    for(size_t other=0;other<dockChildren.size();++other){
+        RECT area{},shared{};
+        if(static_cast<int>(other)==at||!GetWindowRect(dockChildren[other],&area)||!IntersectRect(&shared,&own,&area))continue;
+        const int saved=SaveDC(paint.dc);
+        IntersectClipRect(paint.dc,shared.left-own.left,shared.top-own.top,shared.right-own.left,shared.bottom-own.top);
+        SetViewportOrgEx(paint.dc,area.left-own.left,area.top-own.top,nullptr);
+        auto beneath=paint;
+        beneath.rect={0,0,width(area),height(area)};
+        beneath.id=dockId+static_cast<int>(other);
+        beneath.hover=false;
+        drawDockButton(beneath);
+        RestoreDC(paint.dc,saved);
+    }
+}
+
 void App::drawDockButton(const ButtonPaint& paint) {
     const auto& c=paint.colors;
     const auto& r=paint.rect;
@@ -614,6 +639,7 @@ void App::drawDockButton(const ButtonPaint& paint) {
     const auto id=paint.id;
     const auto isHover=paint.hover;
     const auto at=id-dockId;
+    if(at>0&&at==dockUi.lifted)paintDockBeneath(paint);
     const auto scale=at>=0&&static_cast<size_t>(at)<dockUi.magnification.size()?dockUi.magnification[at]:0.0;
     const int size=std::clamp(p(ui::dockIcon)+static_cast<int>(std::lround(p(ui::dockIconHover-ui::dockIcon)*scale)),p(14),std::max(p(14),width(r)-p(3)));
     const int mid=width(r)/2,bottom=height(r)-p(2);
