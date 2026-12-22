@@ -1,0 +1,219 @@
+#pragma once
+// Builds the view a plugin asks the host to draw: {"view": node}. The host checks the same limits.
+// No surface of the current app shows views yet; see docs/plugin-protocol.md.
+#include "luardex_wire.h"
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+namespace luardex {
+struct Row {
+    std::wstring_view id, title, detail = {};
+    wchar_t glyph = 0;
+};
+
+// A container of parts. column(), row(), card() and group() give the container they added, to fill in turn.
+// Every call throws std::invalid_argument for what the host would refuse.
+class View {
+    using Json = winrt::Windows::Data::Json::JsonObject;
+    using List = winrt::Windows::Data::Json::JsonArray;
+    using Value = winrt::Windows::Data::Json::JsonValue;
+
+public:
+    View() : shared_(std::make_shared<Shared>()), children_(), depth_(1) {
+        Json root;
+        set(root, L"type", L"column");
+        root.SetNamedValue(L"children", children_);
+        shared_->root = root;
+        shared_->nodes = 1;
+    }
+
+    View column() { return container(L"column", {}); }
+    View row() { return container(L"row", {}); }
+    View card() { return container(L"card", {}); }
+    View group(std::wstring_view title = {}) { return container(L"group", title); }
+
+    // style: "body", "strong" or "title". color: "#RRGGBB" or empty for the theme's text.
+    View& text(std::wstring_view value, std::wstring_view style = {}, std::wstring_view color = {}) {
+        require(wire::itemText(value, wire::textUnits), "invalid text");
+        require(style.empty() || style == L"body" || style == L"strong" || style == L"title", "invalid style");
+        checkColor(color);
+        auto node = add(L"text");
+        set(node, L"text", value);
+        if (!style.empty()) set(node, L"style", style);
+        tint(node, color);
+        return *this;
+    }
+    View& label(std::wstring_view value) {
+        require(wire::itemText(value, wire::textUnits), "invalid label");
+        auto node = add(L"label");
+        set(node, L"text", value);
+        return *this;
+    }
+    View& number(double value, std::wstring_view unit = {}, std::wstring_view color = {}) {
+        require(finite(value), "number out of range");
+        require(unit.empty() || wire::itemText(unit, wire::unitUnits), "invalid unit");
+        checkColor(color);
+        auto node = add(L"number");
+        set(node, L"value", value);
+        if (!unit.empty()) set(node, L"unit", unit);
+        tint(node, color);
+        return *this;
+    }
+    View& icon(wchar_t glyph, std::wstring_view color = {}) {
+        require(iconGlyph(glyph), "invalid icon glyph");
+        checkColor(color);
+        auto node = add(L"icon");
+        set(node, L"glyph", std::wstring_view(&glyph, 1));
+        tint(node, color);
+        return *this;
+    }
+    // tone: "neutral", "accent", "warning" or "danger".
+    View& badge(std::wstring_view value, std::wstring_view tone = {}) {
+        require(wire::itemText(value, wire::labelUnits), "invalid badge");
+        require(tone.empty() || tone == L"neutral" || tone == L"accent" || tone == L"warning" || tone == L"danger",
+            "invalid tone");
+        auto node = add(L"badge");
+        set(node, L"text", value);
+        if (!tone.empty()) set(node, L"tone", tone);
+        return *this;
+    }
+    View& separator() {
+        add(L"separator");
+        return *this;
+    }
+    View& spacer(int size = 8) {
+        require(size >= 0 && size <= wire::viewSpacer, "invalid spacer size");
+        auto node = add(L"spacer");
+        set(node, L"size", static_cast<double>(size));
+        return *this;
+    }
+    // value: 0 to 1.
+    View& progress(double value, std::wstring_view label = {}) {
+        require(std::isfinite(value) && value >= 0 && value <= 1, "progress is not between 0 and 1");
+        require(label.empty() || wire::itemText(label, wire::labelUnits), "invalid progress label");
+        auto node = add(L"progress");
+        set(node, L"value", value);
+        if (!label.empty()) set(node, L"label", label);
+        return *this;
+    }
+    View& button(std::wstring_view id, std::wstring_view label, wchar_t glyph = 0, bool disabled = false) {
+        require(!glyph || iconGlyph(glyph), "invalid icon glyph");
+        auto node = input(L"button", id, label, disabled);
+        if (glyph) set(node, L"glyph", std::wstring_view(&glyph, 1));
+        return *this;
+    }
+    View& toggle(std::wstring_view id, std::wstring_view label, bool value, bool disabled = false) {
+        auto node = input(L"toggle", id, label, disabled);
+        node.SetNamedValue(L"value", Value::CreateBooleanValue(value));
+        return *this;
+    }
+    // step 0: a hundredth of the range.
+    View& slider(std::wstring_view id, std::wstring_view label, double value, double minimum, double maximum,
+        double step = 0, bool disabled = false) {
+        require(finite(value) && finite(minimum) && finite(maximum) && minimum < maximum && value >= minimum &&
+            value <= maximum, "invalid slider range");
+        require(step >= 0 && step <= maximum - minimum && (!step || (maximum - minimum) / step <= wire::sliderSteps),
+            "invalid slider step");
+        auto node = input(L"slider", id, label, disabled);
+        set(node, L"value", value);
+        set(node, L"min", minimum);
+        set(node, L"max", maximum);
+        if (step) set(node, L"step", step);
+        return *this;
+    }
+    View& list(std::wstring_view id, std::wstring_view label, const std::vector<Row>& rows,
+        std::wstring_view selected = {}, bool disabled = false) {
+        require(rows.size() <= wire::listEntries && shared_->entries + rows.size() <= wire::viewEntries,
+            "too many list rows");
+        std::set<std::wstring> seen;
+        List items;
+        for (const auto& row : rows) {
+            require(wire::buttonId(row.id) && seen.emplace(row.id).second, "invalid or repeated row id");
+            require(wire::itemText(row.title, wire::textUnits), "invalid row title");
+            require(row.detail.empty() || wire::itemText(row.detail, wire::textUnits), "invalid row detail");
+            require(!row.glyph || iconGlyph(row.glyph), "invalid icon glyph");
+            Json item;
+            set(item, L"id", row.id);
+            set(item, L"title", row.title);
+            if (!row.detail.empty()) set(item, L"detail", row.detail);
+            if (row.glyph) set(item, L"glyph", std::wstring_view(&row.glyph, 1));
+            items.Append(item);
+        }
+        require(selected.empty() || seen.contains(std::wstring(selected)), "the chosen row is not in the list");
+        auto node = input(L"list", id, label, disabled);
+        node.SetNamedValue(L"items", items);
+        if (!selected.empty()) set(node, L"selected", selected);
+        shared_->entries += rows.size();
+        return *this;
+    }
+
+    // The render result for the whole tree, from any of its containers.
+    Json result() const {
+        Json result;
+        result.SetNamedValue(L"view", shared_->root);
+        return result;
+    }
+
+private:
+    struct Shared {
+        Json root{nullptr};
+        std::set<std::wstring> ids;
+        size_t nodes{}, entries{};
+    };
+    View(std::shared_ptr<Shared> shared, List children, int depth)
+        : shared_(std::move(shared)), children_(std::move(children)), depth_(depth) {}
+
+    static void require(bool ok, const char* what) {
+        if (!ok) throw std::invalid_argument(what);
+    }
+    static bool finite(double value) { return std::isfinite(value) && std::abs(value) <= wire::viewMagnitude; }
+    static bool iconGlyph(wchar_t glyph) { return glyph >= 0xE000 && glyph <= 0xF8FF; }
+    static void set(Json& node, const wchar_t* key, std::wstring_view value) {
+        node.SetNamedValue(key, Value::CreateStringValue(winrt::hstring(value)));
+    }
+    static void set(Json& node, const wchar_t* key, double value) {
+        node.SetNamedValue(key, Value::CreateNumberValue(value));
+    }
+    // Checked before a part is added, so that a refused call leaves the view as it was.
+    static void checkColor(std::wstring_view color) {
+        require(color.empty() || wire::color(color).has_value(), "invalid color");
+    }
+    static void tint(Json& node, std::wstring_view color) {
+        if (!color.empty()) set(node, L"color", color);
+    }
+    Json add(const wchar_t* type) {
+        require(depth_ < wire::viewDepth, "the view is nested too deeply");
+        require(shared_->nodes < wire::viewNodes, "the view has too many parts");
+        Json node;
+        set(node, L"type", type);
+        children_.Append(node);
+        ++shared_->nodes;
+        return node;
+    }
+    Json input(const wchar_t* type, std::wstring_view id, std::wstring_view label, bool disabled) {
+        require(wire::buttonId(id), "invalid id");
+        require(wire::itemText(label, wire::labelUnits), "invalid label");
+        require(!shared_->ids.contains(std::wstring(id)), "two parts have the same id");
+        auto node = add(type);
+        shared_->ids.emplace(id);
+        set(node, L"id", id);
+        set(node, L"label", label);
+        if (disabled) node.SetNamedValue(L"disabled", Value::CreateBooleanValue(true));
+        return node;
+    }
+    View container(const wchar_t* type, std::wstring_view title) {
+        require(title.empty() || wire::itemText(title, wire::labelUnits), "invalid group title");
+        auto node = add(type);
+        if (!title.empty()) set(node, L"title", title);
+        List children;
+        node.SetNamedValue(L"children", children);
+        return View(shared_, children, depth_ + 1);
+    }
+
+    std::shared_ptr<Shared> shared_;
+    List children_;
+    int depth_;
+};
+}
