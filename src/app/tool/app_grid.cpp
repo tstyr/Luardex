@@ -146,7 +146,7 @@ void App::positionGrid() {
             if(windowText(button)!=gridRecent[i].name)SetWindowTextW(button,gridRecent[i].name.c_str());
             const int from=w*i/recentCount, to=w*(i+1)/recentCount;
             place(button,left+from,p(recentTop),to-from-p(6),p(recentHeight));
-        }else if(button&&IsWindowVisible(button))ShowWindow(button,SW_HIDE);
+        }else if(button&&(GetWindowLongPtrW(button,GWL_STYLE)&WS_VISIBLE))ShowWindow(button,SW_HIDE);
     }
     const int filterWidth=std::min(p(150),w/3), orderWidth=std::min(p(150),w/3);
     place(byId(gridFilterId),left,chrome,filterWidth,row);
@@ -165,11 +165,17 @@ void App::positionGrid() {
     gridLayout=launcher::measure(viewportWidth,viewportHeight,p(104),rowHeight,gridMatches.size(),cfg.launcherList);
     place(gridViewport,left,viewportTop,viewportWidth,viewportHeight);
     place(gridScroll,right-gutter,viewportTop,gutter,viewportHeight,gridLayout.maximum()>0);
+    // A new tile starts with its name, in its place: showGridOffset() then has nothing left to change on it.
+    const auto first=gridLayout.first(gridOffset),last=gridLayout.last(gridOffset);
     while(gridButtons.size()<gridLayout.poolSize()){
-        const auto slot=gridButtons.size();
-        const auto tile=child(gridViewport,L"BUTTON",L"",gridItemId+static_cast<int>(slot),
-            0,0,1,1,BS_OWNERDRAW|WS_TABSTOP,false);
+        const auto slot=gridButtons.size(), item=first+slot;
+        const bool used=item<last;
+        const auto bounds=used?gridLayout.bounds(item,gridOffset):RECT{0,0,1,1};
+        const auto tile=CreateWindowExW(0,L"BUTTON",used?gridMatches[item].name.c_str():L"",
+            WS_CHILD|BS_OWNERDRAW|WS_TABSTOP|(used?WS_VISIBLE:0),bounds.left,bounds.top,width(bounds),height(bounds),
+            gridViewport,reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(slot))),instance(),nullptr);
         if(!tile)break;
+        SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
         SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
         gridButtons.push_back(tile);
         if(gridTooltip){
@@ -269,6 +275,11 @@ void App::showGridOffset(int offset) {
         const bool shown=(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE)!=0;
         if(!show&&!shown)continue;
         const auto bounds=gridLayout.bounds(gridFirst+slot,gridOffset);
+        RECT placed{};
+        if(show&&shown&&GetWindowRect(tile,&placed)){
+            MapWindowPoints(nullptr,gridViewport,reinterpret_cast<POINT*>(&placed),2);
+            if(EqualRect(&placed,&bounds))continue;
+        }
         const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
         if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
         else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
@@ -304,6 +315,19 @@ void App::queueGridImages() {
     const auto last=std::min(gridMatches.size(),gridFirst+results.size()+gridLayout.columns);
     for(auto at=first;at<last;++at)add(gridMatches[at]);
     index.work.notify_one();
+}
+
+// Icons arrive one after another. Repainting every tile for each of them kept this thread busy for
+// hundreds of milliseconds, so only the tiles that show one of them are painted again.
+void App::showGridImages(const std::vector<std::wstring>& arrived) {
+    const auto has=[&](const std::wstring& target){return std::find(arrived.begin(),arrived.end(),target)!=arrived.end();};
+    const auto shows=[&](const AppItem& item){
+        if(item.kind!=AppKind::folder)return has(item.target);
+        const auto group=gridFolderIcons.find(item.target);
+        return group!=gridFolderIcons.end()&&std::any_of(group->second.begin(),group->second.end(),has);
+    };
+    for(size_t at=0;at<results.size();++at)if(shows(results[at]))InvalidateRect(gridButtons[at],nullptr,FALSE);
+    for(size_t at=0;at<gridRecent.size();++at)if(shows(gridRecent[at]))InvalidateRect(gridRecentButtons[at],nullptr,FALSE);
 }
 
 void App::scrollGrid(int offset,bool animate) {

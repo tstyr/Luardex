@@ -659,7 +659,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
     case WM_WINDOWPOSCHANGED:
-        if(hwnd==tool&&tool&&!toolClosing)syncSurface(tool);
+        if(hwnd==tool&&tool)syncSurface(tool);
         break;
     case WM_HOTKEY:if(w==1)taskbar(false,true);else if(w==2)showTool(Tool::search);return 0;
     case ui::WM_SURFACE_HOVER: {
@@ -730,13 +730,13 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case appsReady:if(tool&&toolType!=Tool::settings)fillResults();return 0;
     case gridImagesReady:
         {
-            std::lock_guard lock(index.mutex);
-            index.imagesPosted=false;
-        }
-        if(tool&&toolType==Tool::apps)
-        {
-            for(size_t at=0;at<results.size();++at)InvalidateRect(gridButtons[at],nullptr,FALSE);
-            for(size_t at=0;at<gridRecent.size();++at)InvalidateRect(gridRecentButtons[at],nullptr,FALSE);
+            std::vector<std::wstring> arrived;
+            {
+                std::lock_guard lock(index.mutex);
+                index.imagesPosted=false;
+                arrived=std::exchange(index.arrived,{});
+            }
+            if(tool&&toolType==Tool::apps)showGridImages(arrived);
         }
         return 0;
     case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
@@ -775,7 +775,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
             gridScrollStarted=0;KillTimer(bar,launcherScrollTimer);gridMenuOpen=false;results.clear();
             galleryButtons.clear();
-            KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;toolClosing=false;
+            KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();
             if(async){
                 std::lock_guard lock(async->mutex);
