@@ -1,0 +1,267 @@
+// The view a plugin describes: what the host accepts and refuses, what the SDK builds, and where parts go.
+#include "../sdk/cpp/luardex_view.h"
+#include "plugins/plugin_view.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+using namespace dx;
+using winrt::Windows::Data::Json::JsonObject;
+
+namespace {
+void require(bool ok, const std::string& what) {
+    if (ok) return;
+    std::fprintf(stderr, "failed: %s\n", what.c_str());
+    std::exit(1);
+}
+
+// False for text Windows cannot read. It can also throw, as for a number too large for a double; the host
+// reads plugin lines in a way that catches that (wire::parse).
+bool read(const std::wstring& json, JsonObject& object) {
+    try {
+        return JsonObject::TryParse(json, object);
+    } catch (const winrt::hresult_error&) {
+        return false;
+    }
+}
+
+std::optional<ViewNode> parse(const std::wstring& json, std::wstring* error = nullptr) {
+    JsonObject object{nullptr};
+    if (!read(json, object)) return std::nullopt;
+    std::wstring reason;
+    auto view = parsePluginView(object, reason);
+    require(view.has_value() == reason.empty(), "a view comes with no error and a refusal with one");
+    if (error) *error = reason;
+    return view;
+}
+std::wstring column(const std::wstring& children) {
+    return L"{\"view\":{\"type\":\"column\",\"children\":[" + children + L"]}}";
+}
+std::wstring repeated(const std::wstring& item, size_t count) {
+    std::wstring result;
+    for (size_t i = 0; i < count; ++i) result += (i ? L"," : L"") + item;
+    return result;
+}
+std::wstring rows(size_t count) {
+    std::wstring result;
+    for (size_t i = 0; i < count; ++i)
+        result += (i ? L"," : L"") + std::wstring(L"{\"id\":\"r") + std::to_wstring(i) + L"\",\"title\":\"row\"}";
+    return result;
+}
+
+luardex::View everything() {
+    luardex::View view;
+    view.text(L"状態", L"title").label(L"補足").number(42.5, L"ms", L"#20C060").icon(L'\uE76E').badge(L"新着", L"accent")
+        .separator().spacer(4).progress(0.25, L"CPU");
+    auto row = view.row();
+    row.button(L"refresh", L"更新", L'\uE72C').button(L"stop", L"停止", 0, true);
+    auto card = view.card();
+    card.toggle(L"mute", L"ミュート", true).slider(L"level", L"音量", 30, 0, 100, 5);
+    view.group(L"ファイル").list(L"files", L"ファイル一覧", {{L"a", L"A.txt", L"1 KB", L'\uE8A5'}, {L"b", L"B.txt"}}, L"b");
+    return view;
+}
+
+size_t count(const ViewNode& node) {
+    size_t total = 1;
+    for (const auto& child : node.children) total += count(child);
+    return total;
+}
+const ViewNode* find(const ViewNode& node, std::wstring_view id) {
+    if (node.id == id) return &node;
+    for (const auto& child : node.children)
+        if (const auto* found = find(child, id)) return found;
+    return nullptr;
+}
+
+void checkRoundTrip() {
+    const auto built = everything();
+    const std::wstring text{built.result().Stringify()};
+    require(winrt::to_string(text).size() < luardex::wire::lineBytes, "the sample view fits in one line");
+    std::wstring error;
+    const auto view = parse(text, &error);
+    require(view.has_value(), "the host refused what the SDK built: " + winrt::to_string(error));
+    require(view->type == ViewType::column && count(*view) == 17, "every part arrives");
+    const auto* level = find(*view, L"level");
+    require(level && level->type == ViewType::slider && level->value == 30 && level->minimum == 0 &&
+        level->maximum == 100 && level->step == 5 && level->text == L"音量", "slider values");
+    const auto* mute = find(*view, L"mute");
+    require(mute && mute->on && !mute->disabled, "toggle value");
+    const auto* stop = find(*view, L"stop");
+    require(stop && stop->disabled, "disabled button");
+    const auto* files = find(*view, L"files");
+    require(files && files->entries.size() == 2 && files->selected == L"b" && files->entries[0].detail == L"1 KB" &&
+        files->entries[0].glyph == 0xE8A5 && files->entries[1].detail.empty(), "list rows");
+    require(view->children[2].color == RGB(0x20, 0xC0, 0x60) && view->children[0].style == ViewStyle::title &&
+        view->children[4].tone == ViewTone::accent, "styles");
+    require(parse(column(L""))->children.empty(), "an empty view");
+    require(parse(column(L"{\"type\":\"text\",\"text\":\"a\",\"animation\":{\"x\":1}}")).has_value(),
+        "a key this build does not know is skipped");
+    const auto plain = parse(column(L"{\"type\":\"slider\",\"id\":\"s\",\"label\":\"l\",\"value\":1,\"min\":0,\"max\":10}"));
+    require(plain && plain->children[0].step == 0.1, "the default step is a hundredth of the range");
+}
+
+void checkRefusals() {
+    const wchar_t* parts[] = {
+        L"1", L"null", L"[]", L"{}", L"{\"type\":1}", L"{\"type\":\"window\"}",
+        L"{\"type\":\"text\"}", L"{\"type\":\"text\",\"text\":\"\"}", L"{\"type\":\"text\",\"text\":\"a\\nb\"}",
+        L"{\"type\":\"text\",\"text\":\"a\",\"style\":\"huge\"}", L"{\"type\":\"text\",\"text\":\"a\",\"color\":\"red\"}",
+        L"{\"type\":\"number\",\"value\":\"1\"}", L"{\"type\":\"number\",\"value\":1e999}",
+        L"{\"type\":\"number\",\"value\":2000000000}",
+        L"{\"type\":\"icon\",\"glyph\":\"A\"}", L"{\"type\":\"icon\"}",
+        L"{\"type\":\"badge\",\"text\":\"a\",\"tone\":\"loud\"}",
+        L"{\"type\":\"spacer\",\"size\":65}", L"{\"type\":\"spacer\",\"size\":-1}", L"{\"type\":\"spacer\",\"size\":1.5}",
+        L"{\"type\":\"progress\",\"value\":1.5}", L"{\"type\":\"progress\"}",
+        L"{\"type\":\"button\",\"label\":\"a\"}", L"{\"type\":\"button\",\"id\":\"A\",\"label\":\"a\"}",
+        L"{\"type\":\"button\",\"id\":\"a\"}", L"{\"type\":\"button\",\"id\":\"a\",\"label\":\"a\",\"disabled\":1}",
+        L"{\"type\":\"toggle\",\"id\":\"a\",\"label\":\"a\"}",
+        L"{\"type\":\"toggle\",\"id\":\"a\",\"label\":\"a\",\"value\":\"on\"}",
+        L"{\"type\":\"slider\",\"id\":\"a\",\"label\":\"a\",\"value\":0,\"min\":0,\"max\":0}",
+        L"{\"type\":\"slider\",\"id\":\"a\",\"label\":\"a\",\"value\":2,\"min\":0,\"max\":1}",
+        L"{\"type\":\"slider\",\"id\":\"a\",\"label\":\"a\",\"value\":0,\"min\":0,\"max\":1,\"step\":0}",
+        L"{\"type\":\"slider\",\"id\":\"a\",\"label\":\"a\",\"value\":0,\"min\":0,\"max\":1,\"step\":2}",
+        L"{\"type\":\"slider\",\"id\":\"a\",\"label\":\"a\",\"value\":0,\"min\":0,\"max\":100000,\"step\":1}",
+        L"{\"type\":\"list\",\"id\":\"a\",\"label\":\"a\"}",
+        L"{\"type\":\"list\",\"id\":\"a\",\"label\":\"a\",\"items\":[{\"id\":\"x\"}]}",
+        L"{\"type\":\"list\",\"id\":\"a\",\"label\":\"a\",\"items\":[{\"id\":\"x\",\"title\":\"t\"},{\"id\":\"x\",\"title\":\"t\"}]}",
+        L"{\"type\":\"list\",\"id\":\"a\",\"label\":\"a\",\"items\":[],\"selected\":\"x\"}",
+        L"{\"type\":\"row\"}", L"{\"type\":\"row\",\"children\":{}}",
+        L"{\"type\":\"group\",\"title\":1,\"children\":[]}"};
+    for (const auto* part : parts) {
+        JsonObject object{nullptr};
+        require(read(column(part), object) || std::wstring_view(part).find(L"1e999") != std::wstring_view::npos,
+            "test JSON: " + winrt::to_string(part));
+        require(!parse(column(part)), "accepted: " + winrt::to_string(part));
+    }
+    require(!parse(L"{}") && !parse(L"{\"view\":[]}") && !parse(L"{\"items\":[]}"), "a result without a view");
+    const std::wstring twice = L"{\"type\":\"button\",\"id\":\"a\",\"label\":\"a\"}";
+    require(!parse(column(twice + L"," + twice)), "the same id twice");
+}
+
+void checkLimits() {
+    const std::wstring text = L"{\"type\":\"separator\"}";
+    require(parse(column(repeated(text, 63))).has_value() && !parse(column(repeated(text, 64))), "64 parts");
+    const auto nested = [](int depth) {
+        std::wstring inner = L"{\"type\":\"separator\"}";
+        for (int i = 2; i < depth; ++i) inner = L"{\"type\":\"column\",\"children\":[" + inner + L"]}";
+        return inner;
+    };
+    require(parse(column(nested(6))).has_value() && !parse(column(nested(7))), "a depth of 6");
+    const auto list = [](const wchar_t* id, size_t size) {
+        return std::wstring(L"{\"type\":\"list\",\"id\":\"") + id + L"\",\"label\":\"l\",\"items\":[" + rows(size) + L"]}";
+    };
+    require(parse(column(list(L"a", 50))).has_value() && !parse(column(list(L"a", 51))), "50 rows in a list");
+    require(parse(column(list(L"a", 50) + L"," + list(L"b", 50))).has_value() &&
+        !parse(column(list(L"a", 50) + L"," + list(L"b", 50) + L"," + list(L"c", 1))), "100 rows in a view");
+
+    const auto throws = [](const std::function<void(luardex::View&)>& build, const char* what) {
+        luardex::View view;
+        try {
+            build(view);
+        } catch (const std::invalid_argument&) {
+            return;
+        }
+        require(false, std::string("the SDK accepted ") + what);
+    };
+    throws([](auto& v) { for (int i = 0; i < 64; ++i) v.separator(); }, "too many parts");
+    throws([](auto& v) { v.row().row().row().row().row().separator(); }, "too deep a view");
+    throws([](auto& v) { v.button(L"a", L"a").toggle(L"a", L"b", false); }, "the same id twice");
+    throws([](auto& v) { v.slider(L"a", L"a", 5, 0, 1); }, "a value outside the slider");
+    throws([](auto& v) { v.progress(-0.1); }, "negative progress");
+    throws([](auto& v) { v.text(L""); }, "empty text");
+    throws([](auto& v) { v.list(L"a", L"a", {{L"x", L"t"}}, L"y"); }, "a choice outside the list");
+    luardex::View deep;
+    deep.row().row().row().row().separator();
+    require(parse(std::wstring(deep.result().Stringify())).has_value(), "the deepest view the SDK builds");
+}
+
+ViewMetrics metrics() {
+    ViewMetrics result;
+    result.measure = [](const ViewNode& node, int width) {
+        const int wanted = 8 * static_cast<int>(node.text.size()) + 24;
+        return SIZE{std::min(wanted, width), node.type == ViewType::button || node.type == ViewType::toggle ? 32 : 20};
+    };
+    return result;
+}
+
+bool overlaps(const RECT& a, const RECT& b) {
+    RECT both;
+    return IntersectRect(&both, &a, &b) != FALSE;
+}
+
+void checkLayout() {
+    const auto view = parse(std::wstring(everything().result().Stringify()));
+    require(view.has_value(), "layout view");
+    for (const int width : {0, 10, 90, 320, 1200}) {
+        const auto layout = layoutPluginView(*view, width, metrics());
+        require(layout.parts.size() == 17 && layout.height == layout.parts[0].box.bottom, "every part is placed");
+        for (const auto& part : layout.parts) {
+            require(part.box.left >= 0 && part.box.right <= width && part.box.right >= part.box.left &&
+                part.box.top >= 0 && part.box.bottom <= layout.height && part.box.bottom >= part.box.top,
+                "a part is inside the view at width " + std::to_string(width));
+        }
+        for (size_t a = 0; a < layout.parts.size(); ++a) {
+            for (size_t b = a + 1; b < layout.parts.size(); ++b) {
+                const auto& first = layout.parts[a];
+                const auto& second = layout.parts[b];
+                if (viewContainer(first.node->type) || viewContainer(second.node->type)) continue;
+                require(!overlaps(first.box, second.box), "parts do not overlap at width " + std::to_string(width));
+            }
+        }
+    }
+    const auto layout = layoutPluginView(*view, 320, metrics());
+    const auto box = [&](std::wstring_view id) {
+        for (const auto& part : layout.parts)
+            if (part.node->id == id) return part.box;
+        require(false, "placed part");
+        return RECT{};
+    };
+    const RECT refresh = box(L"refresh"), stop = box(L"stop"), mute = box(L"mute");
+    require(refresh.top == stop.top && refresh.right < stop.left, "a row places its parts side by side");
+    require(mute.left == 12 && mute.right == 308, "a card pads what it holds");
+    const auto middle = [](RECT r) { return POINT{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
+    const auto* hit = viewHit(layout, middle(refresh));
+    require(hit && hit->node->id == L"refresh", "a point on a button");
+    require(!viewHit(layout, middle(stop)) && !viewHit(layout, {-1, -1}), "a disabled button takes no input");
+    require(viewHit(layout, middle(box(L"files")))->node->id == L"files", "a point on the list");
+
+    ViewMetrics large = metrics();
+    large.dpi = 192;
+    const auto spaced = parse(column(L"{\"type\":\"spacer\",\"size\":10}"));
+    require(layoutPluginView(*spaced, 100, large).height == 20, "a spacer follows the DPI");
+}
+
+// Damaged input must be refused or accepted, never crash.
+void checkDamaged() {
+    const std::wstring whole{everything().result().Stringify()};
+    unsigned seed = 7;
+    const auto next = [&](size_t below) {
+        seed = seed * 1103515245 + 12345;
+        return static_cast<size_t>(seed >> 8) % below;
+    };
+    const std::wstring pieces = L"{}[],:\"0123456789-.truefalsnullidtypechildren";
+    for (int round = 0; round < 20000; ++round) {
+        std::wstring damaged = whole;
+        for (size_t change = 0; change <= next(3); ++change) {
+            const size_t at = next(damaged.size());
+            if (next(2)) damaged[at] = pieces[next(pieces.size())];
+            else damaged.erase(at, 1 + next(20));
+            if (damaged.empty()) damaged = L"{}";
+        }
+        JsonObject object{nullptr};
+        if (!read(damaged, object)) continue;
+        std::wstring error;
+        if (const auto view = parsePluginView(object, error)) layoutPluginView(*view, 300, metrics());
+    }
+}
+}
+
+int main() {
+    winrt::init_apartment();
+    checkRoundTrip();
+    checkRefusals();
+    checkLimits();
+    checkLayout();
+    checkDamaged();
+    return 0;
+}

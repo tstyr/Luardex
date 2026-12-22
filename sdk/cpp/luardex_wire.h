@@ -2,6 +2,7 @@
 // Shared v0 wire validation for the standalone SDK and the native host.
 #include <windows.h>
 #include <cmath>
+#include <cwctype>
 #include <limits>
 #include <optional>
 #include <string>
@@ -17,6 +18,21 @@ inline constexpr int apiVersion = 0;
 inline constexpr size_t lineBytes = 64 * 1024, maxItems = 8;
 inline constexpr int jsonDepth = 32;
 inline constexpr size_t textUnits = 128, labelUnits = 32, buttonUnits = 32, unitUnits = 8;
+// Views. A view also has to fit in one line of lineBytes.
+inline constexpr size_t viewNodes = 64, viewEntries = 100, listEntries = 50;
+inline constexpr int viewDepth = 6;
+inline constexpr double viewMagnitude = 1e9, viewSpacer = 64, sliderSteps = 10000;
+
+// "#RRGGBB".
+inline std::optional<COLORREF> color(std::wstring_view text) {
+    if (text.size() != 7 || text[0] != L'#') return std::nullopt;
+    unsigned value = 0;
+    for (const wchar_t c : text.substr(1)) {
+        if (!iswxdigit(c)) return std::nullopt;
+        value = value * 16 + (c <= L'9' ? c - L'0' : (c | 32) - L'a' + 10);
+    }
+    return RGB((value >> 16) & 255, (value >> 8) & 255, value & 255);
+}
 
 inline bool tooDeep(std::string_view bytes) {
     int depth = 0;

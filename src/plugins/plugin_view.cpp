@@ -1,0 +1,320 @@
+#include "plugins/plugin_view.h"
+#include <set>
+
+namespace dx {
+using namespace winrt::Windows::Data::Json;
+namespace wire=luardex::wire;
+
+bool viewContainer(ViewType type) {
+    return type==ViewType::column||type==ViewType::row||type==ViewType::group||type==ViewType::card;
+}
+bool viewInteractive(ViewType type) {
+    return type==ViewType::button||type==ViewType::toggle||type==ViewType::slider||type==ViewType::list;
+}
+
+namespace {
+struct Refused { std::wstring reason; };
+[[noreturn]] void refuse(std::wstring reason) { throw Refused{std::move(reason)}; }
+
+// A text key. Empty when absent and not required; wrong type, length or control characters refuse the view.
+std::wstring textField(const JsonObject& object,const wchar_t* key,size_t limit,bool required) {
+    if(!object.HasKey(key)){
+        if(required)refuse(std::wstring(L"a part is missing ")+key);
+        return {};
+    }
+    const auto value=object.GetNamedValue(key);
+    if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not text: ")+key);
+    std::wstring result{value.GetString()};
+    if(!wire::itemText(result,limit))refuse(std::wstring(L"invalid text: ")+key);
+    return result;
+}
+std::wstring idField(const JsonObject& object,const wchar_t* key) {
+    auto id=textField(object,key,wire::buttonUnits,true);
+    if(!wire::buttonId(id))refuse(std::wstring(L"invalid id: ")+key);
+    return id;
+}
+double numberField(const JsonObject& object,const wchar_t* key,std::optional<double> fallback={}) {
+    if(!object.HasKey(key)){
+        if(!fallback)refuse(std::wstring(L"a part is missing ")+key);
+        return *fallback;
+    }
+    const auto value=object.GetNamedValue(key);
+    if(value.ValueType()!=JsonValueType::Number)refuse(std::wstring(L"not a number: ")+key);
+    const double result=value.GetNumber();
+    if(!std::isfinite(result)||std::abs(result)>wire::viewMagnitude)refuse(std::wstring(L"number out of range: ")+key);
+    return result;
+}
+bool flagField(const JsonObject& object,const wchar_t* key,std::optional<bool> fallback={}) {
+    if(!object.HasKey(key)){
+        if(!fallback)refuse(std::wstring(L"a part is missing ")+key);
+        return *fallback;
+    }
+    const auto value=object.GetNamedValue(key);
+    if(value.ValueType()!=JsonValueType::Boolean)refuse(std::wstring(L"not true or false: ")+key);
+    return value.GetBoolean();
+}
+wchar_t glyphField(const JsonObject& object,bool required) {
+    const auto glyph=textField(object,L"glyph",1,required);
+    if(glyph.empty())return 0;
+    if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid icon glyph");
+    return glyph[0];
+}
+JsonArray arrayField(const JsonObject& object,const wchar_t* key) {
+    if(!object.HasKey(key)||object.GetNamedValue(key).ValueType()!=JsonValueType::Array)
+        refuse(std::wstring(L"not a list: ")+key);
+    return object.GetNamedArray(key);
+}
+JsonObject objectValue(const IJsonValue& value) {
+    if(value.ValueType()!=JsonValueType::Object)refuse(L"a part is not an object");
+    return value.GetObject();
+}
+
+struct Reader {
+    std::set<std::wstring> ids;
+    size_t nodes{},entries{};
+
+    ViewNode node(const JsonObject& object,int depth) {
+        if(depth>wire::viewDepth)refuse(L"the view is nested too deeply");
+        if(++nodes>wire::viewNodes)refuse(L"the view has too many parts");
+        static constexpr std::pair<std::wstring_view,ViewType> types[]{
+            {L"column",ViewType::column},{L"row",ViewType::row},{L"group",ViewType::group},{L"card",ViewType::card},
+            {L"text",ViewType::text},{L"label",ViewType::label},{L"number",ViewType::number},{L"icon",ViewType::icon},
+            {L"badge",ViewType::badge},{L"separator",ViewType::separator},{L"spacer",ViewType::spacer},
+            {L"progress",ViewType::progress},{L"button",ViewType::button},{L"toggle",ViewType::toggle},
+            {L"slider",ViewType::slider},{L"list",ViewType::list}};
+        const auto name=textField(object,L"type",wire::labelUnits,true);
+        const auto found=std::find_if(std::begin(types),std::end(types),[&](const auto& t){return t.first==name;});
+        if(found==std::end(types))refuse(L"unknown view type: "+name);
+        ViewNode result;
+        result.type=found->second;
+        if(viewInteractive(result.type)){
+            result.id=idField(object,L"id");
+            if(!ids.insert(result.id).second)refuse(L"two parts have the id "+result.id);
+            result.disabled=flagField(object,L"disabled",false);
+        }
+        switch(result.type){
+        case ViewType::column: case ViewType::row: case ViewType::card: case ViewType::group:
+            if(result.type==ViewType::group)result.text=textField(object,L"title",wire::labelUnits,false);
+            for(const auto& child:arrayField(object,L"children"))
+                result.children.push_back(node(objectValue(child),depth+1));
+            break;
+        case ViewType::text: {
+            result.text=textField(object,L"text",wire::textUnits,true);
+            const auto style=textField(object,L"style",wire::unitUnits,false);
+            if(style==L"strong")result.style=ViewStyle::strong;
+            else if(style==L"title")result.style=ViewStyle::title;
+            else if(!style.empty()&&style!=L"body")refuse(L"invalid style");
+            break;
+        }
+        case ViewType::label:
+            result.text=textField(object,L"text",wire::textUnits,true);
+            break;
+        case ViewType::number:
+            result.value=numberField(object,L"value");
+            result.text=textField(object,L"unit",wire::unitUnits,false);
+            break;
+        case ViewType::icon:
+            result.glyph=glyphField(object,true);
+            break;
+        case ViewType::badge: {
+            result.text=textField(object,L"text",wire::labelUnits,true);
+            const auto tone=textField(object,L"tone",wire::unitUnits,false);
+            if(tone==L"accent")result.tone=ViewTone::accent;
+            else if(tone==L"warning")result.tone=ViewTone::warning;
+            else if(tone==L"danger")result.tone=ViewTone::danger;
+            else if(!tone.empty()&&tone!=L"neutral")refuse(L"invalid tone");
+            break;
+        }
+        case ViewType::separator:
+            break;
+        case ViewType::spacer:
+            result.value=numberField(object,L"size",8.0);
+            if(result.value<0||result.value>wire::viewSpacer||std::trunc(result.value)!=result.value)
+                refuse(L"invalid spacer size");
+            break;
+        case ViewType::progress:
+            result.value=numberField(object,L"value");
+            if(result.value<0||result.value>1)refuse(L"progress is not between 0 and 1");
+            result.text=textField(object,L"label",wire::labelUnits,false);
+            break;
+        case ViewType::button:
+            result.text=textField(object,L"label",wire::labelUnits,true);
+            result.glyph=glyphField(object,false);
+            break;
+        case ViewType::toggle:
+            result.text=textField(object,L"label",wire::labelUnits,true);
+            result.on=flagField(object,L"value");
+            break;
+        case ViewType::slider:
+            result.text=textField(object,L"label",wire::labelUnits,true);
+            result.minimum=numberField(object,L"min");
+            result.maximum=numberField(object,L"max");
+            result.value=numberField(object,L"value");
+            if(!(result.minimum<result.maximum)||result.value<result.minimum||result.value>result.maximum)
+                refuse(L"invalid slider range");
+            result.step=numberField(object,L"step",(result.maximum-result.minimum)/100);
+            if(!(result.step>0)||result.step>result.maximum-result.minimum||
+                (result.maximum-result.minimum)/result.step>wire::sliderSteps)refuse(L"invalid slider step");
+            break;
+        case ViewType::list: {
+            result.text=textField(object,L"label",wire::labelUnits,true);
+            std::set<std::wstring> rows;
+            for(const auto& value:arrayField(object,L"items")){
+                if(result.entries.size()>=wire::listEntries||++entries>wire::viewEntries)refuse(L"too many list rows");
+                const auto row=objectValue(value);
+                ViewEntry entry{idField(row,L"id"),textField(row,L"title",wire::textUnits,true),
+                    textField(row,L"detail",wire::textUnits,false),glyphField(row,false)};
+                if(!rows.insert(entry.id).second)refuse(L"two list rows have the id "+entry.id);
+                result.entries.push_back(std::move(entry));
+            }
+            result.selected=textField(object,L"selected",wire::buttonUnits,false);
+            if(!result.selected.empty()&&!rows.contains(result.selected))refuse(L"the chosen row is not in the list");
+            break;
+        }
+        }
+        if(object.HasKey(L"color")&&(result.type==ViewType::text||result.type==ViewType::icon||
+            result.type==ViewType::number)){
+            result.color=wire::color(textField(object,L"color",7,true));
+            if(!result.color)refuse(L"invalid color");
+        }
+        return result;
+    }
+};
+
+struct Arranger {
+    const ViewMetrics& metrics;
+    ViewLayout layout;
+
+    SIZE natural(const ViewNode& node,int width) const {
+        SIZE size=metrics.measure?metrics.measure(node,width):SIZE{width,metrics.control};
+        size.cx=std::clamp<LONG>(size.cx,0,width);
+        size.cy=std::max<LONG>(size.cy,0);
+        return size;
+    }
+    // Parts that keep their own width beside others; the rest share what is left of a row.
+    static bool keepsWidth(ViewType type) {
+        return type==ViewType::icon||type==ViewType::badge||type==ViewType::number||type==ViewType::button||
+            type==ViewType::label;
+    }
+    // Places the node and returns its height.
+    int place(const ViewNode& node,int x,int y,int width,bool inRow) {
+        const auto index=layout.parts.size();
+        layout.parts.push_back({&node,{x,y,x+width,y}});
+        int height=0;
+        switch(node.type){
+        case ViewType::column:
+            height=stack(node,x,y,width);
+            break;
+        case ViewType::card: {
+            const int side=std::min(metrics.cardPadding,width/2); // A very narrow card keeps its parts inside.
+            height=stack(node,x+side,y+metrics.cardPadding,width-2*side)+2*metrics.cardPadding;
+            break;
+        }
+        case ViewType::group: {
+            const int title=node.text.empty()?0:metrics.caption+metrics.gap/2;
+            height=title+stack(node,x,y+title,width);
+            break;
+        }
+        case ViewType::row:
+            height=across(node,x,y,width);
+            break;
+        case ViewType::text: case ViewType::label: case ViewType::number: case ViewType::icon:
+        case ViewType::badge: case ViewType::button: case ViewType::toggle: {
+            const SIZE size=natural(node,width);
+            height=size.cy;
+            // A badge or a button on its own line stays its own size.
+            if(!inRow&&(node.type==ViewType::badge||node.type==ViewType::button))
+                layout.parts[index].box.right=x+size.cx;
+            break;
+        }
+        case ViewType::separator: height=metrics.separator; break;
+        case ViewType::spacer: height=inRow?0:MulDiv(static_cast<int>(node.value),metrics.dpi,96); break;
+        case ViewType::progress: height=(node.text.empty()?0:metrics.caption)+metrics.progress; break;
+        case ViewType::slider: height=metrics.caption+metrics.slider; break;
+        case ViewType::list: {
+            const int rows=std::clamp(static_cast<int>(node.entries.size()),1,std::max(1,metrics.listRows));
+            height=rows*metrics.listRow;
+            break;
+        }
+        }
+        layout.parts[index].box.bottom=y+height;
+        return height;
+    }
+    int stack(const ViewNode& node,int x,int y,int width) {
+        int height=0;
+        for(const auto& child:node.children){
+            if(height)height+=metrics.gap;
+            height+=place(child,x,y+height,width,false);
+        }
+        return height;
+    }
+    int across(const ViewNode& node,int x,int y,int width) {
+        const int count=static_cast<int>(node.children.size());
+        if(!count)return 0;
+        std::vector<int> widths(node.children.size(),-1); // -1: shares what is left.
+        int taken=metrics.gap*(count-1),sharing=0;
+        for(size_t i=0;i<node.children.size();++i){
+            const auto& child=node.children[i];
+            if(child.type==ViewType::spacer)widths[i]=MulDiv(static_cast<int>(child.value),metrics.dpi,96);
+            else if(child.type==ViewType::separator)widths[i]=metrics.separator;
+            else if(keepsWidth(child.type))widths[i]=natural(child,width).cx;
+            else{++sharing;continue;}
+            taken+=widths[i];
+        }
+        // Too much for the row: everything gets an equal share instead, and text is cut short.
+        if(taken>width||(sharing&&width-taken<sharing*metrics.control)){
+            const int each=std::max(0,(width-metrics.gap*(count-1))/count);
+            std::fill(widths.begin(),widths.end(),each);
+        }else if(sharing){
+            const int each=(width-taken)/sharing;
+            for(auto& value:widths)if(value<0)value=each;
+        }
+        std::vector<std::pair<size_t,size_t>> spans; // The parts each child added, to center it afterwards.
+        int at=x,height=0;
+        for(size_t i=0;i<node.children.size();++i){
+            const size_t first=layout.parts.size();
+            const int limit=std::max(0,x+width-at),wide=std::min(widths[i],limit);
+            height=std::max(height,place(node.children[i],std::min(at,x+width),y,wide,true));
+            spans.emplace_back(first,layout.parts.size());
+            at+=widths[i]+metrics.gap;
+        }
+        for(const auto& [first,last]:spans){
+            const int down=(height-static_cast<int>(dx::height(layout.parts[first].box)))/2;
+            for(size_t i=first;i<last;++i)OffsetRect(&layout.parts[i].box,0,down);
+        }
+        // A separator in a row stands as tall as the row.
+        for(const auto& [first,last]:spans)
+            if(layout.parts[first].node->type==ViewType::separator){
+                layout.parts[first].box.top=y;
+                layout.parts[first].box.bottom=y+height;
+            }
+        return height;
+    }
+};
+}
+
+std::optional<ViewNode> parsePluginView(const JsonObject& result,std::wstring& error) {
+    try{
+        if(!result.HasKey(L"view"))refuse(L"result has no view");
+        Reader reader;
+        return reader.node(objectValue(result.GetNamedValue(L"view")),1);
+    }catch(const Refused& refused){
+        error=refused.reason;
+    }catch(const winrt::hresult_error&){
+        error=L"the view could not be read";
+    }
+    return std::nullopt;
+}
+
+ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& metrics) {
+    Arranger arranger{metrics};
+    arranger.layout.height=arranger.place(root,0,0,std::max(0,width),false);
+    return std::move(arranger.layout);
+}
+
+const ViewPlacement* viewHit(const ViewLayout& layout,POINT point) {
+    for(const auto& part:layout.parts)
+        if(viewInteractive(part.node->type)&&!part.node->disabled&&PtInRect(&part.box,point))return &part;
+    return nullptr;
+}
+}

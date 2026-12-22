@@ -17,15 +17,6 @@ bool stringField(const JsonObject& object,const wchar_t* key,size_t limit,std::w
     value=std::wstring{object.GetNamedString(key)};
     return luardex::wire::itemText(value,limit);
 }
-std::optional<COLORREF> colorValue(std::wstring_view text) {
-    if(text.size()!=7||text[0]!=L'#')return std::nullopt;
-    unsigned value=0;
-    for(const wchar_t c:text.substr(1)){
-        if(!iswxdigit(c))return std::nullopt;
-        value=value*16+(c<=L'9'?c-L'0':(c|32)-L'a'+10);
-    }
-    return RGB((value>>16)&255,(value>>8)&255,value&255);
-}
 
 }
 
@@ -87,7 +78,7 @@ std::optional<std::vector<PluginItem>> parsePluginItems(const JsonObject& result
             }else return refuse(L"unknown item type");
             if(object.HasKey(L"color")){
                 std::wstring color;
-                if(!stringField(object,L"color",7,color)||!(item.color=colorValue(color)))return refuse(L"invalid color");
+                if(!stringField(object,L"color",7,color)||!(item.color=luardex::wire::color(color)))return refuse(L"invalid color");
             }
             items.push_back(std::move(item));
         }

@@ -297,9 +297,14 @@ if(BUILD_TESTING)
     src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
+  # The views plugins describe: parsing, limits, the SDK builder and layout.
+  add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_protocol.cpp)
+  add_test(NAME plugin-view COMMAND PluginViewScenario)
+  set_tests_properties(plugin-view PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
-  foreach(plugin_target PluginScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -329,7 +334,7 @@ if(BUILD_TESTING)
   foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
       SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
       GuardScenario DataScenario ConfigScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-      PluginScenario)
+      PluginScenario PluginViewScenario)
     target_compile_options(${shared_target} PRIVATE /permissive- /EHsc)
     target_precompile_headers(${shared_target} REUSE_FROM DesktopExtension)
   endforeach()

@@ -86,6 +86,42 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | ログ | 512 UTF-16 コード単位、未取得 50 件 | `logCharacters`、`logLines` |
 | Job Object | 4 プロセス、1 プロセス 256 MiB | `PluginLimits`、plugin-host |
 
+## ビュー
+
+パネルやウィジェットのように、項目の列より細かい画面を本体が描くための宣言です。**この版の Luardex には、ビューを表示する面がまだありません。** 解析・制限・配置と C++ の組み立て（`sdk/cpp/luardex_view.h`）を先に用意しました。表示面を追加する版で `features` に `native-ui` を加えるため、`native-ui` がない本体へビューを返さないでください。
+
+render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk/schemas/view.schema.json) にあります。
+
+| type | キー（`?` は省略可） |
+| --- | --- |
+| `column`、`row`、`card` | `children` |
+| `group` | `title?`、`children` |
+| `text` | `text`、`style?`（`body`、`strong`、`title`）、`color?` |
+| `label` | `text`（補足の小さい文字） |
+| `number` | `value`、`unit?`、`color?` |
+| `icon` | `glyph`、`color?` |
+| `badge` | `text`、`tone?`（`neutral`、`accent`、`warning`、`danger`） |
+| `separator` | なし |
+| `spacer` | `size?`（0〜64 DIP、既定 8） |
+| `progress` | `value`（0〜1）、`label?` |
+| `button` | `id`、`label`、`glyph?`、`disabled?` |
+| `toggle` | `id`、`label`、`value`、`disabled?` |
+| `slider` | `id`、`label`、`value`、`min`、`max`、`step?`（既定は範囲の 1/100）、`disabled?` |
+| `list` | `id`、`label`、`items`（`id`、`title`、`detail?`、`glyph?`）、`selected?`、`disabled?` |
+
+制限:
+
+| 対象 | 上限 | 理由 |
+| --- | --- | --- |
+| 部品 | 64 個 | パネル 1 枚で見渡せる量にし、描画と配置の時間を抑えます |
+| 入れ子 | 6 段 | 行・カード・グループの組み合わせに足り、再帰を浅く保ちます |
+| list の行 | 1 つ 50、ビュー全体で 100 | 行は画面内でスクロールします |
+| 文字列 | 本文 128、ラベル 32、単位 8 | 項目と同じ値です |
+| slider | 値は ±1e9、段数は 10000 | 標準のスライダーで表せる範囲です |
+| 1 行の大きさ | 64 KiB | 通信の上限のままです |
+
+`id` は `a-z 0-9 . - _` の 32 文字以内で、ビュー内で重複できません。1 か所でも誤りがあるとビュー全体を拒否します。知らないキーは読み飛ばし、知らない `type` は拒否します。部品を後から増やす場合は `view-<名前>` の機能名を加えるので、使う前に `features` を確認してください。
+
 ## 実行管理
 
 所有 worker は個体ごとに 1 本です。既存の同期 RPC と 2 本のパイプ I/O をそのまま使い、要求待ちを個体内に閉じ込めます。コーディネーターは一覧と操作を担当し、個体応答を待ちません。UI は状態の写しだけを読みます。タイマーは render / drain の期日がある場合だけ設定します。
