@@ -53,6 +53,12 @@ RECT dockReservation(RECT offered,LONG dockEdge,int height,int margin,int gap);
 // Includes the vertical gap between a live preview and its Dock anchor.
 bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point);
 
+// Whether a pointer that left its Dock icon at `from` is on a straight way up to the preview. A wide preview is
+// reached across the neighboring icons, which must not take the preview over.
+bool dockPreviewAhead(RECT preview, POINT from, POINT point);
+// Such a pointer may rest this long on another icon before that icon counts as hovered.
+inline constexpr ULONGLONG dockPreviewReachMs = 120;
+
 // Where each Dock button starts when the apps are reordered, as a distance in slots from its new place
 // (negative: it starts to the left). `origin[i]` is the old button index of new button i, or -1 for a button
 // that did not exist. `oldOffsets` is how far each old button still was from its own place, so that a reorder
@@ -74,4 +80,13 @@ double dockSlideRemaining(double elapsedMs, int durationMs);
 struct DockPreviewLayout { SIZE card; RECT image; };
 std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit, int minWidth,
                                                     int inset, int header);
+
+// The captures of all windows of one app on one card. `cell` holds a window's title, close button and image.
+struct DockPreviewCell { RECT cell, image; };
+struct DockPreviewGrid { SIZE card; std::vector<DockPreviewCell> cells; };
+// One row while the captures stay readable, then centered rows. Has fewer cells than `naturals` when the
+// smallest captures do not fit in `limit` either, and none when a source has no size. A single window gets
+// the layout of dockPreviewLayout.
+DockPreviewGrid dockPreviewGrid(const std::vector<SIZE>& naturals, SIZE imageLimit, SIZE limit, int minWidth,
+                                int inset, int header);
 }
