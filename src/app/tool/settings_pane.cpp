@@ -298,7 +298,7 @@ struct App::SettingsPageBuilder {
         const bool newer=installedVersion&&latest&&update::compareVersions(*latest,*installedVersion)>0;
         if(running){
             if(report.state==State::downloading||report.state==State::checking)
-                change(L"ダウンロードと確認",L"キャンセル",updateCancelSetting);
+                change(L"実行中の処理",L"キャンセル",updateCancelSetting);
         }else{
             change(L"更新の確認",report.state==State::failed?L"再試行":L"確認する",updateCheckSetting);
             if(newer&&report.installable){
@@ -340,16 +340,19 @@ struct App::SettingsPageBuilder {
             const auto end=notes.find(L'\n',at);
             auto line=notes.substr(at,end==std::wstring::npos?std::wstring::npos:end-at);
             at=end==std::wstring::npos?notes.size():end+1;
+            // The marks of Markdown headings, lists and code say nothing here.
+            line.erase(std::remove(line.begin(),line.end(),L'`'),line.end());
             while(!line.empty()&&(line.back()==L'\r'||line.back()==L' '))line.pop_back();
+            while(!line.empty()&&(line.front()==L'#'||line.front()==L' '))line.erase(0,1);
+            if(line.starts_with(L"- ")||line.starts_with(L"* "))line.replace(0,2,L"・");
             if(line.empty())continue;
-            const bool cut=line.size()>60;
-            if(cut)line=line.substr(0,59)+L"…";
+            if(line.size()>90)line=line.substr(0,89)+L"…";
             if(!shown.empty())shown+=L'\n';
             shown+=line;
-            lines+=line.size()>30?2:1;
+            lines+=line.size()>45?2:1;
         }
-        if(at<notes.size())shown+=L"\n…";
-        note(shown,24+19*(lines+(at<notes.size()?1:0)));
+        if(at<notes.size()){shown+=L"\n…";++lines;}
+        note(shown,18+17*lines);
     }
 
     void pluginSettings(const PluginManifest& manifest) {
