@@ -36,11 +36,13 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
 
+表示先（`topbar` など）の対応は `features` で伝えます。受け取る通知の権限は manifest の `permissions` で宣言し、有効化の確認画面に示します。
+
 `minHostVersion` が本体より新しい場合と、`requires` に本体の `features` にない名前がある場合は、起動せず理由を表示します（CLI の `validate` も同じ判定で終了コード 3）。開発中の版は同じ番号のまま機能が増えるため、機能の有無は版ではなく `requires` と `features` で判定してください。
 
 互換性の扱い:
 
-- 古い本体は `minHostVersion` と `requires` を読み飛ばします。版や機能の確認が必要なプラグインは、`features` にない機能を使わないように作ってください。`features` を送らない本体では、空として扱います。
+- 古い本体は `minHostVersion` と `requires` を読み飛ばします（d436716 の CLI で確認）。版や機能の確認が必要なプラグインは、`features` にない機能を使わないように作ってください。`features` を送らない本体では、空として扱います。
 - 古い SDK は `hostVersion` と `features` を読み飛ばします。本体は、宣言していないプラグインへ新しい method や target を送りません。
 - 未知の manifest キーと params のキーは読み飛ばします。`contributes` と `permissions` の未知の値は、同意を説明できないため拒否し、新しい版が必要な可能性を表示します。
 - API 0 の間は、既存の型と意味を変えずに追加します。廃止する場合は、少なくとも 1 つの alpha の間、旧い形を受け付けたまま CHANGELOG と本書に非推奨を記載してから削除します。

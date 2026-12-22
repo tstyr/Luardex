@@ -761,7 +761,7 @@ std::vector<luardex::Host> serve(const std::string& lines, std::vector<std::stri
 }
 
 void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const fs::path& hello,
-    const fs::path& appResource, const fs::path& folder) {
+    const fs::path& appResource, const fs::path& fixtures, const fs::path& folder) {
     fs::create_directories(folder);
     write(folder / "plugin.exe", "x");
     const auto parsed = [&](const std::string& extra) {
@@ -772,6 +772,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
              ",\"requires\":\"panel\"", ",\"requires\":[\"Panel\"]", ",\"requires\":[\"panel\",\"panel\"]",
              ",\"requires\":[1]", ",\"requires\":[\"\"]"})
         require(!parsed(extra).manifest, std::string("accepted: ") + extra);
+    require(parsed(",\"future\":{\"a\":1}").manifest.has_value(), "a manifest key this build does not know is skipped");
     const auto unknown = parsePluginManifest(
         "{\"manifestVersion\":1,\"apiVersion\":0,\"name\":\"T\",\"version\":\"1.0.0\",\"id\":\"test.plugin.one\","
         "\"entry\":\"plugin.exe\",\"contributes\":[\"hologram\"]}", folder);
@@ -843,13 +844,19 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         require(seen.size() == 1 && seen[0].version.empty() && seen[0].features.empty() && !seen[0].has(L"topbar") &&
             answers.size() == 1, "a host from before negotiation");
         answers.clear();
-        const auto told = serve(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,)"
-            R"("id":"a.b","hostVersion":"0.1.0.6","features":["topbar",7],"future":true}})" "\n", answers);
+        // The fixture is the shape of this negotiation on the wire: a request and the answer to it.
+        std::ifstream fixture(fixtures / "negotiation.jsonl");
+        std::string request, expected;
+        require(std::getline(fixture, request) && std::getline(fixture, expected), "negotiation fixture lines");
+        const auto told = serve(request + "\n", answers);
         require(told.size() == 1 && told[0].version == L"0.1.0.6" && told[0].has(L"topbar") &&
-            !told[0].has(L"panel") && told[0].features.size() == 1 && answers.size() == 1,
+            told[0].has(L"settings") && !told[0].has(L"panel") && told[0].features.size() == 3 && answers.size() == 1,
             "the SDK passes the host to the plugin");
-        const auto reply = parsePluginMessage(answers[0]);
-        require(reply && reply->body.GetNamedString(L"sdkVersion") == luardex::sdkVersion, "SDK version in the answer");
+        const auto reply = parsePluginMessage(answers[0]), recorded = parsePluginMessage(expected);
+        require(reply && recorded && reply->body.GetNamedString(L"sdkVersion") == luardex::sdkVersion &&
+            !recorded->body.GetNamedString(L"sdkVersion", L"").empty() &&
+            reply->body.GetNamedNumber(L"apiVersion") == recorded->body.GetNamedNumber(L"apiVersion"),
+            "the answer matches the recorded one");
     }
     {
         const auto root = folder / "managed";
@@ -893,7 +900,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
-    checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc",
+    checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],
         scratch / L"negotiation");
     return 0;
 }
