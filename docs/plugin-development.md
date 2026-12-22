@@ -90,6 +90,8 @@ plugin.search = [&](std::wstring_view query) {
 plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wstring(id)); };
 ```
 
+語は、検索ウィンドウとアプリ一覧（ランチャー）の入力欄の両方から届きます。送る条件は[仕様](plugin-protocol.md#ランチャー検索)にあります。
+
 `search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
 
 ### バックグラウンドで状態を更新する例
