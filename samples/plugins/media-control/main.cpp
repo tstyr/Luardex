@@ -105,7 +105,8 @@ private:
         std::unique_lock lock(signal_->mutex);
         const bool reached = signal_->wake.wait(lock, stop, [&] { return signal_->visible == visible; });
         signal_->changed = true;
-        return reached;
+        // wait() also reports a condition that already holds after a stop; that is the end all the same.
+        return reached && !stop.stop_requested();
     }
     void listen(std::stop_token stop) {
         const auto request = Manager::RequestAsync();
