@@ -213,6 +213,10 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             if(value==L"events:theme")return L"テーマの変更";
             if(value==L"events:media")return L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）";
             if(value==L"events:window")return L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）";
+            if(value==L"events:power")return L"電源の状態（AC かバッテリーか、残量、復帰した回数がこのプラグインに渡ります）";
+            if(value==L"events:network")return L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）";
+            if(value==L"events:apps")return L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）";
+            if(value==L"events:display")return L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）";
             return value;
         })+
         L"\n個別設定: "+(manifest.settings?L"あり":
@@ -221,7 +225,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
         [&]{
             std::wstring actions;
             for(const auto& action:manifest.quickActions)
-                actions+=(actions.empty()?L"\nクイックアクション: ":L"、")+action.label;
+                actions+=(actions.empty()?L"\nクイックアクション（ランチャーから実行）: ":L"、")+action.label;
             return actions;
         }();
 }
@@ -260,7 +264,7 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
         manifest.quickActions=quickActionList(object);
         manifest.permissions=choices(object,L"permissions",
-            {L"events:theme",L"events:media",L"events:window",L"launcher:query"});
+            {L"events:theme",L"events:media",L"events:window",L"events:power",L"events:display",L"events:network",L"events:apps",L"launcher:query"});
         // What is typed goes only to a plugin that both offers candidates and declares that it receives it.
         if(manifest.offers(L"search")!=manifest.has(L"launcher:query"))
             refuse(L"the search contribution and the launcher:query permission go together");

@@ -130,6 +130,61 @@ void PluginManager::setForeground(std::wstring app) {
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::setPower(PluginPower power) {
+    {
+        std::lock_guard lock(mutex_);
+        if(power_==power)return;
+        power_=std::move(power);
+        if(!systemListeners_)return; // A plugin that starts later reads it then.
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setDisplay(PluginDisplay display) {
+    {
+        std::lock_guard lock(mutex_);
+        if(display_==display)return;
+        display_=display;
+        if(!systemListeners_)return;
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setNetwork(PluginNetwork network) {
+    {
+        std::lock_guard lock(mutex_);
+        if(!networkListeners_||network_==network)return;
+        network_=std::move(network);
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setApps(std::vector<std::wstring> paths) {
+    auto names=pluginAppNames(std::move(paths));
+    {
+        std::lock_guard lock(mutex_);
+        if(!appListeners_||apps_==names)return;
+        apps_=std::move(names);
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+bool PluginManager::wantsNetwork() const {
+    std::lock_guard lock(mutex_);
+    return networkListeners_>0;
+}
+bool PluginManager::wantsApps() const {
+    std::lock_guard lock(mutex_);
+    return appListeners_>0;
+}
+bool PluginManager::needsNetwork() const {
+    std::lock_guard lock(mutex_);
+    return networkListeners_>0&&!network_;
+}
+bool PluginManager::needsApps() const {
+    std::lock_guard lock(mutex_);
+    return appListeners_>0&&!apps_;
+}
 bool PluginManager::wantsForeground() const {
     std::lock_guard lock(mutex_);
     return windowListeners_>0;
@@ -568,6 +623,14 @@ void PluginManager::run() {
                         std::optional<PluginMedia> previousMedia;
                         std::optional<std::wstring> previousApp;
                         ULONGLONG mediaSent=0,appSent=0,eventDue=0;
+                        const bool powers=manifest.has(L"events:power"),screens=manifest.has(L"events:display");
+                        std::optional<PluginPower> previousPower;
+                        std::optional<PluginDisplay> previousDisplay;
+                        ULONGLONG powerSent=0,displaySent=0;
+                        const bool networks=manifest.has(L"events:network"),lists=manifest.has(L"events:apps");
+                        std::optional<PluginNetwork> previousNetwork;
+                        std::optional<std::vector<std::wstring>> previousApps;
+                        ULONGLONG networkSent=0,appsSent=0;
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -592,6 +655,28 @@ void PluginManager::run() {
                                 }
                                 deliver(L"media.changed",media,previousMedia,mediaSent,pluginMediaEvent);
                                 deliver(L"window.foreground",app,previousApp,appSent,pluginForegroundEvent);
+                            }
+                            if(powers||screens){
+                                std::optional<PluginPower> power;
+                                std::optional<PluginDisplay> display;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    if(powers)power=power_;
+                                    if(screens)display=display_;
+                                }
+                                deliver(L"power.changed",power,previousPower,powerSent,pluginPowerEvent);
+                                deliver(L"display.changed",display,previousDisplay,displaySent,pluginDisplayEvent);
+                            }
+                            if(networks||lists){
+                                std::optional<PluginNetwork> network;
+                                std::optional<std::vector<std::wstring>> apps;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    if(networks)network=network_;
+                                    if(lists)apps=apps_;
+                                }
+                                deliver(L"network.changed",network,previousNetwork,networkSent,pluginNetworkEvent);
+                                deliver(L"apps.changed",apps,previousApps,appsSent,pluginAppsEvent);
                             }
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
@@ -656,11 +741,16 @@ void PluginManager::run() {
                             // While this runs, the newest media and foreground are kept for it.
                             struct Listening {
                                 PluginManager& manager;
-                                const bool media,window;
+                                const bool media,window,system,network,apps;
                                 ~Listening() {
                                     std::lock_guard lock(manager.mutex_);
                                     manager.mediaListeners_-=media;
                                     manager.windowListeners_-=window;
+                                    manager.systemListeners_-=system;
+                                    manager.networkListeners_-=network;
+                                    manager.appListeners_-=apps;
+                                    if(!manager.networkListeners_)manager.network_.reset();
+                                    if(!manager.appListeners_)manager.apps_.reset();
                                     if(!manager.windowListeners_)manager.foreground_.reset(); // Not kept unused.
                                 }
                             };
@@ -671,8 +761,11 @@ void PluginManager::run() {
                                 record.startedAt=GetTickCount64();
                                 mediaListeners_+=hears;
                                 windowListeners_+=sees;
+                                systemListeners_+=powers||screens;
+                                networkListeners_+=networks;
+                                appListeners_+=lists;
                             }
-                            const Listening listening{*this,hears,sees};
+                            const Listening listening{*this,hears,sees,powers||screens,networks,lists};
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");

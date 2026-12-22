@@ -119,6 +119,7 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
