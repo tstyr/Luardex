@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory)][string]$Sdk,
     [Parameter(Mandatory)][string]$Template,
     [Parameter(Mandatory)][string]$Tool,
