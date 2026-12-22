@@ -59,6 +59,8 @@ inline constexpr int launcherPinnedSetting=225, launcherFrequentSetting=226, lau
     launcherForgetSetting=228;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
+// Adding from a package file, the field that narrows the list, and removing one of the listed.
+inline constexpr int pluginAdd=73, pluginFilterField=74, pluginFilterApply=75, pluginRemove=1024;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
 inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginValue=800;
 // One per widget listed on the plugin page: put it on the desktop, show it there, edit its own settings.
