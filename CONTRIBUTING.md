@@ -114,4 +114,4 @@ x64 Release をビルドした後、ポータブル ZIP と SHA-256 を生成し
 
 `packaging/Build-Msix.ps1` は開発用 MSIX の生成に使えます。実用配布用は、対象環境で信頼される署名証明書の Subject を `-Publisher` に設定し、Windows SDK の SignTool で SHA-256 署名します。署名済み MSIX の `Add-AppxPackage` と削除は実機検証待ちです。alpha.1 の未署名登録は `0x80073D2B` になりました。 [Microsoft の未署名 MSIX ガイド](https://learn.microsoft.com/windows/msix/package/unsigned-package)
 
-ログと画像の共有は必要な箇所に絞り、通知本文、個人パス、設定、地点、認証情報を伏せます。秘密鍵と署名証明書は各自で保管します。公開ライセンスは二人で決定します。 [報告手順](SECURITY.md) · [依存・素材](docs/licenses.md)
+ログと画像の共有は必要な箇所に絞り、通知本文、個人パス、設定、地点、認証情報を伏せます。秘密鍵と署名証明書は各自で保管します。公開ライセンスは `GPL-3.0-only` です。 [報告手順](SECURITY.md) · [依存・素材](docs/licenses.md)

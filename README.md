@@ -160,4 +160,4 @@ Issue ごとに `main` から作業ブランチを作り、PR でレビューし
 
 ## ライセンスと素材
 
-公開ライセンスは未決定です。依存と素材は [docs/licenses.md](docs/licenses.md) にまとめています。
+`GPL-3.0-only`（[全文](LICENSE)）。名称とロゴには[別の条件](docs/brand-policy.md)があります。SDK とサンプルの条件、依存、素材は [docs/licenses.md](docs/licenses.md) にまとめています。

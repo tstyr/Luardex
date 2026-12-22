@@ -17,6 +17,7 @@ $zip = [IO.Compression.ZipFile]::Open($archive, [IO.Compression.ZipArchiveMode]:
 try {
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $executable.FullName, 'Luardex.exe')
     [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'Portable-Start.txt'), 'START-HERE.txt')
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot '..\LICENSE'), 'LICENSE.txt')
 } finally {
     $zip.Dispose()
 }
