@@ -58,11 +58,16 @@ void App::updateMediaControls() {
     const auto play=GetDlgItem(dropdown,detail+2);
     const auto caption=media.playing?L"一時停止":L"再生";
     if(play&&windowText(play)!=caption)SetWindowTextW(play,caption);
-    if(const auto sessions=GetDlgItem(dropdown,detail+22);sessions){
+    if(const auto sessions=GetDlgItem(dropdown,detail+mediaSourceButton);sessions){
         const bool visible=(GetWindowLongPtrW(sessions,GWL_STYLE)&WS_VISIBLE)!=0;
         const bool available=snapshot.mediaSources.size()>1;
         if(visible!=available)ShowWindow(sessions,available?SW_SHOWNA:SW_HIDE);
     }
+}
+
+const std::wstring& App::mediaAppName(const std::wstring& appId) {
+    const auto found=mediaAppNames.find(appId);
+    return found!=mediaAppNames.end()?found->second:mediaAppNames.emplace(appId,appName(appId)).first->second;
 }
 
 long long App::mediaPosition() const {
@@ -120,7 +125,7 @@ void App::drawMediaDetails(HDC dc,RECT area) {
     surfaceText(dc,caption,{titleX,titleY,area.right-p(18),titleY+p(35)},heading,c.text);
     if(!media.title.empty()){
         const int artistY=titleY+p(34);
-        surfaceText(dc,media.artist.empty()?media.app:media.artist,{titleX,artistY,area.right-p(18),artistY+p(22)},
+        surfaceText(dc,media.artist.empty()?mediaAppName(media.app):media.artist,{titleX,artistY,area.right-p(18),artistY+p(22)},
             font,c.quiet);
     }
 }

@@ -185,6 +185,18 @@ std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(con
     }
     return icons;
 }
+std::wstring appName(const std::wstring& appId) {
+    if(appId.empty())return {}; // The folder itself would answer with its own name.
+    std::wstring name;
+    ComPtr<IShellItem> item;
+    PWSTR title{};
+    if(SUCCEEDED(SHCreateItemFromParsingName((L"shell:AppsFolder\\"+appId).c_str(),nullptr,IID_PPV_ARGS(&item)))&&
+        SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY,&title))&&title)name=title;
+    CoTaskMemFree(title);
+    if(!name.empty())return name;
+    const fs::path file(appId);
+    return equal(file.extension().wstring(),L".exe")?file.stem().wstring():appId;
+}
 bool launchTarget(const std::wstring& target) {
     const auto result = reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", target.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
     if (result <= 32) log(L"Shell launch failed code=" + std::to_wstring(result));
