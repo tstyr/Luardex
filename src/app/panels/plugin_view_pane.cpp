@@ -408,6 +408,8 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     // In a view that scrolls, the wheel moves the view and not the value under the pointer.
     if(msg==WM_MOUSEWHEEL&&(GetWindowLongPtrW(GetParent(hwnd),GWL_STYLE)&WS_VSCROLL))
         return SendMessageW(GetParent(hwnd),msg,w,l);
+    // The knob drawn here is wider than the trackbar's own thumb, as in the settings.
+    if(app.sliderDragInput(hwnd,msg,l))return 0;
     if(msg==WM_PAINT){
         const auto* pane=static_cast<PluginViewPane*>(GetPropW(GetParent(hwnd),viewProp));
         const auto high=app.paletteFor(app.lightTheme(),true);
@@ -427,8 +429,7 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     }
     const auto result=DefSubclassProc(hwnd,msg,w,l);
     // The trackbar invalidates the area of its own thumb, which differs from the one drawn here.
-    if(msg==TBM_SETPOS||msg==TBM_SETRANGE||msg==WM_LBUTTONDOWN||(msg==WM_MOUSEMOVE&&(w&MK_LBUTTON))||
-        msg==WM_LBUTTONUP||msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||
+    if(msg==TBM_SETPOS||msg==TBM_SETRANGE||msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN||msg==WM_SETFOCUS||msg==WM_KILLFOCUS||
         msg==WM_ENABLE||msg==WM_UPDATEUISTATE)InvalidateRect(hwnd,nullptr,FALSE);
     return result;
 }
