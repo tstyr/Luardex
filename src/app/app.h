@@ -328,6 +328,10 @@ private:
     void syncPlugins();
     void sendPluginMedia();
     void sendPluginForeground(); // Only while a running plugin asks for it.
+    // Quick actions of the enabled plugins, for the panels that offer them. Neither call waits for a plugin;
+    // a change arrives as pluginsChanged().
+    std::vector<PluginQuickAction> pluginQuickActions() const;
+    void runPluginQuickAction(const std::wstring& plugin,const std::wstring& action);
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
     struct DeskWidget {

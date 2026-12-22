@@ -51,3 +51,10 @@ luardex_sample(gpu-monitor LuardexGpuMonitorPlugin pdh)
 luardex_sample(media-control LuardexMediaControlPlugin)
 luardex_sample(pomodoro LuardexPomodoroPlugin)
 luardex_sample(hydration LuardexHydrationPlugin)
+
+# A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
+if(BUILD_TESTING AND TARGET LuardexPluginTool)
+  add_test(NAME plugin-quick-action-sample COMMAND LuardexPluginTool smoke --plugin-dir
+    "${CMAKE_CURRENT_BINARY_DIR}/pomodoro/$<CONFIG>" --quick-action toggle)
+  set_tests_properties(plugin-quick-action-sample PROPERTIES TIMEOUT 60)
+endif()
