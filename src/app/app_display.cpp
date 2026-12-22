@@ -27,7 +27,7 @@ void App::syncSurface(HWND target) {
             RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
         }
     }else if(target==dock&&dockGlass&&IsWindowVisible(dock)){
-        if(!dockSurface.sync(dock,p(24),p(11),materialFor(false,false,.16f),ui::SurfaceInput::behindContent)){
+        if(!dockSurface.sync(dock,p(24),p(dockFringe),materialFor(false,false,.16f),ui::SurfaceInput::behindContent)){
             dockGlass=false;InvalidateRect(dock,nullptr,FALSE);log(L"Dock backing unavailable; clipped opaque fallback");
         }
     }

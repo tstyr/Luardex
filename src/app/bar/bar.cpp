@@ -232,6 +232,7 @@ void App::animate() {
     if(hasCounter)animateDropdown(frame.QuadPart);
     animateGridScroll();
     animateLauncher();
+    animateDockMove();
     animateWeatherHours();
     const auto scrollTime=ui::SettingsScrollMotion::Clock::now();
     const auto settleScroll=[this](SettingsPane& pane) {
@@ -245,12 +246,13 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||launcherStarted||gridScrollMotion.active||weatherHourSlide||
+    if(motion.active()||dropdownVisual.motion.started||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||
         settingsNav.motion.active()||settingsBody.motion.active())scheduleFrame();
     if(!frameArmed){
         frameDue=0;weatherHourSlide.reset();
         if(gridScrollMotion.active)scrollGrid(gridScrollTarget,false);
         if(launcherStarted)finishLauncherMotion();
+        if(dockUi.moveStarted)finishDockMove();
         settleScroll(settingsNav);
         settleScroll(settingsBody);
     }
