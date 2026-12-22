@@ -131,12 +131,12 @@ void App::layoutDock() {
     MONITORINFO displayInfo{sizeof(displayInfo)};
     GetMonitorInfoW(monitor,&displayInfo);
     const int bottom=dockBottomEdge(screen.rcMonitor,displayInfo.rcWork,shellHidden,
-        dockRegistered?std::optional<LONG>(dockReserved.bottom):std::nullopt)-p(8);
+        dockRegistered?std::optional<LONG>(dockReserved.bottom):std::nullopt)-p(dockMargin);
     const int count=std::max(1,static_cast<int>(dockChildren.size()));
     const int slot=std::clamp((width(screen.rcMonitor)-p(42))/count,p(25),p(58));
-    const int w=2*p(11)+slot*count,h=p(67),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
+    const int w=2*p(11)+slot*count,h=p(dockHeight),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
     dockRect={x,bottom-h,x+w,bottom};
-    SetWindowPos(dock,HWND_TOPMOST,x,bottom-h+static_cast<int>(dockUi.offset),w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+    SetWindowPos(dock,HWND_TOPMOST,x,bottom-h+static_cast<int>(std::lround(dockUi.offset)),w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     crop(dock,w,h,p(22));
     dockUi.slot=slot;
     placeDockButtons();
@@ -255,15 +255,20 @@ void App::refreshDockVisibility() {
     if(show!=dockUi.shown){
         dockUi.shown=show;
         if(show){
-            if(!IsWindowVisible(dock))dockUi.offset=p(65);
+            if(!IsWindowVisible(dock)){
+                // Moved before it is shown: the first time it still stands where it was laid out.
+                dockUi.offset=dockHiddenOffset();
+                SetWindowPos(dock,nullptr,dockRect.left,dockRect.top+static_cast<int>(std::lround(dockUi.offset)),0,0,
+                    SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+            }
             ShowWindow(dock,SW_SHOWNOACTIVATE);
             layoutDock();
+            // Painted below the edge, so that none of the movement passes during the painting.
+            RedrawWindow(dock,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         } else hoverDock(-1);
-        dockUi.from=dockUi.offset;dockUi.to=show?0.0:static_cast<double>(p(68));dockUi.animationStarted=ticks();
-        if(!dockMotionEnabled()||full){
-            dockUi.offset=dockUi.to;dockUi.animationStarted=0;
-            if(!show){ShowWindow(dock,SW_HIDE);dockSurface.hide();}else layoutDock();
-        }else SetTimer(bar,dockTimer,10,nullptr);
+        const double target=show?0.0:static_cast<double>(dockHiddenOffset());
+        if(dockMotionEnabled()&&!full)startDockMove(target);
+        else{dockUi.to=target;finishDockMove();}
         log(show?L"Dock shown":L"Dock hidden");
     }
     if(!full&&((dockUi.overlap&&!cfg.dockAlways)||panel!=Panel::closed))
@@ -271,6 +276,36 @@ void App::refreshDockVisibility() {
     else {KillTimer(bar,edgeTimer);dockUi.edgeSince=0;dockUi.forced=false;}
     updateDockSpace();
     layoutDockIndicator();
+}
+// Far enough down for the shadow to leave the screen too, so that hiding the window removes nothing visible.
+int App::dockHiddenOffset() const { return p(dockHeight)+p(dockMargin)+p(dockFringe); }
+void App::startDockMove(double to) {
+    dockUi.from=dockUi.offset;dockUi.to=to;
+    dockUi.moveStarted=std::chrono::steady_clock::now();
+    scheduleFrame();
+    if(!frameArmed)finishDockMove();
+}
+void App::animateDockMove() {
+    if(!dockUi.moveStarted)return;
+    const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*dockUi.moveStarted;
+    // Rising takes the show duration, sinking the dismiss one. The debug replay sinks a shown Dock.
+    const double progress=age.count()*motionSpeed/(dockUi.to<dockUi.from?ui::dockDuration:ui::dockDismissDuration);
+    if(progress>=1.){finishDockMove();return;}
+    dockUi.offset=std::lerp(dockUi.from,dockUi.to,ui::ease(progress));
+    placeDock();
+}
+void App::finishDockMove() {
+    dockUi.moveStarted.reset();
+    dockUi.offset=dockUi.to;
+    if(dockUi.shown)placeDock();
+    else{ShowWindow(dock,SW_HIDE);dockSurface.hide();}
+}
+// Moves the Dock and the material behind it to the current offset. Neither changes otherwise, so nothing is drawn.
+void App::placeDock() {
+    RECT bounds=dockRect;
+    OffsetRect(&bounds,0,static_cast<int>(std::lround(dockUi.offset)));
+    SetWindowPos(dock,nullptr,bounds.left,bounds.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+    if(dockGlass&&!dockSurface.present(bounds,255))syncSurface(dock);
 }
 LONG App::dockEdge() const {
     return dockBottomEdge(screen.rcMonitor,screen.rcWork,shellHidden,
@@ -288,7 +323,7 @@ void App::updateDockSpace() {
     const auto wanted=dockSpaceWanted(dockPresence);
     if(!wanted){dockSpace.reset();KillTimer(bar,dockSpaceTimer);return;}
     // Either button, so that swapped mouse buttons count as a drag too.
-    const bool busy=dockUi.animationStarted!=0||((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000)!=0;
+    const bool busy=dockUi.moveStarted.has_value()||((GetAsyncKeyState(VK_LBUTTON)|GetAsyncKeyState(VK_RBUTTON))&0x8000)!=0;
     if(dockSpace.update(*wanted,dockRegistered,busy,ticks())){
         if(*wanted)reserveDock();else unreserveDock();
         layoutDock();
@@ -637,19 +672,6 @@ void App::hoverDock(int at) {
 void App::animateDock() {
     const FrameScope probe{*this};
     const auto now=ticks();
-    if(dockUi.animationStarted){
-        const auto age=motionSince(dockUi.animationStarted);
-        // Rising takes the show duration, sinking the dismiss one. The debug replay sinks a shown Dock.
-        const int duration=dockUi.to<dockUi.from?ui::dockDuration:ui::dockDismissDuration;
-        dockUi.offset=dockUi.from+(dockUi.to-dockUi.from)*ui::ease(static_cast<double>(age)/duration);
-        if(age>=static_cast<ULONGLONG>(duration)){
-            dockUi.animationStarted=0;
-            if(!dockUi.shown){ShowWindow(dock,SW_HIDE);dockSurface.hide();}
-        }
-        if(dockUi.shown||dockUi.animationStarted)SetWindowPos(dock,nullptr,dockRect.left,dockRect.top+static_cast<int>(dockUi.offset),
-            0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        syncSurface(dock);
-    }
     if(dockUi.magnificationStarted){
         const auto age=motionSince(dockUi.magnificationStarted);
         const auto blend=ui::ease(static_cast<double>(age)/ui::hoverDuration);
@@ -679,7 +701,7 @@ void App::animateDock() {
         }
         placeDockButtons();
     }
-    if(!dockUi.animationStarted&&!dockUi.magnificationStarted&&!dockUi.slideStarted&&!(dockUi.dragActive&&dockUi.dragVisual))
+    if(!dockUi.magnificationStarted&&!dockUi.slideStarted&&!(dockUi.dragActive&&dockUi.dragVisual))
         KillTimer(bar,dockTimer);
 }
 bool App::dockPinned(const std::wstring& exe) const {

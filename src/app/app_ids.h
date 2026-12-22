@@ -52,6 +52,8 @@ inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginV
 inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEdit=924, pluginWidgetRowLimit=32;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
+// The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
+inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;

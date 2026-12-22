@@ -255,7 +255,8 @@ private:
     ULONGLONG toolStart{};
     RECT toolFinal{};
     struct DockUiState {
-        ULONGLONG animationStarted{};
+        // Rising and sinking run on the frame clock of App::animate(); nothing here means that it is at rest.
+        std::optional<std::chrono::steady_clock::time_point> moveStarted;
         double offset{},from{},to{};
         std::vector<double> magnification, magnificationFrom;
         ULONGLONG magnificationStarted{};
@@ -930,6 +931,11 @@ private:
     bool dockPinned(const std::wstring& exe) const;
     int dockPinnedCount() const;
     void refreshDockVisibility();
+    int dockHiddenOffset() const;
+    void startDockMove(double to);
+    void animateDockMove();
+    void finishDockMove();
+    void placeDock();
     void selectDock(int at);
     void contextDock(int at);
     std::vector<HWND> dockPreviewWindows() const;
