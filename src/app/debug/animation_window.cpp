@@ -115,8 +115,7 @@ LRESULT App::debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_CLOSE:DestroyWindow(hwnd);return 0;
     case WM_DESTROY:
         // Nothing of the debug window stays behind: the speed is normal again and the probe is off.
-        KillTimer(hwnd,replayTimer);
-        debugReplayKind=-1;debugReplayStep=0;
+        stopDebugReplay();
         frameProbe.disarm();
         motionSpeed=1.0;
         debugAnimation=nullptr;
@@ -128,7 +127,7 @@ LRESULT App::debugAnimationMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 
 void App::startDebugReplay(int which) {
     if(!debugAnimation||which<0||which>=static_cast<int>(replays.size()))return;
-    KillTimer(debugAnimation,replayTimer);
+    stopDebugReplay(); // A replay cut short must not leave anything moved.
     debugReplayKind=which;debugReplayStep=0;debugLastReplay=which;debugReplayNote.clear();
     frameProbe.arm();
     stepDebugReplay();
@@ -138,6 +137,11 @@ void App::stopDebugReplay() {
     if(!debugAnimation)return;
     KillTimer(debugAnimation,replayTimer);
     if(debugReplayKind>=0)frameProbe.disarm();
+    // The Dock replay sinks a shown Dock; nothing else would raise it again while it stays shown.
+    if(debugReplayKind==3&&dockUi.shown){
+        dockUi.from=dockUi.offset;dockUi.to=0;dockUi.animationStarted=ticks();
+        SetTimer(bar,dockTimer,10,nullptr);
+    }
     debugReplayKind=-1;debugReplayStep=0;
 }
 
