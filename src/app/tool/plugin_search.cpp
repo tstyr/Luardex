@@ -22,6 +22,18 @@ void App::endPluginSearch() {
 
 std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
     std::vector<PluginSearchRow> rows;
+    // Quick actions are matched here: what is typed is not sent to anyone for them.
+    if(!latestSearch.empty())for(const auto& action:pluginQuickActions()){
+        if(rows.size()>=searchRowsMax)return rows;
+        if(!action.enabled||(!matchesSearch(action.label,latestSearch)&&
+            !matchesSearch(action.pluginName,latestSearch)))continue;
+        const auto told=action.state==PluginQuickActionState::running?std::wstring(L"実行中…"):
+            !action.message.empty()?action.message:
+            !action.description.empty()?action.description:std::wstring(L"クイックアクション");
+        // The second control character keeps it apart from a candidate with the same id.
+        rows.push_back({L"\x1f\x1e"+action.plugin+L"\x1f"+action.id,action.plugin,action.id,action.label,
+            action.pluginName+L"  ·  "+told,0,action.glyph,true});
+    }
     if(pluginQuery.empty()||pluginQuery!=latestSearch)return rows;
     for(const auto& plugin:pluginSeen){
         if(!plugin.search||plugin.search->generation!=pluginQueryGeneration)continue;

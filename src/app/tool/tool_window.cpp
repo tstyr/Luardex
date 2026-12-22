@@ -43,6 +43,7 @@ void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
+        askGridSources(); // Closing cancelled the file search.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -57,6 +58,7 @@ void App::showTool(Tool type) {
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
+    gridCategorized=false;gridFileQuery.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");
@@ -107,6 +109,8 @@ void App::closeTool() {
     if(!tool||toolClosing)return;
     KillTimer(bar,searchTimer);
     endPluginSearch();
+    // Nobody will see what is still being searched.
+    if(!gridFileQuery.empty()){requestFiles({});gridFileQuery.clear();}
     endToolFade();
     endGridFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);

@@ -328,6 +328,14 @@ private:
     void closePluginEditor(const std::wstring& id);
     void syncPlugins();
     void sendPluginMedia();
+    void sendPluginPower();   // For events:power, at start and when Windows reports a change.
+    void sendPluginDisplay(); // For events:display.
+    void sendPluginApps();    // For events:apps; only while a running plugin asks for it.
+    // Windows is asked to report network changes only while a running plugin declares events:network.
+    void watchPluginNetwork();
+    void sendPluginNetwork();
+    HANDLE pluginNetworkWatch{};
+    uint64_t pluginResumes{}; // Returns from sleep since start.
     void sendPluginForeground(); // Only while a running plugin asks for it.
     // Quick actions of the enabled plugins, for the panels that offer them. Neither call waits for a plugin;
     // a change arrives as pluginsChanged().
@@ -511,6 +519,7 @@ private:
         std::wstring key,plugin,id,title,secondary;
         uint64_t generation{};
         wchar_t glyph{};
+        bool quickAction{}; // Matched by the app itself; choosing it runs the action id.
         bool operator==(const PluginSearchRow&) const=default;
     };
     std::vector<PluginSearchRow> searchRows;
@@ -592,6 +601,13 @@ private:
     void revealGridHeading(int kind);
     void toggleGridSection(int kind);
     void drawGridLetters(HDC dc,const RECT& dirty);
+    // With a query at the top level the launcher lists what it finds in rows, under the name of each kind.
+    bool gridCategorized{};
+    bool gridLines() const { return cfg.launcherList||gridCategorized; }
+    void buildSearchSections(const std::wstring& query);
+    std::wstring gridFileQuery; // What files were last searched for the launcher.
+    void askGridSources();
+    std::wstring gridDetail(const AppItem& item) const;
     void focusGridItem(size_t at);
     // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
     std::vector<LauncherUse> launcherUses;
@@ -657,7 +673,8 @@ private:
     void presentLauncher();
     std::wstring gridTooltipText;
     void buildLauncher();
-    void filterGrid();
+    // late: an answer arrived for the text already listed.
+    void filterGrid(bool late=false);
     void showGridOffset(int offset);
     void turnGridTiles(size_t from);
     void queueGridImages();
@@ -670,6 +687,7 @@ private:
     void leaveGridFolder();
     void launcherCommand(int id);
     bool contextLauncher(HWND item,POINT position);
+    bool contextFile(HWND item,POINT position,AppItem file);
     bool gridMotionEnabled() const;
     COLORREF launcherBackground() const;
     COLORREF launcherFace(COLORREF under,double level) const;
@@ -884,6 +902,9 @@ private:
 
     void drawList(const DRAWITEMSTRUCT& item,HWND parent);
     void requestFiles(const std::wstring& input);
+    // Shared by the search window and the launcher.
+    static std::vector<AppItem> settingResults(const std::wstring& query);
+    void appendFileResults(const std::wstring& query,std::vector<AppItem>& found,size_t most);
     void requestRadios();
     const wchar_t* networkSettingsLabel() const {
         return radio.usesEthernet()?L"Windows イーサネット設定を開く":L"Windows Wi-Fi 設定を開く";

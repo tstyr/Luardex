@@ -173,6 +173,26 @@ int run(const Options& options,Report& report) {
             return failure(L"window",plugin);
         report.step(L"window",L"ok",L"Synthetic foreground program queued.");
     }
+    if(loaded.manifest->has(L"events:power")){
+        if(!plugin.sendEvent(L"power.changed",pluginPowerEvent({L"battery",80,0})))
+            return failure(L"power",plugin);
+        report.step(L"power",L"ok",L"Synthetic power state queued.");
+    }
+    if(loaded.manifest->has(L"events:display")){
+        if(!plugin.sendEvent(L"display.changed",pluginDisplayEvent({1,1920,1080,100})))
+            return failure(L"display",plugin);
+        report.step(L"display",L"ok",L"Synthetic screen layout queued.");
+    }
+    if(loaded.manifest->has(L"events:network")){
+        if(!plugin.sendEvent(L"network.changed",pluginNetworkEvent({L"internet",false})))
+            return failure(L"network",plugin);
+        report.step(L"network",L"ok",L"Synthetic network state queued.");
+    }
+    if(loaded.manifest->has(L"events:apps")){
+        if(!plugin.sendEvent(L"apps.changed",pluginAppsEvent({L"notepad.exe",L"explorer.exe"})))
+            return failure(L"apps",plugin);
+        report.step(L"apps",L"ok",L"Synthetic program list queued.");
+    }
     const bool topbar=loaded.manifest->offers(L"topbar");
     std::optional<std::vector<PluginItem>> items{std::in_place};
     if(topbar){
