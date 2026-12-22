@@ -105,14 +105,26 @@ void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,
         plates.push_back(controlPlate(area,area.h/2,veil));
         if(hover)plates.push_back(controlPlate(area,area.h/2,ControlVeil::hover));
     };
+    // drawControlTile centres in the scaled pixels of the button. A circle centred in DIPs and then
+    // scaled can round to the next pixel, away from its icon.
+    const auto circlePlate=[&](int size,int left,int top,ControlVeil veil){
+        auto plate=controlPlate({box.x,box.y,size,size},size/2,veil);
+        OffsetRect(&plate.area,left,top);
+        plates.push_back(plate);
+    };
     switch(kind){
     case Kind::connection:{
         surface(box,ControlVeil::group);
-        const int inset=(box.h-dot)/2;
-        plates.push_back(controlPlate({box.x+inset,box.y+inset,dot,dot},dot/2,ControlVeil::circle));
+        const int inset=(p(box.h)-p(dot))/2;
+        circlePlate(dot,inset,inset,ControlVeil::circle);
         break;
     }
-    case Kind::action:surface({box.x+(box.w-circle)/2,box.y,circle,circle},ControlVeil::circle);break;
+    case Kind::action:{
+        const int left=(p(box.w)-p(circle))/2;
+        circlePlate(circle,left,0,ControlVeil::circle);
+        if(hover)circlePlate(circle,left,0,ControlVeil::hover);
+        break;
+    }
     case Kind::settings:surface(box,ControlVeil::group);break;
     case Kind::mute:surface(box,ControlVeil::circle);break;
     }

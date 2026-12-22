@@ -2,6 +2,7 @@
 
 namespace dx {
 namespace {
+constexpr int launcherRise=10; // How far below its place the launcher starts.
 LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_MOUSEWHEEL){
         // Use one row per detent. Keep partial deltas without basing travel on input timing.
@@ -24,7 +25,7 @@ LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR 
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
-        toolClosing=false;launcherAlphaFrom=launcherAlpha;toolStart=ticks();
+        toolClosing=false;startLauncherMotion();
         return;
     }
     const bool fresh=tool==nullptr;
@@ -50,17 +51,15 @@ void App::showTool(Tool type) {
     const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
     toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
-    launcherAlpha=launcherAlphaFrom=1.;
-    if(fresh&&type==Tool::apps&&gridMotionEnabled()){
-        toolStart=ticks();launcherAlpha=launcherAlphaFrom=0.;
+    launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
+    // Windows works out what is visible again for every control added to a window on screen, which took
+    // over 100 ms for the launcher. It stays hidden until its controls are in place.
+    const bool launcher=fresh&&type==Tool::apps;
+    if(launcher){
+        toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
-        SetWindowPos(tool,HWND_TOP,x,y+p(10),w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
-        if(!SetTimer(bar,toolTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr)){
-            launcherAlpha=1;toolStart=0;
-            SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
-            SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
-        }
-    }else if(fresh&&type!=Tool::apps&&animations&&!cfg.reduceMotion){
+        SetWindowPos(tool,HWND_TOP,x,y+p(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+    }else if(fresh&&animations&&!cfg.reduceMotion){
         toolStart=ticks();
         SetLayeredWindowAttributes(tool,0,40,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y+p(12),w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
@@ -70,9 +69,19 @@ void App::showTool(Tool type) {
         SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
     }
-    buildTool();SetForegroundWindow(tool);
+    buildTool();
+    if(launcher)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
+    SetForegroundWindow(tool);
     if(find)SetFocus(find);
     if(type==Tool::apps)refreshDockVisibility();
+    if(launcher){
+        // Painted while still transparent, so that the fade starts from a complete launcher and none of it
+        // passes during the painting.
+        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        if(gridMotionEnabled())startLauncherMotion();
+        else finishLauncherMotion();
+    }
 }
 
 void App::closeTool() {
@@ -81,9 +90,7 @@ void App::closeTool() {
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(toolType==Tool::apps){
         if(!gridMotionEnabled()){DestroyWindow(tool);return;}
-        launcherAlphaFrom=launcherAlpha;
-        toolClosing=true;toolStart=ticks();
-        if(!SetTimer(bar,toolTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))DestroyWindow(tool);
+        toolClosing=true;startLauncherMotion();
         return;
     }
     if(toolType!=Tool::search||!animations||cfg.reduceMotion){DestroyWindow(tool);return;}
@@ -95,19 +102,6 @@ void App::animateTool() {
     const FrameScope probe{*this};
     if(!tool||!toolStart){KillTimer(bar,toolTimer);return;}
     const auto age=motionSince(toolStart);
-    if(toolType==Tool::apps){
-        const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
-        const auto progress=std::min(1.,age/duration);
-        launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
-        SetLayeredWindowAttributes(tool,0,static_cast<BYTE>(std::lround(launcherAlpha*255)),LWA_ALPHA);
-        const auto offset=static_cast<int>((1-launcherAlpha)*p(toolClosing?6:10));
-        SetWindowPos(tool,nullptr,toolFinal.left,toolFinal.top+offset,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
-        if(progress>=1.){
-            toolStart=0;KillTimer(bar,toolTimer);
-            if(toolClosing)DestroyWindow(tool);
-        }
-        return;
-    }
     const auto amount=ui::ease(static_cast<double>(age)/ui::fadeDuration);
     const auto opacity=toolClosing?1-amount:amount;
     SetLayeredWindowAttributes(tool,0,static_cast<BYTE>(opacity*255),LWA_ALPHA);
@@ -117,6 +111,39 @@ void App::animateTool() {
         toolStart=0;KillTimer(bar,toolTimer);
         if(toolClosing)DestroyWindow(tool);
     }
+}
+
+void App::startLauncherMotion() {
+    launcherAlphaFrom=launcherAlpha;
+    launcherStarted=std::chrono::steady_clock::now();
+    scheduleFrame();
+    if(!frameArmed)finishLauncherMotion();
+}
+
+void App::animateLauncher() {
+    if(!launcherStarted)return;
+    const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
+    const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
+    const double progress=age.count()*motionSpeed/duration;
+    if(progress>=1.){finishLauncherMotion();return;}
+    launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
+    presentLauncher();
+}
+
+void App::finishLauncherMotion() {
+    launcherStarted.reset();
+    if(toolClosing){DestroyWindow(tool);return;}
+    launcherAlpha=1.;
+    presentLauncher();
+}
+
+// The material behind the content fades and moves with it. Shown at once, it would be an empty panel.
+void App::presentLauncher() {
+    RECT bounds=toolFinal;
+    OffsetRect(&bounds,0,static_cast<int>((1-launcherAlpha)*p(toolClosing?6:launcherRise)));
+    toolSurface.present(bounds,launcherOpacity());
+    SetLayeredWindowAttributes(tool,0,launcherOpacity(),LWA_ALPHA);
+    SetWindowPos(tool,nullptr,bounds.left,bounds.top,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
 }
 
 // Keeps the current look of the settings window above it while it changes underneath. A duration of

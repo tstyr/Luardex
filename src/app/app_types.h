@@ -35,6 +35,7 @@ struct Index {
     std::vector<AppItem> apps, menu;
     std::deque<std::wstring> pending, cachedOrder;
     std::unordered_map<std::wstring,std::shared_ptr<const DockImages::Image>> images;
+    std::vector<std::wstring> arrived; // Icons loaded since the last gridImagesReady was handled.
     bool ready{}, imagesPosted{};
 };
 struct DockItem { std::wstring exe,name; std::vector<HWND> windows; };
