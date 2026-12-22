@@ -194,7 +194,7 @@ public:
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
     ~App();
 private:
-    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{};
+    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{},pluginFilterEdit{};
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
@@ -316,6 +316,11 @@ private:
     std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
+    std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
+    void addPluginPackage();
+    void removePlugin(const std::wstring& id);
+    void closePluginEditor(const std::wstring& id);
     void syncPlugins();
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.

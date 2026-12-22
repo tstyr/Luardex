@@ -201,6 +201,23 @@ void discardPluginPackage(const PluginPackage& package) {
     removeAll(package.work);
 }
 
+std::wstring describePluginPackage(const PluginPackage& package) {
+    const auto& manifest=package.manifest;
+    const auto& old=package.installedVersion;
+    std::wstring change;
+    switch(package.change){
+    case PluginChange::install: change=L"新しく追加します。"; break;
+    case PluginChange::update: change=L"版 "+old+L" から "+manifest.version+L" へ更新します。"; break;
+    case PluginChange::reinstall: change=L"同じ版 "+old+L" を入れ直します。"; break;
+    case PluginChange::downgrade: change=L"版 "+old+L" から古い版 "+manifest.version+L" へ戻します。"; break;
+    }
+    if(package.change!=PluginChange::install)change+=L"\nこれまでの実行許可は取り消し、設定は残します。";
+    return manifest.name+L" "+manifest.version+L"\n"+manifest.id+L"\n\n"+change+L"\n\n"+
+        describePluginDeclaration(manifest)+L"\n\nパッケージの SHA-256:\n"+package.sha256+
+        L"\nSHA-256 は同じファイルかを確かめる値で、作者を証明しません。\n"
+        L"追加しただけでは実行しません。使うときは一覧で有効にします。\n\n追加しますか？";
+}
+
 bool installPluginPackage(const PluginPackage& package,const fs::path& profile,std::wstring& error,
     const PluginFault& fault) {
     const auto unpacked=package.work/L"new",previous=package.work/L"previous";
