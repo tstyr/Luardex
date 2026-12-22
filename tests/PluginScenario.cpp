@@ -50,7 +50,7 @@ void checkManifests(const fs::path& folder) {
     full.settings.emplace();
     require(describePluginDeclaration(full) ==
         L"表示先: トップバー、ウィジェット（このバージョンでは表示しません）\n"
-        L"受け取る通知: テーマの変更、メディア（このバージョンでは送りません）、ウィンドウ（このバージョンでは送りません）\n"
+        L"受け取る通知: テーマの変更、再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）、前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）\n"
         L"個別設定: あり", "every declared value is named for the user");
 
     const auto refused = [&](const std::string& json, const char* what) {
@@ -1143,6 +1143,93 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
 }
 
 
+// Media and the program in front reach only a plugin that declares them, the newest at most four times a second.
+void checkEvents(const fs::path& testPlugin, const fs::path& root) {
+    const auto plugins = root / "plugins";
+    const auto profile = profileDirectory(root, DataProfile::development);
+    const auto prepare = [&](const std::string& id, const std::string& declaration) {
+        const auto folder = plugins / id;
+        fs::create_directories(folder);
+        fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(folder / "mode.txt", "events");
+        write(folder / "plugin.json", manifest(id, "plugin.exe", declaration));
+        const auto loaded = loadPluginManifest(folder);
+        require(loaded.manifest.has_value(), "events: manifest");
+        return *loaded.manifest;
+    };
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window"])");
+    const auto deaf = prepare("test.events.none", "");
+    const auto hash = PluginEntryFile(hears.entry).sha256();
+    require(approvePlugin(profile, hears, hash) && approvePlugin(profile, deaf, PluginEntryFile(deaf.entry).sha256()),
+        "events: approved");
+
+    // An approval given while the confirmation said that these are not sent is asked again.
+    const auto record = profile / "plugin-approvals" / "test.events.both.json";
+    std::string saved;
+    {
+        std::ifstream input(record, std::ios::binary);
+        saved.assign(std::istreambuf_iterator<char>(input), {});
+    }
+    const auto at = saved.find("\"version\":2");
+    require(at != std::string::npos, "events: the approval records version 2");
+    auto old = saved;
+    old.replace(at, 11, "\"version\":1");
+    write(record, old);
+    require(!pluginApproved(profile, hears, hash), "events: an earlier approval does not cover delivery");
+    require(approvePlugin(profile, hears, hash) && pluginApproved(profile, hears, hash), "events: approved again");
+
+    std::mutex mutex;
+    std::vector<std::pair<std::wstring, std::wstring>> lines;
+    PluginManager manager(plugins, [] {}, quick(), [&](const std::wstring& id, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.emplace_back(id, line);
+    }, profile);
+    const auto got = [&](std::wstring_view line) {
+        std::lock_guard lock(mutex);
+        return std::any_of(lines.begin(), lines.end(), [&](const auto& each) { return each.second == line; });
+    };
+    const auto count = [&](std::wstring_view prefix) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const auto& each) { return each.second.starts_with(prefix); });
+    };
+    require(!manager.wantsForeground(), "events: nothing is asked for before a plugin runs");
+    manager.setForeground(L"early.exe"); // Nobody is listening, so it is not kept.
+    manager.setMedia({true, L"Song", L"Singer"});
+    manager.setEnabled({L"test.events.both", L"test.events.none"});
+    require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
+        "events: a plugin that starts is told what is playing");
+    require(count(L"app ") == 0, "events: a program from before is not kept");
+
+    manager.setForeground(L"editor.exe");
+    require(eventually([&] { return got(L"app editor.exe"); }), "events: the program in front");
+    const auto before = count(L"app ");
+    const auto started = GetTickCount64();
+    for (int i = 0; i < 60; ++i) {
+        manager.setForeground(L"app" + std::to_wstring(i) + L".exe");
+        Sleep(10);
+    }
+    require(eventually([&] { return got(L"app app59.exe"); }), "events: the last program is delivered");
+    const auto most = static_cast<std::ptrdiff_t>((GetTickCount64() - started) / 250 + 1);
+    require(count(L"app ") - before <= most, "events: at most four programs a second");
+
+    manager.setMedia({false, L"Song", L"Singer"});
+    require(eventually([&] { return got(L"media paused Song / Singer"); }), "events: paused");
+    manager.setMedia({false, L"", L""});
+    require(eventually([&] { return got(L"media none  / "); }), "events: nothing playing");
+    {
+        std::lock_guard lock(mutex);
+        require(std::none_of(lines.begin(), lines.end(), [](const auto& each) { return each.first == L"test.events.none"; }),
+            "events: nothing reaches a plugin without the permissions");
+    }
+    manager.setEnabled({});
+    require(eventually([&] { return !manager.wantsForeground(); }), "events: not asked for once it stops");
+
+    require(pluginForegroundEvent(L"C:\\Folder\\tool.exe").GetNamedString(L"app") == L"tool.exe",
+        "events: a folder is not passed on");
+    const auto media = pluginMediaEvent({true, std::wstring(199, L'a') + L"\xD83C\xDFB5", L"line\r\nbreak"});
+    require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
+        "events: long text is cut between characters, without control characters");
+}
 void checkState(const fs::path& program,const fs::path& root) {
     const auto plugins=root/"plugins";
     const auto profile=profileDirectory(root,DataProfile::development);
@@ -1446,6 +1533,7 @@ int wmain(int argc, wchar_t** argv) {
     checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
+    checkEvents(argv[1], scratch / L"events");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],
         scratch / L"negotiation");
     return 0;
