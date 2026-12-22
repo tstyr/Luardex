@@ -31,6 +31,8 @@ inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayApps
 inline constexpr UINT pluginsReady=WM_APP+33;
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT mixerReady=WM_APP+35;
+// healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
+inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
 inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTimer=4, saveTimer=5, frameTimer=6, searchTimer=7, exerciseTimer=8, toolTimer=9, dockTimer=10, mediaTimer=11;
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
@@ -41,7 +43,10 @@ inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
+// updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
+inline constexpr UINT_PTR updateTimer=40, updateStartTimer=41, updateNoticeTimer=42;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
@@ -66,6 +71,11 @@ inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;
+// Settings commands of the updates part of the about page, updateFirstSetting..updateLastSetting.
+inline constexpr int updateCheckSetting=260, updateDownloadSetting=261, updateApplySetting=262,
+    updateCancelSetting=263, updateRollbackSetting=264, updatePageSetting=265, updateChannelChoice=266,
+    updateStartupSetting=267, updateAutoSetting=268, updateNotifySetting=269, updateProgressLabel=270;
+inline constexpr int updateFirstSetting=updateCheckSetting, updateLastSetting=updateNotifySetting;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;

@@ -36,10 +36,12 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const auto background=app.launcherBackground();
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,area,background);
+            if(app.gridBarLevel<=0)return;
             const int thickness=app.p(app.gridScrollHover||app.gridThumbGrab>=0?8:6);
             const int left=(area.right-thickness)/2,top=inset+thumb.top;
-            ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,app.gridThumbGrab>=0?c.accent:
-                ui::mix(background,c.quiet,app.gridScrollHover?.82:.55));
+            const auto face=app.gridThumbGrab>=0?c.accent:ui::mix(background,c.quiet,app.gridScrollHover?.82:.55);
+            ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,
+                ui::mix(background,face,ui::ease(app.gridBarLevel)));
         });
         EndPaint(hwnd,&ps);return 0;
     }
@@ -47,6 +49,7 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const int y=GET_Y_LPARAM(l)-inset;
         app.gridThumbGrab=y>=thumb.top&&y<thumb.top+thumb.length?y-thumb.top:thumb.length/2;
         SetCapture(hwnd);
+        app.showGridBar();
         app.scrollGrid(app.gridLayout.offsetAt(y-app.gridThumbGrab,track,minimum),false);
         InvalidateRect(hwnd,nullptr,FALSE);return 0;
     }
@@ -55,15 +58,15 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
             app.scrollGrid(app.gridLayout.offsetAt(GET_Y_LPARAM(l)-inset-app.gridThumbGrab,track,minimum),false);
         else if(!app.gridScrollHover){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};TrackMouseEvent(&tracking);
-            app.gridScrollHover=true;InvalidateRect(hwnd,nullptr,FALSE);
+            app.gridScrollHover=true;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);
         }
         return 0;
     }
-    case WM_MOUSELEAVE:app.gridScrollHover=false;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_MOUSELEAVE:app.gridScrollHover=false;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_LBUTTONUP:case WM_CANCELMODE:
         if(GetCapture()==hwnd)ReleaseCapture();
         return 0;
-    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_NCDESTROY:RemoveWindowSubclass(hwnd,gridScrollSkin,key);break;
     }
     return DefSubclassProc(hwnd,msg,w,l);
@@ -73,10 +76,146 @@ COLORREF App::launcherBackground() const {
     return opaque?palette().base:materialFor(true).tone;
 }
 
+// The plate under the pointer (level 1) or under a press (level 2), on top of what lies beneath it. The
+// theme's raised colour is close to the launcher's own surface, where a plate in it cannot be seen.
+COLORREF App::launcherFace(COLORREF under,double level) const {
+    const auto colors=palette();
+    if(highContrast())return level<=launcher::hoverLevel?ui::mix(under,colors.raised,level):
+        ui::mix(colors.raised,colors.hover,level-launcher::hoverLevel);
+    return ui::mix(under,colors.text,level<=launcher::hoverLevel?.065*level:.065+.045*(level-launcher::hoverLevel));
+}
+
 bool App::gridMotionEnabled() const {
     BOOL animations=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     return animations&&cfg.launcherMotion&&!cfg.reduceMotion&&!safe&&!cfg.saver&&!GetSystemMetrics(SM_REMOTESESSION);
+}
+
+// The level of a control on the way to target. Without motion it is the target itself.
+double App::launcherLevel(HWND control,double target) {
+    if(!gridMotionEnabled()){launcherFades.erase(control);return target;}
+    auto found=launcherFades.find(control);
+    if(found==launcherFades.end()){
+        if(target==launcher::restLevel)return target;
+        found=launcherFades.emplace(control,ControlFade{}).first;
+    }
+    auto& fade=found->second;
+    if(fade.target!=target){
+        if(fade.level==fade.target)fade.last=std::chrono::steady_clock::now();
+        fade.target=target;
+        scheduleFrame();
+        if(!frameArmed){launcherFades.erase(found);return target;}
+    }
+    return fade.level;
+}
+
+void App::repaintLauncherControl(HWND control) {
+    if(control!=find){InvalidateRect(control,nullptr,FALSE);return;}
+    const auto field=launcherChrome().field; // The window draws the surface around the edit control.
+    InvalidateRect(tool,&field,FALSE);
+}
+
+// Keeps the list as it looks now on top of it, to fade out once the new one is painted. A second change
+// while it fades keeps what is on screen, so nothing jumps back.
+void App::beginGridFade() {
+    if(!gridViewport||toolClosing||launcherStarted||!IsWindowVisible(gridViewport)||!gridMotionEnabled()){
+        endGridFade();return;
+    }
+    if(!gridFade.capture(gridViewport,0)||!gridFade.show(1)){
+        static bool reported;
+        if(!std::exchange(reported,true))log(L"Launcher transition image unavailable; changing directly");
+        endGridFade();return;
+    }
+    gridFadeStarted.reset();
+    scheduleFrame();
+    if(!frameArmed)endGridFade();
+}
+
+void App::endGridFade() {
+    gridFade.reset();
+    gridFadeStarted.reset();
+}
+
+void App::showGridBar() {
+    if(!gridScroll)return;
+    KillTimer(bar,gridBarTimer);
+    // Where the timer cannot be set the bar stays, which is how it was before it learned to hide.
+    if(!gridBarStays&&!gridScrollHover&&gridThumbGrab<0)SetTimer(bar,gridBarTimer,launcher::scrollBarHoldMs,nullptr);
+    fadeGridBar(1);
+}
+
+void App::fadeGridBar(double target) {
+    if(!gridScroll)return;
+    if(gridBarLevel==gridBarTarget)gridBarFrame=std::chrono::steady_clock::now();
+    gridBarTarget=target;
+    if(gridBarLevel==target)return;
+    if(gridMotionEnabled()){
+        scheduleFrame();
+        if(frameArmed)return;
+    }
+    gridBarLevel=target;
+    InvalidateRect(gridScroll,nullptr,FALSE);
+}
+
+bool App::launcherFading() const {
+    return gridFade.active()||gridBarLevel!=gridBarTarget||
+        std::any_of(launcherFades.begin(),launcherFades.end(),
+            [](const auto& entry){return entry.second.level!=entry.second.target;});
+}
+
+void App::animateLauncherFades() {
+    if(!tool||toolType!=Tool::apps)return;
+    const auto now=std::chrono::steady_clock::now();
+    const double speed=motionSpeed*cfg.launcherSpeed/100.;
+    for(auto entry=launcherFades.begin();entry!=launcherFades.end();){
+        auto& fade=entry->second;
+        if(fade.level!=fade.target){
+            const std::chrono::duration<double,std::milli> age=now-std::exchange(fade.last,now);
+            fade.level=launcher::approach(fade.level,fade.target,age.count()*speed);
+            repaintLauncherControl(entry->first);
+        }
+        if(fade.level==launcher::restLevel&&fade.target==launcher::restLevel)entry=launcherFades.erase(entry);
+        else ++entry;
+    }
+    if(gridBarLevel!=gridBarTarget){
+        const std::chrono::duration<double,std::milli> age=now-std::exchange(gridBarFrame,now);
+        gridBarLevel=launcher::fadeBar(gridBarLevel,gridBarTarget,age.count()*speed);
+        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    }
+    if(!gridFade.active())return;
+    if(!gridFadeStarted){
+        // The new list is painted under the image before any of it shows through.
+        RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        gridFadeStarted=std::chrono::steady_clock::now();
+        gridFadeOffset=gridOffset;
+        return;
+    }
+    const std::chrono::duration<double,std::milli> age=now-*gridFadeStarted;
+    const double progress=age.count()*speed/launcher::contentMs;
+    // A list that scrolls on would move under a picture that stays.
+    if(progress>=1||gridOffset!=gridFadeOffset||!gridFade.show(1-ui::ease(progress)))endGridFade();
+}
+
+// Where no further frame can be asked for, everything takes its final look at once.
+void App::finishLauncherFades() {
+    for(auto& [control,fade]:launcherFades){
+        if(fade.level==fade.target)continue;
+        fade.level=fade.target;
+        repaintLauncherControl(control);
+    }
+    if(gridBarLevel!=gridBarTarget){
+        gridBarLevel=gridBarTarget;
+        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    }
+    endGridFade();
+}
+
+void App::stopLauncherFades() {
+    launcherFades.clear();
+    endGridFade();
+    KillTimer(bar,gridBarTimer);
+    gridBarLevel=gridBarTarget=0;
 }
 
 void App::buildLauncher() {
@@ -134,6 +273,14 @@ void App::buildLauncher() {
     }
     indexApps();
     filterGrid();
+    // "Always show scroll bars" in the accessibility settings of Windows.
+    DWORD dynamic=1,size=sizeof(dynamic);
+    RegGetValueW(HKEY_CURRENT_USER,L"Control Panel\\Accessibility",L"DynamicScrollbars",RRF_RT_REG_DWORD,
+        nullptr,&dynamic,&size);
+    gridBarStays=!dynamic||highContrast();
+    // It shows when the launcher opens, so that a longer list can be seen to be longer.
+    gridBarLevel=gridBarTarget=1;
+    showGridBar();
 }
 
 std::wstring App::launcherCaption() const {
@@ -240,7 +387,7 @@ void App::positionGrid() {
 void App::filterGrid() {
     if(!gridViewport||!find)return;
     const auto query=windowText(find);
-    if(query!=latestSearch){gridOffset=0;gridWheelRemainder=0;}
+    if(query!=latestSearch){beginGridFade();gridOffset=0;gridWheelRemainder=0;}
     latestSearch=query;
     const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
     const auto prefix=folder+L"\\";
@@ -359,9 +506,9 @@ int App::gridHeadingHeight(const GridSection& section) const {
 }
 
 // Where the button of a section's heading stands in the list: below the gap, above its letter.
-int App::gridHeadingTop(size_t index) const {
-    const auto& section=gridSections[index];
-    return gridLayout.sectionTop(index)+gridHeadingHeight(section)-p(headingHeight)
+int App::gridHeadingTop(size_t at) const {
+    const auto& section=gridSections[at];
+    return gridLayout.sectionTop(at)+gridHeadingHeight(section)-p(headingHeight)
         -(section.letter.empty()?0:p(letterHeight));
 }
 
@@ -410,11 +557,13 @@ void App::drawGridHeading(const DRAWITEMSTRUCT& item) {
     bufferedPaint(item.hDC,item.rcItem,[&](HDC dc){
         const auto colors=palette();
         const auto bounds=item.rcItem;
-        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
+        const double level=launcherLevel(item.hwndItem,
+            GetPropW(item.hwndItem,buttonHover)?launcher::hoverLevel:launcher::restLevel);
         const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
         ui::fill(dc,bounds,launcherBackground());
         RECT face=bounds;InflateRect(&face,-p(3),-p(3));
-        if(hover||focus)ui::card(dc,face,p(8),hover?colors.raised:CLR_INVALID,focus?colors.focus:CLR_INVALID);
+        if(level>0||focus)ui::card(dc,face,p(8),level>0?launcherFace(launcherBackground(),level):CLR_INVALID,
+            focus?colors.focus:CLR_INVALID);
         SIZE text{};
         const auto old=SelectObject(dc,bold);
         const std::wstring_view name=sectionNames[kind];
@@ -443,6 +592,7 @@ void App::toggleGridSection(int kind) {
     cfg.launcherCollapsed^=1<<kind;
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
     stopGridScroll();
+    beginGridFade();
     filterGrid();
 }
 
@@ -507,6 +657,7 @@ void App::showGridOffset(int offset) {
             if(kept(slot))continue;
             const auto tile=gridButtons[slot];
             gridPictures.erase(tile);
+            launcherFades.erase(tile);
             if(windowText(tile)!=results[slot].name)SetWindowTextW(tile,results[slot].name.c_str());
             InvalidateRect(tile,nullptr,FALSE);
         }
@@ -543,6 +694,7 @@ void App::showGridOffset(int offset) {
         InvalidateRect(gridScroll,nullptr,FALSE);
     }
     // The rows that arrive are painted in the same frame, not after the messages that wait.
+    if(priorOffset!=gridOffset)showGridBar();
     if(moved){
         RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         if(gridScroll)UpdateWindow(gridScroll);
@@ -636,6 +788,7 @@ void App::openGridItem(size_t at) {
         }
         opened.back().parentOffset=gridOffset;
         opened.back().parentQuery=latestSearch;
+        beginGridFade();
         for(auto next=opened.rbegin();next!=opened.rend();++next)gridFolders.push_back(std::move(*next));
         showGridLocation(0,{});
         return;
@@ -660,6 +813,7 @@ void App::leaveGridFolder() {
     if(gridFolders.empty())return;
     const auto offset=gridFolders.back().parentOffset;
     auto query=std::move(gridFolders.back().parentQuery);
+    beginGridFade();
     gridFolders.pop_back();
     showGridLocation(offset,std::move(query));
 }
@@ -671,6 +825,7 @@ void App::launcherCommand(int id) {
     if(id==gridModeId){
         cfg.launcherList=!cfg.launcherList;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        beginGridFade();
         gridOffset=0;filterGrid();return;
     }
     if(id!=gridOptionsId)return;
@@ -698,6 +853,7 @@ void App::launcherCommand(int id) {
     if(!command||!tool||toolType!=Tool::apps)return;
     if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
     else gridOrder=static_cast<launcher::Order>(command-orderId);
+    beginGridFade();
     gridOffset=0;
     filterGrid();
     InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
@@ -706,18 +862,19 @@ void App::launcherCommand(int id) {
 void App::paintGridTile(const DRAWITEMSTRUCT& item) {
     // A button draws itself at once when it is renamed, also where the list has scrolled it out of sight.
     if(!RectVisible(item.hDC,&item.rcItem))return;
+    const double level=launcherLevel(item.hwndItem,(item.itemState&ODS_SELECTED)?launcher::pressLevel:
+        GetPropW(item.hwndItem,buttonHover)?launcher::hoverLevel:launcher::restLevel);
     auto frame=item;
     if(gridScrollMotion.active)if(const auto source=CreateCompatibleDC(item.hDC)){
         auto& picture=gridPictures[item.hwndItem];
-        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
         const bool fresh=!picture.bitmap;
         if(fresh)picture.bitmap=CreateCompatibleBitmap(item.hDC,width(item.rcItem),height(item.rcItem));
         const auto old=picture.bitmap?SelectObject(source,picture.bitmap):nullptr;
         if(old){
-            if(fresh||picture.state!=item.itemState||picture.hover!=hover){
+            if(fresh||picture.state!=item.itemState||picture.level!=level){
                 frame.hDC=source;
-                drawGridItem(frame);
-                picture.state=item.itemState;picture.hover=hover;
+                drawGridItem(frame,level);
+                picture.state=item.itemState;picture.level=level;
             }
             BitBlt(item.hDC,0,0,width(item.rcItem),height(item.rcItem),source,0,0,SRCCOPY);
             SelectObject(source,old);
@@ -728,11 +885,11 @@ void App::paintGridTile(const DRAWITEMSTRUCT& item) {
     }
     bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
         frame.hDC=output;
-        drawGridItem(frame);
+        drawGridItem(frame,level);
     });
 }
 
-void App::drawGridItem(const DRAWITEMSTRUCT& item) {
+void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
     const auto colors=palette();
     const auto bounds=item.rcItem;
     const auto dc=item.hDC;
@@ -741,12 +898,11 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item) {
     ui::fill(dc,bounds,launcherBackground());
     if(slot>=results.size())return;
     const auto& entry=results[slot];
-    const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
-    const bool pressed=(item.itemState&ODS_SELECTED)!=0;
     const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-    if(hover||pressed||focus){
+    if(level>0||focus){
         RECT fill=bounds;InflateRect(&fill,-p(3),-p(2));
-        ui::card(dc,fill,p(12),pressed?colors.hover:hover?colors.raised:CLR_INVALID,focus?colors.focus:CLR_INVALID);
+        ui::card(dc,fill,p(12),level>0?launcherFace(launcherBackground(),level):CLR_INVALID,
+            focus?colors.focus:CLR_INVALID);
     }
     const bool line=cfg.launcherList;
     const int size=p(cfg.launcherIcon);
@@ -796,9 +952,10 @@ void App::drawLauncher(HDC dc,RECT area) {
     const int left=p(launcher::inset),right=area.right-left;
     const bool focused=GetFocus()==find;
     // The field is a surface, not a box: only the focus gives it an edge. High contrast always does.
+    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
     ui::card(dc,chrome.field,p(12),colors.card,highContrast()?focused?colors.focus:colors.line:
-        focused?ui::mix(colors.card,colors.accent,.55):CLR_INVALID);
-    ui::icon(dc,Glyph::search,chrome.icon,focused?colors.text:colors.quiet);
+        glow>0?ui::mix(colors.card,colors.accent,.55*glow):CLR_INVALID);
+    ui::icon(dc,Glyph::search,chrome.icon,ui::mix(colors.quiet,colors.text,glow));
     if(const auto caption=launcherCaption();!caption.empty())
         surfaceText(dc,caption,{left+p(4),chrome.captionTop,right,chrome.captionBottom},bold,colors.text);
     ui::card(dc,area,p(ui::panelRadius),CLR_INVALID,colors.line);

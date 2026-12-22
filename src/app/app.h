@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/tool/launcher_layout.h"
+#include "app/tool/launcher_motion.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
@@ -31,6 +32,7 @@
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
+#include "update/state.h"
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
@@ -64,6 +66,8 @@
 struct IAccPropServices;
 
 namespace dx {
+bool updaterRunning();                 // Whether any updater is at work, this program's or another.
+const wchar_t* updateChannelName(int channel);
 inline constexpr int tooltipHeight=29;
 inline constexpr int mediaTimelineTop=156;
 // Every module with text puts its icon in the same slot and starts the text at the same place.
@@ -77,7 +81,7 @@ inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOf
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int pluginsPage=14, launcherPage=15, debugPage=16;
+inline constexpr int aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
@@ -183,6 +187,9 @@ class App {
 public:
     Config cfg;
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
+    // Set by the command line and the settings load, for the health check of an update.
+    std::wstring healthToken;
+    bool settingsDamaged{};
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
@@ -590,7 +597,7 @@ private:
     struct GridPicture {
         HBITMAP bitmap{};
         UINT state{};
-        bool hover{};
+        double level{};
         GridPicture()=default;
         GridPicture(const GridPicture&)=delete;
         GridPicture& operator=(const GridPicture&)=delete;
@@ -599,6 +606,30 @@ private:
     std::unordered_map<HWND,GridPicture> gridPictures;
     void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
     void paintGridTile(const DRAWITEMSTRUCT& item);
+    // Hover and press levels, and the focus of the search field, for the controls that are away from rest.
+    struct ControlFade {
+        double level{}, target{};
+        std::chrono::steady_clock::time_point last;
+    };
+    std::unordered_map<HWND,ControlFade> launcherFades;
+    double launcherLevel(HWND control,double target);
+    void repaintLauncherControl(HWND control);
+    // The old content of the list fades out over the new one, in a window that lets the mouse through.
+    ui::Crossfade gridFade;
+    std::optional<std::chrono::steady_clock::time_point> gridFadeStarted; // Empty until its first frame.
+    int gridFadeOffset{};
+    void beginGridFade();
+    void endGridFade();
+    // The scroll bar shows while it is used and then fades away.
+    double gridBarLevel{},gridBarTarget{};
+    std::chrono::steady_clock::time_point gridBarFrame;
+    bool gridBarStays{}; // Windows or high contrast asks for scroll bars that do not hide.
+    void showGridBar();
+    void fadeGridBar(double target);
+    bool launcherFading() const;
+    void animateLauncherFades();
+    void finishLauncherFades();
+    void stopLauncherFades();
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
     std::optional<std::chrono::steady_clock::time_point> launcherStarted;
@@ -625,8 +656,9 @@ private:
     bool contextLauncher(HWND item,POINT position);
     bool gridMotionEnabled() const;
     COLORREF launcherBackground() const;
+    COLORREF launcherFace(COLORREF under,double level) const;
     void drawLauncher(HDC dc,RECT area);
-    void drawGridItem(const DRAWITEMSTRUCT& item);
+    void drawGridItem(const DRAWITEMSTRUCT& item,double level);
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
@@ -641,6 +673,27 @@ private:
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
+    // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
+    HANDLE updater{};
+    bool updateCheckQuiet{},updateNoticeShown{};
+    update::Status updateStatus;
+    update::State updatePageState{};
+    bool updatePageRunning{};
+    std::wstring updateProblem; // What the status file cannot say: the updater did not start or end.
+    void reportHealth();
+    bool updatesInstalled() const; // Whether this copy was installed and can update itself.
+    std::wstring installedPreviousVersion() const; // The version a rollback would return to, if any.
+    bool startUpdater(const wchar_t* command);
+    void pollUpdater();
+    update::Status currentUpdateStatus() const;
+    std::wstring updateProgressText(const update::Status& status) const;
+    void updateCommand(int id,int wasToggle);
+    void selectUpdateChannel(int channel);
+    void scheduleUpdateCheck();
+    void checkForUpdatesQuietly();
+    void showUpdateNotice();
+    void updateNoticeEvent(UINT event);
+    void removeUpdateNotice();
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
     bool lightTheme() const { return forcedLight?*forcedLight:cfg.systemTheme?systemLight:cfg.light; }
     Palette palette() const { return forcedPalette?*forcedPalette:paletteFor(lightTheme(),contrast); }

@@ -260,6 +260,12 @@ bool pluginApproved(const fs::path& profile,const PluginManifest& manifest,std::
 bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::wstring_view sha256) {
     return !sha256.empty()&&writeObject(storePath(profile,L"plugin-approvals",manifest),approval(manifest,sha256),false);
 }
+bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
+    if(profile.empty())return false;
+    std::error_code error;
+    fs::remove(profile/L"plugin-approvals"/(std::wstring(id)+L".json"),error);
+    return !error;
+}
 JsonObject pluginThemeEvent(const PluginTheme& theme) {
     JsonObject event;
     event.SetNamedValue(L"light",JsonValue::CreateBooleanValue(theme.light));
