@@ -80,6 +80,7 @@ void App::timer(UINT_PTR id) {
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
+    case settingsPlateTimer:animateSettingsPlate();break;
     case pluginUsageTimer:updatePluginUsage();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
@@ -346,6 +347,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
 
 std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
     int id=LOWORD(w),event=HIWORD(w);
+    if(hwnd==tool&&toolType==Tool::settings&&toolClosing)return 0; // Only its picture is still there.
     if(hwnd==tool&&toolType==Tool::settings&&(event==EN_SETFOCUS||event==EN_KILLFOCUS)&&l){
         const auto edit=reinterpret_cast<HWND>(l);
         const auto frame=settingsEditFrame(edit);
@@ -511,7 +513,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_GETMINMAXINFO:
         if(hwnd==tool&&toolType==Tool::settings){
             auto limits=reinterpret_cast<MINMAXINFO*>(l);
-            limits->ptMinTrackSize={std::min(p(610),width(screen.rcWork)),std::min(p(398),height(screen.rcWork))};
+            limits->ptMinTrackSize={std::min(p(ui::settingsFrame::minWidth),width(screen.rcWork)),
+                std::min(p(ui::settingsFrame::minHeight),height(screen.rcWork))};
             return 0;
         }
         break;
@@ -520,7 +523,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const int unit=std::max(1,p(96));
             settingsSize={MulDiv(LOWORD(l),96,unit),MulDiv(HIWORD(l),96,unit)};
             endToolFade(); // The image no longer matches the window's size.
-            crop(tool,LOWORD(l),HIWORD(l),p(23));
+            crop(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius));
             layoutSettings();
             return 0;
         }
@@ -625,8 +628,13 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
-            // The launcher has no title bar: the strip above its search field moves it.
-            if(position.y>=0&&position.y<(toolType==Tool::settings?p(45):lp(14))&&!launcherScreen()&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
+            // Neither window has a title bar: the strip over the launcher's search field and the header of
+            // the settings move them. The settings have their search field up there as well.
+            if(toolType==Tool::settings&&find){
+                const auto field=settingsEditFrame(find);
+                if(PtInRect(&field,position))break;
+            }
+            if(position.y>=0&&position.y<(toolType==Tool::settings?p(ui::settingsFrame::header):lp(14))&&!launcherScreen()&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }
         break;
     case WM_CONTEXTMENU:
@@ -878,6 +886,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
+            KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
             stopGridScroll();stopLauncherFades();gridMenuOpen=false;appSearch=false;results.clear();searchRows.clear();
@@ -903,7 +912,7 @@ void App::openRoute(unsigned route) {
     const bool launcherRoute=route==routeNumber(L"settings-launcher");
     if(pluginRoute||launcherRoute||(route>=routeNumber(L"settings-general")&&route<=routeNumber(L"settings-about"))){
         page=launcherRoute?launcherPage:pluginRoute?pluginsPage:static_cast<int>(route-routeNumber(L"settings-general"));
-        if(tool&&toolType==Tool::settings)buildTool();
+        if(tool&&toolType==Tool::settings&&!toolClosing)buildTool();
         else showTool(Tool::settings);
         return;
     }

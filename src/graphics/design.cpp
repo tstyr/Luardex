@@ -498,6 +498,11 @@ void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush) 
     case Glyph::gamepad:rect(2.5f,7,19,11,5);line({7.5f,10},{7.5f,15});line({5,12.5f},{10,12.5f});dot(15,14,1.1f);dot(17.8f,11,1.1f);break;
     case Glyph::list:for(float y:{6.f,12.f,18.f}){dot(5,y,1.2f);line({9,y},{20,y});}break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
+    case Glyph::dock: // A screen with the apps that stand along its lower edge.
+        rect(2.5f,4,19,16,3);
+        for(float x:{6.f,10.5f,15.f})target->FillRectangle(D2D1::RectF(x*sx,13.6f*sy,(x+3)*sx,16.6f*sy),brush.Get());
+        break;
+    case Glyph::widgets:rect(3,4,8.5f,16,1.8f);for(float y:{4.f,13.5f})rect(14.5f,y,6.5f,6.5f,1.5f);break;
     case Glyph::wifi:{
         ComPtr<ID2D1PathGeometry> arcs;
         ComPtr<ID2D1GeometrySink> sink;

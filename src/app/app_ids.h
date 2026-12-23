@@ -52,6 +52,7 @@ inline constexpr wchar_t launcherNonRude[]=L"NonRudeHWND";
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR settingsPlateTimer=26; // While the selection of the sidebar is on its way.
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
 inline constexpr UINT_PTR screenWarmTimer=27; // Paints the tiles of the pages beside the one on screen, a few at a time.
 inline constexpr UINT_PTR launcherRestTimer=28; // Once, some time after the launcher that covers the screen has closed.

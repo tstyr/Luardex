@@ -46,12 +46,8 @@ struct SettingsChoicePopup {
     ULONGLONG started{};
 };
 
-// The font field is wider, so that the name of a pair of faces fits, also beside the scroll bar of the full list.
-inline constexpr int settingFieldWidth(int id) {return id==appearanceFontChoice?188:150;}
-
-inline RECT settingFieldFace(RECT bounds,int maximumWidth,int inset) {
-    return {std::max(bounds.left+2,bounds.right-maximumWidth),bounds.top+inset,
-        bounds.right-inset,bounds.bottom-inset};
-}
+// Every field has this width, so that they line up. The name of a pair of faces fits it, also beside the
+// scroll bar of the full list.
+inline constexpr int settingFieldWidth=188;
 
 }

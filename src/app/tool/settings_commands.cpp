@@ -595,14 +595,14 @@ void App::drawGalleryButton(const ButtonPaint& paint) {
     auto dc=paint.dc;
     const auto id=paint.id;
     const auto& caption=paint.caption;
-    const auto& cardBox=paint.cardBox;
     const auto isHover=paint.hover;
     const auto focused=paint.focused;
     const auto at=static_cast<size_t>(id-setting-100);
     if(at>=galleryDisplayed.size())return;
     const auto& path=galleryDisplayed[at];
     const bool chosen=galleryChoice==static_cast<int>(at);
-    ui::card(dc,cardBox,p(12),chosen||isHover?c.hover:c.card,chosen||focused?c.focus:c.line);
+    // The whole window is the card, so that the pictures end where the other rows do.
+    ui::card(dc,r,p(ui::cardRadius),chosen||isHover?c.hover:c.card,chosen||focused?c.focus:c.line);
     RECT picture{p(7),p(7),r.right-p(7),p(72)};
     const bool ready=thumbs&&thumbs->draw(dc,picture,path);
     if(!ready)ui::icon(dc,isVideo(path)?Glyph::play:Glyph::wallpaper,
