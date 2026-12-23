@@ -43,6 +43,9 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
                 (choice-wallpaperTabFirst==static_cast<int>(wallTab)?STATE_SYSTEM_SELECTED:0)};
         return {};
     }
+    // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
+    if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
+        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
     return {};
 }
@@ -86,9 +89,20 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
     if(window==gridViewport)
         return answerScroll(window,w,l,{
             [this](HWND)->AccessibleScroll{
+                // The pages lie side by side for the eye; to a reader they are one list, a page high each.
+                if(launcherScreen()){
+                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
+                    return {gridOffset*page,page,gridPages.pages()*page,page};
+                }
                 return {gridOffset,gridLayout.height,gridLayout.height+gridLayout.maximum(),std::max(1,gridLayout.height/4)};
             },
-            [this](HWND,int position){scrollGrid(position,false);}});
+            [this](HWND,int position){
+                if(launcherScreen()){
+                    const int page=std::max(1,static_cast<int>(height(gridPages.grid)));
+                    position=(position+page/2)/page;
+                }
+                scrollGrid(position,false);
+            }});
     // The scroll bars of the lists on a panel are trackbars without a range of their own.
     if(window==listPane.bar&&window)
         return answerScroll(window,w,l,{

@@ -7,6 +7,8 @@
 #include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
+#include "app/tool/launcher_pages.h"
+#include "app/tool/launcher_backdrop.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
@@ -37,6 +39,7 @@
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
+#include "graphics/motion_stage.h"
 #include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
@@ -753,6 +756,99 @@ private:
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
+    // The launcher that covers the screen (Config::launcherStyle 0): pages of tiles on a blurred picture of the
+    // wallpaper. gridOffset is the number of the page there, and gridFirst the first item on it.
+    bool launcherFull{}; // Decided when the launcher opens; a change of the setting applies from the next time.
+    bool launcherScreen() const { return launcherFull&&toolType==Tool::apps; }
+    launcher::Pages gridPages; // Of the root, or of the folder that is open.
+    launcher::Folder screenFolder;
+    launcher::Dots screenDots;
+    RECT screenContent{};        // What the bar and the Dock left free when it was laid out, in the window.
+    size_t screenKeep{SIZE_MAX}; // The item whose page is shown again after a new layout.
+    std::vector<HWND> gridDots;
+    launcher::WheelPager gridWheel;
+    // A press that may become a drag of the pages. from is the tile under it, or nothing on empty ground.
+    // inert: on a card, where letting go closes nothing.
+    struct ScreenPress { bool held{},dragging{},inert{}; HWND from{}; POINT start{},last{}; DWORD lastTime{}; double speed{},origin{}; } screenPress;
+    RECT launcherContent() const;
+    std::wstring screenCaption() const;
+    RECT screenResults(int statusHeight) const;
+    void positionScreen();
+    void placeScreenHeader();
+    void showGridPage(int page);
+    void turnGridPage(int page,bool animate);
+    void updateGridDots();
+    void orderScreenPages();
+    void drawLauncherScreen(HDC dc,RECT area);
+    void drawScreenItem(const DRAWITEMSTRUCT& item,double level);
+    void drawScreenTile(HDC dc,const AppItem& entry,RECT bounds,COLORREF under,double level,bool focus);
+    void drawGridDot(const DRAWITEMSTRUCT& item);
+    bool onLauncherCard(HWND control) const;
+    COLORREF launcherUnderColor(HWND control) const;
+    void paintLauncherUnder(HDC dc,HWND control,const RECT& area) const;
+    bool handleScreenKey(const MSG& msg,size_t item);
+    bool handleScreenMouse(const MSG& msg);
+    bool handleScreenInput(const MSG& msg);
+    bool turnScreenWheel(const MSG& msg);
+    void pressGridDot(int at);
+    void closeLauncherScreen();
+    void endScreenPress();
+    // The picture behind it. The large one lives only while the launcher is open.
+    launcher::Backdrop backdrop;
+    launcher::Backdrop::Picture backdropPicture;
+    HDC backdropDc{};
+    HGDIOBJ backdropOld{};
+    unsigned backdropAsked{};
+    launcher::BackdropTone backdropTone{};
+    bool backdropWanted() const;
+    void requestBackdrop();
+    void showBackdrop(unsigned number);
+    void dropBackdropPicture();
+    void releaseBackdrop();
+    ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
+    std::optional<std::chrono::steady_clock::time_point> backdropFadeStarted;
+    // Movement there: pictures on a stage above the window, which has its final look underneath and shows
+    // nothing of what the pictures stand for until they are at rest.
+    ui::MotionStage screenStage;
+    struct ScreenPicture { RECT area{}; ui::MotionStage::Paint paint; };
+    std::optional<ScreenPicture> screenPicture(int page);
+    bool openScreenStage();
+    struct PageSlide {
+        launcher::PageStrip strip;
+        std::vector<std::pair<int,int>> layers; // A page and the number of its picture.
+        std::chrono::steady_clock::time_point last;
+        bool active{};
+    } pageSlide;
+    bool gridBlank{}; // The tiles show nothing: pictures of the pages move above them.
+    bool syncPageSlide();
+    bool placePageSlide();
+    bool slideGridPages(int page);
+    void endPageSlide();
+    void holdGridPages();
+    void dragGridPages(int moved);
+    void releaseGridPages(int moved,double speed);
+    struct ScreenSwap {
+        bool prepared{},active{};
+        int out{-1},in{-1};
+        RECT outArea{},inArea{};
+        double outScale{1},inScale{1};
+        POINT focus{};
+        int duration{1};
+        std::chrono::steady_clock::time_point started;
+    } screenSwap;
+    bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
+    bool leaveScreenContent(bool picture=true);
+    void enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive=true);
+    bool placeScreenSwap(double progress);
+    void endScreenSwap(bool repaint);
+    bool screenMoving() const;
+    void animateScreenMotion();
+    void stopScreenMotion(bool repaint);
+    void startScreenShow();
+    struct ScreenIcon { HBITMAP bitmap{}; int side{}; std::weak_ptr<const DockImages::Image> from; };
+    std::unordered_map<std::wstring,ScreenIcon> screenIcons;
+    bool drawScreenIcon(HDC dc,RECT area,const std::wstring& target,const std::shared_ptr<const DockImages::Image>& image);
+    void clearScreenIcons();
     unsigned displayHz{60};
     HANDLE frameClock{};
     long long motionStarted{},motionLast{},motionFrequency{},frameDue{};

@@ -109,13 +109,15 @@ inline Pages measurePages(RECT area, int dpi, int icon, size_t count, int mostCo
     pages.icon = std::max(1, std::min({p(icon), wide, tall - p(tilePadTop + tileLabelGap + tileLabel + tilePadBottom)}));
     pages.tileWidth = std::min(wide, pages.icon + p(2 * tilePadX));
     pages.tileHeight = std::min(tall, pages.icon + p(tilePadTop + tileLabelGap + tileLabel + tilePadBottom));
-    // The cells: at least a little wider than the tile, and no further apart than reads as one grid.
-    const int leastWidth = pages.tileWidth + p(8), mostWidth = pages.tileWidth + p(64);
-    const int leastHeight = pages.tileHeight + p(4), mostHeight = pages.tileHeight + p(44);
+    // The cells: at least a little wider than the tile, and no further apart than reads as one grid. On a large
+    // screen the rows spread first; the columns follow them, so that the grid does not turn into a wide band.
+    const int leastWidth = pages.tileWidth + p(8), leastHeight = pages.tileHeight + p(4);
+    const int mostHeight = pages.tileHeight + p(72);
     pages.columns = std::clamp(wide / leastWidth, 1, std::max(1, mostColumns));
     pages.rows = std::clamp(tall / leastHeight, 1, std::max(1, mostRows));
-    pages.cellWidth = std::clamp(wide / pages.columns, pages.tileWidth, std::max(pages.tileWidth, mostWidth));
     pages.cellHeight = std::clamp(tall / pages.rows, pages.tileHeight, std::max(pages.tileHeight, mostHeight));
+    const int mostWidth = std::max(pages.tileWidth + p(64), pages.cellHeight * 5 / 4);
+    pages.cellWidth = std::clamp(wide / pages.columns, pages.tileWidth, std::max(pages.tileWidth, mostWidth));
     const int gridWidth = pages.columns * pages.cellWidth, gridHeight = pages.rows * pages.cellHeight;
     pages.grid.left = area.left + (wide - gridWidth) / 2;
     pages.grid.top = area.top + (tall - gridHeight) / 2;

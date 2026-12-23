@@ -1,0 +1,885 @@
+#include "app/app.h"
+#include "app/accessibility.h"
+#include "app/tool/launcher_initials.h"
+
+// The launcher that covers the screen (Config::launcherStyle 0). It shares the window, the search and the
+// items with the launcher in a window (app_grid.cpp); here are its layout, its drawing and its movement.
+namespace dx {
+namespace {
+constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
+
+bool sameTone(const launcher::BackdropTone& a,const launcher::BackdropTone& b) { return a.base==b.base&&a.text==b.text; }
+}
+
+// What the bar and the Dock leave free, in the coordinates of the window. Both lie in front of the launcher.
+RECT App::launcherContent() const {
+    RECT room=screen.rcWork,edge{};
+    if(bar&&GetWindowRect(bar,&edge)&&edge.bottom>room.top&&edge.bottom<room.bottom)room.top=edge.bottom;
+    if(dock&&!IsRectEmpty(&dockRect)&&dockRect.top>room.top)room.bottom=std::min(room.bottom,dockRect.top);
+    IntersectRect(&room,&room,&screen.rcMonitor);
+    if(IsRectEmpty(&room))room=screen.rcMonitor;
+    OffsetRect(&room,-screen.rcMonitor.left,-screen.rcMonitor.top);
+    return room;
+}
+
+// The line below the field. The name of an open folder stands on its card, so here it is said only while a
+// search has put the card away.
+std::wstring App::screenCaption() const {
+    if(appSearch||gridFolders.empty())return launcherCaption();
+    return gridOrder==launcher::Order::name?std::wstring{}:std::wstring(launcher::orderNames[static_cast<size_t>(gridOrder)]);
+}
+
+// The card with the results of a search: as high as its rows, and never below the Dock.
+RECT App::screenResults(int statusHeight) const {
+    const auto layout=launcher::measureScreen(launcherContent(),static_cast<int>(launcherScale()),!screenCaption().empty(),1);
+    RECT card=layout.results;
+    const int pad=lp(8),row=lp(launcher::searchRowHeight);
+    const int fit=std::max(1,(height(card)-2*pad-statusHeight)/std::max(1,row));
+    const int rows=std::min(fit,static_cast<int>(std::clamp(results.size(),size_t{1},size_t{launcher::searchRows})));
+    card.bottom=card.top+2*pad+rows*row+statusHeight;
+    return card;
+}
+
+// Favourites first, then everything else in the order of the list of all apps. There are no headings on the
+// pages; what was used often or lately is reached through the order and the filter.
+void App::orderScreenPages() {
+    auto all=std::move(gridMatches);
+    gridMatches.clear();
+    const auto favorite=[&](const AppItem& item){
+        return item.kind==AppKind::application&&std::any_of(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),
+            [&](const auto& saved){return equal(item.target,saved);});
+    };
+    if(cfg.launcherPinned)for(const auto& saved:cfg.launcherFavorites){
+        const auto found=std::find_if(all.begin(),all.end(),[&](const AppItem& item){
+            return item.kind==AppKind::application&&equal(item.target,saved);});
+        if(found!=all.end())gridMatches.push_back(*found);
+    }
+    if(!cfg.launcherAll)return;
+    // Names of one group need not be neighbours in the order of Windows.
+    std::stable_sort(all.begin(),all.end(),[](const AppItem& a,const AppItem& b){
+        return launcher::initialGroup(a.name)<launcher::initialGroup(b.name);
+    });
+    for(auto& item:all)if(!cfg.launcherPinned||!favorite(item))gridMatches.push_back(std::move(item));
+}
+
+void App::placeScreenHeader() {
+    const bool folder=!gridFolders.empty()&&!appSearch;
+    if(const auto back=GetDlgItem(tool,gridBackId)){
+        const auto& box=screenFolder.back;
+        SetWindowPos(back,nullptr,box.left,box.top,std::max(1,static_cast<int>(width(box))),std::max(1,static_cast<int>(height(box))),
+            SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+    }
+    if(const auto mode=GetDlgItem(tool,gridModeId))ShowWindow(mode,SW_HIDE); // The pages have no list.
+    if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
+    for(const auto title:gridHeadings)if(title)ShowWindow(title,SW_HIDE);
+    updateGridDots();
+}
+
+void App::positionScreen() {
+    if(!gridViewport||!find)return;
+    const int scale=static_cast<int>(launcherScale()),icon=launcher::screenIcon(cfg.launcherIcon);
+    const auto content=launcherContent();
+    screenContent=content;
+    const auto layout=launcher::measureScreen(content,scale,!screenCaption().empty(),1);
+    if(gridFolders.empty()){
+        gridPages=launcher::measurePages(layout.area,scale,icon,gridMatches.size());
+        screenDots=launcher::measureScreen(content,scale,false,gridPages.pages()).dots;
+        screenFolder={};
+    }else{
+        screenFolder=launcher::measureFolder({content.left,layout.chrome.listTop,content.right,content.bottom},scale,icon,
+            std::max<size_t>(1,gridMatches.size()));
+        screenFolder.pages.count=gridMatches.size();
+        gridPages=screenFolder.pages;
+        screenDots=screenFolder.dots;
+    }
+    if(screenKeep!=SIZE_MAX){
+        if(!gridMatches.empty())gridOffset=gridPages.pageOf(std::min(screenKeep,gridMatches.size()-1));
+        screenKeep=SIZE_MAX;
+    }
+    gridOffset=gridPages.page(gridOffset);
+    gridLayout={}; // Of the window. Nothing here reads it.
+    positionLauncherHeader();
+    SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
+        std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    while(gridButtons.size()<std::min<size_t>(gridPages.perPage(),gridMaxItems)){
+        const auto tile=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|BS_OWNERDRAW|WS_TABSTOP,0,0,1,1,gridViewport,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(gridButtons.size()))),instance(),nullptr);
+        if(!tile)break;
+        SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+        SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
+        gridButtons.push_back(tile);
+        if(gridTooltip){
+            TTTOOLINFOW tip{sizeof(tip)};
+            tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+            tip.hwnd=gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
+            tip.lpszText=LPSTR_TEXTCALLBACKW;
+            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
+        }
+    }
+    gridBindingsDirty=true;
+    showGridPage(gridOffset);
+    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+}
+
+// Puts the items of a page on the tiles. The tiles keep their windows, their order for Tab and their numbers.
+void App::showGridPage(int sheet) {
+    gridOffset=gridPages.page(sheet);
+    gridFirst=gridPages.first(gridOffset);
+    const auto visible=std::min(gridPages.last(gridOffset)-gridFirst,gridButtons.size());
+    const auto slotOf=[&](HWND control){
+        return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
+    };
+    // A press on a tile ends here: the tile is about to stand for another app.
+    if(const auto capture=GetCapture();capture&&slotOf(capture)<gridButtons.size())SendMessageW(capture,WM_CANCELMODE,0,0);
+    const auto focus=slotOf(GetFocus());
+    if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
+    visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
+    auto batch=BeginDeferWindowPos(static_cast<int>(gridButtons.size()));
+    for(size_t slot=0;slot<gridButtons.size();++slot){
+        const auto tile=gridButtons[slot];
+        const bool show=slot<visible;
+        if(show){
+            launcherFades.erase(tile);
+            if(windowText(tile)!=visibleGrid[slot].name)SetWindowTextW(tile,visibleGrid[slot].name.c_str());
+        }else if(!(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE))continue;
+        const auto bounds=show?gridPages.bounds(gridFirst+slot):RECT{0,0,1,1};
+        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
+        if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
+        else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
+    }
+    if(batch)EndDeferWindowPos(batch);
+    // The focus stays on a tile that can be seen, or goes back to the field.
+    if(focus<gridButtons.size()&&focus>=visible)SetFocus(visible?gridButtons[visible-1]:find);
+    gridBindingsDirty=false;
+    queueGridImages();
+    updateGridDots();
+    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+}
+
+void App::turnGridPage(int sheet,bool animate) {
+    sheet=gridPages.page(sheet);
+    if(sheet==gridOffset&&!gridBindingsDirty)return;
+    const bool slid=animate&&!gridBindingsDirty&&slideGridPages(sheet);
+    if(!slid)endPageSlide();
+    showGridPage(sheet);
+    // The empty tiles are there before the pictures above them move on.
+    if(slid)RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+}
+
+// One button for each page, or a single one that names the page when there are too many for dots.
+void App::updateGridDots() {
+    const int wanted=launcherScreen()&&!appSearch&&gridViewport?screenDots.boxes():0;
+    while(static_cast<int>(gridDots.size())<wanted){
+        const auto dot=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|BS_OWNERDRAW|BS_NOTIFY,0,0,1,1,tool,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridDotId+static_cast<int>(gridDots.size()))),instance(),nullptr);
+        if(!dot)break;
+        SetWindowSubclass(dot,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
+        toolChildren.push_back(dot);
+        gridDots.push_back(dot);
+    }
+    const int sheets=gridPages.pages();
+    for(int at=0;at<static_cast<int>(gridDots.size());++at){
+        const auto dot=gridDots[at];
+        if(at>=wanted){ShowWindow(dot,SW_HIDE);continue;}
+        const int sheet=screenDots.text?gridOffset:at;
+        const auto name=launcher::pageName(sheet,sheets);
+        if(windowText(dot)!=name)SetWindowTextW(dot,name.c_str());
+        // Tab stops at the dot of the page on screen; the arrow keys go on from there.
+        const auto style=GetWindowLongPtrW(dot,GWL_STYLE);
+        const auto next=sheet==gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
+        if(next!=style)SetWindowLongPtrW(dot,GWL_STYLE,next);
+        const auto box=screenDots.box(at);
+        SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        InvalidateRect(dot,nullptr,FALSE);
+    }
+}
+
+// Whether a control stands on the card of the open folder and not on the picture.
+bool App::onLauncherCard(HWND control) const {
+    if(gridFolders.empty()||appSearch||screenVeil||!control)return false;
+    if(control==gridViewport||GetParent(control)==gridViewport)return true;
+    const int id=GetDlgCtrlID(control);
+    return GetParent(control)==tool&&(id==gridBackId||(id>=gridDotId&&id<gridDotId+launcher::dotLimit));
+}
+
+// The colour under a control, for the plate that is mixed from it. The picture is blurred until nothing in it
+// has an edge, so that its colour in the middle of a control stands for all of it.
+COLORREF App::launcherUnderColor(HWND control) const {
+    if(!launcherScreen()||!backdropPicture.pixels||onLauncherCard(control))return launcherBackground();
+    RECT area{};
+    if(!control||!GetClientRect(control,&area))return launcherBackground();
+    POINT middle{width(area)/2,height(area)/2};
+    MapWindowPoints(control,tool,&middle,1);
+    if(middle.x<0||middle.y<0||middle.x>=backdropPicture.size.cx||middle.y>=backdropPicture.size.cy)return launcherBackground();
+    const auto pixel=backdropPicture.pixels[static_cast<size_t>(middle.y)*backdropPicture.size.cx+middle.x];
+    return RGB(pixel>>16&255,pixel>>8&255,pixel&255);
+}
+
+// Paints what lies under a control into its own drawing: the picture, the card, or the colour of the theme.
+void App::paintLauncherUnder(HDC dc,HWND control,const RECT& area) const {
+    if(!launcherScreen()||!backdropDc||onLauncherCard(control)){ui::fill(dc,area,launcherBackground());return;}
+    POINT origin{};
+    if(control!=tool)MapWindowPoints(control,tool,&origin,1);
+    if(!BitBlt(dc,area.left,area.top,width(area),height(area),backdropDc,origin.x+area.left,origin.y+area.top,SRCCOPY))
+        ui::fill(dc,area,launcherBackground());
+}
+
+void App::drawLauncherScreen(HDC dc,RECT area) {
+    const auto colors=palette();
+    paintLauncherUnder(dc,tool,area);
+    const auto chrome=launcherChrome();
+    const auto edge=highContrast()?colors.line:ui::mix(colors.base,colors.line,.65);
+    const bool focused=GetFocus()==find;
+    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
+    ui::card(dc,chrome.field,lp(ui::cardRadius+1),colors.card,highContrast()?focused?colors.focus:colors.line:
+        glow>0?ui::mix(colors.card,colors.accent,.38*glow):CLR_INVALID);
+    ui::icon(dc,Glyph::search,chrome.icon,ui::mix(colors.quiet,colors.text,glow));
+    if(const auto caption=screenCaption();!caption.empty())
+        ui::label(dc,caption,{screenContent.left+lp(16),chrome.captionTop,screenContent.right-lp(16),chrome.captionBottom},
+            launcherFont(bold),colors.text,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+    if(searchVisible()){
+        const auto* told=searchStatus();
+        const int pad=lp(8),note=told?lp(launcher::searchStatusHeight):0;
+        const auto card=screenResults(note);
+        ui::card(dc,card,lp(ui::cardRadius+4),launcherBackground(),edge);
+        if(results.empty()){
+            const auto message=!indexReady||searchWaiting()?L"検索しています…":latestSearch.empty()?L"表示できるアプリがありません":
+                L"一致する項目がありません";
+            surfaceText(dc,message,{card.left+pad+lp(13),card.top+pad,card.right-pad,card.top+pad+lp(launcher::searchRowHeight)},
+                launcherFont(font),colors.text);
+        }
+        if(told)surfaceText(dc,told,{card.left+pad+lp(13),card.bottom-pad-note,card.right-pad,card.bottom-pad},
+            launcherFont(smallFont),colors.quiet);
+    }else if(!gridFolders.empty()&&!screenVeil){
+        ui::card(dc,screenFolder.card,lp(ui::panelRadius),launcherBackground(),edge);
+        ui::label(dc,gridFolders.back().item.name,screenFolder.title,launcherFont(bold),colors.text,
+            DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+    }
+}
+
+// One tile: the plate under the pointer or the focus, the icon, and the name in one line.
+void App::drawScreenTile(HDC dc,const AppItem& entry,RECT bounds,COLORREF under,double level,bool focus) {
+    const auto colors=palette();
+    if(level>0||focus){
+        RECT plate=bounds;InflateRect(&plate,-lp(2),-lp(2));
+        ui::card(dc,plate,lp(ui::cardRadius),level>0?launcherFace(under,level):CLR_INVALID,focus?colors.focus:CLR_INVALID);
+    }
+    // A press makes the icon a little smaller, as something that gives way.
+    const int size=gridPages.icon,pressed=level>launcher::hoverLevel?
+        static_cast<int>(std::lround(size*.04*(level-launcher::hoverLevel)/(launcher::pressLevel-launcher::hoverLevel))):0;
+    const int left=bounds.left+(width(bounds)-size)/2,top=bounds.top+lp(launcher::tilePadTop);
+    drawLauncherIcon(dc,entry,symbolAt(left+pressed/2,top+pressed/2,size-pressed));
+    const int labelTop=top+size+lp(launcher::tileLabelGap);
+    ui::label(dc,entry.name,{bounds.left+lp(6),labelTop,bounds.right-lp(6),std::min(static_cast<int>(bounds.bottom),labelTop+lp(launcher::tileLabel))},
+        launcherFont(smallFont),colors.text,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+}
+
+void App::drawScreenItem(const DRAWITEMSTRUCT& item,double level) {
+    paintLauncherUnder(item.hDC,item.hwndItem,item.rcItem);
+    const auto slot=static_cast<size_t>(static_cast<int>(item.CtlID)-gridItemId);
+    // While pictures of the pages move above them, the tiles show nothing of their own.
+    if(slot>=visibleGrid.size()||gridBlank||screenVeil)return;
+    const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
+    drawScreenTile(item.hDC,visibleGrid[slot],item.rcItem,launcherUnderColor(item.hwndItem),level,focus);
+}
+
+void App::drawGridDot(const DRAWITEMSTRUCT& item) {
+    bufferedPaint(item.hDC,item.rcItem,[&](HDC dc){
+        const auto colors=palette();
+        const auto bounds=item.rcItem;
+        paintLauncherUnder(dc,item.hwndItem,bounds);
+        if(screenVeil)return;
+        const auto under=launcherUnderColor(item.hwndItem);
+        const int at=static_cast<int>(item.CtlID)-gridDotId;
+        const bool current=screenDots.text||at==gridOffset;
+        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
+        const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
+        if(focus||(screenDots.text&&hover)){
+            RECT plate=bounds;InflateRect(&plate,screenDots.text?0:-lp(1),-lp(3));
+            ui::card(dc,plate,lp(ui::controlRadius),screenDots.text&&hover?launcherFace(under,launcher::hoverLevel):CLR_INVALID,
+                focus?colors.focus:CLR_INVALID);
+        }
+        if(screenDots.text){
+            ui::label(dc,launcher::pageText(gridOffset,gridPages.pages()),bounds,launcherFont(smallFont),colors.text,
+                DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
+            return;
+        }
+        const int size=lp(launcher::dotSize);
+        const RECT dot{bounds.left+(width(bounds)-size)/2,bounds.top+(height(bounds)-size)/2,
+            bounds.left+(width(bounds)-size)/2+size,bounds.top+(height(bounds)-size)/2+size};
+        // The page on screen in the colour of the text; the others stand back but can still be told from the ground.
+        ui::card(dc,dot,size/2,current?colors.text:ui::mix(under,colors.text,highContrast()?.7:hover?.62:.4));
+    });
+}
+
+bool App::handleScreenKey(const MSG& msg,size_t item) {
+    const auto key=msg.wParam;
+    if(gridMatches.empty())return false;
+    const bool dot=std::find(gridDots.begin(),gridDots.end(),msg.hwnd)!=gridDots.end();
+    if(item==SIZE_MAX){
+        if(key==VK_PRIOR||key==VK_NEXT){turnGridPage(gridOffset+(key==VK_NEXT?1:-1),true);return true;}
+        if(dot&&(key==VK_LEFT||key==VK_RIGHT)){
+            turnGridPage(gridOffset+(key==VK_RIGHT?1:-1),true);
+            // The dot of the new page takes the focus, so that the keys go on from it.
+            if(!screenDots.text&&gridOffset<static_cast<int>(gridDots.size()))SetFocus(gridDots[gridOffset]);
+            return true;
+        }
+        if(dot&&(key==VK_HOME||key==VK_END)){
+            turnGridPage(key==VK_HOME?0:gridPages.pages()-1,true);
+            if(!screenDots.text&&gridOffset<static_cast<int>(gridDots.size()))SetFocus(gridDots[gridOffset]);
+            return true;
+        }
+        if(key==VK_DOWN&&msg.hwnd==find){focusGridItem(gridFirst);return true;}
+        if(key==VK_UP&&dot&&!visibleGrid.empty()){focusGridItem(gridFirst+visibleGrid.size()-1);return true;}
+        return false; // Home, End and the arrows belong to the text of the field.
+    }
+    if(key!=VK_LEFT&&key!=VK_RIGHT&&key!=VK_UP&&key!=VK_DOWN&&key!=VK_HOME&&key!=VK_END&&key!=VK_PRIOR&&key!=VK_NEXT)return false;
+    if(const auto next=gridPages.move(item,key))focusGridItem(*next);
+    else if(key==VK_UP)SetFocus(find);
+    return true;
+}
+
+void App::endScreenPress() {
+    const bool captured=screenPress.held&&GetCapture()==tool;
+    screenPress={};
+    if(captured)ReleaseCapture();
+}
+
+// Clicks on empty ground, and a hand that drags the pages. Tiles are buttons that take the mouse for themselves,
+// so all of this is seen before the message reaches its window.
+bool App::handleScreenMouse(const MSG& msg) {
+    if(!launcherScreen()||!tool||toolClosing||gridMenuOpen)return false;
+    if(msg.message!=WM_LBUTTONDOWN&&msg.message!=WM_LBUTTONUP&&msg.message!=WM_MOUSEMOVE&&msg.message!=WM_LBUTTONDBLCLK)return false;
+    if(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd))return false;
+    POINT at=msg.pt;
+    ScreenToClient(tool,&at);
+    const bool tile=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd)!=gridButtons.end();
+    const bool ground=msg.hwnd==tool||msg.hwnd==gridViewport;
+    if(msg.message==WM_LBUTTONDOWN||msg.message==WM_LBUTTONDBLCLK){
+        endScreenPress();
+        // What is seen while pictures move is not where the tiles are: the first press only brings them to rest.
+        if(pageSlide.active||screenSwap.active){stopScreenMotion(true);return true;}
+        if(!tile&&!ground)return false;
+        const auto chrome=launcherChrome();
+        if(ground&&PtInRect(&chrome.field,at))return false; // The window gives the field the focus.
+        bool inert=false;
+        if(ground&&appSearch){
+            const auto card=screenResults(searchStatus()?lp(launcher::searchStatusHeight):0);
+            if(PtInRect(&card,at))return true;
+        }else if(ground&&!gridFolders.empty())inert=PtInRect(&screenFolder.card,at)!=FALSE;
+        screenPress.held=true;screenPress.inert=inert;screenPress.from=tile?msg.hwnd:nullptr;
+        screenPress.start=screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+        if(tile)return false; // The button presses itself.
+        SetCapture(tool);
+        return true;
+    }
+    if(!screenPress.held)return false;
+    const bool across=!appSearch&&!gridMatches.empty();
+    if(msg.message==WM_MOUSEMOVE){
+        if(!(msg.wParam&MK_LBUTTON)){endScreenPress();return false;}
+        const int moved=msg.pt.x-screenPress.start.x,risen=msg.pt.y-screenPress.start.y;
+        if(!screenPress.dragging){
+            if(!across||std::abs(moved)<lp(10)||std::abs(moved)<=std::abs(risen))return false;
+            // From here on the hand holds the pages, and the tile under it is no longer pressed.
+            if(screenPress.from)SendMessageW(screenPress.from,WM_CANCELMODE,0,0);
+            SetCapture(tool);
+            screenPress.dragging=true;
+            screenPress.origin=gridOffset;
+            screenPress.start=msg.pt; // No jump by the way that it took to tell a drag from a click.
+            holdGridPages();
+            return true;
+        }
+        if(const auto elapsed=msg.time-screenPress.lastTime;elapsed>0){
+            const double speed=static_cast<double>(msg.pt.x-screenPress.last.x)/elapsed;
+            screenPress.speed=screenPress.speed*.4+speed*.6;
+            screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+        }
+        dragGridPages(moved);
+        return true;
+    }
+    // The button goes up.
+    const auto press=screenPress;
+    endScreenPress();
+    if(press.dragging){
+        const int moved=msg.pt.x-press.start.x;
+        // A hand that stood still before it let go gives no push.
+        releaseGridPages(moved,msg.time-press.lastTime>90?0:press.speed);
+        return true;
+    }
+    if(press.from)return false; // A click on a tile: the button reports it.
+    if(press.inert)return true;
+    // Empty ground: out of the folder, or out of the launcher.
+    if(!gridFolders.empty()&&!appSearch)leaveGridFolder();
+    else closeTool();
+    return true;
+}
+
+// ---- The picture behind the launcher ----
+
+bool App::backdropWanted() const {
+    return launcherScreen()&&cfg.glass&&!opaque&&!safe&&!highContrast();
+}
+
+void App::dropBackdropPicture() {
+    backdropFade.reset();backdropFadeStarted.reset();
+    if(backdropDc){
+        if(backdropOld)SelectObject(backdropDc,backdropOld);
+        DeleteDC(backdropDc);
+    }
+    if(backdropPicture.bitmap)DeleteObject(backdropPicture.bitmap);
+    backdropDc=nullptr;backdropOld=nullptr;backdropPicture={};
+}
+
+void App::releaseBackdrop() {
+    backdrop.cancel();
+    backdropAsked=0;
+    dropBackdropPicture();
+}
+
+// Asks for the picture in the colours of the theme as it is now. Until it is there, and where there is none,
+// the launcher has the plain colour of the theme.
+void App::requestBackdrop() {
+    const launcher::BackdropTone tone{launcherBackground(),palette().text};
+    // Where even the plain colour would not carry the text, a picture toned towards it would not either.
+    if(!tool||!backdropWanted()||launcher::backdropContrastOn(tone,tone.base)<launcher::backdropContrast){
+        const bool shown=backdropPicture.bitmap!=nullptr;
+        releaseBackdrop();
+        if(shown&&tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+        return;
+    }
+    const SIZE size{width(toolFinal),height(toolFinal)};
+    const bool fits=backdropPicture.bitmap&&backdropPicture.size.cx==size.cx&&backdropPicture.size.cy==size.cy&&sameTone(tone,backdropTone);
+    if(!fits&&backdropPicture.bitmap){
+        // A picture for other colours or another size would show text that cannot be read.
+        dropBackdropPicture();
+        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+    }
+    backdropTone=tone;
+    backdrop.attach(bar,backdropReady);
+    backdropAsked=backdrop.request({cfg.video.empty()?cfg.image:cfg.video,size,tone});
+    if(!backdropAsked)log(L"Launcher backdrop could not be requested; keeping the plain colour");
+}
+
+void App::showBackdrop(unsigned number) {
+    if(!number||number!=backdropAsked)return; // Asked again since, or closed.
+    auto picture=backdrop.take(number);
+    if(!picture.bitmap)return;
+    const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
+    const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
+    if(!dc){DeleteObject(picture.bitmap);return;}
+    // A launcher that is already there keeps its look above the new one for a moment, and lets it through.
+    const bool late=!launcherStarted&&launcherAlpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
+        !pageSlide.active&&!screenSwap.active;
+    dropBackdropPicture();
+    const bool fade=late&&backdropFade.capture(tool,0)&&backdropFade.show(1);
+    if(late&&!fade)backdropFade.reset();
+    backdropPicture=picture;
+    backdropDc=dc;
+    backdropOld=SelectObject(dc,picture.bitmap);
+    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|(fade?RDW_UPDATENOW:0));
+    if(!fade)return;
+    GdiFlush();
+    backdropFadeStarted=std::chrono::steady_clock::now();
+    scheduleFrame();
+    if(!frameArmed){backdropFade.reset();backdropFadeStarted.reset();}
+}
+
+// ---- Movement ----
+
+// An icon at the very size at which the pages show it, ready to be copied. Scaling it from the picture that is
+// kept took most of the time of drawing a page.
+bool App::drawScreenIcon(HDC dc,RECT area,const std::wstring& target,const std::shared_ptr<const DockImages::Image>& image) {
+    const int side=width(area);
+    if(!image||side<=0||side!=height(area)||side!=gridPages.icon)return false;
+    auto found=screenIcons.find(target);
+    const auto same=[&](const ScreenIcon& icon){
+        return icon.side==side&&!icon.from.owner_before(image)&&!image.owner_before(icon.from);
+    };
+    if(found!=screenIcons.end()&&!same(found->second)){
+        DeleteObject(found->second.bitmap);
+        screenIcons.erase(found);
+        found=screenIcons.end();
+    }
+    const auto memory=CreateCompatibleDC(dc);
+    if(!memory)return false;
+    if(found==screenIcons.end()){
+        // More than the pages around the one on screen are not kept.
+        if(screenIcons.size()>=3*gridPages.perPage()+24)clearScreenIcons();
+        BITMAPINFO info{};
+        info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=side;info.bmiHeader.biHeight=-side;info.bmiHeader.biPlanes=1;
+        info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+        void* bits{};
+        const auto bitmap=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+        const bool painted=bitmap&&ui::paintTransparent(static_cast<DWORD*>(bits),side,side,[&](HDC canvas,COLORREF){
+            DockImages::draw(canvas,{0,0,side,side},*image);
+        });
+        if(!painted){
+            if(bitmap)DeleteObject(bitmap);
+            DeleteDC(memory);
+            return false;
+        }
+        found=screenIcons.emplace(target,ScreenIcon{bitmap,side,image}).first;
+    }
+    const auto old=SelectObject(memory,found->second.bitmap);
+    const bool drawn=AlphaBlend(dc,area.left,area.top,side,side,memory,0,0,side,side,{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=FALSE;
+    SelectObject(memory,old);
+    DeleteDC(memory);
+    return drawn;
+}
+
+void App::clearScreenIcons() {
+    for(auto& [target,icon]:screenIcons)if(icon.bitmap)DeleteObject(icon.bitmap);
+    screenIcons.clear();
+}
+
+// A picture of what the launcher shows between its field and its dots: a page of the root, or the card of the
+// open folder with its page. Nothing while a search has put both away.
+std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
+    if(appSearch||!gridViewport)return std::nullopt;
+    const auto tiles=[this,sheet](HDC dc,POINT origin){
+        for(auto item=gridPages.first(sheet);item<gridPages.last(sheet);++item){
+            auto bounds=gridPages.bounds(item);
+            OffsetRect(&bounds,origin.x,origin.y);
+            drawScreenTile(dc,gridMatches[item],bounds,launcherBackground(),launcher::restLevel,false);
+        }
+    };
+    if(gridFolders.empty()){
+        if(gridMatches.empty())return std::nullopt;
+        return ScreenPicture{gridPages.grid,[tiles](HDC,DWORD* pixels,int wide,int tall){
+            return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){tiles(dc,{0,0});});
+        }};
+    }
+    return ScreenPicture{screenFolder.card,[this,tiles,sheet](HDC,DWORD* pixels,int wide,int tall){
+        return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){
+            const auto colors=palette();
+            const auto card=screenFolder.card;
+            const auto moved=[&](RECT box){OffsetRect(&box,-card.left,-card.top);return box;};
+            ui::card(dc,{0,0,wide,tall},lp(ui::panelRadius),launcherBackground(),highContrast()?colors.line:ui::mix(colors.base,colors.line,.65));
+            ui::label(dc,gridFolders.back().item.name,moved(screenFolder.title),launcherFont(bold),colors.text,
+                DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+            auto back=moved(screenFolder.back);
+            const int glyph=lp(17);
+            ui::icon(dc,Glyph::back,symbolAt(back.left+(width(back)-glyph)/2,back.top+(height(back)-glyph)/2,glyph),colors.text);
+            tiles(dc,{gridPages.grid.left-card.left,gridPages.grid.top-card.top});
+            if(screenDots.shown()&&!screenDots.text)for(int at=0;at<screenDots.count;++at){
+                const auto box=moved(screenDots.box(at));
+                const int size=lp(launcher::dotSize);
+                const int left=box.left+(width(box)-size)/2,top=box.top+(height(box)-size)/2;
+                ui::card(dc,{left,top,left+size,top+size},size/2,at==sheet?colors.text:ui::mix(launcherBackground(),colors.text,.4));
+            }
+        });
+    }};
+}
+
+bool App::openScreenStage() {
+    if(!tool||!IsWindowVisible(tool)||!gridMotionEnabled())return false;
+    if(screenStage.active())return true;
+    if(screenStage.open(tool,toolFinal))return true;
+    static bool reported;
+    if(!std::exchange(reported,true))log(L"Launcher motion stage unavailable; changing directly");
+    return false;
+}
+
+// ---- Pages that slide ----
+
+// Every page of the strip has its picture; a page that left the strip gives its picture up.
+bool App::syncPageSlide() {
+    auto& slide=pageSlide;
+    for(auto layer=slide.layers.begin();layer!=slide.layers.end();){
+        if(slide.strip.slotOf(layer->first)>=0){++layer;continue;}
+        screenStage.remove(layer->second);
+        layer=slide.layers.erase(layer);
+    }
+    for(const int sheet:slide.strip.pages){
+        if(std::any_of(slide.layers.begin(),slide.layers.end(),[sheet](const auto& layer){return layer.first==sheet;}))continue;
+        const auto picture=screenPicture(sheet);
+        // In a folder only its tiles move, inside the card.
+        const auto area=gridPages.grid;
+        const int layer=!picture?-1:gridFolders.empty()?screenStage.add(width(area),height(area),picture->paint):
+            screenStage.add(width(area),height(area),[this,sheet](HDC,DWORD* pixels,int wide,int tall){
+                return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){
+                    for(auto item=gridPages.first(sheet);item<gridPages.last(sheet);++item)
+                        drawScreenTile(dc,gridMatches[item],gridPages.bounds(item),launcherBackground(),launcher::restLevel,false);
+                });
+            });
+        if(layer<0)return false;
+        if(!gridFolders.empty()&&!screenStage.clip(layer,area))return false;
+        slide.layers.emplace_back(sheet,layer);
+    }
+    return true;
+}
+
+bool App::placePageSlide() {
+    const auto area=gridPages.grid;
+    // The pages of the root pass across the whole screen; those of a folder across its card.
+    const double pitch=gridFolders.empty()?width(toolFinal):width(area);
+    for(const auto& [sheet,layer]:pageSlide.layers){
+        const int slot=pageSlide.strip.slotOf(sheet);
+        if(slot<0)continue;
+        ui::MotionStage::Pose pose;
+        pose.x=area.left+(slot-pageSlide.strip.at.position)*pitch;
+        pose.y=area.top;
+        if(!screenStage.place(layer,pose))return false;
+    }
+    return true;
+}
+
+// Starts the slide to a page, or turns one that is on its way. False where the pictures cannot be shown: the
+// caller then shows the page at once.
+bool App::slideGridPages(int sheet) {
+    if(appSearch||toolClosing||launcherStarted||gridMatches.empty())return false;
+    endScreenSwap(true);
+    if(!openScreenStage())return false;
+    auto& slide=pageSlide;
+    if(!slide.active){
+        slide.strip.rest(gridOffset);
+        slide.last=std::chrono::steady_clock::now();
+        slide.active=true;
+    }
+    slide.strip.aim(sheet);
+    if(!syncPageSlide()||!placePageSlide()||!screenStage.commit()){endPageSlide();return false;}
+    gridBlank=true;
+    scheduleFrame();
+    if(!frameArmed){endPageSlide();return false;}
+    return true;
+}
+
+// The real tiles take their look back, and then the pictures above them go.
+void App::endPageSlide() {
+    if(!pageSlide.active)return;
+    pageSlide={};
+    gridBlank=false;
+    if(gridViewport)RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    GdiFlush();
+    if(!screenSwap.active)screenStage.close();
+}
+
+// A hand takes the pages: the ones beside the page on screen get their pictures.
+void App::holdGridPages() {
+    if(!gridMotionEnabled()||!openScreenStage())return; // Without motion the release alone decides.
+    endScreenSwap(true);
+    auto& slide=pageSlide;
+    slide.strip.rest(gridOffset);
+    slide.strip.surround(gridPages.pages());
+    slide.layers.clear();
+    slide.active=true;
+    if(!syncPageSlide()||!placePageSlide()||!screenStage.commit()){endPageSlide();return;}
+    gridBlank=true;
+    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+}
+
+void App::dragGridPages(int moved) {
+    auto& slide=pageSlide;
+    if(!slide.active||slide.strip.empty())return;
+    const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
+    const double at=launcher::dragPosition(screenPress.origin,moved,pitch,gridPages.pages());
+    // The strip holds pages that follow one another, so its first page gives the place of all.
+    slide.strip.at.rest(at-slide.strip.pages.front());
+    const int closest=slide.strip.nearest();
+    if(closest==0||closest==static_cast<int>(slide.strip.pages.size())-1){
+        slide.strip.surround(gridPages.pages());
+        if(!syncPageSlide()){endPageSlide();return;}
+    }
+    if(!placePageSlide()||!screenStage.commit())endPageSlide();
+}
+
+void App::releaseGridPages(int moved,double speed) {
+    const int sheets=gridPages.pages();
+    const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
+    auto& slide=pageSlide;
+    if(!slide.active||slide.strip.empty()){
+        // No pictures followed the hand: a clear pull turns one page.
+        const int clear=lp(60);
+        endPageSlide();
+        if(std::abs(moved)>=clear)turnGridPage(gridOffset+(moved<0?1:-1),false);
+        return;
+    }
+    const double at=slide.strip.pages.front()+slide.strip.at.position;
+    // Towards later pages, in DIP for each millisecond: the same push counts the same on every screen.
+    const double forward=-speed*96./std::max<UINT>(1,launcherScale());
+    const int target=launcher::releasePage(at,forward,sheets);
+    if(slide.strip.slotOf(target)<0){slide.strip.surround(sheets);if(!syncPageSlide()){endPageSlide();showGridPage(target);return;}}
+    slide.strip.target=std::max(0,slide.strip.slotOf(target));
+    slide.strip.at.release(slide.strip.at.position,launcher::releaseSpeed(slide.strip.at.position,slide.strip.target,
+        -speed/std::max(1.,pitch),ui::motion::pageRate));
+    slide.last=std::chrono::steady_clock::now();
+    showGridPage(target);
+    RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+    scheduleFrame();
+    if(!frameArmed)endPageSlide();
+}
+
+// ---- One content that makes way for another: a folder that opens or closes, the launcher that arrives ----
+
+// Before the change: keeps a picture of what is there, and hides the real content until the movement ends.
+bool App::leaveScreenContent(bool keep) {
+    if(!launcherScreen())return false;
+    endPageSlide();
+    endScreenSwap(false);
+    if(!openScreenStage())return false;
+    screenSwap={};
+    if(!keep){screenSwap.prepared=true;return true;}
+    if(const auto picture=screenPicture(gridOffset)){
+        screenSwap.outArea=picture->area;
+        screenSwap.out=screenStage.add(width(picture->area),height(picture->area),picture->paint,
+            {static_cast<double>(picture->area.left),static_cast<double>(picture->area.top)});
+        if(screenSwap.out<0){screenStage.close();return false;}
+    }
+    screenSwap.prepared=true;
+    return true;
+}
+
+// After the change: the picture of the new content arrives while the old one leaves. A scale other than 1 is
+// where the old one ends and where the new one starts; focus is the point that stays in place.
+void App::enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive) {
+    if(!screenSwap.prepared)return;
+    auto& swap=screenSwap;
+    swap.prepared=false;
+    if(const auto picture=arrive?screenPicture(gridOffset):std::nullopt){
+        swap.inArea=picture->area;
+        ui::MotionStage::Pose start{static_cast<double>(picture->area.left),static_cast<double>(picture->area.top)};
+        start.opacity=0;
+        swap.in=screenStage.add(width(picture->area),height(picture->area),picture->paint,start);
+    }
+    if(swap.in<0&&swap.out<0){endScreenSwap(true);return;}
+    swap.outScale=outScale;swap.inScale=inScale;
+    RECT whole{};GetClientRect(tool,&whole);
+    swap.focus=focus.value_or(POINT{width(whole)/2,height(whole)/2});
+    swap.duration=std::max(1,duration);
+    swap.started=std::chrono::steady_clock::now();
+    swap.active=true;
+    screenVeil=true;
+    if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
+    // Underneath, the new content is in place and shows nothing yet.
+    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    scheduleFrame();
+    if(!frameArmed)endScreenSwap(true);
+}
+
+bool App::placeScreenSwap(double progress) {
+    const auto& swap=screenSwap;
+    const double moved=ui::motion::settle(progress),shown=ui::ease(std::min(1.,progress*1.7));
+    const auto pose=[&](const RECT& area,double scale,double opacity){
+        ui::MotionStage::Pose pose{static_cast<double>(area.left),static_cast<double>(area.top),scale,scale,opacity};
+        pose.anchorX=std::clamp(static_cast<double>(swap.focus.x-area.left)/std::max(1,static_cast<int>(width(area))),0.,1.);
+        pose.anchorY=std::clamp(static_cast<double>(swap.focus.y-area.top)/std::max(1,static_cast<int>(height(area))),0.,1.);
+        return pose;
+    };
+    if(swap.out>=0&&!screenStage.place(swap.out,pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown)))return false;
+    if(swap.in>=0&&!screenStage.place(swap.in,pose(swap.inArea,std::lerp(swap.inScale,1.,moved),shown)))return false;
+    return true;
+}
+
+void App::endScreenSwap(bool repaint) {
+    const bool was=screenSwap.active||screenSwap.prepared||screenVeil;
+    screenSwap={};
+    screenVeil=false;
+    if(!was)return;
+    if(repaint&&tool){
+        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        GdiFlush();
+    }
+    if(!pageSlide.active)screenStage.close();
+}
+
+bool App::screenMoving() const {
+    return (pageSlide.active&&!screenPress.dragging)||screenSwap.active||backdropFadeStarted.has_value();
+}
+
+void App::animateScreenMotion() {
+    const auto now=std::chrono::steady_clock::now();
+    const double speed=motionSpeed*cfg.launcherSpeed/100.;
+    if(backdropFadeStarted){
+        const std::chrono::duration<double,std::milli> age=now-*backdropFadeStarted;
+        const double progress=age.count()*speed/ui::motion::open;
+        if(progress>=1||!backdropFade.show(1-ui::ease(progress))){backdropFade.reset();backdropFadeStarted.reset();}
+    }
+    if(screenSwap.active){
+        const std::chrono::duration<double,std::milli> age=now-screenSwap.started;
+        const double progress=age.count()*speed/screenSwap.duration;
+        // The launcher that closes is destroyed by its own fade, which ends at the same time.
+        if(progress>=1)endScreenSwap(!toolClosing);
+        else if(!placeScreenSwap(progress)||!screenStage.commit())endScreenSwap(true);
+    }
+    if(pageSlide.active&&!screenPress.dragging){
+        auto& slide=pageSlide;
+        const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(slide.last,now);
+        slide.strip.at.advance(slide.strip.target,elapsed.count()*speed,ui::motion::pageRate,slideWithin);
+        if(!slide.strip.moving()||!placePageSlide()||!screenStage.commit())endPageSlide();
+    }
+}
+
+// Everything takes its final look at once: no further frame can be asked for, or what moved is about to change.
+void App::stopScreenMotion(bool repaint) {
+    backdropFade.reset();backdropFadeStarted.reset();
+    if(pageSlide.active){
+        pageSlide={};
+        gridBlank=false;
+        if(repaint&&gridViewport)RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    }
+    endScreenSwap(repaint);
+    gridBlank=false;
+    screenStage.close();
+}
+
+// The launcher arrives: its page comes closer while the window lets the picture behind it through. When it
+// leaves, the page goes on towards the eye and nothing takes its place.
+void App::startScreenShow() {
+    stopScreenMotion(false);
+    if(!leaveScreenContent(toolClosing))return;
+    if(toolClosing)enterScreenContent(ui::motion::stageScale,1,std::nullopt,ui::motion::stageOut,false);
+    else enterScreenContent(1,ui::motion::stageScale,std::nullopt,ui::motion::stage);
+}
+
+// ---- Input ----
+
+// Seen before a message reaches its window. A key, a click or the wheel while the launcher still arrives ends
+// the arrival at once, and is then handled as on a launcher that is there.
+bool App::handleScreenInput(const MSG& msg) {
+    if(!launcherScreen()||!tool||(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
+    if(launcherStarted&&!toolClosing)switch(msg.message){
+    case WM_KEYDOWN:case WM_SYSKEYDOWN:case WM_CHAR:case WM_IME_STARTCOMPOSITION:case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:case WM_MOUSEWHEEL:case WM_MOUSEHWHEEL:
+        finishLauncherMotion();
+        break;
+    }
+    return handleScreenMouse(msg);
+}
+
+// A notch of the wheel is a page, down or to the right for the next one. A stroke on a touchpad is one page
+// however many parts it sends (launcher::WheelPager).
+bool App::turnScreenWheel(const MSG& msg) {
+    if(!gridViewport||toolClosing||(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
+    if(appSearch)return false; // The list of results scrolls by itself.
+    const int delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
+    const int sheets=gridWheel.feed(msg.message==WM_MOUSEHWHEEL?delta:-delta,msg.time);
+    if(sheets)turnGridPage(gridOffset+sheets,true);
+    return true;
+}
+
+void App::pressGridDot(int at) {
+    if(toolClosing||at<0||at>=screenDots.boxes())return;
+    if(!screenDots.text){turnGridPage(at,true);return;}
+    // The number stands for all pages: its left half goes back, its right half on.
+    POINT pointer{};
+    RECT box{};
+    const bool left=at<static_cast<int>(gridDots.size())&&GetCursorPos(&pointer)&&GetWindowRect(gridDots[at],&box)&&
+        PtInRect(&box,pointer)&&pointer.x<(box.left+box.right)/2;
+    turnGridPage(gridOffset+(left?-1:1),true);
+}
+
+// The window is about to go: nothing of the launcher on the whole screen outlives it.
+void App::closeLauncherScreen() {
+    stopScreenMotion(false);
+    releaseBackdrop();
+    clearScreenIcons();
+    if(tool)RemovePropW(tool,launcherNonRude);
+    gridDots.clear();
+    screenPress={};
+    gridWheel.reset();
+    screenKeep=SIZE_MAX;
+    gridPages={};screenFolder={};screenDots={};
+    launcherFull=false;
+}
+}

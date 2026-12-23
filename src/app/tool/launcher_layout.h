@@ -22,6 +22,7 @@ enum SectionKind { sectionPinned, sectionFrequent, sectionRecent, sectionAll, se
 // What surrounds the list: the search field with its actions, and the rows above the list. Sizes in DIP
 // are turned into pixels at the given DPI.
 inline constexpr int inset = 22, fieldHeight = 48, searchRowHeight = 44, searchRows = 8;
+inline constexpr int searchStatusHeight = 27; // The line below the results that says what could not be searched.
 struct Chrome {
     RECT back{}, field{}, icon{}, clear{}, options{}, mode{};
     int editLeft{}, editRight{};

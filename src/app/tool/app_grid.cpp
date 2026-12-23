@@ -119,6 +119,8 @@ void App::repaintLauncherControl(HWND control) {
 // Keeps the list as it looks now on top of it, to fade out once the new one is painted. A second change
 // while it fades keeps what is on screen, so nothing jumps back.
 void App::beginGridFade() {
+    // On the whole screen the content changes with pictures on the stage (launcher_screen.cpp).
+    if(launcherScreen()){endGridFade();return;}
     if(!gridViewport||toolClosing||launcherStarted||!IsWindowVisible(gridViewport)||!gridMotionEnabled()){
         endGridFade();return;
     }
@@ -159,13 +161,14 @@ void App::fadeGridBar(double target) {
 }
 
 bool App::launcherFading() const {
-    return gridFade.active()||gridBarLevel!=gridBarTarget||
+    return screenMoving()||gridFade.active()||gridBarLevel!=gridBarTarget||
         std::any_of(launcherFades.begin(),launcherFades.end(),
             [](const auto& entry){return entry.second.level!=entry.second.target;});
 }
 
 void App::animateLauncherFades() {
     if(!tool||toolType==Tool::settings)return;
+    animateScreenMotion();
     const auto now=std::chrono::steady_clock::now();
     const double speed=motionSpeed*cfg.launcherSpeed/100.;
     for(auto entry=launcherFades.begin();entry!=launcherFades.end();){
@@ -200,6 +203,7 @@ void App::animateLauncherFades() {
 
 // Where no further frame can be asked for, everything takes its final look at once.
 void App::finishLauncherFades() {
+    stopScreenMotion(true);
     for(auto& [control,fade]:launcherFades){
         if(fade.level==fade.target)continue;
         fade.level=fade.target;
@@ -213,6 +217,7 @@ void App::finishLauncherFades() {
 }
 
 void App::stopLauncherFades() {
+    stopScreenMotion(false);
     launcherFades.clear();
     endGridFade();
     KillTimer(bar,gridBarTimer);
@@ -301,6 +306,8 @@ std::wstring App::launcherCaption() const {
 }
 
 launcher::Chrome App::launcherChrome() const {
+    if(launcherScreen())
+        return launcher::measureScreen(launcherContent(),static_cast<int>(launcherScale()),!screenCaption().empty(),1).chrome;
     RECT area{};GetClientRect(tool,&area);
     return launcher::measureChrome(width(area),height(area),static_cast<int>(launcherScale()),
         !gridFolders.empty(),toolType==Tool::apps&&!launcherCaption().empty(),searchVisible(),toolType==Tool::search);
@@ -354,10 +361,12 @@ void App::positionLauncherHeader() {
             SendMessageW(gridTooltip,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
+    if(launcherScreen())placeScreenHeader();
 }
 
 void App::positionGrid() {
     if(!gridViewport||!find)return;
+    if(launcherScreen()){positionScreen();return;}
     positionLauncherHeader();
     const auto chrome=launcherChrome();
     const int left=lp(launcher::inset);
@@ -453,8 +462,12 @@ void App::collectGridMatches(const std::wstring& query) {
             }
             gridMatches.push_back(item);
         }
-        if(query.empty()||gridFolderIcons.empty())gridFolderIcons=folderIconTargets(index.menu);
-        if(sectioned&&!gridMatches.empty())buildGridSections(index.menu);
+        // A folder on the whole screen shows up to nine of its apps, three in a row.
+        if(query.empty()||gridFolderIcons.empty())gridFolderIcons=folderIconTargets(index.menu,launcherScreen()?9:4);
+        if(sectioned&&!gridMatches.empty()){
+            if(launcherScreen())orderScreenPages();
+            else buildGridSections(index.menu);
+        }
     }
     // The catalog is already ordered by the user's Windows collation. Equal ranks preserve that order.
     if(gridOrder!=launcher::Order::name){
@@ -661,6 +674,7 @@ void App::turnGridTiles(size_t from) {
 }
 
 void App::showGridOffset(int offset) {
+    if(launcherScreen()){showGridPage(offset);return;}
     const auto priorFirst=gridFirst;
     const auto priorOffset=gridOffset;
     gridOffset=gridLayout.offset(offset);
@@ -755,8 +769,10 @@ void App::queueGridImages() {
             for(const auto& target:group->second)queue(target);
     };
     for(const auto& item:visibleGrid)add(item);
-    const auto first=gridFirst>static_cast<size_t>(gridLayout.columns)?gridFirst-gridLayout.columns:0;
-    const auto last=std::min(gridMatches.size(),gridFirst+visibleGrid.size()+gridLayout.columns);
+    // The row before and after, or the pages beside the one on screen, whose pictures slide in.
+    const auto reach=launcherScreen()?gridPages.perPage():static_cast<size_t>(gridLayout.columns);
+    const auto first=gridFirst>reach?gridFirst-reach:0;
+    const auto last=std::min(gridMatches.size(),gridFirst+visibleGrid.size()+reach);
     for(auto at=first;at<last;++at)add(gridMatches[at]);
     dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
     index.work.notify_all();
@@ -780,6 +796,7 @@ void App::showGridImages(const std::vector<std::wstring>& arrived) {
 
 void App::scrollGrid(int offset,bool animate) {
     if(appSearch)return; // The hidden list keeps its place, and gridMatches holds what the search found.
+    if(launcherScreen()){turnGridPage(offset,animate);return;}
     gridScrollTarget=gridLayout.offset(offset);
     if(animate&&cfg.launcherSmooth&&(gridScrollMotion.active||gridScrollTarget!=gridOffset)&&gridMotionEnabled()){
         if(!gridScrollMotion.active)gridScrollFrame=std::chrono::steady_clock::now();
@@ -835,9 +852,19 @@ void App::openGridFolder(const AppItem& item) {
     }
     opened.back().parentOffset=gridOffset;
     opened.back().parentQuery=latestSearch;
+    // The card of the folder grows from its tile; a folder that a search found, from the middle.
+    std::optional<POINT> from;
+    for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size()&&!appSearch;++slot){
+        RECT tile{};
+        if(!equal(visibleGrid[slot].target,item.target)||!GetWindowRect(gridButtons[slot],&tile))continue;
+        from=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
+        ScreenToClient(tool,&*from);
+    }
+    const bool swap=leaveScreenContent();
     beginGridFade();
     for(auto next=opened.rbegin();next!=opened.rend();++next)gridFolders.push_back(std::move(*next));
     showGridLocation(0,{});
+    if(swap)enterScreenContent(1,ui::motion::folderScale,from,ui::motion::stage);
 }
 
 void App::launchGridApp(AppItem item) {
@@ -876,9 +903,21 @@ void App::leaveGridFolder() {
     if(gridFolders.empty())return;
     const auto offset=gridFolders.back().parentOffset;
     auto query=std::move(gridFolders.back().parentQuery);
+    const auto left=gridFolders.back().item.target;
+    const bool swap=leaveScreenContent();
     beginGridFade();
     gridFolders.pop_back();
     showGridLocation(offset,std::move(query));
+    if(!swap)return;
+    // The card goes back to the tile that it came from.
+    std::optional<POINT> to;
+    for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size()&&!appSearch;++slot){
+        RECT tile{};
+        if(!equal(visibleGrid[slot].target,left)||!GetWindowRect(gridButtons[slot],&tile))continue;
+        to=POINT{(tile.left+tile.right)/2,(tile.top+tile.bottom)/2};
+        ScreenToClient(tool,&*to);
+    }
+    enterScreenContent(ui::motion::folderScale,1,to,ui::motion::stageOut);
 }
 
 void App::launcherCommand(int id) {
@@ -922,9 +961,11 @@ void App::launcherCommand(int id) {
     if(!command||!tool||toolType!=Tool::apps)return;
     if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
     else gridOrder=static_cast<launcher::Order>(command-orderId);
+    const bool swap=leaveScreenContent();
     beginGridFade();
     gridOffset=0;
     filterGrid();
+    if(swap)enterScreenContent(1,1,std::nullopt,ui::motion::change);
     InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
 }
 
@@ -964,6 +1005,7 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
     const auto dc=item.hDC;
     const int id=static_cast<int>(item.CtlID);
     const auto slot=static_cast<size_t>(id-gridItemId);
+    if(launcherScreen()){drawScreenItem(item,level);return;}
     ui::fill(dc,bounds,launcherBackground());
     if(slot>=visibleGrid.size())return;
     const auto& entry=visibleGrid[slot];
@@ -1019,22 +1061,26 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
                 index.work.notify_one();
             }
         }
+        if(launcherScreen()&&drawScreenIcon(dc,area,target,image))return;
         if(!image||!DockImages::draw(dc,area,*image)){
             InflateRect(&area,-width(area)/7,-height(area)/7);
             ui::icon(dc,entry.kind==AppKind::file?Glyph::folder:Glyph::apps,area,colors.quiet);
         }
     };
     if(entry.kind==AppKind::folder){
-        ui::card(dc,iconArea,lp(10),colors.card);
+        // In the window four small icons; on the whole screen up to nine on a rounded tile of the size of an icon.
+        const bool wide=launcherScreen();
+        const int across=wide?3:2;
+        ui::card(dc,iconArea,wide?size*2/9:lp(10),colors.card);
         const auto children=gridFolderIcons.find(entry.target);
         if(children==gridFolderIcons.end()||children->second.empty()){
             auto glyph=iconArea;InflateRect(&glyph,-size/5,-size/5);
             ui::icon(dc,Glyph::folder,glyph,colors.accent);
         }else{
-            const int inset=lp(4), gap=lp(2), cell=std::max(1,(size-2*inset-gap)/2);
-            for(size_t i=0;i<children->second.size();++i){
-                const int x=iconX+inset+static_cast<int>(i%2)*(cell+gap);
-                const int y=iconY+inset+static_cast<int>(i/2)*(cell+gap);
+            const int inset=wide?size/9:lp(4), gap=wide?size/18:lp(2), cell=std::max(1,(size-2*inset-(across-1)*gap)/across);
+            for(size_t i=0;i<children->second.size()&&i<static_cast<size_t>(across*across);++i){
+                const int x=iconX+inset+static_cast<int>(i%across)*(cell+gap);
+                const int y=iconY+inset+static_cast<int>(i/across)*(cell+gap);
                 paintIcon(children->second[i],symbolAt(x,y,cell));
             }
         }
@@ -1042,6 +1088,7 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
 }
 
 void App::drawLauncher(HDC dc,RECT area) {
+    if(launcherScreen()){drawLauncherScreen(dc,area);return;}
     const auto colors=palette();
     ui::fill(dc,area,launcherBackground());
     const auto chrome=launcherChrome();

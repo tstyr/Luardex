@@ -30,6 +30,7 @@ inline constexpr UINT slideFinished=WM_APP+23, radiosReady=WM_APP+24, filesReady
 inline constexpr UINT appbarMessage = WM_APP + 20, appsReady = WM_APP + 21, restoreMessage = WM_APP + 22;
 inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayAppsReady=WM_APP+30, toolFadeReady=WM_APP+32;
 inline constexpr UINT pluginsReady=WM_APP+33;
+inline constexpr UINT backdropReady=WM_APP+49; // The picture behind the launcher; wParam is the number of the request.
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
@@ -42,6 +43,10 @@ inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
 inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
     gridModeId=683, gridScrollId=684;
+// The dots that stand for the pages of the launcher on the whole screen; at most launcher::dotLimit of them.
+inline constexpr int gridDotId=560;
+// Explorer takes a window as large as the screen for a game and hides its taskbar, unless the window says so.
+inline constexpr wchar_t launcherNonRude[]=L"NonRudeHWND";
 // The headings of the launcher's sections, in its viewport below the ids of the tiles.
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;

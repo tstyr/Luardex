@@ -177,14 +177,14 @@ std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps)
     });
     return items;
 }
-std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu) {
+std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu,size_t most) {
     std::unordered_map<std::wstring,std::vector<std::wstring>> icons;
     for(const auto& item:menu){
         if(item.kind!=AppKind::application)continue;
         auto group=std::wstring_view(item.group);
         while(!group.empty()){
             auto& children=icons[std::wstring(group)];
-            if(children.size()<4)children.push_back(item.target);
+            if(children.size()<most)children.push_back(item.target);
             const auto delimiter=group.rfind(L'\\');
             group=delimiter==std::wstring_view::npos?std::wstring_view{}:group.substr(0,delimiter);
         }

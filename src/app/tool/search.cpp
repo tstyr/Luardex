@@ -3,7 +3,7 @@
 namespace dx {
 namespace {
 constexpr int iconLoaders=3;
-constexpr int searchStatusHeight=27;
+using launcher::searchStatusHeight;
 constexpr size_t searchAppsMax=24; // In the search window. The launcher lists every match in the folder on screen.
 struct ComApartment {
     const HRESULT result{CoInitializeEx(nullptr,COINIT_MULTITHREADED)};
@@ -214,6 +214,15 @@ void App::resizeLauncher(RECT bounds) {
 }
 
 void App::positionSearchResults() {
+    if(launcherScreen()){
+        // The window stays the screen; the results are a card below the field.
+        const int statusHeight=searchStatus()?lp(searchStatusHeight):0,pad=lp(8);
+        const auto card=screenResults(statusHeight);
+        positionLauncherHeader();
+        SetWindowPos(toolList,nullptr,card.left+pad,card.top+pad,std::max(1,static_cast<int>(width(card))-2*pad),
+            std::max(1,static_cast<int>(height(card))-2*pad-statusHeight),SWP_NOACTIVATE|SWP_NOZORDER);
+        return;
+    }
     const RECT anchor=appSearch?browserBounds:toolFinal;
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
     const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
@@ -355,6 +364,8 @@ void App::beginAppSearch() {
         SendMessageW(capture,WM_CANCELMODE,0,0);
     stopGridScroll();
     endGridFade();
+    endScreenPress();
+    const bool swap=leaveScreenContent(); // On the whole screen the pages fade away under the results.
     browserBounds=toolFinal;
     appSearch=true;
     gridWheelRemainder=0;
@@ -362,6 +373,7 @@ void App::beginAppSearch() {
     ShowWindow(gridViewport,SW_HIDE);
     if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
     if(GetFocus()!=find)SetFocus(find);
+    if(swap)enterScreenContent(1,1,std::nullopt,ui::motion::change);
 }
 
 void App::endAppSearch() {
@@ -374,6 +386,7 @@ void App::endAppSearch() {
     results.clear();
     searchRows.clear();
     latestSearch.clear();
+    if(launcherScreen())return; // Its window never changed.
     MONITORINFO info{sizeof(info)};
     if(GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&info)){
         const auto& work=info.rcWork;
@@ -393,8 +406,10 @@ void App::fillResults() {
     if(!toolList||!find||toolClosing||composingLauncherText(find))return;
     const auto query=windowText(find);
     if(toolType==Tool::apps&&query.empty()){
+        const bool back=appSearch&&leaveScreenContent(false); // The pages return with a short fade.
         if(appSearch)endAppSearch();
         filterGrid();
+        if(back)enterScreenContent(1,1,std::nullopt,ui::motion::change);
         return;
     }
     if(toolType==Tool::apps&&!appSearch)beginAppSearch();
