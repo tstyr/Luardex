@@ -227,7 +227,7 @@ void App::retryTaskbarRestore() {
 
 // For the paths that wait for the result. A success also ends a restore that is still being retried.
 bool App::restoreTaskbarNow() {
-    const bool restored=restoreTaskbar();
+    const bool restored=restoreTaskbar(trayRestore.pending&&trayRestore.explicitShow);
     if (restored) trayRestore.finish();
     return restored;
 }
@@ -251,7 +251,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
         else if (trayRestore.deferHide()) {
             ++hideFailures; // Bounds the periodic check, which can end up here too.
             retryTaskbarRestore();
-        }
+        } else if (!hideFailures) hideFailures=1; // Lets the periodic check resume if the attempts run out.
         return;
     }
     if (!hide) {
