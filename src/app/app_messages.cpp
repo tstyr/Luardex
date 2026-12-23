@@ -82,6 +82,10 @@ void App::timer(UINT_PTR id) {
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;
+    case trayRestoreTimer:
+        KillTimer(bar,trayRestoreTimer);trayRestoreSoon=false;
+        retryTaskbarRestore();refreshRestoreNote();
+        break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
     case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
@@ -101,12 +105,13 @@ void App::timer(UINT_PTR id) {
             recovery.heartbeat();
             if(!recovery.healthy()){
                 recovery.stop();guard=false;
-                guardExited(shellHidden,sessionRehide,[]{return restoreTaskbar();},[this]{taskbar(false);});
+                guardExited(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();},[this]{taskbar(false);});
                 log(L"Guard exited; taskbar restoration requested");
             }
         }
-        if(trayRestore.pending)retryTaskbarRestore();
+        if(trayRestore.pending){if(!trayRestoreSoon)retryTaskbarRestore();}
         else if(shellHidden)recovery.hideTuckedTaskbar();
+        refreshRestoreNote();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
@@ -129,7 +134,7 @@ void App::timer(UINT_PTR id) {
             reconnect();refreshWindows();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
-            if(cfg.hideTaskbar&&!shellHidden&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
                 hideFailures>0&&hideFailures<4)taskbar(true);
             if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
                 --videoRetries;
@@ -801,7 +806,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             peekAfterRestore=false;
             trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
             sessionEnding=true;
-            querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});
+            if(trayRestore.takeHide())sessionRehide=true;
+            querySessionEnd(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();});
             if(wasHidden)layoutDock();
         }
         return TRUE;
@@ -813,7 +819,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
                 log(L"Notification history was not written before the session ended");
-        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
+        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[this]{return restoreTaskbarNow();},[this]{taskbar(true);});
         return 0;
     case WM_CLOSE:
         if(hwnd==bar){
