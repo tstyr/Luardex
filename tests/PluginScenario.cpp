@@ -857,6 +857,24 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
             "nothing empty or too long is asked");
         require(plugin.activateSearch(L"length", 1) && !plugin.activateSearch(L"Not An Id", 1), "a choice");
     }
+    { // A theme redraw can read the search response before the manager gets back to its deadline check.
+        static_assert(PluginProcess::onTime(499, 500) && !PluginProcess::onTime(500, 500) &&
+            !PluginProcess::onTime(501, 500));
+        const auto loaded = loadPluginManifest(root / "both");
+        auto limits = quick();
+        limits.requestMs = 500;
+        PluginProcess plugin(*loaded.manifest, limits, {}, host);
+        require(plugin.start() && plugin.sendSearch(L"deadline", 1), "overlapping search");
+        Sleep(350);
+        require(plugin.render(L"topbar") && plugin.error().empty(), "render survives the late answer");
+        require(!plugin.takeSearch(), "render cannot rescue an expired search result");
+        require(plugin.sendSearch(L"abc", 2), "next query accepted");
+        Sleep(650);
+        require(plugin.takeSearch().has_value(), "a timely reply stays valid if consumed later");
+        require(plugin.sendSearch(L"deadline", 3), "standalone search");
+        Sleep(800);
+        require(!plugin.takeSearch() && plugin.running(), "late queued answer is discarded without stopping");
+    }
     { // An answer nobody waits for any more does not count against the next request.
         const auto loaded = loadPluginManifest(root / "search-slow");
         PluginProcess plugin(*loaded.manifest, quick(), {}, host);
