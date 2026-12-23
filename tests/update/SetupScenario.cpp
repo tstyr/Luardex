@@ -8,6 +8,7 @@
 #include <shellapi.h>
 #include <winrt/base.h>
 #include <fstream>
+#include <map>
 
 using namespace dx::update;
 using namespace dx::setup;
@@ -24,14 +25,14 @@ void write(const path& file, const std::string& bytes) {
 std::string read(const path& file) { return readSmallFile(file, 1 << 24).value_or("<missing>"); }
 
 struct FakePlatform : Platform {
-    bool stops{true};
+    bool stops{true}, healthy{};
     int calls{};
     bool stop(std::wstring& error) override {
         ++calls;
         if (!stops) error = L"still running";
         return stops;
     }
-    bool probe(const path&, std::wstring&) override { return false; }
+    bool probe(const path&, std::wstring&) override { return healthy; }
     bool launch(const path&) override { return false; }
 };
 struct Crash {};
@@ -59,7 +60,10 @@ struct World {
         write(places.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"original\"}");
         write(places.data / L"plugins" / L"sample" / L"plugin.exe", "plugin program");
     }
+    std::map<std::wstring, Payload> packed;
+    // Packed once for each version: nothing changes a package after it was written.
     Payload payload(const std::wstring& version) {
+        if (const auto found = packed.find(version); found != packed.end()) return found->second;
         const auto folder = base / L"payload" / version;
         write(folder / L"about.txt", test::narrow(version));
         const std::vector<PackSource> parts{{L"Luardex.exe", testApp}, {L"LuardexUpdater.exe", testApp},
@@ -68,6 +72,7 @@ struct World {
         CHECK(writePackage(folder / L"payload.zip", parts, error));
         Payload result{folder / L"payload.zip", {}, version};
         for (const auto& part : parts) result.files.push_back(*describeFile(part.name, part.file));
+        packed.emplace(version, result);
         return result;
     }
     path self() {
@@ -178,6 +183,396 @@ void updatingOver() {
     CHECK(report.outcome == Outcome::running && report.message == L"still running");
     CHECK(world.current() == L"0.2.0" && !fs::exists(Layout{world.root}.version(L"0.4.0")) && world.intact());
     CHECK(world.dataKept());
+}
+
+void pendingUpdate() {
+    for (const bool development : {false, true}) {
+        World world(development ? "pending-dev" : "pending");
+        world.places.development = development;
+        CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+        const Layout layout{world.root};
+        CHECK(writeRecord(layout.transactionState(), {{"from", L"0.2.0"}, {"to", L"0.1.0"},
+            {"step", L"applying"}, {"manual", L"1"}, {"ran", L"0"}, {"earlier", L"0.1.0"},
+            {"profile", development ? L"development" : L"product"}}));
+        const int calls = world.platform.calls;
+        for (const DWORD share : {DWORD{FILE_SHARE_READ}, DWORD{0}}) {
+            const auto held = CreateFileW(layout.transactionState().c_str(), GENERIC_READ, share, nullptr,
+                OPEN_EXISTING, 0, nullptr);
+            CHECK(held != INVALID_HANDLE_VALUE);
+            CHECK(world.put(L"0.3.0").outcome == Outcome::failed);
+            CloseHandle(held);
+            CHECK(world.platform.calls == calls && interrupted(layout));
+            CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && world.intact());
+            CHECK(world.registered(L"DisplayVersion") == world.current());
+            CHECK(!fs::exists(layout.version(L"0.3.0")) && fs::exists(layout.version(world.previous())));
+        }
+        CHECK(world.put(L"0.3.0").outcome == Outcome::failed);
+        // The original updater can itself need repair. A cut during repair must leave recovery possible.
+        fs::remove(layout.version(L"0.2.0") / L"LuardexUpdater.exe");
+        try {
+            world.put(L"0.2.0", {}, [](const char* at) { if (std::string_view(at) == "placed") throw Crash{}; });
+            CHECK(false);
+        } catch (const Crash&) {}
+        CHECK(interrupted(layout) && world.intact());
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok && !interrupted(layout));
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        Environment environment{};
+        environment.layout = layout;
+        environment.data = world.places.data;
+        environment.development = development;
+        recoverUpdate(environment, world.platform, false);
+        CHECK(world.current() == L"0.3.0" && world.registered(L"DisplayVersion") == world.current());
+        CHECK(world.previous() == L"0.2.0" && fs::exists(layout.version(world.previous())));
+        CHECK(world.intact() && world.dataKept());
+    }
+    // A failed update already switched the pointer. Repair still needs explicit downgrade consent.
+    World world("pending-switch");
+    const Layout layout{world.root};
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+        {"step", L"health-checking"}, {"ran", L"1"}}));
+    write(world.places.data / L"settings.json", "changed");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::newer && interrupted(layout));
+    CHECK(world.put(L"0.1.0", {{}, {}, {}, true}).outcome == Outcome::ok);
+    CHECK(world.current() == L"0.1.0" && world.previous().empty() && !interrupted(layout));
+    CHECK(world.registered(L"DisplayVersion") == world.current() && world.dataKept());
+}
+
+const std::string originalSettings = "{\"schemaVersion\":1,\"mark\":\"original\"}";
+const std::string changedSettings = "{\"schemaVersion\":1,\"mark\":\"original\",\"changed\":true}";
+// The consents of going back and of giving up what was before the unfinished update.
+const Choices downgrade{{}, {}, {}, true}, discardUpdate{{}, {}, {}, false, true}, both{{}, {}, {}, true, true};
+
+// An update from 0.1.0 to 0.2.0 that was cut off in its health check, with settings changed since.
+void cutOff(World& world) {
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    CHECK(writeRecord(Layout{world.root}.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+        {"step", L"health-checking"}, {"ran", L"1"}, {"indexed", L"1"}}));
+    write(world.places.data / L"settings.json", changedSettings);
+}
+void spoil(World& world, const std::string& damage) {
+    const Layout layout{world.root};
+    const auto copy = layout.snapshots() / L"0.2.0";
+    if (damage == "cut") write(layout.transactionState(), "luardex-record 1\nfrom 0.1.0\nto 0.");
+    else if (damage == "nofrom") CHECK(writeRecord(layout.transactionState(), {{"to", L"0.2.0"},
+        {"step", L"health-checking"}, {"ran", L"1"}}));
+    else if (damage == "gone") fs::remove_all(copy);
+    else write(copy / L"settings.json", "altered");
+}
+std::vector<path> setAside(const Layout& layout) {
+    std::vector<path> found;
+    std::error_code error;
+    for (const auto& entry : fs::directory_iterator(layout.updates(), error))
+        if (entry.path().filename().wstring().starts_with(L"transaction.state.invalid-")) found.push_back(entry.path());
+    return found;
+}
+bool namesConsent(const Report& report) {
+    return report.outcome == Outcome::failed && report.message.find(L"--discard-update-record") != std::wstring::npos;
+}
+// The settings copies that were set aside; not below snapshots, where an update removes what it does not know.
+std::vector<path> copiesAside(const Layout& layout) {
+    std::vector<path> found;
+    std::error_code error;
+    for (const auto& entry : fs::directory_iterator(layout.updates(), error))
+        if (entry.path().filename().wstring().starts_with(L"snapshot-")) found.push_back(entry.path());
+    return found;
+}
+// Returning to the previous version, as the settings page asks the updater to.
+bool returnsToPrevious(World& world) {
+    Environment environment{};
+    environment.layout = Layout{world.root};
+    environment.data = world.places.data;
+    world.platform.healthy = true;
+    const auto previous = world.previous();
+    const auto status = rollbackUpdate(environment, world.platform);
+    world.platform.healthy = false;
+    if (status.state != State::completed) std::printf("%s\n", test::narrow(status.message).c_str());
+    return status.state == State::completed && world.current() == previous;
+}
+
+// A damaged record or settings copy: every installer can repair, but only with consent.
+void brokenUpdate() {
+    for (const std::string damage : {"cut", "nofrom", "gone", "altered"}) {
+        const bool copy = damage == "gone" || damage == "altered";
+        for (const std::wstring version : {L"0.1.0", L"0.2.0", L"0.3.0"}) {
+            World world(("bad-" + damage + "-" + test::narrow(version)).c_str());
+            cutOff(world);
+            spoil(world, damage);
+            const Layout layout{world.root};
+            const auto record = read(layout.transactionState());
+            const bool older = version == L"0.1.0";
+            const auto untouched = [&] {
+                return read(layout.transactionState()) == record && setAside(layout).empty() &&
+                    world.current() == L"0.2.0" && world.intact() && settingsRestorePending(layout);
+            };
+            CHECK(namesConsent(world.put(version, older ? downgrade : Choices{})) && untouched());
+            // The consent does not stand in for the one to go back to an older version.
+            if (older) CHECK(world.put(version, discardUpdate).outcome == Outcome::newer && untouched());
+            CHECK(world.put(version, older ? both : discardUpdate).outcome == Outcome::ok);
+            CHECK(!settingsRestorePending(layout) && !fs::exists(layout.transactionState()));
+            const auto aside = setAside(layout);
+            CHECK(aside.size() == 1 && read(aside.front()) == record);
+            CHECK(read(world.places.data / L"settings.json") == changedSettings);
+            CHECK(world.current() == version && world.intact() && world.registered(L"DisplayVersion") == version);
+            // A readable transaction says that 0.2.0 never reported healthy, so it is not kept to return to.
+            const std::wstring previous = version == L"0.2.0" ? L"0.1.0"
+                : copy ? (older ? L"" : L"0.1.0") : L"0.2.0";
+            CHECK(world.previous() == previous);
+            // Only a copy that cannot be used is moved, under the same suffix as the record.
+            const auto copies = copiesAside(layout);
+            if (damage != "altered") CHECK(copies.empty());
+            else if (copies.size() != 1 || aside.size() != 1) CHECK(false);
+            else {
+                const auto suffix = aside.front().filename().wstring().substr(std::wstring(L"transaction.state").size());
+                CHECK(copies.front().filename().wstring() == L"snapshot-0.2.0" + suffix);
+                CHECK(read(copies.front() / L"settings.json") == "altered");
+            }
+            // The copy for a version switched to stands under its own name.
+            if (version != L"0.2.0")
+                CHECK(read(layout.snapshots() / version / L"settings.json") == changedSettings &&
+                    !fs::exists(layout.snapshots() / (version + L"~new")));
+            // Nothing that was left behind stops a later return, and what was set aside outlives it.
+            if (version == L"0.2.0") CHECK(returnsToPrevious(world) && copiesAside(layout) == copies);
+        }
+    }
+    // Where the record cannot be read at all, removing with the settings kept and installing again is the way.
+    {
+        World world("bad-reinstall");
+        cutOff(world);
+        spoil(world, "cut");
+        const Layout layout{world.root};
+        CHECK(world.remove().outcome == Outcome::ok && !fs::exists(layout.updates()));
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok && !settingsRestorePending(layout));
+        CHECK(read(world.places.data / L"settings.json") == changedSettings);
+    }
+    // A damaged record does not say which copy it needs: each one that cannot be used is moved.
+    {
+        World world("bad-both");
+        cutOff(world);
+        spoil(world, "altered");
+        spoil(world, "cut");
+        const Layout layout{world.root};
+        CHECK(world.put(L"0.2.0", discardUpdate).outcome == Outcome::ok);
+        CHECK(setAside(layout).size() == 1 && copiesAside(layout).size() == 1);
+        CHECK(returnsToPrevious(world));
+    }
+    // A copy held open cannot be moved: the record stays, and the same run again finishes.
+    {
+        World world("bad-copy-held");
+        cutOff(world);
+        spoil(world, "altered");
+        const Layout layout{world.root};
+        const auto held = CreateFileW((layout.snapshots() / L"0.2.0" / L"settings.json").c_str(), GENERIC_READ,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        CHECK(world.put(L"0.3.0", discardUpdate).outcome == Outcome::failed);
+        CHECK(settingsRestorePending(layout) && setAside(layout).empty() && copiesAside(layout).empty());
+        CloseHandle(held);
+        CHECK(world.put(L"0.3.0", discardUpdate).outcome == Outcome::ok && !settingsRestorePending(layout));
+        CHECK(setAside(layout).size() == 1 && copiesAside(layout).size() == 1);
+        CHECK(read(layout.snapshots() / L"0.3.0" / L"settings.json") == changedSettings);
+        CHECK(!fs::exists(layout.snapshots() / L"0.3.0~new"));
+    }
+    // The new copy cannot be put in its place after the record was set aside: the same version run again,
+    // which needs no consent any more, finishes it.
+    {
+        World world("bad-copy-late");
+        cutOff(world);
+        spoil(world, "altered");
+        const Layout layout{world.root};
+        const auto target = layout.snapshots() / L"0.3.0";
+        write(target / L"held.txt", "held");
+        const auto held = CreateFileW((target / L"held.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        CHECK(world.put(L"0.3.0", discardUpdate).outcome == Outcome::failed);
+        CHECK(!settingsRestorePending(layout) && setAside(layout).size() == 1 && world.current() == L"0.3.0");
+        CHECK(fs::exists(layout.snapshots() / L"0.3.0~new"));
+        CloseHandle(held);
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        CHECK(read(target / L"settings.json") == changedSettings && !fs::exists(layout.snapshots() / L"0.3.0~new"));
+        // A waiting copy that a later switch finds is older than the one it takes.
+        CHECK(world.put(L"0.2.0", downgrade).outcome == Outcome::ok);
+        write(layout.snapshots() / L"0.3.0~new" / L"settings.json", "stale");
+        write(layout.snapshots() / L"0.3.0~new" / L"snapshot.index", "stale");
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        CHECK(read(target / L"settings.json") == changedSettings && !fs::exists(layout.snapshots() / L"0.3.0~new"));
+    }
+    // Cut off between the copy and the record.
+    {
+        World world("bad-copy-cut");
+        cutOff(world);
+        spoil(world, "altered");
+        const Layout layout{world.root};
+        bool crashed = false;
+        try {
+            world.put(L"0.3.0", discardUpdate, [](const char* at) {
+                if (std::string_view(at) == "copies-aside") throw Crash{};
+            });
+        } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && settingsRestorePending(layout) && setAside(layout).empty() && copiesAside(layout).size() == 1);
+        CHECK(world.put(L"0.3.0", discardUpdate).outcome == Outcome::ok && !settingsRestorePending(layout));
+        CHECK(read(layout.snapshots() / L"0.3.0" / L"settings.json") == changedSettings);
+    }
+    // Cut off before the version was switched, then repaired with the version it was going to: the new copy
+    // has the name of the damaged one, and must not stand in its place while the record is still there.
+    {
+        World world("bad-unswitched");
+        cutOff(world);
+        const Layout layout{world.root};
+        CHECK(writeInstallation(layout, {L"0.1.0", L""}));
+        spoil(world, "altered");
+        bool crashed = false;
+        try {
+            world.put(L"0.2.0", discardUpdate, [](const char* at) {
+                if (std::string_view(at) == "placed") throw Crash{};
+            });
+        } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && inspectUpdate(layout).kind == UpdateState::Kind::unrestorable);
+        CHECK(world.put(L"0.2.0", discardUpdate).outcome == Outcome::ok && !settingsRestorePending(layout));
+        const auto copies = copiesAside(layout);
+        CHECK(copies.size() == 1 && read(copies.front() / L"settings.json") == "altered");
+        CHECK(read(layout.snapshots() / L"0.2.0" / L"settings.json") == changedSettings);
+    }
+    // Held by another program is not damaged, whatever was consented to.
+    {
+        World world("bad-held");
+        cutOff(world);
+        const Layout layout{world.root};
+        const auto copy = layout.snapshots() / L"0.2.0";
+        const auto hold = [](const path& file, DWORD share) {
+            const auto held = CreateFileW(file.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, 0, nullptr);
+            CHECK(held != INVALID_HANDLE_VALUE);
+            return held;
+        };
+        for (const path& file : {layout.transactionState(), copy / L"settings.json", copy / L"snapshot.index"}) {
+            const auto held = hold(file, 0);
+            for (const std::wstring version : {L"0.1.0", L"0.2.0", L"0.3.0"}) {
+                const auto report = world.put(version, both);
+                CHECK(report.outcome == Outcome::failed && !namesConsent(report));
+            }
+            CloseHandle(held);
+            CHECK(interrupted(layout) && setAside(layout).empty() && world.current() == L"0.2.0" && world.intact());
+        }
+        spoil(world, "cut");
+        auto held = hold(layout.transactionState(), 0);
+        CHECK(!namesConsent(world.put(L"0.2.0", discardUpdate)) && setAside(layout).empty());
+        CloseHandle(held);
+        // Readable but not renamable: the repair does not count as done, and can be run again.
+        held = hold(layout.transactionState(), FILE_SHARE_READ);
+        CHECK(world.put(L"0.2.0", discardUpdate).outcome == Outcome::failed);
+        CHECK(settingsRestorePending(layout) && setAside(layout).empty());
+        CloseHandle(held);
+        CHECK(world.put(L"0.2.0", discardUpdate).outcome == Outcome::ok && !settingsRestorePending(layout));
+        CHECK(setAside(layout).size() == 1);
+    }
+    // A repair that was cut off leaves the record in place.
+    {
+        World world("bad-repair-cut");
+        cutOff(world);
+        spoil(world, "gone");
+        const Layout layout{world.root};
+        bool crashed = false;
+        try {
+            world.put(L"0.2.0", discardUpdate, [](const char* at) { if (std::string_view(at) == "placed") throw Crash{}; });
+        } catch (const Crash&) { crashed = true; }
+        CHECK(crashed && settingsRestorePending(layout) && setAside(layout).empty());
+        CHECK(world.put(L"0.2.0", discardUpdate).outcome == Outcome::ok && !settingsRestorePending(layout));
+    }
+    // Another profile's transaction is not this installer's to give up.
+    {
+        World world("bad-profile");
+        cutOff(world);
+        const Layout layout{world.root};
+        CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+            {"step", L"health-checking"}, {"ran", L"1"}, {"indexed", L"1"}, {"profile", L"development"}}));
+        spoil(world, "gone");
+        const auto report = world.put(L"0.2.0", both);
+        CHECK(report.outcome == Outcome::failed && !namesConsent(report));
+        CHECK(interrupted(layout) && setAside(layout).empty());
+    }
+    // A transaction that a recovery can finish is not given up, consent or not.
+    for (const bool ran : {true, false}) {
+        World world(ran ? "bad-healthy" : "bad-never-ran");
+        cutOff(world);
+        const Layout layout{world.root};
+        if (!ran) {
+            // Its settings copy is not needed, so losing it spoils nothing.
+            CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+                {"step", L"applying"}, {"ran", L"0"}, {"indexed", L"1"}}));
+            spoil(world, "gone");
+        }
+        for (const std::wstring version : {L"0.2.0", L"0.3.0"}) {
+            const auto report = world.put(version, both);
+            CHECK(report.outcome == Outcome::failed && !namesConsent(report));
+        }
+        CHECK(interrupted(layout) && setAside(layout).empty() && world.current() == L"0.2.0");
+        // The version it returns to recovers it, as far as the record says the settings need it.
+        CHECK(world.put(L"0.1.0", both).outcome == Outcome::ok && !interrupted(layout));
+        CHECK(setAside(layout).empty());
+        CHECK(read(world.places.data / L"settings.json") == (ran ? originalSettings : changedSettings));
+    }
+}
+
+// What the window offers for an existing installation; 0.2.0 is installed and the update came from 0.1.0.
+void offeredRepairs() {
+    {
+        World world("offer");
+        cutOff(world);
+        auto offer = repairOffer(world.root, L"0.1.0");
+        CHECK(offer.repair && offer.returning && !offer.discardUpdate);
+        offer = repairOffer(world.root, L"0.2.0");
+        CHECK(offer.repair && !offer.returning && !offer.discardUpdate && offer.from == L"0.1.0");
+        CHECK(!repairOffer(world.root, L"0.0.9").repair);
+        spoil(world, "gone");
+        offer = repairOffer(world.root, L"0.1.0");
+        CHECK(offer.repair && offer.returning && offer.discardUpdate);
+        CHECK(world.put(L"0.1.0", both).outcome == Outcome::ok);
+        // With nothing unfinished, an older installer has nothing to repair.
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok && !repairOffer(world.root, L"0.1.0").repair);
+    }
+    // What the window said is judged again before anything is changed.
+    {
+        World world("offer-again");
+        cutOff(world);
+        const Layout layout{world.root};
+        const auto now = [&] { return repairOffer(world.root, L"0.1.0"); };
+        auto shown = now();
+        const Choices given{false, {}, {}, false, false};
+        auto accepted = acceptRepair(shown, now(), given, true);
+        CHECK(accepted && accepted->allowDowngrade && !accepted->discardUpdate && accepted->startMenu == false);
+        // The update finishes while the window is open: going back would now be a plain downgrade.
+        CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"}, {"step", L"completed"}}));
+        CHECK(!acceptRepair(shown, now(), given, true));
+        // It breaks while the window is open: nothing was said about losing settings.
+        spoil(world, "cut");
+        CHECK(!acceptRepair(shown, now(), given, true));
+        // Said, and still so; the question after the install window does not accept going back.
+        CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+            {"step", L"health-checking"}, {"ran", L"1"}, {"indexed", L"1"}}));
+        spoil(world, "gone");
+        shown = now();
+        accepted = acceptRepair(shown, now(), given, true);
+        CHECK(accepted && accepted->allowDowngrade && accepted->discardUpdate);
+        accepted = acceptRepair(shown, now(), given, false);
+        CHECK(accepted && !accepted->allowDowngrade && accepted->discardUpdate);
+        // What the command line gave is kept.
+        accepted = acceptRepair(shown, now(), downgrade, false);
+        CHECK(accepted && accepted->allowDowngrade);
+        // Another version was installed meanwhile.
+        CHECK(writeInstallation(layout, {L"0.3.0", L""}) && !acceptRepair(shown, now(), given, true));
+    }
+    World world("offer-damaged");
+    cutOff(world);
+    spoil(world, "cut");
+    // The record no longer says where the update came from.
+    auto offer = repairOffer(world.root, L"0.1.0");
+    CHECK(!offer.repair && !offer.returning && !offer.discardUpdate && offer.from.empty());
+    offer = repairOffer(world.root, L"0.2.0");
+    CHECK(offer.repair && !offer.returning && offer.discardUpdate);
 }
 
 void interruptions() {
@@ -353,6 +748,9 @@ int wmain(int argc, wchar_t** argv) {
     installingAndRepairing();
     developmentProfile();
     updatingOver();
+    pendingUpdate();
+    brokenUpdate();
+    offeredRepairs();
     interruptions();
     refusedDirectories();
     ownership();

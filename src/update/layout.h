@@ -13,6 +13,9 @@ struct ReadRecord {
     Record values;
 };
 ReadRecord readRecord(const std::filesystem::path& path);
+inline constexpr size_t recordLimit = 64 * 1024;
+// What bytes that were already read hold: present or damaged.
+ReadRecord parseRecord(const std::string& bytes);
 bool writeRecord(const std::filesystem::path& path, const Record& values);
 
 // An installed copy. Programs live in one directory per version and are never overwritten in place;
