@@ -4,12 +4,25 @@
 
 Luardex は Windows のアプリなので、HIG への準拠をうたうものではありません。macOS の数値はそのまま使わず、Windows の書体と入力に合わせています。
 
+## 段階
+
+この文書は、全部の段階が終わった姿を書いています。
+
+| 段階 | 内容 | 状態 |
+| --- | --- | --- |
+| 共通の値（[#307](https://github.com/tstyr/Luardex/issues/307)） | `ui::space`、角丸、文字の段階、時間、`MotionStage` を用意する。補助文字の色、設定の見出しの大きさ、窓とパネルの角丸と時間をこの値に変える | 実装済み。`MotionStage` は部品だけで、使う画面はまだない |
+| ランチャー（[#340](https://github.com/tstyr/Luardex/issues/340)） | 「ランチャー（全画面）」の節 | 未実装 |
+| 設定（[#341](https://github.com/tstyr/Luardex/issues/341)） | 「設定」の節 | 未実装 |
+| パネル、トップバー、Dock、ウィジェット（#307） | 最後の節。画面の `.cpp` に残る余白と角丸を共通の値へ置き換える | 未実装 |
+
+どの段階も Windows 11 の実機では未検証です。
+
 ## 参照した内容と採用した値
 
 | HIG のページ | 書かれている内容 | Luardex での採用 |
 | --- | --- | --- |
 | [Layout](https://developer.apple.com/design/human-interface-guidelines/layout) | 大事なものを上と先頭に置く。余白、面、線でまとまりを示す。大きさが変わっても同じ操作ができるようにする。macOS の余白の数値はない。 | 4 DIP 刻みの `ui::space`。数値は Luardex で決めたもの。 |
-| [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) | macOS の部品は標準 28×28 pt、最小 20×20 pt。面のある部品の周りは約 12 pt、ない部品は約 24 pt あける。小さな文字の明暗比は 4.5:1 以上。動きを減らす設定では、拡大や移動をやめる。 | 押せるものは 28 DIP 以上（`ui::hitTarget`）。文字と補助の文字は、下地に対して 4.5:1 以上（`motion` テストで検査）。 |
+| [Accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) | macOS の部品は標準 28×28 pt、最小 20×20 pt。面のある部品の周りは約 12 pt、ない部品は約 24 pt あける。小さな文字の明暗比は 4.5:1 以上。動きを減らす設定では、拡大や移動をやめる。 | 押せるものは 28 DIP 以上（`ui::hitTarget`）。文字と補助の文字は、窓、カード、サイドバー、浮いた面の下地に対して 4.5:1 以上（`motion` テストで検査）。ポインターの下の面とつまみの溝は検査の対象外。 |
 | [Typography](https://developer.apple.com/design/human-interface-guidelines/typography) | macOS の本文は 13 pt、最小 10 pt。細すぎる太さを避ける。階層は太さ、大きさ、色で示す。 | 本文は Windows に合わせて 14 DIP、補助 12、グループの見出し 13 セミボールド、ページの見出し 26。 |
 | [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) | 目的のある動きだけを使う。よく使う操作では短くする。終わるのを待たせず、途中で取り消せるようにする。 | 時間は `ui::motion` の 8 段階。どの動きも途中で向きを変えられ、終わる前に次の操作を受ける。 |
 | [Settings](https://developer.apple.com/design/human-interface-guidelines/settings)、[Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) | 一般的な設定を設定ウィンドウにまとめる。サイドバーの絞り込みの検索欄は上に置く。サイドバーの下端に大事なものを置かない。 | 検索欄を先頭に置き、項目を意味ごとに分ける。 |
@@ -36,7 +49,7 @@ Luardex は Windows のアプリなので、HIG への準拠をうたうもの�
 | `motion::open / close` | 240 / 170 ms | 面の出入り |
 | `motion::stage / stageOut` | 320 / 200 ms | 画面全体の切り替え |
 
-Windows のアニメーション無効、アプリの「動きを減らす」、リモート接続、省電力、セーフモードでは、どの動きもすぐ最終の見た目にします。静止したらタイマーを止めます。
+Windows のアニメーション無効とアプリの「動きを減らす」では、どの動きもすぐ最終の見た目にします（`animationsEnabled()`）。広い面を動かすランチャーは、リモート接続、省電力、セーフモードでも止めます（`gridMotionEnabled()`）。静止したらタイマーを止めます。
 
 ## 動きの仕組み
 
@@ -46,7 +59,7 @@ Windows のアニメーション無効、アプリの「動きを減らす」、
 2. `place()` と `commit()` で最初の位置を見せてから、下の画面を最終の状態にする。
 3. `App::animate()` の時計で `place()` と `commit()` を続け、終わったら `close()` する。
 
-どの段階も失敗しうるため、失敗したらすぐ最終の見た目にします。既存の `ui::Crossfade` は、フェードだけで足りる場所で引き続き使います。
+どの段階も失敗しうるため、失敗したら `close()` し、すぐ最終の見た目にします。`dcomp.dll` は最初の動きで System32 から読み込み、読み込めないときも同じ扱いです。既存の `ui::Crossfade` は、フェードだけで足りる場所で引き続き使います。
 
 ## ランチャー（全画面）
 

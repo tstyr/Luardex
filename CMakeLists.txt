@@ -55,9 +55,7 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version dcomp delayimp)
-# Only the movements of whole windows need it, so it is not loaded before the first of them.
-target_link_options(DesktopExtension PRIVATE /DELAYLOAD:dcomp.dll)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
 luardex_use_precompiled(DesktopExtension)
@@ -196,7 +194,7 @@ if(BUILD_TESTING)
   target_compile_definitions(MotionScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(MotionScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET MotionScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(MotionScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi dcomp)
+  target_link_libraries(MotionScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
   add_test(NAME motion COMMAND MotionScenario)
   set_tests_properties(motion PROPERTIES TIMEOUT 30)
 

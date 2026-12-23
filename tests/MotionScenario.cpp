@@ -4,6 +4,9 @@
 #include "graphics/motion_stage.h"
 
 #include <cstdio>
+#include <dwmapi.h>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -46,6 +49,35 @@ void springs() {
     motion::Spring thrown;
     thrown.release(-200, -2);
     require(thrown.active && thrown.advance(-1000, 16, motion::pageRate) < -200, "keeps the speed of the hand");
+
+    // Not even when it is thrown hard close to the end, or at the end itself.
+    for (const auto& [from, thrownAt] : {std::pair{800., 8.}, std::pair{950., 4.}, std::pair{1000., 5.}, std::pair{1200., -9.}}) {
+        for (const double step : {1000. / 30, 1000. / 144}) {
+            motion::Spring hard;
+            hard.release(from, thrownAt);
+            double last = from;
+            for (double time = 0; time < 1000 && hard.active; time += step) {
+                const double next = hard.advance(1000, step, motion::pageRate);
+                require(from <= 1000 ? next >= last - 1e-9 && next <= 1000 + 1e-9 : next <= last + 1e-9 && next >= 1000 - 1e-9,
+                    "a hard throw stops at the target");
+                last = next;
+            }
+            require(!hard.active && hard.position == 1000, "and is still within a second");
+        }
+    }
+    // A speed that was measured over no time does not keep the clock running.
+    const double none = std::numeric_limits<double>::quiet_NaN(), endless = std::numeric_limits<double>::infinity();
+    for (const double broken : {none, endless, -endless}) {
+        motion::Spring spring;
+        spring.release(10, broken);
+        require(spring.advance(500, 16, motion::pageRate) == 500 && !spring.active, "a broken speed ends at the target");
+        spring.release(broken, 1);
+        require(spring.advance(500, 16, motion::pageRate) == 500 && !spring.active, "a broken place ends at the target");
+        spring.release(10, 1);
+        require(spring.advance(broken, 16, motion::pageRate) == 10 && !spring.active, "a broken target stays where it is");
+        spring.release(10, 1);
+        require(std::isfinite(spring.advance(500, broken, motion::pageRate)), "a broken clock");
+    }
 }
 
 void ends() {
@@ -92,14 +124,65 @@ void colours() {
         require(gap % 4 == 0, "distances are steps of four");
 }
 
+// The colour of a pixel of the stage as the compositor shows it, or nothing where that cannot be read.
+std::optional<COLORREF> shownPixel(HWND window, int x, int y) {
+    RECT area{};
+    GetClientRect(window, &area);
+    const auto screen = GetDC(nullptr);
+    const auto dc = CreateCompatibleDC(screen);
+    const auto bitmap = CreateCompatibleBitmap(screen, area.right, area.bottom);
+    const auto previous = SelectObject(dc, bitmap);
+    std::optional<COLORREF> color;
+    if (PrintWindow(window, dc, 2 /* PW_RENDERFULLCONTENT */)) color = GetPixel(dc, x, y);
+    SelectObject(dc, previous);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+    return color;
+}
+
+void order(HWND owner) {
+    MotionStage stage;
+    if (!stage.open(owner, {-4000, 0, -3800, 100})) return;
+    const auto paint = [](DWORD color) {
+        return [color](HDC, DWORD* pixels, int w, int h) { std::fill_n(pixels, w * h, color); return true; };
+    };
+    require(stage.add(60, 60, paint(0xffff0000)) == 0 && stage.add(60, 60, paint(0xff0000ff), {30, 0}) == 1 && stage.commit(), "two layers");
+    const auto window = FindWindowW(L"DesktopExtension.MotionStage", nullptr);
+    std::optional<COLORREF> below;
+    for (int i = 0; i < 30 && below != RGB(255, 0, 0); ++i) { DwmFlush(); below = shownPixel(window, 10, 30); }
+    if (below != RGB(255, 0, 0)) { std::puts("order skipped: the pictures cannot be read here"); return; }
+    require(shownPixel(window, 45, 30) == RGB(0, 0, 255), "a later picture lies above the earlier ones");
+    require(stage.remove(1) && shownPixel(window, 75, 30) == RGB(0, 0, 255), "a removed picture stays until the commit");
+    require(stage.commit(), "removed");
+    std::optional<COLORREF> left;
+    for (int i = 0; i < 30 && left != RGB(255, 0, 0); ++i) { DwmFlush(); left = shownPixel(window, 45, 30); }
+    require(left == RGB(255, 0, 0), "and is gone after it");
+}
+
+void orphan() {
+    const HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, -4000, 0, 200, 100,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    MotionStage stage;
+    const bool open = owner && stage.open(owner, {-4000, 0, -3800, 100});
+    DestroyWindow(owner);
+    require(!open || (!stage.commit() && !stage.active()), "a stage without its owner closes");
+}
+
 // Where the desktop is composed, the pictures can be shown, moved, emptied and shown again.
 void stage() {
     const HWND owner = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP, -4000, 0, 200, 100,
         nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     require(owner != nullptr, "owner window");
-    const auto handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
-    const auto windows = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
-    for (int round = 0; round < 3; ++round) {
+    order(owner);
+    orphan();
+    DWORD handles = 0, windows = 0;
+    // The first rounds fill what the system keeps for the next ones.
+    for (int round = 0; round < 24; ++round) {
+        if (round == 4) {
+            handles = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+            windows = GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS);
+        }
         MotionStage stage;
         require(!stage.active() && stage.add(10, 10, [](HDC, DWORD*, int, int) { return true; }) == -1, "needs to be opened");
         if (!stage.open(owner, {-4000, 0, -3800, 100})) {
@@ -115,11 +198,14 @@ void stage() {
         require(stage.remove(second) && !stage.place(second, {}) && stage.place(first, {}) && stage.commit(), "numbers hold");
         stage.close();
         require(!stage.active() && !stage.commit(), "closed");
+        DWORD process{};
+        GetWindowThreadProcessId(GetForegroundWindow(), &process);
+        require(process != GetCurrentProcessId(), "the stage does not take the focus");
+        MSG message{};
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
     }
-    MSG message{};
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
-    require(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= handles + 4 &&
-        GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) <= windows + 4, "nothing is left behind");
+    require(!windows || (GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) <= handles + 4 &&
+        GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS) <= windows + 4), "nothing is left behind");
     DestroyWindow(owner);
 }
 }

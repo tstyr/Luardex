@@ -10,6 +10,17 @@ namespace {
 using Microsoft::WRL::ComPtr;
 constexpr wchar_t stageClass[] = L"DesktopExtension.MotionStage", layerClass[] = L"DesktopExtension.MotionLayer";
 
+// Only the movements of whole windows need the library, so it is loaded with the first of them. Null without it.
+using CreateDevice = HRESULT(WINAPI*)(IUnknown* renderingDevice, REFIID, void**);
+CreateDevice deviceCreator() {
+    static const auto create = [] {
+        const auto library = LoadLibraryExW(L"dcomp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return library ? reinterpret_cast<CreateDevice>(
+            reinterpret_cast<void*>(GetProcAddress(library, "DCompositionCreateDevice2"))) : nullptr;
+    }();
+    return create;
+}
+
 bool registered(const wchar_t* name) {
     WNDCLASSW type{};
     type.hInstance = instance(); type.lpszClassName = name; type.lpfnWndProc = DefWindowProcW;
@@ -55,10 +66,14 @@ struct MotionStage::State {
     ComPtr<IDCompositionTarget> target;
     ComPtr<IDCompositionVisual2> root;
     std::vector<Layer> layers;
-    bool shown{};
+    // The windows of removed layers. The compositor takes a commit with the next frame, so a picture is on the
+    // screen until then: the window goes with the commit after the one that took its picture away.
+    std::vector<HWND> removed, gone;
+    bool shown{}, failed{};
 
     ~State() {
         for (auto& layer : layers) drop(layer);
+        destroy(removed); destroy(gone);
         root.Reset(); target.Reset(); device.Reset();
         if (window && IsWindow(window)) DestroyWindow(window);
     }
@@ -66,6 +81,10 @@ struct MotionStage::State {
         layer.visual.Reset(); layer.frame.Reset();
         if (layer.window && IsWindow(layer.window)) DestroyWindow(layer.window);
         layer.window = nullptr;
+    }
+    static void destroy(std::vector<HWND>& windows) {
+        for (const auto one : windows) if (IsWindow(one)) DestroyWindow(one);
+        windows.clear();
     }
     Layer* find(int index) {
         if (index < 0 || static_cast<size_t>(index) >= layers.size() || !layers[index].visual) return nullptr;
@@ -85,7 +104,8 @@ bool MotionStage::open(HWND owner, const RECT& bounds) {
     auto state = std::make_unique<State>();
     state->bounds = bounds;
     // Without a rendering device: the layers are pictures that the window manager already holds.
-    if (FAILED(DCompositionCreateDevice2(nullptr, IID_PPV_ARGS(&state->device)))) return false;
+    const auto create = deviceCreator();
+    if (!create || FAILED(create(nullptr, IID_PPV_ARGS(&state->device)))) return false;
     // Owned, so that it stays just above the window. Layered and transparent, so that clicks reach the window.
     state->window = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
         stageClass, L"", WS_POPUP, bounds.left, bounds.top, width(bounds), height(bounds), owner, nullptr, instance(), nullptr);
@@ -126,8 +146,8 @@ int MotionStage::add(int width, int height, const Paint& paint, const Pose& pose
         SUCCEEDED(state_->device->CreateVisual(&layer.frame)) && SUCCEEDED(layer.visual->SetContent(picture.Get())) &&
         SUCCEEDED(layer.visual->SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)) &&
         SUCCEEDED(layer.visual->SetBorderMode(DCOMPOSITION_BORDER_MODE_SOFT)) &&
-        SUCCEEDED(layer.frame->AddVisual(layer.visual.Get(), TRUE, nullptr)) &&
-        SUCCEEDED(state_->root->AddVisual(layer.frame.Get(), TRUE, nullptr));
+        SUCCEEDED(layer.frame->AddVisual(layer.visual.Get(), FALSE, nullptr)) &&
+        SUCCEEDED(state_->root->AddVisual(layer.frame.Get(), FALSE, nullptr)); // Without another one: above all.
     if (!ready) { State::drop(layer); return -1; }
     state_->layers.push_back(std::move(layer));
     const int index = static_cast<int>(state_->layers.size()) - 1;
@@ -152,20 +172,30 @@ bool MotionStage::place(int index, const Pose& pose) {
     matrix._11 = static_cast<float>(pose.scaleX); matrix._22 = static_cast<float>(pose.scaleY);
     matrix._31 = static_cast<float>(left); matrix._32 = static_cast<float>(top);
     // The visual with an opacity takes 4x4 matrices by that name, which hides the flat one.
-    return SUCCEEDED(static_cast<IDCompositionVisual*>(layer->visual.Get())->SetTransform(matrix)) &&
+    const bool placed = SUCCEEDED(static_cast<IDCompositionVisual*>(layer->visual.Get())->SetTransform(matrix)) &&
         SUCCEEDED(layer->visual->SetOpacity(static_cast<float>(std::clamp(pose.opacity, 0.0, 1.0))));
+    if (!placed) state_->failed = true;
+    return placed;
 }
 
 bool MotionStage::remove(int index) {
     const auto layer = state_ ? state_->find(index) : nullptr;
     if (!layer) return false;
     state_->root->RemoveVisual(layer->frame.Get());
+    state_->removed.push_back(std::exchange(layer->window, nullptr));
     State::drop(*layer); // Its number stays taken, so that those of the others hold.
     return true;
 }
 
 bool MotionStage::commit() {
-    if (!state_ || FAILED(state_->device->Commit())) return false;
+    if (!state_) return false;
+    // The window goes when its owner is destroyed. What cannot move on must not stay over the final look.
+    if (state_->failed || !IsWindow(state_->window) || FAILED(state_->device->Commit())) {
+        close();
+        return false;
+    }
+    State::destroy(state_->gone);
+    state_->gone.swap(state_->removed);
     if (!std::exchange(state_->shown, true)) ShowWindow(state_->window, SW_SHOWNOACTIVATE);
     return true;
 }
