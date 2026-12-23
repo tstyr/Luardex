@@ -614,6 +614,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_MOUSELEAVE:
         if(hwnd==dock){updateDockHover();return 0;}
         break;
+    case WM_CAPTURECHANGED:case WM_CANCELMODE:
+        // A drag of the launcher's pages that loses the mouse lets them come to rest. Taking the capture again
+        // for the same window is no loss.
+        if(hwnd==tool&&launcherScreen()&&!(msg==WM_CAPTURECHANGED&&reinterpret_cast<HWND>(l)==tool))endScreenPress(true);
+        break;
     case WM_NCHITTEST:
         // Clicks on a capture reach the button below it.
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;

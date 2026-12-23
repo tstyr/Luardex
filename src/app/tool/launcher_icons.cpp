@@ -63,6 +63,7 @@ bool SharpIcons::ask(const std::wstring& target, int side) {
                     try {
                         icon.image = images.load(wanted.target, wanted.side);
                     } catch (...) {
+                        // Answered without a picture: the tile keeps the smaller icon that it shows already.
                     }
                     std::lock_guard lock(state->mutex);
                     if (generation != state->generation) continue;

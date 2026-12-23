@@ -793,7 +793,8 @@ private:
     bool turnScreenWheel(const MSG& msg);
     void pressGridDot(int at);
     void closeLauncherScreen();
-    void endScreenPress();
+    ScreenPress takeScreenPress();
+    void endScreenPress(bool settle=false);
     // The picture behind it. The large one lives only while the launcher is open.
     launcher::Backdrop backdropLoader;
     launcher::Backdrop::Picture backdropPicture;
@@ -848,7 +849,11 @@ private:
     void startScreenShow();
     // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
     // while the launcher covers the screen, and for no more than the pages around the one on screen.
-    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; };
+    // used: when it was last asked for, by screenTileUse.
+    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; unsigned long long used{}; };
+    unsigned long long screenTileUse{};
+    size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
+    void trimScreenTiles(size_t keep);
     // What the pictures were painted for. They are all painted anew when any of it changes.
     struct ScreenTileStamp {
         int width{},height{},icon{};

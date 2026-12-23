@@ -378,10 +378,23 @@ bool App::handleScreenKey(const MSG& msg,size_t item) {
     return true;
 }
 
-void App::endScreenPress() {
-    const bool captured=screenPress.held&&GetCapture()==tool;
-    screenPress={};
-    if(captured)ReleaseCapture();
+// The press is over. It is forgotten before the capture is given up: the window hears of that as well
+// (WM_CAPTURECHANGED), and must then find nothing left to end.
+App::ScreenPress App::takeScreenPress() {
+    const auto press=std::exchange(screenPress,{});
+    if(press.held&&GetCapture()==tool)ReleaseCapture();
+    return press;
+}
+
+// Ends a press that has no button going up: the capture was taken away, the button was let go where the
+// window does not hear of it, or what was pressed is about to change. Pages that a hand held must not stay
+// where it left them. settle: they come to rest on the nearest page, as if let go without a push; otherwise
+// the page is there at once, because the window closes or is built anew.
+void App::endScreenPress(bool settle) {
+    const auto press=takeScreenPress();
+    if(!press.dragging||!pageSlide.active)return;
+    if(settle&&tool&&!toolClosing&&gridViewport&&gridMotionEnabled())releaseGridPages(0,0);
+    else endPageSlide();
 }
 
 // Clicks on empty ground, and a hand that drags the pages. Tiles are buttons that take the mouse for themselves,
@@ -415,7 +428,7 @@ bool App::handleScreenMouse(const MSG& msg) {
     if(!screenPress.held)return false;
     const bool across=!appSearch&&!gridMatches.empty();
     if(msg.message==WM_MOUSEMOVE){
-        if(!(msg.wParam&MK_LBUTTON)){endScreenPress();return false;}
+        if(!(msg.wParam&MK_LBUTTON)){endScreenPress(true);return false;} // Let go where no message told of it.
         const int moved=msg.pt.x-screenPress.start.x,risen=msg.pt.y-screenPress.start.y;
         if(!screenPress.dragging){
             if(!across||std::abs(moved)<lp(10)||std::abs(moved)<=std::abs(risen))return false;
@@ -437,8 +450,7 @@ bool App::handleScreenMouse(const MSG& msg) {
         return true;
     }
     // The button goes up.
-    const auto press=screenPress;
-    endScreenPress();
+    const auto press=takeScreenPress();
     if(press.dragging){
         const int moved=msg.pt.x-press.start.x;
         // A hand that stood still before it let go gives no push.
@@ -534,16 +546,18 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
     const ScreenTileStamp stamp{gridPages.tileWidth,gridPages.tileHeight,gridPages.icon,colors.text,colors.card,colors.accent,
         colors.quiet,screenLabelFont()};
     if(!(stamp==screenTileStamp)){clearScreenTiles();screenTileStamp=stamp;}
+    screenTileReach=std::max(screenTileReach,gridPages.perPage());
     auto found=screenTiles.find(entry.target);
     if(found!=screenTiles.end()&&(found->second.item.name!=entry.name||found->second.item.kind!=entry.kind)){
         DeleteObject(found->second.bitmap);
         screenTiles.erase(found);
         found=screenTiles.end();
     }
-    if(found!=screenTiles.end())return &found->second;
+    if(found!=screenTiles.end()){found->second.used=++screenTileUse;return &found->second;}
     if(stamp.width<=0||stamp.height<=0)return nullptr;
-    // No more than the pages around the one on screen are kept.
-    if(screenTiles.size()>=3*gridPages.perPage()+24)clearScreenTiles();
+    // No more than the pages around the one on screen are kept. The count goes by the largest page, that of
+    // the launcher itself: with the smaller page of a folder, opening one threw away the page behind it.
+    if(const size_t most=3*screenTileReach+24;screenTiles.size()>=most)trimScreenTiles(most-most/4);
     BITMAPINFO info{};
     info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
     info.bmiHeader.biWidth=stamp.width;info.bmiHeader.biHeight=-stamp.height;info.bmiHeader.biPlanes=1;
@@ -558,7 +572,7 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
         return nullptr;
     }
     const bool sharp=sharpImage&&entry.target==sharpTarget;
-    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp}).first;
+    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp,++screenTileUse}).first;
     // The icons that are kept are too small for this size: a larger one replaces the picture when it is there.
     if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&sharpAsked.insert(entry.target).second){
         sharpIcons.attach(bar,sharpIconsReady);
@@ -569,9 +583,27 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
     return &found->second;
 }
 
+// Lets go of the pictures that were asked for longest ago, so that `keep` stay.
+void App::trimScreenTiles(size_t keep) {
+    if(screenTiles.size()<=keep)return;
+    std::vector<unsigned long long> uses;
+    uses.reserve(screenTiles.size());
+    for(const auto& [target,tile]:screenTiles)uses.push_back(tile.used);
+    const auto oldestKept=uses.begin()+static_cast<std::ptrdiff_t>(uses.size()-keep);
+    std::nth_element(uses.begin(),oldestKept,uses.end());
+    const auto limit=*oldestKept;
+    for(auto tile=screenTiles.begin();tile!=screenTiles.end();){
+        if(tile->second.used>=limit){++tile;continue;}
+        if(tile->second.bitmap)DeleteObject(tile->second.bitmap);
+        sharpAsked.erase(tile->first); // Painted again, it asks again for its icon at the size drawn.
+        tile=screenTiles.erase(tile);
+    }
+}
+
 void App::clearScreenTiles() {
     for(auto& [target,tile]:screenTiles)if(tile.bitmap)DeleteObject(tile.bitmap);
     screenTiles.clear();
+    screenTileReach=0;
     sharpAsked.clear();
     sharpIcons.cancel();
 }
@@ -943,6 +975,7 @@ void App::animateScreenMotion() {
 
 // Everything takes its final look at once: no further frame can be asked for, or what moved is about to change.
 void App::stopScreenMotion(bool repaint) {
+    if(screenPress.dragging)takeScreenPress(); // The pages that the hand held are put away here.
     backdropFade.reset();backdropFadeStarted.reset();
     if(pageSlide.active){
         pageSlide={};
