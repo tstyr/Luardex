@@ -743,11 +743,11 @@ int wmain(int argc, wchar_t** argv) {
     updatingAndBack();
     unhealthyVersions();
     interruptions();
-    incompleteSnapshots();
     checkingAgainWhenReady();
     failedDownloads();
     refusedApplies();
     hostileFiles();
+    incompleteSnapshots();
     startingFromTheRoot();
     std::printf("%d failure(s)\n", test::failures);
     return test::failures ? 1 : 0;
