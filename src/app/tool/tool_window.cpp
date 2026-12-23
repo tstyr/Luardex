@@ -282,8 +282,10 @@ void App::buildTool() {
         if(appSearch){
             browserBounds=wanted; // The results take their place from it once they are listed.
             // On the display of the window, so it goes there first when the displays have changed.
-            if(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST)!=MonitorFromRect(&wanted,MONITOR_DEFAULTTONEAREST))
+            if(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST)!=MonitorFromRect(&wanted,MONITOR_DEFAULTTONEAREST)){
                 SetWindowPos(tool,nullptr,wanted.left,wanted.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+                OffsetRect(&toolFinal,wanted.left-toolFinal.left,wanted.top-toolFinal.top);
+            }
         }
         else if(!EqualRect(&wanted,&toolFinal)){
             toolFinal=wanted;

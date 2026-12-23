@@ -473,7 +473,7 @@ void App::fillResults() {
             const auto shows=[&,rows=std::max(1,height(room)/lp(launcher::searchRowHeight))](LRESULT from,LRESULT at){
                 return at>=from&&at<from+rows;
             };
-            if(!searchSelectionExplicit||!shows(top,selected)||shows(kept,row))
+            if(!searchSelectionExplicit||row<0||!shows(top,selected)||shows(kept,row))
                 SendMessageW(toolList,LB_SETTOPINDEX,static_cast<WPARAM>(kept),0);
         }
         if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
