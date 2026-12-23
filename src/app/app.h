@@ -252,6 +252,7 @@ private:
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
+    HFONT batteryFont{}; // The number on the battery mark of the control centre.
     HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};

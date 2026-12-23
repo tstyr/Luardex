@@ -39,14 +39,15 @@ void layout() {
             rows.mute.x>rows.volume.x+rows.volume.w,"the round mute button stands beside the volume");
         if(brightness)check(rows.brightness.x==rows.volume.x&&rows.brightness.h==rows.volume.h&&
             rows.brightness.y>=rows.volume.y+rows.volume.h,"the brightness is a capsule below the volume");
-        const auto& last=brightness?rows.brightness:rows.volume;
-        if(battery)check(rows.battery.y-(last.y+last.h)==10,"the battery follows the last level");
+        if(battery)check(rows.battery.x+rows.battery.w<rows.settings.x&&rows.settings.x-rows.battery.x-rows.battery.w<=8&&
+            2*rows.battery.y+rows.battery.h==2*rows.settings.y+rows.settings.h&&rows.battery.w>dx::batteryBody,
+            "the battery stands beside the settings button, at its middle");
         if(plugins)check(rows.plugins[0].w==rows.network.w&&rows.plugins[0].h==rows.network.h&&
             rows.plugins[0].x==rows.network.x&&rows.plugins[1].x==rows.bluetooth.x,"plugin actions are cards in the columns of the connections");
     }
     const auto height=[](bool brightness,bool battery,size_t plugins){return dx::controlLayout(brightness,battery,plugins).height;};
     check(height(false,false,0)<height(true,false,0),"nothing is kept free for a missing brightness");
-    check(height(false,false,0)<height(false,true,0),"nor for a missing battery");
+    check(height(false,false,0)==height(false,true,0)&&height(true,false,9)==height(true,true,9),"the battery makes the panel no higher");
     check(height(false,false,0)<height(false,false,1),"nor for missing plugins");
     check(height(false,false,1)==height(false,false,2)&&height(false,false,2)<height(false,false,3),"a row of cards at a time");
     check(height(false,false,4)==height(false,false,9),"four cards at most");
@@ -76,19 +77,19 @@ void rooms() {
         check(rows.cards<=std::min<size_t>(plugins,rows.plugins.size()),"low: no card without an action");
         check(rows.all==(rows.cards<plugins),"low: an action without a card has a way to it, and only then");
         check(!rows.allOnTop||(rows.all&&!rows.cards),"low: the button moves up only where no card is left");
-        check(battery||!rows.showBattery,"low: no line for a missing battery");
+        check(battery==rows.showBattery,"low: no mark for a missing battery");
         if(room==enough)check(rows.showBattery==battery&&rows.cards==std::min<size_t>(plugins,4)&&!rows.allOnTop,
             "with room enough nothing gives way");
     }
     // With the brightness and the battery: what gives way first.
     const auto at=[](int room,size_t plugins=9){return dx::controlLayout(true,true,plugins,room);};
-    check(at(554).cards==4&&at(554).height==540,"554 keeps two rows of cards");
-    check(at(506).cards==2&&at(475).cards==2&&at(475).height==472,"506 and 475 keep one row");
+    check(at(554).cards==4&&at(554).height==510,"554 keeps two rows of cards");
+    check(at(506).cards==2&&at(475).cards==2&&at(475).height==442,"506 and 475 keep one row");
     check(!at(429).cards&&at(429).all&&!at(429).allOnTop&&at(429).showBattery,"429 keeps the heading and the button");
-    check(at(398).allOnTop&&at(398).showBattery&&at(398).height==366,"398 moves the button beside the settings and keeps the battery");
-    check(at(398,1).allOnTop&&at(398,1).all,"also for a single action");
-    check(at(336).allOnTop&&!at(336).showBattery&&at(336).height==336,"336 gives up the battery line, not the levels");
-    check(dx::controlLayout(true,true,0,398).showBattery&&dx::controlLayout(true,true,0,398).height==366,"without plugins nothing gives way at 398");
+    check(!at(398).cards&&at(398).all&&!at(398).allOnTop&&at(398).height==374,"so does 398");
+    check(at(366).allOnTop&&at(366).height==336&&at(336).allOnTop&&at(336).height==336,"below that the button moves to the top");
+    check(at(366,1).allOnTop&&at(366,1).all,"also for a single action");
+    check(at(336).showBattery&&dx::controlLayout(true,true,0,336).height==336,"the battery and the levels stay");
 }
 void connections() {
     dx::RadioStatus radio;

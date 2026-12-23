@@ -268,6 +268,11 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
         addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
     add(rows.settings,Kind::settings,13);
+    if(rows.showBattery){
+        const auto& at=rows.battery;
+        plates.push_back(controlPlate({at.x,at.y,batteryBody,at.h},5,ControlVeil::circle));
+        plates.push_back(controlPlate({at.x+batteryBody+1,at.y+at.h/2-2,2,4},1,ControlVeil::circle));
+    }
     add(rows.network,Kind::connection,10);
     add(rows.bluetooth,Kind::connection,11);
     plates.push_back(controlPlate(rows.quick,24,ControlVeil::group));
@@ -337,7 +342,7 @@ ControlTile App::controlTile(int choice) const {
         tile.bars=card.bars;
     }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
-    // Beside the settings button it has no heading above it, so it says where it leads.
+    // At the top it has no heading beside it, so it says where it leads.
     else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,controlRows.allOnTop?L"プラグイン":L"すべて表示"};
     else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
         const auto& action=shownQuickActions[static_cast<size_t>(choice-pluginTileFirst)];
@@ -454,29 +459,24 @@ void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
     if(level.focused)ui::card(dc,r,h/2,CLR_INVALID,c.focus);
 }
 
-// The mark holds the number; its inside empties with the charge, and is green with a bolt while charging.
-// The fills are pale on light and deep on dark, so that one text colour reads on them and beside them.
+// Over its plates, of the same material as the tracks: the charge fills the mark from the left, green with a bolt
+// while charging, and the number stands on it. One text colour reads on the fill and beside it.
 void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
     const auto c=palette();
-    const int h=height(r),wide=p(50),gap=std::max(2,p(2)),nub=p(8);
-    const RECT body{0,0,wide,h};
-    ui::card(dc,{wide+1,(h-nub)/2,wide+1+std::max(3,p(3)),(h-nub)/2+nub},p(1),c.quiet);
-    RECT inside{gap,gap,wide-gap,h-gap};
-    inside.right=inside.left+batteryFill(battery.percent,width(inside));
+    const int h=height(r),wide=p(batteryBody),filled=batteryFill(battery.percent,wide);
     if(highContrast()){
-        inside.top=inside.bottom-p(3); // Below the number: no fill is sure to let system colours be read on it.
-        if(width(inside)>0)ui::fill(dc,inside,c.accent);
-    }else if(width(inside)>0){
-        const auto shade=battery.charging?(lightTheme()?RGB(80,192,116):RGB(38,122,70)):ui::mix(c.base,c.text,lightTheme()?.34:.25);
-        ui::card(dc,{inside.left,inside.top,inside.right+1,inside.bottom+1},std::min<int>(p(3),width(inside)/2),shade);
-    }
-    ui::card(dc,body,p(5),CLR_INVALID,c.quiet);
-    const int mark=battery.charging?p(8):0;
-    ui::label(dc,std::to_wstring(battery.percent)+L"%",{p(3),0,wide-p(3)-mark,h},smallFont,c.text,
+        // Below the number: no fill is sure to let system colours be read on it.
+        ui::fill(dc,{0,h-p(3),filled,h},c.accent);
+        ui::card(dc,{0,0,wide,h},p(5),CLR_INVALID,c.line);
+    }else ui::cardPart(dc,{0,0,wide,h},p(5),filled,battery.charging?(lightTheme()?RGB(112,196,162):RGB(38,116,90)):
+        ui::mix(c.base,c.text,lightTheme()?.36:.32));
+    // Read aloud, it also tells what the colour and the bolt say.
+    const auto number=std::to_wstring(battery.percent);
+    const auto spoken=L"バッテリー "+number+L"%"+(battery.charging?L"、充電中":battery.plugged?L"、電源接続中":L"");
+    const int mark=battery.charging?p(7):0;
+    ui::label(dc,ui::LabelLog::current()?spoken:number,{0,0,wide-mark,h},batteryFont,c.text,
         DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-    if(mark)ui::bolt(dc,{wide-p(4)-mark,(h-p(11))/2,wide-p(4),(h-p(11))/2+p(11)},c.text);
-    surfaceText(dc,battery.charging?L"充電中":battery.plugged?L"電源接続中":L"バッテリー",
-        {wide+p(12),0,r.right,r.bottom},smallFont,c.quiet);
+    if(mark)ui::bolt(dc,{wide-p(2)-mark,(h-p(9))/2,wide-p(2),(h-p(9))/2+p(9)},c.text);
 }
 
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;

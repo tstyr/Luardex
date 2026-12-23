@@ -35,7 +35,8 @@ inline int controlLevelAt(const RECT& area,int x) {
     return std::clamp(MulDiv(x-h/2,100,std::max(1,static_cast<int>(width(area))-h)),0,100);
 }
 
-// How much of the inside of the battery mark, wide pixels, is filled. The least charge still shows.
+inline constexpr int batteryBody=30; // DIPs; the mark without its end.
+// How much of the battery mark, wide pixels, is filled. The least charge still shows.
 inline int batteryFill(int percent,int wide) {
     if(percent<=0||wide<=0)return 0;
     return std::clamp(MulDiv(wide,percent,100),std::min(2,wide),wide);
@@ -54,19 +55,19 @@ struct ControlLayout {
     static constexpr int width=380,side=16;
     ControlBox settings{328,12,36,36},network{side,62,168,60},bluetooth{196,62,168,60},
         quick{side,134,348,84},volume{side,230,300,controlLevelHeight},mute{324,230,controlLevelHeight,controlLevelHeight},
-        brightness{side,280,348,controlLevelHeight},battery{22,0,336,20};
+        brightness{side,280,348,controlLevelHeight},battery{287,23,33,14}; // The mark, left of the settings button.
     std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
     ControlBox pluginTitle{20,0,240,28},pluginAll{268,0,96,28};
     std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
     bool showBattery{};
     size_t cards{};     // Plugin actions on cards. The others are reached through pluginAll.
-    bool all{},allOnTop{}; // pluginAll is shown; beside the settings button, where no row for it fits below.
+    bool all{},allOnTop{}; // pluginAll is shown; at the top left, where no row for it fits below.
     int height{};
     bool operator==(const ControlLayout&) const=default;
 };
 // room is what the panel can show below the bar. What does not fit gives way in this order: rows of
-// plugin cards, the row that leads to their list (its button moves up beside the settings button),
-// the battery line. The levels and a way to every action stay.
+// plugin cards, the row that leads to their list (its button moves up to the top left). The levels, the
+// battery and a way to every action stay.
 inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX) {
     ControlLayout to;
     for(int i=0;i<static_cast<int>(to.actions.size());++i){
@@ -74,10 +75,8 @@ inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTil
         to.actions[i]={left,144,right-left,68};
     }
     const auto& last=brightness?to.brightness:to.volume;
-    const int levels=last.y+last.h;
-    to.battery.y=levels+10;
     to.showBattery=battery;
-    int y=battery?to.battery.y+to.battery.h:levels;
+    int y=last.y+last.h;
     if(pluginTiles){
         const int head=y+10;
         if(head+to.pluginTitle.h+to.side<=room){
@@ -92,10 +91,9 @@ inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTil
             y+=rows*68;
         }else{
             to.all=to.allOnTop=true;
-            to.pluginAll={222,16,98,28};
+            to.pluginAll={to.side,16,98,28};
         }
     }
-    if(to.showBattery&&y+to.side>room){to.showBattery=false;y=levels;}
     to.height=y+to.side;
     return to;
 }

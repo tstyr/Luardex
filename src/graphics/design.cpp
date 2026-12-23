@@ -335,6 +335,14 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
     if(background!=CLR_INVALID){Gdiplus::SolidBrush fill(color(background));graphics.FillPath(&fill,&geometry);}
     if(stroke!=CLR_INVALID){Gdiplus::Pen pen(color(stroke),1.0f);graphics.DrawPath(&pen,&geometry);}
 }
+void cardPart(HDC dc,RECT area,int radius,int wide,COLORREF value) {
+    if(width(area)<=1||height(area)<=1||wide<=0)return;
+    Gdiplus::Graphics graphics(dc);graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    graphics.SetClip(Gdiplus::Rect(area.left,area.top,wide,static_cast<int>(height(area))));
+    Gdiplus::GraphicsPath geometry;path(geometry,area,static_cast<float>(radius));
+    Gdiplus::SolidBrush brush(color(value));graphics.FillPath(&brush,&geometry);
+}
 void bolt(HDC dc,RECT area,COLORREF value) {
     if(width(area)<=1||height(area)<=1)return;
     Gdiplus::Graphics graphics(dc);graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
