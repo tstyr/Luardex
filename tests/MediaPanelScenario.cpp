@@ -39,10 +39,12 @@ void checkSpectrum() {
             const size_t distant = frequency < 1000 ? waveBands - 4 : 3;
             require(levels[distant] < .1f, "a tone should leave distant bands still");
         }
-    // Quiet sound stays small: levels are not scaled to the loudest band.
+    // The relative shape survives a change of overall gain, without boosting signals below the noise floor.
     const auto loud = tone(1000, .5f)->wave(48000), quiet = tone(1000, .005f)->wave(48000);
-    require(*std::max_element(quiet.begin(), quiet.end()) < .65f * *std::max_element(loud.begin(), loud.end()),
-        "quiet sound should give a lower wave");
+    for (size_t band = 0; band < waveBands; ++band)
+        require(std::abs(loud[band] - quiet[band]) < .02f, "overall gain should keep the same spectrum");
+    const auto belowFloor = tone(1000, .000008f)->wave(48000);
+    for (const float level : belowFloor) require(level == 0, "signals below the noise floor should stay hidden");
     // The bars of the top bar keep their scale: a tone of 0.3 is the sum of the Hann window's three bins.
     const auto bars = tone(1000, .3f)->bands(48000);
     const float expected = (20 * std::log10(.3f * std::sqrt(1.5f)) + 60) / 54;
@@ -175,6 +177,8 @@ void checkPaint() {
     require(inside < insidePlain * .65f, "the line should step back behind text");
     require(quiet[static_cast<size_t>(180) * (w + gap) + 60] == plain[static_cast<size_t>(180) * (w + gap) + 60],
         "the rest of the wave should stay as it is");
+    wave.rest(); // The mute path clears the existing line and fill at once.
+    require(paint({}) == under, "a resting wave should leave no line or fill on the panel");
 }
 
 void checkSource() {

@@ -7,6 +7,10 @@
 
 namespace dx {
 using SpectrumLevels = std::array<unsigned,5>;
+struct WaveSample {
+    WaveLevels levels{};
+    bool muted{};
+};
 
 class AudioSpectrum {
 public:
@@ -16,7 +20,7 @@ public:
     // Finer levels for the wave behind the media panel. Like levels(), they are of everything the default
     // output plays, not of the media app alone.
     void setWave(bool enabled);
-    WaveLevels wave() const;
+    WaveSample wave() const;
 
 private:
     void read(std::stop_token stop);
@@ -25,7 +29,7 @@ private:
     std::atomic<bool> enabled_{},wanted_{};
     std::atomic<unsigned> levels_{};
     mutable std::mutex lock_;
-    WaveLevels wave_{};
+    WaveSample wave_{};
     std::jthread worker_;
 };
 }
