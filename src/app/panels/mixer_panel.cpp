@@ -492,7 +492,7 @@ void App::paintMixer(HDC dc) {
     GetClientRect(pane.window,&client);
     const auto draw=[&](const RECT& area,const std::function<void(HDC,RECT)>& paint){
         RECT surface=area;
-        if(!RectVisible(dc,&area))return; // Asks for the exact region: after scrolling it is an edge and the bar.
+        if(!ui::LabelLog::current()&&!RectVisible(dc,&area))return; // Asks for the exact region: after scrolling it is an edge and the bar.
         MapWindowPoints(pane.window,dropdown,reinterpret_cast<POINT*>(&surface),2);
         paintOnDropdown(dc,area,surface,paint);
         ExcludeClipRect(dc,area.left,area.top,area.right,area.bottom);
@@ -544,6 +544,7 @@ LRESULT CALLBACK App::mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         self->paintMixer(reinterpret_cast<HDC>(w));
         return 0;
     case WM_SIZE:self->layoutMixer();return 0;
+    case WM_GETOBJECT:return self->answerAutomation(hwnd,w,l).value_or(0);
     case WM_DRAWITEM:return TRUE; // The row is drawn as a whole.
     case WM_MOUSEMOVE:{
         TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
@@ -588,6 +589,9 @@ LRESULT CALLBACK App::mixerSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
     auto& pane=app.mixerPane;
     const bool scrollBar=hwnd==pane.bar;
     switch(msg){
+    case WM_GETOBJECT:
+        if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
+        break;
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:ValidateRect(hwnd,nullptr);return 0;
     case WM_PRINT:case WM_PRINTCLIENT:return 0;

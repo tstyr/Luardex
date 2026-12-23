@@ -596,6 +596,7 @@ LRESULT CALLBACK App::wallpaperPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     auto* pane=static_cast<WallpaperPane*>(GetPropW(hwnd,paneProp));
     if(!self||!pane)return DefWindowProcW(hwnd,msg,w,l);
     switch(msg){
+    case WM_GETOBJECT:return self->answerAutomation(hwnd,w,l).value_or(0);
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
         PAINTSTRUCT ps{};

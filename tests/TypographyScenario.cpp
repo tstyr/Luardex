@@ -227,6 +227,55 @@ int main() {
         DeleteObject(scaled);
     }
 
+    // Parts drawn in one pass look as they do in a pass each. Text leaves the same pixels. A curve away from the
+    // corner of the pass can round an edge pixel differently, as its coordinates are no longer the same numbers.
+    for (const auto* theme : {&night, &day}) {
+        for (const UINT dpi : {96, 144, 192}) {
+            const HFONT ramp = make(dx::dip(12, dpi), L"Segoe UI");
+            const auto unit = [dpi](int value) { return dx::dip(value, dpi); };
+            const RECT area{0, 0, unit(99), unit(38)};
+            const auto texts = [&] {
+                label(canvas.dc, L"CPU", {unit(36), unit(3), unit(91), unit(19)}, ramp, theme->quiet, single);
+                label(canvas.dc, L"100%", {unit(36), unit(3), unit(91), unit(19)}, ramp, theme->text, single | DT_RIGHT);
+                // Cut by its own area, as when Direct2D is bound to it alone.
+                label(canvas.dc, L"a line wider than its area", {unit(36), unit(19), unit(60), unit(35)}, ramp,
+                    theme->text, DT_SINGLELINE);
+            };
+            const auto icons = [&] {
+                icon(canvas.dc, Glyph::chart, {unit(9), unit(9), unit(29), unit(29)}, theme->text);
+                icon(canvas.dc, Glyph::wifi, {unit(70), unit(18), unit(90), unit(38)}, theme->accent);
+            };
+            const auto drawnBy = [&](const std::function<void()>& paint) {
+                fill(canvas.dc, {0, 0, Canvas::width, Canvas::height}, theme->card);
+                fill(canvas.dc, area, theme->base);
+                paint();
+                GdiFlush();
+                return canvas.columns(Canvas::width);
+            };
+            // Pixels that differ, or all of them when one differs by more than an edge's rounding.
+            const auto apart = [](const std::vector<DWORD>& a, const std::vector<DWORD>& b) {
+                size_t count = 0;
+                for (size_t i = 0; i < a.size(); ++i) {
+                    for (int shift = 0; shift < 24; shift += 8)
+                        if (std::abs(static_cast<int>(a[i] >> shift & 0xff) - static_cast<int>(b[i] >> shift & 0xff)) > 24)
+                            return a.size();
+                    if ((a[i] & 0xffffff) != (b[i] & 0xffffff)) ++count;
+                }
+                return count;
+            };
+            const auto blank = drawnBy([] {});
+            const auto separate = drawnBy(texts);
+            check(separate != blank, "the texts draw");
+            check(drawnBy([&] { onePass(canvas.dc, area, texts); }) == separate, "one pass draws text to the same pixels");
+            const auto drawnIcons = drawnBy(icons);
+            check(drawnIcons != blank, "the icons draw");
+            check(apart(drawnBy([&] { onePass(canvas.dc, area, icons); }), drawnIcons) <= 8,
+                "one pass draws icons alike");
+            check(drawnBy(texts) == separate, "drawing after a pass is unchanged");
+            DeleteObject(ramp);
+        }
+    }
+
     // Drawing and measuring many different strings keeps no GDI objects.
     canvas.draw(L"warm up", {0, 0, 600, 60}, font, single);
     const DWORD before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);

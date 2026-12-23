@@ -231,6 +231,7 @@ void App::buildLauncher() {
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         SetWindowTextW(find,latestSearch.c_str());
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
+        nameControl(find,L"検索");
     }
     add(clearTip,gridClearId);
     add(optionsTip,gridOptionsId);

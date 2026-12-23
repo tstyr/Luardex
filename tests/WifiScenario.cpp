@@ -17,7 +17,7 @@ struct Page {
     HWND window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
     dx::Wifi wifi;
     explicit Page(const std::shared_ptr<fake::Air>& air){wifi.open(window,WM_APP,fake::over(air));}
-    ~Page(){wifi.close();DestroyWindow(window);}
+    ~Page(){check(wifi.finish(5000),"the worker leaves");DestroyWindow(window);}
     bool read(int line) {
         const auto start=GetTickCount64();
         const bool ok=until([](const auto& s){return s.state==dx::WifiState::ready&&!s.scanning;});
@@ -171,9 +171,18 @@ void states() {
 
 void closing() {
     auto air=street();
-    for(int i=0;i<60;++i){Page page(air);if(i%3)Sleep(static_cast<DWORD>(i%7));if(i%2)page.wifi.scan();}
-    for(int i=0;i<400&&air->sources;++i)Sleep(5);
-    check(!air->sources,"every worker lets go of Windows");
+    {
+        Page page(air);
+        for(int i=0;i<60;++i){
+            page.wifi.open(page.window,WM_APP,fake::over(air));
+            if(i%3)Sleep(static_cast<DWORD>(i%7));
+            if(i%2)page.wifi.scan();
+            page.wifi.close();
+        }
+        // Some of them have not even begun. None may be left when the program ends.
+        check(page.wifi.finish(20000)&&!air->sources,"every worker lets go of Windows");
+        check(page.wifi.finish(0),"and nothing is left to wait for");
+    }
     Page page(air);
     check(page.read(__LINE__),"the networks are read");
     page.wifi.close();

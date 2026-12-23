@@ -402,17 +402,34 @@ void Wifi::open(HWND owner,UINT message,Maker maker) {
     auto state=std::make_shared<State>();
     if(!state->wake){log(L"Wi-Fi worker unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
     state->owner=owner;state->message=message;
-    state_=state;
-    std::thread([state,maker=std::move(maker)]{
+    std::erase_if(workers_,[](std::thread& worker){
+        if(WaitForSingleObject(worker.native_handle(),0)!=WAIT_OBJECT_0)return false;
+        worker.join();
+        return true;
+    });
+    try{workers_.emplace_back([state,maker=std::move(maker)]{
         try{Worker(state,maker).run();}
         catch(const std::exception&){log(L"Wi-Fi worker ended by an exception");}
-    }).detach();
+    });}catch(const std::system_error&){log(L"Wi-Fi worker could not start");return;}
+    state_=std::move(state);
 }
 void Wifi::close() {
     if(!state_)return;
     {std::lock_guard lock(state_->mutex);state_->closed=true;state_->owner=nullptr;}
     SetEvent(state_->wake);
     state_.reset();
+}
+bool Wifi::finish(DWORD milliseconds) {
+    close();
+    const auto end=GetTickCount64()+milliseconds;
+    bool all=true;
+    for(auto& worker:workers_){
+        const auto now=GetTickCount64();
+        if(WaitForSingleObject(worker.native_handle(),now<end?static_cast<DWORD>(end-now):0)==WAIT_OBJECT_0)worker.join();
+        else{worker.detach();all=false;}
+    }
+    workers_.clear();
+    return all;
 }
 std::shared_ptr<const WifiSnapshot> Wifi::snapshot() const {
     if(!state_)return std::make_shared<WifiSnapshot>();

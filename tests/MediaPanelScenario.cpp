@@ -39,10 +39,12 @@ void checkSpectrum() {
             const size_t distant = frequency < 1000 ? waveBands - 4 : 3;
             require(levels[distant] < .1f, "a tone should leave distant bands still");
         }
-    // Quiet sound stays small: levels are not scaled to the loudest band.
+    // The relative shape survives a change of overall gain, without boosting signals below the noise floor.
     const auto loud = tone(1000, .5f)->wave(48000), quiet = tone(1000, .005f)->wave(48000);
-    require(*std::max_element(quiet.begin(), quiet.end()) < .65f * *std::max_element(loud.begin(), loud.end()),
-        "quiet sound should give a lower wave");
+    for (size_t band = 0; band < waveBands; ++band)
+        require(std::abs(loud[band] - quiet[band]) < .02f, "overall gain should keep the same spectrum");
+    const auto belowFloor = tone(1000, .000008f)->wave(48000);
+    for (const float level : belowFloor) require(level == 0, "signals below the noise floor should stay hidden");
     // The bars of the top bar keep their scale: a tone of 0.3 is the sum of the Hann window's three bins.
     const auto bars = tone(1000, .3f)->bands(48000);
     const float expected = (20 * std::log10(.3f * std::sqrt(1.5f)) + 60) / 54;
@@ -62,8 +64,41 @@ WaveLevels hump(size_t centre) {
 float swell(const Wave& wave, const Wave& still, float from, float to) {
     float most = 0;
     for (float x = from; x <= to; x += .005f)
-        for (const int line : {0, 1}) most = std::max(most, std::abs(wave.height(x, line) - still.height(x, line)));
+        most = std::max(most, std::abs(wave.height(x) - still.height(x)));
     return most;
+}
+
+float peak(const Wave& wave, const Wave& still) {
+    float best = -1, place = 0;
+    for (float x = 0; x <= 1; x += .002f)
+        if (const float raised = wave.height(x) - still.height(x); raised > best) { best = raised; place = x; }
+    return place;
+}
+
+// The line is the spectrum itself: a note lifts it at its own place, by its own strength.
+void checkShape() {
+    const Wave still;
+    float before = -1;
+    for (const size_t band : {4u, 16u, 32u, 48u, 60u}) {
+        Wave wave;
+        wave.advance(250, hump(band));
+        const float place = peak(wave, still);
+        require(std::abs(place - static_cast<float>(band) / (waveBands - 1)) < .03f, "the line should peak where the note is");
+        require(place > before, "higher notes should peak further to the right");
+        before = place;
+        for (float x = 0; x <= 1; x += .005f)
+            require(wave.height(x) >= still.height(x) - 1e-5f, "sound should only lift the line");
+    }
+    WaveLevels two{};
+    const auto low = hump(16), high = hump(48);
+    for (size_t i = 0; i < waveBands; ++i) two[i] = low[i] * .4f + high[i] * .8f;
+    Wave wave;
+    for (int i = 0; i < 20; ++i) wave.advance(100, two);
+    const auto raised = [&](float x) { return wave.height(x) - still.height(x); };
+    require(std::abs(raised(48.f / 63) / raised(16.f / 63) - 2) < .1f, "a note twice as strong should lift the line twice as far");
+    const Wave settled = wave;
+    for (int i = 0; i < 50; ++i) wave.advance(100, two);
+    require(swell(wave, settled, 0, 1) < .001f, "a steady sound should hold the line still");
 }
 
 void checkMotion() {
@@ -92,14 +127,12 @@ void checkMotion() {
     full.fill(1);
     Wave loud;
     loud.advance(250, full);
-    for (const int line : {0, 1}) {
-        float before = loud.height(0, line);
-        for (float x = .002f; x <= 1; x += .002f) {
-            const float now = loud.height(x, line);
-            require(std::abs(now - before) < .04f, "the line should have no jump");
-            require(std::abs(now) < .5f, "the line should stay inside the panel");
-            before = now;
-        }
+    float before = loud.height(0);
+    for (float x = .002f; x <= 1; x += .002f) {
+        const float now = loud.height(x);
+        require(std::abs(now - before) < .04f, "the line should have no jump");
+        require(now > 0 && now < 1 && still.height(x) > 0, "the line should stay inside the panel");
+        before = now;
     }
 }
 
@@ -110,7 +143,7 @@ void checkPaint() {
     levels.fill(.8f);
     Wave wave;
     wave.advance(250, levels);
-    const WaveStyle style{RGB(0, 0, 0), .16f, .10f, .075f, 1.5f};
+    const WaveStyle style{RGB(0, 0, 0), .20f, .075f, 1.5f};
     const auto paint = [&](std::span<const WaveCalm> calm) {
         auto pixels = under;
         wave.paint({pixels.data(), w + gap, {w, h, 26}}, style, calm);
@@ -141,9 +174,11 @@ void checkPaint() {
         inside = std::max(inside, darkness(quiet[at]));
         insidePlain = std::max(insidePlain, darkness(plain[at]));
     }
-    require(inside < insidePlain * .65f, "the lines should step back behind text");
+    require(inside < insidePlain * .65f, "the line should step back behind text");
     require(quiet[static_cast<size_t>(180) * (w + gap) + 60] == plain[static_cast<size_t>(180) * (w + gap) + 60],
         "the rest of the wave should stay as it is");
+    wave.rest(); // The mute path clears the existing line and fill at once.
+    require(paint({}) == under, "a resting wave should leave no line or fill on the panel");
 }
 
 void checkSource() {
@@ -161,6 +196,7 @@ void checkSource() {
 
 int main() {
     checkSpectrum();
+    checkShape();
     checkMotion();
     checkPaint();
     checkSource();

@@ -10,6 +10,11 @@ inline constexpr COLORREF clearInk = RGB(17, 29, 25);
 inline constexpr wchar_t immediateSurfaceClick[] = L"DesktopExtension.ImmediateSurfaceClick";
 inline constexpr wchar_t surfaceHoverControl[] = L"DesktopExtension.SurfaceHoverControl";
 inline constexpr UINT WM_SURFACE_HOVER = WM_APP + 31;
+// Sent to the content when its input window is asked for an accessible object. The message carries no pointer, as any
+// process can send it: the content reads the question from surfaceObjectQuery(), which is null outside of one.
+inline constexpr UINT WM_SURFACE_OBJECT = WM_APP + 48;
+struct SurfaceObjectQuery { HWND input; WPARAM w; LPARAM l; };
+const SurfaceObjectQuery* surfaceObjectQuery();
 // A slider that takes the wheel over its keyed pixels, which reaches the input window behind it.
 inline constexpr wchar_t surfaceWheelControl[] = L"DesktopExtension.SurfaceWheelControl";
 struct Material {
