@@ -742,6 +742,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();
+            fitControlCenter();
         }
         return 0;
     case WM_WTSSESSION_CHANGE:

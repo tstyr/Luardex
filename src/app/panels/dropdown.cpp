@@ -38,6 +38,12 @@ void App::alignDropdown() {
     syncSurface(dropdown);
 }
 
+int App::dropdownRoom() const {
+    RECT barBounds{};
+    if(!GetWindowRect(bar,&barBounds))return 0;
+    return static_cast<int>(screen.rcWork.bottom)-(barBounds.bottom+p(7))-p(8);
+}
+
 void App::layoutDropdown() {
     if(!dropdown||panel==Panel::closed)return;
     SIZE size{};
@@ -62,11 +68,8 @@ void App::layoutDropdown() {
         break;
     default:return;
     }
-    RECT barBounds{};
-    if(!GetWindowRect(bar,&barBounds))return;
-    const int y=barBounds.bottom+p(7);
     const int w=std::min(p(size.cx),width(screen.rcWork)-p(10)*2);
-    const int h=std::min(p(size.cy)-dropdownInset(),static_cast<int>(screen.rcWork.bottom)-y-p(8));
+    const int h=std::min(p(size.cy)-dropdownInset(),dropdownRoom());
     if(w<=0||h<=0)return;
     dropdownVisual.bounds=placeDropdown(w,h);
     RECT intended=dropdownVisual.bounds,old{};

@@ -854,11 +854,14 @@ private:
     int dropdownInset() const {
         return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||panel==Panel::plugin||controlOverview()?0:p(26);
     }
+    int dropdownRoom() const; // Pixels below the bar that a panel may take.
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
     // Panels that show hover as a plate in the material (updateControlHover).
     bool plateHover() const {return controlOverview()||panel==Panel::media;}
-    ControlLayout controlCenterLayout() const;
+    ControlLayout controlRows; // As built: the plates, the text and the buttons all go by it.
+    ControlLayout fittingControlRows() const;
+    void fitControlCenter();
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
     void nameControls();

@@ -4,9 +4,10 @@
 #include "app/app_ids.h"
 #include "core/common.h"
 #include "graphics/design.h"
+#include <climits>
 
 namespace dx {
-struct ControlBox { int x{},y{},w{},h{}; }; // DIPs.
+struct ControlBox { int x{},y{},w{},h{}; bool operator==(const ControlBox&) const=default; }; // DIPs.
 // The translucent surfaces of the overview, from the palest one up.
 enum class ControlVeil { hover, group, track, circle };
 
@@ -51,25 +52,45 @@ struct ControlLayout {
     std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
     ControlBox pluginTitle{20,0,240,28},pluginAll{268,0,96,28};
     std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
+    bool showBattery{};
+    size_t cards{};     // Plugin actions on cards. The others are reached through pluginAll.
+    bool all{},allOnTop{}; // pluginAll is shown; beside the settings button, where no row for it fits below.
     int height{};
+    bool operator==(const ControlLayout&) const=default;
 };
-inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles) {
+// room is what the panel can show below the bar. What does not fit gives way in this order: rows of
+// plugin cards, the row that leads to their list (its button moves up beside the settings button),
+// the battery line. The levels and a way to every action stay.
+inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX) {
     ControlLayout to;
     for(int i=0;i<static_cast<int>(to.actions.size());++i){
         const int left=16+348*i/5,right=16+348*(i+1)/5;
         to.actions[i]={left,144,right-left,68};
     }
     const auto& last=brightness?to.brightness:to.volume;
-    int y=last.y+last.h;
-    to.battery.y=y+10;
-    if(battery)y=to.battery.y+to.battery.h;
+    const int levels=last.y+last.h;
+    to.battery.y=levels+10;
+    to.showBattery=battery;
+    int y=battery?to.battery.y+to.battery.h:levels;
     if(pluginTiles){
-        to.pluginTitle.y=to.pluginAll.y=y+10;
-        y=to.pluginTitle.y+to.pluginTitle.h+8;
-        for(int i=0;i<static_cast<int>(to.plugins.size());++i)
-            to.plugins[i]={to.side+(i%2)*180,y+i/2*68,168,60};
-        y+=static_cast<int>(std::min(pluginTiles,to.plugins.size())+1)/2*68-8;
+        const int head=y+10;
+        if(head+to.pluginTitle.h+to.side<=room){
+            to.pluginTitle.y=to.pluginAll.y=head;
+            y=head+to.pluginTitle.h;
+            for(int i=0;i<static_cast<int>(to.plugins.size());++i)
+                to.plugins[i]={to.side+(i%2)*180,y+8+i/2*68,168,60};
+            const int wanted=static_cast<int>(std::min(pluginTiles,to.plugins.size())+1)/2;
+            const int rows=std::min(wanted,(room-to.side-y)/68);
+            to.cards=std::min(pluginTiles,static_cast<size_t>(rows)*2);
+            to.all=to.cards<pluginTiles;
+            y+=rows*68;
+        }else{
+            to.all=to.allOnTop=true;
+            to.pluginAll={222,16,98,28};
+            to.title.w=196;
+        }
     }
+    if(to.showBattery&&y+to.side>room){to.showBattery=false;y=levels;}
     to.height=y+to.side;
     return to;
 }

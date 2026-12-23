@@ -1,6 +1,7 @@
 // Where the parts of the control centre overview lie, and what it says of connections and plugin actions.
 #include "app/panels/control_center.h"
 #include "app/panels/control_rows.h"
+#include <climits>
 #include <cstdio>
 
 namespace {
@@ -18,6 +19,7 @@ void layout() {
         if(brightness)shown.push_back(rows.brightness);
         if(battery)shown.push_back(rows.battery);
         if(plugins)shown.push_back(rows.pluginTitle);
+        check(rows.all==(plugins>4)&&rows.showBattery==battery&&rows.cards==std::min<size_t>(plugins,4)&&!rows.allOnTop,"by default nothing gives way");
         if(plugins>4)shown.push_back(rows.pluginAll);
         for(size_t i=0;i<std::min<size_t>(plugins,4);++i)shown.push_back(rows.plugins[i]);
         int bottom=0;
@@ -51,6 +53,42 @@ void layout() {
     const RECT level{0,0,300,40};
     check(dx::controlLevelAt(level,20)==0&&dx::controlLevelAt(level,150)==50&&dx::controlLevelAt(level,280)==100,"the ends of the range are half a height inside");
     check(dx::controlLevelAt(level,-50)==0&&dx::controlLevelAt(level,900)==100&&dx::controlLevelAt(RECT{0,0,0,40},0)==0,"and hold beyond it");
+}
+// A low screen: whatever the room below the bar, every part that is shown lies inside the panel, and an
+// action without a card can still be reached.
+void rooms() {
+    constexpr int enough=INT_MAX;
+    for(const int room:{336,366,398,429,475,506,554,enough})
+    for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,5,9}){
+        const auto rows=dx::controlLayout(brightness,battery,plugins,room);
+        std::vector<dx::ControlBox> shown{rows.title,rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(brightness)shown.push_back(rows.brightness);
+        if(rows.showBattery)shown.push_back(rows.battery);
+        if(plugins&&!rows.allOnTop)shown.push_back(rows.pluginTitle);
+        if(rows.all)shown.push_back(rows.pluginAll);
+        for(size_t i=0;i<rows.cards&&i<rows.plugins.size();++i)shown.push_back(rows.plugins[i]);
+        for(size_t i=0;i<shown.size();++i){
+            check(shown[i].x>=rows.side&&shown[i].y>=0&&shown[i].x+shown[i].w<=rows.width-rows.side&&
+                shown[i].y+shown[i].h<=rows.height-(shown[i].y<rows.network.y?0:rows.side),"low: every part lies inside the panel");
+            for(size_t j=0;j<i;++j)check(apart(shown[i],shown[j]),"low: no part covers another");
+        }
+        check(rows.height<=room,"low: the panel fits in the room");
+        check(rows.cards<=std::min<size_t>(plugins,rows.plugins.size()),"low: no card without an action");
+        check(rows.all==(rows.cards<plugins),"low: an action without a card has a way to it, and only then");
+        check(!rows.allOnTop||(rows.all&&!rows.cards),"low: the button moves up only where no card is left");
+        check(battery||!rows.showBattery,"low: no line for a missing battery");
+        if(room==enough)check(rows.showBattery==battery&&rows.cards==std::min<size_t>(plugins,4)&&!rows.allOnTop,
+            "with room enough nothing gives way");
+    }
+    // With the brightness and the battery: what gives way first.
+    const auto at=[](int room,size_t plugins=9){return dx::controlLayout(true,true,plugins,room);};
+    check(at(554).cards==4&&at(554).height==540,"554 keeps two rows of cards");
+    check(at(506).cards==2&&at(475).cards==2&&at(475).height==472,"506 and 475 keep one row");
+    check(!at(429).cards&&at(429).all&&!at(429).allOnTop&&at(429).showBattery,"429 keeps the heading and the button");
+    check(at(398).allOnTop&&at(398).showBattery&&at(398).height==366,"398 moves the button beside the settings and keeps the battery");
+    check(at(398,1).allOnTop&&at(398,1).all,"also for a single action");
+    check(at(336).allOnTop&&!at(336).showBattery&&at(336).height==336,"336 gives up the battery line, not the levels");
+    check(dx::controlLayout(true,true,0,398).showBattery&&dx::controlLayout(true,true,0,398).height==366,"without plugins nothing gives way at 398");
 }
 void connections() {
     dx::RadioStatus radio;
@@ -142,6 +180,7 @@ void actions() {
 
 int main() {
     layout();
+    rooms();
     connections();
     radioReads();
     actions();

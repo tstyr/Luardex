@@ -21,13 +21,22 @@ SIZE controlTileSize(ControlTile::Kind kind) {
     return {box.w,box.h};
 }
 
-// What is on screen, which the values of a moment later may no longer ask for.
-ControlLayout App::controlCenterLayout() const {
-    return controlLayout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty(),shownQuickActions.size());
+// The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
+ControlLayout App::fittingControlRows() const {
+    const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
+    return controlLayout(radio.brightness>=0,!radio.battery.empty(),shownQuickActions.size(),room);
+}
+
+// The bar, the work area or the scale moved: built anew where that changes what fits.
+void App::fitControlCenter() {
+    if(!controlOverview())return;
+    if(fittingControlRows()==controlRows){layoutDropdown();return;}
+    refreshRadioPanel=true;
+    refreshOverview();
 }
 
 SIZE App::controlCenterSize() const {
-    return {ControlLayout::width,controlCenterLayout().height};
+    return {ControlLayout::width,controlRows.height};
 }
 
 // Child creation order is the keyboard order, so it follows the panel from the top.
@@ -35,7 +44,8 @@ void App::controlCenterWidgets() {
     shownQuickActions=quickActionsSeen;
     // The page of the networks goes on with what is known here. A search is left to that page.
     if(!wifi.isOpen()&&!radio.usesEthernet())wifi.open(bar,wifiReady,windowsWifi,WifiSearch::later);
-    const auto rows=controlLayout(radio.brightness>=0,!radio.battery.empty(),shownQuickActions.size());
+    controlRows=fittingControlRows();
+    const auto& rows=controlRows;
     const auto add=[&](const std::wstring& name,int id,const ControlBox& box){
         const auto handle=button(dropdown,name.c_str(),detail+id,box.x,box.y,box.w,box.h);
         panelChildren.push_back(handle);
@@ -58,6 +68,7 @@ void App::controlCenterWidgets() {
         return handle;
     };
     controlCards={networkCard(radio,*wifi.snapshot()),bluetoothCard(radio)};
+    if(rows.allOnTop)add(L"プラグインの操作をすべて表示",pluginTilesAll,rows.pluginAll);
     add(L"設定",13,rows.settings);
     add(L"",10,rows.network);
     add(L"",11,rows.bluetooth);
@@ -65,9 +76,8 @@ void App::controlCenterWidgets() {
     slider=level(L"システム音量",31,rows.volume,0);
     add(L"",8,rows.mute);
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
-    for(size_t i=0;i<std::min(shownQuickActions.size(),rows.plugins.size());++i)
-        add(L"",pluginTileFirst+static_cast<int>(i),rows.plugins[i]);
-    if(shownQuickActions.size()>rows.plugins.size())add(L"すべて表示",pluginTilesAll,rows.pluginAll);
+    if(rows.all&&!rows.allOnTop)add(L"すべて表示",pluginTilesAll,rows.pluginAll);
+    for(size_t i=0;i<rows.cards;++i)add(L"",pluginTileFirst+static_cast<int>(i),rows.plugins[i]);
     nameControls();
     followVolume();
 }
@@ -133,7 +143,7 @@ void App::quickActionsChanged() {
         refreshOverview();
         return;
     }
-    for(size_t i=0;i<quickActionsSeen.size()&&i<4;++i)if(quickActionsSeen[i]!=shownQuickActions[i])
+    for(size_t i=0;i<controlRows.cards;++i)if(quickActionsSeen[i]!=shownQuickActions[i])
         InvalidateRect(GetDlgItem(dropdown,detail+pluginTileFirst+static_cast<int>(i)),nullptr,FALSE);
     shownQuickActions=quickActionsSeen;
     nameControls();
@@ -241,7 +251,7 @@ void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,
 
 std::vector<ui::Plate> App::controlCenterPlates() const {
     using Kind=ControlTile::Kind;
-    const auto rows=controlCenterLayout();
+    const auto& rows=controlRows;
     std::vector<ui::Plate> plates;
     plates.reserve(24);
     const auto add=[&](const ControlBox& box,Kind kind,int id){
@@ -255,9 +265,9 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
     plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
     add(rows.mute,Kind::mute,8);
     if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
-    for(size_t i=0;i<std::min(shownQuickActions.size(),rows.plugins.size());++i)
+    for(size_t i=0;i<rows.cards;++i)
         add(rows.plugins[i],Kind::plugin,pluginTileFirst+static_cast<int>(i));
-    if(shownQuickActions.size()>rows.plugins.size())add(rows.pluginAll,Kind::more,pluginTilesAll);
+    if(rows.all)add(rows.pluginAll,Kind::more,pluginTilesAll);
     return plates;
 }
 
@@ -294,7 +304,7 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
 
 void App::drawControlCenter(HDC dc,RECT area) {
     const auto c=palette();
-    const auto rows=controlCenterLayout();
+    const auto& rows=controlRows;
     // Without the material layer the plates are painted here, under the children.
     if(!dropdownGlass)paintOnDropdown(dc,area,area,[](HDC,RECT){});
     const auto write=[&](const ControlBox& box,const std::function<void(HDC,RECT)>& paint){
@@ -302,11 +312,11 @@ void App::drawControlCenter(HDC dc,RECT area) {
         paintOnDropdown(dc,at,at,paint);
     };
     write(rows.title,[&](HDC out,RECT r){surfaceText(out,L"コントロール",r,plainHeading,c.text);});
-    if(!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
+    if(rows.showBattery&&!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
         ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
         surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);
     });
-    if(!shownQuickActions.empty())write(rows.pluginTitle,[&](HDC out,RECT r){
+    if(!shownQuickActions.empty()&&!rows.allOnTop)write(rows.pluginTitle,[&](HDC out,RECT r){
         surfaceText(out,L"プラグイン",r,smallFont,c.quiet);
     });
 }
@@ -320,7 +330,8 @@ ControlTile App::controlTile(int choice) const {
         tile.bars=card.bars;
     }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
-    else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,L"すべて表示"};
+    // Beside the settings button it has no heading above it, so it says where it leads.
+    else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,controlRows.allOnTop?L"プラグイン":L"すべて表示"};
     else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
         const auto& action=shownQuickActions[static_cast<size_t>(choice-pluginTileFirst)];
         tile={Kind::plugin,Glyph::apps,action.label,quickActionLine(action)};
@@ -542,10 +553,14 @@ void App::showControlTip() {
         if(ui::textWidth(tile.status,smallFont)>controlTileText(tile,static_cast<int>(width(area))))first=tile.status;
     }else if(id>=pluginTileFirst&&id<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
         const auto& action=shownQuickActions[static_cast<size_t>(id-pluginTileFirst)];
-        // A card is narrow: a name it cuts off is told before what the action does.
-        const bool cut=ui::textWidth(action.label,font)>controlTileText(controlTile(id),static_cast<int>(width(area)));
+        // A card is narrow: what it cuts off is told, the name before what the action does and the
+        // line below it, mostly the plugin's own name, under that.
+        const int room=controlTileText(controlTile(id),static_cast<int>(width(area)));
+        const auto line=quickActionLine(action);
+        const bool cut=ui::textWidth(action.label,font)>room;
         first=cut||action.description.empty()?action.label:action.description;
-        second=!action.message.empty()?action.message:cut?action.description:std::wstring{};
+        second=ui::textWidth(line,smallFont)>room?line:!action.message.empty()?action.message:
+            cut?action.description:std::wstring{};
     }else if(id==13||id==8)first=windowText(dropdownHover);
     else for(const auto& action:controlActions)if(action.id==id)first=action.name;
     if(first.empty())return;
