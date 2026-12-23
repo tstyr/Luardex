@@ -368,7 +368,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         return;
     }
     RECT cardBox=r;
-    InflateRect(&cardBox,-p(2),-p(2));
+    const int edge=GetParent(item.hwndItem)==tool&&toolType!=Tool::settings?lp(2):p(2);
+    InflateRect(&cardBox,-edge,-edge);
     const ButtonPaint paint{c,dc,item.hwndItem,r,cardBox,caption,id,tint,isHover,pressed,focused,disabled};
     if(onDropdown&&panel==Panel::weather){drawWeatherButton(paint);return;}
     if(onDock){drawDockButton(paint);return;}

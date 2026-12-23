@@ -98,7 +98,6 @@ void App::requestFiles(const std::wstring& input) {
         startExact=queue(async->exactFiles);
         startSubstring=queue(async->substringFiles);
         filePending=!async->exactFiles.pendingQuery.empty();
-        fileUnavailable=false;
     }
     // Exact names use a separate worker so a scan for an older partial query cannot delay them.
     const auto start=[state=async](AsyncFileSearch AsyncSurface::*member,FileSearchMode mode){
@@ -217,7 +216,8 @@ void App::resizeLauncher(RECT bounds) {
 void App::positionSearchResults() {
     const RECT anchor=appSearch?browserBounds:toolFinal;
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
-    const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
+    // Where the launcher belongs. The window may still be on another display when the displays have changed.
+    const auto display=MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);
     RECT work=GetMonitorInfoW(display,&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
     // Beside the Dock and never under it. The top stays where the launcher has its search field.
     if(appSearch&&display==monitor)if(const auto room=launcherRoom())work.bottom=room->bottom;
@@ -307,7 +307,8 @@ void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& foun
     const auto& exact=async->exactFiles;
     const auto& substring=async->substringFiles;
     filePending=exact.completed!=async->generation||substring.completed!=async->generation;
-    fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
+    // Kept while the next answer is awaited, so that the line about it does not come and go with every key.
+    if(!filePending)fileUnavailable=exact.result.items.empty()&&FAILED(substring.result.status);
     const size_t fileEnd=found.size()+most;
     for(const auto* lane:{&exact,&substring})for(const auto& match:lane->result.items){
         if(found.size()>=fileEnd)return;
@@ -345,8 +346,7 @@ bool App::searchWaiting() const {
 // What is said below the results about the files; nullptr when there is nothing to say.
 const wchar_t* App::searchStatus() const {
     if(!globalSearch()||latestSearch.size()<2)return nullptr;
-    if(searchAsked==latestSearch&&fileUnavailable)return L"Windows のファイル索引を利用できません";
-    return !results.empty()&&searchWaiting()?L"ファイルを検索しています…":nullptr;
+    return fileUnavailable?L"Windows のファイル索引を利用できません":nullptr;
 }
 
 // The launcher becomes a small search window: the list makes way for the results, and keeps its place.
@@ -415,10 +415,11 @@ void App::fillResults() {
             if(query.empty()&&found.size()>=8)break;
         }
     }
-    // A refill for the same query (late apps or files) keeps the row the user moved to.
-    const auto selected=query==latestSearch?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
+    // A refill for the same query (late apps or files) keeps the row the user moved to, and what was scrolled to.
+    const bool refill=query==latestSearch;
+    const auto selected=refill?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
     const auto top=SendMessageW(toolList,LB_GETTOPINDEX,0,0);
-    if(query!=latestSearch){
+    if(!refill){
         latestSearch=query;
         searchSelectionExplicit=false;
     }
@@ -465,9 +466,10 @@ void App::fillResults() {
         if(shown)SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
         SendMessageW(toolList,LB_RESETCONTENT,0,0);
         for(const auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
-        const auto oldTop=searchSelectionExplicit?keptRow(before,top,results,true):-1;
-        if(oldTop>=0)SendMessageW(toolList,LB_SETTOPINDEX,oldTop,0);
         if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
+        // After the selection, which scrolls to its row.
+        if(refill&&top>0)if(const auto kept=keptRow(before,top,results,true);kept>=0)
+            SendMessageW(toolList,LB_SETTOPINDEX,static_cast<WPARAM>(kept),0);
         if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
     }
     positionSearchResults();

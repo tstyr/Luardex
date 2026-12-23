@@ -259,6 +259,11 @@ void App::buildTool() {
         pane->motion={};
     }
     settingsRows.clear();settingsLinks.clear();
+    // The row the user moved to is found again in the new list.
+    std::optional<AppItem> chosen;
+    if(searchVisible()&&toolList&&searchSelectionExplicit)
+        if(const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);at>=0&&static_cast<size_t>(at)<results.size())chosen=results[at];
+    searchPress.reset();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
     gridButtons.clear();gridHeadings.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
@@ -310,7 +315,14 @@ void App::buildTool() {
         indexApps();
         fillResults();
     }
-    if(!gridButtons.empty()&&focusId)SetFocus(find);
+    if(toolType!=Tool::settings){
+        if(chosen&&toolList)for(size_t row=0;row<results.size();++row)
+            if(results[row].kind==chosen->kind&&results[row].target==chosen->target){
+                SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);break;
+            }
+        // Not by the tiles: a search has none after this.
+        if(focusId&&find)SetFocus(find);
+    }
     InvalidateRect(tool,nullptr,FALSE);
 }
 
