@@ -22,6 +22,7 @@ add_library(LuardexUpdateCore STATIC
   ${core}/storage.cpp ${core}/data_profile.cpp)
 luardex_program(LuardexUpdateCore)
 target_link_libraries(LuardexUpdateCore PUBLIC bcrypt crypt32 winhttp windowsapp shell32 ole32 uuid user32)
+luardex_use_precompiled(LuardexUpdateCore)
 
 # Runs only when asked: never resident.
 add_executable(LuardexUpdater WIN32 ${CMAKE_SOURCE_DIR}/src/updater/main.cpp
@@ -40,6 +41,7 @@ target_link_libraries(LuardexLauncher PRIVATE shell32 ole32 uuid user32)
 add_executable(LuardexPackageTool ${CMAKE_SOURCE_DIR}/src/tools/package_tool.cpp)
 luardex_program(LuardexPackageTool)
 target_link_libraries(LuardexPackageTool PRIVATE LuardexUpdateCore)
+luardex_use_precompiled(LuardexPackageTool)
 
 if(BUILD_TESTING)
   set(tests ${CMAKE_SOURCE_DIR}/tests/update)
@@ -66,6 +68,8 @@ if(BUILD_TESTING)
   luardex_program(UpdateHttpScenario)
   target_link_libraries(UpdateHttpScenario PRIVATE LuardexUpdateCore ws2_32)
   add_test(NAME update-http COMMAND UpdateHttpScenario)
+
+  luardex_use_precompiled(UpdateProtocolScenario UpdateTestApp UpdateEngineScenario UpdateHttpScenario)
 
   set_tests_properties(update-protocol update-http PROPERTIES TIMEOUT 60)
   # The engine cases start processes and share one instance name.

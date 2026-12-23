@@ -44,6 +44,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
+    require(legacy.wallpaperHistory.empty(), "a history of wallpapers came from nowhere");
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
         legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty() && legacy.launcherPinned && legacy.launcherFrequent &&
@@ -84,6 +85,18 @@ void checkConfig(const dx::fs::path& directory) {
         "launcher sections changed during export and import");
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
+    // The used and the added wallpapers were one list before.
+    writeFixture(fixture, R"({"gallery":["C:\\a.png","C:\\b.png","c:\\A.PNG"]})");
+    dx::Config walls;
+    require(dx::Config::importFrom(fixture, walls) && walls.gallery == std::vector<std::wstring>{L"C:\\a.png", L"C:\\b.png"} &&
+        walls.wallpaperHistory == walls.gallery, "the wallpapers of previous settings were lost or repeated");
+    walls.wallpaperHistory = {L"C:\\b.png"};
+    require(walls.exportTo(exported) && dx::Config::importFrom(exported, walls) && walls.gallery.size() == 2 &&
+        walls.wallpaperHistory == std::vector<std::wstring>{L"C:\\b.png"}, "the history of wallpapers changed during export and import");
+    walls.wallpaperHistory.clear();
+    require(walls.exportTo(exported) && dx::Config::importFrom(exported, walls) && walls.wallpaperHistory.empty(),
+        "an emptied history of wallpapers came back");
+
     // Entries that cannot be used are left out; the rest of the file is read.
     writeFixture(fixture, R"({"light":true,"pluginWidgets":[1,{"widget":"a"},{"plugin":"p.q","widget":"a",
         "width":9000,"height":1,"x":"0","settings":[1]},{"plugin":"p.q","widget":"b","width":1,"height":900},

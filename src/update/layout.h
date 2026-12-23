@@ -35,6 +35,8 @@ struct Installation {
 // nullopt unless both names are versions that can be directory names.
 std::optional<Installation> readInstallation(const Layout& layout);
 bool writeInstallation(const Layout& layout, const Installation& installation);
+// A normal launch could let the user edit settings that the next recovery overwrites.
+bool settingsRestorePending(const Layout& layout, bool healthProbe = false);
 // A version written the way its directory is named: SemVer without 'v' or build metadata.
 bool versionName(const std::wstring& name);
 // <root> for a program at <root>\versions\<version>\name.exe that has an install.state; else nullopt.

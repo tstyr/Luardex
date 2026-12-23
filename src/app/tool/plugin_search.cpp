@@ -66,7 +66,7 @@ void App::refreshPluginSearch() {
 // The end of an input method composition may leave the text as it was, with no change to search for.
 LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(message==WM_IME_ENDCOMPOSITION)SetTimer(reinterpret_cast<App*>(context)->bar,searchTimer,125,nullptr);
-    else if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,searchInputSkin,key);
+    else if(message==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,searchInputSkin,key);}
     return DefSubclassProc(hwnd,message,w,l);
 }
 } // namespace dx
