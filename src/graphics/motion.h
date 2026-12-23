@@ -3,6 +3,7 @@
 #include "graphics/capsule_motion.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 // How long things take to move, in milliseconds at the normal speed, and the shapes of the movement. Every
@@ -29,6 +30,28 @@ constexpr double settle(double progress) {
     const double left = 1.0 - std::clamp(progress, 0.0, 1.0);
     return 1.0 - left * left * left * left;
 }
+
+// The most that one frame moves things on, in milliseconds: a frame of a 30 Hz display. Where the program was
+// busy for longer, as with painting the first picture of what arrives, the movement waits for it. It would
+// otherwise begin with a jump over the part in which it is fastest.
+inline constexpr double longestStep = 34;
+constexpr double step(double elapsedMs) { return std::clamp(elapsedMs, 0.0, longestStep); }
+
+// How long a movement has been seen for. Asked once a frame.
+class Clock {
+public:
+    using Time = std::chrono::steady_clock::time_point;
+    void start(Time now) { last_ = now; seen_ = 0; }
+    double age(Time now) {
+        seen_ += step(std::chrono::duration<double, std::milli>(now - last_).count());
+        last_ = now;
+        return seen_;
+    }
+
+private:
+    Time last_{};
+    double seen_{};
+};
 
 // Moves a value like a critically damped spring: it never passes the target. The target can change on the way
 // without a jump in place, so that a movement can be taken over at any time. The speed goes on as well, unless

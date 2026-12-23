@@ -739,7 +739,7 @@ private:
     void stopLauncherFades();
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
-    std::optional<std::chrono::steady_clock::time_point> launcherStarted;
+    std::optional<ui::motion::Clock> launcherStarted;
     double launcherAlpha{1.0},launcherAlphaFrom{1.0};
     BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherAlpha*255)); }
     void startLauncherMotion();
@@ -854,7 +854,7 @@ private:
         double outScale{1},inScale{1};
         POINT focus{};
         int duration{1};
-        std::chrono::steady_clock::time_point started;
+        ui::motion::Clock clock;
     } screenSwap;
     bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
     bool leaveScreenContent(bool picture=true);

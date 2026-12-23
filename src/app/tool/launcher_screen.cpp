@@ -1076,7 +1076,7 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     RECT whole{};GetClientRect(tool,&whole);
     swap.focus=focus.value_or(POINT{width(whole)/2,height(whole)/2});
     swap.duration=std::max(1,duration);
-    swap.started=std::chrono::steady_clock::now();
+    swap.clock.start(std::chrono::steady_clock::now());
     swap.active=true;
     screenVeil=true;
     if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
@@ -1125,8 +1125,7 @@ void App::animateScreenMotion() {
         if(progress>=1||!backdropFade.show(1-ui::ease(progress))){backdropFade.reset();backdropFadeStarted.reset();}
     }
     if(screenSwap.active){
-        const std::chrono::duration<double,std::milli> age=now-screenSwap.started;
-        const double progress=age.count()*speed/screenSwap.duration;
+        const double progress=screenSwap.clock.age(now)*speed/screenSwap.duration;
         // The launcher that closes is destroyed by its own fade, which ends at the same time.
         if(progress>=1)endScreenSwap(!toolClosing);
         else if(!placeScreenSwap(progress)||!screenStage.commit())endScreenSwap(true);
@@ -1134,7 +1133,7 @@ void App::animateScreenMotion() {
     if(pageSlide.active&&!screenPress.dragging){
         auto& slide=pageSlide;
         const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(slide.last,now);
-        slide.strip.at.advance(slide.strip.target,elapsed.count()*speed,ui::motion::pageRate,slideWithin);
+        slide.strip.at.advance(slide.strip.target,ui::motion::step(elapsed.count())*speed,ui::motion::pageRate,slideWithin);
         if(!slide.strip.moving()||!placePageSlide()||!screenStage.commit())endPageSlide();
     }
 }

@@ -235,23 +235,23 @@ bool App::settingsMotion() const {
 
 void App::startLauncherMotion() {
     launcherAlphaFrom=launcherAlpha;
-    launcherStarted=std::chrono::steady_clock::now();
+    launcherStarted.emplace().start(std::chrono::steady_clock::now());
     scheduleFrame();
     if(!frameArmed){finishLauncherMotion();return;}
     if(launcherScreen()){
         startScreenShow();
         // Painting the picture of the page is not part of the movement: it starts when the picture is there.
-        launcherStarted=std::chrono::steady_clock::now();
+        if(launcherStarted)launcherStarted->start(std::chrono::steady_clock::now());
     }
 }
 
 void App::animateLauncher() {
     if(!launcherStarted)return;
-    const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
+    const double age=launcherStarted->age(std::chrono::steady_clock::now());
     // What covers the screen gets more time than a window (graphics/motion.h).
     const double duration=(launcherScreen()?toolClosing?ui::motion::stageOut:ui::motion::stage:
         toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
-    const double progress=age.count()*motionSpeed/duration;
+    const double progress=age*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
     launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
     presentLauncher();
