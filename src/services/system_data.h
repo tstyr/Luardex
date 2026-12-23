@@ -1,18 +1,10 @@
 #pragma once
 #include "core/common.h"
 #include "services/search_logic.h"
-#include <audioclient.h>
 #include <memory>
 #include <pdh.h>
 
 namespace dx {
-struct AudioStream {
-    std::wstring name, path;
-    ComPtr<ISimpleAudioVolume> control;
-    float volume{};
-    bool muted{};
-};
-std::vector<AudioStream> audioStreams();
 struct RadioStatus {
     std::wstring wifi=L"Windows で確認", bluetooth=L"Windows で確認", battery;
     std::wstring ethernet;

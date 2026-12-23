@@ -92,6 +92,7 @@ Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 
 | --- | --- |
 | 共有 Windows CI | x64 Release と `ctest --preset win-x64-release`。100・125・150・200% 相当の形状と入力リージョン、設定の旧形式・値の制限・読み書き・不正入力、および合成設定データを使ったプロファイル分離を検査します。 |
 | 設定・描画・Dock | Windows 11 の対話デスクトップでライト・ダーク、該当 DPI、画面数、リサイズ、フォーカスと入力領域を確認します。PR に OS ビルド、DPI・Hz と変更前後の PNG または短い操作録画を添えます。形状の計算と実際の入力は別に記録します。 |
+| UI Automation | Cua Driver や Inspect で名前・状態・操作の結果を確認します。CTest `accessibility` が応答の仕組みを検査します。 [手順と制限](docs/ui-automation.md) |
 | タスクバー・動画 | 対話デスクトップで `tests/Smoke.ps1 -Case Taskbar` / `-Case Video` を実行します。動画試験では H.264 素材と前面の検証ウィンドウが必要です。 |
 | Windows 機器・サービス | Explorer 再起動、標準タスクバーの非表示・復旧、実通知、実ゲームの全画面、壁紙合成、スリープ、DPI・HDR・複数モニターは実機で確認します。 `DataScenario` は OS の検索・通知・デバイス状態を調べる実機プローブです。 |
 | 性能 | `tests/Measure-Alpha3.ps1` で基準 EXE と候補 EXE を同条件で計測します。アイドルと動画再生を分け、CPU・PWS・GPU・入力準備時間、アニメーションのフレーム間隔・最大遅延・処理時間のうち該当する指標を記録します。 |

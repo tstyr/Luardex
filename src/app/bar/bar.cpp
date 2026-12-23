@@ -229,7 +229,7 @@ void App::animate() {
                 L"; largest interval="+std::to_wstring(static_cast<int>(std::round(largestFrame)))+L" ms");
         }
     }
-    if(hasCounter)animateDropdown(frame.QuadPart);
+    if(hasCounter){animateDropdown(frame.QuadPart);animateWave(frame.QuadPart);}
     animateGridScroll();
     animateLauncher();
     animateLauncherFades();
@@ -247,7 +247,7 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
+    if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active())scheduleFrame();
     if(!frameArmed){
         frameDue=0;weatherHourSlide.reset();
