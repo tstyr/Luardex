@@ -232,11 +232,16 @@ bool App::restoreTaskbarNow() {
     return restored;
 }
 
-// Called from timers only. A rebuild replaces every control, so a pressed one or a typed search comes first.
+// Called from timers only. A rebuild replaces every control, so a pressed one or a search being typed comes
+// first. A search that is only left in the box is carried over.
 void App::refreshRestoreNote() {
     if (!tool||toolType!=Tool::settings||page!=12||restoreNote==trayRestore.status()) return;
-    if (GetCapture()||(find&&GetWindowTextLengthW(find)>0)) return;
+    const int length=find?GetWindowTextLengthW(find):0;
+    if (GetCapture()||(length>0&&GetFocus()==find)) return;
+    std::wstring typed(static_cast<size_t>(length)+1,L'\0');
+    if (find) GetWindowTextW(find,typed.data(),length+1);
     buildTool();
+    if (find&&length>0) SetWindowTextW(find,typed.c_str());
 }
 
 void App::taskbar(bool hide,bool explicitlyRequested) {
