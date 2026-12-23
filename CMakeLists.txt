@@ -38,7 +38,7 @@ add_executable(DesktopExtension WIN32
   src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp src/app/panels/output_page.cpp
   src/services/bluetooth.cpp src/app/panels/bluetooth_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
-  src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
+  src/graphics/crossfade.cpp src/graphics/motion_stage.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
   src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
@@ -187,6 +187,16 @@ if(BUILD_TESTING)
   target_link_libraries(TypographyScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite)
   add_test(NAME typography COMMAND TypographyScenario)
   set_tests_properties(typography PROPERTIES TIMEOUT 30)
+
+  add_executable(MotionScenario tests/MotionScenario.cpp src/graphics/motion_stage.cpp src/graphics/design.cpp)
+  target_include_directories(MotionScenario PRIVATE src)
+  target_compile_features(MotionScenario PRIVATE cxx_std_20)
+  target_compile_definitions(MotionScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(MotionScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET MotionScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(MotionScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
+  add_test(NAME motion COMMAND MotionScenario)
+  set_tests_properties(motion PROPERTIES TIMEOUT 30)
 
   add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp)
   target_include_directories(IconImageScenario PRIVATE src)
@@ -503,7 +513,7 @@ if(BUILD_TESTING)
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
   luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
-    SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
+    SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
     PluginSampleShutdownScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario

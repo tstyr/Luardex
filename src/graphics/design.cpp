@@ -234,6 +234,14 @@ COLORREF mix(COLORREF a,COLORREF b,double amount) {
     const auto ch=[&](BYTE x,BYTE y){return static_cast<BYTE>(std::lround(x+(y-x)*std::clamp(amount,0.0,1.0)));};
     return RGB(ch(GetRValue(a),GetRValue(b)),ch(GetGValue(a),GetGValue(b)),ch(GetBValue(a),GetBValue(b)));
 }
+double contrast(COLORREF a,COLORREF b) {
+    const auto light=[](COLORREF color) {
+        const auto linear=[](BYTE channel) {const double v=channel/255.;return v<=.04045?v/12.92:std::pow((v+.055)/1.055,2.4);};
+        return .2126*linear(GetRValue(color))+.7152*linear(GetGValue(color))+.0722*linear(GetBValue(color));
+    };
+    const double first=light(a),second=light(b);
+    return (std::max(first,second)+.05)/(std::min(first,second)+.05);
+}
 void fill(HDC dc,RECT area,COLORREF color) {
     HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&area,brush);DeleteObject(brush);
 }

@@ -254,6 +254,7 @@ private:
     HFONT font{},bold{},heading{},smallFont{};
     HFONT batteryFont{}; // The number on the battery mark of the control centre.
     HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
+    HFONT headline{}; // Over a group of settings or a section of a list.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};

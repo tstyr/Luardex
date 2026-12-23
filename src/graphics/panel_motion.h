@@ -1,6 +1,6 @@
 #pragma once
 
-#include "graphics/capsule_motion.h"
+#include "graphics/motion.h"
 
 namespace dx::ui {
 
@@ -25,7 +25,7 @@ constexpr PanelPose panelEntrance(bool changingTab) {
 constexpr PanelPose pageEntrance() {
     return {1.0, 0.0, 0.0, 0.0};
 }
-inline constexpr int pageDuration = 160;
+inline constexpr int pageDuration = motion::change;
 
 // A request for the pose already being approached leaves the movement as it is.
 constexpr bool samePanelTarget(const PanelPose& a, const PanelPose& b) {
