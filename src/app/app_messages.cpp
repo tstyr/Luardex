@@ -693,7 +693,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool)syncSurface(tool);
         break;
-    case WM_HOTKEY:if(w==1)taskbar(false,true);else if(w==2)showTool(Tool::search);return 0;
+    case WM_HOTKEY:
+        if(w==1)taskbar(false,true);
+        else if(w==2)showTool(Tool::search);
+        else if(w==3)taskbar(true);
+        return 0;
     case ui::WM_SURFACE_OBJECT:{
         const auto* query=ui::surfaceObjectQuery();
         return query&&!exiting?answerCover(query->input,hwnd,query->w,query->l).value_or(0):0;
@@ -812,7 +816,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return TRUE;
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
-        sessionEnding=false;
+        sessionEnding=w!=0; // Still true once Windows ends the session: nothing is hidden any more.
         if(w){
             saveDirtyConfig(); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.
