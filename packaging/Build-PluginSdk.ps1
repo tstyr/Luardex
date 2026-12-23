@@ -16,6 +16,7 @@ $stage = Join-Path $archiveDir ('luardex-sdk-stage-' + [guid]::NewGuid())
 try {
     New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin'), (Join-Path $stage 'sdk'), (Join-Path $stage 'docs') | Out-Null
     Copy-Item -LiteralPath $tool -Destination (Join-Path $stage 'bin')
+    Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $stage 'LICENSE.txt')
     foreach ($part in 'cpp', 'schemas', 'templates') {
         Copy-Item -LiteralPath (Join-Path $repo "sdk/$part") -Destination (Join-Path $stage 'sdk') -Recurse
     }
