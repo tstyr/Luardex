@@ -147,7 +147,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
             drawControlCenter(dc,area);
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
-                controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
+                controlPage==ControlPage::plugins?L"プラグインの操作":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
             drawPanelTitle(dc,caption,area.right-p(64));
         }
     }
@@ -216,9 +216,11 @@ void App::panelWidgets(bool refresh) {
     dropdownVisual.restingControls.clear();
     dropdownVisual.contentOffset=0;
     if(!mixerPage())closeMixer();
-    if(!networkPage())wifi.close();
+    if(!networkPage()&&!controlOverview())wifi.close();
     if(!outputPage())outputs.close();
     if(!bluetoothPage())bluetooth.close();
+    controlGlows.clear();
+    KillTimer(bar,controlTipTimer);
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -299,6 +301,11 @@ void App::panelWidgets(bool refresh) {
             mixerWidgets();
             const auto* link=L"Windows の音量ミキサーを開く";
             add(link,mixerLink,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+        }else if(quickActionPage()){
+            listWidgets(L"プラグインの操作");
+            const auto* link=L"プラグインの設定を開く";
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            quickActionsChanged();
         }else if(networkPage()){
             networkWidgets();
             const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
@@ -380,12 +387,14 @@ void App::panelCommand(int id,int event) {
             const bool requested=!mute;
             defaultVolume(volume,mute,nullptr,&requested);
         }
-        panelWidgets();layoutDropdown();
+        followVolume();
     }
-    if(id==9||id==10||id==11||id==17||id==25){
-        controlPage=id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
-            ControlPage::mixer:ControlPage::overview;
-        panelWidgets();layoutDropdown();
+    if(id==9||id==10||id==11||id==17||id==25)
+        turnControlPage(id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
+            ControlPage::mixer:ControlPage::overview);
+    if(controlOverview()&&buttonPressed(event)){
+        if(id>=pluginTileFirst&&id<pluginTilesAll)pressPluginTile(id-pluginTileFirst);
+        else if(id==pluginTilesAll)turnControlPage(ControlPage::plugins);
     }
     if(id==13)showTool(Tool::settings);
     // As in Windows' quick settings, the panel makes way for the page it opens.
@@ -398,7 +407,8 @@ void App::panelCommand(int id,int event) {
         if(networkPage())wifi.scan();
         else if(bluetoothPage())bluetooth.search(!bluetooth.snapshot()->searching);
     }
-    if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
+    if(id==19&&quickActionPage()){page=pluginsPage;showTool(Tool::settings);}
+    else if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
     if(id==21)launchTarget(L"https://open-meteo.com/");

@@ -21,6 +21,7 @@ struct ListRow {
     bool away{};            // Its button leads to Windows instead of doing it here.
     bool below{};           // A note on the row above it.
     bool checked{};         // A small check after the name.
+    wchar_t symbol{};       // In the plugin icon font, instead of the glyph.
     bool operator==(const ListRow&) const=default;
 };
 struct ListSizes { int heading{32},item{42},note{30}; };

@@ -90,6 +90,11 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         }
         if(msg==WM_MOUSELEAVE&&app.trayHoverTarget==hwnd)app.hoverTray(nullptr);
     }
+    if(msg==BM_SETSTATE&&GetParent(hwnd)==app.dropdown&&app.plateHover()){
+        const auto result=DefSubclassProc(hwnd,msg,w,l);
+        app.glowControl(hwnd);
+        return result;
+    }
     if(msg==WM_MOUSEMOVE&&app.tracksButtonHover(hwnd)&&!GetPropW(hwnd,buttonHover)){
         SetPropW(hwnd,buttonHover,reinterpret_cast<HANDLE>(1));
         TRACKMOUSEEVENT event{sizeof(event),TME_LEAVE,hwnd,0};
@@ -105,6 +110,7 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         RemovePropW(hwnd,ui::immediateSurfaceClick);
         RemovePropW(hwnd,ui::surfaceHoverControl);
         if(app.dropdownHover==hwnd)app.dropdownHover=nullptr;
+        std::erase_if(app.controlGlows,[hwnd](const ControlGlow& glow){return glow.control==hwnd;});
         RemovePropW(hwnd,buttonHover); RemoveWindowSubclass(hwnd,buttonSkin,key);
     }
     return DefSubclassProc(hwnd,msg,w,l);

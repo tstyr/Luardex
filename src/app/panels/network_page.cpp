@@ -34,6 +34,7 @@ void App::networkChanged() {
 void App::listAction(const ListRow& pressed) {
     if(outputPage()){outputAction(pressed);return;}
     if(bluetoothPage()){bluetoothAction(pressed);return;}
+    if(quickActionPage()){quickActionPressed(pressed);return;}
     if(!networkPage())return;
     if(pressed.key==locationRow){launchTarget(L"ms-settings:privacy-location");return;}
     const auto now=wifi.snapshot();

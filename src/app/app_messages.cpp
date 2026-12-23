@@ -86,13 +86,12 @@ void App::timer(UINT_PTR id) {
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
     case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
     case spectrumTimer:refreshSpectrum();break;
+    case controlTipTimer:showControlTip();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
         updateImeIndicator();
-        if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
-            refreshRadioPanel=false;
-            if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}
-        }
+        refreshOverview();
+        followVolume();
         if(refreshNoticePanel&&!GetCapture()){
             refreshNoticePanel=false;
             if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
@@ -635,19 +634,14 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         const bool networkChanged=wasEthernet!=radio.usesEthernet();
         if(panel==Panel::control){
             if(controlPage==ControlPage::overview){
-                if(networkChanged)SetDlgItemTextW(dropdown,detail+10,radio.networkName());
+                controlCardsChanged();
                 const auto brightness=GetDlgItem(dropdown,detail+33);
                 const bool brightnessChanged=(brightness!=nullptr)!=(radio.brightness>=0);
                 const bool batteryChanged=hadBattery!=(!radio.battery.empty());
                 refreshRadioPanel=refreshRadioPanel||brightnessChanged||batteryChanged;
                 if(brightness&&radio.brightness>=0&&GetCapture()!=brightness)
                     SendMessageW(brightness,TBM_SETPOS,TRUE,radio.brightness);
-                if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
-                    refreshRadioPanel=false;
-                    panelWidgets();
-                    layoutDropdown();
-                }
-                for(auto ctrl:panelChildren)InvalidateRect(ctrl,nullptr,FALSE);
+                refreshOverview();
             }else if(networkPage()){
                 if(networkChanged)SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
                 this->networkChanged();
@@ -679,7 +673,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
-    case wifiReady:if(hwnd==bar&&!exiting)networkChanged();return 0;
+    case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
     case bluetoothReady:if(hwnd==bar&&!exiting)bluetoothChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
