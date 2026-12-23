@@ -440,20 +440,37 @@ void Bluetooth::open(HWND owner,UINT message,Maker maker) {
     auto state=std::make_shared<State>();
     if(!state->wake){log(L"Bluetooth worker unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
     state->owner=owner;state->message=message;
-    state_=state;
-    std::thread([state,maker=std::move(maker)]{
+    std::erase_if(workers_,[](std::thread& worker){
+        if(WaitForSingleObject(worker.native_handle(),0)!=WAIT_OBJECT_0)return false;
+        worker.join();
+        return true;
+    });
+    try{workers_.emplace_back([state,maker=std::move(maker)]{
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         try{Worker(state,maker).run();}
         catch(const winrt::hresult_error& error){log(L"Bluetooth worker ended "+errorHex(error.code()));}
         catch(const std::exception&){log(L"Bluetooth worker ended by an exception");}
         winrt::uninit_apartment();
-    }).detach();
+    });}catch(const std::system_error&){log(L"Bluetooth worker could not start");return;}
+    state_=std::move(state);
 }
 void Bluetooth::close() {
     if(!state_)return;
     {std::lock_guard lock(state_->mutex);state_->closed=true;state_->owner=nullptr;}
     SetEvent(state_->wake);
     state_.reset();
+}
+bool Bluetooth::finish(DWORD milliseconds) {
+    close();
+    const auto end=GetTickCount64()+milliseconds;
+    bool all=true;
+    for(auto& worker:workers_){
+        const auto now=GetTickCount64();
+        if(WaitForSingleObject(worker.native_handle(),now<end?static_cast<DWORD>(end-now):0)==WAIT_OBJECT_0)worker.join();
+        else{worker.detach();all=false;}
+    }
+    workers_.clear();
+    return all;
 }
 std::shared_ptr<const BluetoothSnapshot> Bluetooth::snapshot() const {
     if(!state_)return std::make_shared<BluetoothSnapshot>();

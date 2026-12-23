@@ -4,6 +4,7 @@
 #include "core/common.h"
 #include <functional>
 #include <memory>
+#include <thread>
 
 namespace dx {
 enum class BluetoothKind { other,audio,keyboard,mouse,gamepad,phone,computer,watch };
@@ -65,10 +66,13 @@ public:
     Bluetooth()=default;
     Bluetooth(const Bluetooth&)=delete;
     Bluetooth& operator=(const Bluetooth&)=delete;
-    ~Bluetooth(){close();}
+    ~Bluetooth(){close();for(auto& worker:workers_)worker.detach();}
     // message goes to owner whenever snapshot() is a new one.
     void open(HWND owner,UINT message,Maker maker=windowsBluetooth);
     void close();           // Does not wait: the worker leaves by itself.
+    // Closes and waits for every worker to be gone. For the end of the program, which they must not outlive. False
+    // when Windows did not answer in time.
+    bool finish(DWORD milliseconds);
     bool isOpen() const {return state_!=nullptr;}
     std::shared_ptr<const BluetoothSnapshot> snapshot() const;
     void search(bool on);
@@ -78,6 +82,7 @@ public:
     struct State;
 private:
     std::shared_ptr<State> state_;
+    std::vector<std::thread> workers_; // Of every opening, until they are seen to have ended.
 };
 // From the class of a classic device and from the appearance that a low energy one tells.
 constexpr BluetoothKind bluetoothKind(int major,int minor) {

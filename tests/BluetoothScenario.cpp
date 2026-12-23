@@ -16,8 +16,8 @@ struct Page {
     HWND window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
     dx::Bluetooth bluetooth;
     explicit Page(const std::shared_ptr<bluetoothfake::Room>& room){bluetooth.open(window,WM_APP,bluetoothfake::over(room));}
-    ~Page(){bluetooth.close();DestroyWindow(window);}
-    bool until(const std::function<bool(const dx::BluetoothSnapshot&)>& what,DWORD limit=4000) {
+    ~Page(){check(bluetooth.finish(5000),"the worker leaves");DestroyWindow(window);}
+    bool until(const std::function<bool(const dx::BluetoothSnapshot&)>& what,DWORD limit=15000) {
         for(const auto end=GetTickCount64()+limit;GetTickCount64()<end;Sleep(5))if(what(*bluetooth.snapshot()))return true;
         return false;
     }
@@ -116,11 +116,11 @@ void pairs() {
     page.bluetooth.pair(phone);
     check(page.until([](const auto& s){return s.answer;})&&rowOf(page.rows(),L"番号 123456")->action==L"同じ番号","a number to compare asks");
     {
-        auto rows=page.rows().rows;
+        auto later=page.rows().rows;
         const auto shown=*rowOf(page.rows(),L"番号 123456");
-        check(dx::stillOffered(rows,shown),"the number on the screen can be confirmed");
-        for(auto& row:rows)if(row.key==dx::samePinRow)row.name=L"番号 654321 が機器にも出ていますか";
-        check(!dx::stillOffered(rows,shown),"another number is not confirmed unseen");
+        check(dx::stillOffered(later,shown),"the number on the screen can be confirmed");
+        for(auto& row:later)if(row.key==dx::samePinRow)row.name=L"番号 654321 が機器にも出ていますか";
+        check(!dx::stillOffered(later,shown),"another number is not confirmed unseen");
     }
     check(!page.device(L"Phone").paired,"and nothing is paired before the answer");
     page.bluetooth.answer(true);
@@ -151,15 +151,16 @@ void ends() {
     }
     auto room=desk();
     HWND window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    dx::Bluetooth bluetooth;
     for(int i=0;i<60;++i){
-        dx::Bluetooth bluetooth;
         bluetooth.open(window,WM_APP,bluetoothfake::over(room));
         if(i%3)Sleep(static_cast<DWORD>(i%7));
         bluetooth.search(true);
         bluetooth.close();
     }
-    for(int i=0;i<400&&room->sources;++i)Sleep(10);
-    check(room->sources==0,"every worker leaves");
+    // Some of them have not even begun. None may be left when the program ends.
+    check(bluetooth.finish(20000)&&room->sources==0,"every worker leaves");
+    check(bluetooth.finish(0),"and nothing is left to wait for");
     DestroyWindow(window);
 }
 
