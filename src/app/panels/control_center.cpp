@@ -174,6 +174,7 @@ void App::turnControlPage(ControlPage next) {
         dropdownVisual.pose.opacity==1&&IsWindowVisible(dropdown);
     if(fade)presentDropdown(ui::pageEntrance());
     if(next==ControlPage::network)wifi.scan(); // The overview only watched. Where none is open, the page searches as it opens.
+    if(next==ControlPage::overview)requestRadios(); // The cards must not tell what was so before the page was visited.
     panelWidgets();
     layoutDropdown();
     // The keyboard goes on from the way back, and from the tile that led here.

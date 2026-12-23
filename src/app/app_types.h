@@ -25,6 +25,8 @@ struct AsyncSurface {
     std::mutex mutex;
     HWND owner{};
     RadioStatus radio;
+    ReadTurns radioReads;
+    HMONITOR radioMonitor{}; // Of the newest request, for the brightness.
     AsyncFileSearch exactFiles,substringFiles;
     unsigned long long generation{};
 };

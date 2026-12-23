@@ -80,6 +80,19 @@ void connections() {
     radio.bluetooth=L"オフ";
     check(!dx::bluetoothCard(radio).active&&dx::bluetoothCard(radio).status==L"オフ","Bluetooth off");
 }
+// The radios are read again on the way back to the overview, without one reading beside another.
+void radioReads() {
+    dx::ReadTurns reads;
+    check(reads.ask(),"the first request starts a reading");
+    check(!reads.ask()&&!reads.ask(),"none starts beside it");
+    check(reads.done(),"it goes round once more for what was asked meanwhile");
+    check(!reads.done(),"once, however often it was asked");
+    check(reads.ask(),"the next request starts anew");
+    check(!reads.done()&&reads.ask(),"and so does one after a quiet reading");
+    check(!reads.ask(),"under way again");
+    reads.fail();
+    check(reads.ask(),"a reading that failed does not block the next");
+}
 void actions() {
     dx::PluginQuickAction a;
     a.plugin=L"one";a.pluginName=L"One";a.id=L"x";a.label=L"Start";a.description=L"What it does";
@@ -114,6 +127,7 @@ void actions() {
 int main() {
     layout();
     connections();
+    radioReads();
     actions();
     if(!failures)std::puts("ok");
     return failures?1:0;

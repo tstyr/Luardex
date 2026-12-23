@@ -3,6 +3,7 @@
 #include "services/search_logic.h"
 #include <memory>
 #include <pdh.h>
+#include <utility>
 
 namespace dx {
 struct RadioStatus {
@@ -12,6 +13,19 @@ struct RadioStatus {
     bool usesEthernet() const {return !ethernet.empty();}
     const wchar_t* networkName() const {return usesEthernet()?L"イーサネット":L"Wi-Fi";}
     const std::wstring& networkStatus() const {return usesEthernet()?ethernet:wifi;}
+};
+// One reading of the radios at a time. Asked during one, they are read once more, for what changed meanwhile.
+// The owner guards it.
+class ReadTurns {
+public:
+    bool ask() {
+        if(running_){again_=true;return false;}
+        return running_=true; // The caller starts the reading.
+    }
+    bool done() {running_=std::exchange(again_,false);return running_;} // True: the reading goes round again.
+    void fail() {running_=again_=false;}
+private:
+    bool running_{},again_{};
 };
 RadioStatus readRadioStatus();
 int monitorBrightness(HMONITOR monitor, int requested = -1);

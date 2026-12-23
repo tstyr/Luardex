@@ -12,15 +12,33 @@ std::wstring mediaLength(long long position) {
 
 void App::requestRadios() {
     if(!async)return;
-    std::thread([state=async,display=monitor]{
-        try {
-            winrt::init_apartment();
-            auto read=readRadioStatus();
-            read.brightness=monitorBrightness(display);
-            {std::lock_guard lock(state->mutex);state->radio=std::move(read);if(state->owner)PostMessageW(state->owner,radiosReady,0,0);}
-            winrt::uninit_apartment();
-        } catch (...) {}
-    }).detach();
+    {
+        std::lock_guard lock(async->mutex);
+        async->radioMonitor=monitor;
+        if(!async->radioReads.ask())return; // The reading under way goes round again.
+    }
+    const auto failed=[](AsyncSurface& state){
+        {std::lock_guard lock(state.mutex);state.radioReads.fail();}
+        log(L"Radio status unavailable");
+    };
+    try {
+        std::thread([state=async,failed]{
+            try {
+                winrt::init_apartment();
+                for(bool more=true;more;){
+                    HMONITOR display{};
+                    {std::lock_guard lock(state->mutex);display=state->radioMonitor;}
+                    auto read=readRadioStatus();
+                    read.brightness=monitorBrightness(display);
+                    std::lock_guard lock(state->mutex);
+                    state->radio=std::move(read);
+                    if(state->owner)PostMessageW(state->owner,radiosReady,0,0);
+                    more=state->radioReads.done();
+                }
+                winrt::uninit_apartment();
+            } catch (...) {failed(*state);}
+        }).detach();
+    } catch (const std::system_error&) {failed(*async);}
 }
 
 int App::listItemHeight(int id) const {
