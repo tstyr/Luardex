@@ -106,7 +106,9 @@ void App::shutdown() {
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);
-    services.reset();weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
+    // Destroying it waits without a limit for the history write, so that is left until the taskbar is back.
+    auto retiring=std::move(services);
+    weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
@@ -120,6 +122,7 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
