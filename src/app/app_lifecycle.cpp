@@ -53,7 +53,8 @@ void App::init() {
     taskbarCreated=RegisterWindowMessageW(L"TaskbarCreated");
     explorer=shellSnapshot();
     if(!RegisterHotKey(bar,1,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,VK_F12))log(L"Recovery hotkey unavailable; use command or settings");
-    if(!RegisterHotKey(bar,3,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,VK_F11))log(L"Taskbar hide hotkey unavailable; use settings");
+    // Only beside a working recovery key, and not where the taskbar is left alone.
+    else if(!safe&&!noTaskbar&&!RegisterHotKey(bar,3,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,VK_F11))log(L"Taskbar hide hotkey unavailable; use settings");
     if(!RegisterHotKey(bar,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE))log(L"Launcher hotkey unavailable; use bar");
     WTSRegisterSessionNotification(bar,NOTIFY_FOR_THIS_SESSION);
     displayNotice=RegisterPowerSettingNotification(bar,&GUID_SESSION_DISPLAY_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);

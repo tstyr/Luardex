@@ -1,6 +1,6 @@
 # 復旧手順
 
-Ctrl+Alt+Shift+F12、バーの右クリック、「互換性・復旧」のいずれかで「標準タスクバーを一時表示」を実行します。UI が使えない場合は、ポータブル版の展開先で次を実行します。
+Ctrl+Alt+Shift+F12、バーの右クリック、「互換性・復旧」のいずれかで「標準タスクバーを一時表示」を実行します。再び隠すには、「互換性・復旧」の「隠す」か Ctrl+Alt+Shift+F11 を使います。UI が使えない場合は、ポータブル版の展開先で次を実行します。
 
 ```powershell
 Start-Process .\Luardex.exe -ArgumentList '--restore-windows' -Wait

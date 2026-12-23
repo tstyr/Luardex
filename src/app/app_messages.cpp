@@ -816,7 +816,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return TRUE;
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
-        sessionEnding=false;
+        sessionEnding=w!=0; // Still true once Windows ends the session: nothing is hidden any more.
         if(w){
             saveDirtyConfig(); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.

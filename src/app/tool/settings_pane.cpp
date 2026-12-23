@@ -246,6 +246,7 @@ struct App::SettingsPageBuilder {
         note(L"アプリ検索　　Ctrl + Alt + Space");
         note(L"アプリ一覧　　矢印で移動、Enter で開く、Ctrl + F で検索、Esc で戻る・閉じる");
         note(L"タスクバー復旧　　Ctrl + Alt + Shift + F12");
+        note(L"タスクバーを隠す　　Ctrl + Alt + Shift + F11");
     }
 
     void performance() {
