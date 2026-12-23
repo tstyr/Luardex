@@ -6,6 +6,8 @@
 #include <memory>
 #include <thread>
 
+namespace winrt::Windows::Foundation { struct IInspectable; }
+
 namespace dx {
 enum class BluetoothKind { other,audio,keyboard,mouse,gamepad,phone,computer,watch };
 enum class BluetoothRadio { none,off,on };
@@ -40,6 +42,8 @@ public:
     virtual void stopPairing()=0;
 };
 std::unique_ptr<BluetoothSource> windowsBluetooth();
+// A device property that is a number; -1 when it is missing or something else.
+int bluetoothNumber(const winrt::Windows::Foundation::IInspectable& property);
 
 struct BluetoothDevice {
     std::wstring key;       // The same for the same device in every snapshot.
