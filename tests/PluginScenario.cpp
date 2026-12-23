@@ -828,6 +828,20 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         const std::wstring hash(64, L'a');
         require(approvePlugin(profile, without, hash) && !pluginApproved(profile, *loaded.manifest, hash),
             "adding search asks for approval again");
+        // An approval given while only the search window was named does not cover the list of apps.
+        require(approvePlugin(profile, *loaded.manifest, hash) && pluginApproved(profile, *loaded.manifest, hash), "search: approved");
+        const auto record = profile / "plugin-approvals" / "test.search.both.json";
+        std::string saved;
+        {
+            std::ifstream input(record, std::ios::binary);
+            saved.assign(std::istreambuf_iterator<char>(input), {});
+        }
+        const auto at = saved.find("\"version\":3");
+        require(at != std::string::npos, "search: the approval records version 3");
+        saved.replace(at, 11, "\"version\":1");
+        write(record, saved);
+        require(!pluginApproved(profile, *loaded.manifest, hash) && approvePlugin(profile, *loaded.manifest, hash) &&
+            pluginApproved(profile, *loaded.manifest, hash), "search: an earlier approval is asked again");
     }
     const PluginHostInfo host = luardexPluginHost();
     PluginHostInfo older = host; // From before the launcher asked plugins.
