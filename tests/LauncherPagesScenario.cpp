@@ -254,8 +254,9 @@ void checkBackdrop() {
     const std::wstring video=L"v.mp4",system=L"w.jpg",chosen=L"c.png";
     require(backdropSources(video,system,chosen)==std::vector<std::wstring>{video},"a video that the app shows is the wallpaper");
     require(backdropSources({},system,chosen)==(std::vector<std::wstring>{system,chosen}),"the wallpaper of Windows comes before the one set in the app");
-    require(backdropSources({},{},chosen)==std::vector<std::wstring>{chosen},"the picture of the app where Windows names none");
-    require(backdropSources({},system,system)==std::vector<std::wstring>{system}&&backdropSources({},{},{}).empty(),"no source is tried twice");
+    require(backdropSources({},std::nullopt,chosen)==std::vector<std::wstring>{chosen},"the picture of the app where Windows does not answer");
+    require(backdropSources({},L"",chosen).empty(),"no picture where the desktop is a plain colour");
+    require(backdropSources({},system,system)==std::vector<std::wstring>{system}&&backdropSources({},std::nullopt,{}).empty(),"no source is tried twice");
 
     const int width=64,height=40,wide=320,tall=200;
     std::mt19937 random(7);

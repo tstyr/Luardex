@@ -2,6 +2,7 @@
 #include <commoncontrols.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -19,27 +20,40 @@ class ShellIconList {
 public:
     [[nodiscard]] std::shared_lock<std::shared_timed_mutex> read() { return std::shared_lock(gate_); }
     void spent(int index) {
+        bool wait=false;
         {
             std::lock_guard lock(mutex_);
             spent_.push_back(index);
+            wait=spent_.size()>=waitAt_;
         }
-        // An answer of the shell that does not come, for a drive that is gone, must not stop the other loaders.
-        // The icons stay in the list then until the next one has been read.
-        const std::unique_lock alone(gate_,std::chrono::milliseconds(50));
-        if(!alone)return;
+        // Mostly somebody else still reads, and whoever reads last takes out what the others have left. Nobody
+        // can start to read during a wait, so that is only done for several icons at once. An answer of the
+        // shell that does not come, for a drive that is gone, ends the wait, and the next one comes twice as late.
+        std::unique_lock alone(gate_,std::try_to_lock);
+        if(!alone&&(!wait||!alone.try_lock_for(std::chrono::milliseconds(50)))){
+            if(wait){
+                std::lock_guard lock(mutex_);
+                waitAt_=spent_.size()*2;
+            }
+            return;
+        }
         std::vector<int> indices;
         {
             std::lock_guard lock(mutex_);
             indices=std::exchange(spent_,{});
+            waitAt_=waitFirst;
         }
         ComPtr<IImageList2> list;
-        if(FAILED(SHGetImageList(SHIL_JUMBO,IID_PPV_ARGS(&list))))return; // The list only grows, as it did before.
-        for(const int at:indices)list->DiscardImages(at,at,ILDI_PURGE);
+        const bool there=SUCCEEDED(SHGetImageList(SHIL_JUMBO,IID_PPV_ARGS(&list)));
+        for(const int at:indices)if(!there||FAILED(list->DiscardImages(at,at,ILDI_PURGE)))++failures; // It grows, as it did before.
     }
+    std::atomic<unsigned> failures{};
 private:
+    static constexpr size_t waitFirst=4; // A megabyte.
     std::shared_timed_mutex gate_;
     std::mutex mutex_;
     std::vector<int> spent_;
+    size_t waitAt_{waitFirst};
 };
 // Never destroyed: a loader that waits for the shell can outlive everything else at exit.
 ShellIconList& shellIcons() {
@@ -93,6 +107,7 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source,int most) {
     }
     return {std::move(result),{0,0,outWidth,outHeight},0};
 }
+unsigned DockImages::listFailures() { return shellIcons().failures; }
 DockImages::Image DockImages::load(const std::wstring& target,int side) {
     int index=-1;
     Image image;

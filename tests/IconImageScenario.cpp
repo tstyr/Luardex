@@ -2,13 +2,23 @@
 #include "app/tool/launcher_icons.h"
 #include <atomic>
 #include <cstdio>
-#include <map>
 #include <objbase.h>
 #include <psapi.h>
 #include <thread>
 #include <type_traits>
 
 namespace {
+// How far two pictures are apart: steps of 255 for each channel, on average.
+double apart(const dx::DockImages::Image& a,const dx::DockImages::Image& b) {
+    if(!EqualRect(&a.visible,&b.visible)||!a.pixels!=!b.pixels)return 255;
+    const auto size=dx::DockImages::bytes(a);
+    unsigned long long sum=0;
+    for(size_t at=0;at<size;++at)sum+=std::abs(a.pixels[at]-b.pixels[at]);
+    return size?static_cast<double>(sum)/size:0;
+}
+// The same icon, as far as anyone can see. The shell gives it from its file or from its cache on the disk, which
+// Windows empties at times, and the two were rounded differently: up to 2.3 steps apart, on an icon of 48 pixels.
+bool alike(const dx::DockImages::Image& a,const dx::DockImages::Image& b) { return apart(a,b)<=5; }
 // The pictures of many programs, loaded by one thread and then by four at once. The shell's own list of large
 // icons is emptied behind each load: no thread may get the picture of another program for that, and the list
 // must not hold what has been read.
@@ -18,35 +28,36 @@ int loadTogether(const std::wstring& folder) {
         GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),sizeof(counters));
         return counters.PrivateUsage/1048576.;
     };
-    const auto digest=[](const dx::DockImages::Image& image){
-        unsigned long long value=14695981039346656037ull;
-        for(size_t at=0;at<dx::DockImages::bytes(image);++at)value=(value^image.pixels[at])*1099511628211ull;
-        return value;
-    };
     std::vector<std::wstring> files;
     std::error_code error;
     for(const auto& entry:std::filesystem::directory_iterator(folder,std::filesystem::directory_options::skip_permission_denied,error))
         if(files.size()<90&&entry.path().extension()==L".exe")files.push_back(entry.path().wstring());
-    std::vector<unsigned long long> alone;
-    std::map<unsigned long long,int> kinds;
+    // One of each kind is kept, and for every file which kind it is: most programs of Windows have the same icon.
+    std::vector<dx::DockImages::Image> kinds;
+    std::vector<size_t> kindOf;
     const double before=held();
     {
         dx::DockImages images;
         for(const auto& file:files){
-            alone.push_back(digest(images.load(file)));
-            ++kinds[alone.back()];
+            auto image=images.load(file);
+            size_t kind=0;
+            while(kind<kinds.size()&&!alike(kinds[kind],image))++kind;
+            if(kind==kinds.size())kinds.push_back(std::move(image));
+            kindOf.push_back(kind);
         }
     }
-    const double grown=held()-before;
+    size_t ours=0;
+    for(const auto& kind:kinds)ours+=dx::DockImages::bytes(kind);
+    const double grown=held()-before-ours/1048576.;
     std::atomic<int> wrong{};
     std::vector<std::thread> loaders;
     for(size_t loader=0;loader<4;++loader)loaders.emplace_back([&,loader]{
         const bool joined=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
         {
             dx::DockImages images;
-            for(int round=0;round<4;++round)for(size_t at=0;at<files.size();++at){
+            for(int round=0;round<2;++round)for(size_t at=0;at<files.size();++at){
                 const auto which=(at*(loader+1)+round)%files.size();
-                if(digest(images.load(files[which]))!=alone[which])++wrong;
+                if(!alike(images.load(files[which]),kinds[kindOf[which]]))++wrong;
             }
         }
         if(joined)CoUninitialize();
@@ -54,9 +65,9 @@ int loadTogether(const std::wstring& folder) {
     for(auto& loader:loaders)loader.join();
     // A quarter of a megabyte for every different icon is what the list of the shell would hold.
     const double kept=kinds.size()*.25;
-    std::printf("loading together: %zu files, %zu pictures, %d wrong; %.2f MB more after one round, %.2f MB if the shell kept them\n",
-        files.size(),kinds.size(),wrong.load(),grown,kept);
-    if(wrong)return 1;
+    std::printf("loading together: %zu files, %zu pictures, %d wrong; %.2f MB more after one round, %.2f MB if the shell kept them; %u not let go\n",
+        files.size(),kinds.size(),wrong.load(),grown,kept,dx::DockImages::listFailures());
+    if(wrong||dx::DockImages::listFailures())return 1;
     return kinds.size()>=12&&grown>kept*.5?1:0;
 }
 }

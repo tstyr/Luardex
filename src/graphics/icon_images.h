@@ -23,6 +23,8 @@ public:
     // The same picture with `side` pixels at its longest, for whoever keeps it and draws it no larger. Without
     // pixels where the image is already that small: the caller then keeps what it has.
     static Image reduced(const Image& image,int side);
+    // How many times the shell would not let go of an icon that was read (icon_images.cpp). Its list grows then.
+    static unsigned listFailures();
     static size_t bytes(const Image& image) {
         return image.pixels?static_cast<size_t>(width(image.visible))*height(image.visible)*4:0;
     }

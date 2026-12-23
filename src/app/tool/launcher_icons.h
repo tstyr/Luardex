@@ -27,9 +27,11 @@ public:
         if (!picture || side < 1) return;
         auto& entry = entries_[target];
         if (entry.picture && entry.picture->pixels && entry.side >= side) { entry.used = ++use_; return; }
-        bytes_ -= entry.bytes;
+        // Made before anything is counted: there may be no memory for it.
         auto smaller = DockImages::reduced(*picture, side);
-        entry.picture = smaller.pixels ? std::make_shared<const DockImages::Image>(std::move(smaller)) : picture;
+        auto kept = smaller.pixels ? std::make_shared<const DockImages::Image>(std::move(smaller)) : picture;
+        bytes_ -= entry.bytes;
+        entry.picture = std::move(kept);
         entry.side = side;
         entry.bytes = DockImages::bytes(*entry.picture);
         entry.used = ++use_;
@@ -66,8 +68,9 @@ public:
             auto& held = entry->second;
             if (held.side > want->second) {
                 if (auto smaller = DockImages::reduced(*held.picture, want->second); smaller.pixels) {
+                    auto kept = std::make_shared<const DockImages::Image>(std::move(smaller));
                     bytes_ -= held.bytes;
-                    held.picture = std::make_shared<const DockImages::Image>(std::move(smaller));
+                    held.picture = std::move(kept);
                     held.bytes = DockImages::bytes(*held.picture);
                     bytes_ += held.bytes;
                 }

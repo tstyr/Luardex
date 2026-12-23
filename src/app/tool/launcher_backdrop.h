@@ -3,6 +3,7 @@
 #include "core/common.h"
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 // What lies behind the launcher that covers the screen: the wallpaper, tiny, blurred and toned with the
@@ -35,8 +36,9 @@ COLORREF backdropReadable(const BackdropTone& tone, COLORREF pixel);
 COLORREF backdropDot(COLORREF under, COLORREF text, double amount);
 // Where the picture comes from, in the order in which it is tried. A video that the app shows is the
 // wallpaper; otherwise the picture that Windows shows now, which the user may have changed since the app set
-// one, and the picture of the app only where Windows names none.
-std::vector<std::wstring> backdropSources(const std::wstring& video, const std::wstring& system, const std::wstring& chosen);
+// one, and the picture of the app only where that one cannot be had. `system` is empty for a desktop of one
+// colour, which has no picture, and nothing where Windows did not answer.
+std::vector<std::wstring> backdropSources(const std::wstring& video, const std::optional<std::wstring>& system, const std::wstring& chosen);
 // Blurs in place, as far as hides every detail of the wallpaper.
 void blurBackdrop(BackdropPixels& pixels, int width, int height);
 // Dims the picture for a dark theme, or lightens it for a light one, as a whole: what is brighter than its
@@ -56,7 +58,7 @@ class Backdrop {
 public:
     struct Request {
         std::wstring video;  // The video that the app shows on the desktop, if any.
-        std::wstring chosen; // The picture set in the app: used where Windows names none.
+        std::wstring chosen; // The picture set in the app: used where that of Windows cannot be had.
         SIZE size{};         // Of the screen, in pixels.
         BackdropTone tone;
     };

@@ -151,10 +151,13 @@ bool decode(const std::wstring& file, SIZE size, BackdropPixels& out) {
 }
 
 // The picture that Windows shows on the desktop.
-std::wstring systemWallpaper() {
+// Empty where the desktop is a plain colour; nothing where Windows does not answer.
+std::optional<std::wstring> systemWallpaper() {
     wchar_t path[MAX_PATH]{};
-    if (SystemParametersInfoW(SPI_GETDESKWALLPAPER, static_cast<UINT>(std::size(path)), path, 0) && path[0]) return path;
-    std::wstring found;
+    const bool answered = SystemParametersInfoW(SPI_GETDESKWALLPAPER, static_cast<UINT>(std::size(path)), path, 0) != FALSE;
+    if (answered && path[0]) return path;
+    std::optional<std::wstring> found;
+    if (answered) found.emplace();
     ComPtr<IDesktopWallpaper> desktop;
     if (SUCCEEDED(CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&desktop)))) {
         PWSTR value{};
@@ -213,10 +216,11 @@ COLORREF backdropDot(COLORREF under, COLORREF text, double amount) {
     return text;
 }
 
-std::vector<std::wstring> backdropSources(const std::wstring& video, const std::wstring& system, const std::wstring& chosen) {
+std::vector<std::wstring> backdropSources(const std::wstring& video, const std::optional<std::wstring>& system, const std::wstring& chosen) {
     if (!video.empty()) return {video};
+    if (system && system->empty()) return {};
     std::vector<std::wstring> sources;
-    if (!system.empty()) sources.push_back(system);
+    if (system) sources.push_back(*system);
     if (!chosen.empty() && chosen != system) sources.push_back(chosen);
     return sources;
 }
@@ -397,7 +401,7 @@ unsigned Backdrop::request(Request request) {
                     try {
                         smallSize = backdropSmallSize(asked.size);
                         // Windows is asked every time: its wallpaper may have been changed outside the app.
-                        const auto sources = backdropSources(asked.video, asked.video.empty() ? systemWallpaper() : std::wstring(), asked.chosen);
+                        const auto sources = backdropSources(asked.video, asked.video.empty() ? systemWallpaper() : std::nullopt, asked.chosen);
                         for (const auto& file : sources) {
                             trouble = BackdropTrouble::unreadable;
                             // A file that cannot be told from its next state is read every time.

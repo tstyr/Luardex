@@ -433,14 +433,17 @@ bool App::handleScreenMouse(const MSG& msg) {
     ScreenToClient(tool,&at);
     const bool tile=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd)!=gridButtons.end();
     const bool ground=msg.hwnd==tool||msg.hwnd==gridViewport;
+    // The rim of the search field and its glass are the window itself. They stand still like the field.
+    const auto field=launcherChrome().field;
+    const bool onField=ground&&PtInRect(&field,at),onPages=(tile||ground)&&!onField;
     // The menu of a tile belongs to the app that is seen there. Windows opens it when the button goes up, by
     // which time nothing moves any more: the press that was dropped is remembered until then.
-    if(right){screenMenuDropped=settleScreenForPress(msg,tile||ground);return screenMenuDropped;}
+    if(right){screenMenuDropped=settleScreenForPress(msg,onPages);return screenMenuDropped;}
     if(msg.message==WM_RBUTTONUP)return std::exchange(screenMenuDropped,false);
     if(msg.message==WM_LBUTTONDOWN||msg.message==WM_LBUTTONDBLCLK){
         endScreenPress();
         const bool again=std::exchange(screenPressDropped,false);
-        if(settleScreenForPress(msg,tile||ground)){screenPressDropped=true;return true;}
+        if(settleScreenForPress(msg,onPages)){screenPressDropped=true;return true;}
         // Windows counts the press after a dropped one as the second of a double click, of which a button only
         // tells its parent. The tile is pressed as by any first press. A double click that was not dropped stays
         // one, so that two quick presses do not open an app twice.
@@ -451,8 +454,7 @@ bool App::handleScreenMouse(const MSG& msg) {
             return true;
         }
         if(!tile&&!ground)return false;
-        const auto chrome=launcherChrome();
-        if(ground&&PtInRect(&chrome.field,at))return false; // The window gives the field the focus.
+        if(onField)return false; // The window gives the field the focus.
         bool inert=false;
         if(ground&&appSearch){
             const auto card=screenResults(searchStatus()?lp(launcher::searchStatusHeight):0);

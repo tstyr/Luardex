@@ -844,6 +844,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 });
             }
             takeGridImages(arrived);
+            static bool reported;
+            if(DockImages::listFailures()&&!std::exchange(reported,true))log(L"Icons: the shell keeps the large icons that were read");
         }
         return 0;
     case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
