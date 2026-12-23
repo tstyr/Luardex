@@ -110,7 +110,7 @@ void App::updateMediaProgress(bool timelineChanged) {
     const auto seconds=media.length>0?position/10000000:-1;
     if(timelineChanged||seconds!=mediaSecond){
         mediaSecond=seconds;
-        const auto timeline=dropdownContent({p(18),p(mediaTimelineTop),p(395),p(mediaTimelineTop+31)});
+        const auto timeline=dropdownContent({p(ui::panelInset-2),p(mediaTimelineTop),p(395),p(mediaTimelineTop+31)});
         InvalidateRect(dropdown,&timeline,FALSE);
     }
 }

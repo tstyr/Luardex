@@ -233,24 +233,25 @@ void App::layoutTrayPanel(int w,int h) {
         const auto* item=row<trayPageRows?trayItem(trayPage*trayPageRows+row):nullptr;
         const auto control=GetDlgItem(dropdown,detail+trayRowFirst+row);
         if(item&&control&&windowText(control)!=item->name)SetWindowTextW(control,item->name.c_str());
-        place(trayRowFirst+row,p(12),p(43)+row*p(34),std::max(1,w-p(24)),p(32),item);
+        place(trayRowFirst+row,p(12),p(46)+row*p(34),std::max(1,w-p(24)),p(32),item);
         if(item&&control)InvalidateRect(control,nullptr,FALSE);
     }
     EnableWindow(GetDlgItem(dropdown,detail+trayPrev),trayPage>0);
     EnableWindow(GetDlgItem(dropdown,detail+trayNext),trayPage<lastPage);
-    place(trayPrev,w-p(86),p(8),p(32),p(28),lastPage>0);
-    place(trayNext,w-p(49),p(8),p(32),p(28),lastPage>0);
-    place(trayNative,p(12),h-p(44),std::max(1,w-p(24)),p(34),h>=p(70));
+    place(trayPrev,w-p(84),p(12),p(32),p(32),lastPage>0);
+    place(trayNext,w-p(50),p(12),p(32),p(32),lastPage>0);
+    const auto native=GetDlgItem(dropdown,detail+trayNative);
+    place(trayNative,p(12),h-p(42),std::min(std::max(1,w-p(24)),native?panelLinkWidth(windowText(native)):0),p(32),h>=p(70));
 }
 
 void App::drawTrayPanel(HDC dc,RECT area) {
     const auto color=palette();
     const int count=traySnapshot?static_cast<int>(traySnapshot->items.size()):0;
     const int pages=trayPageRows?std::max(1,(count+trayPageRows-1)/trayPageRows):1;
-    drawPanelTitle(dc,L"常駐アプリ",area.right-p(pages>1?146:20));
+    drawPanelTitle(dc,L"常駐アプリ",area.right-p(pages>1?146:ui::panelInset));
     if(pages>1){
         const auto page=std::to_wstring(trayPage+1)+L" / "+std::to_wstring(pages);
-        ui::label(dc,page,{area.right-p(145),p(8),area.right-p(91),p(37)},smallFont,color.quiet,
+        ui::label(dc,page,{area.right-p(145),p(12),area.right-p(90),p(43)},smallFont,color.quiet,
             DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     if(!count){
@@ -275,7 +276,7 @@ bool App::drawTrayButton(const DRAWITEMSTRUCT& item,HWND parent,COLORREF backgro
     const bool expanded=onBar&&id==trayButtonBase+trayIconSlots&&selectedModule==trayModule;
     const auto fill=expanded?ui::mix(color.raised,color.accent,.10):pressed||hover?color.hover:CLR_INVALID;
     if(expanded||focused||pressed||hover)
-        ui::card(dc,box,p(10),fill,expanded||focused?color.focus:CLR_INVALID);
+        ui::card(dc,box,p(onBar?ui::groupRadius:ui::rowRadius),fill,expanded||focused?color.focus:CLR_INVALID);
     const bool onGlass=onBar?barGlass:dropdownGlass;
     const bool directlyOnGlass=onGlass&&fill==CLR_INVALID;
     const auto backdrop=directlyOnGlass?materialFor().tone:fill!=CLR_INVALID?fill:color.base;
@@ -300,13 +301,13 @@ bool App::drawTrayButton(const DRAWITEMSTRUCT& item,HWND parent,COLORREF backgro
         ui::label(dc,panelId==trayPrev?L"‹":L"›",r,heading,enabled?color.text:color.quiet,
             DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     }else if(panelId==trayNative){
-        ui::label(dc,windowText(item.hwndItem),r,smallFont,color.accent,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        drawPanelLink(dc,box,windowText(item.hwndItem),pressed||hover,focused);
     }else if(const auto* entry=trayItem(trayPage*trayPageRows+panelId-trayRowFirst)){
         const int size=p(18);
-        if(entry->icon)entry->icon->draw(dc,symbolAt(p(11),middle-size/2,size),iconColors);
+        if(entry->icon)entry->icon->draw(dc,symbolAt(p(ui::rowInset),middle-size/2,size),iconColors);
         const int mark=entry->hidden?p(52):0;
-        surfaceText(dc,entry->name,{p(entry->icon?38:11),0,r.right-p(11)-mark,r.bottom},font,color.text);
-        if(mark)ui::label(dc,L"非表示",{r.right-p(11)-mark,0,r.right-p(11),r.bottom},smallFont,color.quiet,
+        surfaceText(dc,entry->name,{p(entry->icon?38:ui::rowInset),0,r.right-p(ui::rowInset)-mark,r.bottom},font,color.text);
+        if(mark)ui::label(dc,L"非表示",{r.right-p(ui::rowInset)-mark,0,r.right-p(ui::rowInset),r.bottom},smallFont,color.quiet,
             DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     }
     return true;

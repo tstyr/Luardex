@@ -789,7 +789,7 @@ void App::drawDockButton(const ButtonPaint& paint) {
     if(at==0){
         const int box=std::min(p(38),width(r)-p(3));
         const int centerY=height(r)/2-p(3);
-        ui::card(dc,symbolAt(mid-box/2,centerY-box/2,box),p(11),isHover?c.hover:c.card,c.line);
+        ui::card(dc,symbolAt(mid-box/2,centerY-box/2,box),p(ui::groupRadius),isHover?c.hover:c.card,c.line);
         const int glyph=std::min(p(20),box);
         ui::icon(dc,Glyph::grid,symbolAt(mid-glyph/2,centerY-glyph/2,glyph),c.accent);
     }else if(at>0&&static_cast<size_t>(at)<=dockItems.size()){

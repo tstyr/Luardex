@@ -148,7 +148,15 @@ void order(HWND owner) {
         return [color](HDC, DWORD* pixels, int w, int h) { std::fill_n(pixels, w * h, color); return true; };
     };
     require(stage.add(60, 60, paint(0xffff0000)) == 0 && stage.add(60, 60, paint(0xff0000ff), {30, 0}) == 1 && stage.commit(), "two layers");
-    const auto window = FindWindowW(L"DesktopExtension.MotionStage", nullptr);
+    // Of this thread: another copy of the test may run next to it.
+    HWND window{};
+    EnumThreadWindows(GetCurrentThreadId(), [](HWND one, LPARAM found) -> BOOL {
+        wchar_t name[64]{};
+        GetClassNameW(one, name, 64);
+        if (wcscmp(name, L"DesktopExtension.MotionStage")) return TRUE;
+        *reinterpret_cast<HWND*>(found) = one;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&window));
     std::optional<COLORREF> below;
     for (int i = 0; i < 30 && below != RGB(255, 0, 0); ++i) { DwmFlush(); below = shownPixel(window, 10, 30); }
     if (below != RGB(255, 0, 0)) { std::puts("order skipped: the pictures cannot be read here"); return; }

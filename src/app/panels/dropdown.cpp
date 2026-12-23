@@ -49,7 +49,7 @@ void App::layoutDropdown() {
     SIZE size{};
     switch(panel){
     case Panel::media:size={406,203};break;
-    case Panel::notice:size={466,378};break;
+    case Panel::notice:size={466,shownNoticeMode==NoticeMode::list?383:238};break;
     case Panel::control:
         size=controlOverview()?controlCenterSize():mixerPage()?mixerPanelSize():listPage()?listPanelSize():SIZE{430,340};
         break;
@@ -85,8 +85,13 @@ void App::layoutDropdown() {
     if(panel==Panel::weather){
         weatherHourSlide.reset();
         const int footerTop=h-p(weatherFooterOffset);
-        SetWindowPos(GetDlgItem(dropdown,detail+21),nullptr,p(weatherPanelInset),footerTop,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        SetWindowPos(GetDlgItem(dropdown,detail+20),nullptr,w-p(weatherPanelInset+106),footerTop,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        // Their texts end at the edges of the panel, their plates a little outside.
+        const auto foot=[&](int id,bool end){
+            const auto control=GetDlgItem(dropdown,detail+id);
+            const int side=p(ui::panelInset-ui::rowInset),wide=ui::textWidth(windowText(control),smallFont)+2*p(ui::rowInset);
+            SetWindowPos(control,nullptr,end?w-side-wide:side,footerTop,wide,p(26),SWP_NOZORDER|SWP_NOACTIVATE);
+        };
+        foot(21,false);foot(20,true);
         layoutWeatherHours({0,0,w,h});
         describeWeather();
     }

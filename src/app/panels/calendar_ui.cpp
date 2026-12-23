@@ -96,8 +96,8 @@ void App::drawCalendar(HDC dc,RECT area) {
     const auto first=monthStart-days{offset};
     constexpr std::array<std::wstring_view,7> weekdays{L"日",L"月",L"火",L"水",L"木",L"金",L"土"};
 
-    drawPanelTitle(dc,monthCaption(calendarMonth),area.right-p(98));
-    const int left=p(18),span=std::max(0,width(area)-2*left);
+    drawPanelTitle(dc,monthCaption(calendarMonth),area.right-p(92));
+    const int left=p(ui::panelInset),span=std::max(0,width(area)-2*left);
     const auto gridCell=[&](int column,int row){
         const int y=row<0?p(58):p(87+row*27);
         return RECT{left+span*column/7,y,left+span*(column+1)/7,y+p(25)};
@@ -114,7 +114,8 @@ void App::drawCalendar(HDC dc,RECT area) {
         const bool current=date==today;
         if(current){
             const int center=(cell.left+cell.right)/2;
-            ui::card(dc,{center-p(13),cell.top,center+p(13),cell.bottom},p(12),c.accent);
+            const int size=height(cell);
+            ui::card(dc,symbolAt(center-size/2,cell.top,size),size/2,c.accent);
         }
         const auto ink=current?(lightTheme()?c.card:c.base):date.month()==calendarMonth.month()?c.text:ui::mix(c.quiet,c.base,.30);
         centered(std::to_wstring(unsigned(date.day())),cell,current?bold:font,ink);

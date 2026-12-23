@@ -326,7 +326,7 @@ void App::drawBarButton(const ButtonPaint& paint) {
     cardBox.top+=top;cardBox.bottom-=top;
     const bool open=id==selectedModule;
     if(open||pressed||focused)
-        ui::card(dc,cardBox,p(12),open?ui::mix(c.raised,c.accent,.10):pressed?c.hover:CLR_INVALID,
+        ui::card(dc,cardBox,p(ui::groupRadius),open?ui::mix(c.raised,c.accent,.10):pressed?c.hover:CLR_INVALID,
             open?c.accent:focused?c.focus:CLR_INVALID);
     const auto glyph=moduleGlyphs[id-1];
     // The accent marks the open module; the icons are otherwise the text colour.
