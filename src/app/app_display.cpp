@@ -203,6 +203,8 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     if (!hide) {
         restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; hideFailures=0; layoutDock();
         if(trayStarted)trayApps.refresh();
+        // Withheld at start-up while the guard was slow: no guard is needed once hiding is turned off.
+        if (initialized) reportHealth();
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
