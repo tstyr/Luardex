@@ -99,14 +99,16 @@ void App::shutdown() {
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
-    indexWorker.request_stop();
+    indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);
-    services.reset();weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
+    // Destroying it waits without a limit for the history write, so that is left until the taskbar is back.
+    auto retiring=std::move(services);
+    weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
@@ -122,10 +124,13 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
-    // The workers were asked to end above, and end side by side. One deadline holds for all four: a wait of
-    // its own for each would add up and bring a normal exit close to the 10 seconds that --exit waits for it.
+    // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
+    // can take seconds; from here on, these four workers and the catalog further below wait 2.5 seconds at most.
+    // The four were asked to end above and end side by side, so one deadline holds for all of them: a wait of
+    // its own for each would add up.
     const auto due=GetTickCount64()+2000;
     const auto left=[due]{const auto now=GetTickCount64();return now<due?static_cast<DWORD>(due-now):0ul;};
     // A worker must not run into the end of the program.
@@ -147,8 +152,7 @@ void App::shutdown() {
     if(dockIndicator)DestroyWindow(dockIndicator);
     if(reservedWindow)DestroyWindow(reservedWindow);
     if(dockReservedWindow)DestroyWindow(dockReservedWindow);
-    if(indexWorker.joinable())indexWorker.join();
-    index.images.clear();
+    if(!indexWorker.finish(500))log(L"Catalog still completing a shell call; notification target disconnected");
     if(baseBrush)DeleteObject(baseBrush);
     if(cardBrush)DeleteObject(cardBrush);
     if(clearBrush)DeleteObject(clearBrush);
