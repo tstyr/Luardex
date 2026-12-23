@@ -27,7 +27,7 @@
 
 Windows 11 では、位置情報を許可していないと近くのネットワークを取得できない。この場合は「ネットワークがない」とは表示せず、位置情報の設定への入口と保存済みのネットワークを出す。Wi-Fi のアダプターがなく有線で接続している PC では、イーサネットの状態を表示する。
 
-[wifi.cpp](../src/services/wifi.cpp) のワーカースレッドが WLAN API を呼び、変化は Windows の通知で受け取る。検索は画面を開いたときと「再検索」を押したときだけ行い、画面を閉じると監視を止める。アプリの終了時は、スレッドが終わるまで最大1秒待つ。ネットワーク名はログに書かない。 [位置情報と Wi-Fi の API](https://learn.microsoft.com/windows/win32/nativewifi/wi-fi-access-location-changes)
+[wifi.cpp](../src/services/wifi.cpp) のワーカースレッドが WLAN API を呼び、変化は Windows の通知で受け取る。検索は画面を開いたときと「再検索」を押したときだけ行い、画面を閉じると監視を止める。アプリの終了時は、音量ミキサー、オーディオ出力、Wi-Fi、Bluetooth のスレッドが終わるまで、4つを合わせて最大2秒待つ。ネットワーク名はログに書かない。 [位置情報と Wi-Fi の API](https://learn.microsoft.com/windows/win32/nativewifi/wi-fi-access-location-changes)
 
 ### Bluetooth
 
@@ -37,7 +37,7 @@ Windows 11 では、位置情報を許可していないと近くのネットワ
 
 機器の接続と切断には、種類を問わず使える公開 API がない。このため行にボタンを置かず、接続のしかたと Windows の設定への入口を示す。
 
-[bluetooth.cpp](../src/services/bluetooth.cpp) のワーカースレッドが WinRT の API を呼び、機器の増減と状態の変化は `DeviceWatcher` の通知で受け取る。電池残量だけは通知がないため、接続中の機器がある間、1分ごとに読む。画面を閉じると監視、探索、ペアリングを止める。アプリの終了時は、スレッドが終わるまで最大1秒待つ。機器名はログに書かない。 [機器の列挙](https://learn.microsoft.com/windows/uwp/devices-sensors/enumerate-devices) · [ペアリング](https://learn.microsoft.com/windows/uwp/devices-sensors/pair-devices)
+[bluetooth.cpp](../src/services/bluetooth.cpp) のワーカースレッドが WinRT の API を呼び、機器の増減と状態の変化は `DeviceWatcher` の通知で受け取る。電池残量だけは通知がないため、接続中の機器がある間、1分ごとに読む。画面を閉じると監視、探索、ペアリングを止める。アプリの終了時は、音量ミキサー、オーディオ出力、Wi-Fi、Bluetooth のスレッドが終わるまで、4つを合わせて最大2秒待つ。機器名はログに書かない。 [機器の列挙](https://learn.microsoft.com/windows/uwp/devices-sensors/enumerate-devices) · [ペアリング](https://learn.microsoft.com/windows/uwp/devices-sensors/pair-devices)
 
 ### アプリ別音量
 

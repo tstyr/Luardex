@@ -124,10 +124,15 @@ void App::shutdown() {
     recovery.stop();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
-    if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
-    if(!outputs.finish(1000))log(L"Audio outputs did not end in time"); // A worker must not run into the end of the program.
-    if(!wifi.finish(1000))log(L"Wi-Fi did not end in time"); // A worker must not run into the end of the program.
-    if(!bluetooth.finish(1000))log(L"Bluetooth did not end in time"); // A worker must not run into the end of the program.
+    // The workers were asked to end above, and end side by side. One deadline holds for all four: a wait of
+    // its own for each would add up and bring a normal exit close to the 10 seconds that --exit waits for it.
+    const auto due=GetTickCount64()+2000;
+    const auto left=[due]{const auto now=GetTickCount64();return now<due?static_cast<DWORD>(due-now):0ul;};
+    // A worker must not run into the end of the program.
+    if(!mixer.finish(left()))log(L"Audio mixer did not end in time");
+    if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
+    if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
+    if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
