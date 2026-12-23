@@ -1,5 +1,6 @@
 #include "services/audio_spectrum.h"
 #include <audioclient.h>
+#include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <ks.h>
 #include <ksmedia.h>
@@ -56,6 +57,7 @@ float readSample(const BYTE* data,Encoding encoding) {
 struct Capture {
     ComPtr<IAudioClient> client;
     ComPtr<IAudioCaptureClient> audio;
+    ComPtr<IAudioEndpointVolume> volume;
     std::wstring deviceId;
     Encoding encoding{};
     unsigned rate{},stride{},channels{},bytesPerSample{};
@@ -65,6 +67,7 @@ struct Capture {
 
     void close() {
         audio.Reset();
+        volume.Reset();
         if(started)client->Stop();
         started=false;
         client.Reset();
@@ -94,6 +97,13 @@ struct Capture {
         started=true;
         deviceId=std::move(id);
         return true;
+    }
+
+    bool waveMuted() const {
+        BOOL muted{};
+        float level{};
+        return !volume||FAILED(volume->GetMute(&muted))||muted||
+            FAILED(volume->GetMasterVolumeLevelScalar(&level))||level<=0.f;
     }
 
     bool read(bool& hasSamples) {
@@ -144,7 +154,7 @@ void AudioSpectrum::setWave(bool enabled) {
     wake(enabled);
 }
 
-WaveLevels AudioSpectrum::wave() const {
+WaveSample AudioSpectrum::wave() const {
     std::lock_guard guard(lock_);
     return wave_;
 }
@@ -189,24 +199,30 @@ void AudioSpectrum::read(std::stop_token stop) {
                 LPWSTR id{};
                 if(devices&&SUCCEEDED(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&endpoint))&&SUCCEEDED(endpoint->GetId(&id))){
                     if(capture.deviceId!=id)capture.open(*endpoint.Get(),id);
+                    if(capture.audio&&!capture.volume)
+                        endpoint->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
+                            reinterpret_cast<void**>(capture.volume.GetAddressOf()));
                     CoTaskMemFree(id);
                 }else capture.close();
             }
             bool hasSamples=false;
             if(capture.audio&&!capture.read(hasSamples)){capture.close();hasSamples=false;}
             if(wanted_){
-                const auto levels=hasSamples?capture.analyzer.wave(capture.rate):WaveLevels{};
+                const bool muted=capture.waveMuted();
+                const auto levels=hasSamples&&!muted?capture.analyzer.wave(capture.rate):WaveLevels{};
                 std::lock_guard guard(lock_);
-                if(wanted_)wave_=levels;
+                if(wanted_)wave_={levels,muted};
             }
-            const auto bands=hasSamples?capture.analyzer.bands(capture.rate):std::array<float,3>{};
-            const std::array<float,3> target{.47f*bands[2],.73f*std::max(bands[0],bands[1]),
-                *std::max_element(bands.begin(),bands.end())};
-            for(size_t i=0;i<target.size();++i)
-                smoothed[i]=std::lerp(smoothed[i],target[i],target[i]>smoothed[i]?.65f:.26f);
-            const auto level=[&](size_t i){return static_cast<unsigned>(std::lround(15*smoothed[i]));};
-            const auto middle=level(2),inner=std::min(middle,level(1)),outer=std::min(inner,level(0));
-            if(enabled_)levels_=outer|(inner<<4)|(middle<<8)|(inner<<12)|(outer<<16);
+            if(enabled_){
+                const auto bands=hasSamples?capture.analyzer.bands(capture.rate):std::array<float,3>{};
+                const std::array<float,3> target{.47f*bands[2],.73f*std::max(bands[0],bands[1]),
+                    *std::max_element(bands.begin(),bands.end())};
+                for(size_t i=0;i<target.size();++i)
+                    smoothed[i]=std::lerp(smoothed[i],target[i],target[i]>smoothed[i]?.65f:.26f);
+                const auto level=[&](size_t i){return static_cast<unsigned>(std::lround(15*smoothed[i]));};
+                const auto middle=level(2),inner=std::min(middle,level(1)),outer=std::min(inner,level(0));
+                levels_=outer|(inner<<4)|(middle<<8)|(inner<<12)|(outer<<16);
+            }else smoothed={};
             WaitForSingleObject(wake_,sampleInterval);
         }
     }

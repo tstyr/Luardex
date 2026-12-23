@@ -31,22 +31,33 @@ void App::updateWaveActivity() {
 
 void App::animateWave(long long now) {
     if(!waveMoving)return;
-    // The wave holds still while the panel itself moves, which needs the whole frame.
-    if(dropdownVisual.motion.started){waveFrame=0;return;}
     // The levels change about 30 times a second and the line eases towards them, so 50 to 75 pictures a second
     // are enough. Every nth frame keeps them even at higher refresh rates.
     const unsigned every=std::max(1u,(displayHz+30)/60);
     if(waveFrames++%every)return;
-    if(waveFrame)wave.advance(1000.0*(now-waveFrame)/motionFrequency,waveListening?spectrum.wave():WaveLevels{});
+    const auto sample=waveListening?spectrum.wave():WaveSample{};
+    if(sample.muted){
+        waveFrame=0;
+        if(!wave.resting()){
+            wave.rest();
+            if(!dropdownSurface.refreshOverlay())waveMoving=false;
+        }
+        return;
+    }
+    // The wave holds still while the panel itself moves, which needs the whole frame.
+    if(dropdownVisual.motion.started){waveFrame=0;return;}
+    const bool wasResting=wave.resting();
+    if(waveFrame)wave.advance(1000.0*(now-waveFrame)/motionFrequency,sample.levels);
     waveFrame=now;
     if(!waveListening&&wave.resting())waveMoving=false;
+    if(wasResting&&wave.resting())return;
     if(!dropdownSurface.refreshOverlay())waveMoving=false;
 }
 
 void App::paintWave(const ui::OverlayPixels& target) const {
     const bool light=lightTheme();
-    const auto style=light?ui::WaveStyle{RGB(88,94,104),.20f,.075f,p(100)/100.f*1.5f}:
-        ui::WaveStyle{RGB(226,230,238),.24f,.07f,p(100)/100.f*1.5f};
+    const auto style=light?ui::WaveStyle{RGB(88,94,104),.25f,.075f,p(100)/100.f*1.75f}:
+        ui::WaveStyle{RGB(226,230,238),.29f,.07f,p(100)/100.f*1.75f};
     const auto box=[&](int left,int top,int right,int bottom){return RECT{p(left),p(top),p(right),p(bottom)};};
     const std::array<ui::WaveCalm,3> calm{{
         {box(112,20,388,84),.45f,p(26)},                                      // Title and artist.
