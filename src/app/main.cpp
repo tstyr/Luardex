@@ -1,6 +1,8 @@
 #include "app/app.h"
 #include "app/lifetime.h"
 #include "services/audio_endpoint.h"
+#include "update/shared.h"
+#include "update/layout.h"
 #include <oleacc.h>
 
 namespace dx {
@@ -65,6 +67,16 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         startup.single=CreateMutexW(nullptr,TRUE,instanceMutex);
         if(!startup.single||GetLastError()==ERROR_ALREADY_EXISTS)return 4;
         if(!restoreTaskbar(false,10000,false)){log(L"Recovery journal unavailable; startup halted");return 3;}
+        // An older root launcher can still try the fallback executable after recovery failed.
+        std::wstring executable(32768,L'\0');
+        executable.resize(GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size())));
+        if(const auto root=update::installRootOf(executable)){
+            const bool probe=args.size()==2&&args[0]==update::healthOption&&update::healthToken(args[1])&&updaterRunning();
+            if(update::settingsRestorePending(update::Layout{*root},probe)){
+                log(L"Startup deferred until settings recovery finishes");
+                return 3;
+            }
+        }
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES|ICC_LISTVIEW_CLASSES};
         InitCommonControlsEx(&controls);
         Gdiplus::GdiplusStartupInput gdiplus{};
@@ -83,11 +95,14 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
             else if(args[i]==L"--exercise-capsule")app.exercise=true;
             else if(args[i]==L"--trace-capsule")app.traceCapsule=true;
             else if(args[i]==L"--video"&&i+1<args.size())app.testVideo=args[++i];
+            else if(args[i]==update::healthOption&&i+1<args.size())app.healthToken=args[++i];
             else if(args[i]==L"--game-executable"&&i+1<args.size())app.gameRule=args[++i];
         }
-        app.cfg=Config::load(app.safe);
+        std::wstring_view settingsProblem;
+        app.cfg=Config::load(app.safe,&settingsProblem);
+        app.settingsDamaged=!settingsProblem.empty();
         if(!app.reviewAssets.empty()){
-            app.cfg.gallery.clear();app.cfg.video.clear();app.cfg.image.clear();
+            app.cfg.gallery.clear();app.cfg.wallpaperHistory.clear();app.cfg.video.clear();app.cfg.image.clear();
             app.cfg.notificationAccess=false;app.cfg.persistNotices=false;app.noTaskbar=true;
             std::error_code error;
             for(const auto& file:fs::directory_iterator(app.reviewAssets,error)){
@@ -95,6 +110,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
                     app.cfg.gallery.push_back(file.path().wstring());
                 if(app.cfg.gallery.size()==12)break;
             }
+            app.cfg.wallpaperHistory=app.cfg.gallery;
         }
         if(app.softMaterial)app.cfg.glass=false;
         if(!app.testCity.empty()){app.cfg.city=app.testCity;app.cfg.weatherBar=true;}

@@ -53,6 +53,10 @@ RECT dockReservation(RECT offered,LONG dockEdge,int height,int margin,int gap);
 // Includes the vertical gap between a live preview and its Dock anchor.
 bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point);
 
+// A preview that shrinks when one of its windows closes can end up beside the pointer. `held` is the area it had
+// before; it keeps the preview open until the pointer reaches the new preview or leaves. Empty once released.
+RECT dockPreviewHeld(RECT held, RECT preview, LONG anchorTop, POINT point);
+
 // Whether a pointer that left its Dock icon at `from` is on a straight way up to the preview. A wide preview is
 // reached across the neighboring icons, which must not take the preview over.
 bool dockPreviewAhead(RECT preview, POINT from, POINT point);

@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.example.search",
+  "name": "Sample Search",
+  "version": "1.0.0",
+  "entry": "LuardexSearchPlugin.exe",
+  "contributes": [
+    "search"
+  ],
+  "requires": [
+    "search"
+  ],
+  "permissions": [
+    "launcher:query"
+  ]
+}

@@ -3,7 +3,8 @@
 #include <unordered_map>
 
 namespace dx {
-enum class AppKind { application,settings,file,folder };
+// plugin: a candidate a plugin offered for the search. Its target is a key, not something to open.
+enum class AppKind { application,settings,file,folder,plugin };
 struct AppItem {
     std::wstring name, target;
     AppKind kind{AppKind::application};

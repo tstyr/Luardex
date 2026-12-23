@@ -135,6 +135,29 @@ int serveWidgets(const std::string& mode) {
     return run(plugin);
 }
 
+// Offers one candidate that repeats the query length; the query itself is never logged.
+int serveSearch(const std::string& mode) {
+    using namespace luardex;
+    Plugin plugin;
+    plugin.render = [](std::wstring_view) {
+        Items items;
+        items.button(L"poke", L"Poke");
+        return items;
+    };
+    plugin.search = [&](std::wstring_view query) {
+        if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
+        if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
+        if (mode == "search-crash") std::exit(3);
+        if (mode == "search-error") throw std::runtime_error("no");
+        Results results;
+        results.add(L"length", std::to_wstring(query.size()), L"characters", L"Test", 0xE721);
+        results.add(L"second", L"Second");
+        return results;
+    };
+    plugin.activate = [](std::wstring_view id) { log(L"chosen " + std::wstring(id)); };
+    return run(plugin);
+}
+
 DWORD startSleeper() {
     wchar_t exe[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
@@ -161,11 +184,13 @@ int main(int argc, char** argv) {
     const bool brokenPanel = mode == "panel-bad" || mode == "panel-hang" || mode == "panel-crash";
     if (mode.starts_with("panel") && !brokenPanel) return servePanel(mode);
     if (mode.starts_with("widgets")) return serveWidgets(mode);
+    if (mode.starts_with("search") && mode != "search-bad") return serveSearch(mode);
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
     std::string line;
     std::jthread updates;
+    std::vector<std::jthread> spinning;
     int renders = 0;
     int presses = 0;
     std::wstring greeting=L"none", theme=L"none";
@@ -196,6 +221,21 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
             respond(message, result);
+            // A runaway plugin: every processor it may have, until it is ended.
+            if (mode == "spin")
+                for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+                    spinning.emplace_back([](std::stop_token stop) { while (!stop.stop_requested()) YieldProcessor(); });
+            // Asks to be redrawn far more often than anything is drawn.
+            if (mode == "storm") {
+                updates = std::jthread([](std::stop_token stop) {
+                    winrt::init_apartment();
+                    while (!stop.stop_requested()) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        if (!stop.stop_requested()) { luardex::invalidate(); luardex::invalidate(); }
+                    }
+                    winrt::uninit_apartment();
+                });
+            }
             if (mode == "updating") {
                 updates = std::jthread([](std::stop_token stop) {
                     winrt::init_apartment();
@@ -209,6 +249,8 @@ int main(int argc, char** argv) {
             if (mode == "deaf") Sleep(60000);
             // Exits while a child of its keeps the output pipe open, so the host sees no end of output.
             if (mode == "orphan") return startSleeper() ? 0 : 5;
+        } else if (mode == "search-bad" && method == L"search") {
+            raw(message, R"({"results":[{"id":"Not An Id","title":"x"}]})");
         } else if (method == L"render") {
             if (brokenPanel && message.GetNamedObject(L"params").GetNamedString(L"target") == L"panel") {
                 if (mode == "panel-crash") return 4;
@@ -217,6 +259,7 @@ int main(int argc, char** argv) {
                 continue;
             }
             if (mode == "gated-render") gate();
+            if (mode == "storm") luardex::log(L"render");
             if (mode == "render-error") {
                 std::cout << R"({"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"fixture"}})" << '\n' << std::flush;
                 continue;
@@ -281,6 +324,29 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
+        } else if (method == L"event" && mode == "events") {
+            // What arrived is written to the log, where the test reads it.
+            const auto params=message.GetNamedObject(L"params");
+            const auto data=params.GetNamedObject(L"data");
+            const auto name=params.GetNamedString(L"name");
+            if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
+                std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
+            if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));
+            if (name==L"power.changed") luardex::log(L"power "+std::wstring(data.GetNamedString(L"source"))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"percent",-1)))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"resumes"))));
+            if (name==L"network.changed") luardex::log(L"net "+std::wstring(data.GetNamedString(L"connectivity"))+L" "+
+                (data.GetNamedBoolean(L"metered")?L"metered":L"free"));
+            if (name==L"apps.changed") {
+                std::wstring names;
+                for (const auto& app : data.GetNamedArray(L"apps")) names += std::wstring(app.GetString()) + L";";
+                luardex::log(L"programs " + names);
+            }
+            if (name==L"display.changed") luardex::log(L"screens "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"count")))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"width")))+L"x"+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"height")))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"scale"))));
         } else if (method == L"event" && mode == "state") {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");
@@ -290,6 +356,15 @@ int main(int argc, char** argv) {
                 theme=data.GetNamedBoolean(L"highContrast")?L"contrast":data.GetNamedBoolean(L"light")?L"light":L"dark";
                 theme+=L" "+std::wstring(data.GetNamedString(L"accent"));
             }
+        } else if (method == L"quickAction" && mode == "quick") {
+            const std::wstring action{message.GetNamedObject(L"params").GetNamedString(L"id", L"")};
+            if (action == L"slow") {
+                Sleep(400);
+                raw(message, "{\"message\":\"done " + std::to_string(++presses) + "\"}");
+            } else if (action == L"no") raw(message, R"({"ok":false,"message":"cannot\nnow"})");
+            else if (action == L"crash") return 3;
+            else std::cout << "{\"jsonrpc\":\"2.0\",\"id\":" << static_cast<int>(message.GetNamedNumber(L"id"))
+                << ",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n" << std::flush;
         } else if (method == L"action" && mode == "counting" &&
             message.GetNamedObject(L"params").GetNamedString(L"id", L"") == L"go") {
             ++presses;

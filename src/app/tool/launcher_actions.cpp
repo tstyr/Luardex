@@ -21,6 +21,27 @@ std::wstring launcherDockPath(const AppItem& item) {
 }
 }
 
+bool App::contextFile(HWND button,POINT position,AppItem file) {
+    const auto folder=fs::path(file.target).parent_path();
+    const auto menu=CreatePopupMenu();
+    if(!menu)return true;
+    AppendMenuW(menu,MF_STRING,1,L"開く");
+    if(folder.is_absolute())AppendMenuW(menu,MF_STRING,2,L"ファイルの場所を開く");
+    if(position.x==-1&&position.y==-1){
+        RECT bounds{};
+        GetWindowRect(button,&bounds);
+        position={bounds.left,bounds.bottom};
+    }
+    gridMenuOpen=true;
+    const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
+    gridMenuOpen=false;
+    DestroyMenu(menu);
+    if(!tool||toolType!=Tool::apps)return true;
+    if(command==1)launchGridApp(std::move(file));
+    if(command==2&&launchTarget(folder.wstring()))closeTool();
+    return true;
+}
+
 bool App::contextLauncher(HWND button,POINT position) {
     if(!tool||toolClosing||!button)return false;
     const auto parent=GetParent(button);
@@ -28,8 +49,7 @@ bool App::contextLauncher(HWND button,POINT position) {
     const AppItem* entry=nullptr;
     if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<results.size())
         entry=&results[id-gridItemId];
-    if(parent==tool&&id>=gridRecentId&&static_cast<size_t>(id-gridRecentId)<gridRecent.size())
-        entry=&gridRecent[id-gridRecentId];
+    if(entry&&entry->kind==AppKind::file)return contextFile(button,position,*entry);
     if(!entry||entry->kind!=AppKind::application)return false;
     const auto app=*entry;
     const auto favorite=std::find_if(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),

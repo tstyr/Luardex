@@ -3,6 +3,7 @@
 #include "services/config_effects.h"
 #include "core/data_profile.h"
 #include "services/history.h"
+#include "services/launcher_usage.h"
 
 #include <chrono>
 #include <cstdio>
@@ -43,12 +44,16 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
+    require(legacy.wallpaperHistory.empty(), "a history of wallpapers came from nowhere");
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
-        legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty(),
+        legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty() && legacy.launcherPinned && legacy.launcherFrequent &&
+        legacy.launcherAll && !legacy.launcherCollapsed,
         "previous settings must receive the launcher defaults");
     legacy.launcherList = true;
     legacy.launcherRecent = legacy.launcherMotion = legacy.launcherSmooth = false;
+    legacy.launcherPinned = legacy.launcherFrequent = legacy.launcherAll = false;
+    legacy.launcherCollapsed = 9;
     legacy.launcherIcon = 48;
     legacy.launcherWidth = 990;
     legacy.launcherHeight = 580;
@@ -76,8 +81,22 @@ void checkConfig(const dx::fs::path& directory) {
         roundTrip.launcherWidth == legacy.launcherWidth && roundTrip.launcherHeight == legacy.launcherHeight &&
         roundTrip.launcherSpeed == legacy.launcherSpeed && roundTrip.launcherFavorites == legacy.launcherFavorites,
         "launcher preferences or favorite order changed during export and import");
+    require(!roundTrip.launcherPinned && !roundTrip.launcherFrequent && !roundTrip.launcherAll && roundTrip.launcherCollapsed == 9,
+        "launcher sections changed during export and import");
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
+    // The used and the added wallpapers were one list before.
+    writeFixture(fixture, R"({"gallery":["C:\\a.png","C:\\b.png","c:\\A.PNG"]})");
+    dx::Config walls;
+    require(dx::Config::importFrom(fixture, walls) && walls.gallery == std::vector<std::wstring>{L"C:\\a.png", L"C:\\b.png"} &&
+        walls.wallpaperHistory == walls.gallery, "the wallpapers of previous settings were lost or repeated");
+    walls.wallpaperHistory = {L"C:\\b.png"};
+    require(walls.exportTo(exported) && dx::Config::importFrom(exported, walls) && walls.gallery.size() == 2 &&
+        walls.wallpaperHistory == std::vector<std::wstring>{L"C:\\b.png"}, "the history of wallpapers changed during export and import");
+    walls.wallpaperHistory.clear();
+    require(walls.exportTo(exported) && dx::Config::importFrom(exported, walls) && walls.wallpaperHistory.empty(),
+        "an emptied history of wallpapers came back");
+
     // Entries that cannot be used are left out; the rest of the file is read.
     writeFixture(fixture, R"({"light":true,"pluginWidgets":[1,{"widget":"a"},{"plugin":"p.q","widget":"a",
         "width":9000,"height":1,"x":"0","settings":[1]},{"plugin":"p.q","widget":"b","width":1,"height":900},
@@ -455,6 +474,36 @@ void checkHistory(const dx::fs::path& directory) {
         require(dx::fs::exists(firstExpires ? second : aside), "a preserved history was removed too early");
         require(!dx::fs::exists(firstExpires ? aside : second), "a preserved history outlived the seven days");
     }
+}
+
+void checkLauncherUsage(const dx::fs::path& directory) {
+    dx::fs::remove_all(directory);
+    dx::fs::create_directories(directory);
+    std::vector<dx::LauncherUse> uses;
+    dx::recordLauncherUse(uses, L"C:\\test\\first.lnk", 100);
+    dx::recordLauncherUse(uses, L"C:\\test\\二番目.lnk", 200);
+    dx::recordLauncherUse(uses, L"c:\\TEST\\FIRST.LNK", 300);
+    dx::recordLauncherUse(uses, L"shell:AppsFolder\\third", 400);
+    dx::recordLauncherUse(uses, L"bad\ttarget", 500);
+    require(uses.size() == 3 && uses[0].count == 2 && uses[0].last == 300, "one app must be counted once, whatever its case");
+    require(dx::frequentTargets(uses, 2) == std::vector<std::wstring>{L"C:\\test\\first.lnk"}, "one opening is not often");
+    require(dx::latestTargets(uses) == std::vector<std::wstring>{L"shell:AppsFolder\\third", L"C:\\test\\first.lnk",
+        L"C:\\test\\二番目.lnk"}, "the latest app must come first");
+    require(dx::saveLauncherUsage(directory, uses), "could not save the usage list");
+    auto loaded = dx::loadLauncherUsage(directory);
+    require(loaded.size() == 3 && loaded[1].target == L"C:\\test\\二番目.lnk" && loaded[1].count == 1 && loaded[1].last == 200,
+        "the usage list changed on disk");
+    {
+        std::ofstream damaged(directory / dx::launcherUsageFile, std::ios::binary | std::ios::app);
+        damaged << "x\t1\ta\n0\t1\ta\n5\t\n3\t900\t\n\xff\n7\t800\tC:\\test\\last.lnk\n";
+    }
+    loaded = dx::loadLauncherUsage(directory);
+    require(loaded.size() == 4 && loaded.back().count == 7, "damaged lines must be left out, the rest read");
+    for (size_t i = 0; i < 200; ++i) dx::recordLauncherUse(loaded, L"app" + std::to_wstring(i), 1000 + i);
+    require(loaded.size() == dx::launcherUsageLimit && dx::latestTargets(loaded).front() == L"app199",
+        "the list is bounded and forgets the oldest");
+    require(dx::loadLauncherUsage({}).empty() && !dx::saveLauncherUsage({}, loaded), "no folder, no file");
+    require(dx::loadLauncherUsage(directory / "none").empty(), "a missing file is an empty list");
 }
 
 void checkWriteLoss(const dx::fs::path& directory) {

@@ -1,4 +1,7 @@
 #include "app/tool/launcher_layout.h"
+#include "app/tool/launcher_initials.h"
+#include "app/tool/launcher_motion.h"
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -75,5 +78,81 @@ int main() {
     require(twice.velocity==speed&&twice.position<120,"another notch keeps the place and the speed");
     twice.advance(240,1);
     require(std::abs(twice.velocity-speed)<speed*.5,"the speed does not jump with a new target");
+
+    // The search field and its actions, from the narrowest to the widest launcher at common scales.
+    for(const int dpi:{96,120,144,192}){
+        for(const int units:{460,850,1300}){
+            for(const bool folder:{false,true}){
+                const int width=MulDiv(units,dpi,96),height=MulDiv(365,dpi,96);
+                const auto chrome=dx::launcher::measureChrome(width,height,dpi,folder,true);
+                require(chrome.field.right<chrome.options.left&&chrome.options.right<chrome.mode.left&&
+                    chrome.mode.right<=width,"the actions stand beside the field, inside the window");
+                require(!folder||chrome.back.right<=chrome.field.left,"the back button stands before the field");
+                require(chrome.icon.right<=chrome.editLeft&&chrome.editLeft<chrome.editRight&&chrome.editRight<=chrome.clear.left&&
+                    chrome.clear.right<=chrome.field.right,"the text lies between the two symbols of the field");
+                require(chrome.field.bottom<=chrome.captionTop&&chrome.captionBottom<chrome.listTop&&
+                    chrome.listTop<chrome.listBottom&&chrome.listBottom<=height,
+                    "the rows follow one another and leave room for the list");
+                const auto bare=dx::launcher::measureChrome(width,height,dpi,folder,false);
+                require(bare.listTop<chrome.listTop&&!bare.captionTop,"a row that is not shown takes no room");
+            }
+        }
+    }
+
+    // Headings start a row of their own: 3 pinned, a folded section, and 7 more, three to a row.
+    auto parts=dx::launcher::measure(300,200,100,80,10,false);
+    parts.sections={{0,3,30},{3,0,30},{3,7,30}};
+    require(parts.totalHeight()==30+80+30+30+3*80,"headings and rows add up, a folded section keeps its heading");
+    require(parts.bounds(3,0).top==30+80+30+30&&parts.bounds(3,0).left==0,"a section starts in the first column");
+    require(parts.bounds(5,0).right==300&&parts.bounds(6,0).left==0,"rows are counted from the start of their section");
+    require(parts.first(0)==0&&parts.last(0)==6,"the rows in view reach across headings");
+    require(parts.first(110)==3&&parts.first(parts.maximum())<=6,"a row that has left is not in view");
+    require(parts.last(parts.maximum())==10,"the end reaches the final row");
+    for(int scroll=0;scroll<=parts.maximum();++scroll){
+        const auto first=parts.first(scroll),last=parts.last(scroll);
+        require(first<=last&&last-first<=parts.poolSize(),"the items in view fit the native pool");
+        for(size_t item=0;item<parts.count;++item){
+            const auto bounds=parts.bounds(item,scroll);
+            const bool visible=bounds.bottom>0&&bounds.top<parts.height;
+            require(!visible||(item>=first&&item<last),"every item in view has a tile");
+        }
+    }
+    require(parts.step(1,true)==std::optional<size_t>{4}&&parts.step(4,false)==std::optional<size_t>{1},
+        "up and down keep the column across headings");
+    require(parts.step(7,true)==std::optional<size_t>{9}&&!parts.step(9,true)&&!parts.step(2,false),
+        "a short row takes its last item, and the ends have no neighbour");
+    require(parts.reveal(9,0)==parts.maximum()&&parts.reveal(0,parts.maximum())==0,
+        "revealing shows the item, with its heading on the way up");
+    require(parts.rowStop(0,1)==110&&parts.rowStop(110,-1)==0,"one notch stops at the next heading or row");
+    require(parts.rowStop(parts.maximum(),1)==parts.maximum(),"the list does not pass its end");
+
+    using dx::launcher::initialGroup;
+    using dx::launcher::initialTitle;
+    const auto heading=[](const wchar_t* name){return initialTitle(initialGroup(name));};
+    require(heading(L"Acorn")==L"A"&&heading(L"zephyr")==L"Z"&&heading(L"Ｃｏｂａｌｔ")==L"C"&&heading(L"Éditeur")==L"E",
+        "letters group by their plain capital");
+    require(heading(L"7-Zip")==L"#"&&heading(L"#hashtag")==L"#"&&heading(L"")==L"#","digits and symbols share one group");
+    require(heading(L"あさがお")==L"あ"&&heading(L"ゲーム")==L"か"&&heading(L"ｽﾌﾟﾚｯﾄﾞ")==L"さ"&&heading(L"パス")==L"は"&&
+        heading(L"ゆき")==L"や"&&heading(L"ワープロ")==L"わ","kana group by their row, whatever the script or width");
+    require(heading(L"電卓")==L"漢字"&&heading(L"계산기")==L"その他","kanji and other scripts have their own groups");
+
+    using namespace dx::launcher;
+    const auto same=[](double a,double b){return std::abs(a-b)<1e-6;};
+    require(same(approach(0,1,hoverMs),1)&&same(approach(0,1,hoverMs/2),.5)&&same(approach(1,0,hoverMs),0),
+        "hover takes its duration both ways");
+    require(same(approach(1,2,pressMs),2)&&same(approach(0,2,hoverMs+pressMs),2)&&same(approach(2,0,pressMs+hoverMs/2),.5),
+        "press takes its own duration and a long frame carries over");
+    require(approach(0,1,0)==0&&approach(0,1,-5)==0&&approach(1,1,1000)==1&&approach(0,1,10000)==1,
+        "no time changes nothing and the target is not passed");
+    for(const double hertz:{60.,120.,144.,240.}){
+        double level=0;
+        for(double time=0;time+1000/hertz<=60;time+=1000/hertz)level=approach(level,1,1000/hertz);
+        const double frames=std::floor(60/(1000/hertz));
+        require(same(level,frames*(1000/hertz)/hoverMs),"the level follows the time, not the number of frames");
+    }
+    const double half=approach(0,1,hoverMs/2),back=approach(half,0,hoverMs/4);
+    require(same(back,.25)&&same(approach(back,1,hoverMs/4),.5),"a change of mind turns back from where it is");
+    require(same(fadeBar(0,1,scrollBarMs/2),.5)&&fadeBar(0,1,1000)==1&&fadeBar(1,0,1000)==0&&fadeBar(.5,1,0)==.5,
+        "the scroll bar fades with the time passed");
     return failures?1:0;
 }

@@ -8,13 +8,17 @@
 LuardexPluginTool.exe validate --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+LuardexPluginTool.exe pack --plugin-dir .\dist --out .\sample.luardex-plugin --json
+LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 ```
+
+`pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
 | 2 | 引数が不正 |
-| 3 | manifest、entry、API またはアプリの表示先が不適合 |
+| 3 | manifest、entry、API またはアプリの表示先が不適合。`pack` と `inspect` ではパッケージの拒否 |
 | 4 | 実行検証に失敗 |
 
 `validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render（`topbar` がある場合）、宣言したウィジェットの描画、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
@@ -73,6 +77,35 @@ plugin.widget = [&](std::wstring_view id, const luardex::JsonObject& settings) {
 plugin.widgetState = [&](std::wstring_view, bool shown) { if (!shown) stopTimer(); };
 ```
 
+### ランチャー検索
+
+`contributes` に `search`、`permissions` に `launcher:query` を書き、次の 2 つを指定します。四則演算、単位換算、コピーするコマンドの全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。 [仕様](plugin-protocol.md#ランチャー検索)
+
+```cpp
+plugin.search = [&](std::wstring_view query) {
+    luardex::Results results;
+    if (query == L"hello") results.add(L"hello", L"こんにちは", L"選ぶと記録します", L"例");
+    return results;
+};
+plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wstring(id)); };
+```
+
+`search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
+
+### クイックアクション
+
+manifest の `quickActions` に ID と名前を書き、`quickAction` で実行します。[公開契約](plugin-protocol.md#クイックアクション)
+
+```cpp
+plugin.quickAction = [&](std::wstring_view id) {
+    if (id != L"reset") return luardex::ActionResult{false, L"この操作はありません"};
+    counter = 0;
+    return luardex::ActionResult{true, L"戻しました"};
+};
+```
+
+3 秒以内に返してください。CLI の `smoke --quick-action reset` は 1 回実行して結果を表示します（指定しなければ実行しません）。
+
 ### バックグラウンドで状態を更新する例
 
 ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。
@@ -114,6 +147,24 @@ worker.request_stop();
 worker.join();
 return result;
 ```
+
+### 表示中だけ定期処理を動かす
+
+`sdk/cpp/luardex_refresher.h` の `luardex::Refresher` は、専用のスレッドで一定の間隔ごとに処理を呼びます。処理を省くと `invalidate` を送ります。`panelState` と `widgetState` で開始と停止を切り替え、何も表示していない間は動かさないでください。`start`、`every`、`stop` は `run()` の callback のスレッドから呼びます。間隔は 100 ms より短くなりません。
+
+callback の後ろでは本体の次の要求が待っているため、`start` と `stop` は実行中の処理の終了を待たずに戻ります。処理が使うハンドルなどは処理のスレッドだけで扱い、後始末は `stopped`（最後の処理の後に同じスレッドで呼びます）で行ってください。`Refresher` は、処理が使う物より後に宣言します。
+
+```cpp
+luardex::Refresher timer;
+plugin.widgetState = [&](std::wstring_view, bool shown) {
+    if (shown) timer.every(std::chrono::seconds(2), [&] { sample(); luardex::invalidate(); }, true);
+    else timer.stop();
+};
+```
+
+### 公式サンプル
+
+時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給の 6 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
 
 ## 配布物
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "graphics/capsule_motion.h"
+#include <functional>
 #include <span>
 
 namespace dx::ui {
@@ -22,7 +23,7 @@ enum class Glyph {
     search, workspaces, music, chart, clock, bell, controls, wallpaper, cloud, grid, wifi, bluetooth, sound,
     brightness, chevron, back, play, pause, previous, next, close, check, palette, settings, shield, info,
     apps, folder, battery, keyboard, pin, trash, plus, heart, monitor, minus, power,
-    droplet, ethernet, moon, chevronDown, chevronUp, bug
+    droplet, ethernet, moon, chevronDown, chevronUp, bug, list, muted, headphones, lock
 };
 struct Theme {
     COLORREF base,card,sidebar,text,quiet,line,accent,hover,raised,focus,track;
@@ -58,7 +59,33 @@ COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
+// The strength of a signal: the dot and as many of the three arcs as bars tells in color, the others in rest.
+void signal(HDC dc,RECT area,int bars,COLORREF color,COLORREF rest);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);
+// Draws the icon() and label() calls made by draw over one area in a single Direct2D pass. Binding, beginning
+// and ending a pass cost far more than a short text, so a control repainted every second draws its parts together.
+// draw may only call icon() and label(), on this DC and inside area: GDI output on the DC would be lost when the
+// pass ends, and passes do not nest. It runs again if the render target has to be recreated.
+void onePass(HDC dc,const RECT& area,const std::function<void()>& draw);
+// While one exists, label() notes the text and its place here instead of drawing it.
+struct LabelLog {
+    struct Entry {std::wstring text;RECT area;};
+    std::vector<Entry> entries;
+    POINT origin{}; // Where the coordinates being drawn in start.
+    LabelLog();
+    ~LabelLog();
+    LabelLog(const LabelLog&)=delete;
+    LabelLog& operator=(const LabelLog&)=delete;
+    static LabelLog* current();
+};
+// For drawing into a bitmap of its own that stands for a part of the window.
+struct LabelOrigin {
+    POINT previous{};
+    explicit LabelOrigin(const RECT& part);
+    ~LabelOrigin();
+    LabelOrigin(const LabelOrigin&)=delete;
+    LabelOrigin& operator=(const LabelOrigin&)=delete;
+};
 // Sizes as label() draws them. textSize wraps at wrapWidth, or measures one line when it is 0.
 SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth=0);
 int textWidth(std::wstring_view value,HFONT font);

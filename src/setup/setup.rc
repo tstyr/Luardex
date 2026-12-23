@@ -1,0 +1,22 @@
+// The installer's dialog. What it installs is embedded by the payload.rc that the build writes.
+#pragma code_page(65001)
+#include <windows.h>
+#include "setup/resource.h"
+
+LANGUAGE 17, 1
+
+IDD_INSTALL DIALOGEX 0, 0, 264, 130
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Luardex のインストール"
+FONT 9, "Yu Gothic UI"
+BEGIN
+    LTEXT "インストール先(&D):", -1, 10, 9, 244, 10
+    EDITTEXT IDC_DIRECTORY, 10, 21, 194, 14, ES_AUTOHSCROLL
+    PUSHBUTTON "参照(&B)...", IDC_BROWSE, 208, 21, 46, 14
+    AUTOCHECKBOX "スタートメニューに登録する(&S)", IDC_START_MENU, 10, 43, 244, 11
+    AUTOCHECKBOX "デスクトップにショートカットを作る(&K)", IDC_DESKTOP, 10, 57, 244, 11
+    AUTOCHECKBOX "サインインしたときに自動で起動する(&A)", IDC_AUTOSTART, 10, 71, 244, 11
+    AUTOCHECKBOX "インストールの後に起動する(&L)", IDC_LAUNCH, 10, 85, 244, 11
+    DEFPUSHBUTTON "インストール", IDOK, 140, 108, 56, 14
+    PUSHBUTTON "キャンセル", IDCANCEL, 200, 108, 54, 14
+END

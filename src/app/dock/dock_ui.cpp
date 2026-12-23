@@ -415,6 +415,7 @@ void App::contextDock(int at) {
 }
 void App::closePreview() {
     dockUi.previewDue=0;
+    dockUi.previewHeld={};
     if(bar)KillTimer(bar,dockPreviewTimer);
     hideTip(dockTip);
     if(previewImage&&IsWindowVisible(previewImage))ShowWindow(previewImage,SW_HIDE);
@@ -431,7 +432,7 @@ bool App::overDockPreview(POINT point) const {
     if (slot < 0 || static_cast<size_t>(slot) >= dockChildren.size()) return false;
     RECT bounds{}, anchor{};
     return GetWindowRect(preview, &bounds) && GetWindowRect(dockChildren[slot], &anchor) &&
-        dockPreviewContains(bounds, anchor.top, point);
+        (dockPreviewContains(bounds, anchor.top, point) || dockPreviewContains(dockUi.previewHeld, anchor.top, point));
 }
 bool App::pressingDockPreview() const {
     const auto captured = GetCapture();
@@ -477,9 +478,9 @@ void App::dockPreviewCommand(HWND control) {
 std::vector<HWND> App::dockPreviewWindows() const {
     std::vector<HWND> result;
     if(dockUi.hovered<=0||static_cast<size_t>(dockUi.hovered)>dockItems.size())return result;
-    // A minimized window has no picture to show.
+    // DWM keeps the last picture of a minimized window, or stands in its icon if it was never shown.
     for(const auto hwnd:dockItems[dockUi.hovered-1].windows)
-        if(IsWindowVisible(hwnd)&&!IsIconic(hwnd))result.push_back(hwnd);
+        if(IsWindowVisible(hwnd))result.push_back(hwnd);
     // The Dock lists windows by Z-order. Those on the open preview keep their places when it changes.
     std::stable_sort(result.begin(),result.end(),[&](HWND a,HWND b){
         return std::find(previewWindows.begin(),previewWindows.end(),a)<
@@ -492,11 +493,18 @@ void App::showDockPreview() {
     RECT anchor{};
     if(!GetWindowRect(dockChildren[dockUi.hovered],&anchor))return;
     auto windows=dockPreviewWindows();
+    POINT cursor{};
+    RECT held{};
+    if(GetCursorPos(&cursor)&&overDockPreview(cursor)&&GetWindowRect(preview,&held))
+        UnionRect(&held,&held,&dockUi.previewHeld);
     closePreview();
     previewWindows=std::move(windows);
     dockTip.lines[0]=windowText(dockChildren[dockUi.hovered]);
     const int centerX=anchor.left+width(anchor)/2;
-    if(showPreviewTiles(centerX,anchor.top))return;
+    if(showPreviewTiles(centerX,anchor.top)){
+        dockUi.previewHeld=held;
+        return;
+    }
     placeTip(dockTip,centerX,anchor.top-p(tooltipHeight)-p(13),width(screen.rcMonitor)-2*p(9));
 }
 bool App::showPreviewTiles(int centerX,LONG anchorTop) {
@@ -631,6 +639,11 @@ void App::updateDockHover() {
             }
         }
     }
+    RECT bounds{}, anchor{};
+    if (!IsRectEmpty(&dockUi.previewHeld) && dockUi.hovered >= 0 &&
+        static_cast<size_t>(dockUi.hovered) < dockChildren.size() &&
+        GetWindowRect(preview, &bounds) && GetWindowRect(dockChildren[dockUi.hovered], &anchor))
+        dockUi.previewHeld = dockPreviewHeld(dockUi.previewHeld, bounds, anchor.top, point);
     if (at < 0 && (overDockPreview(point) || pressingDockPreview())) return;
     if (reachingDockPreview(at, point)) return;
     hoverDock(at);

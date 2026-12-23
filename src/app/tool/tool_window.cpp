@@ -26,6 +26,7 @@ void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
+        askGridSources(); // Closing cancelled the file search.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -37,8 +38,10 @@ void App::showTool(Tool type) {
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
+    endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridCategorized=false;gridFileQuery.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");
@@ -89,7 +92,12 @@ void App::showTool(Tool type) {
 
 void App::closeTool() {
     if(!tool||toolClosing)return;
+    KillTimer(bar,searchTimer);
+    endPluginSearch();
+    // Nobody will see what is still being searched.
+    if(!gridFileQuery.empty()){requestFiles({});gridFileQuery.clear();}
     endToolFade();
+    endGridFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(toolType==Tool::apps){
         if(!gridMotionEnabled()){DestroyWindow(tool);return;}
@@ -126,7 +134,7 @@ void App::startLauncherMotion() {
 void App::animateLauncher() {
     if(!launcherStarted)return;
     const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
-    const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
+    const double duration=(toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
     const double progress=age.count()*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
     launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
@@ -210,14 +218,16 @@ void App::buildTool() {
     }
     settingsRows.clear();settingsLinks.clear();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
-    gridButtons.clear();gridRecentButtons.fill(nullptr);
+    gridButtons.clear();gridHeadings.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
-    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
+    stopLauncherFades();
+    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
-    toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
+    // The launcher has no close button: Esc and a click elsewhere close it.
+    if(toolType!=Tool::apps)toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
     if(toolType==Tool::settings) {
         buildSettings();
         if(settingsBody.window){
@@ -239,10 +249,13 @@ void App::buildTool() {
         find=child(tool,L"EDIT",L"",setting+90,62,27,w-126,32,WS_TABSTOP|ES_AUTOHSCROLL);
         SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
+        SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
+        nameControl(find,L"検索");
         toolChildren.push_back(find);
         toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         SetWindowSubclass(toolList,scrollSkin,0,0);
+        nameControl(toolList,L"検索結果");
         SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
         toolChildren.push_back(toolList);
         indexApps();fillResults();
@@ -302,9 +315,17 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto isHover=paint.hover;
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
-    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId)){
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),c.hover,focused?c.focus:CLR_INVALID);
-        paint.centered(id==gridBackId?Glyph::back:Glyph::close,p(17),tint);return true;
+    if(toolType==Tool::apps&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
+        if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
+        const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
+        const auto under=id==gridClearId?c.card:launcherBackground();
+        if(level>0||focused)ui::card(dc,cardBox,p(9),level>0?launcherFace(under,level):CLR_INVALID,
+            focused?c.focus:CLR_INVALID);
+        const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
+            cfg.launcherList?Glyph::grid:Glyph::list;
+        // The accent says that the list is narrowed or reordered.
+        const bool active=id==gridOptionsId&&(gridFilter!=launcher::Filter::all||gridOrder!=launcher::Order::name);
+        paint.centered(glyph,p(id==gridClearId?14:17),active?c.accent:tint);return true;
     }
     if(id==setting+98){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);

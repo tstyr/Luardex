@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
+#include "luardex_version.h"
 
 namespace dx {
 namespace {
@@ -89,6 +90,7 @@ struct App::SettingsPageBuilder {
     void sliderRow(const wchar_t* name,int id,int low,int high,int value,const wchar_t* unit) {
         auto control=app.child(body,TRACKBAR_CLASSW,name,setting+id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(control,sliderSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+        nameControl(control,name);
         SendMessageW(control,TBM_SETRANGE,TRUE,MAKELPARAM(low,high));
         SendMessageW(control,TBM_SETPOS,TRUE,value);
         add(48,SettingsColumns::slider,true,{label(name),control,label(std::to_wstring(value)+unit,true,setting+id+10)});
@@ -97,10 +99,15 @@ struct App::SettingsPageBuilder {
     void launcherSettings() {
         group(L"表示");
         toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
-        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
         sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
         sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
         sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
+        group(L"アプリ一覧の区分");
+        toggle(L"お気に入り",launcherPinnedSetting,app.cfg.launcherPinned);
+        toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
+        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
+        toggle(L"すべてのアプリ",launcherAllSetting,app.cfg.launcherAll);
+        change(L"アプリを開いた記録",L"消去",launcherForgetSetting);
         group(L"動き");
         toggle(L"開閉アニメーション",launcherMotionSetting,app.cfg.launcherMotion);
         toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);
@@ -117,6 +124,8 @@ struct App::SettingsPageBuilder {
         change(L"現在の設定を保存",L"エクスポート",3);
         change(L"保存済みの設定を読み込む",L"インポート",4);
         change(L"機能と外観",L"初期化する",5);
+        group(L"アプリの終了");
+        change(L"Luardex",L"終了",30);
     }
 
     void appearance() {
@@ -235,6 +244,7 @@ struct App::SettingsPageBuilder {
     void shortcuts() {
         group(L"キーボード操作");
         note(L"アプリ検索　　Ctrl + Alt + Space");
+        note(L"アプリ一覧　　矢印で移動、Enter で開く、Ctrl + F で検索、Esc で戻る・閉じる");
         note(L"タスクバー復旧　　Ctrl + Alt + Shift + F12");
     }
 
@@ -251,7 +261,6 @@ struct App::SettingsPageBuilder {
         note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
         group(L"診断");
         change(L"ログと設定の保存先",L"フォルダーを開く",29);
-        change(L"Luardex",L"終了",30);
     }
 
     void debug() {
@@ -268,8 +277,89 @@ struct App::SettingsPageBuilder {
 
     void about() {
         group(L"バージョン");
-        note(L"Luardex v0.1.0-alpha.6");
+        note(L"Luardex v" LUARDEX_VERSION_WIDE);
         note(L"Windows 11 x64");
+        updates();
+    }
+
+    // What LuardexUpdater last saw, and the commands that start it.
+    void updates() {
+        using update::State;
+        const auto report=app.currentUpdateStatus();
+        const bool installed=app.updatesInstalled(),running=app.updater||updaterRunning();
+        app.updatePageState=report.state;
+        app.updatePageRunning=running;
+        if(running&&!app.updater&&!SetTimer(app.bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
+        group(L"更新");
+        if(!installed){
+            note(L"この版は自動で更新できません。インストーラーで入れた版で使えます。");
+            change(L"配布ページ",L"開く",updatePageSetting);
+            return;
+        }
+        const auto preferences=update::loadPreferences(dataPath());
+        note(L"最新の版 "+(report.latest.empty()?std::wstring(L"未確認"):L"v"+report.latest)+
+            L"\n最終確認 "+checkedTime(report.checkedAt));
+        add(56,SettingsColumns::single,true,{label(app.updateProgressText(report),true,setting+updateProgressLabel)});
+        const auto installedVersion=update::parseVersion(LUARDEX_VERSION_WIDE);
+        const auto latest=update::parseVersion(report.latest);
+        const bool newer=installedVersion&&latest&&update::compareVersions(*latest,*installedVersion)>0;
+        if(running){
+            if(report.state==State::downloading||report.state==State::checking)
+                change(L"実行中の処理",L"キャンセル",updateCancelSetting);
+        }else{
+            change(L"更新の確認",report.state==State::failed?L"再試行":L"確認する",updateCheckSetting);
+            if(newer&&report.installable){
+                if(report.state==State::ready)change(L"Luardex を終了して適用",L"適用する",updateApplySetting);
+                else change(L"新しい版の取得",L"ダウンロード",updateDownloadSetting);
+            }
+            const auto previous=app.installedPreviousVersion();
+            if(!previous.empty())change((L"v"+previous+L" に戻す").c_str(),L"戻す",updateRollbackSetting);
+        }
+        change(L"配布ページ",L"開く",updatePageSetting);
+        if(!report.notes.empty()){
+            group(L"リリースノート");
+            releaseNotes(report.notes);
+        }
+        group(L"更新の設定");
+        choice(L"更新チャンネル",updateChannelName(static_cast<int>(preferences.channel)),updateChannelChoice);
+        toggle(L"起動時に更新を確認",updateStartupSetting,preferences.checkAtStartup);
+        toggle(L"見つけた版を自動でダウンロード",updateAutoSetting,preferences.autoDownload);
+        toggle(L"新しい版を通知",updateNotifySetting,preferences.notify);
+    }
+
+    static std::wstring checkedTime(long long seconds) {
+        if(seconds<=0)return L"未確認";
+        const unsigned long long ticks=(static_cast<unsigned long long>(seconds)+11644473600ull)*10000000ull;
+        const FILETIME time{static_cast<DWORD>(ticks),static_cast<DWORD>(ticks>>32)};
+        SYSTEMTIME utc{},local{};
+        if(!FileTimeToSystemTime(&time,&utc)||!SystemTimeToTzSpecificLocalTime(nullptr,&utc,&local))return L"不明";
+        wchar_t text[40]{};
+        swprintf_s(text,L"%04u/%02u/%02u %02u:%02u",local.wYear,local.wMonth,local.wDay,local.wHour,local.wMinute);
+        return text;
+    }
+
+    // Plain text, the first few lines: the whole of it is on the release page.
+    void releaseNotes(const std::wstring& notes) {
+        std::wstring shown;
+        int lines=0;
+        size_t at=0;
+        while(at<notes.size()&&lines<8){
+            const auto end=notes.find(L'\n',at);
+            auto line=notes.substr(at,end==std::wstring::npos?std::wstring::npos:end-at);
+            at=end==std::wstring::npos?notes.size():end+1;
+            // The marks of Markdown headings, lists and code say nothing here.
+            line.erase(std::remove(line.begin(),line.end(),L'`'),line.end());
+            while(!line.empty()&&(line.back()==L'\r'||line.back()==L' '))line.pop_back();
+            while(!line.empty()&&(line.front()==L'#'||line.front()==L' '))line.erase(0,1);
+            if(line.starts_with(L"- ")||line.starts_with(L"* "))line.replace(0,2,L"・");
+            if(line.empty())continue;
+            if(line.size()>90)line=line.substr(0,89)+L"…";
+            if(!shown.empty())shown+=L'\n';
+            shown+=line;
+            lines+=line.size()>45?2:1;
+        }
+        if(at<notes.size()){shown+=L"\n…";++lines;}
+        note(shown,18+17*lines);
     }
 
     void pluginSettings(const PluginManifest& manifest) {
@@ -344,40 +434,72 @@ struct App::SettingsPageBuilder {
         const auto folder=pluginFolder();
         const auto found=folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
         const auto running=app.plugins?app.plugins->status():std::vector<PluginStatus>{};
-        const auto listed=[&](const std::wstring& id){
-            return std::find(app.pluginRows.begin(),app.pluginRows.end(),id)!=app.pluginRows.end();
+        const auto installed=[&](const std::wstring& id){
+            return std::any_of(found.begin(),found.end(),
+                [&](const PluginManifestResult& result){return result.manifest&&result.manifest->id==id;});
         };
+        const auto matches=[&](const std::wstring& name,const std::wstring& id){
+            return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
+        };
+        if(!found.empty()||!app.pluginFilter.empty()){
+            const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
+            SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
+            add(49,SettingsColumns::action,true,{field,action(L"絞り込む",pluginFilterApply)});
+        }
         const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
+            bool stopped=false; // By the user, with the button below.
             if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
             if(on){
                 state=L"起動中";
                 for(const auto& plugin:running){
                     if(plugin.id!=id)continue;
                     if(plugin.state==PluginState::running)state=L"実行中";
-                    if(plugin.state==PluginState::failed)state=L"停止しました: "+plugin.error;
+                    if(plugin.state==PluginState::idle)state=L"待機中（操作すると起動します）";
+                    stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
+                    if(plugin.state==PluginState::failed)
+                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
                 }
             }
             toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
-            if(on)change(L"対象のプラグイン",L"再起動",pluginRestart+static_cast<int>(app.pluginRows.size()));
-            const int editId=pluginEdit+static_cast<int>(app.pluginRows.size());
+            const int number=static_cast<int>(app.pluginRows.size());
+            const int editId=pluginEdit+number;
             app.pluginRows.push_back(id);
             note(state+L"\n"+id,52);
+            if(on&&app.plugins){
+                std::wstring figures;
+                for(const auto& usage:app.plugins->usage())if(usage.id==id)figures=describePluginUsage(usage);
+                add(52,SettingsColumns::single,true,{label(figures,true,setting+pluginUsageText+number)});
+                if(stopped)change(L"対象のプラグイン",L"再起動",pluginRestart+number);
+                else add(49,SettingsColumns::equal,true,{action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                // Measured only while this page is shown; the timer ends both when it is not.
+                app.plugins->setMonitoring(true);
+                SetTimer(app.bar,pluginUsageTimer,1000,nullptr);
+            }
             if(manifest&&manifest->settings){
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else change(name.c_str(),L"個別設定",editId);
             }
             if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
+            // One that is on has to be turned off first: its files are in use.
+            if(!on&&manifest)change(L"導入したファイル",L"削除",pluginRemove+number);
         };
         for(const auto& result:found)
-            if(result.manifest)row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
+            if(result.manifest&&matches(result.manifest->name,result.manifest->id))
+                row(result.manifest->name+L" "+result.manifest->version,result.manifest->id,&*result.manifest);
         // Turned on but no longer there: listed so that it can be turned off.
-        for(const auto& id:app.cfg.plugins)if(!listed(id))row(id,id);
+        for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
+        const bool none=app.pluginRows.empty();
+        if(!app.deskWidgets.empty())change(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         for(const auto& result:found)
             if(!result.manifest)note(result.folder.filename().wstring()+L"\n"+result.error,52);
-        if(found.empty())note(L"まだありません。1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
+        if(found.empty())note(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
+        else if(none&&!app.pluginFilter.empty())note(L"一致するプラグインはありません。",32);
+        group(L"追加と削除");
+        change(L"パッケージ（.luardex-plugin）",L"追加",pluginAdd);
+        note(L"削除と入れ替えは、そのプラグインを無効にしてから行います。",32);
         group(L"置き場所");
         change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
         change(L"一覧の更新",L"再読み込み",pluginReload);
@@ -395,16 +517,20 @@ void App::buildSettings() {
     if(!settingsBody.window||!settingsNav.window)return;
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
-    if(page!=pluginsPage)pluginEditId.clear();
+    if(page!=pluginsPage){
+        pluginEditId.clear();
+        pluginFilter.clear();
+    }
     if(pluginEditId.empty())pluginEditWidget.clear();
     settingsBuiltPage=page;
-    settingsRows.clear();settingsLinks.clear();
+    settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
     find=child(tool,L"EDIT",L"",setting+90,40,55,145,30,WS_TABSTOP|ES_AUTOHSCROLL);
     toolChildren.push_back(find);
     SendMessageW(find,EM_SETCUEBANNER,FALSE,reinterpret_cast<LPARAM>(settingsSearchCue));
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
+    nameControl(find,settingsSearchCue);
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
     for(int i=0;i<settingsPageCount();++i)
@@ -508,7 +634,7 @@ void App::layoutSettings() {
         inSection=row.grouped;
         for(size_t i=0;i<row.controls.size();++i) {
             const auto control=row.controls[i];
-            const bool framed=control==gameEdit||control==ruleEdit||control==cityEdit;
+            const bool framed=control==gameEdit||control==ruleEdit||control==cityEdit||control==pluginFilterEdit;
             const auto cell=ui::settingsCell(layout,static_cast<int>(i),framed,rowMetrics);
             if(framed)moveEdit(control,left+cell.x,y+cell.y,cell.width,p(settingsFieldPadding));
             else move(control,left+cell.x,y+cell.y,cell.width,cell.height);
@@ -547,7 +673,7 @@ void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
 }
 
 bool App::focusSettingsEditAt(HWND parent,POINT point) const {
-    for(auto edit:{find,gameEdit,ruleEdit,cityEdit}){
+    for(auto edit:{find,gameEdit,ruleEdit,cityEdit,pluginFilterEdit}){
         if(!edit||GetParent(edit)!=parent)continue;
         const auto frame=settingsEditFrame(edit);
         if(PtInRect(&frame,point)){SetFocus(edit);return true;}
@@ -900,7 +1026,7 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
             for(const auto& section:pane.sections)if(RectVisible(output,&section))ui::card(output,section,p(11),c.card);
             for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,c.line);
             if(window==settingsBody.window)
-                for(auto edit:{gameEdit,ruleEdit,cityEdit})drawSettingsEdit(output,edit,c);
+                for(auto edit:{gameEdit,ruleEdit,cityEdit,pluginFilterEdit})drawSettingsEdit(output,edit,c);
             auto track=settingsScrollTrack(pane);
             if(!IsRectEmpty(&track)){
                 InflateRect(&track,-p(4),0);
@@ -964,6 +1090,8 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
 
 LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_GETOBJECT)
+        if(const auto answer=reinterpret_cast<App*>(context)->answerAutomation(hwnd,w,l))return *answer;
     if(msg==WM_PAINT){
         auto& app=*reinterpret_cast<App*>(context);
         auto& pane=app.settingsBody;
@@ -1017,7 +1145,7 @@ LRESULT CALLBACK App::settingsSearchSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UI
         else paint(dc);
         return 0;
     }
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingsSearchSkin,key);
+    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsSearchSkin,key);}
     return DefSubclassProc(hwnd,msg,w,l);
 }
 

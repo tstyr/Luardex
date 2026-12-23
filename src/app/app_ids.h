@@ -29,27 +29,45 @@ inline constexpr UINT slideFinished=WM_APP+23, radiosReady=WM_APP+24, filesReady
 inline constexpr UINT appbarMessage = WM_APP + 20, appsReady = WM_APP + 21, restoreMessage = WM_APP + 22;
 inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayAppsReady=WM_APP+30, toolFadeReady=WM_APP+32;
 inline constexpr UINT pluginsReady=WM_APP+33;
+inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
+inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36;
+// healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
+inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
+inline constexpr UINT wallpaperFound=WM_APP+37;
 inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTimer=4, saveTimer=5, frameTimer=6, searchTimer=7, exerciseTimer=8, toolTimer=9, dockTimer=10, mediaTimer=11;
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
-inline constexpr int gridBackId=setting+95, gridClearId=680, gridFilterId=681,
-    gridOrderId=682, gridModeId=683, gridScrollId=684, gridRecentId=700;
+inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
+    gridModeId=683, gridScrollId=684;
+// The headings of the launcher's sections, in its viewport below the ids of the tiles.
+inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
+inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
+// updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
+inline constexpr UINT_PTR updateTimer=40, updateStartTimer=41, updateNoticeTimer=42;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
 inline constexpr wchar_t segmentRow[]=L"DesktopExtension.SegmentRow", segmentPlace[]=L"DesktopExtension.Segment",
     segmentChosen[]=L"DesktopExtension.SegmentChosen";
 inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launcherMotionSetting=222,
     launcherSmoothSetting=223, launcherFavoritesSetting=224, launcherIconSetting=240,
     launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;
+inline constexpr int launcherPinnedSetting=225, launcherFrequentSetting=226, launcherAllSetting=227,
+    launcherForgetSetting=228;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
+// Adding from a package file, the field that narrows the list, and removing one of the listed.
+inline constexpr int pluginAdd=73, pluginFilterField=74, pluginFilterApply=75, pluginRemove=1024;
 // Top bar buttons for plugin items. The bar's ids 1..9 are the built-in modules.
 inline constexpr int pluginEdit=760,pluginSave=792,pluginCloseEditor=793,pluginValue=800;
 // One per widget listed on the plugin page: put it on the desktop, show it there, edit its own settings.
 inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEdit=924, pluginWidgetRowLimit=32;
+inline constexpr int pluginWidgetArrange=956;
+// Stopping one plugin, and the text of what each uses; pluginListLimit rows each.
+inline constexpr int pluginStop=960, pluginUsageText=992;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66;
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
@@ -57,6 +75,11 @@ inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;
+// Settings commands of the updates part of the about page, updateFirstSetting..updateLastSetting.
+inline constexpr int updateCheckSetting=260, updateDownloadSetting=261, updateApplySetting=262,
+    updateCancelSetting=263, updateRollbackSetting=264, updatePageSetting=265, updateChannelChoice=266,
+    updateStartupSetting=267, updateAutoSetting=268, updateNotifySetting=269, updateProgressLabel=270;
+inline constexpr int updateFirstSetting=updateCheckSetting, updateLastSetting=updateNotifySetting;
 
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;
@@ -65,8 +88,11 @@ inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, tr
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int controlWallpaper=23;
+inline constexpr int wallpaperTabFirst=47; // Three of them.
 inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that open a Windows settings page.
+inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
+inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int weatherEarlier=28,weatherLater=29;
-inline constexpr int mediaSourceButton=22;
+inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";
 } // namespace dx

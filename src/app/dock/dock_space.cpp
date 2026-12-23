@@ -9,6 +9,11 @@ bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point) {
     return PtInRect(&preview, point) != FALSE;
 }
 
+RECT dockPreviewHeld(RECT held, RECT preview, LONG anchorTop, POINT point) {
+    if (dockPreviewContains(preview, anchorTop, point) || !dockPreviewContains(held, anchorTop, point)) return {};
+    return held;
+}
+
 bool dockPreviewAhead(RECT preview, POINT from, POINT point) {
     if (IsRectEmpty(&preview) || point.y >= from.y || point.y < preview.bottom) return false;
     const double reach = static_cast<double>(from.y - preview.bottom) / (from.y - point.y);

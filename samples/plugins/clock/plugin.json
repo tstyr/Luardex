@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.clock",
+  "name": "時計",
+  "version": "1.0.0",
+  "entry": "LuardexClockPlugin.exe",
+  "contributes": ["widget"],
+  "requires": ["widget", "native-ui"],
+  "permissions": [],
+  "widgets": [
+    {
+      "id": "clock",
+      "name": "時計",
+      "width": 240,
+      "height": 112,
+      "settings": {
+        "schemaVersion": 1,
+        "fields": [
+          {"key": "seconds", "label": "秒を表示", "type": "boolean", "default": false},
+          {"key": "hour24", "label": "24 時間表示", "type": "boolean", "default": true},
+          {"key": "date", "label": "日付を表示", "type": "boolean", "default": true}
+        ]
+      }
+    }
+  ]
+}

@@ -45,7 +45,9 @@ void App::settingsCommand(int id,int event) {
     if((id>=90&&id<=93)||!buttonPressed(event))return;
     // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
     const int wasToggle=settingToggleState(id);
-    if(page==launcherPage&&id>=launcherListSetting&&id<=launcherFavoritesSetting){
+    if(page==aboutPage&&id>=updateFirstSetting&&id<=updateLastSetting){updateCommand(id,wasToggle);return;}
+    if(page==launcherPage&&id>=launcherListSetting&&id<=launcherForgetSetting){
+        if(id==launcherForgetSetting){forgetLauncherUses();return;}
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
             if(tool&&toolType==Tool::apps){
@@ -57,6 +59,9 @@ void App::settingsCommand(int id,int event) {
         }
         if(id==launcherListSetting)cfg.launcherList=!cfg.launcherList;
         if(id==launcherRecentSetting)cfg.launcherRecent=!cfg.launcherRecent;
+        if(id==launcherPinnedSetting)cfg.launcherPinned=!cfg.launcherPinned;
+        if(id==launcherFrequentSetting)cfg.launcherFrequent=!cfg.launcherFrequent;
+        if(id==launcherAllSetting)cfg.launcherAll=!cfg.launcherAll;
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
@@ -288,6 +293,7 @@ void App::selectSettingChoice(int optionIndex) {
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
+    case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
     default:return;
     }
     SettingsChange change;
@@ -382,7 +388,7 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
 bool App::handleWallpaperSettings(int id,SettingsChange& change) {
     switch(id){
     case 18:addWallpaper(tool);return true;
-    case 19:cfg.video.clear();startVideo({});refreshWallpaperTint();change.changed=true;break;
+    case 19:stopVideo();change.changed=true;break;
     case 20:cfg.saver=!cfg.saver;change.changed=true;break;
     case 21:cfg.game=filename(windowText(gameEdit));cfg.keepPlaying=filename(windowText(ruleEdit));change.changed=true;break;
     case 53:case 54:galleryPage+=id==53?-1:1;galleryChoice=-1;buildTool();return true;

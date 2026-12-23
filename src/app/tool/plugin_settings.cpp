@@ -1,5 +1,7 @@
 #include "app/app.h"
-#include "plugins/widget_place.h"
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <iphlpapi.h>
 
 namespace dx {
 void App::syncPlugins() {
@@ -12,17 +14,110 @@ void App::syncPlugins() {
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
         plugins->setTheme({lightTheme(),contrast,palette().accent});
+        sendPluginMedia();
+        sendPluginPower();
+        sendPluginDisplay();
     }
     plugins->setEnabled(cfg.plugins);
     deskPlugins.reset();
     syncDeskWidgets();
 }
 
+void App::sendPluginMedia() {
+    if(plugins)plugins->setMedia({snapshot.media.playing,snapshot.media.title,snapshot.media.artist});
+}
+
+void App::sendPluginPower() {
+    if(!plugins)return;
+    SYSTEM_POWER_STATUS status{};
+    PluginPower power{L"unknown",-1,pluginResumes};
+    if(GetSystemPowerStatus(&status)){
+        if(status.ACLineStatus<2)power.source=status.ACLineStatus?L"ac":L"battery";
+        if(status.BatteryFlag!=255&&!(status.BatteryFlag&128)&&status.BatteryLifePercent!=255)
+            power.percent=status.BatteryLifePercent;
+    }
+    plugins->setPower(std::move(power));
+}
+
+void App::sendPluginDisplay() {
+    if(!plugins)return;
+    plugins->setDisplay({GetSystemMetrics(SM_CMONITORS),static_cast<int>(screen.rcMonitor.right-screen.rcMonitor.left),
+        static_cast<int>(screen.rcMonitor.bottom-screen.rcMonitor.top),MulDiv(dpi,100,96)});
+}
+
+void App::sendPluginApps() {
+    if(!plugins||!plugins->wantsApps())return;
+    plugins->setApps(tracker.programs());
+}
+
+void App::watchPluginNetwork() {
+    const bool wanted=plugins&&!exiting&&plugins->wantsNetwork();
+    if(!wanted){
+        if(pluginNetworkWatch){CancelMibChangeNotify2(pluginNetworkWatch);pluginNetworkWatch=nullptr;}
+        return;
+    }
+    if(!pluginNetworkWatch){
+        const auto error=NotifyNetworkConnectivityHintChange([](PVOID context,NL_NETWORK_CONNECTIVITY_HINT){
+            PostMessageW(static_cast<HWND>(context),pluginNetworkReady,0,0);
+        },bar,FALSE,&pluginNetworkWatch);
+        if(error!=NO_ERROR){ // The state is then read whenever a plugin changes.
+            pluginNetworkWatch=nullptr;
+            log(L"Network changes are not watched: "+std::to_wstring(error));
+        }
+    }
+    // Plugins redraw far more often than they start: a held value is kept up to date by the report.
+    if(!pluginNetworkWatch||plugins->needsNetwork())sendPluginNetwork();
+}
+
+void App::sendPluginNetwork() {
+    if(!plugins||!plugins->wantsNetwork())return;
+    NL_NETWORK_CONNECTIVITY_HINT hint{};
+    PluginNetwork network{L"unknown",false};
+    if(GetNetworkConnectivityHint(&hint)==NO_ERROR){
+        switch(hint.ConnectivityLevel){
+        case NetworkConnectivityLevelHintNone:network.connectivity=L"none";break;
+        case NetworkConnectivityLevelHintLocalAccess:network.connectivity=L"local";break;
+        case NetworkConnectivityLevelHintInternetAccess:network.connectivity=L"internet";break;
+        case NetworkConnectivityLevelHintConstrainedInternetAccess:network.connectivity=L"constrained";break;
+        default:break;
+        }
+        network.metered=hint.ConnectivityCost==NetworkConnectivityCostHintFixed||
+            hint.ConnectivityCost==NetworkConnectivityCostHintVariable||hint.OverDataLimit||hint.Roaming;
+    }
+    plugins->setNetwork(std::move(network));
+}
+
+void App::sendPluginForeground() {
+    if(!plugins||!plugins->wantsForeground())return;
+    const auto window=GetForegroundWindow();
+    DWORD pid{};
+    if(window)GetWindowThreadProcessId(window,&pid);
+    if(!pid||pid==GetCurrentProcessId())return; // Luardex's own windows are not another program.
+    if(window!=pluginForegroundWindow||pid!=pluginForegroundPid){
+        pluginForegroundWindow=window;
+        pluginForegroundPid=pid;
+        pluginForegroundApp=fs::path(processPath(window)).filename().wstring();
+    }
+    plugins->setForeground(pluginForegroundApp);
+}
+
+std::vector<PluginQuickAction> App::pluginQuickActions() const {
+    return plugins?plugins->quickActions():std::vector<PluginQuickAction>{};
+}
+
+void App::runPluginQuickAction(const std::wstring& plugin,const std::wstring& action) {
+    if(plugins)plugins->runQuickAction(plugin,action);
+}
+
 void App::pluginsChanged() {
     if(!plugins)return;
+    sendPluginForeground(); // One that has just started is told what is in front.
+    if(plugins->needsApps())sendPluginApps(); // Later changes come with the windows.
+    watchPluginNetwork();
     auto next=plugins->status();
     for(const auto& plugin:next)
-        if(plugin.state==PluginState::failed&&std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
+        if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&
+            std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
             log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
@@ -31,9 +126,28 @@ void App::pluginsChanged() {
     updatePluginItems();
     updatePluginPanel();
     updateDeskWidgets();
+    refreshPluginSearch();
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 
+void App::updatePluginUsage() {
+    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
+    if(!shown||!plugins||!settingsBody.window){
+        KillTimer(bar,pluginUsageTimer);
+        if(plugins)plugins->setMonitoring(false);
+        return;
+    }
+    for(const auto& usage:plugins->usage()){
+        const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
+        if(row==pluginRows.end())continue;
+        const HWND text=GetDlgItem(settingsBody.window,
+            setting+pluginUsageText+static_cast<int>(row-pluginRows.begin()));
+        const auto value=describePluginUsage(usage);
+        if(!text||windowText(text)==value)continue; // Unchanged figures are not drawn again.
+        SetWindowTextW(text,value.c_str());
+        InvalidateRect(text,nullptr,TRUE);
+    }
+}
 bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginOpenFolder){
         const auto folder=pluginFolder();
@@ -53,6 +167,21 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
+    if(id==pluginAdd){
+        addPluginPackage();
+        return true;
+    }
+    if(id==pluginFilterApply){
+        if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
+            pluginFilter=windowText(control);
+        buildTool();
+        return true;
+    }
+    const int removeRow=id-pluginRemove;
+    if(removeRow>=0&&removeRow<static_cast<int>(pluginRows.size())){
+        removePlugin(std::wstring(pluginRows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
+        return true;
+    }
     const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
         for(auto& result:discoverPlugins(pluginFolder()))
             if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);
@@ -116,6 +245,11 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         if(!safe&&plugins)plugins->restart(pluginRows[static_cast<size_t>(restartRow)]);
         return true;
     }
+    const int stopRow=id-pluginStop;
+    if(stopRow>=0&&stopRow<static_cast<int>(pluginRows.size())){
+        if(!safe&&plugins)plugins->stop(pluginRows[static_cast<size_t>(stopRow)]);
+        return true;
+    }
     const int row=id-pluginToggle;
     if(row<0||row>=static_cast<int>(pluginRows.size()))return false;
     if(safe)return true;
@@ -163,6 +297,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         return row>=0&&row<static_cast<int>(pluginWidgetRows.size())?row:-1;
     };
     const int place=rowOf(pluginWidgetPlace),show=rowOf(pluginWidgetShow),edit=rowOf(pluginWidgetEdit);
+    if(id==pluginWidgetArrange){ startWidgetArrange(); return true; }
     const int row=place>=0?place:show>=0?show:edit;
     if(row<0)return false;
     if(safe)return true;
@@ -199,21 +334,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
 
 // Puts a widget on the primary display where no other widget is, going down from the top right.
 void App::addDeskWidget(const std::wstring& plugin,const PluginWidget& widget) {
-    const int scale=std::max(1,p(96));
-    const SIZE work{MulDiv(static_cast<int>(width(screen.rcWork)),96,scale),
-        MulDiv(static_cast<int>(height(screen.rcWork)),96,scale)};
-    std::vector<RECT> taken;
-    for(const auto& each:cfg.pluginWidgets)
-        if(each.monitor.empty())taken.push_back({each.x,each.y,each.x+each.width,each.y+each.height});
-    const auto keepOff=[&](const RECT& box){ // On screen; taken in DIP of the work area.
-        const auto dip=[&](LONG pixels){return MulDiv(static_cast<int>(pixels),96,scale);};
-        taken.push_back({dip(box.left-screen.rcWork.left),dip(box.top-screen.rcWork.top),
-            dip(box.right-screen.rcWork.left),dip(box.bottom-screen.rcWork.top)});
-    };
-    if(const auto built=widgets.area())keepOff(*built); // The built-in widgets.
-    // The bar covers the top of the work area unless it reserves it.
-    if(RECT box{};bar&&GetWindowRect(bar,&box))keepOff(box);
-    const POINT spot=freeWidgetSpot(work,{widget.width,widget.height},taken);
+    const POINT spot=defaultWidgetSpot({widget.width,widget.height},cfg.pluginWidgets);
     cfg.pluginWidgets.push_back({plugin,widget.id,{},spot.x,spot.y,widget.width,widget.height,true,{}});
 }
 } // namespace dx

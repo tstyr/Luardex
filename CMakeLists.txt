@@ -2,7 +2,11 @@ cmake_minimum_required(VERSION 4.2)
 project(DesktopExtension VERSION 0.1.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
+include(cmake/LuardexVersion.cmake)
+include(cmake/LuardexPrecompiled.cmake)
 add_executable(DesktopExtension WIN32
+  src/app/accessibility.cpp
+  src/app/app_accessibility.cpp
   src/app/app_controls.cpp
   src/app/app_display.cpp
   src/app/app_lifecycle.cpp
@@ -10,8 +14,8 @@ add_executable(DesktopExtension WIN32
   src/app/app_wallpaper.cpp
   src/app/bar/bar.cpp
   src/app/main.cpp
-  src/app/panels/media.cpp src/app/panels/control_center.cpp
-  src/app/panels/panel_content.cpp
+  src/app/panels/media.cpp src/app/panels/media_wave.cpp src/app/panels/control_center.cpp src/app/panels/wallpaper_panel.cpp
+  src/app/panels/panel_content.cpp src/app/panels/mixer_panel.cpp
   src/app/panels/plugin_panel.cpp
   src/app/tool/search.cpp
   src/app/tool/settings_commands.cpp
@@ -25,16 +29,20 @@ add_executable(DesktopExtension WIN32
   src/app/tool/app_grid.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/settings_pane.cpp
+  src/app/tool/update_settings.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
-  src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
+  src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp src/services/audio_mixer.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
-  src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp
+  src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
+  src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
-  src/graphics/crossfade.cpp
+  src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/bar/plugin_bar.cpp
-  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/debug/plugin_view_window.cpp
+  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
+  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
+  src/plugins/plugin_package.cpp src/app/tool/plugin_packages.cpp
+  src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
 target_compile_features(DesktopExtension PRIVATE cxx_std_20)
@@ -46,28 +54,24 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt)
-# Parsing these headers takes most of the compile time. List only headers from outside the project, so
-# editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
-# Sources still include what they use: configure with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON to check.
-target_precompile_headers(DesktopExtension PRIVATE
-  <windows.h> <windowsx.h> <shellapi.h> <shlobj.h> <shobjidl.h> <shlwapi.h> <commctrl.h> <dwmapi.h> <gdiplus.h>
-  <wrl/client.h>
-  <algorithm> <array> <chrono> <filesystem> <fstream> <functional> <memory> <mutex> <optional> <string>
-  <string_view> <thread> <unordered_map> <vector>
-  <winrt/Windows.Foundation.h> <winrt/Windows.Foundation.Collections.h> <winrt/Windows.Data.Json.h>)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version)
+# Plugin packages and the update state (src/update); only the parts that are used are linked in.
+target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
+luardex_use_precompiled(DesktopExtension)
 
 
 option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
 if(LUARDEX_BUILD_PLUGIN_TOOL)
   add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
     src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp src/plugins/plugin_view.cpp
-    src/core/storage.cpp src/core/data_profile.cpp)
+    src/plugins/plugin_package.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
   target_compile_definitions(LuardexPluginTool PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(LuardexPluginTool PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(LuardexPluginTool PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  # The plugin package is the update package's archive format.
+  target_link_libraries(LuardexPluginTool PRIVATE LuardexUpdateCore windowsapp user32 shell32 ole32 uuid bcrypt)
+  luardex_use_precompiled(LuardexPluginTool)
 endif()
 
 include(CTest)
@@ -230,6 +234,17 @@ if(BUILD_TESTING)
   add_test(NAME app-name COMMAND AppNameScenario)
   set_tests_properties(app-name PROPERTIES TIMEOUT 60)
 
+  add_executable(MediaPanelScenario tests/MediaPanelScenario.cpp src/graphics/wave.cpp src/graphics/glass.cpp
+    src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+  target_include_directories(MediaPanelScenario PRIVATE src)
+  target_compile_features(MediaPanelScenario PRIVATE cxx_std_20)
+  target_compile_definitions(MediaPanelScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(MediaPanelScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET MediaPanelScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(MediaPanelScenario PRIVATE user32 shell32 ole32 uuid propsys gdi32 dwmapi)
+  add_test(NAME media-panel COMMAND MediaPanelScenario)
+  set_tests_properties(media-panel PROPERTIES TIMEOUT 30)
+
   add_executable(RecoveryJournalScenario tests/RecoveryJournalScenario.cpp src/recovery/recovery_journal.cpp)
   target_compile_features(RecoveryJournalScenario PRIVATE cxx_std_20)
   target_compile_definitions(RecoveryJournalScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -248,20 +263,40 @@ if(BUILD_TESTING)
   add_test(NAME recovery-session-end COMMAND GuardScenario --session-end)
   set_tests_properties(recovery-guard-restart recovery-session-end PROPERTIES TIMEOUT 30)
 
-  add_executable(DataScenario tests/DataScenario.cpp src/services/system_data.cpp)
+  add_executable(DataScenario tests/DataScenario.cpp src/services/system_data.cpp src/services/audio_mixer.cpp
+    src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
   target_compile_features(DataScenario PRIVATE cxx_std_20)
   target_compile_definitions(DataScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(DataScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET DataScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(DataScenario PRIVATE user32 shell32 shlwapi ole32 oleaut32 uuid windowsapp runtimeobject iphlpapi pdh dxva2)
+  target_link_libraries(DataScenario PRIVATE user32 shell32 shlwapi ole32 oleaut32 uuid windowsapp runtimeobject iphlpapi pdh dxva2 propsys gdi32 advapi32 version)
+
+  add_executable(AudioMixerScenario tests/AudioMixerScenario.cpp src/services/audio_mixer.cpp
+    src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+  target_include_directories(AudioMixerScenario PRIVATE src)
+  target_compile_features(AudioMixerScenario PRIVATE cxx_std_20)
+  target_compile_definitions(AudioMixerScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(AudioMixerScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET AudioMixerScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(AudioMixerScenario PRIVATE user32 shell32 shlwapi ole32 uuid propsys gdi32 advapi32 version)
+  add_test(NAME audio-mixer COMMAND AudioMixerScenario)
+  set_tests_properties(audio-mixer PROPERTIES TIMEOUT 60)
 
   add_executable(ConfigScenario tests/ConfigScenario.cpp src/core/data_profile.cpp src/core/storage.cpp
-    src/services/config.cpp src/services/history.cpp src/services/config_effects.cpp)
+    src/services/config.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
   target_compile_features(ConfigScenario PRIVATE cxx_std_20)
   target_compile_definitions(ConfigScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(ConfigScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET ConfigScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(ConfigScenario PRIVATE user32 shell32 ole32 oleaut32 uuid windowsapp runtimeobject crypt32)
+  add_executable(WallpaperScenario tests/WallpaperScenario.cpp src/graphics/thumbnails.cpp)
+  target_compile_features(WallpaperScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WallpaperScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WallpaperScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WallpaperScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WallpaperScenario PRIVATE windowscodecs user32 gdi32 msimg32 shell32 ole32 uuid windowsapp runtimeobject)
+  add_test(NAME wallpaper-library COMMAND WallpaperScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/Wallpapers/$<CONFIG>")
+
   add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigScenario/$<CONFIG>")
 
   add_test(NAME config-profile-isolation COMMAND ConfigScenario
@@ -296,6 +331,25 @@ if(BUILD_TESTING)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
 
+  add_executable(AccessibilityScenario tests/AccessibilityScenario.cpp src/app/accessibility.cpp)
+  target_compile_features(AccessibilityScenario PRIVATE cxx_std_20)
+  target_compile_definitions(AccessibilityScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(AccessibilityScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET AccessibilityScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(AccessibilityScenario PRIVATE user32 comctl32 oleacc uiautomationcore ole32 oleaut32 uuid)
+  add_test(NAME accessibility COMMAND AccessibilityScenario)
+  set_tests_properties(accessibility PROPERTIES TIMEOUT 30)
+
+  add_executable(WifiScenario tests/WifiScenario.cpp src/services/wifi.cpp)
+  target_include_directories(WifiScenario PRIVATE src)
+  target_compile_features(WifiScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WifiScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WifiScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WifiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WifiScenario PRIVATE user32 ole32)
+  add_test(NAME wifi COMMAND WifiScenario)
+  set_tests_properties(wifi PROPERTIES TIMEOUT 60)
+
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)
   target_compile_definitions(TaskbarPeekScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -309,6 +363,22 @@ if(BUILD_TESTING)
     src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
   add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
+  # Per-plugin measurement, stopping and the CPU cap, with the same test plugin.
+  add_executable(PluginMetricsScenario tests/PluginMetricsScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginMetricsScenario PRIVATE shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginMetricsScenario PluginTestProcess)
+  add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginMetrics/$<CONFIG>")
+  set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  # Plugin packages: install, update, removal and refusals. No plugin is started.
+  add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp)
+  target_link_libraries(PluginPackageScenario PRIVATE LuardexUpdateCore bcrypt)
+  add_test(NAME plugin-package COMMAND PluginPackageScenario
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
+  set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
   # The views plugins describe: parsing, limits, the SDK builder and layout.
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -334,8 +404,17 @@ if(BUILD_TESTING)
   set_tests_properties(plugin-widget-sample PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
-  foreach(plugin_target PluginScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
-      LuardexPanelPlugin LuardexWidgetPlugin)
+  # The search template; its smoke run asks "1+1".
+  add_executable(LuardexSearchPlugin sdk/templates/cpp-search/main.cpp)
+  set_target_properties(LuardexSearchPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
+  add_custom_command(TARGET LuardexSearchPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-search/plugin.json" "$<TARGET_FILE_DIR:LuardexSearchPlugin>")
+  add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
+  set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
+      LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -343,7 +422,7 @@ if(BUILD_TESTING)
     target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
   endforeach()
   foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin
-      LuardexWidgetPlugin)
+      LuardexWidgetPlugin LuardexSearchPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
   # Built against the SDK headers from before capability negotiation, to show old plugins still run.
@@ -359,17 +438,47 @@ if(BUILD_TESTING)
     $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
     "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0" $<TARGET_FILE:LuardexFrozenPlugin>)
-  set_tests_properties(plugin-host PROPERTIES TIMEOUT 60)
+  set_tests_properties(plugin-host PROPERTIES TIMEOUT 120) # It waits on real timeouts and restarts.
 
-  # Share the app's precompiled header. It only fits targets built with the same definitions and options.
-  # The sample plugins stay out: they are built the way a plugin author builds them.
-  foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
-      SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
-      GuardScenario DataScenario ConfigScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-      PluginScenario PluginViewScenario)
-    target_compile_options(${shared_target} PRIVATE /permissive- /EHsc)
-    target_precompile_headers(${shared_target} REUSE_FROM DesktopExtension)
+  # The official sample plugins, each smoke-tested, and the logic inside them.
+  add_subdirectory(samples/plugins samples)
+  add_executable(PluginSamplesScenario tests/PluginSamplesScenario.cpp)
+  target_compile_features(PluginSamplesScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginSamplesScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginSamplesScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginSamplesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginSamplesScenario PRIVATE windowsapp)
+  add_test(NAME plugin-sample-logic COMMAND PluginSamplesScenario)
+  set_tests_properties(plugin-sample-logic PROPERTIES TIMEOUT 60)
+  # The application closes without hiding what a plugin shows; each sample has to end all the same.
+  add_executable(PluginSampleShutdownScenario tests/PluginSampleShutdownScenario.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
+    src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_compile_features(PluginSampleShutdownScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginSampleShutdownScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginSampleShutdownScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginSampleShutdownScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  set(sample_folders)
+  foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
+      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin)
+    list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
+    add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()
+  add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
+  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
+
+  # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
+  # a plugin author builds them.
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
+    SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
+    GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
+    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
+    PluginSampleShutdownScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
+    AccessibilityScenario)
 endif()
 
 
+
+# Update, installer and packaging targets (docs/distribution.md).
+add_subdirectory(src/update)

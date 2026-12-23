@@ -19,6 +19,15 @@ try {
     foreach ($part in 'cpp', 'schemas', 'templates') {
         Copy-Item -LiteralPath (Join-Path $repo "sdk/$part") -Destination (Join-Path $stage 'sdk') -Recurse
     }
+    # The official samples are the folders samples/plugins/CMakeLists.txt builds; the others there are test subjects.
+    $samples = Join-Path $repo 'samples/plugins'
+    $target = New-Item -ItemType Directory -Path (Join-Path $stage 'sdk/samples')
+    $names = Select-String -LiteralPath (Join-Path $samples 'CMakeLists.txt') -Pattern '^luardex_sample\(([a-z0-9-]+) ' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value }
+    if (!$names) { throw 'No official samples are listed.' }
+    foreach ($part in @('CMakeLists.txt', 'README.md') + @($names)) {
+        Copy-Item -LiteralPath (Join-Path $samples $part) -Destination $target.FullName -Recurse
+    }
     foreach ($document in 'plugins.md', 'plugin-protocol.md', 'plugin-development.md') {
         Copy-Item -LiteralPath (Join-Path $repo "docs/$document") -Destination (Join-Path $stage 'docs')
     }

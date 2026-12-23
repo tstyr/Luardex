@@ -43,6 +43,41 @@ std::string pluginNotification(std::wstring_view method,const JsonObject& params
 
 std::optional<PluginMessage> parsePluginMessage(std::string_view bytes) { return luardex::wire::parse(bytes); }
 
+std::optional<std::vector<PluginSearchResult>> parsePluginSearch(const JsonObject& result,std::wstring& error) {
+    const auto refuse=[&](const wchar_t* reason)->std::optional<std::vector<PluginSearchResult>>{
+        error=reason;return std::nullopt;
+    };
+    try{
+        if(!result.HasKey(L"results")||result.GetNamedValue(L"results").ValueType()!=JsonValueType::Array)
+            return refuse(L"result has no results list");
+        const auto list=result.GetNamedArray(L"results");
+        if(list.Size()>luardex::wire::searchResults)return refuse(L"too many results");
+        std::vector<PluginSearchResult> results;
+        for(const auto& value:list){
+            if(value.ValueType()!=JsonValueType::Object)return refuse(L"result is not an object");
+            const auto object=value.GetObject();
+            PluginSearchResult found;
+            if(!stringField(object,L"id",luardex::wire::buttonUnits,found.id)||!luardex::wire::buttonId(found.id))
+                return refuse(L"invalid result id");
+            if(std::any_of(results.begin(),results.end(),
+                [&](const PluginSearchResult& other){return other.id==found.id;}))return refuse(L"repeated result id");
+            if(!stringField(object,L"title",luardex::wire::searchTitleUnits,found.title))return refuse(L"invalid title");
+            if(object.HasKey(L"description")&&
+                !stringField(object,L"description",luardex::wire::searchNoteUnits,found.note))
+                return refuse(L"invalid description");
+            if(object.HasKey(L"category")&&!stringField(object,L"category",luardex::wire::labelUnits,found.category))
+                return refuse(L"invalid category");
+            if(object.HasKey(L"glyph")){
+                std::wstring glyph;
+                if(!stringField(object,L"glyph",1,glyph)||glyph[0]<0xE000||glyph[0]>0xF8FF)
+                    return refuse(L"invalid icon glyph");
+                found.glyph=glyph[0];
+            }
+            results.push_back(std::move(found));
+        }
+        return results;
+    }catch(const winrt::hresult_error&){return refuse(L"results could not be read");}
+}
 std::optional<std::vector<PluginItem>> parsePluginItems(const JsonObject& result,std::wstring& error) {
     const auto refuse=[&](const wchar_t* reason)->std::optional<std::vector<PluginItem>>{error=reason;return std::nullopt;};
     try{

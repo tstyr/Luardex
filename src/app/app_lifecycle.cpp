@@ -69,6 +69,7 @@ void App::init() {
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }
     SetTimer(bar,tickTimer,1000,nullptr);
@@ -77,6 +78,9 @@ void App::init() {
     if(showSettings)showTool(Tool::settings);
     if(!initialRoute.empty())openRoute(routeNumber(initialRoute));
     initialized=true;
+    // Posted, so that the signal also shows that the message loop runs.
+    if(!healthToken.empty())PostMessageW(bar,healthDue,0,0);
+    scheduleUpdateCheck();
     if(closeRequested)PostMessageW(bar,WM_CLOSE,0,0);
 }
 
@@ -90,6 +94,8 @@ void App::shutdown() {
     exiting=true;
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
+    removeUpdateNotice();
+    if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
@@ -108,13 +114,17 @@ void App::shutdown() {
     spectrum.setEnabled(false);
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
-    audio.clear();
+    closeMixer();
+    wifi.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
+    if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
+    if(!wifi.finish(1000))log(L"Wi-Fi did not end in time"); // A worker must not run into the end of the program.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
@@ -188,14 +198,12 @@ bool App::handleWeatherKey(const MSG& msg) {
     return false;
 }
 
-namespace {
 bool composingLauncherText(HWND edit){
     const auto ime=ImmGetContext(edit);
     if(!ime)return false;
     const bool composing=ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
     ImmReleaseContext(edit,ime);
     return composing;
-}
 }
 
 bool App::handleGridKey(const MSG& msg) {
@@ -210,29 +218,59 @@ bool App::handleGridKey(const MSG& msg) {
         if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
         return true;
     }
+    const auto headed=std::find(gridHeadings.begin(),gridHeadings.end(),msg.hwnd);
+    if(msg.hwnd&&headed!=gridHeadings.end()){
+        const auto kind=static_cast<int>(headed-gridHeadings.begin());
+        if(key==VK_RETURN){
+            if(!(msg.lParam&(1LL<<30)))toggleGridSection(kind);
+            return true;
+        }
+        if(key!=VK_DOWN&&key!=VK_UP)return false;
+        const auto section=std::find_if(gridSections.begin(),gridSections.end(),
+            [kind](const GridSection& entry){return entry.kind==kind;});
+        if(section==gridSections.end())return false;
+        if(key==VK_UP&&!section->first){SetFocus(find);return true;}
+        if(key==VK_DOWN&&section->first>=gridMatches.size())return true;
+        focusGridItem(key==VK_UP?section->first-1:section->first);
+        return true;
+    }
     const int count=static_cast<int>(gridMatches.size());
     if(count==0)return false;
     const int at=static_cast<int>(gridFirst+(tile?slot:0));
-    const int pageStep=std::max(1,gridLayout.height/gridLayout.rowHeight)*gridLayout.columns;
-    int selected=at;
-    if(key==VK_PRIOR||key==VK_NEXT)selected+=key==VK_PRIOR?-pageStep:pageStep;
+    int selected=std::min(at,count-1);
+    // Up and down keep the column, across headings and rows that are not full.
+    const auto vertical=[&](bool down,int rows){
+        for(int row=0;row<rows;++row){
+            const auto next=gridLayout.step(static_cast<size_t>(selected),down);
+            if(!next){
+                if(rows>1)selected=down?count-1:0;
+                return row>0;
+            }
+            selected=static_cast<int>(*next);
+        }
+        return true;
+    };
+    if(key==VK_PRIOR||key==VK_NEXT)vertical(key==VK_NEXT,std::max(1,gridLayout.height/gridLayout.rowHeight));
     else if(tile){
         switch(key){
         case VK_LEFT:--selected;break;
         case VK_RIGHT:++selected;break;
         case VK_UP:
-            if(at<gridLayout.columns){SetFocus(find);return true;}
-            selected-=gridLayout.columns;break;
-        case VK_DOWN:selected+=gridLayout.columns;break;
+            if(!vertical(false,1)){SetFocus(find);return true;}
+            break;
+        case VK_DOWN:vertical(true,1);break;
         case VK_HOME:selected=0;break;
         case VK_END:selected=count-1;break;
         default:return false;
         }
     }else if(key!=VK_DOWN||msg.hwnd!=find)return false;
-    const auto next=static_cast<size_t>(std::clamp(selected,0,count-1));
-    scrollGrid(gridLayout.reveal(next,gridOffset),false);
-    if(next>=gridFirst&&next-gridFirst<results.size())SetFocus(gridButtons[next-gridFirst]);
+    focusGridItem(static_cast<size_t>(std::clamp(selected,0,count-1)));
     return true;
+}
+
+void App::focusGridItem(size_t at) {
+    scrollGrid(gridLayout.reveal(at,gridOffset),false);
+    if(at>=gridFirst&&at-gridFirst<results.size())SetFocus(gridButtons[at-gridFirst]);
 }
 
 bool App::handleSearchKey(const MSG& msg) {
@@ -262,6 +300,7 @@ bool App::handleSearchKey(const MSG& msg) {
 }
 
 bool App::handleInput(const MSG& msg) {
+    if(widgetArrangeKey(msg))return true;
     if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType==Tool::search&&toolList&&msg.hwnd==toolList){
@@ -287,7 +326,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
@@ -351,6 +390,8 @@ int App::run() {
                 continue;
             }
         }
+        // Tab moves among the buttons of the widget arranging bar.
+        if(widgetToolbar&&IsDialogMessageW(widgetToolbar,&msg))continue;
         if(pluginPane.window&&(msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd))){
             if(viewPaneKey(pluginPane,msg))continue;
             const auto previousFocus=GetFocus();

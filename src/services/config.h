@@ -28,8 +28,11 @@ struct Config {
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;
-    std::vector<std::wstring> pins{defaultPins()}, gallery, favorites;
+    std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
     bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};
+    // The sections of the launcher that can be left out, and the ones folded away (bit = launcher::sectionKinds).
+    bool launcherPinned{true},launcherFrequent{true},launcherAll{true};
+    int launcherCollapsed{};
     int launcherIcon{40},launcherWidth{850},launcherHeight{665},launcherSpeed{100};
     std::vector<std::wstring> launcherFavorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
@@ -38,7 +41,8 @@ struct Config {
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};
-    static Config load(bool safe);
+    // problem: set when a settings file exists but could not be used as it is.
+    static Config load(bool safe,std::wstring_view* problem=nullptr);
     // Reads settings.json or its backup from directory; load() logs the reported problem.
     static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr);
     bool save() const;

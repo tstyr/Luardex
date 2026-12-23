@@ -20,6 +20,7 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);
         noticePolling=poll&&SetCoalescableTimer(bar,noticeTimer,noticePollMs,nullptr,400)!=0;
@@ -45,7 +46,7 @@ void App::serviceChanged(WPARAM reason) {
     if(panel==Panel::media){
         updateMediaControls();
         updateMediaProgress(timelineChanged);
-        if(artChanged||mediaDetailsChanged)InvalidateRect(dropdown,nullptr,FALSE);
+        if(artChanged||mediaDetailsChanged)InvalidateRect(GetDlgItem(dropdown,detail+mediaOpenSource),nullptr,FALSE);
     }else if(panel==Panel::notice&&reason!=1){
         // Marking read or an unchanged sync only repaints; compare with what the controls actually show.
         const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
@@ -61,6 +62,10 @@ void App::serviceChanged(WPARAM reason) {
 void App::timer(UINT_PTR id) {
     switch(id) {
     case animationTimer:animate();break;
+    case gridBarTimer:
+        KillTimer(bar,gridBarTimer);
+        fadeGridBar(0);
+        break;
     case dockPreviewTimer:
         updateDockHover();
         if(dockUi.previewDue&&ticks()>=dockUi.previewDue){
@@ -73,6 +78,7 @@ void App::timer(UINT_PTR id) {
     case segmentTimer:animateSegments();break;
     case toggleTimer:animateToggle();break;
     case settingsSliderTimer:animateSettingsSlider();break;
+    case pluginUsageTimer:updatePluginUsage();break;
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;
@@ -134,7 +140,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
+        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();sendPluginApps();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -177,6 +183,9 @@ void App::timer(UINT_PTR id) {
         }
         break;
     }
+    case updateTimer:pollUpdater();break;
+    case updateStartTimer:KillTimer(bar,updateStartTimer);checkForUpdatesQuietly();break;
+    case updateNoticeTimer:removeUpdateNotice();break;
     case saveTimer:
         KillTimer(bar,saveTimer);
         if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
@@ -187,13 +196,14 @@ void App::timer(UINT_PTR id) {
             // Rendering closes the player when the GPU device is lost; no video event follows.
             if(!wallpaper->active()){
                 KillTimer(bar,frameTimer);status=wallpaper->status();
-                if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+                showWallpaper();
             }
         }
         break;
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
+        if(toolType==Tool::apps)askGridSources(); // Only this timer asks, so that text still being typed is not sent.
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
@@ -250,9 +260,15 @@ LRESULT App::handlePaint(HWND hwnd) {
     if(hwnd==tool)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){drawTool(output,rect);});
     if(hwnd==gridViewport){
         ui::fill(dc,rect,launcherBackground());
-        if(gridMatches.empty()){
-            const auto message=!indexReady?L"アプリを読み込んでいます…":!latestSearch.empty()?L"一致する項目がありません":
-                !gridFolders.empty()?L"このフォルダーにアプリはありません":gridFilter==launcher::Filter::favorites?
+        if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
+        else if(gridMatches.empty()){
+            const auto message=!indexReady?L"アプリを読み込んでいます…":
+                gridCategorized&&(filePending||gridFileQuery!=latestSearch)?L"検索しています…":
+                !latestSearch.empty()?L"一致する項目がありません":
+                !gridFolders.empty()?L"このフォルダーにアプリはありません":
+                gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
+                !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
+                L"設定の「ランチャー」で表示する区分を選べます":gridFilter==launcher::Filter::favorites?
                 L"アプリの右クリックからお気に入りに追加できます":gridFilter==launcher::Filter::recent?
                 L"最近使ったアプリはありません":L"表示する項目はありません";
             ui::label(dc,message,rect,font,palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -294,7 +310,8 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
         }else if(item.CtlType==ODT_LISTBOX){
             drawList(item,hwnd);
         }else if(hwnd==gridViewport&&toolType==Tool::apps){
-            paintGridTile(item);
+            if(item.CtlID<gridItemId)drawGridHeading(item);
+            else paintGridTile(item);
         }else{
             auto* trace=hwnd==bar?capsuleTrace.get():hwnd==dropdown?dropdownTrace.get():nullptr;
             auto* sample=trace?trace->currentFrame():nullptr;
@@ -302,9 +319,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
                 auto frame=item;
                 frame.hDC=output;
-                if(toolType==Tool::apps&&hwnd==tool&&item.CtlID>=gridRecentId&&item.CtlID<gridRecentId+gridRecentButtons.size())
-                    drawGridItem(frame);
-                else drawButton(frame,hwnd);
+                drawButton(frame,hwnd);
             });
             if(sample)sample->paintMs+=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-before);
         }
@@ -343,23 +358,22 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(event==BN_CLICKED||(id==dockId&&buttonPressed(event)))selectDock(id-dockId);
         return 0;
     }
+    if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridSectionId&&id<gridSectionId+launcher::sectionKinds){
+        if(event==BN_SETFOCUS)revealGridHeading(id-gridSectionId);
+        else if(buttonPressed(event))toggleGridSection(id-gridSectionId);
+        return 0;
+    }
     if(hwnd==gridViewport&&toolType==Tool::apps&&id>=gridItemId){
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
     }
     if(hwnd==tool&&toolType==Tool::apps){
-        if(id>=gridRecentId&&id<gridRecentId+static_cast<int>(gridRecentButtons.size())){
-            const auto slot=static_cast<size_t>(id-gridRecentId);
-            if(event==BN_CLICKED&&slot<gridRecent.size())launchGridApp(gridRecent[slot]);
-            return 0;
-        }
-        if((id==gridBackId||id==gridClearId||id==gridFilterId||id==gridOrderId||id==gridModeId)&&buttonPressed(event)){
+        if((id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)&&buttonPressed(event)){
             launcherCommand(id);
             return 0;
         }
         if(id==setting+90&&(event==EN_SETFOCUS||event==EN_KILLFOCUS)){
-            RECT area{};GetClientRect(hwnd,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
+            const auto field=launcherChrome().field;
             InvalidateRect(hwnd,&field,FALSE);
         }
     }
@@ -419,7 +433,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
         if(panel==Panel::media&&ctrl==slider){
             if(GetCapture()!=slider&&seekRequested(code))commitMediaSeek();
         }else if(code==TB_ENDTRACK||code==TB_THUMBPOSITION){
-            if(id==detail+31||id==detail+32||id==detail+33)audioChanged(ctrl);
+            if(id==detail+31||id==detail+33)audioChanged(ctrl);
         }
         if(code==TB_THUMBTRACK&&(id==detail+31||id==detail+33))InvalidateRect(dropdown,nullptr,FALSE);
         return 0;
@@ -453,6 +467,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
 }
 
 LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_GETOBJECT)return answerAutomation(hwnd,w,l).value_or(0);
     if(hwnd==settingsBody.window)return settingsPaneMessage(settingsBody,msg,w,l);
     if(hwnd==settingsNav.window)return settingsPaneMessage(settingsNav,msg,w,l);
     if(taskbarCreated&&msg==taskbarCreated){if(hwnd==bar)reconnect();return 0;}
@@ -555,8 +570,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool&&toolType==Tool::settings&&focusSettingsEditAt(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
             return 0;
         if(hwnd==tool&&toolType==Tool::apps){
-            RECT area{};GetClientRect(tool,&area);
-            const RECT field{p(gridInset),p(gridSearchTop),area.right-p(gridInset),p(gridSearchTop)+p(42)};
+            const auto field=launcherChrome().field;
             if(PtInRect(&field,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})){SetFocus(find);return 0;}
         }
         break;
@@ -579,7 +593,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==previewImage||hwnd==dockIndicator||hwnd==dockTip.window||hwnd==trayTip.window)return HTTRANSPARENT;
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
-            if(position.y>=0&&position.y<p(toolType==Tool::apps?52:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
+            // The launcher has no title bar: the strip above its search field moves it.
+            if(position.y>=0&&position.y<p(toolType==Tool::apps?14:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }
         break;
     case WM_CONTEXTMENU:
@@ -590,6 +605,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // With the focus on the panel itself the wheel arrives here rather than at the view.
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&panel==Panel::plugin&&pluginPane.window)
             return SendMessageW(pluginPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&mixerPane.window)return SendMessageW(mixerPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&listPane.window)return SendMessageW(listPane.window,msg,w,l);
         break;
     case WM_COMMAND:
         if(const auto result=handleCommand(hwnd,w,l))return *result;
@@ -630,8 +648,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     layoutDropdown();
                 }
                 for(auto ctrl:panelChildren)InvalidateRect(ctrl,nullptr,FALSE);
-            }else if(controlPage==ControlPage::network&&networkChanged){
-                SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
+            }else if(networkPage()){
+                if(networkChanged)SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
+                this->networkChanged();
             }
             InvalidateRect(dropdown,nullptr,FALSE);
         }
@@ -639,7 +658,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
     case WM_THUMBNAILS:
         if(cfg.wallAccent)refreshWallpaperTint();
-        if(panel==Panel::wallpaper&&list)InvalidateRect(list,nullptr,FALSE);
+        if(panel==Panel::wallpaper)showWallpaper();
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();
         return 0;
     case trayAppsReady:
@@ -649,13 +668,23 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case filesReady:
-        if(tool&&toolType==Tool::search)fillResults();
+        if(tool&&(toolType==Tool::search||toolType==Tool::apps&&gridCategorized))fillResults();
         return 0;
+    case wallpaperFound:{
+        const std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(l));
+        if(hwnd==bar&&!exiting&&path)wallpaperChanged(std::move(*path));
+        return 0;
+    }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
+    case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
+    case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
+    case wifiReady:if(hwnd==bar&&!exiting)networkChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
+    case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
+    case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool)syncSurface(tool);
@@ -665,11 +694,18 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         else if(w==2)showTool(Tool::search);
         else if(w==3&&!sessionEnding)taskbar(true);
         return 0;
+    case ui::WM_SURFACE_OBJECT:{
+        const auto* query=ui::surfaceObjectQuery();
+        return query&&!exiting?answerCover(query->input,hwnd,query->w,query->l).value_or(0):0;
+    }
     case ui::WM_SURFACE_HOVER: {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
         if(hwnd!=dropdown)return 0;
-        if(controlOverview()){updateControlHover();return 0;}
+        if(plateHover()){updateControlHover();return 0;}
+        // The buttons outside the list follow below.
+        if(mixerPage())updateMixerHover();
+        if(listPage())updateListHover();
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;
@@ -690,6 +726,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(!exiting){
             if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
             policy();
+            sendPluginForeground();
         }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
@@ -701,7 +738,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();refreshWindows();if(trayStarted)trayApps.refresh();}
+        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
@@ -728,6 +765,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(pluginPanel.open)setPanel(Panel::closed);
         }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
+        // Every top-level window is told, so only the bar counts. A return from sleep sends the first of these
+        // once; a change of source or charge the second.
+        if(hwnd==bar&&!exiting){
+            if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+        }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))
@@ -782,9 +825,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
-            gridButtons.clear();gridMatches.clear();gridRecent.clear();gridFolders.clear();gridFolderIcons.clear();
-            gridViewport=gridScroll=gridTooltip=nullptr;gridRecentButtons.fill(nullptr);gridTooltipText.clear();
-            stopGridScroll();gridMenuOpen=false;results.clear();
+            gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
+            gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
+            stopGridScroll();stopLauncherFades();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
+            gridCategorized=false;gridFileQuery.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();

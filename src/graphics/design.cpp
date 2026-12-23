@@ -39,7 +39,11 @@ void path(Gdiplus::GraphicsPath& result,RECT r,float radius) {
     result.AddArc(left+w-d,top+h-d,d,d,0,90);result.AddArc(left,top+h-d,d,d,90,90);
     result.CloseFigure();
 }
+HDC passDc{}; // Set while onePass() has a pass open over passArea.
+RECT passArea{};
 HRESULT prepare(HDC dc,const RECT& rect) {
+    // Binding again would break the open pass.
+    if(passDc)return E_UNEXPECTED;
     if(!factory){
         const auto status=D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.GetAddressOf());
         if(FAILED(status))return status;
@@ -51,6 +55,28 @@ HRESULT prepare(HDC dc,const RECT& rect) {
         if(FAILED(status))return status;
     }
     return target->BindDC(dc,&rect);
+}
+// Runs draw with its coordinates starting at area's corner, inside the open pass or in a pass of its own.
+// Returns what failed; the target is the caller's to recreate.
+template<class Draw>
+HRESULT inPass(HDC dc,const RECT& area,Draw draw) {
+    if(passDc&&dc==passDc){
+        target->SetTransform(D2D1::Matrix3x2F::Translation(static_cast<float>(area.left-passArea.left),
+            static_cast<float>(area.top-passArea.top)));
+        // What a pass of its own would have cut off by binding only this area.
+        target->PushAxisAlignedClip(D2D1::RectF(0,0,static_cast<float>(width(area)),static_cast<float>(height(area))),
+            D2D1_ANTIALIAS_MODE_ALIASED);
+        const auto status=draw();
+        target->PopAxisAlignedClip();
+        target->SetTransform(D2D1::Matrix3x2F::Identity());
+        return status;
+    }
+    const auto bound=prepare(dc,area);
+    if(FAILED(bound))return bound;
+    target->BeginDraw();
+    const auto drawn=draw();
+    const auto ended=target->EndDraw();
+    return FAILED(drawn)?drawn:ended;
 }
 void textError(const wchar_t* operation,HRESULT status) {
     const auto message=std::wstring(L"Luardex typography: ")+operation+L" failed ("+errorHex(status)+L")\n";
@@ -309,33 +335,105 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
     if(background!=CLR_INVALID){Gdiplus::SolidBrush fill(color(background));graphics.FillPath(&fill,&geometry);}
     if(stroke!=CLR_INVALID){Gdiplus::Pen pen(color(stroke),1.0f);graphics.DrawPath(&pen,&geometry);}
 }
+namespace {LabelLog* labelLog{};}
+LabelLog::LabelLog() {labelLog=this;}
+LabelLog::~LabelLog() {labelLog=nullptr;}
+LabelLog* LabelLog::current() {return labelLog;}
+LabelOrigin::LabelOrigin(const RECT& part) {
+    if(labelLog)previous=std::exchange(labelLog->origin,{labelLog->origin.x+part.left,labelLog->origin.y+part.top});
+}
+LabelOrigin::~LabelOrigin() {if(labelLog)labelLog->origin=previous;}
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags) {
     if(value.empty()||width(area)<=0||height(area)<=0)return;
+    if(labelLog){
+        OffsetRect(&area,labelLog->origin.x,labelLog->origin.y);
+        labelLog->entries.push_back({std::wstring(value),area});
+        return;
+    }
     std::wstring flat;
     if(flags&DT_SINGLELINE)value=oneLine(value,flat);
     auto layout=textLayout(value,font,width(area),height(area),flags);
     if(!layout)return;
     for(int attempt=0;attempt<2;++attempt){
-        auto status=prepare(dc,area);
-        ComPtr<ID2D1SolidColorBrush> brush;
-        if(SUCCEEDED(status))status=target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
-            GetGValue(color)/255.f,GetBValue(color)/255.f),&brush);
-        if(SUCCEEDED(status)){
-            target->BeginDraw();
+        const auto status=inPass(dc,area,[&]{
+            ComPtr<ID2D1SolidColorBrush> brush;
+            const auto made=target->CreateSolidColorBrush(D2D1::ColorF(GetRValue(color)/255.f,
+                GetGValue(color)/255.f,GetBValue(color)/255.f),&brush);
+            if(FAILED(made))return made;
             target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             target->DrawTextLayout(D2D1::Point2F(0,0),layout,brush.Get(),D2D1_DRAW_TEXT_OPTIONS_CLIP);
-            status=target->EndDraw();
-        }
+            return S_OK;
+        });
         if(SUCCEEDED(status))return;
-        if(status!=D2DERR_RECREATE_TARGET||attempt>0)textError(L"draw text layout",status);
-        if(status!=D2DERR_RECREATE_TARGET)return;
+        // In an open pass onePass() recreates the target, as the pass ends.
+        const bool recreate=status==D2DERR_RECREATE_TARGET&&!passDc;
+        if(!recreate||attempt>0)textError(L"draw text layout",status);
+        if(!recreate)return;
         target.Reset();
     }
 }
-void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
+void signal(HDC dc,RECT area,int bars,COLORREF tint,COLORREF rest) {
     if(width(area)<=1||height(area)<=1||FAILED(prepare(dc,area)))return;
-    const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
-    ComPtr<ID2D1SolidColorBrush> brush;if(FAILED(target->CreateSolidColorBrush(tint,&brush)))return;
+    const auto ink=[](COLORREF value){return D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);};
+    ComPtr<ID2D1SolidColorBrush> brush;if(FAILED(target->CreateSolidColorBrush(ink(tint),&brush)))return;
+    const float scale=std::min(width(area),height(area))/24.0f,stroke=std::max(1.25f,1.7f*scale);
+    constexpr float centerX=12.f,centerY=19.f,diagonal=.70710678f;
+    target->BeginDraw();
+    for(int arc=3;arc>=1;--arc){
+        const float radius=1.f+4.f*arc,reach=radius*diagonal;
+        ComPtr<ID2D1PathGeometry> line;
+        ComPtr<ID2D1GeometrySink> sink;
+        if(FAILED(factory->CreatePathGeometry(&line))||FAILED(line->Open(&sink)))continue;
+        sink->BeginFigure(D2D1::Point2F((centerX-reach)*scale,(centerY-reach)*scale),D2D1_FIGURE_BEGIN_HOLLOW);
+        sink->AddArc(D2D1::ArcSegment(D2D1::Point2F((centerX+reach)*scale,(centerY-reach)*scale),
+            D2D1::SizeF(radius*scale,radius*scale),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
+        sink->EndFigure(D2D1_FIGURE_END_OPEN);
+        brush->SetColor(ink(arc<=bars?tint:rest));
+        if(SUCCEEDED(sink->Close()))target->DrawGeometry(line.Get(),brush.Get(),stroke);
+    }
+    brush->SetColor(ink(tint));
+    target->FillEllipse(D2D1::Ellipse(D2D1::Point2F(centerX*scale,centerY*scale),1.3f*scale,1.3f*scale),brush.Get());
+    const auto status=target->EndDraw();
+    if(status==D2DERR_RECREATE_TARGET)target.Reset();
+}
+
+void onePass(HDC dc,const RECT& area,const std::function<void()>& draw) {
+    struct Open {
+        ~Open(){if(passDc){passDc=nullptr;target->EndDraw();}} // Only when draw threw.
+    };
+    for(int attempt=0;attempt<2;++attempt){
+        auto status=prepare(dc,area);
+        if(FAILED(status))break;
+        {
+            const Open open;
+            target->BeginDraw();
+            passDc=dc;passArea=area;
+            draw();
+            passDc=nullptr;
+            status=target->EndDraw();
+        }
+        if(SUCCEEDED(status))return;
+        if(status!=D2DERR_RECREATE_TARGET){textError(L"draw pass",status);return;}
+        target.Reset();
+    }
+    draw(); // Each call tries a pass of its own.
+}
+namespace {
+void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush);
+}
+void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
+    if(width(area)<=1||height(area)<=1)return;
+    const auto status=inPass(dc,area,[&]{
+        const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
+        ComPtr<ID2D1SolidColorBrush> brush;
+        const auto made=target->CreateSolidColorBrush(tint,&brush);
+        if(SUCCEEDED(made))drawGlyph(glyph,area,brush);
+        return made;
+    });
+    if(status==D2DERR_RECREATE_TARGET&&!passDc)target.Reset();
+}
+namespace {
+void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush) {
     const float sx=width(area)/24.0f,sy=height(area)/24.0f;
     auto point=[&](float x,float y){return D2D1::Point2F(x*sx,y*sy);};
     const float stroke=std::max(1.25f,1.7f*std::min(sx,sy));
@@ -349,7 +447,6 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     auto rect=[&](float x,float y,float w,float h,float r=2){
         target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x*sx,y*sy,(x+w)*sx,(y+h)*sy),r*sx,r*sy),brush.Get(),stroke);
     };
-    target->BeginDraw();
     switch(glyph){
     case Glyph::search:ell(10.5f,10.5f,5.8f,5.8f);line({15,15},{20,20});break;
     case Glyph::workspaces:rect(3,5,14,12);poly({{19,8},{21,8},{21,20},{7,20}});line({3,8},{17,8});break;
@@ -369,6 +466,8 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         break;
     case Glyph::droplet:
         poly({{12,3},{17.2f,10},{18,13.5f},{17,16.5f},{14.5f,19},{12,19.5f},{9.5f,19},{7,16.5f},{6,13.5f},{6.8f,10},{12,3}});break;
+    case Glyph::lock:rect(5.5f,10.5f,13,9.5f,2);poly({{8.5f,10.5f},{8.5f,7.5f},{10,5},{14,5},{15.5f,7.5f},{15.5f,10.5f}});break;
+    case Glyph::list:for(float y:{6.f,12.f,18.f}){dot(5,y,1.2f);line({9,y},{20,y});}break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
     case Glyph::wifi:{
         ComPtr<ID2D1PathGeometry> arcs;
@@ -394,6 +493,10 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         break;
     case Glyph::bluetooth:poly({{5.5f,6},{18.5f,17},{12,22},{12,2},{18.5f,7},{5.5f,18}});break;
     case Glyph::sound:poly({{3,9},{7,9},{12,5},{12,19},{7,15},{3,15},{3,9}});poly({{15,9},{16.5f,12},{15,15}});poly({{18,7},{20.5f,12},{18,17}});break;
+    case Glyph::muted:poly({{3,9},{7,9},{12,5},{12,19},{7,15},{3,15},{3,9}});line({15.5f,9},{21,15});line({21,9},{15.5f,15});break;
+    case Glyph::headphones:
+        poly({{4,16},{4,12},{5.2f,8.4f},{8,5.6f},{12,4.5f},{16,5.6f},{18.8f,8.4f},{20,12},{20,16}});
+        rect(3.4f,13.5f,4.2f,6.5f,1.6f);rect(16.4f,13.5f,4.2f,6.5f,1.6f);break;
     case Glyph::brightness:ell(12,12,4.1f,4.1f);for(float a=0;a<6.27f;a+=0.7854f)line({12.f+6.5f*cosf(a),12.f+6.5f*sinf(a)},{12.f+9.4f*cosf(a),12.f+9.4f*sinf(a)});break;
     case Glyph::chevron:poly({{9,5},{16,12},{9,19}});break;
     case Glyph::chevronDown:poly({{5,9},{12,16},{19,9}});break;
@@ -440,7 +543,7 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         break;
     }
     }
-    if(target->EndDraw()==D2DERR_RECREATE_TARGET)target.Reset();
+}
 }
 void progress(HDC dc,RECT track,int rate,const Theme& colors,bool knob) {
     const int radius=std::max(1,height(track)/2);
