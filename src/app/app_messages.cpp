@@ -433,7 +433,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
         if(panel==Panel::media&&ctrl==slider){
             if(GetCapture()!=slider&&seekRequested(code))commitMediaSeek();
         }else if(code==TB_ENDTRACK||code==TB_THUMBPOSITION){
-            if(id==detail+31||id==detail+32||id==detail+33)audioChanged(ctrl);
+            if(id==detail+31||id==detail+33)audioChanged(ctrl);
         }
         if(code==TB_THUMBTRACK&&(id==detail+31||id==detail+33))InvalidateRect(dropdown,nullptr,FALSE);
         return 0;
@@ -604,6 +604,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // With the focus on the panel itself the wheel arrives here rather than at the view.
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&panel==Panel::plugin&&pluginPane.window)
             return SendMessageW(pluginPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&mixerPane.window)return SendMessageW(mixerPane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
         break;
     case WM_COMMAND:
@@ -673,6 +674,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
+    case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
@@ -689,6 +691,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
         if(hwnd!=dropdown)return 0;
         if(plateHover()){updateControlHover();return 0;}
+        if(mixerPage())updateMixerHover(); // The buttons outside the list follow below.
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;

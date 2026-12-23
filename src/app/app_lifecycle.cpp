@@ -113,7 +113,7 @@ void App::shutdown() {
     spectrum.setEnabled(false);
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
-    audio.clear();
+    closeMixer();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -121,6 +121,7 @@ void App::shutdown() {
     recovery.stop();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
+    if(!mixer.finish(1000))log(L"Audio mixer did not end in time"); // It may still load icons, which need GDI+.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
@@ -322,7 +323,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg)||wallpaperKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
