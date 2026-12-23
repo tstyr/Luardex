@@ -4,6 +4,7 @@
 #include "core/common.h"
 #include <functional>
 #include <memory>
+#include <thread>
 
 namespace dx {
 struct WifiAdapter { GUID id{}; bool radioOn{true}; };
@@ -69,10 +70,13 @@ public:
     Wifi()=default;
     Wifi(const Wifi&)=delete;
     Wifi& operator=(const Wifi&)=delete;
-    ~Wifi(){close();}
+    ~Wifi(){close();for(auto& worker:workers_)worker.detach();}
     // Starts a search for networks as well. message goes to owner whenever snapshot() is a new one.
     void open(HWND owner,UINT message,Maker maker=windowsWifi);
     void close();           // Does not wait: the worker leaves by itself.
+    // Closes and waits for every worker to be gone. For the end of the program, which they must not outlive. False
+    // when Windows did not answer in time.
+    bool finish(DWORD milliseconds);
     bool isOpen() const {return state_!=nullptr;}
     std::shared_ptr<const WifiSnapshot> snapshot() const;
     void scan();
@@ -81,6 +85,7 @@ public:
     struct State;
 private:
     std::shared_ptr<State> state_;
+    std::vector<std::thread> workers_; // Of every opening, until they are seen to have ended.
 };
 std::wstring wifiName(const std::string& ssid);
 constexpr int wifiBars(int signal) {return signal>=75?3:signal>=45?2:signal>=15?1:0;}
