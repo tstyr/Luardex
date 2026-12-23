@@ -52,7 +52,7 @@ void checkConfig(const dx::fs::path& directory) {
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
         legacy.launcherSpeed == 100 && legacy.launcherFavorites.empty() && legacy.launcherPinned && legacy.launcherFrequent &&
         legacy.launcherAll && !legacy.launcherCollapsed && legacy.launcherDensity == 1 && !legacy.launcherOrder &&
-        legacy.launcherPosition == 1,
+        legacy.launcherPosition == 1 && legacy.launcherStyle == 0,
         "previous settings must receive the launcher defaults");
     legacy.launcherList = true;
     legacy.launcherRecent = legacy.launcherMotion = legacy.launcherSmooth = false;
@@ -65,6 +65,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherDensity = 2;
     legacy.launcherOrder = 3;
     legacy.launcherPosition = 0;
+    legacy.launcherStyle = 1;
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
     legacy.debugMenu = true;
@@ -92,10 +93,16 @@ void checkConfig(const dx::fs::path& directory) {
         "launcher sections changed during export and import");
     require(roundTrip.launcherDensity == 2 && roundTrip.launcherOrder == 3 && roundTrip.launcherPosition == 0,
         "launcher spacing, order or position changed during export and import");
-    writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7})");
+    require(roundTrip.launcherStyle == 1, "the launcher's window style changed during export and import");
+    writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7,"launcherStyle":5})");
     dx::Config wild;
     require(dx::Config::importFrom(fixture, wild) && wild.launcherDensity == 2 && !wild.launcherOrder &&
-        wild.launcherPosition == 2, "launcher settings outside their range must be limited");
+        wild.launcherPosition == 2 && wild.launcherStyle == 1, "launcher settings outside their range must be limited");
+    writeFixture(fixture, R"({"launcherStyle":-3})");
+    dx::Config below;
+    below.launcherStyle = 1;
+    require(dx::Config::importFrom(fixture, below) && below.launcherStyle == 0,
+        "a launcher style below its range must become the full screen");
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.

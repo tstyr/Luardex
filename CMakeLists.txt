@@ -28,6 +28,9 @@ add_executable(DesktopExtension WIN32
   src/app/panels/weather_ui.cpp
   src/app/tool/app_grid.cpp
   src/app/tool/launcher_actions.cpp
+  src/app/tool/launcher_backdrop.cpp
+  src/app/tool/launcher_icons.cpp
+  src/app/tool/launcher_screen.cpp
   src/app/tool/settings_pane.cpp
   src/app/tool/update_settings.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
@@ -112,6 +115,16 @@ if(BUILD_TESTING)
   target_compile_options(LauncherLayoutScenario PRIVATE /W4 /utf-8 /EHsc)
   target_link_libraries(LauncherLayoutScenario PRIVATE user32)
   add_test(NAME launcher-layout COMMAND LauncherLayoutScenario)
+
+  add_executable(LauncherPagesScenario tests/LauncherPagesScenario.cpp src/app/tool/launcher_backdrop.cpp src/graphics/design.cpp)
+  target_include_directories(LauncherPagesScenario PRIVATE src)
+  target_compile_features(LauncherPagesScenario PRIVATE cxx_std_20)
+  target_compile_definitions(LauncherPagesScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(LauncherPagesScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET LauncherPagesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(LauncherPagesScenario PRIVATE windowsapp user32 gdi32 gdiplus d2d1 dwrite dwmapi shell32 ole32 uuid windowscodecs)
+  add_test(NAME launcher-pages COMMAND LauncherPagesScenario)
+  set_tests_properties(launcher-pages PROPERTIES TIMEOUT 60)
 
   add_executable(DockSpaceScenario tests/DockSpaceScenario.cpp src/app/dock/dock_space.cpp)
   target_compile_features(DockSpaceScenario PRIVATE cxx_std_20)
@@ -198,7 +211,7 @@ if(BUILD_TESTING)
   add_test(NAME motion COMMAND MotionScenario)
   set_tests_properties(motion PROPERTIES TIMEOUT 30)
 
-  add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp)
+  add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp src/app/tool/launcher_icons.cpp)
   target_include_directories(IconImageScenario PRIVATE src)
   target_compile_features(IconImageScenario PRIVATE cxx_std_20)
   target_compile_definitions(IconImageScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -513,7 +526,7 @@ if(BUILD_TESTING)
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
   luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
-    SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
+    SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
     PluginSampleShutdownScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario

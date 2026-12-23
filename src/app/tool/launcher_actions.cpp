@@ -45,6 +45,9 @@ bool App::contextFile(HWND button,POINT position,AppItem file) {
 bool App::contextLauncher(HWND button,POINT position) {
     if(!tool||toolClosing||!button)return false;
     const auto parent=GetParent(button);
+    // While pictures move on the whole screen, the tiles are not the ones that are seen: no menu for them, also
+    // from the keyboard. Answered as handled, or the window would be asked once more for its own menu.
+    if(launcherScreen()&&parent==gridViewport&&(pageSlide.active||screenSwap.active)){stopScreenMotion(true);return true;}
     const int id=GetDlgCtrlID(button);
     const AppItem* entry=nullptr;
     if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<visibleGrid.size())

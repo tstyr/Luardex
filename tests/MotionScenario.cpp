@@ -17,6 +17,34 @@ void require(bool condition, const std::string& what) {
     if (!condition) throw std::runtime_error(what);
 }
 
+// A movement waits for a program that is busy, and keeps to the time while the frames come as they should.
+void clocks() {
+    using std::chrono::milliseconds, std::chrono::duration, std::chrono::steady_clock, std::chrono::duration_cast;
+    const steady_clock::time_point begin{milliseconds{5000}};
+    for (const int hz : {30, 32, 60, 144}) {
+        motion::Clock clock;
+        clock.start(begin);
+        double age = 0;
+        for (int frame = 1; frame <= hz; ++frame)
+            age = clock.age(begin + duration_cast<steady_clock::duration>(duration<double>(double(frame) / hz)));
+        require(std::abs(age - 1000) < .01, "a second is a second at every refresh rate");
+    }
+    motion::Clock held;
+    held.start(begin);
+    require(held.age(begin + milliseconds{113}) == motion::longestStep, "painting before the first frame is not part of the movement");
+    require(std::abs(held.age(begin + milliseconds{129}) - motion::longestStep - 16) < .01, "and it goes on from there");
+    require(std::abs(held.age(begin + milliseconds{100}) - motion::longestStep - 16) < .01, "time does not run backwards");
+    held.start(begin);
+    require(held.age(begin) == 0, "started again");
+    // Every frame late: the movement takes longer by the longest wait and no more.
+    motion::Clock slow;
+    slow.start(begin);
+    double age = 0;
+    for (int frame = 1; frame <= 6; ++frame) age = slow.age(begin + milliseconds{100 * frame});
+    require(std::abs(age - (600 - motion::longestWait)) < .01, "a slow computer does not draw a movement out");
+    require(std::abs(slow.step(begin + milliseconds{700}) - 100) < .01, "the time counts in full from then on");
+}
+
 void springs() {
     // The same way whatever the refresh rate, and never past the target.
     for (const double step : {1000. / 30, 1000. / 60, 1000. / 144}) {
@@ -221,6 +249,7 @@ void stage() {
 int main() {
     try {
         springs();
+        clocks();
         ends();
         pixels();
         colours();

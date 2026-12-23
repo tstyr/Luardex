@@ -33,6 +33,7 @@ void App::syncSurface(HWND target) {
             dockGlass=false;InvalidateRect(dock,nullptr,FALSE);log(L"Dock backing unavailable; clipped opaque fallback");
         }
     }
+    else if(target==tool && tool && launcherScreen())toolSurface.hide(); // Opaque, with its own picture behind.
     else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings)){
         // While the settings fade in, the backing keeps the step the window has reached; sync() would otherwise
         // show it whole for a frame.
@@ -96,6 +97,7 @@ void App::material() {
     clearBrush=CreateSolidBrush(paintKey);
     syncTip(dockTip);syncTip(trayTip);
     if(preview)InvalidateRect(preview,nullptr,FALSE);
+    if(launcherScreen()){stopScreenMotion(false);requestBackdrop();} // In the colours of the theme as it is now.
     if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
 }
 

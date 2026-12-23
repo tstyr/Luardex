@@ -13,12 +13,16 @@ inline constexpr std::array<const wchar_t*,4> orderNames{L"名前順", L"最近�
 inline constexpr std::array<const wchar_t*,3> densityNames{L"詰める", L"標準", L"ゆったり"}, positionNames{L"上", L"中央", L"下"};
 // The least width of a tile for each density, in DIP.
 inline constexpr std::array<int,3> tileWidths{92, 104, 124};
+// How the launcher is shown (Config::launcherStyle).
+inline constexpr int styleScreen = 0, styleWindow = 1;
+inline constexpr std::array<const wchar_t*,2> styleNames{L"全画面", L"ウィンドウ"};
 // The sections of the list of apps; each has a heading that folds it.
 enum SectionKind { sectionPinned, sectionFrequent, sectionRecent, sectionAll, sectionKinds };
 
 // What surrounds the list: the search field with its actions, and the rows above the list. Sizes in DIP
 // are turned into pixels at the given DPI.
 inline constexpr int inset = 22, fieldHeight = 48, searchRowHeight = 44, searchRows = 8;
+inline constexpr int searchStatusHeight = 27; // The line below the results that says what could not be searched.
 struct Chrome {
     RECT back{}, field{}, icon{}, clear{}, options{}, mode{};
     int editLeft{}, editRight{};

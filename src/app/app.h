@@ -7,6 +7,9 @@
 #include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
+#include "app/tool/launcher_pages.h"
+#include "app/tool/launcher_backdrop.h"
+#include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
@@ -37,6 +40,7 @@
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
+#include "graphics/motion_stage.h"
 #include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
@@ -735,7 +739,7 @@ private:
     void stopLauncherFades();
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
-    std::optional<std::chrono::steady_clock::time_point> launcherStarted;
+    std::optional<ui::motion::Clock> launcherStarted;
     double launcherAlpha{1.0},launcherAlphaFrom{1.0};
     BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherAlpha*255)); }
     void startLauncherMotion();
@@ -749,6 +753,7 @@ private:
     void turnGridTiles(size_t from);
     void queueGridImages();
     void showGridImages(const std::vector<std::wstring>& arrived);
+    void takeGridImages(const std::vector<std::wstring>& arrived);
     void scrollGrid(int offset,bool animate);
     void animateGridScroll();
     void showGridLocation(int offset,std::wstring query);
@@ -766,6 +771,144 @@ private:
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
+    // The launcher that covers the screen (Config::launcherStyle 0): pages of tiles on a blurred picture of the
+    // wallpaper. gridOffset is the number of the page there, and gridFirst the first item on it.
+    bool launcherFull{}; // Decided when the launcher opens; a change of the setting applies from the next time.
+    bool launcherScreen() const { return launcherFull&&toolType==Tool::apps; }
+    launcher::Pages gridPages; // Of the root, or of the folder that is open.
+    launcher::Folder screenFolder;
+    launcher::Dots screenDots;
+    RECT screenContent{};        // What the bar and the Dock left free when it was laid out, in the window.
+    size_t screenKeep{SIZE_MAX}; // The item whose page is shown again after a new layout.
+    std::vector<HWND> gridDots;
+    launcher::WheelPager gridWheel;
+    // A press that may become a drag of the pages. from is the tile under it, or nothing on empty ground.
+    // inert: on a card, where letting go closes nothing.
+    struct ScreenPress { bool held{},dragging{},inert{}; HWND from{}; POINT start{},last{}; DWORD lastTime{}; double speed{},origin{}; } screenPress;
+    RECT launcherContent() const;
+    std::wstring screenCaption() const;
+    RECT screenResults(int statusHeight) const;
+    void positionScreen();
+    void placeScreenHeader();
+    void showGridPage(int page);
+    void turnGridPage(int page,bool animate);
+    void updateGridDots();
+    void orderScreenPages();
+    void drawLauncherScreen(HDC dc,RECT area);
+    void drawScreenItem(const DRAWITEMSTRUCT& item,double level);
+    void drawScreenTile(HDC dc,const AppItem& entry,RECT bounds,COLORREF under,double level,bool focus);
+    void drawGridDot(const DRAWITEMSTRUCT& item);
+    bool onLauncherCard(HWND control) const;
+    COLORREF launcherUnderColor(HWND control) const;
+    void paintLauncherUnder(HDC dc,HWND control,const RECT& area) const;
+    bool handleScreenKey(const MSG& msg,size_t item);
+    bool handleScreenMouse(const MSG& msg);
+    bool handleScreenInput(const MSG& msg);
+    bool turnScreenWheel(const MSG& msg);
+    void pressGridDot(int at);
+    void closeLauncherScreen();
+    ScreenPress takeScreenPress();
+    void endScreenPress(bool settle=false);
+    // A press that met pictures on their way was dropped. The next press on a tile then comes as the second of
+    // a double click, and the button going up after a dropped press of the right button opens no menu.
+    bool screenPressDropped{},screenMenuDropped{};
+    bool settleScreenForPress(const MSG& msg,bool onPages);
+    // The picture behind it. The large one lives only while the launcher is open.
+    launcher::Backdrop backdropLoader;
+    launcher::Backdrop::Picture backdropPicture;
+    HDC backdropDc{};
+    HGDIOBJ backdropOld{};
+    unsigned backdropAsked{};
+    launcher::BackdropTone backdropTone{};
+    bool backdropWanted() const;
+    void requestBackdrop();
+    void showBackdrop(unsigned number,launcher::BackdropTrouble trouble);
+    void dropBackdropPicture();
+    void releaseBackdrop();
+    ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
+    std::optional<std::chrono::steady_clock::time_point> backdropFadeStarted;
+    // Movement there: pictures on a stage above the window, which has its final look underneath and shows
+    // nothing of what the pictures stand for until they are at rest.
+    ui::MotionStage screenStage;
+    struct ScreenPicture { RECT area{}; ui::MotionStage::Paint paint; };
+    std::optional<ScreenPicture> screenPicture(int page);
+    bool openScreenStage();
+    struct PageSlide {
+        launcher::PageStrip strip;
+        std::vector<std::pair<int,int>> layers; // A page and the number of its picture.
+        ui::motion::Clock clock;
+        bool active{};
+    } pageSlide;
+    bool gridBlank{}; // The tiles show nothing: pictures of the pages move above them.
+    bool syncPageSlide();
+    bool placePageSlide();
+    bool slideGridPages(int page);
+    void endPageSlide();
+    void holdGridPages();
+    void dragGridPages(int moved);
+    void releaseGridPages(int moved,double speed);
+    struct ScreenSwap {
+        bool prepared{},active{};
+        int out{-1},in{-1};
+        RECT outArea{},inArea{};
+        double outScale{1},inScale{1};
+        POINT focus{};
+        int duration{1};
+        ui::motion::Clock clock;
+    } screenSwap;
+    bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
+    bool leaveScreenContent(bool picture=true);
+    void enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive=true);
+    bool placeScreenSwap(double progress);
+    void endScreenSwap(bool repaint);
+    bool screenMoving() const;
+    void animateScreenMotion();
+    void stopScreenMotion(bool repaint);
+    void startScreenShow();
+    // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
+    // while the launcher covers the screen, and for no more than the pages around the one on screen.
+    // used: when it was last asked for, by screenTileUse.
+    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; unsigned long long used{}; };
+    unsigned long long screenTileUse{};
+    size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
+    void trimScreenTiles(size_t keep);
+    // What the pictures were painted for. They are all painted anew when any of it changes.
+    struct ScreenTileStamp {
+        int width{},height{},icon{};
+        COLORREF text{},card{},accent{},quiet{};
+        HFONT font{};
+        bool operator==(const ScreenTileStamp&) const=default;
+    } screenTileStamp;
+    std::unordered_map<std::wstring,ScreenTile> screenTiles;
+    const ScreenTile* screenTile(const AppItem& entry);
+    void clearScreenTiles();
+    void forgetScreenTiles(const std::vector<std::wstring>& targets);
+    void drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed);
+    bool paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over);
+    ui::MotionStage::Paint screenPagePaint(int sheet);
+    // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
+    launcher::SharpIcons sharpIcons;
+    std::unordered_set<std::wstring> sharpAsked;
+    const DockImages::Image* sharpImage{}; // Stands in for the kept icon of sharpTarget while its tile is painted.
+    std::wstring sharpTarget;
+    void showSharpIcons();
+    void warmScreenTiles();
+    // The icons of the launcher that covers the screen, at the size of its tiles. When it has been closed for a
+    // while, only what its first page shows stays, and the icons that the app keeps at 128 pixels are let go.
+    launcher::IconShelf launcherShelf;
+    std::vector<launcher::IconShelf::Want> shelfRest;    // What the first page showed last.
+    std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
+    int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
+    int shelfTileSide() const;
+    int shelfSmallSide() const;
+    size_t shelfBudget() const;
+    std::vector<launcher::IconShelf::Want> shelfWants(size_t first,size_t last) const;
+    void shelveLauncherIcons(const std::vector<std::wstring>& targets);
+    void askGridImagesLeft();
+    void restLauncherIcons();
+    // The names under the icons, 13 DIP: between the small and the normal text of the app.
+    struct ScreenLabel { HFONT face{},from{}; int size{}; } screenLabel;
+    HFONT screenLabelFont();
     unsigned displayHz{60};
     HANDLE frameClock{};
     long long motionStarted{},motionLast{},motionFrequency{},frameDue{};

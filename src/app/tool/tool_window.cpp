@@ -37,6 +37,8 @@ std::optional<RECT> App::launcherRoom() const {
 }
 
 RECT App::toolPlacement(Tool type,const RECT& work) const {
+    // The whole screen, also under the bar and the Dock, which stay in front of it.
+    if(type==Tool::apps&&launcherFull)return screen.rcMonitor;
     const bool settings=type==Tool::settings;
     if(settings){
         const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(work),height(work)},
@@ -65,6 +67,12 @@ RECT App::toolPlacement(Tool type,const RECT& work) const {
 void App::fitLauncher() {
     if(!tool||toolType!=Tool::apps||toolClosing)return;
     const auto wanted=toolPlacement(toolType,screen.rcWork);
+    if(launcherScreen()){
+        // Its window is the screen; what moves is the room that the bar and the Dock leave in it.
+        const auto room=launcherContent();
+        if(!EqualRect(&wanted,&toolFinal)||!EqualRect(&room,&screenContent))buildTool();
+        return;
+    }
     if(!EqualRect(&wanted,appSearch?&browserBounds:&toolFinal))buildTool();
 }
 
@@ -82,12 +90,14 @@ void App::showTool(Tool type) {
     // The settings asked for again while they leave come back from where they are.
     const bool returning=tool&&toolClosing&&toolStart&&toolType==Tool::settings&&type==Tool::settings&&settingsMotion();
     endToolFade(); // Its image belongs to what the window showed until now.
+    stopScreenMotion(false);
     if(toolType!=type){
         // What the settings remember of their page is about a window that showed them.
         KillTimer(bar,settingsPlateTimer);
         settingsPlate={};settingsBuiltPage=-1;
     }
     toolType=type;
+    launcherFull=type==Tool::apps&&cfg.launcherStyle==launcher::styleScreen;
     const auto foreground=GetForegroundWindow();
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
@@ -119,7 +129,18 @@ void App::showTool(Tool type) {
     }
     if(!returning||!GetWindowRect(tool,&toolFinal))toolFinal=toolPlacement(type,work);
     const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
-    crop(tool,w,h,type==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius));
+    if(launcherFull){
+        SetWindowRgn(tool,nullptr,FALSE);
+        toolSurface.hide();
+        // A window as large as the screen would send the taskbar of Windows behind everything, as a game does.
+        if(!SetPropW(tool,launcherNonRude,reinterpret_cast<HANDLE>(1)))log(L"Launcher could not be marked as not full screen");
+        screenKeep=SIZE_MAX;gridWheel.reset();
+        requestBackdrop();
+    }else{
+        RemovePropW(tool,launcherNonRude);
+        releaseBackdrop();
+        crop(tool,w,h,type==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius));
+    }
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
     // over 100 ms for the launcher. It stays hidden until its controls are in place.
@@ -127,7 +148,7 @@ void App::showTool(Tool type) {
     if(launcher){
         toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
-        SetWindowPos(tool,HWND_TOP,x,y+lp(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+        SetWindowPos(tool,HWND_TOP,x,y+(launcherFull?0:lp(launcherRise)),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
     }else if((fresh&&settingsMotion())||returning){
         // The settings only fade in. Their content does not move: every control would be painted again for each step.
         toolStart=ticks();toolAlphaFrom=returning?toolAlpha():BYTE{0};
@@ -214,16 +235,23 @@ bool App::settingsMotion() const {
 
 void App::startLauncherMotion() {
     launcherAlphaFrom=launcherAlpha;
-    launcherStarted=std::chrono::steady_clock::now();
+    launcherStarted.emplace().start(std::chrono::steady_clock::now());
     scheduleFrame();
-    if(!frameArmed)finishLauncherMotion();
+    if(!frameArmed){finishLauncherMotion();return;}
+    if(launcherScreen()){
+        startScreenShow();
+        // Painting the picture of the page is not part of the movement: it starts when the picture is there.
+        if(launcherStarted)launcherStarted->start(std::chrono::steady_clock::now());
+    }
 }
 
 void App::animateLauncher() {
     if(!launcherStarted)return;
-    const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
-    const double duration=(toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
-    const double progress=age.count()*motionSpeed/duration;
+    const double age=launcherStarted->age(std::chrono::steady_clock::now());
+    // What covers the screen gets more time than a window (graphics/motion.h).
+    const double duration=(launcherScreen()?toolClosing?ui::motion::stageOut:ui::motion::stage:
+        toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
+    const double progress=age*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
     launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
     presentLauncher();
@@ -231,6 +259,7 @@ void App::animateLauncher() {
 
 void App::finishLauncherMotion() {
     launcherStarted.reset();
+    if(launcherScreen())stopScreenMotion(!toolClosing);
     if(toolClosing){DestroyWindow(tool);return;}
     launcherAlpha=1.;
     presentLauncher();
@@ -238,6 +267,11 @@ void App::finishLauncherMotion() {
 
 // The material behind the content fades and moves with it. Shown at once, it would be an empty panel.
 void App::presentLauncher() {
+    if(launcherScreen()){
+        // Opaque and in its place: only how much of it shows changes.
+        SetLayeredWindowAttributes(tool,0,launcherOpacity(),LWA_ALPHA);
+        return;
+    }
     RECT bounds=toolFinal;
     OffsetRect(&bounds,0,static_cast<int>((1-launcherAlpha)*lp(toolClosing?6:launcherRise)));
     toolSurface.present(bounds,launcherOpacity());
@@ -323,8 +357,15 @@ void App::buildTool() {
     if(searchVisible()&&toolList&&searchSelectionExplicit)
         if(const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);at>=0&&static_cast<size_t>(at)<results.size())chosen=results[at];
     searchPress.reset();
+    // The page with the first item on screen is shown again, however many items the new layout puts on a page.
+    if(launcherScreen()&&gridViewport&&!appSearch&&!visibleGrid.empty())screenKeep=gridFirst;
+    endScreenPress();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
-    gridButtons.clear();gridHeadings.fill(nullptr);
+    gridButtons.clear();gridHeadings.fill(nullptr);gridDots.clear();
+    // The fonts may be new ones: the font of the names and the pictures of the tiles are made from them again.
+    if(screenLabel.face)DeleteObject(screenLabel.face);
+    screenLabel={};
+    clearScreenTiles();
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
@@ -338,7 +379,14 @@ void App::buildTool() {
     // The scale or the display may have changed while the launcher stayed open: the window follows.
     if(toolType==Tool::apps&&!toolClosing){
         const auto wanted=toolPlacement(toolType,screen.rcWork);
-        if(appSearch){
+        if(launcherScreen()){
+            if(!EqualRect(&wanted,&toolFinal)){
+                toolFinal=wanted;
+                SetWindowPos(tool,nullptr,wanted.left,wanted.top,width(wanted),height(wanted),SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            requestBackdrop(); // Its size or the colours of the theme may be new.
+        }
+        else if(appSearch){
             browserBounds=wanted; // The results take their place from it once they are listed.
             // On the display of the window, so it goes there first when the displays have changed.
             if(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST)!=MonitorFromRect(&wanted,MONITOR_DEFAULTTONEAREST)){
@@ -447,6 +495,7 @@ void App::updateLauncherFonts() {
 }
 
 void App::launcherDpiChanged(UINT next,RECT bounds) {
+    if(launcherScreen())return; // It follows the bar, whose change of scale lays it out again.
     if(!next||next==launcherDpi)return;
     const auto prior=launcherDpi?launcherDpi:dpi;
     launcherDpi=next;
@@ -480,9 +529,14 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
     if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
+        // The card of a folder that opens or closes is a picture above the window, with this button on it.
+        if(id==gridBackId&&launcherScreen()&&screenVeil)return true;
         if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
         const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
-        const auto under=id==gridClearId?c.card:launcherBackground();
+        // On the picture of the wallpaper the button beside the field is a surface like the field.
+        const bool plate=launcherScreen()&&id==gridOptionsId;
+        if(plate)ui::card(dc,cardBox,lp(9),c.card,highContrast()?c.line:CLR_INVALID);
+        const auto under=id==gridClearId||plate?c.card:launcherUnderColor(paint.window);
         if(level>0||focused)ui::card(dc,cardBox,lp(9),level>0?launcherFace(under,level):CLR_INVALID,
             focused?c.focus:CLR_INVALID);
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:

@@ -176,6 +176,7 @@ App::~App() {
 }
 
 bool App::handleGridWheel(const MSG& msg) {
+    if(launcherScreen()&&(msg.message==WM_MOUSEWHEEL||msg.message==WM_MOUSEHWHEEL))return turnScreenWheel(msg);
     if(msg.message!=WM_MOUSEWHEEL||!gridViewport||toolType!=Tool::apps||appSearch||
         (msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
     UINT lines=3;
@@ -233,6 +234,7 @@ bool App::handleGridKey(const MSG& msg) {
         if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
         return true;
     }
+    if(launcherScreen())return handleScreenKey(msg,tile?gridFirst+slot:SIZE_MAX);
     const auto headed=std::find(gridHeadings.begin(),gridHeadings.end(),msg.hwnd);
     if(msg.hwnd&&headed!=gridHeadings.end()){
         const auto kind=static_cast<int>(headed-gridHeadings.begin());
@@ -284,7 +286,8 @@ bool App::handleGridKey(const MSG& msg) {
 }
 
 void App::focusGridItem(size_t at) {
-    scrollGrid(gridLayout.reveal(at,gridOffset),false);
+    if(launcherScreen())scrollGrid(gridPages.pageOf(at),true);
+    else scrollGrid(gridLayout.reveal(at,gridOffset),false);
     if(at>=gridFirst&&at-gridFirst<visibleGrid.size())SetFocus(gridButtons[at-gridFirst]);
 }
 
@@ -315,6 +318,7 @@ bool App::handleInput(const MSG& msg) {
     if(widgetArrangeKey(msg))return true;
     if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
+    if(handleScreenInput(msg))return true;
     if(msg.message==WM_LBUTTONDOWN&&toolType!=Tool::settings&&searchVisible()&&toolList&&msg.hwnd==toolList){
         const auto item=SendMessageW(toolList,LB_ITEMFROMPOINT,0,msg.lParam);
         RECT bounds{};

@@ -30,6 +30,8 @@ inline constexpr UINT slideFinished=WM_APP+23, radiosReady=WM_APP+24, filesReady
 inline constexpr UINT appbarMessage = WM_APP + 20, appsReady = WM_APP + 21, restoreMessage = WM_APP + 22;
 inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayAppsReady=WM_APP+30, toolFadeReady=WM_APP+32;
 inline constexpr UINT pluginsReady=WM_APP+33;
+inline constexpr UINT backdropReady=WM_APP+49; // The picture behind the launcher; wParam is the number of the request.
+inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the launcher that covers the screen.
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
@@ -42,12 +44,18 @@ inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,
 inline constexpr int detail=100, nav=200, setting=300, gridItemId=500, dockId=1000;
 inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
     gridModeId=683, gridScrollId=684;
+// The dots that stand for the pages of the launcher on the whole screen; at most launcher::dotLimit of them.
+inline constexpr int gridDotId=560;
+// Explorer takes a window as large as the screen for a game and hides its taskbar, unless the window says so.
+inline constexpr wchar_t launcherNonRude[]=L"NonRudeHWND";
 // The headings of the launcher's sections, in its viewport below the ids of the tiles.
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 inline constexpr UINT_PTR settingsPlateTimer=26; // While the selection of the sidebar is on its way.
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
+inline constexpr UINT_PTR screenWarmTimer=27; // Paints the tiles of the pages beside the one on screen, a few at a time.
+inline constexpr UINT_PTR launcherRestTimer=28; // Once, some time after the launcher that covers the screen has closed.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
@@ -61,7 +69,8 @@ inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launche
     launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;
 inline constexpr int launcherPinnedSetting=225, launcherFrequentSetting=226, launcherAllSetting=227,
     launcherForgetSetting=228;
-inline constexpr int launcherDensitySetting=229, launcherOrderSetting=230, launcherPositionSetting=231;
+inline constexpr int launcherDensitySetting=229, launcherOrderSetting=230, launcherPositionSetting=231,
+    launcherStyleSetting=232;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
 // Adding from a package file, the field that narrows the list, and removing one of the listed.

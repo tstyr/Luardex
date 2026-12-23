@@ -24,7 +24,8 @@ StartMenuScan scanStartMenu(std::stop_token stop={});
 std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps);
 std::vector<AppItem> installedApps(std::stop_token stop={});
 // The applications a folder tile shows as its icon, up to four, for every folder that holds one.
-std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu);
+// most: how many apps of a folder stand for it in its small picture.
+std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu,size_t most=4);
 // The name Windows shows for an AppUserModelID, such as "Apple Music". Without a Start menu entry, a file name
 // loses its path and .exe, and any other ID is returned as it is.
 std::wstring appName(const std::wstring& appId);

@@ -1,7 +1,76 @@
 #include "graphics/icon_images.h"
+#include "app/tool/launcher_icons.h"
+#include <atomic>
 #include <cstdio>
 #include <objbase.h>
+#include <psapi.h>
+#include <thread>
 #include <type_traits>
+
+namespace {
+// How far two pictures are apart: steps of 255 for each channel, on average.
+double apart(const dx::DockImages::Image& a,const dx::DockImages::Image& b) {
+    if(!EqualRect(&a.visible,&b.visible)||!a.pixels!=!b.pixels)return 255;
+    const auto size=dx::DockImages::bytes(a);
+    unsigned long long sum=0;
+    for(size_t at=0;at<size;++at)sum+=std::abs(a.pixels[at]-b.pixels[at]);
+    return size?static_cast<double>(sum)/size:0;
+}
+// The same icon, as far as anyone can see. The shell gives it from its file or from its cache on the disk, which
+// Windows empties at times, and the two were rounded differently: up to 2.3 steps apart, on an icon of 48 pixels.
+bool alike(const dx::DockImages::Image& a,const dx::DockImages::Image& b) { return apart(a,b)<=5; }
+// The pictures of many programs, loaded by one thread and then by four at once. The shell's own list of large
+// icons is emptied behind each load: no thread may get the picture of another program for that, and the list
+// must not hold what has been read.
+int loadTogether(const std::wstring& folder) {
+    const auto held=[]{
+        PROCESS_MEMORY_COUNTERS_EX counters{sizeof(counters)};
+        GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),sizeof(counters));
+        return counters.PrivateUsage/1048576.;
+    };
+    std::vector<std::wstring> files;
+    std::error_code error;
+    for(const auto& entry:std::filesystem::directory_iterator(folder,std::filesystem::directory_options::skip_permission_denied,error))
+        if(files.size()<90&&entry.path().extension()==L".exe")files.push_back(entry.path().wstring());
+    // One of each kind is kept, and for every file which kind it is: most programs of Windows have the same icon.
+    std::vector<dx::DockImages::Image> kinds;
+    std::vector<size_t> kindOf;
+    const double before=held();
+    {
+        dx::DockImages images;
+        for(const auto& file:files){
+            auto image=images.load(file);
+            size_t kind=0;
+            while(kind<kinds.size()&&!alike(kinds[kind],image))++kind;
+            if(kind==kinds.size())kinds.push_back(std::move(image));
+            kindOf.push_back(kind);
+        }
+    }
+    size_t ours=0;
+    for(const auto& kind:kinds)ours+=dx::DockImages::bytes(kind);
+    const double grown=held()-before-ours/1048576.;
+    std::atomic<int> wrong{};
+    std::vector<std::thread> loaders;
+    for(size_t loader=0;loader<4;++loader)loaders.emplace_back([&,loader]{
+        const bool joined=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+        {
+            dx::DockImages images;
+            for(int round=0;round<2;++round)for(size_t at=0;at<files.size();++at){
+                const auto which=(at*(loader+1)+round)%files.size();
+                if(!alike(images.load(files[which]),kinds[kindOf[which]]))++wrong;
+            }
+        }
+        if(joined)CoUninitialize();
+    });
+    for(auto& loader:loaders)loader.join();
+    // A quarter of a megabyte for every different icon is what the list of the shell would hold.
+    const double kept=kinds.size()*.25;
+    std::printf("loading together: %zu files, %zu pictures, %d wrong; %.2f MB more after one round, %.2f MB if the shell kept them; %u not let go\n",
+        files.size(),kinds.size(),wrong.load(),grown,kept,dx::DockImages::listFailures());
+    if(wrong||dx::DockImages::listFailures())return 1;
+    return kinds.size()>=12&&grown>kept*.5?1:0;
+}
+}
 
 // A late mixer worker can both load and release an icon outside the UI's GDI+ lifetime.
 int main() {
@@ -17,9 +86,133 @@ int main() {
         const int w=dx::width(image.visible),h=dx::height(image.visible);
         std::printf("%ls: held %d x %d\n",name,w,h);
         if(w<=0||h<=0||w>128||h>128)++failures;
+        // On request an icon comes larger than the size that is kept, for a picture that is drawn that large:
+        // never above what was asked for, and never smaller than the kept one.
+        for(const int side:{144,256}){
+            const auto large=dx::DockImages{}.load(std::wstring(windows)+name,side);
+            const int lw=dx::width(large.visible),lh=dx::height(large.visible);
+            std::printf("%ls: at %d held %d x %d\n",name,side,lw,lh);
+            if(!large.pixels||lw>side||lh>side||std::max(lw,lh)<std::max(w,h))++failures;
+        }
         loaded.push_back(std::move(image));
     }
+    failures+=loadTogether(std::wstring(windows)+L"\\System32");
+    // 192 kept icons of 128 pixels are 12.6 MB at most. A larger kept size has to be weighed against the idle target.
+    static_assert(dx::DockImages::keptSide==128);
+    {
+        // The loader of the launcher: asked from here, loaded on its own thread, taken once.
+        const UINT ready=WM_APP+1;
+        const HWND owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+        dx::launcher::SharpIcons icons;
+        icons.attach(owner,ready);
+        const auto notepad=std::wstring(windows)+L"\\System32\\notepad.exe",missing=std::wstring(windows)+L"\\no such file.exe";
+        if(!owner||!icons.ask(notepad,144)||!icons.ask(missing,144)||icons.ask(L"",144)||icons.ask(notepad,0))++failures;
+        std::vector<dx::launcher::SharpIcons::Icon> taken;
+        const auto until=GetTickCount64()+20000;
+        while(taken.size()<2&&GetTickCount64()<until){
+            MSG msg{};
+            if(MsgWaitForMultipleObjects(0,nullptr,FALSE,100,QS_ALLINPUT)!=WAIT_OBJECT_0)continue;
+            while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
+                if(msg.hwnd==owner&&msg.message==ready)for(auto& icon:icons.take())taken.push_back(std::move(icon));
+                else DispatchMessageW(&msg);
+            }
+        }
+        bool found=false,blank=false;
+        for(const auto& icon:taken){
+            const int side=std::max(dx::width(icon.image.visible),dx::height(icon.image.visible));
+            if(icon.target==notepad)found=icon.side==144&&icon.image.pixels&&side<=144&&side>0;
+            if(icon.target==missing)blank=true; // Answered also where nothing could be loaded.
+        }
+        std::printf("launcher loader: %zu answers, notepad %d, missing file answered %d\n",taken.size(),found?1:0,blank?1:0);
+        if(taken.size()!=2||!found||!blank||!icons.take().empty())++failures;
+        // What is cancelled is neither loaded nor handed over later.
+        icons.ask(notepad,144);
+        icons.cancel();
+        Sleep(300);
+        if(!icons.take().empty())++failures;
+        if(owner)DestroyWindow(owner);
+    }
     CoUninitialize();
+    {
+        // A picture made smaller: the mean of what each pixel covers, in the same shape.
+        const auto make=[](int w,int h,auto&& colour){
+            dx::DockImages::Image image{std::make_unique<BYTE[]>(static_cast<size_t>(w)*h*4),{0,0,w,h},0};
+            for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+                const DWORD value=colour(x,y);
+                std::memcpy(image.pixels.get()+(static_cast<size_t>(y)*w+x)*4,&value,4);
+            }
+            return image;
+        };
+        const auto pixel=[](const dx::DockImages::Image& image,int x,int y){
+            DWORD value{};
+            std::memcpy(&value,image.pixels.get()+(static_cast<size_t>(y)*dx::width(image.visible)+x)*4,4);
+            return value;
+        };
+        const auto plain=make(128,96,[](int,int){return 0x80402010u;});
+        const auto half=dx::DockImages::reduced(plain,64);
+        if(!half.pixels||dx::width(half.visible)!=64||dx::height(half.visible)!=48||pixel(half,0,0)!=0x80402010u||
+            pixel(half,63,47)!=0x80402010u||dx::DockImages::bytes(half)!=64*48*4)++failures;
+        // Left half opaque white, right half clear: the pixel across the border is half of each.
+        const auto split=make(100,100,[](int x,int){return x<50?0xFFFFFFFFu:0u;});
+        const auto third=dx::DockImages::reduced(split,33);
+        const auto across=third.pixels?pixel(third,16,10):0;
+        std::printf("reduced: %d x %d, border pixel %08lX\n",dx::width(third.visible),dx::height(third.visible),static_cast<unsigned long>(across));
+        if(!third.pixels||dx::width(third.visible)!=33||pixel(third,0,0)!=0xFFFFFFFFu||pixel(third,32,32)!=0u||
+            (across>>24)<100||(across>>24)>160||(across&255)>(across>>24))++failures;
+        if(dx::DockImages::reduced(plain,128).pixels||dx::DockImages::reduced(plain,400).pixels||dx::DockImages::reduced({},64).pixels)++failures;
+
+        // The icons of the pages: each at the size it is wanted, within a budget, and little of them at rest.
+        using dx::launcher::IconShelf;
+        IconShelf shelf;
+        const auto large=std::make_shared<const dx::DockImages::Image>(make(128,128,[](int,int){return 0xFF336699u;}));
+        const auto blank=std::make_shared<const dx::DockImages::Image>();
+        const size_t one=72*72*4,budget=3*one;
+        shelf.put(L"a",large,72,budget);
+        if(shelf.count()!=1||shelf.bytes()!=one||shelf.side(L"a")!=72||!shelf.find(L"a")||dx::width(shelf.find(L"a")->visible)!=72)++failures;
+        shelf.put(L"a",large,20,budget); // Wanted smaller as well: the larger one serves.
+        if(shelf.side(L"a")!=72||shelf.bytes()!=one)++failures;
+        shelf.put(L"none",blank,72,budget); // Asked for and not there: remembered, without bytes.
+        if(shelf.side(L"none")!=72||!shelf.find(L"none")||shelf.find(L"none")->pixels||shelf.bytes()!=one)++failures;
+        shelf.put(L"b",large,72,budget);
+        shelf.put(L"c",large,72,budget);
+        shelf.find(L"a"); // Used: the next one that has to go is b.
+        shelf.put(L"d",large,72,budget);
+        if(shelf.bytes()>budget||!shelf.side(L"a")||shelf.side(L"b")||!shelf.side(L"c")||!shelf.side(L"d"))++failures;
+        shelf.put(L"huge",large,128,one); // More than the budget alone: it stays, the others go.
+        if(shelf.side(L"huge")!=128||shelf.bytes()!=128*128*4)++failures;
+        shelf.clear();
+        for(const wchar_t* name:{L"a",L"b",L"c",L"d"})shelf.put(name,large,72,size_t{1}<<24);
+        // At rest: a on a tile, b inside a folder and on a tile, c inside a folder only, d not on the first page.
+        shelf.keep({{L"a",72},{L"b",20},{L"b",72},{L"c",20},{L"missing",72}});
+        std::printf("shelf at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
+        if(shelf.count()!=3||shelf.side(L"a")!=72||shelf.side(L"b")!=72||shelf.side(L"c")!=20||shelf.side(L"d")||
+            shelf.bytes()!=2*one+20*20*4||dx::width(shelf.find(L"c")->visible)!=20)++failures;
+        shelf.put(L"c",large,72,size_t{1}<<24); // Its folder is opened: the icon comes back at the size of a tile.
+        if(shelf.side(L"c")!=72||dx::width(shelf.find(L"c")->visible)!=72)++failures;
+        // One that could not be loaded does not stay at rest, also on the first page: it is asked for again.
+        shelf.put(L"none",blank,72,size_t{1}<<24);
+        const auto before=shelf.bytes();
+        shelf.keep({{L"a",72},{L"none",72}});
+        if(shelf.count()!=1||shelf.side(L"none")||shelf.find(L"none")||!shelf.side(L"a")||shelf.bytes()>=before)++failures;
+
+        // What is asked for when the loaders have room: every missing icon once, however many times it is tried.
+        std::vector<std::wstring> wanted;
+        for(int at=0;at<315;++at)wanted.push_back(L"icon"+std::to_wstring(at));
+        std::unordered_set<std::wstring> asked,held;
+        size_t rounds=0,requests=0;
+        for(;rounds<100;++rounds){
+            const auto next=dx::launcher::iconsToAsk(wanted,asked,96,[&](const std::wstring& target){return held.contains(target);});
+            if(next.empty())break;
+            requests+=next.size();
+            // Only 192 are kept: every arrival beyond that pushes an older one out.
+            for(const auto& target:next){held.insert(target);if(held.size()>192)held.erase(held.begin());}
+        }
+        std::printf("asking for 315 icons with room for 192: %zu rounds, %zu requests\n",rounds,requests);
+        if(rounds!=4||requests!=315)++failures;
+        asked.clear(); // The page is shown again: what is missing is asked for once more, and no more.
+        if(dx::launcher::iconsToAsk(wanted,asked,96,[&](const std::wstring& target){return held.contains(target);}).size()!=96)++failures;
+        if(dx::launcher::SharpIcons::sideFor(300)!=256||dx::launcher::SharpIcons::sideFor(144)!=144)++failures;
+    }
     if(loaded.empty()){std::puts("no icon could be loaded");return 1;}
 
     ULONG_PTR token{};
