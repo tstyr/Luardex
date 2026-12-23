@@ -467,7 +467,7 @@ void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
     if(highContrast()){
         // Below the number: no fill is sure to let system colours be read on it.
         const int saved=SaveDC(dc);
-        IntersectClipRect(dc,0,h-p(3),wide,h);
+        IntersectClipRect(dc,0,h-p(2),wide,h);
         ui::cardPart(dc,{0,0,wide,h},p(5),filled,c.accent);
         RestoreDC(dc,saved);
         ui::card(dc,{0,0,wide,h},p(5),CLR_INVALID,c.line);
