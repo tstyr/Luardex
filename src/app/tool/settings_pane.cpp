@@ -457,8 +457,6 @@ struct App::SettingsPageBuilder {
                     const auto index=SendMessageW(input,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
                     if(index>=0&&option==selected)SendMessageW(input,CB_SETCURSEL,index,0);
                 }
-                // The field, with the border of 3 px that Windows puts around it, is as high as the other controls.
-                SendMessageW(input,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),app.p(frame::fieldHeight)-6);
             }else if(const auto valueText=std::get_if<std::wstring>(&value)){
                 input=edit(*valueText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,field.maxLength,0);
@@ -764,6 +762,10 @@ void App::layoutSettings() {
             const RECT box{left+cell.x,y+cell.y,left+cell.x+cell.width,y+cell.y+cell.height};
             if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsFieldPadding));
             else move(control,box.left,box.top,width(box),height(box));
+            // Sizing a combo box puts its field back to the default height. With the border Windows adds,
+            // 3 px on each side, it is then as high as the other controls.
+            if(isClass(control,L"COMBOBOX"))
+                SendMessageW(control,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),p(frame::fieldHeight)-6);
         }
     }
     settingsLayout=false;
