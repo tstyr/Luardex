@@ -62,6 +62,7 @@ void App::serviceChanged(WPARAM reason) {
 void App::timer(UINT_PTR id) {
     switch(id) {
     case animationTimer:animate();break;
+    case screenWarmTimer:warmScreenTiles();break;
     case gridBarTimer:
         KillTimer(bar,gridBarTimer);
         fadeGridBar(0);
@@ -584,6 +585,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         break;
     case backdropReady:
         if(hwnd==bar){showBackdrop(static_cast<unsigned>(w));return 0;}
+        break;
+    case sharpIconsReady:
+        if(hwnd==bar){showSharpIcons();return 0;}
         break;
     case dismissApps:
         if(hwnd==tool&&toolType!=Tool::settings&&!gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();

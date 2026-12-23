@@ -31,6 +31,7 @@ inline constexpr UINT appbarMessage = WM_APP + 20, appsReady = WM_APP + 21, rest
 inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayAppsReady=WM_APP+30, toolFadeReady=WM_APP+32;
 inline constexpr UINT pluginsReady=WM_APP+33;
 inline constexpr UINT backdropReady=WM_APP+49; // The picture behind the launcher; wParam is the number of the request.
+inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the launcher that covers the screen.
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
@@ -52,6 +53,7 @@ inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
+inline constexpr UINT_PTR screenWarmTimer=26; // Paints the tiles of the pages beside the one on screen, a few at a time.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.

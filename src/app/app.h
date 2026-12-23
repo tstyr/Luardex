@@ -9,6 +9,7 @@
 #include "app/tool/launcher_motion.h"
 #include "app/tool/launcher_pages.h"
 #include "app/tool/launcher_backdrop.h"
+#include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
@@ -794,7 +795,7 @@ private:
     void closeLauncherScreen();
     void endScreenPress();
     // The picture behind it. The large one lives only while the launcher is open.
-    launcher::Backdrop backdrop;
+    launcher::Backdrop backdropLoader;
     launcher::Backdrop::Picture backdropPicture;
     HDC backdropDc{};
     HGDIOBJ backdropOld{};
@@ -845,10 +846,33 @@ private:
     void animateScreenMotion();
     void stopScreenMotion(bool repaint);
     void startScreenShow();
-    struct ScreenIcon { HBITMAP bitmap{}; int side{}; std::weak_ptr<const DockImages::Image> from; };
-    std::unordered_map<std::wstring,ScreenIcon> screenIcons;
-    bool drawScreenIcon(HDC dc,RECT area,const std::wstring& target,const std::shared_ptr<const DockImages::Image>& image);
-    void clearScreenIcons();
+    // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
+    // while the launcher covers the screen, and for no more than the pages around the one on screen.
+    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; };
+    // What the pictures were painted for. They are all painted anew when any of it changes.
+    struct ScreenTileStamp {
+        int width{},height{},icon{};
+        COLORREF text{},card{},accent{},quiet{};
+        HFONT font{};
+        bool operator==(const ScreenTileStamp&) const=default;
+    } screenTileStamp;
+    std::unordered_map<std::wstring,ScreenTile> screenTiles;
+    const ScreenTile* screenTile(const AppItem& entry);
+    void clearScreenTiles();
+    void forgetScreenTiles(const std::vector<std::wstring>& targets);
+    void drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed);
+    bool paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over);
+    ui::MotionStage::Paint screenPagePaint(int sheet);
+    // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
+    launcher::SharpIcons sharpIcons;
+    std::unordered_set<std::wstring> sharpAsked;
+    const DockImages::Image* sharpImage{}; // Stands in for the kept icon of sharpTarget while its tile is painted.
+    std::wstring sharpTarget;
+    void showSharpIcons();
+    void warmScreenTiles();
+    // The names under the icons, 13 DIP: between the small and the normal text of the app.
+    struct ScreenLabel { HFONT face{},from{}; int size{}; } screenLabel;
+    HFONT screenLabelFont();
     unsigned displayHz{60};
     HANDLE frameClock{};
     long long motionStarted{},motionLast{},motionFrequency{},frameDue{};

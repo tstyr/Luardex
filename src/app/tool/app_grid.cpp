@@ -781,6 +781,7 @@ void App::queueGridImages() {
 // Icons arrive one after another. Repainting every tile for each of them kept this thread busy for
 // hundreds of milliseconds, so only the tiles that show one of them are painted again.
 void App::showGridImages(const std::vector<std::wstring>& arrived) {
+    if(launcherScreen())forgetScreenTiles(arrived);
     const auto has=[&](const std::wstring& target){return std::find(arrived.begin(),arrived.end(),target)!=arrived.end();};
     const auto shows=[&](const AppItem& item){
         if(item.kind!=AppKind::folder)return has(item.target);
@@ -1061,7 +1062,7 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
                 index.work.notify_one();
             }
         }
-        if(launcherScreen()&&drawScreenIcon(dc,area,target,image))return;
+        if(sharpImage&&target==sharpTarget&&DockImages::draw(dc,area,*sharpImage))return;
         if(!image||!DockImages::draw(dc,area,*image)){
             InflateRect(&area,-width(area)/7,-height(area)/7);
             ui::icon(dc,entry.kind==AppKind::file?Glyph::folder:Glyph::apps,area,colors.quiet);

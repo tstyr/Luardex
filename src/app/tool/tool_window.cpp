@@ -190,7 +190,11 @@ void App::startLauncherMotion() {
     launcherStarted=std::chrono::steady_clock::now();
     scheduleFrame();
     if(!frameArmed){finishLauncherMotion();return;}
-    if(launcherScreen())startScreenShow();
+    if(launcherScreen()){
+        startScreenShow();
+        // Painting the picture of the page is not part of the movement: it starts when the picture is there.
+        launcherStarted=std::chrono::steady_clock::now();
+    }
 }
 
 void App::animateLauncher() {
@@ -299,6 +303,10 @@ void App::buildTool() {
     endScreenPress();
     for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
     gridButtons.clear();gridHeadings.fill(nullptr);gridDots.clear();
+    // The fonts may be new ones: the font of the names and the pictures of the tiles are made from them again.
+    if(screenLabel.face)DeleteObject(screenLabel.face);
+    screenLabel={};
+    clearScreenTiles();
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
@@ -461,6 +469,8 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
     if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
+        // The card of a folder that opens or closes is a picture above the window, with this button on it.
+        if(id==gridBackId&&launcherScreen()&&screenVeil)return true;
         if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
         const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
         // On the picture of the wallpaper the button beside the field is a surface like the field.
