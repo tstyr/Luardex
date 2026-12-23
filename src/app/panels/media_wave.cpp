@@ -19,7 +19,7 @@ void App::updateWaveActivity() {
         // While the panel fades out, the wave keeps its last shape.
         if(wave.resting()||(waveShown()&&!open))return;
         wave.rest();
-        if(open)dropdownSurface.refreshOverlay();
+        dropdownSurface.refreshOverlay(); // Also after closing: reopened unchanged, the surface shows its old pixels.
         return;
     }
     if(!waveMoving&&(listen||!wave.resting())){
