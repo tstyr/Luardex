@@ -12,22 +12,40 @@ std::wstring mediaLength(long long position) {
 
 void App::requestRadios() {
     if(!async)return;
-    std::thread([state=async,display=monitor]{
-        try {
-            winrt::init_apartment();
-            auto read=readRadioStatus();
-            read.brightness=monitorBrightness(display);
-            {std::lock_guard lock(state->mutex);state->radio=std::move(read);if(state->owner)PostMessageW(state->owner,radiosReady,0,0);}
-            winrt::uninit_apartment();
-        } catch (...) {}
-    }).detach();
+    radio.battery=readBattery(); // At once, for the panel that is about to be built.
+    {
+        std::lock_guard lock(async->mutex);
+        async->radioMonitor=monitor;
+        if(!async->radioReads.ask())return; // The reading under way goes round again.
+    }
+    const auto failed=[](AsyncSurface& state){
+        {std::lock_guard lock(state.mutex);state.radioReads.fail();}
+        log(L"Radio status unavailable");
+    };
+    try {
+        std::thread([state=async,failed]{
+            try {
+                winrt::init_apartment();
+                for(bool more=true;more;){
+                    HMONITOR display{};
+                    {std::lock_guard lock(state->mutex);display=state->radioMonitor;}
+                    auto read=readRadioStatus();
+                    read.brightness=monitorBrightness(display);
+                    std::lock_guard lock(state->mutex);
+                    state->radio=std::move(read);
+                    if(state->owner)PostMessageW(state->owner,radiosReady,0,0);
+                    more=state->radioReads.done();
+                }
+                winrt::uninit_apartment();
+            } catch (...) {failed(*state);}
+        }).detach();
+    } catch (const std::system_error&) {failed(*async);}
 }
 
 int App::listItemHeight(int id) const {
     if(id==detail+40)return 76;
     if(id==setting+93)return 56;
     if(id==setting+91)return 52;
-    if(id==detail+42)return 43;
     return 34;
 }
 
@@ -79,7 +97,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
             SendMessageW(item.hwndItem,LB_GETTEXT,item.itemID,reinterpret_cast<LPARAM>(name.data()));
             name.resize(static_cast<size_t>(length));
         }
-        glyph=id==detail+42?Glyph::sound:Glyph::controls;
+        glyph=Glyph::controls;
     }
     InflateRect(&r,-p(3),-p(3));
     const bool cardRow=selected||notification||wall||search;
@@ -134,8 +152,8 @@ void App::audioChanged(HWND ctrl) {
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
 }
 
-void App::drawPanelTitle(HDC dc,std::wstring_view title,int right) const {
-    surfaceText(dc,title,{p(20),p(12),right,p(43)},heading,palette().text);
+void App::drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain) const {
+    surfaceText(dc,title,{p(20),p(12),right,p(43)},plain?plainHeading:heading,palette().text);
 }
 
 void App::drawPanelContent(HDC dc,RECT area) {
@@ -148,13 +166,8 @@ void App::drawPanelContent(HDC dc,RECT area) {
             drawControlCenter(dc,area);
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
-                controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
-            drawPanelTitle(dc,caption,area.right-p(64));
-            if(controlPage==ControlPage::radio){
-                ui::card(dc,dropdownContent({p(21),p(105),p(403),p(186)}),p(14),c.card,c.line);
-                ui::icon(dc,Glyph::bluetooth,dropdownContent(symbolAt(p(42),p(128),p(28))),c.accent);
-                text(radio.bluetooth,86,123,280,39,heading,c.text);
-            }
+                controlPage==ControlPage::plugins?L"プラグインの操作":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
+            drawPanelTitle(dc,caption,area.right-p(64),true);
         }
     }
     if(panel==Panel::media){
@@ -222,7 +235,12 @@ void App::panelWidgets(bool refresh) {
     dropdownVisual.restingControls.clear();
     dropdownVisual.contentOffset=0;
     if(!mixerPage())closeMixer();
-    if(!networkPage())wifi.close();
+    if(!networkPage()&&!controlOverview())wifi.close();
+    if(!outputPage())outputs.close();
+    if(!bluetoothPage())bluetooth.close();
+    KillTimer(bar,controlTipTimer);
+    // What the tooltip named may be gone. One of an icon on the bar stays: the pointer is still on it.
+    if(!trayHoverTarget)hideTip(trayTip);
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -295,26 +313,32 @@ void App::panelWidgets(bool refresh) {
         if(home){
             controlCenterWidgets();
         }else if(controlPage==ControlPage::output){
-            selection(42,20,100,387,171,L"出力デバイス");
-            auto names=outputDevices();size_t first=0;
-            while(first<names.size()){
-                auto end=names.find(L"\r\n",first);
-                row(names.substr(first,end-first));
-                if(end==std::wstring::npos)break;
-                first=end+2;
-            }
-            add(L"Windows サウンド設定を開く",19,21,293,232);
+            outputWidgets();
+            const auto* link=L"Windows のサウンド設定を開く";
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            outputsChanged();
         }else if(controlPage==ControlPage::mixer){
             mixerWidgets();
             const auto* link=L"Windows の音量ミキサーを開く";
             add(link,mixerLink,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+        }else if(quickActionPage()){
+            listWidgets(L"プラグインの操作");
+            const auto* link=L"プラグインの設定を開く";
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            quickActionsChanged();
         }else if(networkPage()){
             networkWidgets();
             const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
             add(networkSettingsLabel(),19,12,298,wide(L"Windows イーサネット設定を開く",42),32); // The kind of network may turn out later.
             add(L"再検索",listRefresh,320,298,wide(L"検索しています…",36),32);
             networkChanged();
-        }else add(L"Windows Bluetooth 設定を開く",19,21,221,243);
+        }else{
+            bluetoothWidgets();
+            const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
+            add(L"Windows Bluetooth 設定を開く",19,12,298,wide(L"Windows Bluetooth 設定を開く",42),32);
+            add(L"機器を追加",listRefresh,320,298,wide(L"探すのをやめる",36),32);
+            bluetoothChanged();
+        }
         break;
     }
     case Panel::weather:
@@ -383,12 +407,14 @@ void App::panelCommand(int id,int event) {
             const bool requested=!mute;
             defaultVolume(volume,mute,nullptr,&requested);
         }
-        panelWidgets();layoutDropdown();
+        followVolume();
     }
-    if(id==9||id==10||id==11||id==17||id==25){
-        controlPage=id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
-            ControlPage::mixer:ControlPage::overview;
-        panelWidgets();layoutDropdown();
+    if(id==9||id==10||id==11||id==17||id==25)
+        turnControlPage(id==9?ControlPage::output:id==10?ControlPage::network:id==11?ControlPage::radio:id==17?
+            ControlPage::mixer:ControlPage::overview);
+    if(controlOverview()&&buttonPressed(event)){
+        if(id>=pluginTileFirst&&id<pluginTilesAll)pressPluginTile(id-pluginTileFirst);
+        else if(id==pluginTilesAll)turnControlPage(ControlPage::plugins);
     }
     if(id==13)showTool(Tool::settings);
     // As in Windows' quick settings, the panel makes way for the page it opens.
@@ -396,8 +422,13 @@ void App::panelCommand(int id,int event) {
         (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
-    if(id==listRefresh&&buttonPressed(event))wifi.scan(); // From 40 on every notice of a control arrives here.
-    if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
+    if(id==listRefresh&&buttonPressed(event)){
+        // From 40 on every notice of a control arrives here.
+        if(networkPage())wifi.scan();
+        else if(bluetoothPage())bluetooth.search(!bluetooth.snapshot()->searching);
+    }
+    if(id==19&&quickActionPage()){page=pluginsPage;showTool(Tool::settings);}
+    else if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
     if(id==21)launchTarget(L"https://open-meteo.com/");

@@ -15,11 +15,13 @@ struct ListRow {
     std::wstring action;    // What its button does; without one the row only tells something.
     ui::Glyph glyph{};
     int bars{-1};           // 0 to 3: drawn as the strength of a signal instead of the glyph.
-    bool current{};         // In use: marked by the weight, a word and the accent.
+    bool current{};         // In use: marked by a word or a check and the accent.
     bool quiet{};           // Not within reach.
     bool locked{};
     bool away{};            // Its button leads to Windows instead of doing it here.
     bool below{};           // A note on the row above it.
+    bool checked{};         // A small check after the name.
+    wchar_t symbol{};       // In the plugin icon font, instead of the glyph.
     bool operator==(const ListRow&) const=default;
 };
 struct ListSizes { int heading{32},item{42},note{30}; };

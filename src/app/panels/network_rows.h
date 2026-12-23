@@ -59,7 +59,7 @@ inline NetworkRows networkRows(const WifiSnapshot& wifi) {
         rows.push_back(std::move(row));
         note(L"location note",L"Windows で位置情報を許可すると表示できます",true);
     }else if(!part(L"利用できるネットワーク",[&](const WifiNetwork& n){return n.inRange&&!joined(n);})){
-        note(L"none",wifi.scanning?L"ネットワークを探しています…":L"近くに、ほかのネットワークは見つかりません",false);
+        note(L"none",wifi.scanning||wifi.unsearched?L"ネットワークを探しています…":L"近くに、ほかのネットワークは見つかりません",false);
     }
     part(L"保存済み",[&](const WifiNetwork& n){return !n.inRange&&!joined(n);});
     return page;

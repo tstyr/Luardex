@@ -39,53 +39,72 @@ constexpr size_t settingLimit = 4 * 1024 * 1024;
 using Settings = std::vector<fs::path>;
 
 // Enumerate only known settings. Never use a path supplied by the inventory for a read or write.
-std::optional<Settings> settingsIn(const fs::path& folder) {
+// unavailable is set when a failure is a matter of access, not of what is there.
+std::optional<Settings> settingsIn(const fs::path& folder, bool* unavailable = nullptr) {
     Settings files;
     std::error_code error;
+    const auto inaccessible = [&]() -> std::optional<Settings> {
+        if (unavailable) *unavailable = true;
+        return std::nullopt;
+    };
     for (const auto* name : settingFiles) {
         if (fs::exists(folder / name, error)) files.emplace_back(name);
-        if (error) return std::nullopt;
+        if (error) return inaccessible();
     }
     for (const auto* name : settingFolders) {
         const auto path = folder / name;
         if (isReparsePoint(path)) return std::nullopt;
         if (!fs::exists(path, error) && !error) continue;
-        if (error) return std::nullopt;
+        if (error) return inaccessible();
         for (fs::directory_iterator it(path, error), end; !error && it != end; it.increment(error))
             if (it->path().extension() == L".json") files.push_back(fs::path(name) / it->path().filename());
-        if (error) return std::nullopt;
+        if (error) return inaccessible();
     }
     std::sort(files.begin(), files.end());
     return files;
 }
 // Snapshot creation records every file actually copied. A valid empty snapshot has just a header.
 // On recovery, check the entire source before writing the first live setting.
-std::optional<std::string> indexSettings(const fs::path& from, const Settings& files, const fs::path& saveTo = {}) {
+std::optional<std::string> indexSettings(const fs::path& from, const Settings& files, const fs::path& saveTo = {},
+    bool* unavailable = nullptr) {
     std::string index = "luardex-snapshot 1\n";
     for (const auto& file : files) {
         const auto name = utf8(file.generic_wstring());
         if (name.empty() || !noReparsePoints(from, from / file)) return std::nullopt;
-        const auto bytes = readSmallFile(from / file, settingLimit);
-        if (!bytes) return std::nullopt;
-        const auto hash = sha256Hex(*bytes);
-        if (hash.empty()) return std::nullopt;
+        std::string bytes;
+        const auto read = readFile(from / file, settingLimit, bytes);
+        const auto hash = read == FileRead::ok ? sha256Hex(bytes) : std::wstring{};
+        if (hash.empty()) {
+            if (unavailable && (read == FileRead::ok || read == FileRead::unavailable)) *unavailable = true;
+            return std::nullopt;
+        }
         index += utf8(hash) + " " + name + "\n";
         if (index.size() > settingLimit) return std::nullopt;
         if (!saveTo.empty() && (!makeDirectories((saveTo / file).parent_path()) ||
-                !atomicWrite(saveTo / file, *bytes))) return std::nullopt;
+                !atomicWrite(saveTo / file, bytes))) return std::nullopt;
     }
     return index;
 }
-std::optional<Settings> verifySnapshot(const Layout& layout, const fs::path& folder, bool indexed) {
+std::optional<Settings> verifySnapshot(const Layout& layout, const fs::path& folder, bool indexed,
+    bool* unavailable = nullptr) {
     std::error_code error;
-    if (!noReparsePoints(layout.root, folder / inventory) || !fs::is_directory(folder, error)) return std::nullopt;
-    auto files = settingsIn(folder);
+    const auto inaccessible = [&]() -> std::optional<Settings> {
+        if (unavailable) *unavailable = true;
+        return std::nullopt;
+    };
+    if (!noReparsePoints(layout.root, folder / inventory)) return std::nullopt;
+    if (!fs::is_directory(folder, error))
+        return error && error != std::errc::no_such_file_or_directory ? inaccessible() : std::nullopt;
+    auto files = settingsIn(folder, unavailable);
     if (!files) return std::nullopt;
-    const auto actual = indexSettings(folder, *files);
+    const auto actual = indexSettings(folder, *files, {}, unavailable);
     if (!actual) return std::nullopt;
     if (indexed || fs::exists(folder / inventory, error)) {
-        if (readSmallFile(folder / inventory, settingLimit) != actual) return std::nullopt;
-    } else if (error) return std::nullopt;
+        std::string recorded;
+        const auto read = readFile(folder / inventory, settingLimit, recorded);
+        if (read == FileRead::unavailable) return inaccessible();
+        if (read != FileRead::ok || recorded != *actual) return std::nullopt;
+    } else if (error) return inaccessible();
     return files;
 }
 bool copySettings(const fs::path& from, const fs::path& to, const Settings& files) {
@@ -100,8 +119,12 @@ bool copySettings(const fs::path& from, const fs::path& to, const Settings& file
 bool takeSnapshot(const Environment& environment, const std::wstring& name) {
     return snapshotSettings(environment.layout, environment.data, name);
 }
+// The copy that undoing a transaction puts back.
+fs::path restoreFolder(const Layout& layout, const Transaction& transaction) {
+    return layout.snapshots() / (transaction.manual ? beforeRollback : transaction.to);
+}
 bool restoreSnapshot(const Environment& environment, const Transaction& transaction) {
-    const auto folder = environment.layout.snapshots() / (transaction.manual ? beforeRollback : transaction.to);
+    const auto folder = restoreFolder(environment.layout, transaction);
     const auto files = verifySnapshot(environment.layout, folder, transaction.indexed);
     return files && copySettings(folder, environment.data, *files);
 }
@@ -246,12 +269,21 @@ bool snapshotSettings(const Layout& layout, const fs::path& data, const std::wst
     const auto index = indexSettings(data, *files, folder);
     return index && atomicWrite(folder / inventory, *index);
 }
+SnapshotState rollbackSnapshot(const Layout& layout, const Transaction& transaction) {
+    bool unavailable = false;
+    if (verifySnapshot(layout, restoreFolder(layout, transaction), transaction.indexed, &unavailable))
+        return SnapshotState::usable;
+    return unavailable ? SnapshotState::unavailable : SnapshotState::damaged;
+}
 std::optional<Transaction> readTransaction(const Layout& layout) {
     const auto record = readRecord(layout.transactionState());
     if (record.state != RecordState::present) return std::nullopt;
+    return parseTransaction(record.values);
+}
+std::optional<Transaction> parseTransaction(const Record& values) {
     const auto value = [&](const char* key) {
-        const auto found = record.values.find(key);
-        return found == record.values.end() ? std::wstring{} : found->second;
+        const auto found = values.find(key);
+        return found == values.end() ? std::wstring{} : found->second;
     };
     Transaction transaction;
     transaction.from = value("from");

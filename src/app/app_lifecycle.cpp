@@ -117,7 +117,9 @@ void App::shutdown() {
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
+    outputs.close();
     wifi.close();
+    bluetooth.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -126,8 +128,17 @@ void App::shutdown() {
     retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
-    if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
-    if(!wifi.finish(1000))log(L"Wi-Fi did not end in time"); // A worker must not run into the end of the program.
+    // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
+    // can take seconds; from here on, these four workers and the catalog further below wait 2.5 seconds at most.
+    // The four were asked to end above and end side by side, so one deadline holds for all of them: a wait of
+    // its own for each would add up.
+    const auto due=GetTickCount64()+2000;
+    const auto left=[due]{const auto now=GetTickCount64();return now<due?static_cast<DWORD>(due-now):0ul;};
+    // A worker must not run into the end of the program.
+    if(!mixer.finish(left()))log(L"Audio mixer did not end in time");
+    if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
+    if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
+    if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
@@ -146,7 +157,7 @@ void App::shutdown() {
     if(baseBrush)DeleteObject(baseBrush);
     if(cardBrush)DeleteObject(cardBrush);
     if(clearBrush)DeleteObject(clearBrush);
-    for(auto handle:{font,bold,heading,smallFont,hero,mono}) if(handle)DeleteObject(handle);
+    for(auto handle:{font,bold,heading,plainHeading,batteryFont,smallFont,hero,mono}) if(handle)DeleteObject(handle);
     icons.clear();
     dockImages.clear();
     ui::releaseResources();

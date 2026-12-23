@@ -107,12 +107,14 @@ void App::display() {
     ui::useJapaneseFace(chosen);
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
-    auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont,pluginIconFont};
+    auto oldFonts=std::array{font,bold,smallFont,heading,plainHeading,batteryFont,hero,mono,weatherTemperatureFont,pluginIconFont};
     // Plugins name icons by their code in the Windows icon font.
     pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
     font=make(typeStyle(1));bold=make(typeStyle(2));smallFont=make(typeStyle(0));
     heading=make(typeStyle(3));hero=make(typeStyle(4));
+    plainHeading=make({typeStyle(3).size,FW_NORMAL});
+    batteryFont=make({10,FW_NORMAL});
     weatherTemperatureFont=make(typeStyle(5));
     mono=CreateFontW(-p(typeStyle(6).size),0,0,0,typeStyle(6).weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
@@ -132,6 +134,7 @@ void App::display() {
     reserve();
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
+    fitControlCenter(); // The panel was built before the bar and the work area had their places.
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
     const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN);
     const RECT desktop{left,top,left+GetSystemMetrics(SM_CXVIRTUALSCREEN),top+GetSystemMetrics(SM_CYVIRTUALSCREEN)};
@@ -197,12 +200,78 @@ void App::unreserveDock() {
     log(L"Dock work area released");
 }
 
+void App::retryTaskbarRestore() {
+    // Showing goes on while a session end is pending; only hiding waits for its outcome.
+    if (!trayRestore.remaining||exiting) return;
+    const bool initial=trayRestore.remaining==TaskbarRestore::limit;
+    const bool space=trayRestore.waitingForSpace;
+    trayRestore.attempt(shellHidden,tryRestoreTaskbar);
+    // Explorer handles the show within milliseconds, so the next tick would be a late second look.
+    if (initial&&trayRestore.pending) trayRestoreSoon=SetTimer(bar,trayRestoreTimer,60,nullptr)!=0;
+    if (!trayRestore.pending||(!space&&trayRestore.waitingForSpace)) {
+        if (!trayRestore.pending&&trayRestore.takeHide()) taskbar(true);
+        if (!shellHidden) {
+            // Work-area messages that arrived before the confirmation still measured from the monitor edge.
+            if (dockRegistered) reserveDock();
+            layoutDock();
+        }
+        if (trayStarted) trayApps.refresh();
+    }
+    if (!trayRestore.pending&&peekAfterRestore) {
+        peekAfterRestore=false;
+        trayPeek.start(ticks()); SetTimer(bar,trayPeekTimer,400,nullptr);
+    }
+    if (trayRestore.pending&&!trayRestore.remaining) {
+        peekAfterRestore=false;
+        log(trayRestore.waitingForSpace?L"Taskbar work area still pending; retry with Ctrl+Alt+Shift+F12":
+            L"Taskbar visibility unconfirmed; retry with Ctrl+Alt+Shift+F12");
+    }
+    // Withheld while the restore was unconfirmed, or while hiding was on and the guard was slow.
+    if (!trayRestore.pending&&initialized) reportHealth();
+}
+
+// For the paths that wait for the result. A success also ends a restore that is still being retried.
+bool App::restoreTaskbarNow() {
+    const bool restored=restoreTaskbar(trayRestore.pending&&trayRestore.explicitShow);
+    if (restored) {
+        trayRestore.finish();
+        if (initialized) reportHealth(); // Confirmed here instead of by a retry.
+    }
+    return restored;
+}
+
+// Called from timers only. A rebuild replaces every control, so a pressed one or a search being typed comes
+// first. A search that is only left in the box is carried over.
+void App::refreshRestoreNote() {
+    if (!tool||toolType!=Tool::settings||page!=12||restoreNote==trayRestore.status()) return;
+    const int length=find?GetWindowTextLengthW(find):0;
+    if (GetCapture()||(length>0&&GetFocus()==find)) return;
+    std::wstring typed(static_cast<size_t>(length)+1,L'\0');
+    if (find) GetWindowTextW(find,typed.data(),length+1);
+    buildTool();
+    if (find&&length>0) SetWindowTextW(find,typed.c_str());
+}
+
 void App::taskbar(bool hide,bool explicitlyRequested) {
+    if (hide&&(safe||noTaskbar)&&(trayRestore.pending||sessionEnding)) return;
+    peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
+    if (hide&&(trayRestore.pending||sessionEnding)) {
+        // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
+        temporaryTray=false;
+        if (sessionEnding) sessionRehide=true;
+        else if (trayRestore.deferHide()) {
+            ++hideFailures; // Bounds the periodic check, which can end up here too.
+            retryTaskbarRestore();
+        } else if (!hideFailures) hideFailures=1; // Lets the periodic check resume if the attempts run out.
+        return;
+    }
     if (!hide) {
-        restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; hideFailures=0; layoutDock();
-        if(trayStarted)trayApps.refresh();
+        temporaryTray=true; hideFailures=0;
+        trayRestore.hideAfter=false;
+        trayRestore.begin(explicitlyRequested);
+        retryTaskbarRestore(); // Also reports a withheld update health once the taskbar is confirmed.
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
@@ -213,9 +282,15 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     const bool spaceReleased=recovery.releaseTaskbarSpace();
     if (!spaceReleased) log(L"Taskbar space unavailable; taskbar hide skipped");
     shellHidden=spaceReleased&&recovery.hideTaskbar();
-    if (!shellHidden) restoreTaskbar();
+    if (!shellHidden) {
+        trayRestore.begin(false);
+        retryTaskbarRestore();
+    }
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
+    // Withheld at start-up while the guard was slow. Every way to hide the taskbar comes through here.
+    // After a failed hide it stays withheld until retryTaskbarRestore() confirms the taskbar.
+    if (initialized) reportHealth();
 }
 
 void App::reconnect() {
@@ -231,7 +306,9 @@ void App::reconnect() {
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
     // Shown and hidden again so that the journal covers every taskbar there is now.
-    restoreTaskbar(); shellHidden=false;
+    // Preserve an explicit show request across a replacement Explorer.
+    trayRestore.begin(false);
+    retryTaskbarRestore();
     if (restarted) {
         // A new Explorer knows neither app bar; updateDockSpace() registers the Dock's again. Removing
         // first is harmless there, and never leaves a registration behind that we no longer track.
@@ -240,7 +317,9 @@ void App::reconnect() {
         hideFailures=0;
     } else reserve();
     // An exited guard is left to the periodic check, which shows the tray instead of replacing the guard.
-    if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) taskbar(true);
+    if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) {
+        taskbar(true); // Waits for both restores to be confirmed.
+    }
     refreshDockVisibility();
     if (wallpaper&&!video.empty()&&(!wallpaper->active()||!wallpaper->reconnect(screen.rcMonitor))) {
         auto path=video; startVideo(path);

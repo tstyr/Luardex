@@ -82,17 +82,21 @@ void App::timer(UINT_PTR id) {
     case toolFadeTimer:animateToolFade();break;
     case dockTimer:animateDock();break;
     case trayPeekTimer:updateTrayPeek();break;
+    case trayRestoreTimer:
+        KillTimer(bar,trayRestoreTimer);trayRestoreSoon=false;
+        retryTaskbarRestore();refreshRestoreNote();
+        break;
     case dockSpaceTimer:updateDockSpace();break;
     case mediaTimer:if(panel==Panel::media)updateMediaProgress();break;
     case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
     case spectrumTimer:refreshSpectrum();break;
+    case controlTipTimer:showControlTip();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
         updateImeIndicator();
-        if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
-            refreshRadioPanel=false;
-            if(panel==Panel::control&&controlPage==ControlPage::overview){panelWidgets();layoutDropdown();}
-        }
+        refreshOverview();
+        followVolume();
+        followBattery();
         if(refreshNoticePanel&&!GetCapture()){
             refreshNoticePanel=false;
             if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
@@ -101,11 +105,13 @@ void App::timer(UINT_PTR id) {
             recovery.heartbeat();
             if(!recovery.healthy()){
                 recovery.stop();guard=false;
-                guardExited(shellHidden,sessionRehide,[]{return restoreTaskbar();},[this]{taskbar(false);});
-                log(L"Guard exited; safe taskbar restored");
+                guardExited(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();},[this]{taskbar(false);});
+                log(L"Guard exited; taskbar restoration requested");
             }
         }
-        if(shellHidden)recovery.hideTuckedTaskbar();
+        if(trayRestore.pending){if(!trayRestoreSoon)retryTaskbarRestore();}
+        else if(shellHidden)recovery.hideTuckedTaskbar();
+        refreshRestoreNote();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
@@ -128,7 +134,7 @@ void App::timer(UINT_PTR id) {
             reconnect();refreshWindows();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
-            if(cfg.hideTaskbar&&!shellHidden&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
                 hideFailures>0&&hideFailures<4)taskbar(true);
             if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
                 --videoRetries;
@@ -630,24 +636,20 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case slideFinished:if(hwnd==bar)audioChanged(reinterpret_cast<HWND>(l));return 0;
     case radiosReady:
         {
-        const bool wasEthernet=radio.usesEthernet(),hadBattery=!radio.battery.empty();
+        const bool wasEthernet=radio.usesEthernet(),hadBattery=radio.battery.present();
         if(async){std::lock_guard lock(async->mutex);radio=async->radio;}
+        radio.battery=readBattery();
         const bool networkChanged=wasEthernet!=radio.usesEthernet();
         if(panel==Panel::control){
             if(controlPage==ControlPage::overview){
-                if(networkChanged)SetDlgItemTextW(dropdown,detail+10,radio.networkName());
+                controlCardsChanged();
                 const auto brightness=GetDlgItem(dropdown,detail+33);
                 const bool brightnessChanged=(brightness!=nullptr)!=(radio.brightness>=0);
-                const bool batteryChanged=hadBattery!=(!radio.battery.empty());
+                const bool batteryChanged=hadBattery!=radio.battery.present();
                 refreshRadioPanel=refreshRadioPanel||brightnessChanged||batteryChanged;
                 if(brightness&&radio.brightness>=0&&GetCapture()!=brightness)
                     SendMessageW(brightness,TBM_SETPOS,TRUE,radio.brightness);
-                if(refreshRadioPanel&&!dropdownVisual.motion.started&&!GetCapture()){
-                    refreshRadioPanel=false;
-                    panelWidgets();
-                    layoutDropdown();
-                }
-                for(auto ctrl:panelChildren)InvalidateRect(ctrl,nullptr,FALSE);
+                refreshOverview();
             }else if(networkPage()){
                 if(networkChanged)SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
                 this->networkChanged();
@@ -678,7 +680,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
-    case wifiReady:if(hwnd==bar&&!exiting)networkChanged();return 0;
+    case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
+    case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
+    case bluetoothReady:if(hwnd==bar&&!exiting)bluetoothChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
@@ -750,6 +754,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();
+            fitControlCenter();
         }
         return 0;
     case WM_WTSSESSION_CHANGE:
@@ -789,6 +794,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 std::lock_guard lock(index.mutex);
                 index.imagesPosted=false;
                 arrived=std::exchange(index.arrived,{});
+                dockImages.sync(dockItems,index.images,[&](size_t slot){
+                    if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
+                });
             }
             if(tool&&toolType==Tool::apps)showGridImages(arrived);
         }
@@ -798,9 +806,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_QUERYENDSESSION:
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
+            peekAfterRestore=false;
             trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
             sessionEnding=true;
-            querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});
+            if(trayRestore.takeHide())sessionRehide=true;
+            querySessionEnd(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();});
             if(wasHidden)layoutDock();
         }
         return TRUE;
@@ -812,7 +822,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
                 log(L"Notification history was not written before the session ended");
-        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
+        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[this]{return restoreTaskbarNow();},[this]{taskbar(true);});
         return 0;
     case WM_CLOSE:
         if(hwnd==bar){
