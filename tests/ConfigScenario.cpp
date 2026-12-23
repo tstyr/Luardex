@@ -10,6 +10,9 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <semaphore>
+#include <thread>
+#include <utility>
 #include <tuple>
 #include <winrt/base.h>
 
@@ -412,6 +415,179 @@ dx::Notice recentNotice(unsigned id) {
     return {id, static_cast<long long>(time), L"app", L"title", L"body", L"source"};
 }
 
+void checkHistoryWriter(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    for (int mode : {0, 1, 2}) {
+        std::mutex mutex;
+        dx::NoticeHistory history;
+        for (unsigned i = 0; i < 500; ++i) history.entries.push_back(recentNotice(i));
+        std::binary_semaphore started(0), release(0);
+        const auto caller = GetCurrentThreadId();
+        int writes = 0;
+        bool background = true;
+        dx::HistoryWriter writer(mutex, history, [] {}, file, [&](auto& copy, const auto& where) {
+            background = background && caller != GetCurrentThreadId();
+            if (++writes == 1) {
+                started.release();
+                if (!release.try_acquire_for(std::chrono::seconds(5))) background = false;
+                if (mode == 2) return false;
+            }
+            return copy.save(where);
+        });
+        {
+            std::lock_guard lock(mutex);
+            writer.enable(true);
+        }
+        require(started.try_acquire_for(std::chrono::seconds(5)), "writer did not start");
+        if (mode != 2) {
+            std::lock_guard lock(mutex); // The slow save cannot hold this lock.
+            for (int i = 0; i < 50; ++i) {
+                const auto& first = history.entries.front();
+                history.remove({{first.id, first.time}});
+                writer.changed();
+            }
+            if (mode == 1) {
+                writer.enable(false);
+                writer.enable(true);
+            }
+            history.entries.push_front(recentNotice(501));
+            writer.changed();
+        }
+        release.release();
+        writer.finish();
+        require(background && writes == 2, "UI blocked, saves not coalesced, or shutdown retry lost");
+        dx::NoticeHistory read;
+        require(read.load(file) && read.entries.size() == history.entries.size() &&
+            read.entries.front().id == history.entries.front().id && read.ignored == history.ignored,
+            "a stale snapshot replaced the newest history");
+    }
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    dx::HistoryWriter writer(mutex, history, [] {}, file);
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(true);
+        writer.enable(false);
+    }
+    writer.finish();
+    require(!dx::fs::exists(file), "turning persistence off must end with removal");
+}
+
+// The end of a Windows session relies on this wait: bounded, and it leaves the writer in use.
+void checkHistoryWait(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    history.entries.push_back(recentNotice(1));
+    std::binary_semaphore started(0), release(0);
+    bool first = true, released = false;
+    dx::HistoryWriter writer(mutex, history, [] {}, file, [&](auto& copy, const auto& where) {
+        if (std::exchange(first, false)) {
+            started.release();
+            released = release.try_acquire_for(5s);
+        }
+        return copy.save(where);
+    });
+    require(writer.wait(0ms), "a writer that was never enabled has nothing to wait for");
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(true);
+    }
+    require(started.try_acquire_for(5s), "writer did not start");
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(false); // The erase has to follow the save that is under way.
+    }
+    const auto from = std::chrono::steady_clock::now();
+    require(!writer.wait(200ms), "a stuck save was reported as written");
+    const auto waited = std::chrono::steady_clock::now() - from;
+    require(waited >= 150ms && waited < 4s, "the wait did not keep to its limit");
+    {
+        // Takes the mutex before the save goes on, so the wait must not hold it.
+        std::jthread other([&] {
+            std::this_thread::sleep_for(100ms);
+            { std::lock_guard lock(mutex); }
+            release.release();
+        });
+        require(writer.wait(4s) && !dx::fs::exists(file), "the history was not erased when the wait returned");
+    }
+    require(released, "the wait blocked the thread that needed the mutex");
+    // A cancelled session end or a normal exit comes after the wait.
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(true);
+        history.entries.push_back(recentNotice(2));
+        writer.changed();
+    }
+    writer.finish();
+    dx::NoticeHistory read;
+    require(read.load(file) && read.entries.size() == 1 && read.entries.front().id == 2,
+        "the writer stopped saving after a wait");
+
+    for (const bool recovers : {true, false}) {
+        int writes = 0;
+        dx::HistoryWriter failing(mutex, history, [] {}, file, [&](auto& copy, const auto& where) {
+            return ++writes > 1 && recovers && copy.save(where);
+        });
+        {
+            std::lock_guard lock(mutex);
+            failing.enable(true);
+        }
+        require(failing.wait(5s) == recovers && writes == 2, "a failed save was not tried once more");
+    }
+}
+
+// Arrivals and removals while the stored history is still being read.
+void checkHistoryLoadOverlap(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    auto kept = recentNotice(1), dismissed = recentNotice(2), arrived = recentNotice(3);
+    kept.time -= 20;
+    dismissed.time -= 10;
+    dx::NoticeHistory stored;
+    stored.entries = {dismissed, kept};
+    require(stored.save(file), "could not create the history");
+
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    std::binary_semaphore started(0), release(0);
+    int loads = 0;
+    bool released = false;
+    dx::HistoryWriter writer(mutex, history, [&] { ++loads; }, file, {}, [&](auto& disk, const auto& where) {
+        const bool loaded = disk.load(where);
+        started.release();
+        released = release.try_acquire_for(5s);
+        return loaded;
+    });
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(true);
+    }
+    require(started.try_acquire_for(5s), "the history was not read");
+    {
+        std::lock_guard lock(mutex);
+        history.entries.push_back(arrived);
+        history.remove({{dismissed.id, dismissed.time}});
+        writer.changed();
+    }
+    release.release();
+    require(writer.wait(5s) && released && loads == 1, "the first read did not finish");
+    const auto merged = [&](const dx::NoticeHistory& value) {
+        return value.entries.size() == 2 && value.entries[0].id == arrived.id && value.entries[1].id == kept.id &&
+            value.ignored == std::vector<dx::NoticeKey>{{dismissed.id, dismissed.time}};
+    };
+    {
+        std::lock_guard lock(mutex);
+        require(merged(history), "the first read lost an arrival or brought a removed notice back");
+    }
+    dx::NoticeHistory read;
+    require(read.load(file) && merged(read), "the merged history was not saved");
+}
+
 // Every call passes a path: the defaults point at the real profile.
 void checkHistory(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
@@ -517,6 +693,9 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkPartialReplace(directory / "replace");
     checkMissingSettings(directory / "settings");
     checkHistory(directory / "history");
+    checkHistoryWriter(directory / "writer");
+    checkHistoryWait(directory / "wait");
+    checkHistoryLoadOverlap(directory / "overlap");
 }
 
 }
