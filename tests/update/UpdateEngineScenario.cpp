@@ -353,6 +353,45 @@ struct Crash {};
 Fault crashAt(const char* where) {
     return [where](const char* point) { if (std::string_view(point) == where) throw Crash{}; };
 }
+// The application must not be relaunched while another recovery could overwrite a new edit.
+void blockedRollbackRecord() {
+    for (const bool lastOnly : {false, true}) {
+        World world(lastOnly ? "rollback-final" : "rollback-ran");
+        world.install(L"0.2.0", "healthy");
+        const Layout layout{world.root};
+        CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+        struct Refused : Platform {
+            World& world;
+            int launches{};
+            explicit Refused(World& w) : world(w) {}
+            bool stop(std::wstring&) override { return true; }
+            bool probe(const path&, std::wstring&) override {
+                write(world.data / L"settings.json", R"({"schemaVersion":1,"mark":"probe"})");
+                return false;
+            }
+            bool launch(const path&) override { ++launches; return true; }
+        } platform(world);
+        Held held;
+        auto environment = world.environment([&](const char* point) {
+            if (std::string_view(point) == (lastOnly ? "rollback-final" : "rollback"))
+                held.take(layout.transactionState());
+        });
+        CHECK(rollbackUpdate(environment, platform).state == State::failed);
+        held.release();
+        CHECK(platform.launches == 0);
+        CHECK(settingsRestorePending(layout) == !lastOnly);
+        CHECK(settingsRestorePending(layout, true) == !lastOnly);
+        CHECK(interrupted(layout));
+        CHECK(world.settings().find("original") != std::string::npos);
+        if (lastOnly) write(world.data / L"settings.json", R"({"mark":"later-edit"})");
+        world.recover();
+        CHECK(!interrupted(layout) && world.current() == L"0.2.0");
+        CHECK(world.settings().find(lastOnly ? "later-edit" : "original") != std::string::npos);
+        write(world.data / L"settings.json", R"({"mark":"later-edit"})");
+        world.recover();
+        CHECK(world.settings().find("later-edit") != std::string::npos);
+    }
+}
 void interruptions() {
     for (const char* point : {"applying", "snapshot", "placed", "switched", "healthy", "rollback"}) {
         World world(("cut-" + std::string(point)).c_str());
@@ -676,6 +715,10 @@ void startingFromTheRoot() {
     // A recovery that could not finish: only the version it returns to is started.
     world.install(L"0.2.0", "healthy");
     CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+    CHECK(writeRecord(layout.transactionState(), {{"step", L"health-checking"}, {"ran", L"1"}}));
+    CHECK(settingsRestorePending(layout) && !settingsRestorePending(layout, true));
+    CHECK(writeRecord(layout.transactionState(), {{"step", L"completed"}, {"ran", L"1"}}));
+    CHECK(!settingsRestorePending(layout));
     CHECK(transaction(L"health-checking")); // The stand-in updater leaves it as it is.
     CHECK(run(L"") == 0 && fs::exists(recovered));
     CHECK(runningVersion() == L"0.1.0");
@@ -701,6 +744,7 @@ int wmain(int argc, wchar_t** argv) {
     updatingAndBack();
     unhealthyVersions();
     interruptions();
+    blockedRollbackRecord();
     checkingAgainWhenReady();
     failedDownloads();
     refusedApplies();
