@@ -7,8 +7,8 @@
 namespace dx {
 namespace {
 constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
-constexpr UINT launcherRestDelay=6000;
-constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way. // Milliseconds after closing until the icons of the pages are let go.
+constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are let go.
+constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
 constexpr int screenWarmPause=16;

@@ -2,9 +2,51 @@
 #include <commoncontrols.h>
 #include <shellapi.h>
 #include <shobjidl.h>
+#include <chrono>
 #include <cstring>
+#include <mutex>
+#include <shared_mutex>
+#include <utility>
 
 namespace dx {
+namespace {
+// The shell keeps every icon of 256 pixels that a process has asked for in a list of that process, 256 KB each,
+// and lets none of them go: with the Dock and the first page of the launcher that came to 10 to 18 MB. What has
+// been read is taken out again; asked for once more, the shell loads it anew.
+// Icons are read by several threads at once. One that is read while another is taken out can come out as the
+// picture of another app, so taking out waits until nobody reads.
+class ShellIconList {
+public:
+    [[nodiscard]] std::shared_lock<std::shared_timed_mutex> read() { return std::shared_lock(gate_); }
+    void spent(int index) {
+        {
+            std::lock_guard lock(mutex_);
+            spent_.push_back(index);
+        }
+        // An answer of the shell that does not come, for a drive that is gone, must not stop the other loaders.
+        // The icons stay in the list then until the next one has been read.
+        const std::unique_lock alone(gate_,std::chrono::milliseconds(50));
+        if(!alone)return;
+        std::vector<int> indices;
+        {
+            std::lock_guard lock(mutex_);
+            indices=std::exchange(spent_,{});
+        }
+        ComPtr<IImageList2> list;
+        if(FAILED(SHGetImageList(SHIL_JUMBO,IID_PPV_ARGS(&list))))return; // The list only grows, as it did before.
+        for(const int at:indices)list->DiscardImages(at,at,ILDI_PURGE);
+    }
+private:
+    std::shared_timed_mutex gate_;
+    std::mutex mutex_;
+    std::vector<int> spent_;
+};
+// Never destroyed: a loader that waits for the shell can outlive everything else at exit.
+ShellIconList& shellIcons() {
+    static auto& list=*new ShellIconList;
+    return list;
+}
+}
 DockImages::Image DockImages::decode(HICON icon,int side) {
     if(!icon)return {};
     if(!factory_&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory_))))return {};
@@ -52,7 +94,17 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source,int most) {
     return {std::move(result),{0,0,outWidth,outHeight},0};
 }
 DockImages::Image DockImages::load(const std::wstring& target,int side) {
-    side=std::clamp(side,16,256);
+    int index=-1;
+    Image image;
+    {
+        const auto reading=shellIcons().read();
+        image=read(target,std::clamp(side,16,256),index);
+    }
+    if(index>=0)shellIcons().spent(index);
+    return image;
+}
+// index: of the icon in the lists of the shell, where it has one.
+DockImages::Image DockImages::read(const std::wstring& target,int side,int& index) {
     SHFILEINFOW details{};
     ComPtr<IShellItemImageFactory> shellImage;
     DWORD_PTR found{};
@@ -69,6 +121,7 @@ DockImages::Image DockImages::load(const std::wstring& target,int side) {
             best=std::move(candidate);
     };
     if(found){
+        index=details.iIcon;
         for(const int size:{SHIL_JUMBO,SHIL_EXTRALARGE,SHIL_LARGE}){
             ComPtr<IImageList> list;
             if(FAILED(SHGetImageList(size,IID_PPV_ARGS(&list))))continue;

@@ -29,6 +29,7 @@ public:
 private:
     ComPtr<IWICImagingFactory> factory_;
     Image decode(IWICBitmapSource* source,int side);
+    Image read(const std::wstring& target,int side,int& index);
 public:
     Image decode(HICON icon,int side=keptSide);
 };

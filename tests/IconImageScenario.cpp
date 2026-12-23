@@ -1,8 +1,65 @@
 #include "graphics/icon_images.h"
 #include "app/tool/launcher_icons.h"
+#include <atomic>
 #include <cstdio>
+#include <map>
 #include <objbase.h>
+#include <psapi.h>
+#include <thread>
 #include <type_traits>
+
+namespace {
+// The pictures of many programs, loaded by one thread and then by four at once. The shell's own list of large
+// icons is emptied behind each load: no thread may get the picture of another program for that, and the list
+// must not hold what has been read.
+int loadTogether(const std::wstring& folder) {
+    const auto held=[]{
+        PROCESS_MEMORY_COUNTERS_EX counters{sizeof(counters)};
+        GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters),sizeof(counters));
+        return counters.PrivateUsage/1048576.;
+    };
+    const auto digest=[](const dx::DockImages::Image& image){
+        unsigned long long value=14695981039346656037ull;
+        for(size_t at=0;at<dx::DockImages::bytes(image);++at)value=(value^image.pixels[at])*1099511628211ull;
+        return value;
+    };
+    std::vector<std::wstring> files;
+    std::error_code error;
+    for(const auto& entry:std::filesystem::directory_iterator(folder,std::filesystem::directory_options::skip_permission_denied,error))
+        if(files.size()<90&&entry.path().extension()==L".exe")files.push_back(entry.path().wstring());
+    std::vector<unsigned long long> alone;
+    std::map<unsigned long long,int> kinds;
+    const double before=held();
+    {
+        dx::DockImages images;
+        for(const auto& file:files){
+            alone.push_back(digest(images.load(file)));
+            ++kinds[alone.back()];
+        }
+    }
+    const double grown=held()-before;
+    std::atomic<int> wrong{};
+    std::vector<std::thread> loaders;
+    for(size_t loader=0;loader<4;++loader)loaders.emplace_back([&,loader]{
+        const bool joined=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+        {
+            dx::DockImages images;
+            for(int round=0;round<4;++round)for(size_t at=0;at<files.size();++at){
+                const auto which=(at*(loader+1)+round)%files.size();
+                if(digest(images.load(files[which]))!=alone[which])++wrong;
+            }
+        }
+        if(joined)CoUninitialize();
+    });
+    for(auto& loader:loaders)loader.join();
+    // A quarter of a megabyte for every different icon is what the list of the shell would hold.
+    const double kept=kinds.size()*.25;
+    std::printf("loading together: %zu files, %zu pictures, %d wrong; %.2f MB more after one round, %.2f MB if the shell kept them\n",
+        files.size(),kinds.size(),wrong.load(),grown,kept);
+    if(wrong)return 1;
+    return kinds.size()>=12&&grown>kept*.5?1:0;
+}
+}
 
 // A late mixer worker can both load and release an icon outside the UI's GDI+ lifetime.
 int main() {
@@ -28,6 +85,7 @@ int main() {
         }
         loaded.push_back(std::move(image));
     }
+    failures+=loadTogether(std::wstring(windows)+L"\\System32");
     // 192 kept icons of 128 pixels are 12.6 MB at most. A larger kept size has to be weighed against the idle target.
     static_assert(dx::DockImages::keptSide==128);
     {
