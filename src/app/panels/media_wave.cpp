@@ -1,5 +1,5 @@
 // The wave behind the media panel. It is part of the material layer, under the keyed content, so its faint
-// lines blend with the glass. It follows the sound that the default output plays, which Windows offers only
+// line blends with the glass. It follows the sound that the default output plays, which Windows offers only
 // as a whole: another app's sound moves it too.
 #include "app/app.h"
 
@@ -33,7 +33,7 @@ void App::animateWave(long long now) {
     if(!waveMoving)return;
     // The wave holds still while the panel itself moves, which needs the whole frame.
     if(dropdownVisual.motion.started){waveFrame=0;return;}
-    // The levels change about 30 times a second and the shape bends slowly, so 50 to 75 pictures a second
+    // The levels change about 30 times a second and the line eases towards them, so 50 to 75 pictures a second
     // are enough. Every nth frame keeps them even at higher refresh rates.
     const unsigned every=std::max(1u,(displayHz+30)/60);
     if(waveFrames++%every)return;
@@ -45,8 +45,8 @@ void App::animateWave(long long now) {
 
 void App::paintWave(const ui::OverlayPixels& target) const {
     const bool light=lightTheme();
-    const auto style=light?ui::WaveStyle{RGB(88,94,104),.16f,.10f,.075f,p(100)/100.f*1.5f}:
-        ui::WaveStyle{RGB(226,230,238),.20f,.12f,.07f,p(100)/100.f*1.5f};
+    const auto style=light?ui::WaveStyle{RGB(88,94,104),.20f,.075f,p(100)/100.f*1.5f}:
+        ui::WaveStyle{RGB(226,230,238),.24f,.07f,p(100)/100.f*1.5f};
     const auto box=[&](int left,int top,int right,int bottom){return RECT{p(left),p(top),p(right),p(bottom)};};
     const std::array<ui::WaveCalm,3> calm{{
         {box(112,20,388,84),.45f,p(26)},                                      // Title and artist.
