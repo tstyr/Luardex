@@ -37,6 +37,7 @@ struct AudioSnapshot {
     bool ready{};              // False until the outputs were read for the first time.
     HRESULT status{S_OK};      // Why nothing can be read.
     std::vector<AudioDevice> devices;
+    std::vector<AudioDevice> unplugged; // Known, but nothing is connected to them. Only their name and kind are known.
     std::vector<AudioApp> apps; // By output, in the order in which they appeared.
     std::uint64_t applied{};   // The last change of the user that these values include.
 };
@@ -48,6 +49,7 @@ public:
         std::function<HRESULT(ComPtr<IMMDeviceEnumerator>&)> devices;
         // Reads an icon on the worker thread; the owner knows the type.
         std::function<std::shared_ptr<const void>(const std::wstring&)> icon;
+        bool apps{true}; // False: the outputs only.
     };
     AudioMixer()=default;
     AudioMixer(const AudioMixer&)=delete;

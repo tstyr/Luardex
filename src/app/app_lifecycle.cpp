@@ -114,6 +114,7 @@ void App::shutdown() {
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
+    outputs.close();
     wifi.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();

@@ -945,7 +945,7 @@ private:
     void audioChanged(HWND control);
     // The pages of the control panel that are a list (panels/list_pane.cpp).
     ListPane listPane;
-    bool listPage() const {return networkPage();}
+    bool listPage() const {return networkPage()||outputPage();}
     int listPaneHeight() const;
     SIZE listPanelSize() const;
     void listWidgets(const wchar_t* title);
@@ -971,6 +971,12 @@ private:
     bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
     void networkWidgets();
     void networkChanged();
+    // The audio output page (panels/output_page.cpp).
+    AudioMixer outputs; // As above. Reads no apps.
+    bool outputPage() const {return panel==Panel::control&&controlPage==ControlPage::output;}
+    void outputWidgets();
+    void outputsChanged();
+    void outputAction(const ListRow& pressed);
     // The mixer of the control panel (panels/mixer_panel.cpp).
     AudioMixer mixer; // Open only while its page is shown.
     MixerPane mixerPane;
