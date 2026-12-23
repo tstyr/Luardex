@@ -6,6 +6,7 @@ HWND App::window(const wchar_t* cls,const wchar_t* title,DWORD style,DWORD ex,in
 }
 
 HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x,int y,int w,int h,DWORD style,bool visible) {
+    if(!lstrcmpiW(cls,TRACKBAR_CLASSW))style=sliderStyle(style);
     auto control=CreateWindowExW(0,cls,value,WS_CHILD|(visible?WS_VISIBLE:0)|style,p(x),p(y),p(w),p(h),parent,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance(),nullptr);
     if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);

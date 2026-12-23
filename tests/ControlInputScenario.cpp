@@ -252,8 +252,28 @@ void checkSliderPoints() {
         "an empty line or range must not divide by zero");
 }
 
+void checkSliderDirections(HWND parent) {
+    require(dx::sliderStyle(TBS_VERT | TBS_NOTICKS) == (TBS_VERT | TBS_NOTICKS), "a scroll bar keeps its direction");
+    const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", dx::sliderStyle(WS_CHILD | WS_VISIBLE | TBS_NOTICKS),
+        0, 0, 280, 31, parent, reinterpret_cast<HMENU>(3), GetModuleHandleW(nullptr), nullptr);
+    require(slider != nullptr, "trackbar creation failed");
+    SendMessageW(slider, TBM_SETRANGE, FALSE, MAKELPARAM(0, 100));
+    const auto moved = [&](UINT message, WPARAM w) {
+        SendMessageW(slider, TBM_SETPOS, TRUE, 50);
+        SendMessageW(slider, message, w, 0);
+        return SendMessageW(slider, TBM_GETPOS, 0, 0) - 50;
+    };
+    for (const WPARAM key : {VK_UP, VK_RIGHT, VK_PRIOR, VK_END})
+        require(moved(WM_KEYDOWN, key) > 0, "Up, Right, Page Up and End must raise the value");
+    for (const WPARAM key : {VK_DOWN, VK_LEFT, VK_NEXT, VK_HOME})
+        require(moved(WM_KEYDOWN, key) < 0, "Down, Left, Page Down and Home must lower the value");
+    require(moved(WM_MOUSEWHEEL, MAKEWPARAM(0, WHEEL_DELTA)) > 0, "a wheel turned up must raise the value");
+    require(moved(WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA)) < 0, "a wheel turned down must lower the value");
+    DestroyWindow(slider);
+}
+
 void checkSeekRequests(HWND parent) {
-    const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | TBS_NOTICKS,
+    const auto slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", dx::sliderStyle(WS_CHILD | WS_VISIBLE | TBS_NOTICKS),
         0, 0, 280, 31, parent, reinterpret_cast<HMENU>(2), GetModuleHandleW(nullptr), nullptr);
     require(slider != nullptr, "trackbar creation failed");
     SendMessageW(slider, TBM_SETRANGE, FALSE, MAKELPARAM(0, 1000));
@@ -270,7 +290,7 @@ void checkSeekRequests(HWND parent) {
     for (const int notch : {WHEEL_DELTA, -WHEEL_DELTA})
         require(seeks([&] { SendMessageW(slider, WM_MOUSEWHEEL, MAKEWPARAM(0, notch), 0); }) == 1,
             "one wheel notch must seek once");
-    for (const WPARAM key : {VK_LEFT, VK_RIGHT, VK_PRIOR, VK_NEXT, VK_HOME, VK_END})
+    for (const WPARAM key : {VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT, VK_HOME, VK_END})
         require(seeks([&] {
             SendMessageW(slider, WM_KEYDOWN, key, 0);
             SendMessageW(slider, WM_KEYUP, key, 0);
@@ -291,6 +311,7 @@ int main() {
         HWND_MESSAGE, nullptr, type.hInstance, nullptr);
     require(parent != nullptr, "message-only window creation failed");
     checkButtonPresses(parent);
+    checkSliderDirections(parent);
     checkSeekRequests(parent);
     checkControlSliderWheel();
     checkSliderPoints();
