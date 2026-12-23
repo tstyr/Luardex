@@ -34,6 +34,10 @@ constexpr int controlSliderWheelStep(int delta,int& remainder) {
     return scaled/WHEEL_DELTA;
 }
 
+// A horizontal trackbar natively lowers its value for Up, Page Up and a wheel turned up. With this
+// style they raise it. Vertical ones are scroll bars here, where Down goes down the page.
+constexpr DWORD sliderStyle(DWORD style) { return style & TBS_VERT ? style : style | TBS_DOWNISLEFT; }
+
 // Where a slider's knob is drawn for a position, and which position a point on its line stands for.
 inline int sliderKnobX(int left, int right, int low, int high, int position) {
     return high > low && right > left ? left + MulDiv(right - left, position - low, high - low) : left;
