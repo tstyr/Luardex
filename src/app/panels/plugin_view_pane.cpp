@@ -1,5 +1,4 @@
 #include "app/app.h"
-#include <oleacc.h>
 
 namespace dx {
 namespace {
@@ -32,16 +31,6 @@ std::wstring viewText(const ViewNode& node) {
 }
 bool hasControl(ViewType type) {
     return !viewContainer(type)&&type!=ViewType::separator&&type!=ViewType::spacer;
-}
-// Names a control for screen readers, which would otherwise take whatever text happens to precede a slider or a
-// list. An empty name takes it back, as has to happen before the control is destroyed.
-void nameControl(HWND control,const std::wstring& name) {
-    winrt::com_ptr<IAccPropServices> services;
-    if(FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(services.put()))))return;
-    if(name.empty()){
-        const MSAAPROPID property=PROPID_ACC_NAME;
-        services->ClearHwndProps(control,static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,&property,1);
-    }else services->SetHwndPropStr(control,static_cast<DWORD>(OBJID_CLIENT),CHILDID_SELF,PROPID_ACC_NAME,name.c_str());
 }
 bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
     return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](const ViewEntry& x,const ViewEntry& y){
@@ -427,8 +416,19 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
 }
 
+std::optional<bool> App::viewToggleState(HWND control) {
+    const auto* pane=static_cast<PluginViewPane*>(GetPropW(GetParent(control),viewProp));
+    if(!pane)return std::nullopt;
+    const auto at=std::find(pane->controls.begin(),pane->controls.end(),control);
+    if(at==pane->controls.end())return std::nullopt;
+    const auto& node=*pane->layout.parts[static_cast<size_t>(at-pane->controls.begin())].node;
+    if(node.type!=ViewType::toggle)return std::nullopt;
+    return node.on;
+}
+
 LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
+    if(msg==WM_GETOBJECT)if(const auto answer=answerSlider(hwnd,w,l))return *answer;
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,viewSliderSkin,key);
     if(msg==WM_ERASEBKGND)return 1;
     // In a view that scrolls, the wheel moves the view and not the value under the pointer.
@@ -474,6 +474,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         if(const auto act=pane.act)act(event);
     };
     switch(msg){
+    case WM_GETOBJECT:return answerAutomation(hwnd,w,l).value_or(0);
     case WM_ERASEBKGND:return 1;
     case WM_DESTROY: // The controls still exist; they are destroyed after this.
         for(size_t i=0;i<pane.controls.size()&&i<pane.layout.parts.size();++i){

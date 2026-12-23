@@ -2,6 +2,7 @@
 #include "graphics/control_input.h"
 #include <commctrl.h>
 #include <cstring>
+#include <utility>
 #include <windowsx.h>
 
 namespace dx::ui {
@@ -18,6 +19,8 @@ LRESULT CALLBACK frameProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_ERASEBKGND) return 1;
     return DefWindowProcW(hwnd, msg, w, l);
 }
+const SurfaceObjectQuery* objectQuery{};
+
 LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     const auto content = reinterpret_cast<HWND>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     const bool aboveContent = GetWindowLongPtrW(hwnd, inputModeOffset) == static_cast<LONG_PTR>(SurfaceInput::aboveContent);
@@ -26,6 +29,13 @@ LRESULT CALLBACK inputProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         ClientToScreen(hwnd, &point);
         return childAt(content, point);
     };
+    if (msg == WM_GETOBJECT && content) {
+        const SurfaceObjectQuery query{hwnd, w, l};
+        const auto* outer = std::exchange(objectQuery, &query);
+        const auto answer = SendMessageW(content, WM_SURFACE_OBJECT, 0, 0);
+        objectQuery = outer;
+        return answer;
+    }
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (msg == WM_MOUSEMOVE && content) {
         if (!aboveContent) {
@@ -261,6 +271,8 @@ float SurfaceShape::distance(float x, float y) const {
     if (a <= 0 || b <= 0) return std::max(a, b) - r;
     return std::sqrt(a * a + b * b) - r;
 }
+const SurfaceObjectQuery* surfaceObjectQuery() { return objectQuery; }
+
 bool SurfaceShape::contains(int x, int y) const {
     return x >= 0 && y >= 0 && x < width && y < height && distance(x + .5f, y + .5f) <= 0;
 }

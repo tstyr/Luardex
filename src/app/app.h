@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
 #include "app/tool/settings_choices.h"
@@ -908,6 +909,11 @@ private:
     void drawSettingsNavButton(const ButtonPaint& paint,bool selected);
     void drawSettingsBodyButton(const ButtonPaint& paint);
     bool drawToolChromeButton(const ButtonPaint& paint);
+    // app_accessibility.cpp: what WM_GETOBJECT is answered with.
+    std::optional<LRESULT> answerAutomation(HWND window,WPARAM w,LPARAM l);
+    AccessibleTraits accessibleTraits(HWND control) const;
+    std::vector<AccessibleText> paintedTexts(HWND window);
+    static std::optional<bool> viewToggleState(HWND control);
     static LRESULT CALLBACK buttonSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK sliderSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     struct SettingsSliderSlide {HWND window{}; double from{}; int to{}; ULONGLONG start{};} settingsSliderSlide;
