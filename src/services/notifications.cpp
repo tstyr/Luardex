@@ -139,7 +139,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 std::sort(state->history.entries.begin(),state->history.entries.end(),[](auto& a,auto& b){return a.time>b.time;});
                 state->history.prune(); state->values.recent=state->history.entries;
                 // Saving encrypts and flushes the file, so it happens after the UI has been told.
-                if(kept&&state->persist)state->historyDirty=true;
+                if(kept)state->writer.changed();
                 const bool changed=!state->synced||arrival||list.size()!=state->values.notices.size()||state->values.access!=status;
                 state->synced=true;state->values.notices=std::move(list);
                 state->values.unread=std::min<size_t>(500,state->values.unread+arrival);
@@ -166,7 +166,6 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
             }
         }
     }
-    service_detail::flushHistory(*state);
     if (retry) syncNotices(state);
 }
 
@@ -232,30 +231,14 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
         if (notices.size() > 500) notices.resize(500);
         std::sort(state->history.entries.begin(), state->history.entries.end(), [](auto& a, auto& b) { return a.time > b.time; });
         state->history.prune(); state->values.recent = state->history.entries;
-        if (kept && state->persist) state->historyDirty = true;
+        if (kept) state->writer.changed();
         state->values.unread = std::min<size_t>(500, state->values.unread + arrival);
         state->values.arrival = {++state->arrivals, std::max(0LL, (startedAt - newest) / 10000), fetchMs, windowsMs,
             std::max(0LL, (clock::now().time_since_epoch().count() - newest) / 10000), std::chrono::steady_clock::now(), true};
         log(L"Notification ID read found " + std::to_wstring(arrival) + L"; reads=" + std::to_wstring(probe.reads()));
         state->changed(3);
     }
-    service_detail::flushHistory(*state);
 }
-}
-
-void service_detail::flushHistory(S& state) {
-    std::lock_guard saving(state.saveLock);
-    NoticeHistory copy;
-    {
-        std::lock_guard guard(state.lock);
-        if (!std::exchange(state.historyDirty, false) || !state.persist) return;
-        copy = state.history;
-    }
-    const bool saved = copy.save();
-    std::lock_guard guard(state.lock);
-    state.history.unreadable = copy.unreadable;
-    // Not retried on every poll: the next collected notice saves again.
-    if (!saved) log(L"Notification history save failed");
 }
 
 void service_detail::bindNotices(const std::shared_ptr<S>& state) {
@@ -441,28 +424,16 @@ void Services::removeNotification(unsigned id) {
     syncNotices(state_);
 }
 void Services::persistHistory(bool enabled) {
-    std::lock_guard saving(state_->saveLock);
     std::lock_guard lock(state_->lock);
-    if(state_->persist==enabled)return;
-    state_->persist=enabled;
-    if(enabled){
-        if(!state_->history.entries.empty())state_->history.save();
-        else if(!state_->history.load()&&state_->history.unreadable)log(L"Notification history could not be read");
-        if(state_->values.access==1)state_->values.recent=state_->history.entries;
-    }else{
-        NoticeHistory::eraseFile();
-        // Also what was loaded or collected so far, or turning this on again would write it back.
-        state_->history.entries.clear();state_->values.recent.clear();
-        state_->changed(2);
-    }
+    state_->writer.enable(enabled);
+    if(!enabled){state_->values.recent.clear();state_->changed(2);}
+    else if(state_->values.access==1)state_->values.recent=state_->history.entries;
 }
-// One call per user action: saving encrypts and flushes the whole file on the caller's thread.
 void Services::removeFromHistory(const std::vector<NoticeKey>& keys) {
-    std::lock_guard saving(state_->saveLock);
     std::lock_guard lock(state_->lock);
-    state_->history.remove(keys); state_->values.recent=state_->history.entries;
-    if(state_->persist&&!state_->history.save())log(L"Notification history save failed");
-    else state_->historyDirty=false;
+    state_->history.remove(keys);
+    state_->values.recent=state_->history.entries;
+    state_->writer.changed();
     state_->changed(2);
 }
 void Services::markRead() {

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
+#include <semaphore>
 #include <tuple>
 #include <winrt/base.h>
 
@@ -406,6 +407,65 @@ dx::Notice recentNotice(unsigned id) {
     return {id, static_cast<long long>(time), L"app", L"title", L"body", L"source"};
 }
 
+void checkHistoryWriter(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    for (int mode : {0, 1, 2}) {
+        std::mutex mutex;
+        dx::NoticeHistory history;
+        for (unsigned i = 0; i < 500; ++i) history.entries.push_back(recentNotice(i));
+        std::binary_semaphore started(0), release(0);
+        const auto caller = GetCurrentThreadId();
+        int writes = 0;
+        bool background = true;
+        dx::HistoryWriter writer(mutex, history, [] {}, file, [&](auto& copy, const auto& where) {
+            background = background && caller != GetCurrentThreadId();
+            if (++writes == 1) {
+                started.release();
+                if (!release.try_acquire_for(std::chrono::seconds(5))) background = false;
+                if (mode == 2) return false;
+            }
+            return copy.save(where);
+        });
+        {
+            std::lock_guard lock(mutex);
+            writer.enable(true);
+        }
+        require(started.try_acquire_for(std::chrono::seconds(5)), "writer did not start");
+        if (mode != 2) {
+            std::lock_guard lock(mutex); // The slow save cannot hold this lock.
+            for (int i = 0; i < 50; ++i) {
+                const auto& first = history.entries.front();
+                history.remove({{first.id, first.time}});
+                writer.changed();
+            }
+            if (mode == 1) {
+                writer.enable(false);
+                writer.enable(true);
+            }
+            history.entries.push_front(recentNotice(501));
+            writer.changed();
+        }
+        release.release();
+        writer.finish();
+        require(background && writes == 2, "UI blocked, saves not coalesced, or shutdown retry lost");
+        dx::NoticeHistory read;
+        require(read.load(file) && read.entries.size() == history.entries.size() &&
+            read.entries.front().id == history.entries.front().id && read.ignored == history.ignored,
+            "a stale snapshot replaced the newest history");
+    }
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    dx::HistoryWriter writer(mutex, history, [] {}, file);
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(true);
+        writer.enable(false);
+    }
+    writer.finish();
+    require(!dx::fs::exists(file), "turning persistence off must end with removal");
+}
+
 // Every call passes a path: the defaults point at the real profile.
 void checkHistory(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
@@ -511,6 +571,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkPartialReplace(directory / "replace");
     checkMissingSettings(directory / "settings");
     checkHistory(directory / "history");
+    checkHistoryWriter(directory / "writer");
 }
 
 }

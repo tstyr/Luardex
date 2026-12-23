@@ -126,6 +126,90 @@ bool NoticeHistory::save(const fs::path& file) {
         return atomicWrite(file,payload);
     }catch(...){return false;}
 }
+void HistoryWriter::enable(bool enabled) {
+    if(closed_||enabled==enabled_)return;
+    if(enabled){
+        if(!thread_.joinable()){
+            try{
+                thread_=std::jthread([this](std::stop_token stop){
+                    const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+                    try{run(stop);}catch(...){log(L"Notification history writer failed");}
+                    if(SUCCEEDED(apartment))CoUninitialize();
+                });
+            }catch(const std::system_error&){log(L"Notification history writer unavailable");return;}
+            load_=history_.entries.empty();
+        }
+        // Never reload after disabling, even if the old file could not be deleted.
+        dirty_=!history_.entries.empty();
+    }else{
+        load_=dirty_=false;
+        erase_=true;
+        history_.entries.clear();
+    }
+    enabled_=enabled;
+    wake_.notify_one();
+}
+void HistoryWriter::changed() {
+    if(closed_||!enabled_)return;
+    dirty_=true;
+    wake_.notify_one();
+}
+void HistoryWriter::finish() {
+    {
+        std::lock_guard lock(mutex_);
+        closed_=true;
+    }
+    if(thread_.joinable()){
+        thread_.request_stop();
+        thread_.join();
+    }
+}
+void HistoryWriter::run(std::stop_token stop) {
+    const auto file=file_.empty()?NoticeHistory::location():file_;
+    bool retry=false;
+    std::unique_lock lock(mutex_);
+    for(;;){
+        wake_.wait(lock,stop,[&]{return erase_||load_||dirty_;});
+        if(erase_){
+            erase_=retry=false;
+            lock.unlock();
+            NoticeHistory::eraseFile(file);
+            lock.lock();
+            continue;
+        }
+        if(load_){
+            load_=false;
+            lock.unlock();
+            NoticeHistory disk;
+            if(!disk.load(file)&&disk.unreadable)log(L"Notification history could not be read");
+            lock.lock();
+            if(erase_||!enabled_)continue;
+            // A notification can arrive or be dismissed while DPAPI is working.
+            disk.remove(history_.ignored);
+            for(auto& entry:history_.entries){
+                if(disk.accept(entry)&&std::none_of(disk.entries.begin(),disk.entries.end(),[&](const Notice& old){
+                    return old.id==entry.id&&old.time==entry.time;
+                }))disk.entries.push_back(std::move(entry));
+            }
+            std::sort(disk.entries.begin(),disk.entries.end(),[](auto& a,auto& b){return a.time>b.time;});
+            disk.prune();
+            history_=std::move(disk);
+            loaded_();
+            continue;
+        }
+        // Coalesce rapid changes. Retry a failed write on the next change or once at shutdown.
+        if(!dirty_&&!(retry&&enabled_))return;
+        const bool last=stop.stop_requested();
+        dirty_=false;
+        auto copy=history_;
+        lock.unlock();
+        const bool saved=save_?save_(copy,file):copy.save(file);
+        if(!saved)log(L"Notification history save failed");
+        lock.lock();
+        history_.unreadable=copy.unreadable;
+        retry=!saved&&!last;
+    }
+}
 void NoticeHistory::eraseFile(const fs::path& file){
     if(file.empty())return;
     DeleteFileW(file.c_str());erasePreserved(file,MAXLONGLONG);
