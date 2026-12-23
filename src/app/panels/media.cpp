@@ -55,6 +55,12 @@ void App::updateMediaControls() {
     enable(1,media.previous);
     enable(2,media.toggle);
     enable(3,media.next);
+    enable(mediaOpenSource,!media.app.empty());
+    if(const auto source=GetDlgItem(dropdown,detail+mediaOpenSource)){
+        const auto name=media.app.empty()?std::wstring(L"再生中のメディアがありません"):
+            media.title+(media.artist.empty()?L"":L"、"+media.artist)+L"。"+mediaAppName(media.app)+L" を開く";
+        if(windowText(source)!=name)SetWindowTextW(source,name.c_str());
+    }
     const auto play=GetDlgItem(dropdown,detail+2);
     const auto caption=media.playing?L"一時停止":L"再生";
     if(play&&windowText(play)!=caption)SetWindowTextW(play,caption);
@@ -109,10 +115,11 @@ void App::updateMediaProgress(bool timelineChanged) {
     }
 }
 
-void App::drawMediaDetails(HDC dc,RECT area) {
+// The button over the art and the names, which brings the app that plays forward. area is its own client area.
+void App::drawMediaDetails(HDC dc,RECT area,bool focused) {
     const auto c=palette();
     const auto& media=snapshot.media;
-    const int x=p(20),y=p(20),side=p(80);
+    const int x=p(8),y=p(8),side=p(80);
     const auto artArea=symbolAt(x,y,side);
     if(art)drawArtwork(dc,artArea);
     else{
@@ -120,17 +127,35 @@ void App::drawMediaDetails(HDC dc,RECT area) {
         const int iconSide=side*2/5;
         ui::icon(dc,Glyph::music,symbolAt(x+(side-iconSide)/2,y+(side-iconSide)/2,iconSide),c.accent);
     }
-    const int titleX=x+side+p(18),titleY=p(23);
+    const int titleX=x+side+p(18),titleY=p(11);
     const auto caption=media.title.empty()?L"再生中のメディアがありません":media.title;
-    surfaceText(dc,caption,{titleX,titleY,area.right-p(18),titleY+p(35)},heading,c.text);
+    surfaceText(dc,caption,{titleX,titleY,area.right-p(6),titleY+p(35)},heading,c.text);
     if(!media.title.empty()){
         const int artistY=titleY+p(34);
-        surfaceText(dc,media.artist.empty()?mediaAppName(media.app):media.artist,{titleX,artistY,area.right-p(18),artistY+p(22)},
+        surfaceText(dc,media.artist.empty()?mediaAppName(media.app):media.artist,{titleX,artistY,area.right-p(6),artistY+p(22)},
             font,c.quiet);
     }
+    if(focused)ui::card(dc,area,p(16),CLR_INVALID,c.focus);
+}
+
+// Hover on the art and names, and on the round buttons, as veils in the material.
+std::vector<ui::Plate> App::mediaPlates() const {
+    std::vector<ui::Plate> plates;
+    if(!dropdownHover||dropdownHover==slider||GetParent(dropdownHover)!=dropdown||!IsWindowEnabled(dropdownHover))return plates;
+    const int id=GetDlgCtrlID(dropdownHover)-detail;
+    if(id==2)return plates; // Its own fill covers the button.
+    RECT area{};
+    GetWindowRect(dropdownHover,&area);
+    MapWindowPoints(nullptr,dropdown,reinterpret_cast<POINT*>(&area),2);
+    auto plate=controlPlate({},0,ControlVeil::hover);
+    plate.area=area;
+    plate.radius=id==mediaOpenSource?p(16):height(area)/2;
+    plates.push_back(plate);
+    return plates;
 }
 
 void App::updateSpectrumActivity() {
+    updateWaveActivity();
     const auto& media=snapshot.media;
     const bool active=media.playing&&!media.title.empty()&&IsWindowVisible(barItems[2].button)&&animationsEnabled();
     if(active==spectrumActive)return;

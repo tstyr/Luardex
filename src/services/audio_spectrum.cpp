@@ -3,14 +3,11 @@
 #include <mmdeviceapi.h>
 #include <ks.h>
 #include <ksmedia.h>
-#include <complex>
 #include <cstdint>
 #include <cstring>
-#include <numbers>
 
 namespace dx {
 namespace {
-constexpr size_t sampleCount=1024;
 constexpr DWORD sampleInterval=33;
 
 enum class Encoding {unsupported, floating, pcm16, pcm24, pcm32};
@@ -55,59 +52,6 @@ float readSample(const BYTE* data,Encoding encoding) {
     default:return 0.f;
     }
 }
-
-struct SpectrumAnalyzer {
-    std::array<float,sampleCount> samples{};
-    size_t next{};
-
-    void add(float sample) {
-        samples[next]=sample;
-        next=(next+1)%sampleCount;
-    }
-
-    std::array<float,3> bands(unsigned sampleRate) const {
-        static const auto weights=[] {
-            std::array<float,sampleCount> window{};
-            for(size_t i=0;i<sampleCount;++i)
-                window[i]=.5f-.5f*std::cos(2.f*std::numbers::pi_v<float>*i/(sampleCount-1));
-            return window;
-        }();
-        std::array<std::complex<float>,sampleCount> transform{};
-        // Load windowed samples into bit-reversed order for the in-place FFT.
-        for(size_t i=0,reversed=0;i<sampleCount;++i){
-            transform[reversed]=samples[(next+i)%sampleCount]*weights[i];
-            size_t bit=sampleCount/2;
-            while(bit&&(reversed&bit)){reversed^=bit;bit>>=1;}
-            reversed^=bit;
-        }
-        for(size_t length=2;length<=sampleCount;length*=2){
-            const auto rotation=std::polar(1.f,-2.f*std::numbers::pi_v<float>/length);
-            for(size_t base=0;base<sampleCount;base+=length){
-                std::complex<float> phase{1.f};
-                for(size_t i=0;i<length/2;++i){
-                    auto& low=transform[base+i];
-                    auto& high=transform[base+i+length/2];
-                    const auto product=high*phase;
-                    high=low-product;
-                    low+=product;
-                    phase*=rotation;
-                }
-            }
-        }
-        std::array<float,3> energy{};
-        for(size_t bin=1;bin<sampleCount/2;++bin){
-            const auto frequency=bin*sampleRate/sampleCount;
-            if(frequency<45||frequency>10000)continue;
-            const size_t band=frequency<320?0:frequency<1800?1:2;
-            energy[band]+=std::norm(transform[bin]);
-        }
-        for(auto& band:energy){
-            const auto amplitude=std::sqrt(band)*(4.f/sampleCount);
-            band=amplitude<.001f?0.f:std::clamp((20.f*std::log10(amplitude)+60.f)/54.f,0.f,1.f);
-        }
-        return energy;
-    }
-};
 
 struct Capture {
     ComPtr<IAudioClient> client;
@@ -191,7 +135,23 @@ AudioSpectrum::~AudioSpectrum() {
 void AudioSpectrum::setEnabled(bool enabled) {
     if(enabled_.exchange(enabled)==enabled)return;
     if(!enabled)levels_=0;
-    if(enabled&&!worker_.joinable()){
+    wake(enabled);
+}
+
+void AudioSpectrum::setWave(bool enabled) {
+    if(wanted_.exchange(enabled)==enabled)return;
+    if(!enabled){std::lock_guard guard(lock_);wave_={};}
+    wake(enabled);
+}
+
+WaveLevels AudioSpectrum::wave() const {
+    std::lock_guard guard(lock_);
+    return wave_;
+}
+
+// One capture serves both the bars and the wave.
+void AudioSpectrum::wake(bool start) {
+    if(start&&!worker_.joinable()){
         if(!wake_)wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
         if(wake_)worker_=std::jthread([this](std::stop_token stop){read(stop);});
     }
@@ -213,7 +173,7 @@ void AudioSpectrum::read(std::stop_token stop) {
         ULONGLONG nextDeviceCheck{};
         std::array<float,3> smoothed{};
         while(!stop.stop_requested()){
-            if(!enabled_){
+            if(!enabled_&&!wanted_){
                 capture.close();
                 smoothed={};
                 levels_=0;
@@ -234,6 +194,11 @@ void AudioSpectrum::read(std::stop_token stop) {
             }
             bool hasSamples=false;
             if(capture.audio&&!capture.read(hasSamples)){capture.close();hasSamples=false;}
+            if(wanted_){
+                const auto levels=hasSamples?capture.analyzer.wave(capture.rate):WaveLevels{};
+                std::lock_guard guard(lock_);
+                if(wanted_)wave_=levels;
+            }
             const auto bands=hasSamples?capture.analyzer.bands(capture.rate):std::array<float,3>{};
             const std::array<float,3> target{.47f*bands[2],.73f*std::max(bands[0],bands[1]),
                 *std::max_element(bands.begin(),bands.end())};

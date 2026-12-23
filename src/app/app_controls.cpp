@@ -30,8 +30,8 @@ HICON App::icon(const std::wstring& path) {
 bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
-    // The control centre overview shows hover as a plate (updateControlHover).
-    if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||listPage());
+    // The control centre overview and the media panel show hover as a plate (updateControlHover).
+    if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||mixerPage()||listPage());
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }
@@ -73,7 +73,7 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
-    if((msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE)&&GetParent(hwnd)==app.dropdown&&app.controlOverview()){
+    if((msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE)&&GetParent(hwnd)==app.dropdown&&app.plateHover()){
         if(msg==WM_MOUSEMOVE){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
             TrackMouseEvent(&tracking);

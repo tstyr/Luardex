@@ -124,6 +124,11 @@ void checkPackInstallUpdate(const fs::path& work) {
         CHECK(package.manifest.id==L"test.package.sample"&&package.sha256.size()==64);
         CHECK(package.target==at.plugins/L"test.package.sample");
         CHECK(entries(at.plugins)==0); // Opening changes nothing there.
+        const auto asked=describePluginPackage(package);
+        for(const std::wstring_view part:{std::wstring_view(L"test.package.sample"),std::wstring_view(package.sha256),
+            std::wstring_view(L"新しく追加します。"),std::wstring_view(L"作者を証明しません")})
+            CHECK(asked.find(part)!=std::wstring::npos);
+        CHECK(asked.find(L"実行許可は取り消し")==std::wstring::npos);
         CHECK(installPluginPackage(package,at.profile,error));
     }
     auto current=installed(at);
@@ -154,6 +159,8 @@ void checkPackInstallUpdate(const fs::path& work) {
         discardPluginPackage(again);
         const auto older=open(at,first);
         CHECK(older.change==PluginChange::downgrade);
+        CHECK(describePluginPackage(older).find(L"版 1.0.1 から古い版 1.0.0 へ戻します。\nこれまでの実行許可は取り消し")
+            !=std::wstring::npos);
         discardPluginPackage(older);
     }
     CHECK(entries(at.staging)==0);
@@ -290,6 +297,19 @@ void checkRefusals(const fs::path& work) {
     CHECK(entries(at.plugins)==0);
 }
 
+// The id of a folder that does not load is whatever its plugin.json says. Removing it touches nothing else.
+void checkHostileId(const fs::path& work) {
+    const auto at=fresh(work,L"hostile");
+    put(at.root/L"settings.json","the settings of the application");
+    fs::create_directories(at.profile/L"plugin-approvals");
+    put(at.plugins/L"hostile"/L"plugin.json",manifest("..\\\\settings","1.0.0"));
+    put(at.plugins/L"hostile"/L"plugin.exe","program");
+    std::wstring error;
+    CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"..\\settings",error));
+    CHECK(entries(at.plugins)==0&&entries(at.staging)==0);
+    CHECK(get(at.root/L"settings.json")=="the settings of the application");
+}
+
 void checkPacking(const fs::path& work) {
     const auto at=fresh(work,L"packing");
     const auto folder=source(at.root,"1.0.0","one");
@@ -303,6 +323,31 @@ void checkPacking(const fs::path& work) {
     CHECK(!packPlugin(at.plugins,at.root/L"empty.luardex-plugin",error)); // No manifest.
 }
 
+// A program that stopped between moving the old folder aside and putting the new one in place.
+void checkInterrupted(const fs::path& work) {
+    const auto at=fresh(work,L"interrupted");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto folder=at.plugins/L"test.package.sample";
+    const auto aside=at.staging/L"11-22-1";
+    fs::create_directories(aside/L"new");
+    fs::rename(folder,aside/L"previous");
+    put(at.staging/L"11-22-2"/L"previous"/L"plugin.json",manifest("..","1.0.0")); // Not an id: stays.
+    put(at.staging/L"11-22-3"/L"previous"/L"plugin.json","not json");
+    put(at.staging/L"notes"/L"previous"/L"plugin.json",manifest("test.package.other","1.0.0"));
+
+    const auto restored=restorePluginPackages(at.plugins,at.staging);
+    CHECK(restored.size()==1&&restored.front()==L"test.package.sample");
+    CHECK(installed(at).version==L"1.0.0"&&get(folder/L"lib"/L"helper.dll")=="one");
+    CHECK(!fs::exists(aside)&&entries(at.plugins)==1);
+    CHECK(fs::exists(at.staging/L"11-22-2"/L"previous")&&fs::exists(at.staging/L"11-22-3"/L"previous"));
+    CHECK(fs::exists(at.staging/L"notes"/L"previous"));
+
+    // With the id installed again, the copy that was moved aside is not touched.
+    put(aside/L"previous"/L"plugin.json",manifest("test.package.sample","0.9.0"));
+    CHECK(restorePluginPackages(at.plugins,at.staging).empty());
+    CHECK(installed(at).version==L"1.0.0"&&fs::exists(aside/L"previous"/L"plugin.json"));
+    CHECK(restorePluginPackages(at.plugins,at.root/L"no-such-folder").empty());
+}
 void checkLeftovers(const fs::path& work) {
     const auto at=fresh(work,L"leftovers");
     put(at.staging/L"1-2-3"/L"new"/L"old.txt","left by a crash");
@@ -328,8 +373,10 @@ int wmain(int argc,wchar_t** argv) {
     checkBroken(work);
     checkWhereItGoes(work);
     checkRefusals(work);
+    checkHostileId(work);
     checkPacking(work);
     checkLeftovers(work);
+    checkInterrupted(work);
     std::puts("plugin packages: all checks passed");
     return 0;
 }
