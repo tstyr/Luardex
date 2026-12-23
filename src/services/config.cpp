@@ -1,5 +1,6 @@
 #include "services/config.h"
 #include "core/storage.h"
+#include "services/wallpaper_library.h"
 #include <fstream>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -125,6 +126,9 @@ Config interpret(const JsonObject& json) {
     c.city = json.GetNamedString(L"city", L"");
     c.gallery = readStrings(json, L"gallery", 80);
     c.favorites = readStrings(json,L"favorites",80);
+    if (json.HasKey(L"wallpaperHistory")) c.wallpaperHistory = readStrings(json, L"wallpaperHistory", wallpaperHistoryMost);
+    else c.wallpaperHistory.assign(c.gallery.begin(), c.gallery.begin() + std::min<size_t>(c.gallery.size(), 12)); // Earlier versions kept both in one list.
+    for (auto* list : {&c.gallery, &c.favorites, &c.wallpaperHistory}) dropRepeats(*list);
     if (json.HasKey(L"pins")) c.pins = readStrings(json, L"pins", 24);
     c.launcherList=json.GetNamedBoolean(L"launcherList",c.launcherList);
     c.launcherRecent=json.GetNamedBoolean(L"launcherRecent",c.launcherRecent);
@@ -181,6 +185,7 @@ std::string serialize(const Config& c) {
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video); text(L"image", c.image); text(L"city", c.city);
     json.SetNamedValue(L"gallery", strings(c.gallery));
+    json.SetNamedValue(L"wallpaperHistory", strings(c.wallpaperHistory));
     json.SetNamedValue(L"favorites",strings(c.favorites)); json.SetNamedValue(L"pins", strings(c.pins));
     JsonArray modules;
     for (auto item : c.modules) modules.Append(JsonValue::CreateNumberValue(item));
