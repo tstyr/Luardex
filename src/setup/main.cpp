@@ -2,7 +2,9 @@
 // LuardexSetup.exe [--dev-profile] --uninstall [--silent] [--delete-data] [--dir <folder>]
 //
 // Install options: --[no-]start-menu, --[no-]desktop-shortcut, --[no-]autostart, --allow-downgrade,
-// --launch. Running it over an existing installation updates or repairs it.
+// --discard-update-record, --launch. Running it over an existing installation updates or repairs it.
+// --discard-update-record repairs over a damaged record of an unfinished update, or a damaged copy of the
+// settings from before it: they are not restored, and the record is set aside.
 // Exit codes: 0 done, 1 failed, 2 wrong arguments, 3 Luardex or its updater still running,
 // 4 a newer version is installed.
 #include "app/app_ids.h"
@@ -44,6 +46,7 @@ std::optional<Arguments> parse(const std::vector<std::wstring>& list) {
         else if (argument == L"--autostart") result.choices.autostart = true;
         else if (argument == L"--no-autostart") result.choices.autostart = false;
         else if (argument == L"--allow-downgrade") result.choices.allowDowngrade = true;
+        else if (argument == L"--discard-update-record") result.choices.discardUpdate = true;
         else if (argument == L"--dir" && i + 1 < list.size()) {
             result.directory = fs::path(list[++i]).make_preferred().lexically_normal();
             if (!result.directory.has_filename()) result.directory = result.directory.parent_path();
@@ -191,15 +194,22 @@ INT_PTR CALLBACK installDialog(HWND window, UINT message, WPARAM wParam, LPARAM 
     return TRUE;
 }
 // For an existing installation: repair (or update), or remove. 0 for neither.
-int chooseForExisting(const std::wstring& installed) {
-    // An automatic update leaves the older installer behind, which cannot repair what is newer than itself.
-    const auto have = parseVersion(installed), own = parseVersion(LUARDEX_VERSION_WIDE);
-    const bool newer = have && own && compareVersions(*have, *own) > 0;
+int chooseForExisting(const RepairOffer& offer) {
+    const std::wstring own = LUARDEX_VERSION_WIDE;
+    const auto& installed = offer.installed;
     std::wstring content = L"バージョン " + installed + L" がインストールされています。";
-    if (newer) content += L"\n修復するには、同じ版か新しい版の LuardexSetup.exe をダウンロードしてください。";
-    const std::wstring repair = installed == LUARDEX_VERSION_WIDE
-        ? L"修復する\nプログラムのファイルを入れ直します。設定は変わりません。"
-        : std::wstring(LUARDEX_VERSION_WIDE) + L" にする\n設定は引き継ぎます。";
+    // An automatic update leaves the older installer behind, which cannot repair what is newer than itself.
+    if (!offer.repair) content += offer.from.empty()
+        ? std::wstring(L"\n修復するには、同じ版か新しい版の LuardexSetup.exe をダウンロードしてください。")
+        : L"\n前の更新が途中です。修復するには、" + offer.from + L" の LuardexSetup.exe を実行してください。";
+    if (offer.discardUpdate) content += L"\n前の更新の記録か設定の控えが壊れています。";
+    const auto action = installed == own ? std::wstring(L"修復する") : own + L" にする";
+    std::wstring repair = action + (installed == own
+        ? L"\nプログラムのファイルを入れ直します。設定は変わりません。" : L"\n設定は引き継ぎます。");
+    if (offer.discardUpdate)
+        repair = action + L"\n更新前の設定へは戻せません。壊れた記録を退避し、今の設定のまま入れ直します。";
+    else if (offer.returning)
+        repair = L"修復する\n途中で止まった更新を取り消して " + own + L" に戻します。設定も更新前に戻ることがあります。";
     const TASKDIALOG_BUTTON buttons[]{{100, repair.c_str()},
         {101, L"アンインストールする\n標準のタスクバーを戻して、プログラムを削除します。"}};
     TASKDIALOGCONFIG config{sizeof(config)};
@@ -207,12 +217,24 @@ int chooseForExisting(const std::wstring& installed) {
     config.pszWindowTitle = L"Luardex";
     config.pszMainInstruction = L"Luardex のセットアップ";
     config.pszContent = content.c_str();
-    config.pButtons = newer ? buttons + 1 : buttons;
-    config.cButtons = newer ? 1 : 2;
+    config.pButtons = offer.repair ? buttons : buttons + 1;
+    config.cButtons = offer.repair ? 2 : 1;
     config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     int pressed{};
     if (FAILED(TaskDialogIndirect(&config, &pressed, nullptr, nullptr))) return 0;
     return pressed == 100 || pressed == 101 ? pressed : 0;
+}
+// For a folder chosen in the install window that holds a damaged record of an unfinished update.
+bool confirmDiscard() {
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
+    config.pszWindowTitle = L"Luardex";
+    config.pszMainInstruction = L"前の更新の記録か設定の控えが壊れています";
+    config.pszContent = L"更新前の設定へは戻せません。壊れた記録を退避し、今の設定のまま修復しますか。";
+    config.dwCommonButtons = TDCBF_OK_BUTTON | TDCBF_CANCEL_BUTTON;
+    config.nDefaultButton = IDCANCEL;
+    int pressed{};
+    return SUCCEEDED(TaskDialogIndirect(&config, &pressed, nullptr, nullptr)) && pressed == IDOK;
 }
 bool confirmUninstall(bool& deleteData) {
     TASKDIALOGCONFIG config{sizeof(config)};
@@ -256,23 +278,41 @@ int run(std::vector<std::wstring>& list) {
     if (root.empty()) root = knownFolder(FOLDERID_UserProgramFiles) / (development ? L"LuardexDev" : L"Luardex");
     root = longForm(root);
 
+    // What the window said when its repair or its question was answered with yes; judged again below.
+    std::optional<RepairOffer> shown;
+    bool repairButton = false;
     if (!arguments->silent && !arguments->uninstall && installed && arguments->directory.empty()) {
-        const int chosen = chooseForExisting(readInstallation(Layout{root})->current);
+        const auto offer = repairOffer(root, LUARDEX_VERSION_WIDE);
+        const int chosen = chooseForExisting(offer);
         if (!chosen) return 0;
         arguments->uninstall = chosen == 101;
+        repairButton = chosen == 100;
+        if (repairButton) shown = offer;
     } else if (!arguments->silent && !arguments->uninstall) {
         Dialog dialog{&*arguments, root};
         if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_INSTALL), nullptr, installDialog,
                 reinterpret_cast<LPARAM>(&dialog)) != IDOK) return 0;
         root = longForm(arguments->directory);
+        const auto offer = repairOffer(root, LUARDEX_VERSION_WIDE);
+        if (!arguments->choices.discardUpdate && offer.discardUpdate) {
+            if (!confirmDiscard()) return 0;
+            shown = offer;
+        }
     }
     if (!arguments->silent && arguments->uninstall && !confirmUninstall(arguments->deleteData)) return 0;
 
     // The updater's mutex: neither starts while the other changes the installation.
-    const HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Luardex.Updater");
+    HANDLE single = CreateMutexW(nullptr, TRUE, L"Local\\Luardex.Updater");
+    const bool owned = single && GetLastError() != ERROR_ALREADY_EXISTS;
+    const auto release = [&] {
+        if (!single) return;
+        if (owned) ReleaseMutex(single);
+        CloseHandle(single);
+        single = nullptr;
+    };
     Report report;
     bool removeOwnCopy = false;
-    if (!single || GetLastError() == ERROR_ALREADY_EXISTS) {
+    if (!owned) {
         report = {Outcome::running, L"更新かインストールが実行中です。終わってから実行してください"};
     } else {
         const auto wait = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
@@ -283,23 +323,30 @@ int run(std::vector<std::wstring>& list) {
             report = uninstall(places, root, arguments->deleteData, platform, self);
             removeOwnCopy = report.outcome == Outcome::ok && ownCopy;
         } else {
-            const Unpacked unpacked;
-            report = unpacked.payload
-                ? install(places, root, *unpacked.payload, arguments->choices, platform, self)
-                : Report{Outcome::failed, L"インストーラーの中身を取り出せません"};
+            std::optional<Choices> choices = arguments->choices;
+            if (shown) choices = acceptRepair(*shown, repairOffer(root, LUARDEX_VERSION_WIDE), *choices, repairButton);
+            if (!choices) {
+                report = {Outcome::failed, L"画面を開いている間に、インストールの状態が変わりました。何も変更していません。"
+                                           L"LuardexSetup.exe を開き直してください"};
+            } else {
+                const Unpacked unpacked;
+                report = unpacked.payload
+                    ? install(places, root, *unpacked.payload, *choices, platform, self)
+                    : Report{Outcome::failed, L"インストーラーの中身を取り出せません"};
+            }
         }
         SetCursor(wait);
     }
     // Not after deleting the data: the log would bring the folder back.
     if (!(arguments->uninstall && arguments->deleteData && report.outcome == Outcome::ok))
         log(L"Setup: " + report.message);
+    // Nothing changes any more. Luardex started while the result is shown, as the message may ask, or by
+    // --launch must not wait for the mutex. An installer that is to move itself away keeps it until then.
+    if (!removeOwnCopy) release();
     if (!arguments->silent) show(report);
     // Only now: the command for another drive deletes this program shortly after it is started.
     if (removeOwnCopy) removeSelf(self, root);
-    if (report.outcome == Outcome::ok && arguments->launch && !arguments->uninstall) {
-        if (single) { ReleaseMutex(single); CloseHandle(single); } // The launcher waits for no one.
-        startInstalled(root, development);
-    }
+    if (report.outcome == Outcome::ok && arguments->launch && !arguments->uninstall) startInstalled(root, development);
     return static_cast<int>(report.outcome);
 }
 }

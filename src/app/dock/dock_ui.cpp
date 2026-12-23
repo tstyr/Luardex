@@ -116,8 +116,13 @@ void App::refreshWindows() {
         dockChildren.push_back(button(dock,L"アプリ一覧",dockId,0,0,0));
         for(size_t i=0;i<dockItems.size();++i){
             dockChildren.push_back(button(dock,dockItems[i].name.c_str(),dockId+1+static_cast<int>(i),0,0,0));
-            icon(dockItems[i].exe);
         }
+        {
+            std::lock_guard lock(index.mutex);
+            dockImages.sync(dockItems,index.images,[](size_t){});
+            dockImages.prioritize(index.pending,dockItems);
+        }
+        index.work.notify_all();
         layoutDock();
     }
     policy();
@@ -790,10 +795,8 @@ void App::drawDockButton(const ButtonPaint& paint) {
     }else if(at>0&&static_cast<size_t>(at)<=dockItems.size()){
         const auto& app=dockItems[at-1];
         const auto iconArea=symbolAt((width(r)-size)/2,(height(r)-size)/2-p(3),size);
-        if(!dockImages.draw(dc,iconArea,app.exe)){
-            if(auto appIcon=icon(app.exe))DrawIconEx(dc,iconArea.left,iconArea.top,appIcon,size,size,0,nullptr,DI_NORMAL);
-            else paint.centered(Glyph::apps,p(21),c.quiet);
-        }
+        const auto* image=dockImages.find(app.exe);
+        if(!image||!DockImages::draw(dc,iconArea,*image))paint.centered(Glyph::apps,p(21),c.quiet);
         const bool running=!app.windows.empty();
         const bool front=std::find(app.windows.begin(),app.windows.end(),dockForeground)!=app.windows.end();
         if(running)ui::card(dc,{mid-p(front?6:2),bottom-p(4),mid+p(front?6:2),bottom},p(2),front?c.accent:c.quiet);

@@ -3,104 +3,74 @@
 namespace dx {
 namespace {
 constexpr int iconLoaders=3;
-void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
-    const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    try{
-        if(SUCCEEDED(apartment)&&!stop.stop_requested()){
-            const auto scanCatalog=[&]{
-                // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
-                std::vector<AppItem> apps;
-                std::jthread listing([&apps,&owner,stop]{
-                    const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{apps=installedApps(stop);}
-                    catch(...){owner.whileConnected([]{log(L"Installed app listing failed");});}
-                    if(SUCCEEDED(listingApartment))CoUninitialize();
-                });
-                auto scan=scanStartMenu(stop);
-                listing.join();
-                if(stop.stop_requested())return;
-                auto menu=startMenuApps(std::move(scan),apps);
-                {
-                    std::lock_guard lock(index.mutex);
-                    if(stop.stop_requested())return;
-                    index.apps=std::move(apps);
-                    index.menu=std::move(menu);
-                    if(index.pending.empty()){
-                        // What the launcher shows first: the top level in name order, with the icons inside folders.
-                        const auto folderIcons=folderIconTargets(index.menu);
-                        const auto queue=[&](const std::wstring& target){
-                            if(index.pending.size()<gridMaxItems&&
-                                std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
-                                index.pending.push_back(target);
-                        };
-                        for(const auto& item:index.menu){
-                            if(index.pending.size()>=gridMaxItems)break;
-                            if(!item.group.empty())continue;
-                            if(item.kind==AppKind::application)queue(item.target);
-                            else if(item.kind==AppKind::folder)
-                                if(const auto children=folderIcons.find(item.target);children!=folderIcons.end())
-                                    for(const auto& target:children->second)queue(target);
-                        }
-                    }
-                    index.ready=true;
-                }
-                owner.post(appsReady);
-                if(stop.stop_requested())return;
-                // Loading one icon takes tens of milliseconds, so a few threads share the queue.
-                const auto loadImages=[&index,&owner,stop] {
-                    const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{
-                        DockImages loader;
-                        while(!stop.stop_requested()){
-                            std::wstring target;
-                            {
-                                std::unique_lock lock(index.mutex);
-                                if(!index.work.wait(lock,stop,[&index]{return !index.pending.empty();})||stop.stop_requested())break;
-                                target=std::move(index.pending.front());
-                                index.pending.pop_front();
-                                if(index.images.contains(target))continue;
-                            }
-                            auto image=std::make_shared<DockImages::Image>(loader.load(target));
-                            // A thread's first load can fail while the shell is still setting up its icon lists
-                            // for other threads. The same load then succeeds, and a failure would be kept as a blank.
-                            if(stop.stop_requested())break;
-                            if(!image->pixels)*image=loader.load(target);
-                            {
-                                std::lock_guard lock(index.mutex);
-                                if(stop.stop_requested())break;
-                                if(index.images.contains(target))continue; // Another thread finished it first.
-                                if(index.cachedOrder.size()>=192){
-                                    index.images.erase(index.cachedOrder.front());
-                                    index.cachedOrder.pop_front();
-                                }
-                                index.images.emplace(target,std::move(image));
-                                index.cachedOrder.push_back(target);
-                                index.arrived.push_back(target);
-                                if(!index.imagesPosted)index.imagesPosted=owner.post(gridImagesReady);
-                            }
-                        }
-                    }catch(...){
-                        owner.whileConnected([]{log(L"Icon loading failed");});
-                    }
-                    if(SUCCEEDED(loaderApartment))CoUninitialize();
-                };
-                std::vector<std::jthread> helpers;
-                for(int i=1;i<iconLoaders&&!stop.stop_requested();++i){
-                    try{helpers.emplace_back(loadImages);}catch(...){break;}
-                }
-                loadImages();
-            };
-            scanCatalog();
+struct ComApartment {
+    const HRESULT result{CoInitializeEx(nullptr,COINIT_MULTITHREADED)};
+    ComApartment()=default;
+    ComApartment(const ComApartment&)=delete;
+    ~ComApartment(){if(SUCCEEDED(result))CoUninitialize();}
+};
+// The first icon query of a process sets up the shell's image lists. Queries that other threads make meanwhile
+// fail, or answer with a generic icon, so one query is made alone before the loaders start.
+void prepareShellIcons() {
+    SHFILEINFOW details{};
+    SHGetFileInfoW(L"file",FILE_ATTRIBUTE_NORMAL,&details,sizeof(details),SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX);
+}
+// The image loader of one thread.
+struct ShellImageLoader {
+    ComApartment apartment; // First, so that it ends after what the loader holds.
+    DockImages images;
+    std::shared_ptr<const DockImages::Image> operator()(const std::wstring& target,std::stop_token stop) {
+        auto image=std::make_shared<DockImages::Image>(images.load(target));
+        // A failure would be kept as a blank, and the same load can succeed the second time.
+        if(stop.stop_requested())return image;
+        if(!image->pixels)*image=images.load(target);
+        if(!image->pixels&&!stop.stop_requested()){
+            IconCache fallback(1);
+            if(auto handle=fallback.get(target,targetIcon))*image=images.decode(handle);
         }
-    }catch(...){
-        owner.whileConnected([]{log(L"App catalog or icon loading failed");});
+        return image;
     }
-    if(SUCCEEDED(apartment))CoUninitialize();
-    {
-        std::lock_guard lock(index.mutex);
-        index.ready=true;
+};
+void listCatalog(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
+    std::vector<AppItem> apps;
+    std::jthread listing([&apps,&owner,stop]{
+        const ComApartment apartment;
+        try{apps=installedApps(stop);}
+        catch(...){owner.whileConnected([]{log(L"Installed app listing failed");});}
+    });
+    auto scan=scanStartMenu(stop);
+    listing.join();
+    if(stop.stop_requested())return;
+    auto menu=startMenuApps(std::move(scan),apps);
+    std::lock_guard lock(index.mutex);
+    if(stop.stop_requested())return;
+    index.apps=std::move(apps);
+    index.menu=std::move(menu);
+    if(index.pending.size()<gridMaxItems){
+        // What the launcher shows first: the top level in name order, with the icons inside folders.
+        const auto folderIcons=folderIconTargets(index.menu);
+        const auto queue=[&](const std::wstring& target){
+            if(index.pending.size()<gridMaxItems&&
+                std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
+                index.pending.push_back(target);
+        };
+        for(const auto& item:index.menu){
+            if(index.pending.size()>=gridMaxItems)break;
+            if(!item.group.empty())continue;
+            if(item.kind==AppKind::application)queue(item.target);
+            else if(item.kind==AppKind::folder)
+                if(const auto children=folderIcons.find(item.target);children!=folderIcons.end())
+                    for(const auto& target:children->second)queue(target);
+        }
     }
-    if(!stop.stop_requested())owner.post(appsReady);
+}
+void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    const ComApartment apartment;
+    serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,prepareShellIcons,
+        [&](std::stop_token token){if(SUCCEEDED(apartment.result))listCatalog(index,owner,token);},
+        []{return ShellImageLoader{};},
+        [](const wchar_t* message){log(message);});
 }
 }
 

@@ -3,20 +3,37 @@
 
 namespace dx::update {
 namespace fs = std::filesystem;
-std::optional<std::string> readSmallFile(const fs::path& path, size_t limit) {
+FileRead readFile(const fs::path& path, size_t limit, std::string& bytes) {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return std::nullopt;
+    if (file == INVALID_HANDLE_VALUE) {
+        const DWORD error = GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return FileRead::missing;
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)
+            ? FileRead::unusable : FileRead::unavailable;
+    }
     LARGE_INTEGER size{};
-    std::optional<std::string> result;
-    if (GetFileSizeEx(file, &size) && size.QuadPart >= 0 && static_cast<unsigned long long>(size.QuadPart) <= limit) {
-        std::string bytes(static_cast<size_t>(size.QuadPart), '\0');
-        DWORD read{};
-        if (bytes.empty() || (ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) &&
-                read == bytes.size())) result = std::move(bytes);
+    auto result = FileRead::unavailable;
+    if (GetFileSizeEx(file, &size) && size.QuadPart >= 0) {
+        if (static_cast<unsigned long long>(size.QuadPart) > limit) result = FileRead::unusable;
+        else {
+            std::string content(static_cast<size_t>(size.QuadPart), '\0');
+            DWORD read{};
+            if (content.empty() || (ReadFile(file, content.data(), static_cast<DWORD>(content.size()), &read, nullptr) &&
+                    read == content.size())) {
+                bytes = std::move(content);
+                result = FileRead::ok;
+            }
+        }
     }
     CloseHandle(file);
     return result;
+}
+std::optional<std::string> readSmallFile(const fs::path& path, size_t limit) {
+    std::string bytes;
+    if (readFile(path, limit, bytes) != FileRead::ok) return std::nullopt;
+    return bytes;
 }
 bool fileExists(const fs::path& path) {
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
