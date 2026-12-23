@@ -678,6 +678,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting)networkChanged();return 0;
+    case bluetoothReady:if(hwnd==bar&&!exiting)bluetoothChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;

@@ -395,6 +395,9 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     case Glyph::droplet:
         poly({{12,3},{17.2f,10},{18,13.5f},{17,16.5f},{14.5f,19},{12,19.5f},{9.5f,19},{7,16.5f},{6,13.5f},{6.8f,10},{12,3}});break;
     case Glyph::lock:rect(5.5f,10.5f,13,9.5f,2);poly({{8.5f,10.5f},{8.5f,7.5f},{10,5},{14,5},{15.5f,7.5f},{15.5f,10.5f}});break;
+    case Glyph::mouse:rect(6.5f,3,11,18,5.5f);line({12,6.5f},{12,10});break;
+    case Glyph::phone:rect(6.5f,2.5f,11,19,2.5f);line({10.5f,18.5f},{13.5f,18.5f});break;
+    case Glyph::gamepad:rect(2.5f,7,19,11,5);line({7.5f,10},{7.5f,15});line({5,12.5f},{10,12.5f});dot(15,14,1.1f);dot(17.8f,11,1.1f);break;
     case Glyph::list:for(float y:{6.f,12.f,18.f}){dot(5,y,1.2f);line({9,y},{20,y});}break;
     case Glyph::apps:case Glyph::grid:for(float y:{4.f,13.f})for(float x:{4.f,13.f})rect(x,y,7,7,1.5f);break;
     case Glyph::wifi:{

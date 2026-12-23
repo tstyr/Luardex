@@ -22,6 +22,16 @@ Windows 11 では、位置情報を許可していないと近くのネットワ
 
 [wifi.cpp](../src/services/wifi.cpp) のワーカースレッドが WLAN API を呼び、変化は Windows の通知で受け取る。検索は画面を開いたときと「再検索」を押したときだけ行い、画面を閉じると監視を止める。ネットワーク名はログに書かない。 [位置情報と Wi-Fi の API](https://learn.microsoft.com/windows/win32/nativewifi/wi-fi-access-location-changes)
 
+### Bluetooth
+
+接続中の機器、ペアリング済みで未接続の機器の順に並べる。クラシックと Low Energy の両方で見える機器は1行にまとめる。電池残量は、Windows がその機器の値（`System.Devices.BatteryLife`）を持っているときだけ表示する。
+
+「機器を追加」を押すと、近くの機器を最長30秒探す。画面を開いただけでは探さない。見つかった機器は「ペアリング」で追加でき、途中で中止できる。番号の確認が必要な機器では、同じ番号が機器にも出ているかを尋ねる。この PC で番号を入力する機器には対応せず、Windows の設定を案内する。
+
+機器の接続と切断には、種類を問わず使える公開 API がない。このため行にボタンを置かず、接続のしかたと Windows の設定への入口を示す。
+
+[bluetooth.cpp](../src/services/bluetooth.cpp) のワーカースレッドが WinRT の API を呼び、機器の増減と状態の変化は `DeviceWatcher` の通知で受け取る。電池残量だけは通知がないため、接続中の機器がある間、1分ごとに読む。画面を閉じると監視、探索、ペアリングを止める。機器名はログに書かない。 [機器の列挙](https://learn.microsoft.com/windows/uwp/devices-sensors/enumerate-devices) · [ペアリング](https://learn.microsoft.com/windows/uwp/devices-sensors/pair-devices)
+
 ### アプリ別音量
 
 出力デバイスごとに見出しと全体の音量を置き、その下にアプリの行を並べる。どの行も自分のスライダー、数値、消音を持つ。見出しを押すとアプリの行を折りたためる。既定の出力は開いた時点で先頭に置き、開いている間は既定が変わっても並びを動かさない。

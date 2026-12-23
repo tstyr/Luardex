@@ -33,6 +33,7 @@ add_executable(DesktopExtension WIN32
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp
+  src/services/bluetooth.cpp src/app/panels/bluetooth_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
@@ -344,6 +345,16 @@ if(BUILD_TESTING)
   target_link_libraries(WifiScenario PRIVATE user32 ole32)
   add_test(NAME wifi COMMAND WifiScenario)
   set_tests_properties(wifi PROPERTIES TIMEOUT 60)
+
+  add_executable(BluetoothScenario tests/BluetoothScenario.cpp src/services/bluetooth.cpp)
+  target_include_directories(BluetoothScenario PRIVATE src)
+  target_compile_features(BluetoothScenario PRIVATE cxx_std_20)
+  target_compile_definitions(BluetoothScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(BluetoothScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET BluetoothScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(BluetoothScenario PRIVATE windowsapp user32 ole32 propsys)
+  add_test(NAME bluetooth COMMAND BluetoothScenario)
+  set_tests_properties(bluetooth PROPERTIES TIMEOUT 60)
 
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)

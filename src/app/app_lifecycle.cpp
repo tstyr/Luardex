@@ -115,6 +115,7 @@ void App::shutdown() {
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
     wifi.close();
+    bluetooth.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
