@@ -6,7 +6,7 @@ namespace {
 constexpr double riseMs=70,fallMs=260;
 constexpr float still=.004f;
 constexpr float base=.07f,lift=.72f; // Where the line rests, below the seek bar, and how far the loudest note lifts it.
-constexpr float blend=1.6f;         // Bands. Wide enough for a smooth line, narrow enough to keep the peaks apart.
+constexpr float blend=1.25f;        // Bands. Keeps narrow peaks visible while joining neighbouring bands.
 
 float clamp01(float value) { return std::clamp(value,0.f,1.f); }
 float smooth(float value) { value=clamp01(value); return value*value*(3-2*value); }
@@ -45,7 +45,7 @@ float Wave::height(float x) const {
 
 void Wave::paint(const OverlayPixels& target,const WaveStyle& style,std::span<const WaveCalm> calm) const {
     const int w=target.shape.width,h=target.shape.height;
-    if(!target.pixels||w<=1||h<=1)return;
+    if(!target.pixels||w<=1||h<=1||resting())return;
     const float reach=style.thickness/2+.5f;
     std::vector<float> line(w),steepness(w);
     std::vector<int> first(w),last(w); // The rows that the stroke touches in a column.

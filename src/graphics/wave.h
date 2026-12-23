@@ -16,8 +16,8 @@ struct WaveStyle {
 };
 
 // The spectrum of the sound as one smooth line across the whole surface, with a faint fill under it: low
-// notes on the left, high notes on the right, and the louder a note, the higher the line above it. Without
-// sound it rests near the bottom as a shallow curve that does not move.
+// notes on the left, high notes on the right, and stronger bands rise farther above the bottom.
+// The line is hidden when its levels have settled to zero.
 class Wave {
 public:
     // Brings the shape closer to the levels. The result depends on the time passed, not on how often it is called.
