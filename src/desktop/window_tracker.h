@@ -18,6 +18,9 @@ public:
     // ignoreFollowing: such a window moves out of the way once its work area shrinks.
     bool overlaps(RECT area, bool ignoreFollowing = false) const;
     bool fullscreen(HWND foreground) const;
+    // The program paths of every window a person could switch to, on any virtual desktop, minimized ones
+    // included. Unlike entries(), a program stays here until its last window is gone.
+    std::vector<std::wstring> programs() const;
     const std::vector<WindowEntry>& entries() const { return entries_; }
     ~WindowTracker() { stop(); }
 private:

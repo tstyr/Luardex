@@ -374,7 +374,7 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
 // The pointer reaches a button's drawn pixels or, through the keyed ones, the input window behind, so
 // the hovered button follows the cursor position rather than either window's messages.
 void App::updateControlHover() {
-    if(!controlOverview())return;
+    if(!plateHover())return;
     POINT cursor{};
     GetCursorPos(&cursor);
     const auto top=WindowFromPoint(cursor);
