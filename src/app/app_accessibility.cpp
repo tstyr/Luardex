@@ -1,0 +1,98 @@
+#include "app/app.h"
+#include "app/accessibility.h"
+#include <oleacc.h>
+
+namespace dx {
+namespace {
+// The state is told apart from the name, so that a name stays the same while its state changes.
+std::wstring withoutState(std::wstring name) {
+    for(const std::wstring_view state:{L" オン",L" オフ"})
+        if(name.ends_with(state)){name.resize(name.size()-state.size());break;}
+    return name;
+}
+}
+
+AccessibleTraits App::accessibleTraits(HWND control) const {
+    const auto parent=GetParent(control);
+    const int id=GetDlgCtrlID(control);
+    if(parent==settingsNav.window&&parent)
+        return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(id==nav+page?STATE_SYSTEM_SELECTED:0)};
+    if(parent==settingsBody.window&&parent){
+        if(GetPropW(control,L"DesktopExtension.SettingToggle"))
+            return {withoutState(windowText(control)),ROLE_SYSTEM_CHECKBUTTON,
+                GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
+        const bool material=page==1&&(id==setting+6||id==setting+7);
+        if(material||GetPropW(control,segmentRow))
+            return {{},ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
+        const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
+        if(tile!=galleryButtons.end())
+            return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
+        // "開く" and "100%" say little without the text in front of them.
+        for(const auto& row:settingsRows)
+            if(row.controls.size()==2&&row.controls[1]==control&&
+                (GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
+                return {windowText(row.controls[0])+L"、"+windowText(control)};
+        return {};
+    }
+    // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.
+    if(parent==dropdown){
+        const int choice=id-detail;
+        // The tile paints its second line itself.
+        if(controlOverview()&&(choice==10||choice==11)){
+            const std::wstring shown=choice==10?radio.networkStatus():radio.bluetooth;
+            return {windowText(control)+(shown.empty()?L"":L"、"+shown)};
+        }
+        if(panel==Panel::wallpaper&&choice>=wallpaperTabFirst&&choice<wallpaperTabFirst+3)
+            return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|
+                (choice-wallpaperTabFirst==static_cast<int>(wallTab)?STATE_SYSTEM_SELECTED:0)};
+        return {};
+    }
+    if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
+    return {};
+}
+
+// Has the window draw itself into nothing and takes down the text.
+std::vector<AccessibleText> App::paintedTexts(HWND window) {
+    RECT area{};
+    if(!IsWindowVisible(window)||!GetClientRect(window,&area)||IsRectEmpty(&area))return {};
+    const auto screenDc=GetDC(nullptr);
+    const auto memory=CreateCompatibleDC(screenDc);
+    ReleaseDC(nullptr,screenDc);
+    if(!memory)return {};
+    ui::LabelLog log;
+    if(window==dropdown)drawDropdown(memory,area,0);
+    else drawTool(memory,area);
+    DeleteDC(memory);
+    std::vector<AccessibleText> texts;
+    for(auto& entry:log.entries){
+        RECT shown{};
+        if(IntersectRect(&shown,&entry.area,&area))texts.push_back({std::move(entry.text),shown});
+    }
+    return texts;
+}
+
+std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
+    if(exiting)return std::nullopt;
+    if(window==settingsBody.window||window==settingsNav.window)
+        return answerScroll(window,w,l,{
+            [this](HWND hwnd)->AccessibleScroll{
+                const auto& pane=hwnd==settingsNav.window?settingsNav:settingsBody;
+                RECT area{};GetClientRect(hwnd,&area);
+                return {pane.scroll,height(area),pane.extent,p(78)};
+            },
+            [this](HWND hwnd,int position){
+                auto& pane=hwnd==settingsNav.window?settingsNav:settingsBody;
+                pane.motion={};
+                scrollSettings(pane,position);
+            }});
+    if(window==gridViewport)
+        return answerScroll(window,w,l,{
+            [this](HWND)->AccessibleScroll{
+                return {gridOffset,gridLayout.height,gridLayout.height+gridLayout.maximum(),std::max(1,gridLayout.height/4)};
+            },
+            [this](HWND,int position){scrollGrid(position,false);}});
+    AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
+    if(window==dropdown||window==tool)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+    return answerAccessible(window,w,l,readers);
+}
+} // namespace dx

@@ -59,6 +59,25 @@ void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);
+// While one exists, label() notes the text and its place here instead of drawing it.
+struct LabelLog {
+    struct Entry {std::wstring text;RECT area;};
+    std::vector<Entry> entries;
+    POINT origin{}; // Where the coordinates being drawn in start.
+    LabelLog();
+    ~LabelLog();
+    LabelLog(const LabelLog&)=delete;
+    LabelLog& operator=(const LabelLog&)=delete;
+    static LabelLog* current();
+};
+// For drawing into a bitmap of its own that stands for a part of the window.
+struct LabelOrigin {
+    POINT previous{};
+    explicit LabelOrigin(const RECT& part);
+    ~LabelOrigin();
+    LabelOrigin(const LabelOrigin&)=delete;
+    LabelOrigin& operator=(const LabelOrigin&)=delete;
+};
 // Sizes as label() draws them. textSize wraps at wrapWidth, or measures one line when it is 0.
 SIZE textSize(std::wstring_view value,HFONT font,int wrapWidth=0);
 int textWidth(std::wstring_view value,HFONT font);

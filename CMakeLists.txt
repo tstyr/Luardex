@@ -4,6 +4,8 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
 include(cmake/LuardexVersion.cmake)
 add_executable(DesktopExtension WIN32
+  src/app/accessibility.cpp
+  src/app/app_accessibility.cpp
   src/app/app_controls.cpp
   src/app/app_display.cpp
   src/app/app_lifecycle.cpp
@@ -321,6 +323,15 @@ if(BUILD_TESTING)
   target_link_libraries(ControlInputScenario PRIVATE user32 comctl32 gdi32 imm32 ole32 oleaut32 uuid uiautomationcore)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
+
+  add_executable(AccessibilityScenario tests/AccessibilityScenario.cpp src/app/accessibility.cpp)
+  target_compile_features(AccessibilityScenario PRIVATE cxx_std_20)
+  target_compile_definitions(AccessibilityScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(AccessibilityScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET AccessibilityScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(AccessibilityScenario PRIVATE user32 comctl32 oleacc uiautomationcore ole32 oleaut32 uuid)
+  add_test(NAME accessibility COMMAND AccessibilityScenario)
+  set_tests_properties(accessibility PROPERTIES TIMEOUT 30)
 
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)
