@@ -22,6 +22,33 @@ LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR 
 }
 }
 
+RECT App::toolPlacement(Tool type) const {
+    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
+    int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
+    const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
+    int y=screen.rcWork.top+(type==Tool::search?(height(screen.rcWork)-h)/3:(height(screen.rcWork)-h)/2);
+    if(type==Tool::apps&&cfg.launcherPosition!=1){
+        // The bar and the Dock lie over the work area unless they reserve it.
+        int top=screen.rcWork.top,bottom=screen.rcWork.bottom;
+        RECT edge{};
+        if(bar&&GetWindowRect(bar,&edge))top=std::max(top,static_cast<int>(edge.bottom));
+        if(dock&&!IsRectEmpty(&dockRect))bottom=std::min(bottom,static_cast<int>(dockRect.top));
+        // Too low between the two for a useful list: it stays in the middle.
+        if(const int room=bottom-top-p(24);room>=std::min(h,p(300))){
+            h=std::min(h,room);
+            y=cfg.launcherPosition==0?top+p(12):bottom-p(12)-h;
+        }
+    }
+    return {x,y,x+w,y+h};
+}
+
+// Where the bar and the Dock are is known only after the display change. The Dock coming and going does not
+// move an open launcher.
+void App::fitLauncher() {
+    if(!tool||toolType!=Tool::apps||toolClosing)return;
+    if(const auto wanted=toolPlacement(toolType);!EqualRect(&wanted,&toolFinal))buildTool();
+}
+
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
@@ -40,7 +67,7 @@ void App::showTool(Tool type) {
     if(!tool)return;
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
-    gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
     gridCategorized=false;gridFileQuery.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
@@ -51,11 +78,9 @@ void App::showTool(Tool type) {
     DwmSetWindowAttribute(tool,DWMWA_BORDER_COLOR,&border,sizeof(border));
     const auto corners=DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(tool,DWMWA_WINDOW_CORNER_PREFERENCE,&corners,sizeof(corners));
-    const int w=std::min(p(type==Tool::search?668:type==Tool::settings?(settingsSize.cx?settingsSize.cx:805):cfg.launcherWidth),width(screen.rcWork)-p(24));
-    const int h=std::min(p(type==Tool::search?488:type==Tool::settings?(settingsSize.cy?settingsSize.cy:687):cfg.launcherHeight),height(screen.rcWork)-p(24));
-    const int x=screen.rcWork.left+(width(screen.rcWork)-w)/2;
-    const int y=screen.rcWork.top+(height(screen.rcWork)-h)/(type==Tool::search?3:2);
-    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
+    toolFinal=toolPlacement(type);
+    const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
+    crop(tool,w,h,p(type==Tool::apps?ui::panelRadius:23));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
@@ -224,6 +249,13 @@ void App::buildTool() {
     stopLauncherFades();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
+    // The scale or the display may have changed while the launcher stayed open: the window follows.
+    if(toolType==Tool::apps&&!toolClosing)if(const auto wanted=toolPlacement(toolType);!EqualRect(&wanted,&toolFinal)){
+        toolFinal=wanted;
+        crop(tool,width(wanted),height(wanted),p(ui::panelRadius));
+        SetWindowPos(tool,nullptr,wanted.left,wanted.top,width(wanted),height(wanted),SWP_NOZORDER|SWP_NOACTIVATE);
+        syncSurface(tool);
+    }
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
     // The launcher has no close button: Esc and a click elsewhere close it.

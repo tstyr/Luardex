@@ -58,6 +58,7 @@ inline constexpr int launcherListSetting=220, launcherRecentSetting=221, launche
     launcherWidthSetting=241, launcherHeightSetting=242, launcherSpeedSetting=243;
 inline constexpr int launcherPinnedSetting=225, launcherFrequentSetting=226, launcherAllSetting=227,
     launcherForgetSetting=228;
+inline constexpr int launcherDensitySetting=229, launcherOrderSetting=230, launcherPositionSetting=231;
 // Settings commands of the plugin page. The toggles take pluginToggle..pluginToggle+pluginListLimit-1.
 inline constexpr int pluginOpenFolder=70, pluginReload=71, pluginRetry=72, pluginToggle=120, pluginRestart=160, pluginListLimit=32;
 // Adding from a package file, the field that narrows the list, and removing one of the listed.

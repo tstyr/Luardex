@@ -99,10 +99,14 @@ struct App::SettingsPageBuilder {
     void launcherSettings() {
         group(L"表示");
         toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
+        choice(L"格子の間隔",launcher::densityNames[app.cfg.launcherDensity],launcherDensitySetting);
+        choice(L"開いたときの並び順",launcher::orderNames[app.cfg.launcherOrder],launcherOrderSetting);
+        choice(L"表示位置",launcher::positionNames[app.cfg.launcherPosition],launcherPositionSetting);
         sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
         sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
         sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
         group(L"アプリ一覧の区分");
+        if(app.cfg.launcherOrder)note(L"開いたときの並び順が「名前順」のときだけ、区分に分けて表示します。");
         toggle(L"お気に入り",launcherPinnedSetting,app.cfg.launcherPinned);
         toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
         toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);

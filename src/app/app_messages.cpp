@@ -115,6 +115,8 @@ void App::timer(UINT_PTR id) {
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
+        // Not under a held button or a word still being composed: both would be cut off.
+        if(launcherMoved&&!GetCapture()&&!composingLauncherText(find)){launcherMoved=false;fitLauncher();}
         if(cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget) updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();

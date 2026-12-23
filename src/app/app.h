@@ -870,6 +870,7 @@ private:
     ControlLayout controlRows; // As built: the plates, the text and the buttons all go by it.
     ControlLayout fittingControlRows() const;
     void fitControlCenter();
+    void fitLauncher();
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
     void nameControls();
@@ -1166,6 +1167,9 @@ private:
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
+    // Where a window of this kind opens, for the present scale and work area.
+    RECT toolPlacement(Tool type) const;
+    bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();
     void settingsCommand(int id,int event);

@@ -135,6 +135,8 @@ void App::display() {
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
     fitControlCenter(); // The panel was built before the bar and the work area had their places.
+    fitLauncher(); // Likewise. The work area may follow later, so the next tick looks once more.
+    launcherMoved=tool&&toolType==Tool::apps;
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
     const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN);
     const RECT desktop{left,top,left+GetSystemMetrics(SM_CXVIRTUALSCREEN),top+GetSystemMetrics(SM_CYVIRTUALSCREEN)};
