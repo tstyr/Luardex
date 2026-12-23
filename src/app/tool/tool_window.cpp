@@ -33,10 +33,20 @@ RECT App::toolPlacement(Tool type) const {
         RECT edge{};
         if(bar&&GetWindowRect(bar,&edge))top=std::max(top,static_cast<int>(edge.bottom));
         if(dock&&!IsRectEmpty(&dockRect))bottom=std::min(bottom,static_cast<int>(dockRect.top));
-        h=std::min(h,bottom-top-p(24));
-        y=cfg.launcherPosition==0?top+p(12):bottom-p(12)-h;
+        // Too low between the two for a useful list: it stays in the middle.
+        if(const int room=bottom-top-p(24);room>=std::min(h,p(365))){
+            h=std::min(h,room);
+            y=cfg.launcherPosition==0?top+p(12):bottom-p(12)-h;
+        }
     }
     return {x,y,x+w,y+h};
+}
+
+// Where the bar and the Dock are is known only after the display change. The Dock coming and going does not
+// move an open launcher.
+void App::fitLauncher() {
+    if(!tool||toolType!=Tool::apps||toolClosing)return;
+    if(const auto wanted=toolPlacement(toolType);!EqualRect(&wanted,&toolFinal))buildTool();
 }
 
 void App::showTool(Tool type) {
@@ -239,7 +249,7 @@ void App::buildTool() {
     stopLauncherFades();
     toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
-    // The scale or the work area may have changed while the launcher stayed open: the window follows.
+    // The scale or the display may have changed while the launcher stayed open: the window follows.
     if(toolType==Tool::apps&&!toolClosing)if(const auto wanted=toolPlacement(toolType);!EqualRect(&wanted,&toolFinal)){
         toolFinal=wanted;
         crop(tool,width(wanted),height(wanted),p(ui::panelRadius));

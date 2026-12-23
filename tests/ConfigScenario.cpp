@@ -92,6 +92,10 @@ void checkConfig(const dx::fs::path& directory) {
         "launcher sections changed during export and import");
     require(roundTrip.launcherDensity == 2 && roundTrip.launcherOrder == 3 && roundTrip.launcherPosition == 0,
         "launcher spacing, order or position changed during export and import");
+    writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7})");
+    dx::Config wild;
+    require(dx::Config::importFrom(fixture, wild) && wild.launcherDensity == 2 && !wild.launcherOrder &&
+        wild.launcherPosition == 2, "launcher settings outside their range must be limited");
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.
