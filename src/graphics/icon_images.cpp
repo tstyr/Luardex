@@ -5,19 +5,15 @@
 #include <cstring>
 
 namespace dx {
-namespace {
-// Icons are drawn at 54 DIP at most, and the launcher keeps up to 192 of them, so a 256 pixel icon
-// is scaled down once instead of being held at full size.
-constexpr int keptSide=128;
-}
-DockImages::Image DockImages::decode(HICON icon) {
+DockImages::Image DockImages::decode(HICON icon,int side) {
     if(!icon)return {};
     if(!factory_&&FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory_))))return {};
     ComPtr<IWICBitmap> bitmap;
     if(FAILED(factory_->CreateBitmapFromHICON(icon,&bitmap)))return {};
-    return decode(bitmap.Get());
+    return decode(bitmap.Get(),side);
 }
-DockImages::Image DockImages::decode(IWICBitmapSource* source) {
+DockImages::Image DockImages::decode(IWICBitmapSource* source,int most) {
+    most=std::clamp(most,16,256);
     ComPtr<IWICFormatConverter> converter;
     if(FAILED(factory_->CreateFormatConverter(&converter))||
         FAILED(converter->Initialize(source,GUID_WICPixelFormat32bppPBGRA,
@@ -36,12 +32,12 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source) {
     }
     if(IsRectEmpty(&visible))return {};
     const int longest=std::max(width(visible),height(visible));
-    const int side=std::min(longest,keptSide);
+    const int side=std::min(longest,most);
     const int outWidth=std::max(1,MulDiv(width(visible),side,longest));
     const int outHeight=std::max(1,MulDiv(height(visible),side,longest));
     const UINT stride=outWidth*4,size=stride*outHeight;
     auto result=std::make_unique<BYTE[]>(size);
-    if(longest<=keptSide){
+    if(longest<=most){
         for(int y=0;y<outHeight;++y)std::memcpy(result.get()+y*stride,
             bytes.data()+(static_cast<size_t>(visible.top+y)*w+visible.left)*4,stride);
     }else{
@@ -55,7 +51,8 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source) {
     }
     return {std::move(result),{0,0,outWidth,outHeight},0};
 }
-DockImages::Image DockImages::load(const std::wstring& target) {
+DockImages::Image DockImages::load(const std::wstring& target,int side) {
+    side=std::clamp(side,16,256);
     SHFILEINFOW details{};
     ComPtr<IShellItemImageFactory> shellImage;
     DWORD_PTR found{};
@@ -77,18 +74,18 @@ DockImages::Image DockImages::load(const std::wstring& target) {
             if(FAILED(SHGetImageList(size,IID_PPV_ARGS(&list))))continue;
             HICON icon{};
             if(FAILED(list->GetIcon(details.iIcon,ILD_TRANSPARENT,&icon)))continue;
-            consider(decode(icon));
+            consider(decode(icon,side));
             DestroyIcon(icon);
-            if(std::max(width(best.visible),height(best.visible))>=keptSide)return best;
+            if(std::max(width(best.visible),height(best.visible))>=side)return best;
         }
     }
     if(shellImage){
         HBITMAP icon{};
-        if(SUCCEEDED(shellImage->GetImage({128,128},SIIGBF_ICONONLY|SIIGBF_BIGGERSIZEOK,&icon))&&icon){
+        if(SUCCEEDED(shellImage->GetImage({side,side},SIIGBF_ICONONLY|SIIGBF_BIGGERSIZEOK,&icon))&&icon){
             if(factory_||SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory_)))){
                 ComPtr<IWICBitmap> bitmap;
                 if(SUCCEEDED(factory_->CreateBitmapFromHBITMAP(icon,nullptr,WICBitmapUsePremultipliedAlpha,&bitmap)))
-                    consider(decode(bitmap.Get()));
+                    consider(decode(bitmap.Get(),side));
             }
             DeleteObject(icon);
         }

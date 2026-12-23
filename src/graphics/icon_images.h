@@ -12,12 +12,18 @@ public:
         RECT visible{};
         unsigned long long used{};
     };
-    Image load(const std::wstring& target);
+    // The longest side of an image that is kept. Icons are drawn at 54 DIP at most outside the launcher that
+    // covers the screen, and the launcher keeps up to 192 of them, so a 256 pixel icon is scaled down once
+    // instead of being held at full size.
+    static constexpr int keptSide=128;
+    // side: the longest side to give, up to 256. More than keptSide is for a picture that is drawn that large
+    // and not kept (app/tool/launcher_icons.h): 192 icons of 256 pixels would be 50 MB.
+    Image load(const std::wstring& target,int side=keptSide);
     static bool draw(HDC dc,RECT area,const Image& image);
 private:
     ComPtr<IWICImagingFactory> factory_;
-    Image decode(IWICBitmapSource* source);
+    Image decode(IWICBitmapSource* source,int side);
 public:
-    Image decode(HICON icon);
+    Image decode(HICON icon,int side=keptSide);
 };
 }

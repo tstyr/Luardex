@@ -29,6 +29,7 @@ add_executable(DesktopExtension WIN32
   src/app/tool/app_grid.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/launcher_backdrop.cpp
+  src/app/tool/launcher_icons.cpp
   src/app/tool/launcher_screen.cpp
   src/app/tool/settings_pane.cpp
   src/app/tool/update_settings.cpp
@@ -210,7 +211,7 @@ if(BUILD_TESTING)
   add_test(NAME motion COMMAND MotionScenario)
   set_tests_properties(motion PROPERTIES TIMEOUT 30)
 
-  add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp)
+  add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp src/app/tool/launcher_icons.cpp)
   target_include_directories(IconImageScenario PRIVATE src)
   target_compile_features(IconImageScenario PRIVATE cxx_std_20)
   target_compile_definitions(IconImageScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
