@@ -303,7 +303,7 @@ void App::hideTip(Tooltip& tip) {
 void App::syncTip(Tooltip& tip) {
     if(!tip.window||!IsWindowVisible(tip.window))return;
     tip.glass=SetLayeredWindowAttributes(tip.window,paintKey,0,LWA_COLORKEY)&&
-        tip.surface.sync(tip.window,p(11),p(7),materialFor(true));
+        tip.surface.sync(tip.window,p(ui::rowRadius),p(7),materialFor(true));
     if(!tip.glass)tip.surface.hide();
     InvalidateRect(tip.window,nullptr,FALSE);
 }
@@ -326,7 +326,7 @@ void App::placeTip(Tooltip& tip,int centerX,int y,int maxWidth) {
         InvalidateRect(tip.window,nullptr,FALSE);
         return;
     }
-    crop(tip.window,w,h,p(11));
+    crop(tip.window,w,h,p(ui::rowRadius));
     SetWindowPos(tip.window,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
     syncTip(tip);
 }
@@ -387,7 +387,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     if(isNav){drawSettingsNavButton(paint,selected);return;}
     if(onSettingsBody){drawSettingsBodyButton(paint);return;}
     if(onDropdown&&id>=detail&&drawPanelButton(paint))return;
-    ui::card(dc,cardBox,p(10),isHover||pressed||selected?c.hover:c.card,focused?c.focus:c.line);
+    const auto outline=onDropdown?chipEdge():c.line;
+    ui::card(dc,cardBox,p(ui::rowRadius),onDropdown?chipColor(isHover||pressed):isHover||pressed||selected?c.hover:c.card,focused?c.focus:outline);
     r.left+=p(8);r.right-=p(8);
     ui::label(dc,caption,r,font,tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }

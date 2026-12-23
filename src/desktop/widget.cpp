@@ -37,7 +37,7 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
         }
         if (!DesktopHost::attach(window_,box)){clear();return false;}
         SetWindowPos(window_,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-        auto shape=CreateRoundRectRgn(0,0,w+1,h+1,dip(37,dpi),dip(37,dpi));
+        auto shape=CreateRoundRectRgn(0,0,w+1,h+1,dip(2*ui::widgetRadius,dpi),dip(2*ui::widgetRadius,dpi));
         if(!SetWindowRgn(window_,shape,TRUE)) DeleteObject(shape);
     }
     if(style)SetLayeredWindowAttributes(window_,RGB(0,0,0),static_cast<BYTE>(std::clamp(state.opacity,35,100)*255/100),
@@ -67,7 +67,7 @@ void WidgetHost::paint(HWND hwnd) {
     auto fill=CreateSolidBrush(state_.transparent?RGB(0,0,0):theme.base);
     FillRect(dc,&client,fill);DeleteObject(fill);
     auto p=[&](int n){return dip(n,dpi_);};
-    if (!state_.transparent) ui::card(dc,client,p(19),theme.base,theme.line);
+    if (!state_.transparent) ui::card(dc,client,p(ui::widgetRadius),theme.base,theme.line);
     auto text=[&](const std::wstring& content,int x,int y,int w,int h,int size,bool light){
         auto font=CreateFontW(-p(size),0,0,0,size>16?FW_SEMIBOLD:FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe UI");
