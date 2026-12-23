@@ -32,6 +32,7 @@ add_executable(DesktopExtension WIN32
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
+  src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
@@ -333,6 +334,16 @@ if(BUILD_TESTING)
   target_link_libraries(ControlInputScenario PRIVATE user32 comctl32 gdi32 imm32 ole32 oleaut32 uuid uiautomationcore)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
+
+  add_executable(WifiScenario tests/WifiScenario.cpp src/services/wifi.cpp)
+  target_include_directories(WifiScenario PRIVATE src)
+  target_compile_features(WifiScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WifiScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WifiScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WifiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WifiScenario PRIVATE user32 ole32)
+  add_test(NAME wifi COMMAND WifiScenario)
+  set_tests_properties(wifi PROPERTIES TIMEOUT 60)
 
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)
