@@ -18,9 +18,11 @@ ctest --preset win-x64-release
 .\work\ninja\Release\Luardex.exe --keep-taskbar --settings
 ```
 
-Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。
+Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。アプリの動きだけを確かめるときは `.\Build.ps1 -AppOnly` で `Luardex.exe` だけを作れます。テスト、サンプル、プラグインの検証ツール、更新、インストーラーは作らないので、PR の前と `ctest` の前には指定なしでビルドしてください。
 
-標準ライブラリと Windows のヘッダーはプリコンパイル済みヘッダーにまとめています。各ソースには、使うヘッダーの `#include` をこれまでどおり書きます。書き漏れは、別のビルド先で `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` を指定してビルドすると確認できます。
+標準ライブラリと Windows のヘッダーは、本体、更新の共通部分、テストで使う 1 つのプリコンパイル済みヘッダーにまとめています。新しいテストを足して、それらのヘッダーを読み込むときは、`CMakeLists.txt` の `luardex_use_precompiled` にも加えます。加えなくても動きますが、1 ファイルごとのコンパイルが遅くなります。 [定義](cmake/LuardexPrecompiled.cmake)
+
+各ソースには、使うヘッダーの `#include` をこれまでどおり書きます。書き漏れは、別のビルド先で `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` を指定してビルドすると確認できます。
 
 開発版を起動する前に稼働中の Luardex を終了してください。同じ Windows セッションでは単一インスタンスを共有します。設定を隔離する場合は下の開発プロファイルを使います。ソース構造と担当範囲は [アーキテクチャ](docs/architecture.md) を参照してください。
 

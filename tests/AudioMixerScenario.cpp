@@ -130,7 +130,7 @@ void model() {
     }
     check(within([&]{return !devices->listeners.count();}),"nothing is left after many openings");
 
-    // The end of the program: icons must be gone before GDI+ is.
+    // An unresponsive shell may outlive the wait. Its snapshot must eventually be released.
     std::atomic<int> alive{};
     std::atomic<bool> loading{},go{};
     const auto icon=[&](const std::wstring&)->std::shared_ptr<const void>{

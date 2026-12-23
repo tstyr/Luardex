@@ -8,7 +8,8 @@ namespace dx {
 class DockImages {
 public:
     struct Image {
-        std::unique_ptr<Gdiplus::Bitmap> pixels;
+        // Top-down PBGRA. A slow shell call can outlive the UI's GDI+ session.
+        std::unique_ptr<BYTE[]> pixels;
         RECT visible{};
         unsigned long long used{};
     };

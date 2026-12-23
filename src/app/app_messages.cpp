@@ -806,8 +806,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
         sessionEnding=false;
-        if(w)saveDirtyConfig(); // The process ends without shutdown().
-        else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
+        if(w){
+            saveDirtyConfig(); // The process ends without shutdown().
+            // History is erased and saved on its own thread, which Windows does not wait for.
+            if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
+                log(L"Notification history was not written before the session ended");
+        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
         return 0;
     case WM_CLOSE:
         if(hwnd==bar){
