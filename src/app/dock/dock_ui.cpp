@@ -142,7 +142,7 @@ void App::layoutDock() {
     const int w=2*p(11)+slot*count,h=p(dockHeight),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
     dockRect={x,bottom-h,x+w,bottom};
     SetWindowPos(dock,HWND_TOPMOST,x,bottom-h+static_cast<int>(std::lround(dockUi.offset)),w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
-    crop(dock,w,h,p(22));
+    crop(dock,w,h,p(ui::dockRadius));
     dockUi.slot=slot;
     placeDockButtons();
     syncSurface(dock);

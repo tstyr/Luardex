@@ -6,7 +6,7 @@ namespace dx::ui {
 
 int panelDuration(bool opening, bool changingTab, double fromOpacity, double toOpacity) {
     // A tab change leaves and arrives, 200 ms in all.
-    const int full = opening ? (changingTab ? 120 : 240) : (changingTab ? 80 : 170);
+    const int full = opening ? (changingTab ? motion::hover : motion::open) : (changingTab ? motion::press : motion::close);
     const double range = std::abs(toOpacity - fromOpacity);
     return std::max(45, static_cast<int>(std::lround(full * range)));
 }

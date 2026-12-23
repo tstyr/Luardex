@@ -1,0 +1,61 @@
+#pragma once
+
+#include "graphics/capsule_motion.h"
+
+#include <algorithm>
+#include <cmath>
+
+// How long things take to move, in milliseconds at the normal speed, and the shapes of the movement. Every
+// surface takes its times from here, so that the same kind of change feels the same wherever it happens.
+// What is used often is short; what covers more of the screen gets more time; leaving is quicker than arriving.
+namespace dx::ui::motion {
+
+inline constexpr int press = 80;    // A control answers the button of the mouse.
+inline constexpr int hover = 120;   // The plate under the pointer, a tooltip, a focus.
+inline constexpr int change = 160;  // A switch, the choice in a row, another page of the same surface.
+inline constexpr int morph = 220;   // A surface that changes its size.
+inline constexpr int open = 240;    // A surface arrives.
+inline constexpr int close = 170;   // And leaves.
+inline constexpr int stage = 320;   // The whole screen changes: the full screen launcher, a folder in it.
+inline constexpr int stageOut = 200;
+
+// How far a surface travels while it arrives, in DIP, and the scale it starts from. Small, so that the eye
+// follows the content and not the frame.
+inline constexpr int rise = 8;
+inline constexpr double windowScale = .97, stageScale = 1.08, folderScale = .86;
+
+// Decelerates for longer than ease(), for movements that cover the screen.
+constexpr double settle(double progress) {
+    const double left = 1.0 - std::clamp(progress, 0.0, 1.0);
+    return 1.0 - left * left * left * left;
+}
+
+// Moves a value like a critically damped spring: it never passes the target. The target can change on the way
+// without a jump in place or in speed, so that a movement can be taken over at any time.
+struct Spring {
+    double position{}, velocity{}; // In units, and units per millisecond.
+    bool active{};
+
+    void rest(double at) { *this = {at}; }
+    // Lets go of something that was held at `from` and moved at `speed`.
+    void release(double from, double speed) { *this = {from, speed, true}; }
+    // rate is per millisecond: about 7 / rate milliseconds until the value is still. within: how near is there.
+    double advance(double target, double elapsedMs, double rate, double within = .5) {
+        const double time = std::max(0.0, elapsedMs), left = std::exp(-rate * time);
+        const double distance = position - target, pull = (velocity + rate * distance) * time;
+        position = target + (distance + pull) * left;
+        velocity = (velocity - rate * pull) * left;
+        if (std::abs(position - target) < within && std::abs(velocity) < within * rate) rest(target);
+        else active = true;
+        return position;
+    }
+};
+inline constexpr double pageRate = .022; // A page of the launcher is still after about 0.3 seconds.
+
+// The way beyond an end, for a page that is dragged past it: it follows less and less, up to half of `extent`.
+inline double beyond(double distance, double extent) {
+    if (extent <= 0) return 0;
+    const double limit = extent * .5, past = std::abs(distance);
+    return std::copysign(limit * (1 - 1 / (past / limit * .55 + 1)), distance);
+}
+}
