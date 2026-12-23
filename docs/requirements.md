@@ -56,7 +56,7 @@
 | F19 | 保留中の非表示要求の後に表示要求を送る方式に修正。配布版で起動時の非表示、単独復旧、再起動、メイン強制終了後のガード復旧を確認。 | Explorer 再起動を伴う異常経路。 |
 | F20 | 150% DPI・120 Hz の対話環境で実測。100%・125%・200%相当の形状を純粋計算で検証。 | 追加 DPI の実画面、複数モニター、長時間試験。 |
 
-[alpha.4 実機検証](alpha4-validation.md) · [alpha.4 性能比較](alpha4-performance.md)
+[alpha.4 実機検証](alpha4-validation.md) · [alpha.4 性能比較](alpha4-performance.md) · [コントロールセンター刷新の検証](control-center-validation.md)
 
 ## alpha.3 の差分と実機検証
 

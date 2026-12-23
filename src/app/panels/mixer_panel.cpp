@@ -62,8 +62,8 @@ void App::mixerWidgets() {
     if(pane.bar)SetWindowSubclass(pane.bar,mixerSkin,0,reinterpret_cast<DWORD_PTR>(this));
     if(!mixer.isOpen()){
         // The pictures are made on the worker of the mixer and only drawn here.
-        mixer.open(bar,mixerReady,{{},[images=std::make_shared<DockImages>()](const std::wstring& target){
-            auto image=std::make_shared<DockImages::Image>(images->load(target));
+        mixer.open(bar,mixerReady,{{},[](const std::wstring& target){
+            auto image=std::make_shared<DockImages::Image>(DockImages{}.load(target));
             return image->pixels?std::shared_ptr<const void>(std::move(image)):nullptr;
         }});
     }

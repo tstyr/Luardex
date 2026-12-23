@@ -23,6 +23,7 @@ if(BUILD_TESTING)
   add_executable(SetupScenario ${CMAKE_SOURCE_DIR}/tests/update/SetupScenario.cpp setup.cpp)
   luardex_program(SetupScenario)
   target_link_libraries(SetupScenario PRIVATE LuardexUpdateCore advapi32)
+  luardex_use_precompiled(SetupScenario)
   add_dependencies(SetupScenario UpdateTestApp LuardexLauncher)
   add_test(NAME setup-install COMMAND SetupScenario "${CMAKE_BINARY_DIR}/Testing/Update/Setup/$<CONFIG>"
     $<TARGET_FILE:UpdateTestApp> $<TARGET_FILE:LuardexLauncher>)
