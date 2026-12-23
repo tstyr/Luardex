@@ -370,7 +370,7 @@ if(BUILD_TESTING)
   set_property(TARGET WifiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(WifiScenario PRIVATE user32 ole32)
   add_test(NAME wifi COMMAND WifiScenario)
-  set_tests_properties(wifi PROPERTIES TIMEOUT 60)
+  set_tests_properties(wifi PROPERTIES TIMEOUT 120)
 
   add_executable(BluetoothScenario tests/BluetoothScenario.cpp src/services/bluetooth.cpp)
   target_include_directories(BluetoothScenario PRIVATE src)

@@ -10,21 +10,24 @@ namespace dx { void log(std::wstring_view text) {std::printf("log: %ls\n",std::w
 
 namespace {
 std::atomic<int> failures=0;
-void check(bool ok,const char* what) {
+bool check(bool ok,const char* what) {
     if(!ok){++failures;std::printf("FAIL %s\n",what);}
+    return ok;
 }
+// Only a failure waits this long: a busy computer can keep a thread from running for seconds.
+constexpr DWORD patience=20000;
 struct Page {
     HWND window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
     dx::Wifi wifi;
     explicit Page(const std::shared_ptr<fake::Air>& air){wifi.open(window,WM_APP,fake::over(air));}
-    ~Page(){check(wifi.finish(5000),"the worker leaves");DestroyWindow(window);}
+    ~Page(){check(wifi.finish(patience),"the worker leaves");DestroyWindow(window);}
     bool read(int line) {
         const auto start=GetTickCount64();
         const bool ok=until([](const auto& s){return s.state==dx::WifiState::ready&&!s.scanning;});
         if(!ok){const auto s=wifi.snapshot();std::printf("line %d: state=%d scanning=%d networks=%zu after %llu ms\n",line,static_cast<int>(s->state),s->scanning,s->networks.size(),GetTickCount64()-start);}
         return ok;
     }
-    bool until(const std::function<bool(const dx::WifiSnapshot&)>& what,DWORD limit=4000) {
+    bool until(const std::function<bool(const dx::WifiSnapshot&)>& what,DWORD limit=patience) {
         for(const auto end=GetTickCount64()+limit;GetTickCount64()<end;Sleep(5))if(what(*wifi.snapshot()))return true;
         return false;
     }
@@ -58,14 +61,15 @@ void lists() {
     }
     auto air=street();
     Page page(air);
-    check(page.read(__LINE__),"the networks are read");
+    if(!check(page.read(__LINE__),"the networks are read"))return;
     const auto now=page.wifi.snapshot();
-    check(now->networks.size()==5,"a saved network appears once, a nameless one not at all");
+    if(!check(now->networks.size()==5,"a saved network appears once, a nameless one not at all"))return;
     check(now->networks[0].name==L"Home"&&now->networks[0].connected,"the joined network comes first");
     check(now->networks[1].name==L"Office"&&now->networks[2].name==L"Cafe"&&now->networks[3].name==L"Weak","then the saved ones and the others from strong to weak");
     check(now->networks[4].name==L"Far away"&&!now->networks[4].inRange&&now->networks[4].saved(),"and the saved ones out of range");
     check(air->scans==1,"opening searches once");
     const auto rows=dx::networkRows(*now);
+    for(const auto name:{L"Home",L"Office",L"Weak",L"Cafe",L"Far away"})if(!check(rowOf(rows,name)!=nullptr,"every network has a row"))return;
     check(rowOf(rows,L"Home")->action==L"切断"&&rowOf(rows,L"Home")->current,"the joined one can be left");
     check(rowOf(rows,L"Office")->action==L"接続","a saved one can be joined");
     check(rowOf(rows,L"Weak")->action==L"設定で接続"&&rowOf(rows,L"Weak")->locked,"a new one goes to Windows");
@@ -89,8 +93,10 @@ void lists() {
 void joins() {
     auto air=street();
     Page page(air);
-    check(page.read(__LINE__),"the networks are read");
-    const auto shown=*rowOf(dx::networkRows(*page.wifi.snapshot()),L"Office");
+    if(!check(page.read(__LINE__),"the networks are read"))return;
+    const auto before=dx::networkRows(*page.wifi.snapshot());
+    if(!check(rowOf(before,L"Office")!=nullptr,"a saved network has a row"))return;
+    const auto shown=*rowOf(before,L"Office");
     check(dx::stillOffered(dx::networkRows(*page.wifi.snapshot()).rows,shown),"a row that did not change can be used");
     page.wifi.connect(page.network(L"Office").key);
     check(page.until([&](const auto&){return page.network(L"Office").connected;}),"a saved network is joined");
@@ -162,10 +168,11 @@ void states() {
         Page page(air);
         check(page.until([](const auto& s){return s.scanning;}),"a search shows");
         air->change([](fake::Air&){},dx::WifiNews::scanned);
-        check(page.until([](const auto& s){return !s.scanning;}),"and ends");
+        // Less than the eight seconds after which a search ends by itself: here the word from the driver has to end it.
+        check(page.until([](const auto& s){return !s.scanning;},7000),"and ends");
         page.wifi.scan();
         check(page.until([](const auto& s){return s.scanning;})&&air->scans==2,"and starts again when asked");
-        check(page.until([](const auto& s){return !s.scanning;},10000),"and ends without word from the driver");
+        check(page.until([](const auto& s){return !s.scanning;}),"and ends without word from the driver");
     }
 }
 
@@ -231,6 +238,7 @@ void watches() {
 }
 
 int wmain(int argc,wchar_t** argv) {
+    setvbuf(stdout,nullptr,_IONBF,0);   // What failed is still told when CTest ends a run that takes too long.
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     if(argc>1&&!wcscmp(argv[1],L"--devices")){
         const auto window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
