@@ -893,6 +893,8 @@ private:
     void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
     static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
     void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
+    void drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const;
+    void followBattery(); // While the overview is open.
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
     void paintControlSlider(HWND control,HDC target);

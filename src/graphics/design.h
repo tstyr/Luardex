@@ -59,6 +59,7 @@ COLORREF mix(COLORREF a,COLORREF b,double amount);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
+void bolt(HDC dc,RECT area,COLORREF color); // Filled, for a battery that charges.
 // The strength of a signal: the dot and as many of the three arcs as bars tells in color, the others in rest.
 void signal(HDC dc,RECT area,int bars,COLORREF color,COLORREF rest);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);

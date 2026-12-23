@@ -335,6 +335,16 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
     if(background!=CLR_INVALID){Gdiplus::SolidBrush fill(color(background));graphics.FillPath(&fill,&geometry);}
     if(stroke!=CLR_INVALID){Gdiplus::Pen pen(color(stroke),1.0f);graphics.DrawPath(&pen,&geometry);}
 }
+void bolt(HDC dc,RECT area,COLORREF value) {
+    if(width(area)<=1||height(area)<=1)return;
+    Gdiplus::Graphics graphics(dc);graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    const auto at=[&](float x,float y){
+        return Gdiplus::PointF(static_cast<float>(area.left)+x*static_cast<float>(width(area)),
+            static_cast<float>(area.top)+y*static_cast<float>(height(area)));
+    };
+    const Gdiplus::PointF shape[]{at(.62f,0),at(.05f,.57f),at(.45f,.57f),at(.36f,1),at(.95f,.4f),at(.54f,.4f)};
+    Gdiplus::SolidBrush brush(color(value));graphics.FillPolygon(&brush,shape,static_cast<int>(std::size(shape)));
+}
 namespace {LabelLog* labelLog{};}
 LabelLog::LabelLog() {labelLog=this;}
 LabelLog::~LabelLog() {labelLog=nullptr;}

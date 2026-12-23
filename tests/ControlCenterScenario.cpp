@@ -178,8 +178,33 @@ void actions() {
 }
 }
 
+void battery() {
+    const auto of=[](int line,int flag,int percent){
+        SYSTEM_POWER_STATUS power{};
+        power.ACLineStatus=static_cast<BYTE>(line);power.BatteryFlag=static_cast<BYTE>(flag);
+        power.BatteryLifePercent=static_cast<BYTE>(percent);
+        return dx::batteryStatus(power);
+    };
+    check(!of(1,128,255).present()&&!of(1,128,100).present(),"a computer without a battery shows none");
+    check(!of(1,255,80).present()&&!of(0,0,255).present(),"nor one that Windows does not know");
+    check(of(0,0,47)==dx::BatteryStatus{47,false,false},"on battery");
+    check(of(1,8,47)==dx::BatteryStatus{47,true,true}&&of(1,9,82).charging,"charging, whatever else the flags tell");
+    check(of(1,1,80)==dx::BatteryStatus{80,true,false},"plugged in at a limit is not charging");
+    check(!of(0,8,47).charging&&!of(255,8,47).plugged,"no charging without the mains");
+    check(of(0,4,0).present()&&of(0,1,100).percent==100,"both ends of the charge are shown");
+    for(const int wide:{1,2,42,63,84}){
+        check(dx::batteryFill(0,wide)==0&&dx::batteryFill(-1,wide)==0&&dx::batteryFill(100,wide)==wide,"empty and full");
+        for(int percent=1;percent<=100;++percent){
+            const int now=dx::batteryFill(percent,wide);
+            check(now>0&&now<=wide&&now>=dx::batteryFill(percent-1,wide),"the fill follows the charge inside the mark");
+        }
+    }
+    check(dx::batteryFill(50,84)==42,"half is half");
+}
+
 int main() {
     layout();
+    battery();
     rooms();
     connections();
     radioReads();

@@ -24,7 +24,7 @@ SIZE controlTileSize(ControlTile::Kind kind) {
 // The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
 ControlLayout App::fittingControlRows() const {
     const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
-    return controlLayout(radio.brightness>=0,!radio.battery.empty(),shownQuickActions.size(),room);
+    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room);
 }
 
 // The bar, the work area or the scale moved: built anew where that changes what fits.
@@ -147,6 +147,16 @@ void App::quickActionsChanged() {
         InvalidateRect(GetDlgItem(dropdown,detail+pluginTileFirst+static_cast<int>(i)),nullptr,FALSE);
     shownQuickActions=quickActionsSeen;
     nameControls();
+}
+
+void App::followBattery() {
+    if(!controlOverview())return;
+    const auto now=readBattery();
+    if(now==radio.battery)return;
+    refreshRadioPanel=refreshRadioPanel||now.present()!=radio.battery.present();
+    radio.battery=now;
+    refreshOverview();
+    InvalidateRect(dropdown,nullptr,FALSE);
 }
 
 void App::refreshOverview() {
@@ -311,10 +321,8 @@ void App::drawControlCenter(HDC dc,RECT area) {
         const RECT at{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
         paintOnDropdown(dc,at,at,paint);
     };
-    if(rows.showBattery&&!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
-        ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
-        surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);
-    });
+    if(rows.showBattery&&radio.battery.present())
+        write(rows.battery,[&](HDC out,RECT r){drawControlBattery(out,r,radio.battery);});
     if(!shownQuickActions.empty()&&!rows.allOnTop)write(rows.pluginTitle,[&](HDC out,RECT r){
         surfaceText(out,L"プラグイン",r,smallFont,c.quiet);
     });
@@ -444,6 +452,31 @@ void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
         DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
     if(highContrast())ui::card(dc,r,h/2,CLR_INVALID,c.line);
     if(level.focused)ui::card(dc,r,h/2,CLR_INVALID,c.focus);
+}
+
+// The mark holds the number; its inside empties with the charge, and is green with a bolt while charging.
+// The fills are pale on light and deep on dark, so that one text colour reads on them and beside them.
+void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
+    const auto c=palette();
+    const int h=height(r),wide=p(46),gap=std::max(2,p(2)),nub=p(8);
+    const RECT body{0,0,wide,h};
+    ui::card(dc,{wide+1,(h-nub)/2,wide+1+std::max(3,p(3)),(h-nub)/2+nub},p(1),c.quiet);
+    RECT inside{gap,gap,wide-gap,h-gap};
+    inside.right=inside.left+batteryFill(battery.percent,width(inside));
+    if(highContrast()){
+        inside.top=inside.bottom-p(3); // Below the number: no fill is sure to let system colours be read on it.
+        if(width(inside)>0)ui::fill(dc,inside,c.accent);
+    }else if(width(inside)>0){
+        const auto full=battery.charging?(lightTheme()?RGB(112,208,141):RGB(38,122,70)):ui::mix(c.base,c.text,.25);
+        ui::card(dc,{inside.left,inside.top,inside.right+1,inside.bottom+1},std::min<int>(p(3),width(inside)/2),full);
+    }
+    ui::card(dc,body,p(5),CLR_INVALID,c.quiet);
+    const int mark=battery.charging?p(8):0;
+    ui::label(dc,std::to_wstring(battery.percent)+L"%",{p(3),0,wide-p(3)-mark,h},smallFont,c.text,
+        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    if(mark)ui::bolt(dc,{wide-p(4)-mark,(h-p(11))/2,wide-p(4),(h-p(11))/2+p(11)},c.text);
+    surfaceText(dc,battery.charging?L"充電中":battery.plugged?L"電源接続中":L"バッテリー",
+        {wide+p(12),0,r.right,r.bottom},smallFont,c.quiet);
 }
 
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;

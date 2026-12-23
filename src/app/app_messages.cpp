@@ -92,6 +92,7 @@ void App::timer(UINT_PTR id) {
         updateImeIndicator();
         refreshOverview();
         followVolume();
+        followBattery();
         if(refreshNoticePanel&&!GetCapture()){
             refreshNoticePanel=false;
             if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
@@ -630,15 +631,16 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case slideFinished:if(hwnd==bar)audioChanged(reinterpret_cast<HWND>(l));return 0;
     case radiosReady:
         {
-        const bool wasEthernet=radio.usesEthernet(),hadBattery=!radio.battery.empty();
+        const bool wasEthernet=radio.usesEthernet(),hadBattery=radio.battery.present();
         if(async){std::lock_guard lock(async->mutex);radio=async->radio;}
+        radio.battery=readBattery();
         const bool networkChanged=wasEthernet!=radio.usesEthernet();
         if(panel==Panel::control){
             if(controlPage==ControlPage::overview){
                 controlCardsChanged();
                 const auto brightness=GetDlgItem(dropdown,detail+33);
                 const bool brightnessChanged=(brightness!=nullptr)!=(radio.brightness>=0);
-                const bool batteryChanged=hadBattery!=(!radio.battery.empty());
+                const bool batteryChanged=hadBattery!=radio.battery.present();
                 refreshRadioPanel=refreshRadioPanel||brightnessChanged||batteryChanged;
                 if(brightness&&radio.brightness>=0&&GetCapture()!=brightness)
                     SendMessageW(brightness,TBM_SETPOS,TRUE,radio.brightness);

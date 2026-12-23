@@ -6,8 +6,21 @@
 #include <utility>
 
 namespace dx {
+struct BatteryStatus {
+    int percent{-1}; // -1: no battery, or Windows does not know.
+    bool plugged{},charging{}; // Plugged in without charging: full, or held at a limit.
+    bool present() const {return percent>=0;}
+    bool operator==(const BatteryStatus&) const=default;
+};
+inline BatteryStatus batteryStatus(const SYSTEM_POWER_STATUS& power) {
+    if(power.BatteryFlag==255||(power.BatteryFlag&128)||power.BatteryLifePercent>100)return {};
+    const bool plugged=power.ACLineStatus==1;
+    return {power.BatteryLifePercent,plugged,plugged&&(power.BatteryFlag&8)};
+}
+BatteryStatus readBattery(); // Quick: Windows keeps the answer.
 struct RadioStatus {
-    std::wstring wifi=L"Windows で確認", bluetooth=L"Windows で確認", battery;
+    std::wstring wifi=L"Windows で確認", bluetooth=L"Windows で確認";
+    BatteryStatus battery; // Not read with the radios, whose slow answers would bring an old one.
     std::wstring ethernet;
     int brightness{-1};
     bool usesEthernet() const {return !ethernet.empty();}

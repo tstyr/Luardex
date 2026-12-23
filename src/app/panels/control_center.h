@@ -35,6 +35,12 @@ inline int controlLevelAt(const RECT& area,int x) {
     return std::clamp(MulDiv(x-h/2,100,std::max(1,static_cast<int>(width(area))-h)),0,100);
 }
 
+// How much of the inside of the battery mark, wide pixels, is filled. The least charge still shows.
+inline int batteryFill(int percent,int wide) {
+    if(percent<=0||wide<=0)return 0;
+    return std::clamp(MulDiv(wide,percent,100),std::min(2,wide),wide);
+}
+
 struct ControlAction { int id; ui::Glyph glyph; const wchar_t* name; const wchar_t* caption; };
 inline constexpr std::array<ControlAction,5> controlActions{{
     {controlFocus,ui::Glyph::moon,L"集中モードを Windows の設定で開く",L"集中"},
