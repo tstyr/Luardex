@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "graphics/capsule_motion.h"
+#include <functional>
 #include <span>
 
 namespace dx::ui {
@@ -61,6 +62,11 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
 // The strength of a signal: the dot and as many of the three arcs as bars tells in color, the others in rest.
 void signal(HDC dc,RECT area,int bars,COLORREF color,COLORREF rest);
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags);
+// Draws the icon() and label() calls made by draw over one area in a single Direct2D pass. Binding, beginning
+// and ending a pass cost far more than a short text, so a control repainted every second draws its parts together.
+// draw may only call icon() and label(), on this DC and inside area: GDI output on the DC would be lost when the
+// pass ends, and passes do not nest. It runs again if the render target has to be recreated.
+void onePass(HDC dc,const RECT& area,const std::function<void()>& draw);
 // While one exists, label() notes the text and its place here instead of drawing it.
 struct LabelLog {
     struct Entry {std::wstring text;RECT area;};

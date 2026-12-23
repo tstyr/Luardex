@@ -41,6 +41,7 @@ public:
         if(!sampleRate)return result;
         const auto transform=spectrum<history>();
         const float binWidth=static_cast<float>(sampleRate)/history;
+        float peakAmplitude{};
         for(size_t i=0;i<waveBands;++i){
             const float centre=waveFrequency(i);
             // A band narrower than a bin takes one bin's width around its centre, so that neighbours differ smoothly.
@@ -51,12 +52,18 @@ public:
                 energy+=std::norm(transform[bin])*
                     (std::min(high,static_cast<float>(bin+1))-std::max(low,static_cast<float>(bin)));
             const float amplitude=std::sqrt(std::max(0.f,energy))*(4.f/history);
-            if(amplitude<.0003f)continue;
-            // Music loses level towards high notes. A fixed slope keeps the right half visible without
-            // following the loudness, so quiet music stays small.
-            const float tilt=3.f*std::max(0.f,std::log2(centre/200.f));
-            const float level=std::clamp((20.f*std::log10(amplitude)+tilt+60.f)/50.f,0.f,1.f);
-            result[i]=level*std::sqrt(level); // Sets the loud notes apart from the rest.
+            peakAmplitude=std::max(peakAmplitude,amplitude);
+            // Compensate for the drop in energy at high frequencies, by about 3 dB per octave.
+            result[i]=amplitude*std::sqrt(std::max(1.f,centre/200.f));
+        }
+        // Ignore the noise floor, then express the visible spectrum relative to its strongest band.
+        // Any uniform gain applied to the capture cancels out, including the output volume on some drivers.
+        if(peakAmplitude<.00008f)return {};
+        const auto peak=*std::max_element(result.begin(),result.end());
+        for(auto& amplitude:result){
+            const auto relative=amplitude/peak;
+            const auto level=relative>0.f?std::max(0.f,1.f+20.f*std::log10(relative)/42.f):0.f;
+            amplitude=level*std::sqrt(level);
         }
         return result;
     }
