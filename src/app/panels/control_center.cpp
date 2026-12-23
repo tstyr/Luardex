@@ -466,7 +466,10 @@ void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
     const int h=height(r),wide=p(batteryBody),filled=batteryFill(battery.percent,wide);
     if(highContrast()){
         // Below the number: no fill is sure to let system colours be read on it.
-        ui::fill(dc,{0,h-p(3),filled,h},c.accent);
+        const int saved=SaveDC(dc);
+        IntersectClipRect(dc,0,h-p(3),wide,h);
+        ui::cardPart(dc,{0,0,wide,h},p(5),filled,c.accent);
+        RestoreDC(dc,saved);
         ui::card(dc,{0,0,wide,h},p(5),CLR_INVALID,c.line);
     }else ui::cardPart(dc,{0,0,wide,h},p(5),filled,battery.charging?(lightTheme()?RGB(112,196,162):RGB(38,116,90)):
         ui::mix(c.base,c.text,lightTheme()?.36:.32));
