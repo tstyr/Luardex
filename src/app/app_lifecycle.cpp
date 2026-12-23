@@ -322,7 +322,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();

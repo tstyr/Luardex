@@ -196,7 +196,7 @@ void App::timer(UINT_PTR id) {
             // Rendering closes the player when the GPU device is lost; no video event follows.
             if(!wallpaper->active()){
                 KillTimer(bar,frameTimer);status=wallpaper->status();
-                if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+                showWallpaper();
             }
         }
         break;
@@ -604,6 +604,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // With the focus on the panel itself the wheel arrives here rather than at the view.
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&panel==Panel::plugin&&pluginPane.window)
             return SendMessageW(pluginPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
         break;
     case WM_COMMAND:
         if(const auto result=handleCommand(hwnd,w,l))return *result;
@@ -653,7 +654,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
     case WM_THUMBNAILS:
         if(cfg.wallAccent)refreshWallpaperTint();
-        if(panel==Panel::wallpaper&&list)InvalidateRect(list,nullptr,FALSE);
+        if(panel==Panel::wallpaper)showWallpaper();
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();
         return 0;
     case trayAppsReady:
@@ -665,6 +666,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case filesReady:
         if(tool&&(toolType==Tool::search||toolType==Tool::apps&&gridCategorized))fillResults();
         return 0;
+    case wallpaperFound:{
+        const std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(l));
+        if(hwnd==bar&&!exiting&&path)wallpaperChanged(std::move(*path));
+        return 0;
+    }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case WM_HSCROLL:

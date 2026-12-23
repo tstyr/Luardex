@@ -53,7 +53,7 @@ void App::layoutDropdown() {
         size={316,298+(count?12+count*25:0)};
         break;
     }
-    case Panel::wallpaper:size={480,312};break;
+    case Panel::wallpaper:size=wallpaperPanelSize();break;
     case Panel::weather:size={508,forecast.current.empty()?106:weatherPanelHeight};break;
     case Panel::fresh:size={328,94};break;
     case Panel::plugin:size=pluginPanelSize();break;
@@ -75,7 +75,7 @@ void App::layoutDropdown() {
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
-    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin){
+    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||panel==Panel::wallpaper){
         moveDropdownContent(0);
         dropdownVisual.restingControls.clear();
     }
@@ -89,6 +89,7 @@ void App::layoutDropdown() {
     }
     if(panel==Panel::tray)layoutTrayPanel(w,h);
     if(panel==Panel::plugin)layoutPluginPanel(w,h);
+    if(panel==Panel::wallpaper)layoutWallpaperPanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
@@ -132,7 +133,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
-    if(controlOverview())pose.contentOffset=0; // Keep the controls aligned with their plates.
+    if(controlOverview()||panel==Panel::wallpaper)pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){

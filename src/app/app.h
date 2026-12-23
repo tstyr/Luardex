@@ -9,6 +9,7 @@
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
+#include "app/panels/wallpaper_pane.h"
 #include "desktop/window_tracker.h"
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
@@ -1120,6 +1121,47 @@ private:
     void startVideo(const std::wstring& path);
     void addWallpaper(HWND owner);
     void applyWallpaper(const std::wstring& path,HWND owner,bool adding=false);
+    void stopVideo();
+    // The wallpaper page (panels/wallpaper_panel.cpp).
+    WallpaperPane wallPane;
+    WallpaperTab wallTab{};
+    std::wstring wallpaperNow;  // The still picture Windows shows, as it told last.
+    std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
+    std::wstring wallpaperNote; // Why the last command came to nothing.
+    const std::wstring& wallpaperShown() const;
+    const std::vector<std::wstring>& wallpaperList() const;
+    void watchWallpaper();
+    void wallpaperChanged(std::wstring path);
+    int wallpaperPaneHeight() const;
+    SIZE wallpaperPanelSize() const;
+    void wallpaperWidgets();
+    void closeWallpapers(const WallpaperPane& pane);
+    void refreshWallpapers(bool settled);
+    void nameWallpapers();
+    void showWallpaper();
+    void layoutWallpaperPanel(int w,int h);
+    TileGrid wallpaperGrid() const;
+    RECT wallpaperTile(size_t at) const;
+    RECT wallpaperCommandArea(size_t at,bool star) const;
+    int activeWallpaper() const;
+    void layoutWallpapers();
+    void placeWallpaperCommands();
+    void scrollWallpapers(int to);
+    void updateWallpaperHover();
+    void hoverWallpaper(int next);
+    void saveWallpapers();
+    void useWallpaper(size_t at);
+    void toggleFavorite(size_t at);
+    void forgetWallpaper(size_t at);
+    bool wallpaperCommand(int id);
+    void wallpaperMenu(size_t at,POINT where);
+    bool wallpaperKey(const MSG& msg);
+    void drawWallpaperPanel(HDC dc,RECT area);
+    bool drawWallpaperButton(const ButtonPaint& paint);
+    void drawWallpaperTile(HDC dc,RECT r,size_t at);
+    void paintWallpapers(HDC dc);
+    static LRESULT CALLBACK wallpaperPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK wallpaperPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();
