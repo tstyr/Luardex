@@ -252,6 +252,8 @@ private:
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
+    TaskbarRestore trayRestore;
+    bool peekAfterRestore{};
     WindowTracker tracker;
     Metrics metrics;
     SystemTelemetry telemetry;
@@ -821,6 +823,7 @@ private:
     void reserve();
     void unreserve();
     void taskbar(bool hide,bool explicitlyRequested=false);
+    void retryTaskbarRestore();
     void reconnect();
     void measureBar();
     // Moves the capsule towards a width; measureBar() calls it when the content changes.

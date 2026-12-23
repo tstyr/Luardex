@@ -47,6 +47,44 @@ void checkGuardRestart() {
     CloseHandle(launches);
 }
 
+void checkRestoreRetries() {
+    dx::TaskbarRestore state;
+    bool hidden = true;
+    int calls = 0;
+    const auto delayed = [&](bool requested) {
+        require(requested, "explicit recovery was lost");
+        ++calls;
+        if (calls == 1) return dx::TaskbarResult{}; // lock busy
+        if (calls == 2) return dx::TaskbarResult{false, true}; // asynchronous show still queued
+        return dx::TaskbarResult{true, calls >= 4};
+    };
+    state.begin(true);
+    state.attempt(hidden, delayed);
+    require(hidden && state.pending && !state.waitingForSpace, "a busy lock counted as a show");
+    state.begin(false); // Explorer reconnected
+    state.attempt(hidden, delayed);
+    require(hidden && state.pending && !state.waitingForSpace, "a delayed show counted as visible");
+    state.attempt(hidden, delayed);
+    require(!hidden && state.pending && state.waitingForSpace, "partial restore allowed a new hide");
+    state.attempt(hidden, delayed);
+    require(!hidden && !state.pending && !state.waitingForSpace, "successful retry did not finish");
+    state.attempt(hidden, delayed);
+    require(calls == 4, "a completed restore was repeated");
+
+    hidden = true;
+    calls = 0;
+    state.begin(false);
+    for (unsigned i = 0; i < 20; ++i) state.attempt(hidden, [&](bool requested) {
+        require(!requested, "a past explicit request carried over");
+        ++calls;
+        return dx::TaskbarResult{};
+    });
+    require(calls == 5 && state.pending && hidden && !state.remaining, "unbounded retry or lost failure");
+    state.begin(true);
+    state.attempt(hidden, [](bool requested) { return dx::TaskbarResult{requested, true}; });
+    require(!state.pending && !hidden, "manual retry did not resume recovery");
+}
+
 void checkSessionEnd() {
     // Fakes for restoreTaskbar() and taskbar(true): a failed restore leaves the journal, which refuses a hide.
     bool journal = false, restoreFails = false;
@@ -117,6 +155,7 @@ int wmain(int argc, wchar_t** argv) {
         if (profile == dx::DataProfile::development && args.size() == 3 && args[0] == L"--guard")
             return standInGuard(args[1], args[2]);
         if (args.size() == 1 && args[0] == L"--session-end") {
+            checkRestoreRetries();
             checkSessionEnd();
             return 0;
         }

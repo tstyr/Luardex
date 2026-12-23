@@ -148,10 +148,11 @@ bool taskbarInUse() {
 void App::showSystemTray() {
     setPanel(Panel::closed);
     // Only a taskbar that this app hid is hidden again, so one that was visible anyway stays.
-    const bool hideAgain=shellHidden||trayPeek.active();
+    const bool hideAgain=(shellHidden&&!trayRestore.pending)||trayPeek.active()||peekAfterRestore;
     if(shellHidden||!taskbarVisible())taskbar(false,true);
     else trayApps.refresh();
-    if(hideAgain){trayPeek.start(ticks());SetTimer(bar,trayPeekTimer,400,nullptr);}
+    if(hideAgain&&trayRestore.pending)peekAfterRestore=true;
+    else if(hideAgain){trayPeek.start(ticks());SetTimer(bar,trayPeekTimer,400,nullptr);}
 }
 
 void App::updateTrayPeek() {

@@ -197,12 +197,37 @@ void App::unreserveDock() {
     log(L"Dock work area released");
 }
 
+void App::retryTaskbarRestore() {
+    if (!trayRestore.remaining||sessionEnding||exiting) return;
+    const bool initial=trayRestore.remaining==TaskbarRestore::limit;
+    const bool space=trayRestore.waitingForSpace;
+    trayRestore.attempt(shellHidden,tryRestoreTaskbar);
+    if (!trayRestore.pending||(!space&&trayRestore.waitingForSpace)) {
+        layoutDock();
+        if (trayStarted) trayApps.refresh();
+    }
+    if (!trayRestore.pending&&peekAfterRestore) {
+        peekAfterRestore=false;
+        trayPeek.start(ticks()); SetTimer(bar,trayPeekTimer,400,nullptr);
+    }
+    if (trayRestore.pending&&!trayRestore.remaining) {
+        peekAfterRestore=false;
+        log(trayRestore.waitingForSpace?L"Taskbar work area still pending; retry with Ctrl+Alt+Shift+F12":
+            L"Taskbar visibility unconfirmed; retry with Ctrl+Alt+Shift+F12");
+    }
+    if (tool&&toolType==Tool::settings&&page==12&&
+        (initial||space!=trayRestore.waitingForSpace||!trayRestore.remaining)) buildTool();
+}
+
 void App::taskbar(bool hide,bool explicitlyRequested) {
+    if (hide&&(trayRestore.pending||sessionEnding)) return;
+    peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
     if (!hide) {
-        restoreTaskbar(explicitlyRequested); shellHidden=false; temporaryTray=true; hideFailures=0; layoutDock();
-        if(trayStarted)trayApps.refresh();
+        temporaryTray=true; hideFailures=0;
+        trayRestore.begin(explicitlyRequested);
+        retryTaskbarRestore();
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
@@ -213,7 +238,10 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     const bool spaceReleased=recovery.releaseTaskbarSpace();
     if (!spaceReleased) log(L"Taskbar space unavailable; taskbar hide skipped");
     shellHidden=spaceReleased&&recovery.hideTaskbar();
-    if (!shellHidden) restoreTaskbar();
+    if (!shellHidden) {
+        trayRestore.begin(false);
+        retryTaskbarRestore();
+    }
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
 }
@@ -231,7 +259,9 @@ void App::reconnect() {
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
     // Shown and hidden again so that the journal covers every taskbar there is now.
-    restoreTaskbar(); shellHidden=false;
+    // Preserve an explicit show request across a replacement Explorer.
+    trayRestore.begin(false);
+    retryTaskbarRestore();
     if (restarted) {
         // A new Explorer knows neither app bar; updateDockSpace() registers the Dock's again. Removing
         // first is harmless there, and never leaves a registration behind that we no longer track.
@@ -240,7 +270,10 @@ void App::reconnect() {
         hideFailures=0;
     } else reserve();
     // An exited guard is left to the periodic check, which shows the tray instead of replacing the guard.
-    if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) taskbar(true);
+    if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) {
+        if (trayRestore.pending) hideFailures=1; // Retry hiding only after both restores are confirmed.
+        else taskbar(true);
+    }
     refreshDockVisibility();
     if (wallpaper&&!video.empty()&&(!wallpaper->active()||!wallpaper->reconnect(screen.rcMonitor))) {
         auto path=video; startVideo(path);
