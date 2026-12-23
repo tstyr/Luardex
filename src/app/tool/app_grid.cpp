@@ -233,6 +233,7 @@ void App::buildSearchField() {
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         SetWindowTextW(find,latestSearch.c_str());
+        SendMessageW(find,EM_SETSEL,latestSearch.size(),latestSearch.size());
         nameControl(find,L"検索");
     }
     add(clearTip,gridClearId);
@@ -801,7 +802,10 @@ void App::animateGridScroll() {
 
 void App::showGridLocation(int offset,std::wstring query) {
     gridOffset=offset;
-    if(windowText(find)!=query)SetWindowTextW(find,query.c_str());
+    if(windowText(find)!=query){
+        SetWindowTextW(find,query.c_str());
+        SendMessageW(find,EM_SETSEL,query.size(),query.size()); // Typing goes on after the text, not before it.
+    }
     KillTimer(bar,searchTimer);
     fillResults();
     SetFocus(find);
