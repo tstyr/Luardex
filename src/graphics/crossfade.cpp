@@ -71,12 +71,22 @@ bool Crossfade::capture(HWND window, int radius) {
         for (int x = 0; x < w; ++x) {
             if (x < left || x >= right) { row[x] = 0; continue; }
             DWORD pixel = row[x] | 0xff000000;
-            if (keep) pixel = scale(earlier[static_cast<size_t>(y) * w + x], keep) + scale(pixel, 256 - keep);
+            const DWORD before = keep ? earlier[static_cast<size_t>(y) * w + x] : 0;
+            // What was removed from the earlier image has nothing to blend with.
+            if (before >> 24) pixel = scale(before, keep) + scale(pixel, 256 - keep);
             row[x] = pixel;
         }
     }
     opacity_ = 1;
     return true;
+}
+
+void Crossfade::limit(const RECT& area) {
+    if (!pixels_) return;
+    for (int y = 0; y < height_; ++y)
+        for (int x = 0; x < width_; ++x)
+            if (x < area.left || x >= area.right || y < area.top || y >= area.bottom)
+                pixels_[static_cast<size_t>(y) * width_ + x] = 0;
 }
 
 bool Crossfade::show(double opacity) {

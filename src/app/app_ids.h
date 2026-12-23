@@ -46,6 +46,7 @@ inline constexpr int gridBackId=setting+95, gridClearId=680, gridOptionsId=681,
 inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
+inline constexpr UINT_PTR settingsPlateTimer=26; // While the selection of the sidebar is on its way.
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.

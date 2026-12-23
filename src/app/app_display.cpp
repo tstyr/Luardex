@@ -33,9 +33,14 @@ void App::syncSurface(HWND target) {
             dockGlass=false;InvalidateRect(dock,nullptr,FALSE);log(L"Dock backing unavailable; clipped opaque fallback");
         }
     }
-    else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings))
-        toolSurface.sync(tool,toolType==Tool::settings?p(25):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
-            materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():BYTE{255});
+    else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings)){
+        // While the settings fade in, the backing keeps the step the window has reached; sync() would otherwise
+        // show it whole for a frame.
+        BYTE arriving=255;DWORD flags=0;
+        if(toolType==Tool::settings&&toolStart&&!GetLayeredWindowAttributes(tool,nullptr,&arriving,&flags))arriving=255;
+        toolSurface.sync(tool,toolType==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
+            materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():arriving);
+    }
 }
 
 void App::material() {
@@ -127,7 +132,9 @@ void App::display() {
     for(const auto& item:trayButtons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     hoverTray(nullptr);
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-    if (tool) buildTool();
+    // The settings on their way out would keep the fonts that are deleted below.
+    if (tool&&toolClosing&&toolType==Tool::settings) DestroyWindow(tool);
+    else if (tool) buildTool();
     if (panel!=Panel::closed) panelWidgets(true);
     refreshDebugFonts();
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);

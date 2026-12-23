@@ -1,7 +1,10 @@
 #include "app/tool/settings_layout.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace {
 using namespace dx::ui;
@@ -16,48 +19,214 @@ void require(bool condition, const char* message) {
 void cellIs(SettingsCell cell, int x, int y, int width, int height, const char* message) {
     require(cell.x == x && cell.y == y && cell.width == width && cell.height == height, message);
 }
+
+// The same rounding as App::p() at a scale in percent.
+std::function<int(int)> scaled(int percent) {
+    return [percent](int value) { return (value * percent + 50) / 100; };
+}
+
+// Text that is as wide as `natural` pixels takes as many lines as it needs.
+SettingsRowPlan plan(SettingsColumns kind, int width, const SettingsGrid& grid, std::vector<int> wants,
+    int line, int height = 0) {
+    const auto natural = wants;
+    return planSettingsRow({kind, height, std::move(wants)}, width, grid, [&](std::size_t at, int room) {
+        return line * std::max(1, (natural[at] + room - 1) / std::max(1, room));
+    });
+}
+
+bool overlap(const SettingsCell& a, const SettingsCell& b) {
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+double luminance(SettingsTint colour) {
+    const auto linear = [](int channel) {
+        const double value = channel / 255.0;
+        return value <= .04045 ? value / 12.92 : std::pow((value + .055) / 1.055, 2.4);
+    };
+    return .2126 * linear(colour.red) + .7152 * linear(colour.green) + .0722 * linear(colour.blue);
+}
+
+void sidebar() {
+    // The order of the sidebar lists every page once: it only says where a page is shown.
+    std::array<int, settingsNavOrder.size()> seen{};
+    for (const auto& entry : settingsNavOrder) {
+        require(entry.page >= 0 && entry.page < static_cast<int>(seen.size()), "a sidebar entry names a page");
+        ++seen[static_cast<std::size_t>(entry.page)];
+        require(entry.group >= 0 && entry.group < static_cast<int>(settingsTints.size()), "every group has a colour");
+        require(settingsNavGroup(entry.page) == entry.group, "the group of a page is the one it is listed in");
+    }
+    for (const int times : seen) require(times == 1, "every page is listed exactly once");
+    const std::array<int, 17> order{0, 1, 2, 3, 15, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 13, 16};
+    for (const int pages : {16, 17}) {
+        const auto places = settingsNavPlaces(pages, 2, 32, 12);
+        require(places.size() == static_cast<std::size_t>(pages), "the debug page is listed only when there is one");
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            require(places[i].page == order[i], "the sidebar order");
+            if (!i) continue;
+            const int step = places[i].top - places[i - 1].top;
+            require(step == (places[i].group == places[i - 1].group ? 32 : 44), "rows touch; groups stand apart");
+        }
+    }
+    for (const auto& tint : settingsTints)
+        require(1.05 / (luminance(tint) + .05) >= 3.0, "a white sign keeps 3:1 on its tile");
+}
+
+void window() {
+    const auto one = scaled(100), two = scaled(200);
+    auto size = settingsWindowSize({}, {1920, 1040}, one);
+    require(size.width == 860 && size.height == 640, "the usual size");
+    size = settingsWindowSize({900, 700}, {1920, 1040}, one);
+    require(size.width == 900 && size.height == 700, "a size chosen by the user is kept");
+    size = settingsWindowSize({300, 200}, {1920, 1040}, one);
+    require(size.width == 640 && size.height == 480, "not below the least size");
+    size = settingsWindowSize({2400, 1400}, {1920, 1040}, one);
+    require(size.width == 1896 && size.height == 1016, "not beyond the screen");
+    // 200 % on 1366x768: the least height is more than there is.
+    size = settingsWindowSize({}, {1366, 728}, two);
+    require(size.width == 1318 && size.height == 728, "a small screen gets all it has");
+    size = settingsWindowSize({}, {500, 300}, one);
+    require(size.width == 500 && size.height == 300, "never larger than the work area");
+
+    auto column = settingsColumn(220, 860, 24, 680);
+    require(column.left == 244 && column.width == 592, "the page fills a narrow window between its margins");
+    column = settingsColumn(220, 1200, 24, 680);
+    require(column.left == 370 && column.width == 680, "a wide window centres the page");
+}
+
+// Every row at every width the window can have, at the scales of Windows.
+void grids() {
+    for (const int percent : {100, 125, 150, 175, 200}) {
+        const auto p = scaled(percent);
+        const auto grid = settingsGrid(p);
+        const int line = p(20), edge = grid.padX;
+        const int least = settingsFrame::minWidth - settingsFrame::sidebar - 2 * settingsFrame::margin;
+        for (int dip = least; dip <= 1200 - settingsFrame::sidebar - 2 * settingsFrame::margin; dip += 7) {
+            const int width = p(std::min(dip, settingsFrame::contentWidest));
+            struct Case { SettingsColumns kind; std::vector<int> wants; std::size_t first; };
+            const std::vector<Case> cases{
+                {SettingsColumns::command, {p(150), p(120)}, 1},
+                {SettingsColumns::command, {p(520), p(150)}, 1},
+                {SettingsColumns::choice, {p(150), p(188)}, 1},
+                {SettingsColumns::choice, {p(330), p(200)}, 1},
+                {SettingsColumns::toggle, {p(180), p(90)}, 1},
+                {SettingsColumns::toggle, {p(700), p(90), p(640)}, 1},
+                {SettingsColumns::value, {p(120), p(190)}, 2},
+                {SettingsColumns::value, {p(200), p(600)}, 2},
+                {SettingsColumns::slider, {p(130), p(100), p(60)}, 1},
+                {SettingsColumns::segmented, {p(80), p(64), p(64), p(80)}, 1},
+                {SettingsColumns::segmented, {p(80), p(150), p(150)}, 1},
+                {SettingsColumns::segmented, {p(200), p(100), p(100), p(100), p(100)}, 1},
+                {SettingsColumns::buttons, {p(90), p(90)}, 0},
+                {SettingsColumns::buttons, {p(180), p(180), p(180), p(180)}, 0},
+                {SettingsColumns::named, {p(140), p(80), p(64)}, 1},
+                {SettingsColumns::named, {p(400), p(200), p(200)}, 1},
+                {SettingsColumns::field, {p(200), p(110)}, 0},
+                {SettingsColumns::field, {p(200), p(300), p(120)}, 0},
+                {SettingsColumns::stacked, {p(700), p(200)}, 1},
+                {SettingsColumns::single, {p(200)}, 0},
+                {SettingsColumns::gallery, {1, 1, 1, 1, 1}, 0},
+                {SettingsColumns::cards, {1, 1}, 0},
+                {SettingsColumns::text, {p(800), p(900)}, 2},
+            };
+            for (const auto& each : cases) {
+                const auto row = plan(each.kind, width, grid, each.wants, line,
+                    each.kind == SettingsColumns::single ? p(180) : 0);
+                const auto where = "row " + std::to_string(static_cast<int>(each.kind)) + " at " +
+                    std::to_string(percent) + "% width " + std::to_string(dip);
+                const auto check = [&](bool condition, const char* message) {
+                    require(condition, (std::string(message) + ": " + where).c_str());
+                };
+                if (each.kind != SettingsColumns::cards) check(row.height >= grid.row, "a row is at least 44 high");
+                for (std::size_t i = 0; i < row.cells.size(); ++i) {
+                    const auto& cell = row.cells[i];
+                    check(cell.x >= 0 && cell.y >= 0 && cell.width > 0 && cell.x + cell.width <= width &&
+                        cell.y + cell.height <= row.height, "a control stays in its row");
+                    // The value of a slider and the line under a switch are only read.
+                    const bool read = i > 1 && (each.kind == SettingsColumns::slider || each.kind == SettingsColumns::toggle);
+                    if (i >= each.first && !read) check(cell.height >= p(28), "what is pressed is at least 28 high");
+                    for (std::size_t j = 0; j < i; ++j) check(!overlap(cell, row.cells[j]), "controls do not overlap");
+                }
+                // One trailing edge for everything a row ends with. The switch keeps a ring of room for its focus.
+                const auto& last = row.cells.back();
+                const int end = each.kind == SettingsColumns::toggle ? width - edge + grid.toggleRing : width - edge;
+                switch (each.kind) {
+                case SettingsColumns::command: case SettingsColumns::choice: case SettingsColumns::slider:
+                case SettingsColumns::segmented: case SettingsColumns::stacked:
+                    check(last.x + last.width == end, "the trailing edge");
+                    break;
+                case SettingsColumns::toggle: case SettingsColumns::value:
+                    check(row.cells[1].x + row.cells[1].width == end, "the trailing edge");
+                    break;
+                case SettingsColumns::buttons: case SettingsColumns::named: case SettingsColumns::field:
+                    check(last.x + last.width == end, "the trailing edge");
+                    break;
+                default: break;
+                }
+            }
+        }
+    }
+}
+
+void rows() {
+    const auto grid = settingsGrid(scaled(100));
+    auto row = plan(SettingsColumns::gallery, 419, grid, {1, 1, 1, 1, 1}, 20);
+    require(row.height == 3 * 104 + 2 * 8 + 32, "a narrow gallery wraps to two columns");
+    cellIs(row.cells[4], 17, 240, 189, 104, "last narrow gallery cell");
+    row = plan(SettingsColumns::gallery, 420, grid, {1, 1, 1, 1, 1}, 20);
+    require(row.height == 2 * 104 + 8 + 32, "the threshold allows three columns");
+    cellIs(row.cells[4], 148, 128, 124, 104, "last wide gallery cell");
+
+    row = plan(SettingsColumns::cards, 300, grid, {1, 1}, 20);
+    require(row.height == 208 && row.cells[1].y == 108 && row.cells[0].width == 300,
+        "material cards stack when they are narrow");
+    row = plan(SettingsColumns::cards, 400, grid, {1, 1}, 20);
+    cellIs(row.cells[1], 204, 0, 196, 100, "second material card beside the first");
+
+    row = plan(SettingsColumns::command, 592, grid, {150, 96}, 20);
+    require(row.height == 48, "a button and its margins");
+    cellIs(row.cells[0], 16, 14, 452, 20, "the name takes the room beside the button");
+    cellIs(row.cells[1], 480, 10, 96, 28, "the button is as wide as its text");
+    row = plan(SettingsColumns::command, 240, grid, {200, 150}, 20);
+    require(row.cells[1].y > row.cells[0].y + row.cells[0].height - 1 && row.cells[1].x == 74,
+        "without room beside it the button goes under the name");
+
+    row = plan(SettingsColumns::buttons, 320, grid, {120, 120, 120}, 20);
+    require(row.height == 84 && row.cells[0].y == row.cells[1].y && row.cells[2].y == row.cells[0].y + 36,
+        "buttons wrap to a second line");
+
+    row = plan(SettingsColumns::segmented, 592, grid, {90, 64, 80, 72}, 20);
+    cellIs(row.cells[1], 336, 10, 80, 28, "first segment");
+    require(row.cells[3].x == row.cells[1].x + 2 * row.cells[1].width && row.cells[3].width == row.cells[1].width,
+        "segments touch and are equal");
+
+    row = plan(SettingsColumns::slider, 592, grid, {100, 100, 50}, 20);
+    cellIs(row.cells[1], 216, 10, 284, 28, "the slider of a wide row");
+    require(row.cells[1].x == plan(SettingsColumns::slider, 592, grid, {190, 100, 40}, 20).cells[1].x,
+        "sliders begin together whatever their names are");
+
+    row = plan(SettingsColumns::toggle, 592, grid, {700, 90, 700}, 20);
+    require(row.height > 44 && row.cells[2].y >= row.cells[0].y + row.cells[0].height,
+        "a long line under a name makes the row higher");
+    row = plan(SettingsColumns::footnote, 592, grid, {900}, 16);
+    require(row.height == 32 && row.cells[0].x == 16 && row.cells[0].width == 560, "a footnote is only as high as its text");
+
+    const auto stack = stackSettingsRows({{SettingsColumns::title, false, 20}, {SettingsColumns::toggle, true, 44},
+        {SettingsColumns::toggle, true, 60}, {SettingsColumns::footnote, false, 16}, {SettingsColumns::title, false, 20},
+        {SettingsColumns::command, true, 48}, {SettingsColumns::gap, false, 12}, {SettingsColumns::command, true, 48}}, grid);
+    require(stack.tops[0] == 4 && stack.tops[1] == 32 && stack.tops[2] == 76, "title, gap, card");
+    require(stack.tops[3] == 144 && stack.tops[4] == 184 && stack.tops[5] == 212, "footnote, group gap, next card");
+    require(stack.cards.size() == 3 && stack.cards[0].from == 32 && stack.cards[0].to == 136 &&
+        stack.cards[2].from == 272, "a gap ends a card");
+    require(stack.rules.size() == 1 && stack.rules[0] == 76, "a line between two rows of one card");
+    require(stack.extent == 320 + 24, "room below the last card");
+}
 }
 
 int main() {
-    const SettingsRowMetrics normal{102, 150, 420, 8, 5, 9, 4, 8, 102, 210, 57, 29};
-    auto row = measureSettingsRow(SettingsColumns::gallery, 5, true, 419, 70, normal);
-    require(row.columns == 2 && row.height() == 210, "narrow gallery must wrap to two columns");
-    cellIs(settingsCell(row, 4, false, normal), 5, 144, 200, 62, "last narrow gallery cell");
-
-    row = measureSettingsRow(SettingsColumns::gallery, 5, true, 420, 70, normal);
-    require(row.columns == 3 && row.height() == 140, "gallery threshold must allow three columns");
-    cellIs(settingsCell(row, 4, false, normal), 144, 74, 131, 62, "last wide gallery cell");
-
-    row = measureSettingsRow(SettingsColumns::equal, 3, false, 200, 38, normal);
-    require(row.columns == 1 && row.height() == 114, "narrow material cards must stack");
-    cellIs(settingsCell(row, 2, false, normal), 0, 80, 200, 30, "material cards span the row");
-    row = measureSettingsRow(SettingsColumns::equal, 3, false, 292, 38, normal);
-    require(row.columns == 2 && row.height() == 76, "material cards need the wider column");
-    cellIs(settingsCell(row, 1, false, normal), 150, 4, 142, 30, "second material card");
-    row = measureSettingsRow(SettingsColumns::equal, 3, true, 200, 38, normal);
-    require(row.columns == 2 && row.height() == 76, "grouped equal row must wrap");
-    cellIs(settingsCell(row, 1, false, normal), 104, 4, 87, 30, "grouped row padding");
-
-    row = measureSettingsRow(SettingsColumns::single, 0, true, 200, 34, normal);
-    require(row.height() == 34, "an empty row must still contribute its height");
-    row = measureSettingsRow(SettingsColumns::action, 2, true, 200, 38, normal);
-    cellIs(settingsCell(row, 0, true, normal), 9, 4, 72, 29, "edit and minimum action width");
-    cellIs(settingsCell(row, 1, false, normal), 89, 4, 102, 30, "right action cell");
-    row = measureSettingsRow(SettingsColumns::action, 2, true, 740, 38, normal);
-    cellIs(settingsCell(row, 1, false, normal), 521, 4, 210, 30, "maximum action width");
-    row = measureSettingsRow(SettingsColumns::action, 2, true, 320, 38, normal);
-    cellIs(settingsCell(row, 1, false, normal), 182, 4, 129, 30, "action share of a narrow row");
-    row = measureSettingsRow(SettingsColumns::wideAction, 2, true, 320, 38, normal);
-    cellIs(settingsCell(row, 0, false, normal), 9, 4, 128, 30, "label beside a wide action");
-    cellIs(settingsCell(row, 1, false, normal), 145, 4, 166, 30, "a wide action takes more of a narrow row");
-    row = measureSettingsRow(SettingsColumns::wideAction, 2, true, 740, 38, normal);
-    cellIs(settingsCell(row, 1, false, normal), 521, 4, 210, 30, "a wide action keeps the maximum width");
-
-    row = measureSettingsRow(SettingsColumns::segmented, 3, true, 200, 38, normal);
-    require(row.columns == 3 && row.height() == 38, "segments stay on one line");
-    const auto first = settingsCell(row, 0, false, normal), last = settingsCell(row, 2, false, normal);
-    cellIs(first, 9, 4, 60, 30, "first segment");
-    require(last.x == first.x + 2 * first.width && last.width == first.width, "segments touch and are equal");
+    sidebar();
+    window();
+    grids();
+    rows();
 
     require(segmentPosition(0, 2, 0) == 0 && segmentPosition(0, 2, segmentSlideMs) == 2 &&
         segmentPosition(0, 2, 100000) == 2, "a slide starts and ends on its choices");
@@ -102,13 +271,6 @@ int main() {
     scroll.push(199, 78, 210, start + 60ms);
     require(scroll.started == start && scroll.advance(start + 160ms) == 210 && !scroll.active(),
         "repeated wheel input at the limit does not prolong the animation");
-
-    // At 150%, p(9) rounds to 14, p(29) to 44, and p(57) to 86.
-    const SettingsRowMetrics scaled{153, 225, 630, 12, 8, 14, 6, 12, 153, 315, 86, 44};
-    row = measureSettingsRow(SettingsColumns::slider, 3, true, 600, 60, scaled);
-    cellIs(settingsCell(row, 0, false, scaled), 14, 6, 217, 48, "scaled slider label");
-    cellIs(settingsCell(row, 1, true, scaled), 231, 8, 269, 44, "scaled slider edit");
-    cellIs(settingsCell(row, 2, false, scaled), 500, 6, 86, 48, "scaled slider value");
 
     const SettingsCell viewport{3,3,540,360};
     const SettingsCell nearTop{380,50,145,30},nearBottom{380,300,145,30};
