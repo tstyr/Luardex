@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <new>
+#include <type_traits>
 
 namespace dx {
 namespace {
@@ -492,6 +493,36 @@ std::optional<LRESULT> answer(HWND window, WPARAM w, LPARAM l, const AccessibleR
     if (!object) return std::nullopt;
     return LresultFromObject(__uuidof(IAccessible), w, object.Get());
 }
+// Put on a window once it has handed out a provider: UI Automation keeps what it knows of the window until it is
+// told that the window is gone. A slider also reports its value, as Windows does for a trackbar it answers for itself.
+constexpr UINT_PTR watchId = 0x55494131, sliderWatchId = 0x55494132;
+LRESULT CALLBACK watch(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_NCDESTROY) {
+        UiaReturnRawElementProvider(window, 0, 0, nullptr);
+        RemovePropW(window, windowMark);
+        RemoveWindowSubclass(window, watch, id);
+        return DefSubclassProc(window, msg, w, l);
+    }
+    const auto result = DefSubclassProc(window, msg, w, l);
+    if (id != sliderWatchId || !(msg == TBM_SETPOS || msg == TBM_SETRANGE || msg == WM_KEYDOWN ||
+        (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST))) return result;
+    const auto mark = GetPropW(window, windowMark); // None once the message has cost the window its life.
+    DWORD_PTR last{};
+    if (!mark || !GetWindowSubclass(window, watch, id, &last)) return result;
+    const auto now = static_cast<DWORD_PTR>(SendMessageW(window, TBM_GETPOS, 0, 0));
+    if (now == last) return result;
+    SetWindowSubclass(window, watch, id, now);
+    if (!UiaClientsAreListening()) return result;
+    ComPtr<IRawElementProviderSimple> provider;
+    provider.Attach(new (std::nothrow) SliderWindow(window, mark));
+    VARIANT before{}, after{};
+    before.vt = after.vt = VT_R8;
+    before.dblVal = static_cast<double>(last);
+    after.dblVal = static_cast<double>(now);
+    if (provider) UiaRaiseAutomationPropertyChangedEvent(provider.Get(), UIA_RangeValueValuePropertyId, before, after);
+    return result;
+}
+
 template<class Provider, class... Extra>
 std::optional<LRESULT> answerPattern(HWND window, WPARAM w, LPARAM l, const Extra&... extra) {
     if (static_cast<LONG>(l) != UiaRootObjectId) return std::nullopt;
@@ -500,6 +531,11 @@ std::optional<LRESULT> answerPattern(HWND window, WPARAM w, LPARAM l, const Extr
     ComPtr<IRawElementProviderSimple> provider;
     provider.Attach(new (std::nothrow) Provider(window, mark, extra...));
     if (!provider) return std::nullopt;
+    constexpr bool slider = std::is_same_v<Provider, SliderWindow>;
+    constexpr auto id = slider ? sliderWatchId : watchId;
+    DWORD_PTR known{};
+    if (!GetWindowSubclass(window, watch, id, &known))
+        SetWindowSubclass(window, watch, id, slider ? static_cast<DWORD_PTR>(SendMessageW(window, TBM_GETPOS, 0, 0)) : 0);
     return UiaReturnRawElementProvider(window, w, l, provider.Get());
 }
 } // namespace

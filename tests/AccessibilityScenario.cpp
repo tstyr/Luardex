@@ -126,6 +126,22 @@ bool pressesReach(int wanted) {
     return host.presses == wanted;
 }
 
+// Lives as long as the process, so that it need not be counted.
+struct ValueListener final : IUIAutomationPropertyChangedEventHandler {
+    std::atomic<int> value{-1};
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override {
+        const bool known = id == __uuidof(IUnknown) || id == __uuidof(IUIAutomationPropertyChangedEventHandler);
+        *object = known ? this : nullptr;
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    HRESULT STDMETHODCALLTYPE HandlePropertyChangedEvent(IUIAutomationElement*, PROPERTYID, VARIANT now) override {
+        if (now.vt == VT_R8) value = static_cast<int>(now.dblVal);
+        return S_OK;
+    }
+} listener;
+
 void automation(IUIAutomation* client) {
     ComPtr<IUIAutomationElement> root, toggle, choice, hidden, plain, pane;
     check(SUCCEEDED(client->ElementFromHandle(host.window, &root)) && root, "the window is found");
@@ -178,6 +194,14 @@ void automation(IUIAutomation* client) {
     check(host.level == 32, "the parent hears of the value that was set");
     check(range && FAILED(range->SetValue(41)) && SUCCEEDED(range->get_CurrentValue(&level)) && level == 32,
         "a value out of range is refused");
+
+    PROPERTYID watched[]{UIA_RangeValueValuePropertyId};
+    check(slider && SUCCEEDED(client->AddPropertyChangedEventHandlerNativeArray(slider.Get(), TreeScope_Element, nullptr,
+        &listener, watched, 1)), "a client can listen to a slider");
+    SendMessageW(host.slider, WM_KEYDOWN, VK_RIGHT, 0);
+    for (int i = 0; i < 300 && listener.value != 33; ++i) Sleep(10);
+    check(listener.value == 33, "a client hears of a value changed by the keyboard");
+    client->RemoveAllEventHandlers();
 
     BOOL away{}, stop{};
     check(slider && SUCCEEDED(slider->get_CurrentIsKeyboardFocusable(&stop)) && stop &&
