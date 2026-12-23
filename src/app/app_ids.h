@@ -46,6 +46,7 @@ inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
+inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
 inline constexpr UINT_PTR updateTimer=40, updateStartTimer=41, updateNoticeTimer=42;
@@ -91,6 +92,8 @@ inline constexpr int controlWallpaper=23;
 inline constexpr int wallpaperTabFirst=47; // Three of them.
 inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that open a Windows settings page.
 inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
+// The first tiles of the plugins' quick actions on the overview, and the way to all of them.
+inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int weatherEarlier=28,weatherLater=29;
 inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.

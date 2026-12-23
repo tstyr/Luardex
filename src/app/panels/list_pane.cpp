@@ -264,7 +264,10 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     }
     const auto tint=row.current?c.accent:c.quiet;
     if(row.bars>=0)ui::signal(dc,symbolAt(p(14),middle-p(10),p(20)),row.bars,tint,ui::mix(c.quiet,c.base,.65));
-    else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
+    else if(row.symbol){
+        const wchar_t text[]{row.symbol,0};
+        ui::label(dc,text,symbolAt(p(13),middle-p(10),p(20)),pluginIconFont,row.quiet?c.quiet:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    }else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
     const auto shift=[&](RECT box){OffsetRect(&box,0,-listRowArea(at).top);return box;};
     const auto name=shift(listNameArea(at));
     ui::label(dc,row.name,name,row.current?bold:font,row.quiet?c.quiet:c.text,line);

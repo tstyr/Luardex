@@ -17,6 +17,7 @@
 #include "services/notice_timing.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
+#include "app/panels/control_rows.h"
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_view.h"
@@ -853,16 +854,41 @@ private:
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
     // Panels that show hover as a plate in the material (updateControlHover).
     bool plateHover() const {return controlOverview()||panel==Panel::media;}
+    ControlLayout controlCenterLayout() const;
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
+    void nameControls();
+    // What may change while the overview is open. Each touches only the controls that show it.
+    void controlCardsChanged();
+    void followVolume();
+    void quickActionsChanged();
+    void refreshOverview(); // Builds it anew when refreshRadioPanel asks for it and nothing is held.
+    void turnControlPage(ControlPage next);
+    std::array<ConnectionCard,2> controlCards;
+    std::vector<PluginQuickAction> quickActionsSeen,shownQuickActions; // As last told by the plugins, and on the tiles.
+    void pressPluginTile(int tile);
+    // The page with all actions of the plugins.
+    bool quickActionPage() const {return panel==Panel::control&&controlPage==ControlPage::plugins;}
+    void quickActionPressed(const ListRow& pressed);
+    // The answer of a plate to the pointer runs on the frame clock of App::animate().
+    struct ControlGlow { HWND control{}; double from{},to{},now{}; long long started{}; int span{}; };
+    std::vector<ControlGlow> controlGlows;
+    double controlGlow(HWND control) const;
+    void glowControl(HWND control);
+    bool controlGlowing() const;
+    void animateControlGlow(long long now);
+    void showControlTip();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
-    void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const;
+    void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,const ControlTile& tile,double hover) const;
     std::vector<ui::Plate> controlCenterPlates() const;
     void paintOnPlates(HDC target,const RECT& targetArea,const RECT& surfaceArea,std::span<const ui::Plate> plates,
         const std::function<void(HDC,RECT)>& paint) const;
     void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    ControlTile controlTile(int choice) const;
+    int controlTileText(const ControlTile& tile,int wide) const;
     void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
     static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
+    RECT controlLevelLine(RECT area,bool held) const;
     void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
@@ -945,7 +971,7 @@ private:
     void audioChanged(HWND control);
     // The pages of the control panel that are a list (panels/list_pane.cpp).
     ListPane listPane;
-    bool listPage() const {return networkPage();}
+    bool listPage() const {return networkPage()||quickActionPage();}
     int listPaneHeight() const;
     SIZE listPanelSize() const;
     void listWidgets(const wchar_t* title);
