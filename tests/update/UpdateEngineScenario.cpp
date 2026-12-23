@@ -353,6 +353,45 @@ struct Crash {};
 Fault crashAt(const char* where) {
     return [where](const char* point) { if (std::string_view(point) == where) throw Crash{}; };
 }
+// The application must not be relaunched while another recovery could overwrite a new edit.
+void blockedRollbackRecord() {
+    for (const bool lastOnly : {false, true}) {
+        World world(lastOnly ? "rollback-final" : "rollback-ran");
+        world.install(L"0.2.0", "healthy");
+        const Layout layout{world.root};
+        CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+        struct Refused : Platform {
+            World& world;
+            int launches{};
+            explicit Refused(World& w) : world(w) {}
+            bool stop(std::wstring&) override { return true; }
+            bool probe(const path&, std::wstring&) override {
+                write(world.data / L"settings.json", R"({"schemaVersion":1,"mark":"probe"})");
+                return false;
+            }
+            bool launch(const path&) override { ++launches; return true; }
+        } platform(world);
+        Held held;
+        auto environment = world.environment([&](const char* point) {
+            if (std::string_view(point) == (lastOnly ? "rollback-final" : "rollback"))
+                held.take(layout.transactionState());
+        });
+        CHECK(rollbackUpdate(environment, platform).state == State::failed);
+        held.release();
+        CHECK(platform.launches == 0);
+        CHECK(settingsRestorePending(layout) == !lastOnly);
+        CHECK(settingsRestorePending(layout, true) == !lastOnly);
+        CHECK(interrupted(layout));
+        CHECK(world.settings().find("original") != std::string::npos);
+        if (lastOnly) write(world.data / L"settings.json", R"({"mark":"later-edit"})");
+        world.recover();
+        CHECK(!interrupted(layout) && world.current() == L"0.2.0");
+        CHECK(world.settings().find(lastOnly ? "later-edit" : "original") != std::string::npos);
+        write(world.data / L"settings.json", R"({"mark":"later-edit"})");
+        world.recover();
+        CHECK(world.settings().find("later-edit") != std::string::npos);
+    }
+}
 void interruptions() {
     for (const char* point : {"applying", "snapshot", "placed", "switched", "healthy", "rollback"}) {
         World world(("cut-" + std::string(point)).c_str());
@@ -449,6 +488,73 @@ void interruptions() {
     CHECK(world.recover().state == State::idle && world.current() == L"0.1.0");
 }
 
+void incompleteSnapshots() {
+    const path plugin = path(L"plugin-settings") / L"sample.plugin.json";
+    for (const std::string kind : {"folder", "settings", "plugin", "held", "index", "changed", "empty", "legacy"}) {
+        World world(("snapshot-" + kind).c_str());
+        const Layout layout{world.root};
+        world.install(L"0.2.0", "healthy");
+        CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+        if (kind == "empty") {
+            fs::remove(world.data / L"settings.json");
+            fs::remove(world.data / plugin);
+        }
+        try { world.rollback(crashAt("switched")); CHECK(false); } catch (const Crash&) {}
+        const auto folder = layout.snapshots() / L"before-rollback";
+        CHECK(fs::exists(folder / L"snapshot.index"));
+        write(world.data / L"settings.json", "live");
+        write(world.data / plugin, "live-plugin");
+        if (kind == "legacy") {
+            auto record = readRecord(layout.transactionState());
+            record.values.erase("indexed");
+            CHECK(writeRecord(layout.transactionState(), record.values));
+            fs::remove(folder / L"snapshot.index");
+        } else if (kind != "empty") {
+            const auto missing = kind == "folder" ? folder : kind == "index" ? folder / L"snapshot.index" :
+                kind == "settings" ? folder / L"settings.json" : folder / plugin;
+            const auto saved = world.root / L"saved";
+            Held held;
+            if (kind == "held") held.take(missing);
+            else fs::rename(missing, saved);
+            if (kind == "changed") write(missing, "different");
+            CHECK(world.recover().state == State::failed && interrupted(layout));
+            CHECK(world.settings() == "live" && read(world.data / plugin) == "live-plugin");
+            if (kind == "changed") fs::remove(missing);
+            if (kind == "held") held.release();
+            else fs::rename(saved, missing);
+        }
+        world.recover();
+        CHECK(!interrupted(layout) && world.current() == L"0.2.0");
+        if (kind == "empty") CHECK(world.settings() == "live");
+        else CHECK(world.settings().find("original") != std::string::npos && read(world.data / plugin) == "{\"value\":1}");
+    }
+}
+
+// The application checks at every start, also when an update is waiting to be applied.
+void checkingAgainWhenReady() {
+    World world("ready-again");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+    CHECK(world.check().state == State::available);
+    world.server.requests = 0;
+    world.server.failure = HttpFailure::offline;
+    CHECK(world.download().state == State::ready && world.server.requests == 0);
+    // Staged files that changed, or whose list is not there, are fetched again.
+    const auto staged = Layout{world.root}.staging() / L"0.2.0";
+    write(staged / L"about.txt", "altered");
+    world.server.failure = HttpFailure::none;
+    CHECK(world.download().state == State::ready && world.server.requests == 1);
+    CHECK(read(staged / L"about.txt") == "0.2.0");
+    fs::remove(staged / L"files.list");
+    CHECK(world.download().state == State::ready && world.server.requests == 2);
+    // A newer release replaces what was staged.
+    world.publishRelease(L"0.3.0", "healthy", 101);
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready && !fs::exists(staged));
+    CHECK(world.apply().state == State::completed && world.current() == L"0.3.0");
+}
+
 void failedDownloads() {
     World world("download");
     world.publishRelease(L"0.2.0", "healthy");
@@ -477,12 +583,14 @@ void failedDownloads() {
     // Killed during the download or the unpacking: the next run starts over.
     for (const char* point : {"download", "extract", "verify"}) {
         bool crashed = false;
+        fs::remove_all(staged); // What an earlier download left would be used as it is.
         try { world.download(crashAt(point)); } catch (const Crash&) { crashed = true; }
         CHECK(crashed);
         CHECK(world.apply().state == State::failed && world.current() == L"0.1.0");
         CHECK(world.download().state == State::ready);
     }
     // A write that fails while unpacking.
+    fs::remove_all(staged);
     CHECK(world.download([&](const char* point) {
         if (std::string_view(point) == "extract") write(staged / L"Luardex.exe", "in the way");
     }).state == State::failed && clean());
@@ -649,6 +757,10 @@ void startingFromTheRoot() {
     // A recovery that could not finish: only the version it returns to is started.
     world.install(L"0.2.0", "healthy");
     CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+    CHECK(writeRecord(layout.transactionState(), {{"step", L"health-checking"}, {"ran", L"1"}}));
+    CHECK(settingsRestorePending(layout) && !settingsRestorePending(layout, true));
+    CHECK(writeRecord(layout.transactionState(), {{"step", L"completed"}, {"ran", L"1"}}));
+    CHECK(!settingsRestorePending(layout));
     CHECK(transaction(L"health-checking")); // The stand-in updater leaves it as it is.
     CHECK(run(L"") == 0 && fs::exists(recovered));
     CHECK(runningVersion() == L"0.1.0");
@@ -674,9 +786,12 @@ int wmain(int argc, wchar_t** argv) {
     updatingAndBack();
     unhealthyVersions();
     interruptions();
+    blockedRollbackRecord();
+    checkingAgainWhenReady();
     failedDownloads();
     refusedApplies();
     hostileFiles();
+    incompleteSnapshots();
     startingFromTheRoot();
     std::printf("%d failure(s)\n", test::failures);
     return test::failures ? 1 : 0;

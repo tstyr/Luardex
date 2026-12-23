@@ -26,6 +26,7 @@ void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
+        askGridSources(); // Closing cancelled the file search.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -40,6 +41,7 @@ void App::showTool(Tool type) {
     endPluginSearch();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
     gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridCategorized=false;gridFileQuery.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");
@@ -92,6 +94,8 @@ void App::closeTool() {
     if(!tool||toolClosing)return;
     KillTimer(bar,searchTimer);
     endPluginSearch();
+    // Nobody will see what is still being searched.
+    if(!gridFileQuery.empty()){requestFiles({});gridFileQuery.clear();}
     endToolFade();
     endGridFade();
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
@@ -218,7 +222,7 @@ void App::buildTool() {
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
-    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
+    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     galleryButtons.clear();
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale),h=layoutUnits(height(area),dpi,cfg.uiScale);
@@ -246,10 +250,12 @@ void App::buildTool() {
         SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
+        nameControl(find,L"検索");
         toolChildren.push_back(find);
         toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         SetWindowSubclass(toolList,scrollSkin,0,0);
+        nameControl(toolList,L"検索結果");
         SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
         toolChildren.push_back(toolList);
         indexApps();fillResults();

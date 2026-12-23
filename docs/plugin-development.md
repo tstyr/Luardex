@@ -92,6 +92,20 @@ plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wst
 
 `search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
 
+### クイックアクション
+
+manifest の `quickActions` に ID と名前を書き、`quickAction` で実行します。[公開契約](plugin-protocol.md#クイックアクション)
+
+```cpp
+plugin.quickAction = [&](std::wstring_view id) {
+    if (id != L"reset") return luardex::ActionResult{false, L"この操作はありません"};
+    counter = 0;
+    return luardex::ActionResult{true, L"戻しました"};
+};
+```
+
+3 秒以内に返してください。CLI の `smoke --quick-action reset` は 1 回実行して結果を表示します（指定しなければ実行しません）。
+
 ### バックグラウンドで状態を更新する例
 
 ボタン操作から処理を 1 件渡し、完了した値だけを render が取得します。以下は標準ヘッダー `<atomic>`、`<condition_variable>`、`<thread>`、`<utility>` を追加する場合の例です。
