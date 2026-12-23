@@ -4,26 +4,46 @@
 
 namespace dx {
 namespace {
-constexpr int settingsHeader = 97;
+namespace frame=ui::settingsFrame;
 constexpr int settingsScrollRail = 14;
-constexpr int settingsFieldHeight = 35;
 constexpr int settingsFieldPadding = 10;
-constexpr int settingsSearchPadding = 28;
+constexpr int settingsSearchPadding = 30;
 constexpr wchar_t settingsSearchCue[] = L"設定を検索";
 constexpr UINT_PTR choiceRevealTimer=1;
 constexpr int choiceRevealMs=ui::segmentSlideMs;
 constexpr int choiceRowHeight=30;
 constexpr int choicePadding=5;
+// How a piece of text on a page is set: in a row, as an explanation, as the name of a group, or as
+// what a name stands at.
+enum class SettingsText {body,note,heading,value};
+constexpr wchar_t settingText[] = L"DesktopExtension.SettingText";
+
+bool isClass(HWND control,const wchar_t* name) {
+    wchar_t cls[32]{};
+    return GetClassNameW(control,cls,32)&&!lstrcmpiW(cls,name);
+}
+SettingsText textStyle(HWND control) {
+    const auto stored=reinterpret_cast<INT_PTR>(GetPropW(control,settingText));
+    return stored?static_cast<SettingsText>(stored-1):SettingsText::body;
+}
+
+static_assert(frame::fieldHeight==ui::controlHeight&&frame::navRow>=ui::hitTarget,
+    "the settings window uses the shared sizes");
 }
 
 struct App::SettingsPageBuilder {
     App& app;
     const HWND body=app.settingsBody.window;
+    using Kind=SettingsColumns;
 
-    HWND label(std::wstring_view text,bool muted=false,int id=0) {
+    HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
         const std::wstring value(text);
-        const auto control=app.child(body,L"STATIC",value.c_str(),id,0,0,1,1,SS_LEFT|SS_NOPREFIX);
-        if(control)SetWindowSubclass(control,settingLabelSkin,muted?1:0,reinterpret_cast<DWORD_PTR>(&app));
+        const auto control=app.child(body,L"STATIC",value.c_str(),id,0,0,1,1,
+            (style==SettingsText::value?SS_RIGHT:SS_LEFT)|SS_NOPREFIX);
+        if(control){
+            SetPropW(control,settingText,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(style)+1));
+            SetWindowSubclass(control,settingLabelSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+        }
         return control;
     }
 
@@ -32,44 +52,73 @@ struct App::SettingsPageBuilder {
         return app.button(body,value.c_str(),setting+id,0,0,1);
     }
 
-    void add(int height,SettingsColumns columns,bool grouped,std::initializer_list<HWND> controls) {
-        app.settingsRows.push_back({controls,height,columns,grouped});
+    // height: the least height in DIPs, 0 for the usual one.
+    void add(Kind columns,std::vector<HWND> controls,bool grouped=true,int height=0) {
+        app.settingsRows.push_back({std::move(controls),height,columns,grouped});
     }
 
     void group(const wchar_t* name) {
-        add(35,SettingsColumns::single,false,{label(name,true)});
+        add(Kind::title,{label(name,SettingsText::heading)},false);
+    }
+    // Ends the card, so that the next row of the same group starts its own.
+    void card() {
+        if(!app.settingsRows.empty()&&app.settingsRows.back().grouped)add(Kind::gap,{},false);
+    }
+    void footnote(std::wstring_view value) {
+        add(Kind::footnote,{label(value,SettingsText::note)},false);
+    }
+    void text(std::wstring_view value,std::wstring_view under={},int id=0,int height=0,
+        SettingsText style=SettingsText::body) {
+        std::vector<HWND> controls{label(value,style,id)};
+        if(!under.empty())controls.push_back(label(under,SettingsText::note));
+        add(Kind::text,std::move(controls),true,height);
+    }
+    void value(const wchar_t* name,std::wstring_view what) {
+        const auto caption=label(name);
+        add(Kind::value,{caption,label(what,SettingsText::value)});
     }
 
-    void note(std::wstring_view value,int height=43) {
-        add(height,SettingsColumns::single,true,{label(value,true)});
-    }
-
-    void change(const wchar_t* name,const wchar_t* caption,int id) {
+    HWND commandButton(std::wstring_view caption,int id) {
         auto control=action(caption,id);
         SetPropW(control,L"DesktopExtension.SettingCommand",reinterpret_cast<HANDLE>(1));
-        add(49,SettingsColumns::action,true,{label(name),control});
+        return control;
+    }
+    void command(const wchar_t* name,const wchar_t* caption,int id) {
+        const auto text=label(name);
+        add(Kind::command,{text,commandButton(caption,id)});
     }
 
     void choice(const wchar_t* name,std::wstring_view caption,int id) {
+        const auto text=label(name);
         auto control=action(caption,id);
         SetPropW(control,settingChoice,reinterpret_cast<HANDLE>(1));
-        add(49,id==appearanceFontChoice?SettingsColumns::wideAction:SettingsColumns::action,true,{label(name),control});
+        add(Kind::choice,{text,control});
     }
 
-    void toggle(const wchar_t* name,int id,bool active) {
+    void toggle(const wchar_t* name,int id,bool active,std::wstring_view under={}) {
+        const auto text=label(name);
         const auto caption=std::wstring(name)+(active?L" オン":L" オフ");
         auto control=action(caption,id);
         SetPropW(control,L"DesktopExtension.SettingToggle",reinterpret_cast<HANDLE>(1));
         if(active)SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1));
-        add(49,SettingsColumns::action,true,{label(name),control});
+        std::vector<HWND> controls{text,control};
+        if(!under.empty())controls.push_back(label(under,SettingsText::note));
+        add(Kind::toggle,std::move(controls));
     }
 
     HWND edit(const std::wstring& value,int id) {
         return app.child(body,L"EDIT",value.c_str(),setting+id,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     }
 
-    void segments(std::initializer_list<HWND> controls) {
+    void segments(const wchar_t* name,std::initializer_list<HWND> controls) {
+        const auto caption=label(name);
+        std::vector<HWND> added{caption};
         const auto row=controls.size()?*controls.begin():nullptr;
+        // The arguments are made before the name. It is read first all the same.
+        if(row){
+            const auto before=GetWindow(row,GW_HWNDPREV);
+            SetWindowPos(caption,before?before:HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+        }
         int place=0;
         for(const auto control:controls){
             ++place;
@@ -78,7 +127,8 @@ struct App::SettingsPageBuilder {
             if(GetPropW(control,L"DesktopExtension.SettingSelected"))
                 SetPropW(row,segmentChosen,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(place)));
         }
-        add(48,SettingsColumns::segmented,true,controls);
+        added.insert(added.end(),controls);
+        add(Kind::segmented,std::move(added));
     }
 
     HWND selected(const wchar_t* name,int id,bool active) {
@@ -88,12 +138,13 @@ struct App::SettingsPageBuilder {
     }
 
     void sliderRow(const wchar_t* name,int id,int low,int high,int value,const wchar_t* unit) {
+        const auto text=label(name);
         auto control=app.child(body,TRACKBAR_CLASSW,name,setting+id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(control,sliderSkin,0,reinterpret_cast<DWORD_PTR>(&app));
         nameControl(control,name);
         SendMessageW(control,TBM_SETRANGE,TRUE,MAKELPARAM(low,high));
         SendMessageW(control,TBM_SETPOS,TRUE,value);
-        add(48,SettingsColumns::slider,true,{label(name),control,label(std::to_wstring(value)+unit,true,setting+id+10)});
+        add(Kind::slider,{text,control,label(std::to_wstring(value)+unit,SettingsText::value,setting+id+10)});
     }
 
     void launcherSettings() {
@@ -102,100 +153,100 @@ struct App::SettingsPageBuilder {
         choice(L"格子の間隔",launcher::densityNames[app.cfg.launcherDensity],launcherDensitySetting);
         choice(L"開いたときの並び順",launcher::orderNames[app.cfg.launcherOrder],launcherOrderSetting);
         choice(L"表示位置",launcher::positionNames[app.cfg.launcherPosition],launcherPositionSetting);
+        group(L"大きさ");
         sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
         sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
         sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
         group(L"アプリ一覧の区分");
-        if(app.cfg.launcherOrder)note(L"開いたときの並び順が「名前順」のときだけ、区分に分けて表示します。");
         toggle(L"お気に入り",launcherPinnedSetting,app.cfg.launcherPinned);
         toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
         toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
         toggle(L"すべてのアプリ",launcherAllSetting,app.cfg.launcherAll);
-        change(L"アプリを開いた記録",L"消去",launcherForgetSetting);
+        if(app.cfg.launcherOrder)footnote(L"開いたときの並び順が「名前順」のときだけ、区分に分けて表示します。");
         group(L"動き");
         toggle(L"開閉アニメーション",launcherMotionSetting,app.cfg.launcherMotion);
         toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);
         sliderRow(L"アニメーション速度",launcherSpeedSetting,60,160,app.cfg.launcherSpeed,L"%");
         group(L"お気に入り");
-        change(L"保存したアプリ",L"一覧を開く",launcherFavoritesSetting);
+        command(L"保存したアプリ",L"一覧を開く",launcherFavoritesSetting);
+        group(L"履歴");
+        command(L"アプリを開いた記録",L"消去",launcherForgetSetting);
     }
 
     void general() {
         group(L"ランチャー");
-        change(L"アプリ・ファイル・設定",L"アプリ検索",1);
-        change(L"インストール済みアプリ",L"アプリ一覧",2);
+        command(L"アプリ・ファイル・設定",L"アプリ検索",1);
+        command(L"インストール済みアプリ",L"アプリ一覧",2);
         group(L"設定ファイル");
-        change(L"現在の設定を保存",L"エクスポート",3);
-        change(L"保存済みの設定を読み込む",L"インポート",4);
-        change(L"機能と外観",L"初期化する",5);
-        group(L"アプリの終了");
-        change(L"Luardex",L"終了",30);
+        command(L"現在の設定を保存",L"エクスポート",3);
+        command(L"保存済みの設定を読み込む",L"インポート",4);
+        group(L"終了と初期化");
+        command(L"Luardex",L"終了",30);
+        command(L"機能と外観",L"初期化する",5);
     }
 
     void appearance() {
         group(L"マテリアル");
-        add(102,SettingsColumns::equal,false,{selected(L"ガラス",6,app.cfg.glass),selected(L"ソフト半透明",7,!app.cfg.glass)});
-        group(L"カラーモード");
-        segments({selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
+        add(Kind::cards,{selected(L"ガラス",6,app.cfg.glass),selected(L"ソフト半透明",7,!app.cfg.glass)},false);
+        group(L"テーマ");
+        segments(L"カラーモード",{selected(L"ライト",8,!app.cfg.systemTheme&&app.cfg.light),
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
-        group(L"アクセントカラー");
         choice(L"アクセント",accentChoices[app.cfg.tint],appearanceAccentChoice);
-        group(L"壁紙連動");
         toggle(L"壁紙からアクセントを取得",58,app.cfg.wallAccent);
-        group(L"サイズと形状");
+        group(L"文字と大きさ");
+        const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
+        choice(L"表示フォント",face,appearanceFontChoice);
         choice(L"インターフェイス倍率",std::to_wstring(app.cfg.uiScale)+L"%",appearanceScaleChoice);
+        group(L"形状と素材");
         sliderRow(L"角丸",60,16,32,app.cfg.corner,L" DIP");
         sliderRow(L"モジュールの余白",61,6,16,app.cfg.spacing,L" DIP");
         sliderRow(L"素材の不透明度",62,75,100,app.cfg.surfaceOpacity,L"%");
         group(L"アニメーション");
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
-        group(L"フォント");
-        const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
-        choice(L"表示フォント",face,appearanceFontChoice);
     }
 
     void bar() {
+        group(L"表示する項目");
+        toggle(L"Windows の追加時計を表示",63,app.cfg.showAdditionalClocks);
+        toggle(L"常駐アプリを表示",64,app.cfg.showTrayApps);
         group(L"配置");
         toggle(L"画面上端の作業領域を確保",11,app.cfg.reserveTop);
-        group(L"時計");
-        toggle(L"Windows の追加時計を表示",63,app.cfg.showAdditionalClocks);
-        group(L"通知領域");
-        toggle(L"常駐アプリを表示",64,app.cfg.showTrayApps);
         group(L"モジュール順");
         app.toolList=app.child(body,L"LISTBOX",L"モジュール順",setting+92,0,0,1,1,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         for(auto id:app.cfg.modules)SendMessageW(app.toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[id-1]));
-        add(168,SettingsColumns::single,true,{app.toolList});
-        add(48,SettingsColumns::equal,true,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
+        add(Kind::single,{app.toolList},true,180);
+        add(Kind::buttons,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
     }
 
     void dock() {
-        group(L"表示方法");
-        segments({selected(L"重なりで自動非表示",16,!app.cfg.dockAlways),selected(L"常時表示",17,app.cfg.dockAlways)});
+        group(L"表示");
+        segments(L"表示方法",{selected(L"重なりで自動非表示",16,!app.cfg.dockAlways),selected(L"常時表示",17,app.cfg.dockAlways)});
         toggle(L"下端のバーを表示",dockIndicatorSetting,app.cfg.dockIndicator);
-        note(L"アイコンの右クリックメニューからピン留めを変更できます。");
+        footnote(L"アイコンの右クリックメニューからピン留めを変更できます。");
         group(L"作業領域");
         toggle(L"Dock の表示中は作業領域を確保",65,app.cfg.dockWorkArea);
-        note(L"最大化したウィンドウが Dock を避けます。標準タスクバーを隠している間は「自動的に隠す」に切り替えて下端の余白をなくし、終了時に戻します。",50);
+        footnote(L"最大化したウィンドウが Dock を避けます。標準タスクバーを隠している間は「自動的に隠す」に切り替えて下端の余白をなくし、終了時に戻します。");
     }
 
     void wallpaper() {
         group(L"壁紙ライブラリ");
-        add(48,SettingsColumns::equal,true,{action(L"壁紙を追加",18),action(L"動画を終了",19)});
+        add(Kind::buttons,{action(L"壁紙を追加",18),action(L"動画を終了",19)});
         app.galleryGrid();
-        if(app.galleryButtons.empty())note(L"壁紙を追加すると、ここにサムネイルが表示されます。",68);
-        else app.settingsRows.push_back({app.galleryButtons,112,SettingsColumns::gallery,true});
-        add(49,SettingsColumns::equal,true,{action(L"前のページ",53),action(L"次のページ",54),action(L"お気に入り",55),action(L"適用",56)});
+        if(app.galleryButtons.empty())text(L"壁紙を追加すると、ここにサムネイルが表示されます。",{},0,96,SettingsText::note);
+        else add(Kind::gallery,app.galleryButtons);
+        add(Kind::buttons,{action(L"前のページ",53),action(L"次のページ",54),action(L"お気に入り",55),action(L"適用",56)});
         group(L"動画再生");
         toggle(L"動画の省電力モード",20,app.cfg.saver);
-        note(L"既定では通常作業中と最大化中も再生し、全画面ゲームで停止します。",50);
-        change(L"ゲームの判定",L"ルールを保存",21);
-        note(L"全画面で停止する実行ファイル名",32);
+        footnote(L"既定では通常作業中と最大化中も再生し、全画面ゲームで停止します。");
+        group(L"全画面ゲーム");
+        const auto stopping=label(L"全画面で停止する実行ファイル名");
         app.gameEdit=edit(app.cfg.game,94);
-        add(43,SettingsColumns::single,true,{app.gameEdit});
-        note(L"全画面でも再生を続ける実行ファイル名",32);
+        add(Kind::stacked,{stopping,app.gameEdit});
+        const auto keeping=label(L"全画面でも再生を続ける実行ファイル名");
         app.ruleEdit=edit(app.cfg.keepPlaying,95);
-        add(43,SettingsColumns::single,true,{app.ruleEdit});
+        add(Kind::stacked,{keeping,app.ruleEdit});
+        command(L"ゲームの判定",L"ルールを保存",21);
     }
 
     void widgets() {
@@ -203,93 +254,96 @@ struct App::SettingsPageBuilder {
         toggle(L"日付・時計",32,app.cfg.clockWidget);
         toggle(L"システム情報",33,app.cfg.statsWidget);
         toggle(L"天気",34,app.cfg.weatherWidget);
-        group(L"マテリアルと位置");
+        group(L"見た目と位置");
         toggle(L"背景透過型",35,app.cfg.widgetTransparent);
-        segments({selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
+        segments(L"位置",{selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
             selected(L"左上",38,app.cfg.widgetCorner==2),selected(L"右上",39,app.cfg.widgetCorner==3)});
-        add(48,SettingsColumns::equal,true,{label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%"),action(L"下げる",40),action(L"上げる",41)});
+        const auto opacity=label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%");
+        add(Kind::named,{opacity,action(L"下げる",40),action(L"上げる",41)});
     }
 
     void media() {
         group(L"トップバー");
         toggle(L"メディア情報を表示",22,app.cfg.showMedia);
-        note(L"Windows のシステムメディア制御に対応するアプリの再生情報を表示します。",52);
+        footnote(L"Windows のシステムメディア制御に対応するアプリの再生情報を表示します。");
     }
 
     void notifications() {
         group(L"通知センター");
         toggle(L"Windows の通知と連携",23,app.cfg.notificationAccess);
         toggle(L"トップバーに通知を表示",31,app.cfg.showNotifications);
-        change(L"標準の通知・バナー",L"Windows 設定",24);
+        command(L"標準の通知・バナー",L"Windows 設定",24);
         group(L"履歴");
         toggle(L"永続履歴を保存",46,app.cfg.persistNotices);
-        note(L"保存した通知履歴は、この Windows ユーザーで復号できる形式で暗号化します。",52);
+        footnote(L"保存した通知履歴は、この Windows ユーザーで復号できる形式で暗号化します。");
     }
 
     void weather() {
         group(L"予報地点");
-        note(L"市区町村を入力すると、Open-Meteo で検索します。",41);
         app.cityEdit=edit(app.cfg.city,96);
-        add(49,SettingsColumns::action,true,{app.cityEdit,action(L"保存して更新",42)});
-        note(app.forecast.current.empty()?(app.forecast.busy?L"取得中":L"現在の天気は未取得"):app.forecast.place+L"  "+app.forecast.current);
-        if(!app.forecast.updated.empty())note((app.forecast.stale?L"前回の取得  ":L"観測時刻  ")+app.forecast.updated);
+        add(Kind::field,{app.cityEdit,action(L"保存して更新",42)});
+        value(L"現在の天気",app.forecast.current.empty()?std::wstring(app.forecast.busy?L"取得中":L"未取得"):
+            app.forecast.place+L"  "+app.forecast.current);
+        if(!app.forecast.updated.empty())value(app.forecast.stale?L"前回の取得":L"観測時刻",app.forecast.updated);
+        footnote(L"市区町村を入力すると、Open-Meteo で検索します。");
         group(L"表示と出典");
         toggle(L"トップバーに表示",43,app.cfg.weatherBar);
         toggle(L"ウィジェットに表示",34,app.cfg.weatherWidget);
-        add(48,SettingsColumns::equal,true,{action(L"Open-Meteo",44),action(L"データライセンス",45)});
+        add(Kind::buttons,{action(L"Open-Meteo",44),action(L"データライセンス",45)});
     }
 
     void monitor() {
         group(L"システム情報");
         toggle(L"CPU と RAM をトップバーに表示",25,app.cfg.showMetrics);
-        note(L"CPU とメモリの使用率は Windows から取得します。");
+        footnote(L"CPU とメモリの使用率は Windows から取得します。");
     }
 
     void shortcuts() {
         group(L"キーボード操作");
-        note(L"アプリ検索　　Ctrl + Alt + Space");
-        note(L"アプリ一覧　　矢印で移動、Enter で開く、Ctrl + F で検索、Esc で戻る・閉じる");
-        note(L"タスクバー復旧　　Ctrl + Alt + Shift + F12");
-        note(L"タスクバーを隠す　　Ctrl + Alt + Shift + F11");
+        value(L"アプリ検索",L"Ctrl + Alt + Space");
+        text(L"アプリ一覧",L"矢印で移動、Enter で開く、Ctrl + F で検索、Esc で戻る・閉じる");
+        value(L"タスクバー復旧",L"Ctrl + Alt + Shift + F12");
+        value(L"タスクバーを隠す",L"Ctrl + Alt + Shift + F11");
     }
 
     void performance() {
         group(L"動画壁紙");
         toggle(L"動画の省電力モード",20,app.cfg.saver);
-        note(L"停止中はフレーム転送を止めます。省電力モードでは最大化中も停止します。",56);
+        footnote(L"停止中はフレーム転送を止めます。省電力モードでは最大化中も停止します。");
     }
 
     void recovery() {
         group(L"標準タスクバー");
-        add(49,SettingsColumns::equal,true,{action(L"一時表示",26),action(L"隠す",27)});
+        const auto now=label(L"今すぐ切り替え");
+        add(Kind::named,{now,action(L"一時表示",26),action(L"隠す",27)});
         toggle(L"起動時に標準タスクバーを隠す",28,app.cfg.hideTaskbar);
         app.restoreNote=app.trayRestore.status();
         if(app.restoreNote!=TaskbarRestore::Status::none){
-            note(app.trayRestore.waitingForSpace?L"タスクバー表示済み。作業領域の復旧を確認できません。":
-                L"タスクバーの表示を確認できません。",50);
-            note(app.trayRestore.remaining?L"復旧を再試行しています。":L"「一時表示」で復旧を再試行してください。");
+            text(app.trayRestore.waitingForSpace?L"タスクバー表示済み。作業領域の復旧を確認できません。":
+                L"タスクバーの表示を確認できません。",
+                app.trayRestore.remaining?L"復旧を再試行しています。":L"「一時表示」で復旧を再試行してください。");
         }
-        note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
+        value(L"緊急復旧",L"Ctrl + Alt + Shift + F12");
         group(L"診断");
-        change(L"ログと設定の保存先",L"フォルダーを開く",29);
+        command(L"ログと設定の保存先",L"フォルダーを開く",29);
     }
 
     void debug() {
         group(L"確認用ウィンドウ");
-        note(L"設定とは別のウィンドウで開きます。",32);
-        change(L"アニメーション確認",L"開く",debugAnimationSetting);
-        change(L"UI コンポーネント",L"開く",debugComponentsSetting);
-        change(L"プラグインの画面部品",L"開く",debugViewsSetting);
-        change(L"見た目エディタ",L"開く",debugAppearanceSetting);
+        command(L"アニメーション確認",L"開く",debugAnimationSetting);
+        command(L"UI コンポーネント",L"開く",debugComponentsSetting);
+        command(L"プラグインの画面部品",L"開く",debugViewsSetting);
+        command(L"見た目エディタ",L"開く",debugAppearanceSetting);
+        footnote(L"設定とは別のウィンドウで開きます。");
         group(L"デバッグメニュー");
-        note(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。",50);
-        change(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
+        command(L"トップバーのボタンとこのページ",L"非表示にする",debugHideSetting);
+        footnote(L"開発プロファイルでだけ表示されます。設定ウィンドウでもう一度コナミコマンドを入力しても非表示に戻せます。");
     }
 
     void about() {
         group(L"バージョン");
-        note(L"Luardex v" LUARDEX_VERSION_WIDE);
-        note(L"Windows 11 x64");
+        value(L"Luardex",L"v" LUARDEX_VERSION_WIDE);
+        value(L"対応する Windows",L"Windows 11 x64");
         updates();
     }
 
@@ -303,30 +357,28 @@ struct App::SettingsPageBuilder {
         if(running&&!app.updater&&!SetTimer(app.bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
         group(L"更新");
         if(!installed){
-            note(L"この版は自動で更新できません。インストーラーで入れた版で使えます。");
-            change(L"配布ページ",L"開く",updatePageSetting);
+            command(L"配布ページ",L"開く",updatePageSetting);
+            footnote(L"この版は自動で更新できません。インストーラーで入れた版で使えます。");
             return;
         }
         const auto preferences=update::loadPreferences(dataPath());
-        note(L"最新の版 "+(report.latest.empty()?std::wstring(L"未確認"):L"v"+report.latest)+
-            L"\n最終確認 "+checkedTime(report.checkedAt));
-        add(56,SettingsColumns::single,true,{label(app.updateProgressText(report),true,setting+updateProgressLabel)});
+        value(L"最新の版",report.latest.empty()?std::wstring(L"未確認"):L"v"+report.latest);
+        value(L"最終確認",checkedTime(report.checkedAt));
+        text(app.updateProgressText(report),{},setting+updateProgressLabel,56,SettingsText::note);
         const auto installedVersion=update::parseVersion(LUARDEX_VERSION_WIDE);
         const auto latest=update::parseVersion(report.latest);
         const bool newer=installedVersion&&latest&&update::compareVersions(*latest,*installedVersion)>0;
         if(running){
             if(report.state==State::downloading||report.state==State::checking)
-                change(L"実行中の処理",L"キャンセル",updateCancelSetting);
+                command(L"実行中の処理",L"キャンセル",updateCancelSetting);
         }else{
-            change(L"更新の確認",report.state==State::failed?L"再試行":L"確認する",updateCheckSetting);
+            command(L"更新の確認",report.state==State::failed?L"再試行":L"確認する",updateCheckSetting);
             if(newer&&report.installable){
-                if(report.state==State::ready)change(L"Luardex を終了して適用",L"適用する",updateApplySetting);
-                else change(L"新しい版の取得",L"ダウンロード",updateDownloadSetting);
+                if(report.state==State::ready)command(L"Luardex を終了して適用",L"適用する",updateApplySetting);
+                else command(L"新しい版の取得",L"ダウンロード",updateDownloadSetting);
             }
-            const auto previous=app.installedPreviousVersion();
-            if(!previous.empty())change((L"v"+previous+L" に戻す").c_str(),L"戻す",updateRollbackSetting);
         }
-        change(L"配布ページ",L"開く",updatePageSetting);
+        command(L"配布ページ",L"開く",updatePageSetting);
         if(!report.notes.empty()){
             group(L"リリースノート");
             releaseNotes(report.notes);
@@ -336,6 +388,12 @@ struct App::SettingsPageBuilder {
         toggle(L"起動時に更新を確認",updateStartupSetting,preferences.checkAtStartup);
         toggle(L"見つけた版を自動でダウンロード",updateAutoSetting,preferences.autoDownload);
         toggle(L"新しい版を通知",updateNotifySetting,preferences.notify);
+        // Going back is rare and undoes an update, so it comes last.
+        const auto previous=running?std::wstring{}:app.installedPreviousVersion();
+        if(!previous.empty()){
+            group(L"以前の版");
+            command((L"v"+previous+L" に戻す").c_str(),L"戻す",updateRollbackSetting);
+        }
     }
 
     static std::wstring checkedTime(long long seconds) {
@@ -369,13 +427,13 @@ struct App::SettingsPageBuilder {
             shown+=line;
             lines+=line.size()>45?2:1;
         }
-        if(at<notes.size()){shown+=L"\n…";++lines;}
-        note(shown,18+17*lines);
+        if(at<notes.size())shown+=L"\n…";
+        text(shown);
     }
 
     void pluginSettings(const PluginManifest& manifest) {
         const auto current=loadPluginValues(dataPath(),manifest);
-        if(current.recovered)note(L"設定の一部を既定値またはバックアップから復旧しました。",44);
+        if(current.recovered)text(L"設定の一部を既定値またはバックアップから復旧しました。",{},0,0,SettingsText::note);
         settingsFields(*manifest.settings,current.values);
     }
 
@@ -399,6 +457,8 @@ struct App::SettingsPageBuilder {
                     const auto index=SendMessageW(input,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
                     if(index>=0&&option==selected)SendMessageW(input,CB_SETCURSEL,index,0);
                 }
+                // The field, with the border of 3 px that Windows puts around it, is as high as the other controls.
+                SendMessageW(input,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),app.p(frame::fieldHeight)-6);
             }else if(const auto valueText=std::get_if<std::wstring>(&value)){
                 input=edit(*valueText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,field.maxLength,0);
@@ -408,9 +468,9 @@ struct App::SettingsPageBuilder {
                 input=edit(numberText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,48,0);
             }
-            add(49,SettingsColumns::action,true,{caption,input});
+            add(Kind::choice,{caption,input});
         }
-        add(49,SettingsColumns::equal,true,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
+        add(Kind::buttons,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
     }
 
     void pluginWidget(const std::wstring& plugin,const PluginWidget& widget) {
@@ -425,7 +485,7 @@ struct App::SettingsPageBuilder {
         toggle((widget.name+L"を表示").c_str(),pluginWidgetShow+row,placed->visible);
         if(!widget.settings)return;
         if(app.pluginEditId!=plugin||app.pluginEditWidget!=widget.id){
-            change(widget.name.c_str(),L"ウィジェットの設定",pluginWidgetEdit+row);
+            command(widget.name.c_str(),L"ウィジェットの設定",pluginWidgetEdit+row);
             return;
         }
         winrt::Windows::Data::Json::JsonObject stored;
@@ -435,11 +495,12 @@ struct App::SettingsPageBuilder {
 
     void plugins() {
         group(L"プラグイン");
-        note(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",50);
+        text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
+            SettingsText::note);
         app.pluginRows.clear();
         app.pluginWidgetRows.clear();
         if(app.safe){
-            note(L"セーフモードではプラグインを起動しません。",32);
+            text(L"セーフモードではプラグインを起動しません。");
             return;
         }
         const auto folder=pluginFolder();
@@ -455,8 +516,9 @@ struct App::SettingsPageBuilder {
         if(!found.empty()||!app.pluginFilter.empty()){
             const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
-            add(49,SettingsColumns::action,true,{field,action(L"絞り込む",pluginFilterApply)});
+            add(Kind::field,{field,action(L"絞り込む",pluginFilterApply)});
         }
+        // Each plugin has a card of its own, with everything that concerns it.
         const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
@@ -474,28 +536,31 @@ struct App::SettingsPageBuilder {
                         state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
                 }
             }
-            toggle(name.c_str(),pluginToggle+static_cast<int>(app.pluginRows.size()),on);
+            card();
             const int number=static_cast<int>(app.pluginRows.size());
             const int editId=pluginEdit+number;
+            toggle(name.c_str(),pluginToggle+number,on,state+L"\n"+id);
             app.pluginRows.push_back(id);
-            note(state+L"\n"+id,52);
             if(on&&app.plugins){
                 std::wstring figures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id)figures=describePluginUsage(usage);
-                add(52,SettingsColumns::single,true,{label(figures,true,setting+pluginUsageText+number)});
-                if(stopped)change(L"対象のプラグイン",L"再起動",pluginRestart+number);
-                else add(49,SettingsColumns::equal,true,{action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                text(figures,{},setting+pluginUsageText+number,52,SettingsText::note);
+                if(stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
+                else{
+                    const auto target=label(L"対象のプラグイン");
+                    add(Kind::named,{target,action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                }
                 // Measured only while this page is shown; the timer ends both when it is not.
                 app.plugins->setMonitoring(true);
                 SetTimer(app.bar,pluginUsageTimer,1000,nullptr);
             }
             if(manifest&&manifest->settings){
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
-                else change(name.c_str(),L"個別設定",editId);
+                else command(name.c_str(),L"個別設定",editId);
             }
             if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
             // One that is on has to be turned off first: its files are in use.
-            if(!on&&manifest)change(L"導入したファイル",L"削除",pluginRemove+number);
+            if(!on&&manifest)command(L"導入したファイル",L"削除",pluginRemove+number);
         };
         for(const auto& result:found)
             if(result.manifest&&matches(result.manifest->name,result.manifest->id))
@@ -503,18 +568,22 @@ struct App::SettingsPageBuilder {
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
         const bool none=app.pluginRows.empty();
-        if(!app.deskWidgets.empty())change(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
+        if(!app.deskWidgets.empty()){
+            card();
+            command(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
+        }
+        if(std::any_of(found.begin(),found.end(),[](const PluginManifestResult& result){return !result.manifest;}))card();
         for(const auto& result:found)
-            if(!result.manifest)note(result.folder.filename().wstring()+L"\n"+result.error,52);
-        if(found.empty())note(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。",50);
-        else if(none&&!app.pluginFilter.empty())note(L"一致するプラグインはありません。",32);
+            if(!result.manifest)text(result.folder.filename().wstring(),result.error);
+        if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
+        else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
         group(L"追加と削除");
-        change(L"パッケージ（.luardex-plugin）",L"追加",pluginAdd);
-        note(L"削除と入れ替えは、そのプラグインを無効にしてから行います。",32);
+        command(L"パッケージ（.luardex-plugin）",L"追加",pluginAdd);
+        footnote(L"削除と入れ替えは、そのプラグインを無効にしてから行います。");
         group(L"置き場所");
-        change(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
-        change(L"一覧の更新",L"再読み込み",pluginReload);
-        change(L"停止したプラグイン",L"再試行",pluginRetry);
+        command(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);
+        command(L"一覧の更新",L"再読み込み",pluginReload);
+        command(L"停止したプラグイン",L"再試行",pluginRetry);
     }
 };
 
@@ -523,6 +592,14 @@ void App::buildSettings() {
         return CreateWindowExW(WS_EX_CONTROLPARENT,settingsPaneClass,title,
             WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
     };
+    // The search field is above the list of pages, so it also comes first for the keyboard.
+    find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
+    toolChildren.push_back(find);
+    SendMessageW(find,EM_SETCUEBANNER,FALSE,reinterpret_cast<LPARAM>(settingsSearchCue));
+    // Zero margins keep typed text aligned with the custom-drawn cue.
+    SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
+    if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
+    nameControl(find,settingsSearchCue);
     settingsNav.window=makePane(L"カテゴリー");
     settingsBody.window=makePane(L"設定ページ");
     if(!settingsBody.window||!settingsNav.window)return;
@@ -535,17 +612,10 @@ void App::buildSettings() {
     if(pluginEditId.empty())pluginEditWidget.clear();
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
-    find=child(tool,L"EDIT",L"",setting+90,40,55,145,30,WS_TABSTOP|ES_AUTOHSCROLL);
-    toolChildren.push_back(find);
-    SendMessageW(find,EM_SETCUEBANNER,FALSE,reinterpret_cast<LPARAM>(settingsSearchCue));
-    // Zero margins keep typed text aligned with the custom-drawn cue.
-    SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
-    if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
-    nameControl(find,settingsSearchCue);
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
-    for(int i=0;i<settingsPageCount();++i)
-        settingsLinks.push_back(button(settingsNav.window,pages[static_cast<size_t>(i)],nav+i,0,0,1));
+    for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
+        settingsLinks.push_back(button(settingsNav.window,pages[static_cast<size_t>(place.page)],nav+place.page,0,0,1));
 
     SettingsPageBuilder builder{*this};
     switch(page){
@@ -574,7 +644,10 @@ void App::layoutSettings() {
     if(!tool||!settingsBody.window||!settingsNav.window||settingsLayout)return;
     settingsLayout=true;
     RECT toolArea{};GetClientRect(tool,&toolArea);
-    const int sidebar=p(settingsSidebar), header=p(settingsHeader);
+    const auto scale=[this](int value){return p(value);};
+    const auto grid=ui::settingsGrid(scale);
+    // Leave the window's native resize grips outside both clipped viewports.
+    const int sidebar=p(frame::sidebar), header=p(frame::header), grip=p(7), foot=p(10);
     // While buildTool() replaces the page nothing may paint early: a list would draw its frame at once.
     const UINT redraw=settingsBuilding?SWP_NOREDRAW:0;
     auto move=[redraw](HWND control,int x,int y,int w,int h) {
@@ -586,7 +659,7 @@ void App::layoutSettings() {
         if(!EqualRect(&previous,&next))SetWindowPos(control,nullptr,x,y,width(next),height(next),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|redraw);
     };
-    move(GetDlgItem(tool,setting+98),toolArea.right-p(45),p(11),p(32),p(32));
+    move(GetDlgItem(tool,setting+98),toolArea.right-p(40),p(12),p(frame::close),p(frame::close));
     // Keep the native EDIT one line tall and draw its padded frame in the parent.
     int lineHeight=p(20);
     if(const auto dc=GetDC(tool)){
@@ -596,15 +669,14 @@ void App::layoutSettings() {
         SelectObject(dc,previous);
         ReleaseDC(tool,dc);
     }
-    const auto moveEdit=[&](HWND control,int x,int top,int w,int leftPadding) {
-        move(control,x+leftPadding,top+(p(settingsFieldHeight)-lineHeight)/2,
-            w-leftPadding-p(settingsFieldPadding),lineHeight);
+    const auto placeEdit=[&](HWND control,const RECT& face,int leftPadding) {
+        move(control,face.left+leftPadding,face.top+(height(face)-lineHeight)/2,
+            width(face)-leftPadding-p(settingsFieldPadding),lineHeight);
     };
-    moveEdit(find,p(12),p(50),sidebar-p(11)-p(12),p(settingsSearchPadding));
-    // Leave the window's native resize grips outside both clipped viewports.
-    const int grip=p(7);
-    move(settingsNav.window,grip,header,sidebar-grip,toolArea.bottom-header-p(15));
-    move(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-p(13));
+    placeEdit(find,{p(frame::navEdge),p(frame::searchTop),sidebar-p(frame::navEdge),
+        p(frame::searchTop+frame::searchHeight)},p(settingsSearchPadding));
+    move(settingsNav.window,grip,p(frame::navTop),sidebar-grip,toolArea.bottom-p(frame::navTop)-foot);
+    move(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-foot);
     RECT navArea{},mainArea{};
     GetClientRect(settingsNav.window,&navArea);GetClientRect(settingsBody.window,&mainArea);
     auto& navigation=settingsNav;
@@ -614,46 +686,80 @@ void App::layoutSettings() {
         pane.scroll=std::clamp(pane.scroll,0,limit);
         if(pane.motion.target>limit)pane.motion={};
     };
-    navigation.extent=p(12)+static_cast<int>(settingsLinks.size())*p(35);
+    const auto places=ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap));
+    navigation.extent=places.empty()?0:places.back().top+p(frame::navRow)+p(4);
+    int selectedTop=-1;
+    for(const auto& place:places)if(place.page==page)selectedTop=place.top;
+    // A page that is newly chosen, as by a command or a search, is brought into view. Later the list stays
+    // where the user has scrolled it.
+    if(selectedTop>=0&&settingsPlate.page!=page){
+        navigation.scroll=std::min(navigation.scroll,selectedTop-p(2));
+        navigation.scroll=std::max(navigation.scroll,selectedTop+p(frame::navRow)+p(4)-height(navArea));
+    }
     clampScroll(navigation,height(navArea));
-    for(size_t i=0;i<settingsLinks.size();++i)
-        move(settingsLinks[i],p(9)-grip,p(4)+static_cast<int>(i)*p(35)-navigation.scroll,sidebar-p(23),p(33));
+    // The rows give the scroll bar its room only when there is one.
+    const int navWidth=sidebar-2*p(frame::navEdge)-(navigation.extent>height(navArea)?p(8):0);
+    for(size_t i=0;i<places.size()&&i<settingsLinks.size();++i)
+        move(settingsLinks[i],p(frame::navEdge)-grip,places[i].top-navigation.scroll,navWidth,p(frame::navRow));
+    moveSettingsPlate(selectedTop);
 
-    const int left=p(22), content=std::max(p(200),width(mainArea)-left*2-p(settingsScrollRail));
-    const ui::SettingsRowMetrics rowMetrics{p(102),p(150),p(420),p(8),p(5),p(9),p(4),p(8),p(102),p(210),p(57),
-        p(settingsFieldHeight)};
-    const auto layoutRow=[&](const SettingsRow& row) {
-        return ui::measureSettingsRow(row.columns,static_cast<int>(row.controls.size()),
-            row.grouped,content,p(row.height),rowMetrics);
+    const auto column=ui::settingsColumn(sidebar,toolArea.right,p(frame::margin),p(frame::contentWidest));
+    const int left=column.left-sidebar-1, content=column.width;
+    const auto fontOf=[this](HWND control) {
+        switch(textStyle(control)){
+        case SettingsText::note:return smallFont;
+        case SettingsText::heading:return headline;
+        default:return font;
+        }
     };
-    main.extent=p(26);
-    for(const auto& row:settingsRows)main.extent+=layoutRow(row).height();
+    const auto wantsOf=[&](const SettingsRow& row) {
+        std::vector<int> wants;
+        wants.reserve(row.controls.size());
+        for(const auto control:row.controls){
+            if(isClass(control,L"STATIC"))wants.push_back(static_cast<int>(ui::textSize(windowText(control),fontOf(control),0).cx)+p(2));
+            else if(isClass(control,L"BUTTON")){
+                wants.push_back(GetPropW(control,settingChoice)?p(settingFieldWidth):
+                    std::max(p(64),static_cast<int>(ui::textSize(windowText(control),font,0).cx)+p(24)));
+            }else wants.push_back(p(settingFieldWidth)); // A box or list of a plugin's own settings.
+        }
+        return wants;
+    };
+    std::vector<ui::SettingsRowPlan> plans;
+    std::vector<ui::SettingsStackRow> stacked;
+    plans.reserve(settingsRows.size());stacked.reserve(settingsRows.size());
+    for(const auto& row:settingsRows){
+        plans.push_back(ui::planSettingsRow({row.columns,p(row.height),wantsOf(row)},content,grid,
+            [&](size_t at,int room) {
+                const auto control=row.controls[at];
+                if(!isClass(control,L"STATIC"))return grid.control;
+                const auto text=windowText(control);
+                // An empty text still takes its line, so that what arrives later has a place.
+                return static_cast<int>(ui::textSize(text.empty()?L" ":text,fontOf(control),std::max(1,room)).cy);
+            }));
+        stacked.push_back({row.columns,row.grouped,plans.back().height});
+    }
+    const auto stack=ui::stackSettingsRows(stacked,grid);
+    main.extent=stack.extent;
     clampScroll(main,height(mainArea));
     main.sections.clear();main.rules.clear();
-    int y=p(4)-main.scroll;
-    bool inSection=false;
-    for(const auto& row:settingsRows) {
-        const auto layout=layoutRow(row);
-        const int totalHeight=layout.height();
-        if(row.grouped) {
-            if(!inSection)main.sections.push_back({left,y,left+content,y+totalHeight});
-            else{
-                main.sections.back().bottom=y+totalHeight;
-                main.rules.push_back({left+p(13),y,left+content-p(13),y+1});
-            }
-        }
-        inSection=row.grouped;
-        for(size_t i=0;i<row.controls.size();++i) {
+    for(const auto& span:stack.cards)
+        main.sections.push_back({left,span.from-main.scroll,left+content,span.to-main.scroll});
+    for(const int rule:stack.rules)
+        main.rules.push_back({left+grid.padX,rule-main.scroll,left+content-grid.padX,rule-main.scroll+1});
+    for(size_t r=0;r<settingsRows.size();++r){
+        const auto& row=settingsRows[r];
+        const int y=stack.tops[r]-main.scroll;
+        for(size_t i=0;i<row.controls.size();++i){
             const auto control=row.controls[i];
-            const bool framed=control==gameEdit||control==ruleEdit||control==cityEdit||control==pluginFilterEdit;
-            const auto cell=ui::settingsCell(layout,static_cast<int>(i),framed,rowMetrics);
-            if(framed)moveEdit(control,left+cell.x,y+cell.y,cell.width,p(settingsFieldPadding));
-            else move(control,left+cell.x,y+cell.y,cell.width,cell.height);
+            const auto& cell=plans[r].cells[i];
+            const RECT box{left+cell.x,y+cell.y,left+cell.x+cell.width,y+cell.y+cell.height};
+            if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsFieldPadding));
+            else move(control,box.left,box.top,width(box),height(box));
         }
-        y+=totalHeight;
     }
     settingsLayout=false;
     layoutSettingChoices();
+    updateSettingsHeaderRule();
     // Invalidating only a WS_CLIPCHILDREN pane would leave its controls unpainted.
     // Paint now: queued mouse input would otherwise delay WM_PAINT while the thumb is dragged.
     // While buildTool() replaces the page, it paints the whole window afterwards instead.
@@ -664,31 +770,76 @@ void App::layoutSettings() {
         RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 
+// The line under the header is there only while something of the page is above it.
+void App::updateSettingsHeaderRule() {
+    const bool wanted=settingsBody.scroll>0;
+    if(wanted==settingsHeaderRule)return;
+    settingsHeaderRule=wanted;
+    const RECT line{p(frame::sidebar)+1,p(frame::header)-1,32767,p(frame::header)};
+    InvalidateRect(tool,&line,FALSE);
+}
+
+// Where the plate behind the selected page is now, from the top of the list.
+double App::settingsPlateTop() const {
+    if(!settingsPlate.start)return settingsPlate.to;
+    const double progress=std::min(1.0,motionSince(settingsPlate.start)/static_cast<double>(ui::motion::change));
+    return settingsPlate.from+(settingsPlate.to-settingsPlate.from)*ui::ease(progress);
+}
+
+void App::moveSettingsPlate(int top) {
+    auto& plate=settingsPlate;
+    if(plate.page==page&&plate.to==top)return;
+    const bool turned=plate.page>=0&&plate.page!=page;
+    // A slide under way turns from where it is; a new size of the list moves the plate at once.
+    const double from=turned?settingsPlateTop():top;
+    plate={page,from,top,0};
+    if(turned&&animationsEnabled()&&SetTimer(bar,settingsPlateTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
+        plate.start=ticks();
+}
+
+void App::animateSettingsPlate() {
+    if(!settingsPlate.start||!settingsNav.window){KillTimer(bar,settingsPlateTimer);settingsPlate.start=0;return;}
+    if(motionSince(settingsPlate.start)>=ui::motion::change){KillTimer(bar,settingsPlateTimer);settingsPlate.start=0;}
+    RedrawWindow(settingsNav.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
+}
+
+// The part of the plate in a row of the list, or between two rows. row is in the coordinates of dc.
+void App::drawSettingsPlate(HDC dc,RECT row) const {
+    if(settingsPlate.page<0||settingsPlate.to<0)return;
+    const auto c=palette();
+    ui::card(dc,row,p(ui::controlRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(c.hover,c.accent,.14));
+}
+
 RECT App::settingsEditFrame(HWND edit) const {
     RECT frame{};
     GetWindowRect(edit,&frame);
     MapWindowPoints(HWND_DESKTOP,GetParent(edit),reinterpret_cast<POINT*>(&frame),2);
+    const int high=p(edit==find?frame::searchHeight:frame::fieldHeight);
     frame.left-=p(edit==find?settingsSearchPadding:settingsFieldPadding);
     frame.right+=p(settingsFieldPadding);
-    frame.top-=(p(settingsFieldHeight)-height(frame))/2;
-    frame.bottom=frame.top+p(settingsFieldHeight);
+    frame.top-=(high-height(frame))/2;
+    frame.bottom=frame.top+high;
     return frame;
 }
 
 void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
     if(!edit)return;
     const auto frame=settingsEditFrame(edit);
-    ui::card(dc,frame,p(8),c.base,GetFocus()==edit?c.focus:c.line);
+    ui::card(dc,frame,p(ui::controlRadius),c.base,GetFocus()==edit?c.focus:c.line);
     if(edit==find)
-        ui::icon(dc,Glyph::search,symbolAt(frame.left+p(8),frame.top+(height(frame)-p(15))/2,p(15)),c.quiet);
+        ui::icon(dc,Glyph::search,symbolAt(frame.left+p(9),frame.top+(height(frame)-p(15))/2,p(15)),c.quiet);
 }
 
 bool App::focusSettingsEditAt(HWND parent,POINT point) const {
-    for(auto edit:{find,gameEdit,ruleEdit,cityEdit,pluginFilterEdit}){
-        if(!edit||GetParent(edit)!=parent)continue;
+    const auto hit=[&](HWND edit) {
         const auto frame=settingsEditFrame(edit);
-        if(PtInRect(&frame,point)){SetFocus(edit);return true;}
-    }
+        if(!PtInRect(&frame,point))return false;
+        SetFocus(edit);
+        return true;
+    };
+    if(find&&GetParent(find)==parent)return hit(find);
+    for(auto child=GetWindow(parent,GW_CHILD);child;child=GetWindow(child,GW_HWNDNEXT))
+        if(isClass(child,L"EDIT")&&hit(child))return true;
     return false;
 }
 
@@ -730,6 +881,7 @@ void App::scrollSettings(SettingsPane& pane,int scroll) {
 
     for(auto& section:pane.sections)OffsetRect(&section,0,dy);
     for(auto& rule:pane.rules)OffsetRect(&rule,0,dy);
+    if(pane.window==settingsBody.window)updateSettingsHeaderRule();
     if(pane.window==settingsBody.window)layoutSettingChoices();
     RedrawWindow(pane.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|RDW_UPDATENOW);
     if(pane.window==settingsBody.window&&settingsChoicePopup.window)
@@ -804,10 +956,9 @@ void App::layoutSettingChoices() {
     GetClientRect(settingsBody.window,&pane);
     GetWindowRect(popup.anchor,&bounds);
     MapWindowPoints(HWND_DESKTOP,settingsBody.window,reinterpret_cast<POINT*>(&bounds),2);
-    const auto face=settingFieldFace(bounds,p(settingFieldWidth(GetDlgCtrlID(popup.anchor)-setting)),p(5));
     const int margin=p(3),padding=p(choicePadding);
     const ui::SettingsCell viewport{margin,margin,width(pane)-p(settingsScrollRail)-2*margin,height(pane)-2*margin};
-    const ui::SettingsCell anchor{face.left,face.top,width(face),height(face)};
+    const ui::SettingsCell anchor{bounds.left,bounds.top,width(bounds),height(bounds)};
     const bool opening=popup.placement.offset.height==0;
     if(opening){
         popup.placement=ui::placeSettingChoices(viewport,anchor,static_cast<int>(popup.options.size()),
@@ -1033,11 +1184,19 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
         RECT client{};GetClientRect(window,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             const auto background=window==settingsNav.window?c.sidebar:c.base;
+            const auto navTrack=settingsScrollTrack(pane);
             ui::fill(output,client,background);
-            for(const auto& section:pane.sections)if(RectVisible(output,&section))ui::card(output,section,p(11),c.card);
+            if(window==settingsNav.window&&settingsPlate.page>=0){
+                const int top=static_cast<int>(std::lround(settingsPlateTop()))-pane.scroll;
+                const int left=p(frame::navEdge)-p(7);
+                const int wide=p(frame::sidebar)-2*p(frame::navEdge)-(IsRectEmpty(&navTrack)?0:p(8));
+                drawSettingsPlate(output,{left,top,left+wide,top+p(frame::navRow)});
+            }
+            for(const auto& section:pane.sections)if(RectVisible(output,&section))ui::card(output,section,p(ui::groupRadius),c.card);
             for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,c.line);
             if(window==settingsBody.window)
-                for(auto edit:{gameEdit,ruleEdit,cityEdit,pluginFilterEdit})drawSettingsEdit(output,edit,c);
+                for(auto edit=GetWindow(window,GW_CHILD);edit;edit=GetWindow(edit,GW_HWNDNEXT))
+                    if(isClass(edit,L"EDIT"))drawSettingsEdit(output,edit,c);
             auto track=settingsScrollTrack(pane);
             if(!IsRectEmpty(&track)){
                 InflateRect(&track,-p(4),0);
@@ -1113,16 +1272,14 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
         const bool grouped=std::any_of(pane.sections.begin(),pane.sections.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;});
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,client,grouped?c.card:c.base);
-            auto area=client;
-            area.left+=app.p(5);area.right-=app.p(3);
+            const auto style=textStyle(hwnd);
             const auto text=windowText(hwnd);
-            const HFONT font=key?app.smallFont:app.font;
-            const int measured=ui::textSize(text,font,std::max(1,width(area))).cy;
-            if(measured<=app.p(25))surfaceText(output,text,area,font,key?c.quiet:c.text);
-            else{
-                area.top+=std::max(0,(height(area)-measured)/2);
-                ui::label(output,text,area,font,key?c.quiet:c.text,DT_WORDBREAK|DT_END_ELLIPSIS);
-            }
+            const HFONT font=style==SettingsText::note?app.smallFont:style==SettingsText::heading?app.headline:app.font;
+            const auto color=style==SettingsText::note||style==SettingsText::value?c.quiet:c.text;
+            const UINT align=(GetWindowLongPtrW(hwnd,GWL_STYLE)&SS_TYPEMASK)==SS_RIGHT?DT_RIGHT:DT_LEFT;
+            auto area=client;
+            area.top+=std::max(0,(height(area)-static_cast<int>(ui::textSize(text,font,std::max(1,width(area))).cy))/2);
+            ui::label(output,text,area,font,color,align|DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
         });
         EndPaint(hwnd,&ps);
         return 0;
@@ -1200,35 +1357,50 @@ void App::drawSettingToggle(const ButtonPaint& paint) {
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
     const bool enabled=GetPropW(paint.window,L"DesktopExtension.SettingOn")!=nullptr;
-    const int y=(height(r)-p(21))/2,x=r.right-p(51);
-    RECT toggleSpace{x-p(7),y-p(6),r.right-p(4),y+p(27)};
-    if(pressed||focused)ui::card(dc,toggleSpace,p(8),pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
+    // The window is larger than the switch: the ring of the focus stands around it.
+    const int y=(height(r)-p(20))/2,x=r.right-p(40);
+    const RECT toggleSpace{x-p(4),y-p(4),x+p(40),y+p(24)};
+    if(pressed||focused)ui::card(dc,toggleSpace,p(12),pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
     // 0 is off and 1 is on; it is in between while the knob slides.
     const double at=toggleSlide.start&&paint.id==setting+toggleSlide.id?
         ui::segmentPosition(toggleSlide.from,toggleSlide.to,motionSince(toggleSlide.start)):enabled?1.0:0.0;
     const auto onKnob=lightTheme()?c.card:c.base;
-    ui::card(dc,{x,y,x+p(38),y+p(21)},p(11),ui::mix(c.track,c.accent,at));
-    // Each end is rounded on its own, as it was before the slide, so a still toggle is unchanged at any scale.
-    const int knobOff=x+p(3),knobOn=x+p(19);
+    ui::card(dc,{x,y,x+p(36),y+p(20)},p(10),ui::mix(c.track,c.accent,at));
+    // Each end is rounded on its own, so a still switch is the same at any scale.
+    const int knobOff=x+p(2),knobOn=x+p(18);
     const int knob=knobOff+static_cast<int>(std::lround(at*(knobOn-knobOff)));
-    ui::card(dc,symbolAt(knob,y+p(3),p(15)),p(8),ui::mix(c.card,onKnob,at));
+    ui::card(dc,symbolAt(knob,y+p(2),p(16)),p(8),ui::mix(c.card,onKnob,at));
 }
 
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     const auto& c=paint.colors;
     const auto& r=paint.rect;
     auto dc=paint.dc;
-    const auto id=paint.id;
-    const auto& caption=paint.caption;
-    const auto& cardBox=paint.cardBox;
-    const auto tint=paint.tint;
-    const auto isHover=paint.hover;
-    const auto pressed=paint.pressed;
-    const auto focused=paint.focused;
-    if(selected||isHover||pressed||focused)
-        ui::card(dc,cardBox,p(7),selected?ui::mix(c.hover,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
-    ui::icon(dc,pageGlyphs[id-nav],symbolAt(p(12),(height(r)-p(17))/2,p(17)),selected?c.accent:c.quiet);
-    surfaceText(dc,caption,{p(40),0,r.right-p(7),r.bottom},font,tint);
+    const int at=paint.id-nav;
+    const bool system=highContrast();
+    const int radius=p(ui::controlRadius);
+    // Where this row is in the list, to draw its part of the plate, also while the plate is on its way.
+    int plate=height(r);
+    for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap)))
+        if(place.page==at&&GetParent(paint.window)==settingsNav.window)
+            plate=static_cast<int>(std::lround(settingsPlateTop()))-place.top;
+    if(GetParent(paint.window)!=settingsNav.window&&selected)plate=0; // The sample of the components window.
+    if(!selected&&(paint.hover||paint.pressed))ui::card(dc,r,radius,paint.pressed?c.raised:c.hover);
+    if(std::abs(plate)<height(r)){
+        const RECT shown{r.left,plate,r.right,plate+height(r)};
+        if(GetParent(paint.window)==settingsNav.window)drawSettingsPlate(dc,shown);
+        else ui::card(dc,shown,radius,ui::mix(c.hover,c.accent,.14));
+    }
+    if(paint.focused)ui::card(dc,r,radius,CLR_INVALID,c.focus);
+    const auto tintOf=ui::settingsTints[static_cast<size_t>(ui::settingsNavGroup(at))];
+    const bool inverted=system&&selected;
+    const COLORREF tile=system?(inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text):RGB(tintOf.red,tintOf.green,tintOf.blue);
+    const COLORREF sign=system?(inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar):RGB(255,255,255);
+    const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(8),y=(height(r)-size)/2;
+    ui::card(dc,symbolAt(x,y,size),p(6),tile);
+    ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(size-glyph)/2,y+(size-glyph)/2,glyph),sign);
+    surfaceText(dc,paint.caption,{x+size+p(10),0,r.right-p(6),r.bottom},font,
+        inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):paint.tint);
 }
 
 void App::drawSettingsBodyButton(const ButtonPaint& paint) {
@@ -1236,28 +1408,24 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     auto r=paint.rect;
     auto dc=paint.dc;
     const auto& caption=paint.caption;
-    const auto& cardBox=paint.cardBox;
     const auto tint=paint.tint;
     const auto isHover=paint.hover;
     const auto pressed=paint.pressed;
     const auto focused=paint.focused;
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
-    const bool command=GetPropW(paint.window,L"DesktopExtension.SettingCommand")!=nullptr;
     const bool choice=GetPropW(paint.window,settingChoice)!=nullptr;
     if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
-    if(command||choice){
-        const auto face=settingFieldFace(r,p(settingFieldWidth(paint.id-setting)),p(5));
-        const bool open=paint.window==settingsChoicePopup.anchor;
-        ui::card(dc,face,p(7),isHover||pressed||open?c.hover:c.raised,focused||open?c.focus:CLR_INVALID);
-        surfaceText(dc,caption,{face.left+p(10),face.top,face.right-p(23),face.bottom},smallFont,tint);
-        const auto glyph=choice?(open?Glyph::chevronUp:Glyph::chevronDown):Glyph::chevron;
-        const int size=p(choice?14:13);
-        ui::icon(dc,glyph,symbolAt(face.right-p(19),(height(r)-size)/2,size),c.quiet);
+    const bool open=choice&&paint.window==settingsChoicePopup.anchor;
+    const auto face=chosen?ui::mix(c.raised,c.accent,.10):isHover||pressed||open?c.hover:c.raised;
+    ui::card(dc,r,p(ui::controlRadius),face,focused||open?c.focus:highContrast()?c.line:ui::mix(face,c.line,.7));
+    if(choice){
+        surfaceText(dc,caption,{r.left+p(10),r.top,r.right-p(26),r.bottom},font,tint);
+        const int size=p(14);
+        ui::icon(dc,open?Glyph::chevronUp:Glyph::chevronDown,
+            symbolAt(r.right-p(22),r.top+(height(r)-size)/2,size),c.quiet);
         return;
     }
-    if(chosen||isHover||pressed||focused)
-        ui::card(dc,cardBox,p(7),chosen?ui::mix(c.raised,c.accent,.10):pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
-    r.left+=p(7);r.right-=p(7);
+    r.left+=p(6);r.right-=p(6);
     ui::label(dc,caption,r,font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 // Each segment draws its part of one track, and the part of the selection that is over it.
@@ -1270,16 +1438,18 @@ void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
     const int chosen=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row,segmentChosen)))-1;
     const double at=segmentSlide.start&&segmentSlide.row==row?
         ui::segmentPosition(segmentSlide.from,segmentSlide.to,motionSince(segmentSlide.start)):chosen;
-    const RECT track{-index*w,p(4),(count-index)*w,r.bottom-p(4)};
-    ui::card(dc,track,p(10),c.base,c.line);
-    const RECT inner{p(3),track.top+p(3),w-p(3),track.bottom-p(3)};
-    if(index!=chosen&&(paint.hover||paint.pressed))ui::card(dc,inner,p(7),paint.pressed?c.raised:c.hover);
+    const int edge=std::max(0,(height(r)-p(ui::controlHeight))/2);
+    const int outer=p(ui::controlRadius),ring=p(2),round=ui::innerRadius(outer,ring);
+    const RECT track{-index*w,edge,(count-index)*w,r.bottom-edge};
+    ui::card(dc,track,outer,c.base,c.line);
+    const RECT inner{ring,track.top+ring,w-ring,track.bottom-ring};
+    if(index!=chosen&&(paint.hover||paint.pressed))ui::card(dc,inner,round,paint.pressed?c.raised:c.hover);
     if(chosen>=0){
         const int left=static_cast<int>(std::lround((at-index)*w));
-        ui::card(dc,{left+inner.left,inner.top,left+inner.right,inner.bottom},p(7),
+        ui::card(dc,{left+inner.left,inner.top,left+inner.right,inner.bottom},round,
             lightTheme()?c.card:ui::mix(c.raised,c.accent,.14),ui::mix(c.line,c.accent,.55));
     }
-    if(paint.focused)ui::card(dc,inner,p(7),CLR_INVALID,c.focus);
+    if(paint.focused)ui::card(dc,inner,round,CLR_INVALID,c.focus);
     ui::label(dc,paint.caption,inner,font,index==chosen?c.accent:paint.tint,
         DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }

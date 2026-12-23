@@ -34,9 +34,15 @@ std::optional<RECT> App::launcherRoom() const {
 
 RECT App::toolPlacement(Tool type,const RECT& work) const {
     const bool settings=type==Tool::settings;
-    const int wide=settings?p(settingsSize.cx?settingsSize.cx:805):lp(type==Tool::search?668:cfg.launcherWidth);
-    const int tall=settings?p(settingsSize.cy?settingsSize.cy:687):lp(type==Tool::search?450:cfg.launcherHeight);
-    const int margin=settings?p(24):lp(24);
+    if(settings){
+        const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(work),height(work)},
+            [this](int value){return p(value);});
+        const int x=work.left+(width(work)-size.width)/2,y=work.top+(height(work)-size.height)/2;
+        return {x,y,x+size.width,y+size.height};
+    }
+    const int wide=lp(type==Tool::search?668:cfg.launcherWidth);
+    const int tall=lp(type==Tool::search?450:cfg.launcherHeight);
+    const int margin=lp(24);
     const int w=std::max(1,std::min(wide,width(work)-margin));
     int h=std::max(1,std::min(tall,height(work)-margin));
     const int x=work.left+(width(work)-w)/2;
@@ -102,8 +108,7 @@ void App::showTool(Tool type) {
     }
     toolFinal=toolPlacement(type,work);
     const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
-    crop(tool,w,h,type==Tool::settings?p(23):lp(ui::panelRadius));
-    BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
+    crop(tool,w,h,type==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius));
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
     // over 100 ms for the launcher. It stays hidden until its controls are in place.
@@ -112,11 +117,13 @@ void App::showTool(Tool type) {
         toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y+lp(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
-    }else if(fresh&&animations&&!cfg.reduceMotion){
-        toolStart=ticks();
-        SetLayeredWindowAttributes(tool,0,40,LWA_ALPHA);
-        SetWindowPos(tool,HWND_TOP,x,y+p(12),w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
-        SetTimer(bar,toolTimer,10,nullptr);
+    }else if(fresh&&settingsMotion()){
+        // The settings only fade in. Their content does not move: every control would be painted again for each step.
+        toolStart=ticks();toolAlphaFrom=255;
+        SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
+        SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
+        toolSurface.present(toolFinal,0);
+        if(!SetTimer(bar,toolTimer,10,nullptr)){toolStart=0;SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);}
     }else{
         toolStart=0;
         SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
@@ -144,24 +151,41 @@ void App::closeTool() {
     endSearchSources();
     endToolFade();
     endGridFade();
-    if(toolType==Tool::settings||!gridMotionEnabled()){DestroyWindow(tool);return;}
+    if(toolType==Tool::settings){
+        closeSettingChoices();
+        if(!IsWindowVisible(tool)||!settingsMotion()||exiting){DestroyWindow(tool);return;}
+        // A window that is still arriving leaves from where it is.
+        BYTE alpha=255;DWORD flags=0;
+        toolAlphaFrom=GetLayeredWindowAttributes(tool,nullptr,&alpha,&flags)&&(flags&LWA_ALPHA)?alpha:255;
+        endToolFade();
+        toolClosing=true;toolStart=ticks();
+        if(!SetTimer(bar,toolTimer,10,nullptr))DestroyWindow(tool);
+        return;
+    }
+    if(!gridMotionEnabled()){DestroyWindow(tool);return;}
     toolClosing=true;
     startLauncherMotion();
 }
 
+// The settings window arriving or leaving. The material behind it follows, or it would be an empty panel.
 void App::animateTool() {
     const FrameScope probe{*this};
     if(!tool||!toolStart){KillTimer(bar,toolTimer);return;}
-    const auto age=motionSince(toolStart);
-    const auto amount=ui::ease(static_cast<double>(age)/ui::fadeDuration);
-    const auto opacity=toolClosing?1-amount:amount;
-    SetLayeredWindowAttributes(tool,0,static_cast<BYTE>(opacity*255),LWA_ALPHA);
-    SetWindowPos(tool,nullptr,toolFinal.left,toolFinal.top+static_cast<int>((1-opacity)*p(12)),0,0,
-        SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
-    if(age>=ui::fadeDuration){
+    const int duration=toolClosing?ui::motion::close:ui::motion::open;
+    const double progress=std::min(1.0,motionSince(toolStart)/static_cast<double>(duration));
+    const double amount=ui::ease(progress);
+    const auto alpha=static_cast<BYTE>(std::lround(toolAlphaFrom*(toolClosing?1-amount:amount)));
+    SetLayeredWindowAttributes(tool,0,alpha,LWA_ALPHA);
+    toolSurface.present(toolFinal,alpha);
+    if(progress>=1){
         toolStart=0;KillTimer(bar,toolTimer);
         if(toolClosing)DestroyWindow(tool);
     }
+}
+
+// Motion of the whole window or page. Over Remote Desktop and in safe mode every change is immediate.
+bool App::settingsMotion() const {
+    return animationsEnabled()&&!safe&&!GetSystemMetrics(SM_REMOTESESSION);
 }
 
 void App::startLauncherMotion() {
@@ -206,7 +230,7 @@ void App::beginToolFade(int duration) {
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(!animations||cfg.reduceMotion)duration=0;
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
-    if(!toolFade.capture(tool,p(23))||!toolFade.show(1)){
+    if(!toolFade.capture(tool,p(ui::panelRadius))||!toolFade.show(1)){
         static bool reported;
         if(!std::exchange(reported,true))log(L"Settings transition image unavailable; drawing directly");
         endToolFade();
@@ -225,6 +249,8 @@ void App::startToolFade() {
     RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
     GdiFlush();
     if(toolFadeLength<=0){endToolFade();return;}
+    // Only what changes fades. The sidebar is already right, and the plate in it is on its way.
+    if(!IsRectEmpty(&toolFadeArea)){toolFade.limit(toolFadeArea);toolFade.show(1);}
     toolFadeStart=ticks();
     if(!SetTimer(bar,toolFadeTimer,10,nullptr))endToolFade();
 }
@@ -238,7 +264,7 @@ void App::animateToolFade() {
 
 void App::endToolFade() {
     KillTimer(bar,toolFadeTimer);
-    toolFadeStart=0;toolFadeLength=0;toolFadePending=false;
+    toolFadeStart=0;toolFadeLength=0;toolFadePending=false;toolFadeArea={};
     toolFade.reset();
 }
 
@@ -250,7 +276,15 @@ void App::buildTool() {
     // WM_SETREDRAW would clear WS_VISIBLE, and DWM would then show no window for a frame. Nothing
     // paints until the message loop runs, so the controls are replaced and then painted at once.
     const bool settings=toolType==Tool::settings&&IsWindowVisible(tool);
-    if(settings)beginToolFade(0);
+    if(settings){
+        // A new page crossfades; the same page built again appears in one frame.
+        const bool turning=settingsBuiltPage>=0&&page!=settingsBuiltPage&&settingsMotion();
+        beginToolFade(turning?ui::motion::change:0);
+        if(turning&&toolFadePending){
+            GetClientRect(tool,&toolFadeArea);
+            toolFadeArea.left=p(ui::settingsFrame::sidebar)+1;
+        }
+    }
     settingsBuilding=settings;
     for(auto* pane:{&settingsBody,&settingsNav}){
         if(pane->window)DestroyWindow(pane->window);
@@ -294,10 +328,8 @@ void App::buildTool() {
             syncSurface(tool);
         }
     }
-    RECT area{};GetClientRect(tool,&area);
-    const int w=layoutUnits(width(area),dpi,cfg.uiScale);
     // The launcher has no close button: Esc and a click elsewhere close it.
-    if(toolType==Tool::settings)toolChildren.push_back(button(tool,L"閉じる",setting+98,w-50,11,34,33));
+    if(toolType==Tool::settings)toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
     if(toolType==Tool::settings) {
         buildSettings();
         if(settingsBody.window){
@@ -337,13 +369,15 @@ void App::drawTool(HDC dc,RECT rect) {
     const auto& c=palette();
     if(toolType!=Tool::settings){drawLauncher(dc,rect);return;}
     ui::fill(dc,rect,c.base);
-    const int sidebar=p(settingsSidebar);
+    namespace frame=ui::settingsFrame;
+    const int sidebar=p(frame::sidebar),header=p(frame::header);
     ui::fill(dc,{0,0,sidebar,rect.bottom},c.sidebar);
     ui::fill(dc,{sidebar,p(1),sidebar+1,rect.bottom-p(1)},c.line);
-    ui::icon(dc,Glyph::settings,symbolAt(p(17),p(19),p(22)),c.accent);
-    surfaceText(dc,L"設定",{p(49),p(10),sidebar-p(13),p(48)},heading,c.text);
     drawSettingsEdit(dc,find,c);
-    surfaceText(dc,pages[page],{sidebar+p(23),p(19),rect.right-p(51),p(59)},hero,c.text);
+    // The title stands over the names in the cards below it.
+    const auto column=ui::settingsColumn(sidebar,rect.right,p(frame::margin),p(frame::contentWidest));
+    const int left=column.left+p(ui::space::l),right=column.left+column.width;
+    surfaceText(dc,pages[page],{left,p(20),std::min(right,static_cast<int>(rect.right)-p(48)),p(54)},hero,c.text);
     constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{
         L"設定を保存、復元、初期化します。",L"表面の素材と表示の密度を調整します。",L"カプセルに表示する情報を整理します。",
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
@@ -352,9 +386,9 @@ void App::drawTool(HDC dc,RECT rect) {
         L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。",
         L"動き、部品、見た目を確かめる開発用の機能です。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
-    surfaceText(dc,descriptions[page],{sidebar+p(23),p(61),rect.right-p(28),p(83)},smallFont,c.quiet);
-    ui::fill(dc,{sidebar+p(23),p(91),rect.right-p(24),p(91)+1},c.line);
-    ui::card(dc,rect,p(23),CLR_INVALID,c.line);
+    surfaceText(dc,descriptions[page],{left,p(56),right,p(76)},smallFont,c.quiet);
+    if(settingsBody.scroll>0)ui::fill(dc,{sidebar+1,header-1,rect.right,header},c.line);
+    ui::card(dc,rect,p(ui::panelRadius),CLR_INVALID,c.line);
 }
 
 HFONT App::launcherFont(HFONT normal) const {

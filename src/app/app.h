@@ -96,8 +96,8 @@ using ui::Glyph;
 using Palette=ui::Theme;
 inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
     Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,17> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::apps,Glyph::wallpaper,
-    Glyph::grid,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
+inline constexpr std::array<Glyph,17> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::dock,Glyph::wallpaper,
+    Glyph::widgets,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
     Glyph::plus,Glyph::grid,Glyph::bug};
 static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
 inline void fill(HDC dc, RECT rect, COLORREF color) {
@@ -181,7 +181,8 @@ bool composingLauncherText(HWND edit); // Whether an input method is still compo
 inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 }
-inline constexpr int settingsSidebar = 206;
+static_assert(ui::settingsNavOrder.size()==std::tuple_size_v<std::remove_cvref_t<decltype(pageGlyphs)>>,
+    "every settings page has a place in the sidebar");
 inline bool containsText(std::wstring_view text,std::wstring_view needle) {
     return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
         static_cast<int>(text.size()),needle.data(),static_cast<int>(needle.size()),nullptr,nullptr,nullptr,0)>=0;
@@ -231,6 +232,7 @@ private:
     unsigned long long toolFadeStart{};
     int toolFadeLength{};
     bool toolFadePending{};
+    RECT toolFadeArea{}; // Empty: the whole window fades. Only the settings limit it.
     void beginToolFade(int duration);
     void startToolFade();
     void animateToolFade();
@@ -311,6 +313,7 @@ private:
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
     ULONGLONG toolStart{};
+    BYTE toolAlphaFrom{255}; // Of the settings window when it began to close.
     RECT toolFinal{};
     struct DockUiState {
         // Rising and sinking run on the frame clock of App::animate(); nothing here means that it is at rest.
@@ -542,6 +545,14 @@ private:
     SIZE settingsSize{};
     int settingsBuiltPage{-1};
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
+    bool settingsHeaderRule{}; // The page is scrolled, so a line divides it from the header.
+    // The plate behind the selected page of the sidebar, and its way there from the one before.
+    struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{};} settingsPlate;
+    double settingsPlateTop() const;
+    void moveSettingsPlate(int top);
+    void animateSettingsPlate();
+    void drawSettingsPlate(HDC dc,RECT row) const;
+    void updateSettingsHeaderRule();
     void layoutSettings();
     void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
     void closeSettingChoices(bool restoreFocus=false);
@@ -1206,6 +1217,7 @@ private:
     bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();
+    bool settingsMotion() const;
     void settingsCommand(int id,int event);
     struct SettingsChange {
         bool changed{},rebuild{true};

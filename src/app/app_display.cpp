@@ -34,7 +34,7 @@ void App::syncSurface(HWND target) {
         }
     }
     else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings))
-        toolSurface.sync(tool,toolType==Tool::settings?p(25):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
+        toolSurface.sync(tool,toolType==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
             materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():BYTE{255});
 }
 
