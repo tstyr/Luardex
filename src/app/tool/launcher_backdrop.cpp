@@ -206,6 +206,21 @@ COLORREF backdropReadable(const BackdropTone& tone, COLORREF pixel) {
     return tone.base;
 }
 
+COLORREF backdropDot(COLORREF under, COLORREF text, double amount) {
+    constexpr double step = .04;
+    for (amount = std::clamp(amount, 0., 1.); amount < 1; amount += step)
+        if (const auto dot = ui::mix(under, text, amount); ui::contrast(dot, under) >= dotContrast + .02) return dot;
+    return text;
+}
+
+std::vector<std::wstring> backdropSources(const std::wstring& video, const std::wstring& system, const std::wstring& chosen) {
+    if (!video.empty()) return {video};
+    std::vector<std::wstring> sources;
+    if (!system.empty()) sources.push_back(system);
+    if (!chosen.empty() && chosen != system) sources.push_back(chosen);
+    return sources;
+}
+
 void blurBackdrop(BackdropPixels& pixels, int width, int height) {
     if (width <= 0 || height <= 0 || pixels.size() < static_cast<size_t>(width) * height) return;
     // Three boxes come close to a Gaussian curve. Its width is a part of the picture, whatever the size.
@@ -376,29 +391,47 @@ unsigned Backdrop::request(Request request) {
                         state->pending.reset();
                         number = state->latest;
                     }
-                    const auto file = asked.file.empty() ? systemWallpaper() : asked.file;
-                    smallSize = backdropSmallSize(asked.size);
-                    // A file that cannot be told from its next state is read every time.
-                    if (const auto identity = file.empty() ? std::wstring() : stampOf(file); !identity.empty())
-                        stamp = identity + L'|' + std::to_wstring(smallSize.cx) + L'x' + std::to_wstring(smallSize.cy);
-                    {
-                        std::lock_guard lock(state->mutex);
-                        if (!stamp.empty() && stamp == state->stamp) tiny = state->tiny;
-                    }
-                    bool fresh = false;
-                    if (tiny.empty() && !file.empty() && load(file, smallSize, tiny)) {
-                        blurBackdrop(tiny, smallSize.cx, smallSize.cy);
-                        fresh = true;
-                    }
                     Picture picture;
-                    if (tiny.size() == static_cast<size_t>(smallSize.cx) * smallSize.cy && !tiny.empty()) {
-                        auto toned = tiny;
-                        toneBackdrop(toned, asked.tone);
-                        picture.bitmap = canvas(asked.size.cx, asked.size.cy, &picture.pixels);
-                        if (picture.bitmap) {
-                            picture.size = asked.size;
-                            spreadBackdrop(toned, smallSize.cx, smallSize.cy, picture.pixels, asked.size.cx, asked.size.cy, asked.tone);
+                    auto trouble = BackdropTrouble::noWallpaper;
+                    bool fresh = false;
+                    try {
+                        smallSize = backdropSmallSize(asked.size);
+                        // Windows is asked every time: its wallpaper may have been changed outside the app.
+                        const auto sources = backdropSources(asked.video, asked.video.empty() ? systemWallpaper() : std::wstring(), asked.chosen);
+                        for (const auto& file : sources) {
+                            trouble = BackdropTrouble::unreadable;
+                            // A file that cannot be told from its next state is read every time.
+                            stamp.clear();
+                            if (const auto identity = stampOf(file); !identity.empty())
+                                stamp = identity + L'|' + std::to_wstring(smallSize.cx) + L'x' + std::to_wstring(smallSize.cy);
+                            {
+                                std::lock_guard lock(state->mutex);
+                                if (!stamp.empty() && stamp == state->stamp) tiny = state->tiny;
+                            }
+                            if (!tiny.empty()) break;
+                            if (load(file, smallSize, tiny)) {
+                                blurBackdrop(tiny, smallSize.cx, smallSize.cy);
+                                fresh = true;
+                                break;
+                            }
+                            tiny.clear();
                         }
+                        if (tiny.size() == static_cast<size_t>(smallSize.cx) * smallSize.cy && !tiny.empty()) {
+                            auto toned = tiny;
+                            toneBackdrop(toned, asked.tone);
+                            picture.bitmap = canvas(asked.size.cx, asked.size.cy, &picture.pixels);
+                            trouble = picture.bitmap ? BackdropTrouble::none : BackdropTrouble::noBitmap;
+                            if (picture.bitmap) {
+                                picture.size = asked.size;
+                                spreadBackdrop(toned, smallSize.cx, smallSize.cy, picture.pixels, asked.size.cx, asked.size.cy, asked.tone);
+                            }
+                        }
+                    } catch (...) {
+                        // Out of memory, most likely. The owner hears of it and stays with its plain colour.
+                        if (picture.bitmap) DeleteObject(picture.bitmap);
+                        picture = {};
+                        fresh = false;
+                        trouble = BackdropTrouble::failed;
                     }
                     std::lock_guard lock(state->mutex);
                     if (fresh && !stamp.empty()) { state->tiny = std::move(tiny); state->stamp = std::move(stamp); }
@@ -410,11 +443,17 @@ unsigned Backdrop::request(Request request) {
                     state->ready = picture;
                     state->readyNumber = number;
                     // Also without a picture: the owner then stays with its plain colour.
-                    PostMessageW(state->owner, state->message, number, 0);
+                    PostMessageW(state->owner, state->message, number, static_cast<LPARAM>(trouble));
                 }
             } catch (...) {
-                std::lock_guard lock(state->mutex);
-                state->pending.reset(); state->running = false;
+                // The thread could not join COM, or could not take the lock.
+                try {
+                    std::lock_guard lock(state->mutex);
+                    state->pending.reset(); state->running = false;
+                    if (state->owner) PostMessageW(state->owner, state->message, state->latest, static_cast<LPARAM>(BackdropTrouble::failed));
+                } catch (...) {
+                    // The lock itself failed: there is nobody left who could be told.
+                }
             }
             if (apartment) winrt::uninit_apartment();
         }).detach();

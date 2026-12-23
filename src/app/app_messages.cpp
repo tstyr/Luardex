@@ -63,6 +63,7 @@ void App::timer(UINT_PTR id) {
     switch(id) {
     case animationTimer:animate();break;
     case screenWarmTimer:warmScreenTiles();break;
+    case launcherRestTimer:restLauncherIcons();break;
     case gridBarTimer:
         KillTimer(bar,gridBarTimer);
         fadeGridBar(0);
@@ -584,7 +585,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){startToolFade();return 0;}
         break;
     case backdropReady:
-        if(hwnd==bar){showBackdrop(static_cast<unsigned>(w));return 0;}
+        if(hwnd==bar){showBackdrop(static_cast<unsigned>(w),static_cast<launcher::BackdropTrouble>(l));return 0;}
         break;
     case sharpIconsReady:
         if(hwnd==bar){showSharpIcons();return 0;}
@@ -834,9 +835,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
                 });
             }
-            if(tool&&toolType!=Tool::settings&&searchVisible()&&toolList)
-                InvalidateRect(toolList,nullptr,FALSE);
-            else if(tool&&toolType==Tool::apps)showGridImages(arrived);
+            takeGridImages(arrived);
         }
         return 0;
     case restoreMessage:if(hwnd==bar)taskbar(false);return 0;

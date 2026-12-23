@@ -162,6 +162,26 @@ void checkDrag() {
     require(releasePage(-.2,-2,4)==0&&releasePage(3.3,2,4)==3&&releasePage(.4,2,1)==0,"a release never leaves the pages");
     require(releaseSpeed(1.5,2,.5,.022)<=.022*.5+1e-12&&releaseSpeed(1.5,1,-.5,.022)>=-.022*.5-1e-12&&releaseSpeed(1,1,3,.022)==0,
         "the speed of a release is limited to what stops at the page");
+
+    // A press while the picture of a page is still on its way.
+    for(const int dpi:{96,144,192}){
+        const auto content=contentOf(1920,1080,dpi);
+        const auto pages=measurePages(measureScreen(content,dpi,false,1).area,dpi,screenIcon(40),100);
+        const auto second=pages.bounds(pages.first(1)+1);
+        const POINT middle{(second.left+second.right)/2,(second.top+second.bottom)/2};
+        const POINT edge{second.left+1,middle.y},beside{second.left-1,middle.y};
+        const int reach=MulDiv(pressNear,dpi,96);
+        require(pages.itemAt(1,middle)==pages.first(1)+1&&!pages.itemAt(1,beside)&&!pages.itemAt(1,{-5,-5}),"a point is on its tile or on none");
+        require(pressMeetsPicture(pages,1,middle,0,dpi)&&pressMeetsPicture(pages,1,middle,reach,dpi)&&pressMeetsPicture(pages,1,middle,-reach,dpi),
+            "a press on the middle of a tile counts when the picture has all but arrived");
+        require(!pressMeetsPicture(pages,1,middle,reach+1,dpi)&&!pressMeetsPicture(pages,1,middle,-pages.cellWidth,dpi)&&
+            !pressMeetsPicture(pages,1,middle,1920,dpi),"and not while the picture is still far from its place");
+        // At the edge of a tile the picture shows the room beside it, or the tile shows where the room is.
+        // The picture stands 3 pixels to the right of its place: the left edge of the tile shows room.
+        require(!pressMeetsPicture(pages,1,edge,3,dpi)&&!pressMeetsPicture(pages,1,beside,-3,dpi),"a press where picture and tiles differ is dropped");
+        require(pressMeetsPicture(pages,1,edge,-3,dpi)&&pressMeetsPicture(pages,1,beside,3,dpi),"and taken where they agree");
+        require(!pressMeetsPicture(pages,1,middle,std::nan(""),dpi),"a place that is not a number meets nothing");
+    }
 }
 
 void checkStrip() {
@@ -208,6 +228,34 @@ void checkBackdrop() {
     }
     require(backdropReadable(night,RGB(20,30,60))==RGB(20,30,60)&&backdropReadable(day,RGB(230,225,240))==RGB(230,225,240),
         "a colour that is readable stays as it is");
+
+    // The dots of the pages: on every ground that the picture can have, and on the card of a folder.
+    for(const auto& tone:{night,day}){
+        double least=100;
+        for(int r=0;r<256;r+=15)for(int g=0;g<256;g+=15)for(int b=0;b<256;b+=15){
+            const auto ground=backdropReadable(tone,RGB(r,g,b));
+            for(const double amount:{.4,.62,.7}){
+                const auto dot=backdropDot(ground,tone.text,amount);
+                least=std::min(least,dx::ui::contrast(dot,ground));
+                // Never past the text: the dot of the page on screen has that colour.
+                require(dx::ui::contrast(dot,ground)<=dx::ui::contrast(tone.text,ground)+.001,"a dot is no stronger than the text");
+            }
+        }
+        std::printf("dots: least contrast with the ground %.2f\n",least);
+        require(least>=dotContrast,"a dot can be told from any ground");
+        require(dx::ui::contrast(backdropDot(tone.base,tone.text,.4),tone.base)>=dotContrast,"a dot can be told from the card of a folder");
+    }
+    // Where the plain mix is enough, it stays.
+    require(backdropDot(RGB(0,0,0),RGB(255,255,255),.4)==dx::ui::mix(RGB(0,0,0),RGB(255,255,255),.4),"a dot that stands out keeps its colour");
+    require(dx::ui::contrast(dx::ui::mix(RGB(92,92,92),night.text,.4),RGB(92,92,92))<dotContrast&&
+        dx::ui::contrast(backdropDot(RGB(92,92,92),night.text,.4),RGB(92,92,92))>=dotContrast,"a dot on a bright ground is made stronger");
+
+    // Where the picture comes from.
+    const std::wstring video=L"v.mp4",system=L"w.jpg",chosen=L"c.png";
+    require(backdropSources(video,system,chosen)==std::vector<std::wstring>{video},"a video that the app shows is the wallpaper");
+    require(backdropSources({},system,chosen)==(std::vector<std::wstring>{system,chosen}),"the wallpaper of Windows comes before the one set in the app");
+    require(backdropSources({},{},chosen)==std::vector<std::wstring>{chosen},"the picture of the app where Windows names none");
+    require(backdropSources({},system,system)==std::vector<std::wstring>{system}&&backdropSources({},{},{}).empty(),"no source is tried twice");
 
     const int width=64,height=40,wide=320,tall=200;
     std::mt19937 random(7);
@@ -290,13 +338,14 @@ void checkWorker() {
     const auto owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,GetModuleHandleW(nullptr),nullptr);
     const UINT message=WM_APP+77;
     const BackdropTone night{RGB(32,34,40),RGB(241,243,246)};
-    // Waits for the answer to a request; false when none came in time.
+    // Waits for the answer to a request; false when none came in time. `told` is why it has no picture.
+    auto told=BackdropTrouble::none;
     const auto answered=[&](unsigned number){
         const auto until=GetTickCount64()+15000;
         while(GetTickCount64()<until){
             MSG msg{};
             while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){
-                if(msg.hwnd==owner&&msg.message==message&&msg.wParam==number)return true;
+                if(msg.hwnd==owner&&msg.message==message&&msg.wParam==number){told=static_cast<BackdropTrouble>(msg.lParam);return true;}
                 DispatchMessageW(&msg);
             }
             Sleep(5);
@@ -305,11 +354,11 @@ void checkWorker() {
     };
     {
         Backdrop backdrop;
-        require(backdrop.request({path,{320,200},night})==0,"nothing is asked for without an owner");
+        require(backdrop.request({path,{},{320,200},night})==0,"nothing is asked for without an owner");
         backdrop.attach(owner,message);
-        require(backdrop.request({path,{0,0},night})==0,"an empty screen asks for nothing");
-        const auto first=backdrop.request({path,{320,200},night});
-        require(first!=0&&answered(first),"the picture is announced");
+        require(backdrop.request({path,{},{0,0},night})==0,"an empty screen asks for nothing");
+        const auto first=backdrop.request({path,{},{320,200},night});
+        require(first!=0&&answered(first)&&told==BackdropTrouble::none,"the picture is announced");
         auto picture=backdrop.take(first);
         require(picture.bitmap&&picture.pixels&&picture.size.cx==320&&picture.size.cy==200,"the picture has the size of the screen");
         if(picture.pixels){
@@ -323,20 +372,21 @@ void checkWorker() {
         if(picture.bitmap)DeleteObject(picture.bitmap);
         require(!backdrop.take(first).bitmap,"a picture is handed out once");
         // Asked twice: only the later one is answered with a picture.
-        const auto second=backdrop.request({path,{200,120},night});
-        const auto third=backdrop.request({path,{240,160},night});
+        const auto second=backdrop.request({path,{},{200,120},night});
+        const auto third=backdrop.request({path,{},{240,160},night});
         require(third!=second&&answered(third),"a later request is answered");
         require(!backdrop.take(second).bitmap,"a request that was replaced gives no picture");
         picture=backdrop.take(third);
         require(picture.bitmap&&picture.size.cx==240,"the later request gives its own picture");
         if(picture.bitmap)DeleteObject(picture.bitmap);
         // Cancelled: whatever arrives is not handed out.
-        const auto fourth=backdrop.request({path,{320,200},night});
+        const auto fourth=backdrop.request({path,{},{320,200},night});
         backdrop.cancel();
         Sleep(300);
         require(!backdrop.take(fourth).bitmap,"a cancelled request gives no picture");
-        const auto missing=backdrop.request({path+L".none",{320,200},night});
+        const auto missing=backdrop.request({path+L".none",{},{320,200},night});
         require(missing!=0&&answered(missing)&&!backdrop.take(missing).bitmap,"a file that is not there is answered without a picture");
+        require(told==BackdropTrouble::unreadable,"the answer says that the file could not be read");
     }
     DestroyWindow(owner);
     DeleteFileW(path.c_str());

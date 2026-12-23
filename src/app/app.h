@@ -740,6 +740,7 @@ private:
     void turnGridTiles(size_t from);
     void queueGridImages();
     void showGridImages(const std::vector<std::wstring>& arrived);
+    void takeGridImages(const std::vector<std::wstring>& arrived);
     void scrollGrid(int offset,bool animate);
     void animateGridScroll();
     void showGridLocation(int offset,std::wstring query);
@@ -795,6 +796,10 @@ private:
     void closeLauncherScreen();
     ScreenPress takeScreenPress();
     void endScreenPress(bool settle=false);
+    // A press that met pictures on their way was dropped. The next press on a tile then comes as the second of
+    // a double click, and the button going up after a dropped press of the right button opens no menu.
+    bool screenPressDropped{},screenMenuDropped{};
+    bool settleScreenForPress(const MSG& msg,bool onPages);
     // The picture behind it. The large one lives only while the launcher is open.
     launcher::Backdrop backdropLoader;
     launcher::Backdrop::Picture backdropPicture;
@@ -804,7 +809,7 @@ private:
     launcher::BackdropTone backdropTone{};
     bool backdropWanted() const;
     void requestBackdrop();
-    void showBackdrop(unsigned number);
+    void showBackdrop(unsigned number,launcher::BackdropTrouble trouble);
     void dropBackdropPicture();
     void releaseBackdrop();
     ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
@@ -875,6 +880,18 @@ private:
     std::wstring sharpTarget;
     void showSharpIcons();
     void warmScreenTiles();
+    // The icons of the launcher that covers the screen, at the size of its tiles. When it has been closed for a
+    // while, only what its first page shows stays, and the icons that the app keeps at 128 pixels are let go.
+    launcher::IconShelf launcherShelf;
+    std::vector<launcher::IconShelf::Want> shelfRest;    // What the first page showed last.
+    std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
+    int shelfTileSide() const;
+    int shelfSmallSide() const;
+    size_t shelfBudget() const;
+    std::vector<launcher::IconShelf::Want> shelfWants(size_t first,size_t last) const;
+    void shelveLauncherIcons(const std::vector<std::wstring>& targets);
+    void askGridImagesLeft();
+    void restLauncherIcons();
     // The names under the icons, 13 DIP: between the small and the normal text of the app.
     struct ScreenLabel { HFONT face{},from{}; int size{}; } screenLabel;
     HFONT screenLabelFont();

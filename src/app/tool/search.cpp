@@ -365,7 +365,9 @@ void App::beginAppSearch() {
     stopGridScroll();
     endGridFade();
     endScreenPress();
-    const bool swap=leaveScreenContent(); // On the whole screen the pages fade away under the results.
+    // On the whole screen the pages fade away under the results. Not where a folder is being left for the
+    // search that found it: its card has its own way out, which goes on (leaveGridFolder).
+    const bool swap=!screenSwap.prepared&&leaveScreenContent();
     browserBounds=toolFinal;
     appSearch=true;
     gridWheelRemainder=0;
@@ -406,7 +408,9 @@ void App::fillResults() {
     if(!toolList||!find||toolClosing||composingLauncherText(find))return;
     const auto query=windowText(find);
     if(toolType==Tool::apps&&query.empty()){
-        const bool back=appSearch&&leaveScreenContent(false); // The pages return with a short fade.
+        // The pages return with a short fade. A folder that the search found opens instead, and has prepared
+        // its own arrival (openGridFolder).
+        const bool back=appSearch&&!screenSwap.prepared&&leaveScreenContent(false);
         if(appSearch)endAppSearch();
         filterGrid();
         if(back)enterScreenContent(1,1,std::nullopt,ui::motion::change);

@@ -53,7 +53,8 @@ inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
-inline constexpr UINT_PTR screenWarmTimer=26; // Paints the tiles of the pages beside the one on screen, a few at a time.
+inline constexpr UINT_PTR screenWarmTimer=27; // Paints the tiles of the pages beside the one on screen, a few at a time.
+inline constexpr UINT_PTR launcherRestTimer=28; // Once, some time after the launcher that covers the screen has closed.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.

@@ -7,6 +7,7 @@
 namespace dx {
 namespace {
 constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
+constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are let go.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
 constexpr int screenWarmPause=16;
@@ -160,6 +161,8 @@ void App::showGridPage(int sheet) {
     // The focus stays on a tile that can be seen, or goes back to the field.
     if(focus<gridButtons.size()&&focus>=visible)SetFocus(visible?gridButtons[visible-1]:find);
     gridBindingsDirty=false;
+    // What the launcher shows first when it opens: this stays when it has closed (restLauncherIcons).
+    if(gridFolders.empty()&&!appSearch&&gridOffset==0)shelfRest=shelfWants(0,gridPages.perPage());
     queueGridImages();
     updateGridDots();
     SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
@@ -346,8 +349,9 @@ void App::drawGridDot(const DRAWITEMSTRUCT& item) {
         const int size=lp(launcher::dotSize);
         const RECT dot{bounds.left+(width(bounds)-size)/2,bounds.top+(height(bounds)-size)/2,
             bounds.left+(width(bounds)-size)/2+size,bounds.top+(height(bounds)-size)/2+size};
-        // The page on screen in the colour of the text; the others stand back but can still be told from the ground.
-        ui::card(dc,dot,size/2,current?colors.text:ui::mix(under,colors.text,highContrast()?.7:hover?.62:.4));
+        // The page on screen in the colour of the text; the others stand back, but never so far that they
+        // cannot be told from the ground (launcher::dotContrast).
+        ui::card(dc,dot,size/2,current?colors.text:launcher::backdropDot(under,colors.text,highContrast()?.7:hover?.62:.4));
     });
 }
 
@@ -397,20 +401,54 @@ void App::endScreenPress(bool settle) {
     else endPageSlide();
 }
 
+// A press arrives while pictures move. They come to rest, and the press goes on to what it met: the field, the
+// dots and the buttons stand where they are seen. On the pages (`onPages`: a tile, or the ground between them)
+// the tiles are already those of the page that is on its way, so the press would act on something that is not
+// seen there. True then: the press is dropped. A page that has all but arrived takes the press
+// (launcher::pressMeetsPicture).
+bool App::settleScreenForPress(const MSG& msg,bool onPages) {
+    if(!pageSlide.active&&!screenSwap.active)return false;
+    bool meets=!onPages;
+    if(onPages&&!screenSwap.active&&!screenPress.dragging&&!pageSlide.strip.empty()&&gridViewport){
+        const double pitch=gridFolders.empty()?width(toolFinal):width(gridPages.grid);
+        POINT at=msg.pt;
+        ScreenToClient(gridViewport,&at);
+        meets=launcher::pressMeetsPicture(gridPages,gridOffset,at,(pageSlide.strip.target-pageSlide.strip.at.position)*pitch,
+            static_cast<int>(launcherScale()));
+    }
+    stopScreenMotion(true);
+    return !meets;
+}
+
 // Clicks on empty ground, and a hand that drags the pages. Tiles are buttons that take the mouse for themselves,
 // so all of this is seen before the message reaches its window.
 bool App::handleScreenMouse(const MSG& msg) {
     if(!launcherScreen()||!tool||toolClosing||gridMenuOpen)return false;
-    if(msg.message!=WM_LBUTTONDOWN&&msg.message!=WM_LBUTTONUP&&msg.message!=WM_MOUSEMOVE&&msg.message!=WM_LBUTTONDBLCLK)return false;
+    const bool right=msg.message==WM_RBUTTONDOWN||msg.message==WM_RBUTTONDBLCLK;
+    if(msg.message!=WM_LBUTTONDOWN&&msg.message!=WM_LBUTTONUP&&msg.message!=WM_MOUSEMOVE&&msg.message!=WM_LBUTTONDBLCLK&&
+        !right&&msg.message!=WM_RBUTTONUP)return false;
     if(msg.hwnd!=tool&&!IsChild(tool,msg.hwnd))return false;
     POINT at=msg.pt;
     ScreenToClient(tool,&at);
     const bool tile=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd)!=gridButtons.end();
     const bool ground=msg.hwnd==tool||msg.hwnd==gridViewport;
+    // The menu of a tile belongs to the app that is seen there. Windows opens it when the button goes up, by
+    // which time nothing moves any more: the press that was dropped is remembered until then.
+    if(right){screenMenuDropped=settleScreenForPress(msg,tile||ground);return screenMenuDropped;}
+    if(msg.message==WM_RBUTTONUP)return std::exchange(screenMenuDropped,false);
     if(msg.message==WM_LBUTTONDOWN||msg.message==WM_LBUTTONDBLCLK){
         endScreenPress();
-        // What is seen while pictures move is not where the tiles are: the first press only brings them to rest.
-        if(pageSlide.active||screenSwap.active){stopScreenMotion(true);return true;}
+        const bool again=std::exchange(screenPressDropped,false);
+        if(settleScreenForPress(msg,tile||ground)){screenPressDropped=true;return true;}
+        // Windows counts the press after a dropped one as the second of a double click, of which a button only
+        // tells its parent. The tile is pressed as by any first press. A double click that was not dropped stays
+        // one, so that two quick presses do not open an app twice.
+        if(tile&&again&&msg.message==WM_LBUTTONDBLCLK){
+            screenPress.held=true;screenPress.from=msg.hwnd;
+            screenPress.start=screenPress.last=msg.pt;screenPress.lastTime=msg.time;
+            SendMessageW(msg.hwnd,WM_LBUTTONDOWN,msg.wParam,msg.lParam);
+            return true;
+        }
         if(!tile&&!ground)return false;
         const auto chrome=launcherChrome();
         if(ground&&PtInRect(&chrome.field,at))return false; // The window gives the field the focus.
@@ -507,17 +545,35 @@ void App::requestBackdrop() {
     }
     backdropTone=tone;
     backdropLoader.attach(bar,backdropReady);
-    backdropAsked=backdropLoader.request({cfg.video.empty()?cfg.image:cfg.video,size,tone});
-    if(!backdropAsked)log(L"Launcher backdrop could not be requested; keeping the plain colour");
+    backdropAsked=backdropLoader.request({cfg.video,cfg.image,size,tone});
+    static bool reported;
+    if(!backdropAsked&&!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
 }
 
-void App::showBackdrop(unsigned number) {
+void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
+    // Each reason once: the launcher opens often, and the log names no file.
+    static bool reported[5];
+    const auto report=[&](launcher::BackdropTrouble why){
+        const auto at=static_cast<size_t>(why);
+        if(at>=std::size(reported)||std::exchange(reported[at],true))return;
+        switch(why){
+        case launcher::BackdropTrouble::unreadable:log(L"Launcher backdrop: the wallpaper could not be read; keeping the plain colour");break;
+        case launcher::BackdropTrouble::noBitmap:log(L"Launcher backdrop: no bitmap for the picture; keeping the plain colour");break;
+        case launcher::BackdropTrouble::failed:log(L"Launcher backdrop: making the picture failed; keeping the plain colour");break;
+        default:break; // Windows shows a plain colour itself.
+        }
+    };
+    report(trouble);
     if(!number||number!=backdropAsked)return; // Asked again since, or closed.
     auto picture=backdropLoader.take(number);
     if(!picture.bitmap)return;
     const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
-    if(!dc){DeleteObject(picture.bitmap);return;}
+    if(!dc){
+        if(fits)report(launcher::BackdropTrouble::noBitmap);
+        DeleteObject(picture.bitmap);
+        return;
+    }
     // A launcher that is already there keeps its look above the new one for a moment, and lets it through.
     const bool late=!launcherStarted&&launcherAlpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
         !pageSlide.active&&!screenSwap.active;
@@ -608,10 +664,17 @@ void App::clearScreenTiles() {
     sharpIcons.cancel();
 }
 
-// Icons have arrived: the tiles that show them, and the folders, which show the icons of others, are painted anew.
+// Icons have arrived: the tiles that show them, and the folders that show them among the icons of others, are
+// painted anew. A folder with none of them keeps its picture: painted again, it would lose the icons that have
+// made way for others since, on a page that shows more icons than are kept.
 void App::forgetScreenTiles(const std::vector<std::wstring>& targets) {
+    const auto has=[&](const std::wstring& target){return std::find(targets.begin(),targets.end(),target)!=targets.end();};
     for(auto tile=screenTiles.begin();tile!=screenTiles.end();){
-        const bool stale=tile->second.item.kind==AppKind::folder||std::find(targets.begin(),targets.end(),tile->first)!=targets.end();
+        bool stale=has(tile->first);
+        if(!stale&&tile->second.item.kind==AppKind::folder){
+            const auto group=gridFolderIcons.find(tile->first);
+            stale=group==gridFolderIcons.end()||std::any_of(group->second.begin(),group->second.end(),has);
+        }
         if(!stale){++tile;continue;}
         sharpAsked.erase(tile->first);
         DeleteObject(tile->second.bitmap);
@@ -620,12 +683,97 @@ void App::forgetScreenTiles(const std::vector<std::wstring>& targets) {
     if(launcherScreen()&&gridViewport)SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
 }
 
+// ---- The icons of the pages ----
+
+int App::shelfTileSide() const { return std::clamp(gridPages.icon,16,DockImages::keptSide); }
+// A folder shows up to nine icons on a tile of the size of an icon (drawLauncherIcon).
+int App::shelfSmallSide() const { return std::clamp((gridPages.icon-2*(gridPages.icon/9)-2*(gridPages.icon/18))/3,8,DockImages::keptSide); }
+// Room for the icons of four to five pages at the size of a tile: 3 MB at 100 %, 10 MB from 180 % on.
+size_t App::shelfBudget() const { return static_cast<size_t>(160)*shelfTileSide()*shelfTileSide()*4; }
+
+// What the items from `first` up to `last` show, and how large: their own icons, and those inside the folders.
+std::vector<launcher::IconShelf::Want> App::shelfWants(size_t first,size_t last) const {
+    std::vector<launcher::IconShelf::Want> wants;
+    const int tileSide=shelfTileSide(),smallSide=shelfSmallSide();
+    for(auto at=first;at<last&&at<gridMatches.size();++at){
+        const auto& item=gridMatches[at];
+        if(item.kind==AppKind::settings||item.kind==AppKind::plugin)continue; // They are drawn as symbols.
+        if(item.kind!=AppKind::folder)wants.push_back({item.target,tileSide});
+        else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
+            for(const auto& target:group->second)wants.push_back({target,smallSide});
+    }
+    return wants;
+}
+
+// Icons that the loaders have brought go from the 128 pixels of the app's own store to the size of a tile, and
+// leave that store: the Dock has taken what it shows before this.
+void App::shelveLauncherIcons(const std::vector<std::wstring>& targets) {
+    std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> taken;
+    {
+        std::lock_guard lock(index.mutex);
+        for(const auto& target:targets){
+            const auto found=index.images.find(target);
+            if(found==index.images.end())continue;
+            taken.emplace_back(target,found->second);
+            index.images.erase(found);
+            std::erase(index.cachedOrder,target);
+        }
+    }
+    const int side=shelfTileSide();
+    const auto budget=shelfBudget();
+    for(const auto& [target,picture]:taken)launcherShelf.put(target,picture,side,budget);
+}
+
+// The queue of the loaders takes 96 icons, and a page of folders shows more. When icons have arrived, those of
+// the page on screen that are still missing are asked for, each once (launcher::iconsToAsk).
+void App::askGridImagesLeft() {
+    if(!launcherScreen()||!gridViewport||appSearch||toolClosing)return;
+    const auto wants=shelfWants(gridFirst,gridFirst+visibleGrid.size());
+    std::lock_guard lock(index.mutex);
+    if(index.pending.size()>=96)return;
+    std::vector<std::wstring> wanted;
+    wanted.reserve(wants.size());
+    for(const auto& want:wants)
+        if(launcherShelf.side(want.target)<want.side&&!index.images.contains(want.target))wanted.push_back(want.target);
+    const auto next=launcher::iconsToAsk(wanted,gridImagesAsked,96-index.pending.size(),[&](const std::wstring& target){
+        return std::find(index.pending.begin(),index.pending.end(),target)!=index.pending.end();
+    });
+    if(next.empty())return;
+    for(const auto& target:next)index.pending.push_back(target);
+    index.work.notify_all();
+}
+
+// The launcher has been closed for a while. What its first page shows stays, the icons inside its folders as
+// small as they are drawn there; everything else is let go, here and in the store of the app, so that the app
+// at rest is no heavier for a launcher that shows three pages of icons at once. Opened again, the first page
+// is there at once and the pages beside it load as they did the first time.
+void App::restLauncherIcons() {
+    KillTimer(bar,launcherRestTimer);
+    if(cfg.launcherStyle!=launcher::styleScreen){
+        // The launcher in a window draws from the store of the app, as it always did.
+        if(!tool||toolType!=Tool::apps){launcherShelf.clear();shelfRest.clear();}
+        return;
+    }
+    std::unique_lock lock(index.mutex);
+    // Not while a window draws them, and not between the arrival of an icon and the Dock taking it.
+    if(tool||index.imagesPosted||!index.arrived.empty()||!index.pending.empty()){
+        lock.unlock();
+        SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
+        return;
+    }
+    index.images.clear();
+    index.cachedOrder.clear();
+    lock.unlock();
+    launcherShelf.keep(shelfRest);
+}
+
 // Icons at the size of the pages have been loaded. Each replaces the picture of its tile and is then let go.
 void App::showSharpIcons() {
     auto loaded=sharpIcons.take();
     if(!launcherScreen()||!gridViewport)return;
     for(const auto& icon:loaded){
-        if(!icon.image.pixels||icon.side!=gridPages.icon)continue;
+        // Compared with the size as the loader counts it: above its largest, an icon comes at the largest.
+        if(!icon.image.pixels||icon.side!=launcher::SharpIcons::sideFor(gridPages.icon))continue;
         const auto found=screenTiles.find(icon.target);
         if(found==screenTiles.end()||found->second.sharp)continue; // Given up since; it is asked for again when it is needed.
         const auto item=found->second.item;
@@ -727,7 +875,8 @@ std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
                     const auto box=moved(screenDots.box(at));
                     const int size=lp(launcher::dotSize);
                     const int left=box.left+(width(box)-size)/2,top=box.top+(height(box)-size)/2;
-                    ui::card(dc,{left,top,left+size,top+size},size/2,at==sheet?colors.text:ui::mix(launcherBackground(),colors.text,.4));
+                    ui::card(dc,{left,top,left+size,top+size},size/2,at==sheet?colors.text:
+                        launcher::backdropDot(launcherBackground(),colors.text,.4));
                 }
                 if(tiles)for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item){
                     auto bounds=gridPages.bounds(item);
@@ -823,9 +972,12 @@ void App::holdGridPages() {
     if(!gridMotionEnabled()||!openScreenStage())return; // Without motion the release alone decides.
     endScreenSwap(true);
     auto& slide=pageSlide;
+    // Pages that the wheel or a key had sent on their way while the button was down give their pictures back
+    // first: forgotten here, they would stay on the stage under the hand.
+    for(const auto& [sheet,layer]:slide.layers)screenStage.remove(layer);
+    slide.layers.clear();
     slide.strip.rest(gridOffset);
     slide.strip.surround(gridPages.pages());
-    slide.layers.clear();
     slide.active=true;
     if(!syncPageSlide()||!placePageSlide()||!screenStage.commit()){endPageSlide();return;}
     gridBlank=true;
@@ -1046,6 +1198,10 @@ void App::closeLauncherScreen() {
     if(tool)RemovePropW(tool,launcherNonRude);
     gridDots.clear();
     screenPress={};
+    screenPressDropped=screenMenuDropped=false;
+    gridImagesAsked.clear();
+    // A launcher that is opened again soon finds everything as it was.
+    if(launcherFull||launcherShelf.count())SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
     gridWheel.reset();
     screenKeep=SIZE_MAX;
     gridPages={};screenFolder={};screenDots={};

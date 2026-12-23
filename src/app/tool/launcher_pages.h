@@ -55,6 +55,12 @@ struct Pages {
         const int left = room.left + (cellWidth - tileWidth) / 2, top = room.top + (cellHeight - tileHeight) / 2;
         return {left, top, left + tileWidth, top + tileHeight};
     }
+    // The item of page `at` whose tile holds the point; nothing on the room between the tiles.
+    std::optional<size_t> itemAt(int at, POINT point) const {
+        for (auto item = first(at); item < last(at); ++item)
+            if (const auto box = bounds(item); PtInRect(&box, point)) return item;
+        return std::nullopt;
+    }
     // The item that a key leads to from `item`. Left and right go on to the same row of the page beside, up and
     // down stay on the page. Nothing where there is no such item: the caller decides what the key means then.
     std::optional<size_t> move(size_t item, WPARAM key) const {
@@ -294,6 +300,18 @@ inline int releasePage(double position, double speed, int pages) {
 inline double releaseSpeed(double position, double target, double speed, double rate) {
     const double most = rate * std::abs(target - position);
     return std::clamp(speed, -most, most);
+}
+
+// A press while the picture of a page is still on its way to where the tiles are. The spring takes about as
+// long for its last pixels as for the way before them, and a press in that time must not be lost. It counts
+// where the picture is close to its place and shows the same under the pointer as the tiles do there: the same
+// tile, or the room between tiles. shift: how far the picture stands to the right of its place, in pixels.
+// point: in the coordinates of the grid.
+inline constexpr int pressNear = 16; // DIP. Less than the room beside an icon within its tile (tilePadX).
+inline bool pressMeetsPicture(const Pages& pages, int sheet, POINT point, double shift, int dpi) {
+    if (!std::isfinite(shift) || std::abs(shift) * 96 > static_cast<double>(pressNear) * dpi) return false;
+    const POINT seen{point.x - static_cast<LONG>(std::lround(shift)), point.y};
+    return pages.itemAt(sheet, point) == pages.itemAt(sheet, seen);
 }
 
 // The pictures of pages that slide past, side by side. A slot holds one page; the place is counted in slots.

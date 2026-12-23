@@ -203,7 +203,11 @@ void App::animateLauncherFades() {
 
 // Where no further frame can be asked for, everything takes its final look at once.
 void App::finishLauncherFades() {
-    stopScreenMotion(true);
+    // This is also where every frame ends after which nothing moves any more. Pages that a hand holds need no
+    // frame: they follow the mouse and stay. Stopped here, a drag lost its pictures as soon as anything else
+    // in the app, the fade of a button under the pointer for one, had finished moving.
+    if(screenPress.dragging){backdropFade.reset();backdropFadeStarted.reset();}
+    else stopScreenMotion(true);
     for(auto& [control,fade]:launcherFades){
         if(fade.level==fade.target)continue;
         fade.level=fade.target;
@@ -753,20 +757,33 @@ void App::showGridOffset(int offset) {
 }
 
 void App::queueGridImages() {
-    std::lock_guard lock(index.mutex);
+    // On the whole screen the icons are kept at the size of the tiles (launcherShelf). One that is there large
+    // enough is not asked for; one that is still in the store of the app moves over.
+    const bool shelf=launcherScreen();
+    const int tileSide=shelf?shelfTileSide():0,smallSide=shelf?shelfSmallSide():0;
+    std::vector<std::wstring> move;
+    gridImagesAsked.clear();
+    std::unique_lock lock(index.mutex);
     index.pending.clear();
-    const auto queue=[&](const std::wstring& target){
+    const auto queue=[&](const std::wstring& target,int side){
+        if(shelf&&launcherShelf.side(target)>=side){launcherShelf.find(target);return;}
         if(const auto found=index.images.find(target);found!=index.images.end()){
+            if(shelf){
+                if(std::find(move.begin(),move.end(),target)==move.end())move.push_back(target);
+                return;
+            }
             std::erase(index.cachedOrder,target);
             index.cachedOrder.push_back(target);
-        }else if(index.pending.size()<96&&std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
+        }else if(index.pending.size()<96&&std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end()){
             index.pending.push_back(target);
+            if(shelf)gridImagesAsked.insert(target);
+        }
     };
     const auto add=[&](const AppItem& item){
         if(item.kind==AppKind::settings||item.kind==AppKind::plugin)return; // They are drawn as symbols.
-        if(item.kind!=AppKind::folder)queue(item.target);
+        if(item.kind!=AppKind::folder)queue(item.target,tileSide);
         else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
-            for(const auto& target:group->second)queue(target);
+            for(const auto& target:group->second)queue(target,smallSide);
     };
     for(const auto& item:visibleGrid)add(item);
     // The row before and after, or the pages beside the one on screen, whose pictures slide in.
@@ -776,6 +793,22 @@ void App::queueGridImages() {
     for(auto at=first;at<last;++at)add(gridMatches[at]);
     dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
     index.work.notify_all();
+    lock.unlock();
+    if(!move.empty())shelveLauncherIcons(move);
+}
+
+// Icons have arrived from the loaders. On the whole screen they move to the icons of the pages first, also
+// while the results of a search cover the pages: their tiles are painted again then, or they would show the
+// sign for a missing icon until the launcher closes.
+void App::takeGridImages(const std::vector<std::wstring>& arrived) {
+    if(!tool||toolType==Tool::settings)return;
+    const bool whole=launcherScreen();
+    if(whole)shelveLauncherIcons(arrived);
+    if(searchVisible()&&toolList){
+        InvalidateRect(toolList,nullptr,FALSE);
+        if(whole)forgetScreenTiles(arrived);
+    }else if(toolType==Tool::apps)showGridImages(arrived);
+    if(whole)askGridImagesLeft();
 }
 
 // Icons arrive one after another. Repainting every tile for each of them kept this thread busy for
@@ -1053,7 +1086,9 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
     const int size=width(iconArea),iconX=iconArea.left,iconY=iconArea.top;
     const auto paintIcon=[&](const std::wstring& target,RECT area){
         std::shared_ptr<const DockImages::Image> image;
-        {
+        // On the whole screen the icons of the pages come first: the store of the app has given them up.
+        const auto* shelved=launcherScreen()?launcherShelf.find(target):nullptr;
+        if(!shelved){
             std::lock_guard lock(index.mutex);
             if(const auto found=index.images.find(target);found!=index.images.end())image=found->second;
             else if(searchVisible()&&index.pending.size()<96&&
@@ -1063,7 +1098,9 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
             }
         }
         if(sharpImage&&target==sharpTarget&&DockImages::draw(dc,area,*sharpImage))return;
-        if(!image||!DockImages::draw(dc,area,*image)){
+        // An icon that was asked for and could not be loaded is there without pixels, and is not asked for again.
+        const auto* picture=shelved?shelved:image.get();
+        if(!picture||!DockImages::draw(dc,area,*picture)){
             InflateRect(&area,-width(area)/7,-height(area)/7);
             ui::icon(dc,entry.kind==AppKind::file?Glyph::folder:Glyph::apps,area,colors.quiet);
         }
