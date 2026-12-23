@@ -272,10 +272,12 @@ void App::buildTool() {
         SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(heading),FALSE);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"アプリ・ファイル・設定を検索"));
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
+        nameControl(find,L"検索");
         toolChildren.push_back(find);
         toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,18,92,w-36,h-144,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         SetWindowSubclass(toolList,scrollSkin,0,0);
+        nameControl(toolList,L"検索結果");
         SendMessageW(toolList,LB_SETITEMHEIGHT,0,p(52));
         toolChildren.push_back(toolList);
         indexApps();fillResults();

@@ -102,6 +102,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             MB_OK | MB_ICONINFORMATION);
         return 1;
     }
+    if (!command && settingsRestorePending(layout)) {
+        MessageBoxW(nullptr, L"設定の復旧が完了していません。ファイルを閉じてから起動し直してください。"
+            L"解決しない場合はインストーラーで修復してください。", L"Luardex", MB_OK | MB_ICONWARNING);
+        return 3;
+    }
     const auto installation = readInstallation(layout);
     fs::path program;
     // A recovery that could not finish leaves the switch half done: then only the version it returns to

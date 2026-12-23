@@ -3,18 +3,23 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
+#include "app/panels/wallpaper_pane.h"
 #include "desktop/window_tracker.h"
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/wifi.h"
 #include "app/panels/control_center.h"
+#include "app/panels/list_pane.h"
+#include "app/panels/mixer_panel.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -28,6 +33,7 @@
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
+#include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
@@ -253,7 +259,6 @@ private:
     ControlPage requestedControlPage{ControlPage::overview};
     std::shared_ptr<AsyncSurface> async;
     RadioStatus radio;
-    std::vector<AudioStream> audio;
     std::vector<Notice> visibleNotices;
     NoticeMode shownNoticeMode{};
     std::optional<std::uint64_t> noticeDismissedAt;
@@ -555,7 +560,17 @@ private:
     void commitMediaSeek();
     void updateMediaControls();
     void updateMediaProgress(bool timelineChanged=false);
-    void drawMediaDetails(HDC dc,RECT area);
+    void drawMediaDetails(HDC dc,RECT area,bool focused);
+    std::vector<ui::Plate> mediaPlates() const;
+    // The wave behind the media panel (app/panels/media_wave.cpp).
+    ui::Wave wave;
+    bool waveListening{},waveMoving{};
+    unsigned waveFrames{};
+    long long waveFrame{};
+    bool waveShown() const { return panel==Panel::media&&!highContrast(); }
+    void updateWaveActivity();
+    void animateWave(long long now);
+    void paintWave(const ui::OverlayPixels& target) const;
     ui::CapsuleMotion motion;
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
@@ -837,6 +852,8 @@ private:
     }
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    // Panels that show hover as a plate in the material (updateControlHover).
+    bool plateHover() const {return controlOverview()||panel==Panel::media;}
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
@@ -892,6 +909,11 @@ private:
     void drawSettingsNavButton(const ButtonPaint& paint,bool selected);
     void drawSettingsBodyButton(const ButtonPaint& paint);
     bool drawToolChromeButton(const ButtonPaint& paint);
+    // app_accessibility.cpp: what WM_GETOBJECT is answered with.
+    std::optional<LRESULT> answerAutomation(HWND window,WPARAM w,LPARAM l);
+    AccessibleTraits accessibleTraits(HWND control) const;
+    std::vector<AccessibleText> paintedTexts(HWND window);
+    static std::optional<bool> viewToggleState(HWND control);
     static LRESULT CALLBACK buttonSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK sliderSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     struct SettingsSliderSlide {HWND window{}; double from{}; int to{}; ULONGLONG start{};} settingsSliderSlide;
@@ -927,6 +949,70 @@ private:
     void hoverDock(int at);
     void reorderDock(int from,int to);
     void audioChanged(HWND control);
+    // The pages of the control panel that are a list (panels/list_pane.cpp).
+    ListPane listPane;
+    bool listPage() const {return networkPage();}
+    int listPaneHeight() const;
+    SIZE listPanelSize() const;
+    void listWidgets(const wchar_t* title);
+    void showList(std::vector<ListRow> rows,std::wstring empty);
+    void layoutListPanel(int w,int h);
+    void layoutList();
+    void scrollList(int to);
+    RECT listRowArea(size_t row) const;
+    RECT listActionArea(size_t row) const;
+    RECT listNameArea(size_t row) const;
+    void pressList(HWND button);
+    void listAction(const ListRow& pressed);
+    bool listKey(const MSG& msg);
+    void updateListHover();
+    void showListName();
+    std::vector<ui::Plate> listPlates() const;
+    void drawListRow(HDC dc,RECT r,size_t at) const;
+    void paintList(HDC dc);
+    static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    // The network page (panels/network_page.cpp).
+    Wifi wifi; // Open only while its page is shown.
+    bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
+    void networkWidgets();
+    void networkChanged();
+    // The mixer of the control panel (panels/mixer_panel.cpp).
+    AudioMixer mixer; // Open only while its page is shown.
+    MixerPane mixerPane;
+    bool mixerPage() const {return panel==Panel::control&&controlPage==ControlPage::mixer;}
+    int mixerListHeight() const;
+    SIZE mixerPanelSize() const;
+    void mixerWidgets();
+    void closeMixer();
+    bool mixerHeld() const;
+    void mixerChanged();
+    void showMixer(std::shared_ptr<const AudioSnapshot> audio,bool rebuild);
+    void arrangeMixer(std::vector<MixerRow> rows);
+    void readMixerItem(MixerItem& item,const std::vector<std::wstring>& names);
+    void layoutMixerPanel(int w,int h);
+    void layoutMixer(bool all=true);
+    void scrollMixer(int to);
+    RECT mixerRowArea(const MixerItem& item) const;
+    RECT mixerNameArea(const MixerItem& item) const;
+    MixerItem* mixerItemOf(HWND control);
+    void redrawMixerRow(HWND control);
+    void moveMixerSlider(MixerItem& item,int value);
+    void pressMixer(HWND control);
+    void wheelMixer(int delta,POINT at);
+    bool mixerKey(const MSG& msg);
+    void updateMixerHover();
+    void showMixerName();
+    std::wstring mixerOutputNote(const MixerItem& item) const;
+    std::vector<ui::Plate> mixerPlates() const;
+    std::vector<ui::Plate> dropdownPlates() const {
+        return controlOverview()?controlCenterPlates():panel==Panel::media?mediaPlates():mixerPage()?mixerPlates():
+            listPage()?listPlates():std::vector<ui::Plate>{};
+    }
+    void drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const;
+    void paintMixer(HDC dc);
+    static LRESULT CALLBACK mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK mixerSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void openRoute(unsigned route);
     // The debug menu exists in the development profile once the key sequence has unlocked it.
     bool debugMenuShown() const { return dataProfile()==DataProfile::development&&cfg.debugMenu; }
@@ -1109,6 +1195,47 @@ private:
     void startVideo(const std::wstring& path);
     void addWallpaper(HWND owner);
     void applyWallpaper(const std::wstring& path,HWND owner,bool adding=false);
+    void stopVideo();
+    // The wallpaper page (panels/wallpaper_panel.cpp).
+    WallpaperPane wallPane;
+    WallpaperTab wallTab{};
+    std::wstring wallpaperNow;  // The still picture Windows shows, as it told last.
+    std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
+    std::wstring wallpaperNote; // Why the last command came to nothing.
+    const std::wstring& wallpaperShown() const;
+    const std::vector<std::wstring>& wallpaperList() const;
+    void watchWallpaper();
+    void wallpaperChanged(std::wstring path);
+    int wallpaperPaneHeight() const;
+    SIZE wallpaperPanelSize() const;
+    void wallpaperWidgets();
+    void closeWallpapers(const WallpaperPane& pane);
+    void refreshWallpapers(bool settled);
+    void nameWallpapers();
+    void showWallpaper();
+    void layoutWallpaperPanel(int w,int h);
+    TileGrid wallpaperGrid() const;
+    RECT wallpaperTile(size_t at) const;
+    RECT wallpaperCommandArea(size_t at,bool star) const;
+    int activeWallpaper() const;
+    void layoutWallpapers();
+    void placeWallpaperCommands();
+    void scrollWallpapers(int to);
+    void updateWallpaperHover();
+    void hoverWallpaper(int next);
+    void saveWallpapers();
+    void useWallpaper(size_t at);
+    void toggleFavorite(size_t at);
+    void forgetWallpaper(size_t at);
+    bool wallpaperCommand(int id);
+    void wallpaperMenu(size_t at,POINT where);
+    bool wallpaperKey(const MSG& msg);
+    void drawWallpaperPanel(HDC dc,RECT area);
+    bool drawWallpaperButton(const ButtonPaint& paint);
+    void drawWallpaperTile(HDC dc,RECT r,size_t at);
+    void paintWallpapers(HDC dc);
+    static LRESULT CALLBACK wallpaperPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK wallpaperPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();

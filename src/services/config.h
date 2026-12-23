@@ -28,7 +28,7 @@ struct Config {
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;
-    std::vector<std::wstring> pins{defaultPins()}, gallery, favorites;
+    std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
     bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};
     // The sections of the launcher that can be left out, and the ones folded away (bit = launcher::sectionKinds).
     bool launcherPinned{true},launcherFrequent{true},launcherAll{true};

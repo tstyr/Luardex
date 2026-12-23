@@ -229,7 +229,7 @@ void App::animate() {
                 L"; largest interval="+std::to_wstring(static_cast<int>(std::round(largestFrame)))+L" ms");
         }
     }
-    if(hasCounter)animateDropdown(frame.QuadPart);
+    if(hasCounter){animateDropdown(frame.QuadPart);animateWave(frame.QuadPart);}
     animateGridScroll();
     animateLauncher();
     animateLauncherFades();
@@ -247,7 +247,7 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
+    if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active())scheduleFrame();
     if(!frameArmed){
         frameDue=0;weatherHourSlide.reset();
@@ -333,20 +333,24 @@ void App::drawBarButton(const ButtonPaint& paint) {
         else ui::icon(dc,glyph,iconBox(barGlyph),ink);
         surfaceText(dc,caption,{p(mediaTitleLeftInset),0,r.right-p(mediaTitleRightInset),r.bottom},font,tint);
         drawSpectrum(dc,r);
-    }else if(id==4||id==5||id==9){
-        ui::icon(dc,glyph,iconBox(barGlyph),ink);
-        if(id==4){
-            // Two rows: the names in one column and the figures right-aligned in another, so that
-            // they do not shift as the figures change.
-            const int rowHeight=p(16),middle=r.top+height(r)/2;
-            const auto row=[&](const wchar_t* name,int value,int top){
-                surfaceText(dc,name,{text.left,top,r.right-p(8),top+rowHeight},smallFont,c.quiet);
-                ui::label(dc,pct(value),{text.left,top,r.right-p(8),top+rowHeight},smallFont,tint,
-                    DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
-            };
+    }else if(id==4){
+        // Two rows: the names in one column and the figures right-aligned in another, so that
+        // they do not shift as the figures change.
+        const int rowHeight=p(16),middle=r.top+height(r)/2;
+        const auto row=[&](const wchar_t* name,int value,int top){
+            surfaceText(dc,name,{text.left,top,r.right-p(8),top+rowHeight},smallFont,c.quiet);
+            ui::label(dc,pct(value),{text.left,top,r.right-p(8),top+rowHeight},smallFont,tint,
+                DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+        };
+        // The figures change almost every second, and this is most of what the idle shell draws.
+        ui::onePass(dc,r,[&]{
+            ui::icon(dc,glyph,iconBox(barGlyph),ink);
             row(L"CPU",metrics.cpu,middle-rowHeight);
             row(L"RAM",metrics.ram,middle);
-        }else if(id==5){
+        });
+    }else if(id==5||id==9){
+        ui::icon(dc,glyph,iconBox(barGlyph),ink);
+        if(id==5){
             std::wstring extra;
             for(const auto& entry:additionalClocks)if(!entry.time.empty()){
                 if(!extra.empty())extra+=L"  ";

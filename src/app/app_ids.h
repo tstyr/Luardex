@@ -31,8 +31,10 @@ inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayApps
 inline constexpr UINT pluginsReady=WM_APP+33;
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
+inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
 inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
+inline constexpr UINT wallpaperFound=WM_APP+37;
 inline constexpr UINT_PTR animationTimer=1, tickTimer=2, refreshTimer=3, edgeTimer=4, saveTimer=5, frameTimer=6, searchTimer=7, exerciseTimer=8, toolTimer=9, dockTimer=10, mediaTimer=11;
 inline constexpr UINT_PTR toolFadeTimer=12,dockPreviewTimer=14,spectrumTimer=15,trayHoverTimer=16,dockSpaceTimer=17;
 
@@ -87,8 +89,11 @@ inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, tr
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int controlWallpaper=23;
+inline constexpr int wallpaperTabFirst=47; // Three of them.
 inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that open a Windows settings page.
+inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
+inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int weatherEarlier=28,weatherLater=29;
-inline constexpr int mediaSourceButton=22;
+inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";
 } // namespace dx

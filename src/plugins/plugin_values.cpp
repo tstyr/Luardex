@@ -273,6 +273,9 @@ bool approvePlugin(const fs::path& profile,const PluginManifest& manifest,std::w
 }
 bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
     if(profile.empty())return false;
+    // A folder whose manifest does not load is removed by the id it states, whatever that is. Only a valid id was
+    // ever approved, and another one could lead out of the approvals.
+    if(!validPluginId(id))return true;
     std::error_code error;
     fs::remove(profile/L"plugin-approvals"/(std::wstring(id)+L".json"),error);
     return !error;
