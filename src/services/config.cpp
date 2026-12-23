@@ -145,6 +145,7 @@ Config interpret(const JsonObject& json) {
     c.launcherDensity=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherDensity",c.launcherDensity),0.0,2.0));
     c.launcherOrder=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherOrder",c.launcherOrder),0.0,3.0));
     c.launcherPosition=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherPosition",c.launcherPosition),0.0,2.0));
+    c.launcherStyle=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherStyle",c.launcherStyle),0.0,1.0));
     c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
     c.plugins = readStrings(json, L"enabledPlugins", 32);
     c.pluginWidgets = readPlacements(json);
@@ -204,6 +205,7 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"launcherDensity",JsonValue::CreateNumberValue(c.launcherDensity));
     json.SetNamedValue(L"launcherOrder",JsonValue::CreateNumberValue(c.launcherOrder));
     json.SetNamedValue(L"launcherPosition",JsonValue::CreateNumberValue(c.launcherPosition));
+    json.SetNamedValue(L"launcherStyle",JsonValue::CreateNumberValue(c.launcherStyle));
     json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
     json.SetNamedValue(L"pluginWidgets", placements(c.pluginWidgets));

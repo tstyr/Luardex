@@ -46,16 +46,17 @@ void App::settingsCommand(int id,int event) {
     // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
     const int wasToggle=settingToggleState(id);
     if(page==aboutPage&&id>=updateFirstSetting&&id<=updateLastSetting){updateCommand(id,wasToggle);return;}
-    if(page==launcherPage&&id>=launcherDensitySetting&&id<=launcherPositionSetting){
+    if(page==launcherPage&&id>=launcherDensitySetting&&id<=launcherStyleSetting){
         std::vector<SettingOption> options;
         const auto offer=[&](const auto& names){
             for(const auto name:names)options.push_back({name,static_cast<int>(options.size())});
         };
         if(id==launcherDensitySetting)offer(launcher::densityNames);
         else if(id==launcherOrderSetting)offer(launcher::orderNames);
+        else if(id==launcherStyleSetting)offer(launcher::styleNames);
         else offer(launcher::positionNames);
         openSettingChoices(id,std::move(options),id==launcherDensitySetting?cfg.launcherDensity:
-            id==launcherOrderSetting?cfg.launcherOrder:cfg.launcherPosition);
+            id==launcherOrderSetting?cfg.launcherOrder:id==launcherStyleSetting?cfg.launcherStyle:cfg.launcherPosition);
         return;
     }
     if(page==launcherPage&&id>=launcherListSetting&&id<=launcherForgetSetting){
@@ -306,6 +307,7 @@ void App::selectSettingChoice(int optionIndex) {
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;
     case launcherPositionSetting:cfg.launcherPosition=value.value;break;
+    case launcherStyleSetting:cfg.launcherStyle=std::clamp(value.value,0,1);break;
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.

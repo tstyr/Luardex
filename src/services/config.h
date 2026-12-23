@@ -36,6 +36,8 @@ struct Config {
     int launcherIcon{40},launcherWidth{850},launcherHeight{665},launcherSpeed{100};
     // Tile spacing (close, standard, open), the order it opens with (launcher::Order) and where (top, centre, bottom).
     int launcherDensity{1},launcherOrder{},launcherPosition{1};
+    // How it is shown: 0 covers the screen with pages, 1 is the window. The other launcher keys serve both.
+    int launcherStyle{};
     std::vector<std::wstring> launcherFavorites;
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).

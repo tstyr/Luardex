@@ -97,24 +97,34 @@ struct App::SettingsPageBuilder {
     }
 
     void launcherSettings() {
+        // The rows that only the window uses are left out while the launcher covers the screen.
+        const bool window=app.cfg.launcherStyle==launcher::styleWindow;
         group(L"表示");
-        toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
-        choice(L"格子の間隔",launcher::densityNames[app.cfg.launcherDensity],launcherDensitySetting);
+        choice(L"表示形式",launcher::styleNames[app.cfg.launcherStyle],launcherStyleSetting);
+        if(window){
+            toggle(L"リスト表示",launcherListSetting,app.cfg.launcherList);
+            choice(L"格子の間隔",launcher::densityNames[app.cfg.launcherDensity],launcherDensitySetting);
+        }
         choice(L"開いたときの並び順",launcher::orderNames[app.cfg.launcherOrder],launcherOrderSetting);
-        choice(L"表示位置",launcher::positionNames[app.cfg.launcherPosition],launcherPositionSetting);
+        if(window)choice(L"表示位置",launcher::positionNames[app.cfg.launcherPosition],launcherPositionSetting);
         sliderRow(L"アイコンサイズ",launcherIconSetting,28,54,app.cfg.launcherIcon,L" DIP");
-        sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
-        sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
+        if(window){
+            sliderRow(L"ウィンドウの幅",launcherWidthSetting,460,1300,app.cfg.launcherWidth,L" DIP");
+            sliderRow(L"ウィンドウの高さ",launcherHeightSetting,365,900,app.cfg.launcherHeight,L" DIP");
+        }else note(L"全画面では、ここで選んだ大きさの 1.8 倍でアイコンを並べます。");
         group(L"アプリ一覧の区分");
-        if(app.cfg.launcherOrder)note(L"開いたときの並び順が「名前順」のときだけ、区分に分けて表示します。");
+        if(!window)note(L"全画面では、お気に入りを先頭に、続けてすべてのアプリをページに並べます。");
+        else if(app.cfg.launcherOrder)note(L"開いたときの並び順が「名前順」のときだけ、区分に分けて表示します。");
         toggle(L"お気に入り",launcherPinnedSetting,app.cfg.launcherPinned);
-        toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
-        toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
+        if(window){
+            toggle(L"よく使うアプリ",launcherFrequentSetting,app.cfg.launcherFrequent);
+            toggle(L"最近使ったアプリ",launcherRecentSetting,app.cfg.launcherRecent);
+        }
         toggle(L"すべてのアプリ",launcherAllSetting,app.cfg.launcherAll);
         change(L"アプリを開いた記録",L"消去",launcherForgetSetting);
         group(L"動き");
-        toggle(L"開閉アニメーション",launcherMotionSetting,app.cfg.launcherMotion);
-        toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);
+        toggle(window?L"開閉アニメーション":L"開閉とページ送りのアニメーション",launcherMotionSetting,app.cfg.launcherMotion);
+        if(window)toggle(L"滑らかなスクロール",launcherSmoothSetting,app.cfg.launcherSmooth);
         sliderRow(L"アニメーション速度",launcherSpeedSetting,60,160,app.cfg.launcherSpeed,L"%");
         group(L"お気に入り");
         change(L"保存したアプリ",L"一覧を開く",launcherFavoritesSetting);
