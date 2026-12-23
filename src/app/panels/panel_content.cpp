@@ -12,6 +12,7 @@ std::wstring mediaLength(long long position) {
 
 void App::requestRadios() {
     if(!async)return;
+    radio.battery=readBattery(); // At once, for the panel that is about to be built.
     {
         std::lock_guard lock(async->mutex);
         async->radioMonitor=monitor;

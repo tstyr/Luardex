@@ -458,7 +458,7 @@ void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
 // The fills are pale on light and deep on dark, so that one text colour reads on them and beside them.
 void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
     const auto c=palette();
-    const int h=height(r),wide=p(46),gap=std::max(2,p(2)),nub=p(8);
+    const int h=height(r),wide=p(50),gap=std::max(2,p(2)),nub=p(8);
     const RECT body{0,0,wide,h};
     ui::card(dc,{wide+1,(h-nub)/2,wide+1+std::max(3,p(3)),(h-nub)/2+nub},p(1),c.quiet);
     RECT inside{gap,gap,wide-gap,h-gap};
@@ -467,8 +467,8 @@ void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
         inside.top=inside.bottom-p(3); // Below the number: no fill is sure to let system colours be read on it.
         if(width(inside)>0)ui::fill(dc,inside,c.accent);
     }else if(width(inside)>0){
-        const auto full=battery.charging?(lightTheme()?RGB(112,208,141):RGB(38,122,70)):ui::mix(c.base,c.text,.25);
-        ui::card(dc,{inside.left,inside.top,inside.right+1,inside.bottom+1},std::min<int>(p(3),width(inside)/2),full);
+        const auto shade=battery.charging?(lightTheme()?RGB(80,192,116):RGB(38,122,70)):ui::mix(c.base,c.text,lightTheme()?.34:.25);
+        ui::card(dc,{inside.left,inside.top,inside.right+1,inside.bottom+1},std::min<int>(p(3),width(inside)/2),shade);
     }
     ui::card(dc,body,p(5),CLR_INVALID,c.quiet);
     const int mark=battery.charging?p(8):0;
