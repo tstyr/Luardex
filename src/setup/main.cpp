@@ -194,8 +194,9 @@ INT_PTR CALLBACK installDialog(HWND window, UINT message, WPARAM wParam, LPARAM 
     return TRUE;
 }
 // For an existing installation: repair (or update), or remove. 0 for neither.
-int chooseForExisting(const std::wstring& installed, const RepairOffer& offer) {
+int chooseForExisting(const RepairOffer& offer) {
     const std::wstring own = LUARDEX_VERSION_WIDE;
+    const auto& installed = offer.installed;
     std::wstring content = L"バージョン " + installed + L" がインストールされています。";
     // An automatic update leaves the older installer behind, which cannot repair what is newer than itself.
     if (!offer.repair) content += offer.from.empty()
@@ -277,22 +278,25 @@ int run(std::vector<std::wstring>& list) {
     if (root.empty()) root = knownFolder(FOLDERID_UserProgramFiles) / (development ? L"LuardexDev" : L"Luardex");
     root = longForm(root);
 
+    // What the window said when its repair or its question was answered with yes; judged again below.
+    std::optional<RepairOffer> shown;
+    bool repairButton = false;
     if (!arguments->silent && !arguments->uninstall && installed && arguments->directory.empty()) {
         const auto offer = repairOffer(root, LUARDEX_VERSION_WIDE);
-        const int chosen = chooseForExisting(readInstallation(Layout{root})->current, offer);
+        const int chosen = chooseForExisting(offer);
         if (!chosen) return 0;
         arguments->uninstall = chosen == 101;
-        // Choosing repair accepts what its text said.
-        if (chosen == 100 && offer.returning) arguments->choices.allowDowngrade = true;
-        if (chosen == 100 && offer.discardUpdate) arguments->choices.discardUpdate = true;
+        repairButton = chosen == 100;
+        if (repairButton) shown = offer;
     } else if (!arguments->silent && !arguments->uninstall) {
         Dialog dialog{&*arguments, root};
         if (DialogBoxParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_INSTALL), nullptr, installDialog,
                 reinterpret_cast<LPARAM>(&dialog)) != IDOK) return 0;
         root = longForm(arguments->directory);
-        if (!arguments->choices.discardUpdate && repairOffer(root, LUARDEX_VERSION_WIDE).discardUpdate) {
+        const auto offer = repairOffer(root, LUARDEX_VERSION_WIDE);
+        if (!arguments->choices.discardUpdate && offer.discardUpdate) {
             if (!confirmDiscard()) return 0;
-            arguments->choices.discardUpdate = true;
+            shown = offer;
         }
     }
     if (!arguments->silent && arguments->uninstall && !confirmUninstall(arguments->deleteData)) return 0;
@@ -319,10 +323,17 @@ int run(std::vector<std::wstring>& list) {
             report = uninstall(places, root, arguments->deleteData, platform, self);
             removeOwnCopy = report.outcome == Outcome::ok && ownCopy;
         } else {
-            const Unpacked unpacked;
-            report = unpacked.payload
-                ? install(places, root, *unpacked.payload, arguments->choices, platform, self)
-                : Report{Outcome::failed, L"インストーラーの中身を取り出せません"};
+            std::optional<Choices> choices = arguments->choices;
+            if (shown) choices = acceptRepair(*shown, repairOffer(root, LUARDEX_VERSION_WIDE), *choices, repairButton);
+            if (!choices) {
+                report = {Outcome::failed, L"画面を開いている間に、インストールの状態が変わりました。何も変更していません。"
+                                           L"LuardexSetup.exe を開き直してください"};
+            } else {
+                const Unpacked unpacked;
+                report = unpacked.payload
+                    ? install(places, root, *unpacked.payload, *choices, platform, self)
+                    : Report{Outcome::failed, L"インストーラーの中身を取り出せません"};
+            }
         }
         SetCursor(wait);
     }

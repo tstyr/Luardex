@@ -64,8 +64,15 @@ struct RepairOffer {
     bool returning{};     // It is the version an unfinished update returns to: going back is accepted.
     bool discardUpdate{}; // Choices::discardUpdate is accepted, so the window has to say what is lost.
     std::wstring from;    // The one version that can repair an unfinished update that can still be finished.
+    std::wstring installed;
+    bool operator==(const RepairOffer&) const = default;
 };
 RepairOffer repairOffer(const std::filesystem::path& root, const std::wstring& version);
+// The choices to install with after the window said `shown` and was answered with yes. An update may have
+// finished or broken while it was open, so `now` is taken under the updater's mutex: nullopt when what was
+// shown no longer holds. Only the repair button accepts going back; the question after the install window
+// accepts no more than what is lost.
+std::optional<Choices> acceptRepair(const RepairOffer& shown, const RepairOffer& now, Choices given, bool repairButton);
 // self is copied into the directory, to repair and uninstall with later.
 Report install(const Places& places, const std::filesystem::path& root, const Payload& payload, const Choices& choices,
     update::Platform& platform, const std::filesystem::path& self, const update::Fault& fault = {});
