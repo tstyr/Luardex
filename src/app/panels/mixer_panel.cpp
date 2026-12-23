@@ -393,8 +393,7 @@ void App::showMixerName() {
     if(pane.hover<0||pane.hover>=static_cast<int>(pane.items.size())||mixerHeld())return;
     const auto& item=pane.items[pane.hover];
     RECT area=mixerNameArea(item);
-    const auto face=item.row.kind==MixerRow::Kind::output?bold:font;
-    if(ui::textWidth(item.name,face)<=width(area))return;
+    if(ui::textWidth(item.name,font)<=width(area))return;
     MapWindowPoints(pane.window,nullptr,reinterpret_cast<POINT*>(&area),2);
     trayTip.lines[0]=item.name;trayTip.lines[1].clear();
     placeTip(trayTip,(area.left+area.right)/2,area.bottom-p(4),p(290));
@@ -449,7 +448,7 @@ void App::drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const {
             symbolAt(p(31),middle-p(9),p(18)),device.isDefault?c.accent:c.quiet);
         const auto note=mixerOutputNote(item);
         const auto name=mixerNameArea(item);
-        ui::label(dc,item.name,{name.left,r.top,name.right,r.bottom},bold,c.text,line);
+        ui::label(dc,item.name,{name.left,r.top,name.right,r.bottom},font,c.text,line);
         ui::label(dc,note,{name.right,r.top,r.right-p(barRoom+8),r.bottom},smallFont,c.quiet,line|DT_RIGHT);
         if(focused(item.toggle))ui::card(dc,{0,p(1),r.right-p(barRoom),r.bottom-p(1)},p(10),CLR_INVALID,c.focus);
         return;

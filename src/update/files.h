@@ -4,6 +4,10 @@
 #include <string>
 
 namespace dx::update {
+// Reads the whole of a small file, telling apart why it could not. unavailable: it is there and cannot
+// be read now (held by another program, access denied). unusable: over the limit, or a folder.
+enum class FileRead { ok, missing, unavailable, unusable };
+FileRead readFile(const std::filesystem::path& path, size_t limit, std::string& bytes);
 // The whole of a small file. nullopt if it is missing, larger than the limit or cannot be read.
 std::optional<std::string> readSmallFile(const std::filesystem::path& path, size_t limit);
 bool fileExists(const std::filesystem::path& path);

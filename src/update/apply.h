@@ -27,6 +27,12 @@ struct Transaction {
     bool indexed{};      // The snapshot must contain an inventory. Absent in older transactions.
 };
 std::optional<Transaction> readTransaction(const Layout& layout);
+// The transaction a record holds; nullopt when a field it needs is missing or wrong.
+std::optional<Transaction> parseTransaction(const Record& values);
+// Whether the settings copy that undoing this transaction puts back can be used. unavailable: part of
+// it cannot be read now, which says nothing about what it holds.
+enum class SnapshotState { usable, unavailable, damaged };
+SnapshotState rollbackSnapshot(const Layout& layout, const Transaction& transaction);
 // A transaction was started and did not reach its end.
 bool interrupted(const Layout& layout);
 // Copies the settings an update could rewrite to updates\snapshots\<name>, replacing an older copy.

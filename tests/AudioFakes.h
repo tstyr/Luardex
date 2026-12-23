@@ -181,27 +181,36 @@ inline ComPtr<Device> deviceOf(ComPtr<Endpoint> endpoint){auto device=Make<Devic
 class Devices : public Com<IMMDeviceEnumerator,IMMDeviceCollection> {
 public:
     std::mutex mutex;
-    std::vector<ComPtr<Endpoint>> endpoints;
+    std::vector<ComPtr<Endpoint>> endpoints,away; // away: known to Windows, but nothing is connected.
     std::wstring usual;
     Listeners<IMMNotificationClient> listeners;
     ComPtr<Endpoint> plug(std::wstring id,std::wstring name,UINT form=Speakers){
         auto endpoint=Make<Endpoint>();
         endpoint->id=id;endpoint->name=std::move(name);endpoint->form=form;
-        {std::lock_guard lock(mutex);endpoints.push_back(endpoint);if(usual.empty())usual=id;}
+        {
+            std::lock_guard lock(mutex);
+            std::erase_if(away,[&](const auto& e){return e->id==id;});
+            endpoints.push_back(endpoint);
+            if(usual.empty())usual=id;
+        }
         listeners.each([&](auto* l){l->OnDeviceStateChanged(id.c_str(),DEVICE_STATE_ACTIVE);});
         return endpoint;
     }
     void unplug(const std::wstring& id){
-        {std::lock_guard lock(mutex);std::erase_if(endpoints,[&](const auto& e){return e->id==id;});}
+        {
+            std::lock_guard lock(mutex);
+            for(const auto& e:endpoints)if(e->id==id)away.push_back(e);
+            std::erase_if(endpoints,[&](const auto& e){return e->id==id;});
+        }
         listeners.each([&](auto* l){l->OnDeviceStateChanged(id.c_str(),DEVICE_STATE_UNPLUGGED);});
     }
     void choose(const std::wstring& id){
         {std::lock_guard lock(mutex);usual=id;}
         listeners.each([&](auto* l){l->OnDefaultDeviceChanged(eRender,eMultimedia,id.c_str());});
     }
-    STDMETHODIMP EnumAudioEndpoints(EDataFlow,DWORD,IMMDeviceCollection** out) override {
+    STDMETHODIMP EnumAudioEndpoints(EDataFlow,DWORD states,IMMDeviceCollection** out) override {
         auto now=Make<Devices>();
-        {std::lock_guard lock(mutex);now->endpoints=endpoints;}
+        {std::lock_guard lock(mutex);now->endpoints=states==DEVICE_STATE_UNPLUGGED?away:endpoints;}
         return now.CopyTo(out);
     }
     STDMETHODIMP GetDefaultAudioEndpoint(EDataFlow,ERole,IMMDevice** out) override {

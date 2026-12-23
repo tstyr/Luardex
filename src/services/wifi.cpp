@@ -191,7 +191,8 @@ struct Wifi::State {
 namespace {
 class Worker {
 public:
-    Worker(std::shared_ptr<Wifi::State> state,const Wifi::Maker& maker):state_(std::move(state)),source_(maker()){}
+    Worker(std::shared_ptr<Wifi::State> state,const Wifi::Maker& maker,WifiSearch search):
+        state_(std::move(state)),source_(maker()),search_(search){}
     void run() {
         {std::lock_guard lock(state_->mutex);if(state_->closed)return;}
         const auto error=source_->open([state=state_](const WifiEvent& event){
@@ -205,11 +206,13 @@ public:
             publish(std::move(none));
             return;
         }
-        starting_=true; // Nothing found yet is not the same as nothing there: the search is only about to begin.
+        starting_=search_==WifiSearch::now; // Nothing found yet is not the same as nothing there: the search is only about to begin.
         read();
-        startScan();
-        starting_=false;
-        read();
+        if(starting_){
+            startScan();
+            starting_=false;
+            read();
+        }
         while(true){
             WaitForSingleObject(state_->wake,wait());
             std::deque<Order> orders;std::deque<WifiEvent> events;
@@ -239,6 +242,7 @@ private:
     }
     void soon() {if(!due_)due_=GetTickCount64()+gatherMs;}
     void startScan() {
+        searched_=true;
         bool any=false;
         for(const auto& adapter:adapters_)if(adapter.radioOn)any|=source_->scan(adapter.id)==ERROR_SUCCESS;
         scanEnd_=any?GetTickCount64()+scanLimitMs:0;
@@ -316,6 +320,7 @@ private:
             return n.key==failed_&&n.connected==!leaving_;})){failed_.clear();failure_.clear();} // It came about after all.
         networks_=next.networks;
         next.scanning=starting_||scanEnd_!=0;
+        next.unsearched=!searched_;
         next.failed=failed_;next.failure=failure_;
         publish(std::move(next));
     }
@@ -392,12 +397,13 @@ private:
     std::wstring joining_,joiningProfile_,failed_,failure_;
     GUID joiningAdapter_{};
     bool leaving_{};        // The failure is one of leaving.
-    bool starting_{};
+    bool starting_{},searched_{};
+    const WifiSearch search_;
     ULONGLONG due_{},scanEnd_{},joinEnd_{};
 };
 }
 
-void Wifi::open(HWND owner,UINT message,Maker maker) {
+void Wifi::open(HWND owner,UINT message,Maker maker,WifiSearch search) {
     close();
     auto state=std::make_shared<State>();
     if(!state->wake){log(L"Wi-Fi worker unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
@@ -407,8 +413,8 @@ void Wifi::open(HWND owner,UINT message,Maker maker) {
         worker.join();
         return true;
     });
-    try{workers_.emplace_back([state,maker=std::move(maker)]{
-        try{Worker(state,maker).run();}
+    try{workers_.emplace_back([state,maker=std::move(maker),search]{
+        try{Worker(state,maker,search).run();}
         catch(const std::exception&){log(L"Wi-Fi worker ended by an exception");}
     });}catch(const std::system_error&){log(L"Wi-Fi worker could not start");return;}
     state_=std::move(state);

@@ -24,6 +24,63 @@ private:
 // requireSpace=false: an auto-hide state that cannot be restored yet, for example before Explorer is up,
 // is kept for later and does not count as a failure.
 bool restoreTaskbar(bool explicitlyRequested=false, DWORD lockWait=1500, bool requireSpace=true);
+// The UI does not wait for the journal lock or poll Explorer in a sleep loop.
+struct TaskbarResult { bool shown{}, space{}; };
+TaskbarResult tryRestoreTaskbar(bool explicitlyRequested);
+struct TaskbarRestore {
+    enum class Status { none, visibility, space, visibilityStopped, spaceStopped };
+    // The first attempt, one shortly after it, then one per tick.
+    static constexpr unsigned limit = 6;
+    unsigned remaining{};
+    bool pending{}, explicitShow{}, waitingForSpace{};
+    bool hideAfter{}; // Hiding was asked for meanwhile and runs once the restore is confirmed.
+    void begin(bool requested) {
+        explicitShow = requested || (pending && explicitShow);
+        remaining = limit;
+        pending = true;
+        waitingForSpace = false;
+    }
+    void attempt(bool& hidden, auto&& restore) {
+        if (!remaining) return;
+        --remaining;
+        const auto result = restore(explicitShow);
+        if (!result.shown) return;
+        hidden = false;
+        waitingForSpace = !result.space;
+        if (result.space) {
+            pending = false;
+            remaining = 0;
+        }
+    }
+    // Returns true if the attempts had run out and start again, so that the hide is not lost.
+    bool deferHide() {
+        hideAfter = true;
+        if (remaining) return false;
+        begin(false);
+        return true;
+    }
+    bool takeHide() {
+        const bool wanted = hideAfter;
+        hideAfter = false;
+        return wanted;
+    }
+    // Another path confirmed both the taskbar and its work area.
+    void finish() {
+        pending = waitingForSpace = false;
+        remaining = 0;
+    }
+    // The show is asynchronous, so the first attempt says nothing about a failure yet.
+    Status status() const {
+        if (!pending || remaining + 1 >= limit) return Status::none;
+        if (waitingForSpace) return remaining ? Status::space : Status::spaceStopped;
+        return remaining ? Status::visibility : Status::visibilityStopped;
+    }
+};
+// Whether a taskbar shown for the notification area is hidden again afterwards. A restore that this app
+// started by itself still counts as hidden; one that the user asked for does not.
+constexpr bool hideAfterPeek(bool shellHidden, bool showRequested, bool hideDeferred) {
+    return hideDeferred || (shellHidden && !showRequested);
+}
 // WM_QUERYENDSESSION. The end may still be cancelled, and a failed restore can still have shown a tray,
 // so the result of restore() does not count: a hidden taskbar is no longer treated as hidden and is
 // recorded for hiding again. A repeated query keeps the record.

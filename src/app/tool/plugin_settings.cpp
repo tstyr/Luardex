@@ -127,6 +127,8 @@ void App::pluginsChanged() {
     updatePluginPanel();
     updateDeskWidgets();
     refreshPluginSearch();
+    quickActionsSeen=pluginQuickActions();
+    quickActionsChanged();
     if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
 }
 

@@ -2,6 +2,7 @@
 // that they stay translucent; the child windows draw accent fills, icons and text over them.
 // See docs/design/topbar-redesign.md.
 #include "app/app.h"
+#include "app/panels/control_rows.h"
 #include "graphics/control_input.h"
 #include "services/audio_endpoint.h"
 #include <oleacc.h>
@@ -9,58 +10,52 @@
 
 namespace dx {
 namespace {
-using Box=ControlBox;
-constexpr int centerWidth=380,circle=44,dot=40,capsule=controlLevelHeight;
-struct Layout {
-    Box title{20,12,290,31},settings{328,12,36,36},network{16,62,168,60},bluetooth{196,62,168,60},
-        quick{16,134,348,84},volume{16,230,300,capsule},mute{324,230,capsule,capsule},
-        brightness{16,280,348,capsule},battery{22,0,336,20};
-    std::array<Box,controlActions.size()> actions{};  // Click areas: a circle and its caption.
-    int height{};
-};
-Layout layout(bool brightness,bool battery) {
-    Layout result;
-    for(int i=0;i<static_cast<int>(result.actions.size());++i){
-        const int left=16+348*i/5,right=16+348*(i+1)/5;
-        result.actions[i]={left,144,right-left,68};
-    }
-    const int last=brightness?result.brightness.y+result.brightness.h:result.volume.y+result.volume.h;
-    result.battery.y=last+10;
-    result.height=(battery?result.battery.y+result.battery.h:last)+16;
-    return result;
-}
-bool connected(const std::wstring& state) { return state==L"接続済み"||state==L"オン"; }
+constexpr int circle=44,dot=40,capsule=controlLevelHeight;
 }
 
 SIZE controlTileSize(ControlTile::Kind kind) {
     using Kind=ControlTile::Kind;
-    const auto rows=layout(false,false);
+    const auto rows=controlLayout(false,false,1);
     const auto& box=kind==Kind::connection?rows.network:kind==Kind::action?rows.actions[0]:
-        kind==Kind::settings?rows.settings:rows.mute;
+        kind==Kind::settings?rows.settings:kind==Kind::plugin?rows.plugins[0]:kind==Kind::more?rows.pluginAll:rows.mute;
     return {box.w,box.h};
 }
 
+// The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
+ControlLayout App::fittingControlRows() const {
+    const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
+    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room);
+}
+
+// The bar, the work area or the scale moved: built anew where that changes what fits.
+void App::fitControlCenter() {
+    if(!controlOverview())return;
+    if(fittingControlRows()==controlRows){layoutDropdown();return;}
+    refreshRadioPanel=true;
+    refreshOverview();
+}
+
 SIZE App::controlCenterSize() const {
-    return {centerWidth,layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty()).height};
+    return {ControlLayout::width,controlRows.height};
 }
 
 // Child creation order is the keyboard order, so it follows the panel from the top.
 void App::controlCenterWidgets() {
-    const auto rows=layout(radio.brightness>=0,!radio.battery.empty());
-    const auto add=[&](const wchar_t* name,int id,const Box& box){
-        const auto handle=button(dropdown,name,detail+id,box.x,box.y,box.w,box.h);
+    shownQuickActions=quickActionsSeen;
+    // The page of the networks goes on with what is known here. A search is left to that page.
+    if(!wifi.isOpen()&&!radio.usesEthernet())wifi.open(bar,wifiReady,windowsWifi,WifiSearch::later);
+    controlRows=fittingControlRows();
+    const auto& rows=controlRows;
+    const auto add=[&](const std::wstring& name,int id,const ControlBox& box){
+        const auto handle=button(dropdown,name.c_str(),detail+id,box.x,box.y,box.w,box.h);
         panelChildren.push_back(handle);
         return handle;
     };
-    float volume{};
-    bool mute{};
-    const bool audioAvailable=SUCCEEDED(defaultVolume(volume,mute));
-    volumeMuted=audioAvailable&&mute;
     static bool reportedAccessibilityFailure{};
     if(!dropdownAccessibility&&FAILED(CoCreateInstance(CLSID_AccPropServices,nullptr,CLSCTX_INPROC_SERVER,
         IID_PPV_ARGS(&dropdownAccessibility)))&&!std::exchange(reportedAccessibilityFailure,true))
         log(L"Control slider accessibility unavailable");
-    const auto level=[&](const wchar_t* name,int id,const Box& box,int value){
+    const auto level=[&](const wchar_t* name,int id,const ControlBox& box,int value){
         const auto handle=child(dropdown,TRACKBAR_CLASSW,name,detail+id,box.x,box.y,box.w,box.h,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
         SetPropW(handle,ui::surfaceWheelControl,reinterpret_cast<HANDLE>(1));
@@ -72,14 +67,148 @@ void App::controlCenterWidgets() {
         panelChildren.push_back(handle);
         return handle;
     };
+    controlCards={networkCard(radio,*wifi.snapshot()),bluetoothCard(radio)};
+    if(rows.allOnTop)add(L"プラグインの操作をすべて表示",pluginTilesAll,rows.pluginAll);
     add(L"設定",13,rows.settings);
-    add(radio.networkName(),10,rows.network);
-    add(L"Bluetooth",11,rows.bluetooth);
+    add(L"",10,rows.network);
+    add(L"",11,rows.bluetooth);
     for(size_t i=0;i<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
-    slider=level(L"システム音量",31,rows.volume,static_cast<int>(std::lround(volume*100)));
-    EnableWindow(slider,audioAvailable);
-    EnableWindow(add(mute?L"消音解除":L"ミュート",8,rows.mute),audioAvailable);
+    slider=level(L"システム音量",31,rows.volume,0);
+    add(L"",8,rows.mute);
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
+    if(rows.all&&!rows.allOnTop)add(L"すべて表示",pluginTilesAll,rows.pluginAll);
+    for(size_t i=0;i<rows.cards;++i)add(L"",pluginTileFirst+static_cast<int>(i),rows.plugins[i]);
+    nameControls();
+    followVolume();
+}
+
+// What a screen reader says of the tiles whose state changes.
+void App::nameControls() {
+    const auto name=[&](int id,const std::wstring& text){
+        const auto control=GetDlgItem(dropdown,detail+id);
+        if(control&&windowText(control)!=text)SetWindowTextW(control,text.c_str());
+    };
+    name(10,controlCards[0].caption+L"、"+controlCards[0].status);
+    name(11,controlCards[1].caption+L"、"+controlCards[1].status);
+    for(size_t i=0;i<shownQuickActions.size()&&i<4;++i)
+        name(pluginTileFirst+static_cast<int>(i),shownQuickActions[i].label+L"、"+quickActionLine(shownQuickActions[i]));
+}
+
+// The connections changed: only the cards are drawn again, and the controls stay.
+void App::controlCardsChanged() {
+    if(!controlOverview())return;
+    const std::array now{networkCard(radio,*wifi.snapshot()),bluetoothCard(radio)};
+    for(size_t i=0;i<now.size();++i)if(now[i]!=controlCards[i]){
+        controlCards[i]=now[i];
+        InvalidateRect(GetDlgItem(dropdown,detail+10+static_cast<int>(i)),nullptr,FALSE);
+    }
+    nameControls();
+}
+
+// The default output may be changed by keys, other programs or a plug, so the tick asks for it while it is shown.
+void App::followVolume() {
+    if(!controlOverview())return;
+    const auto level=GetDlgItem(dropdown,detail+31),toggle=GetDlgItem(dropdown,detail+8);
+    if(!level||!toggle||GetCapture()==level)return;
+    float volume{};
+    bool mute{};
+    const bool available=SUCCEEDED(defaultVolume(volume,mute));
+    const auto value=static_cast<LRESULT>(available?std::lround(volume*100):0);
+    const auto* caption=available&&mute?L"消音解除":L"消音";
+    const bool same=SendMessageW(level,TBM_GETPOS,0,0)==value&&volumeMuted==(available&&mute)&&
+        (IsWindowEnabled(level)!=FALSE)==available&&windowText(toggle)==caption;
+    if(same)return;
+    volumeMuted=available&&mute;
+    SendMessageW(level,TBM_SETPOS,TRUE,value);
+    if(!available&&(GetFocus()==level||GetFocus()==toggle))SetFocus(dropdown);
+    EnableWindow(level,available);
+    EnableWindow(toggle,available);
+    SetWindowTextW(toggle,caption);
+    syncSurface(dropdown);
+    InvalidateRect(level,nullptr,FALSE);
+    InvalidateRect(toggle,nullptr,FALSE);
+}
+
+// Plugins report through here whatever they do, so only what the tiles say is compared.
+void App::quickActionsChanged() {
+    if(quickActionPage()){
+        showList(quickActionRows(quickActionsSeen),L"実行できるプラグインの操作はありません");
+        return;
+    }
+    if(!controlOverview())return;
+    if(quickActionsSeen==shownQuickActions)return;
+    if(!sameQuickActions(quickActionsSeen,shownQuickActions)){
+        // Other tiles: built anew once nothing is held and the panel rests.
+        refreshRadioPanel=true;
+        refreshOverview();
+        return;
+    }
+    for(size_t i=0;i<controlRows.cards;++i)if(quickActionsSeen[i]!=shownQuickActions[i])
+        InvalidateRect(GetDlgItem(dropdown,detail+pluginTileFirst+static_cast<int>(i)),nullptr,FALSE);
+    shownQuickActions=quickActionsSeen;
+    nameControls();
+}
+
+void App::followBattery() {
+    if(!controlOverview())return;
+    const auto now=readBattery();
+    if(now==radio.battery)return;
+    refreshRadioPanel=refreshRadioPanel||now.present()!=radio.battery.present();
+    radio.battery=now;
+    refreshOverview();
+    InvalidateRect(dropdown,nullptr,FALSE);
+}
+
+void App::refreshOverview() {
+    if(!refreshRadioPanel||dropdownVisual.motion.started||GetCapture())return;
+    refreshRadioPanel=false;
+    if(!controlOverview())return;
+    panelWidgets(true);
+    layoutDropdown();
+    updateControlHover();
+}
+
+void App::pressPluginTile(int tile) {
+    if(tile<0||tile>=static_cast<int>(shownQuickActions.size()))return;
+    // Copies: the answer of the plugin may replace them during the call.
+    const auto plugin=shownQuickActions[tile].plugin,id=shownQuickActions[tile].id;
+    runPluginQuickAction(plugin,id);
+}
+
+void App::quickActionPressed(const ListRow& pressed) {
+    const auto actions=quickActionsSeen; // A copy: the answer may replace them during the call.
+    if(!stillOffered(quickActionRows(actions),pressed))return;
+    for(const auto& action:actions)if(quickActionKey(action)==pressed.key)runPluginQuickAction(action.plugin,action.id);
+}
+
+// Another page of the panel: its material takes the new size at once and the content fades in.
+void App::turnControlPage(ControlPage next) {
+    const auto opener=[](ControlPage page){
+        return page==ControlPage::output?9:page==ControlPage::network?10:page==ControlPage::radio?11:page==ControlPage::mixer?17:
+            page==ControlPage::plugins?pluginTilesAll:0;
+    };
+    const auto previous=std::exchange(controlPage,next);
+    const bool focused=IsChild(dropdown,GetFocus())!=FALSE;
+    const bool fade=dropdownGlass&&!full&&motionFrequency&&animationsEnabled()&&!dropdownVisual.motion.started&&
+        dropdownVisual.pose.opacity==1&&IsWindowVisible(dropdown);
+    if(fade)presentDropdown(ui::pageEntrance());
+    if(next==ControlPage::network)wifi.scan(); // The overview only watched. Where none is open, the page searches as it opens.
+    if(next==ControlPage::overview)requestRadios(); // The cards must not tell what was so before the page was visited.
+    panelWidgets();
+    layoutDropdown();
+    // The keyboard goes on from the way back, and from the tile that led here.
+    if(focused)if(const auto control=GetDlgItem(dropdown,detail+(next==ControlPage::overview?opener(previous):25)))SetFocus(control);
+    updateControlHover();
+    if(!fade)return;
+    RedrawWindow(dropdown,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    dropdownVisual.motion={dropdownVisual.pose,ui::panelTarget(true,false),ui::pageDuration,0,now.QuadPart,now.QuadPart,0};
+    scheduleFrame();
+    if(!frameArmed){
+        dropdownVisual.motion.started=0;
+        presentDropdown(ui::panelTarget(true,false));
+    }
 }
 
 // Veils of white on dark and of the text colour on light; system colours under high contrast.
@@ -113,7 +242,7 @@ void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,
         plates.push_back(plate);
     };
     switch(kind){
-    case Kind::connection:{
+    case Kind::connection:case Kind::plugin:{
         surface(box,ControlVeil::group);
         const int inset=(p(box.h)-p(dot))/2;
         circlePlate(dot,inset,inset,ControlVeil::circle);
@@ -125,20 +254,25 @@ void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,
         if(hover)circlePlate(circle,left,0,ControlVeil::hover);
         break;
     }
-    case Kind::settings:surface(box,ControlVeil::group);break;
+    case Kind::settings:case Kind::more:surface(box,ControlVeil::group);break;
     case Kind::mute:surface(box,ControlVeil::circle);break;
     }
 }
 
 std::vector<ui::Plate> App::controlCenterPlates() const {
     using Kind=ControlTile::Kind;
-    const auto rows=layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
+    const auto& rows=controlRows;
     std::vector<ui::Plate> plates;
-    plates.reserve(16);
-    const auto add=[&](const Box& box,Kind kind,int id){
+    plates.reserve(24);
+    const auto add=[&](const ControlBox& box,Kind kind,int id){
         addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
     add(rows.settings,Kind::settings,13);
+    if(rows.showBattery){
+        const auto& at=rows.battery;
+        plates.push_back(controlPlate({at.x,at.y,batteryBody,at.h},5,ControlVeil::circle));
+        plates.push_back(controlPlate({at.x+batteryBody+1,at.y+at.h/2-2,2,4},1,ControlVeil::circle));
+    }
     add(rows.network,Kind::connection,10);
     add(rows.bluetooth,Kind::connection,11);
     plates.push_back(controlPlate(rows.quick,24,ControlVeil::group));
@@ -146,6 +280,9 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
     plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
     add(rows.mute,Kind::mute,8);
     if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
+    for(size_t i=0;i<rows.cards;++i)
+        add(rows.plugins[i],Kind::plugin,pluginTileFirst+static_cast<int>(i));
+    if(rows.all)add(rows.pluginAll,Kind::more,pluginTilesAll);
     return plates;
 }
 
@@ -182,39 +319,44 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
 
 void App::drawControlCenter(HDC dc,RECT area) {
     const auto c=palette();
-    const auto rows=layout(GetDlgItem(dropdown,detail+33)!=nullptr,!radio.battery.empty());
+    const auto& rows=controlRows;
     // Without the material layer the plates are painted here, under the children.
     if(!dropdownGlass)paintOnDropdown(dc,area,area,[](HDC,RECT){});
-    const auto write=[&](const Box& box,const std::function<void(HDC,RECT)>& paint){
+    const auto write=[&](const ControlBox& box,const std::function<void(HDC,RECT)>& paint){
         const RECT at{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
         paintOnDropdown(dc,at,at,paint);
     };
-    write(rows.title,[&](HDC out,RECT r){surfaceText(out,L"コントロール",r,heading,c.text);});
-    if(!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
-        ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
-        surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);
+    if(rows.showBattery&&radio.battery.present())
+        write(rows.battery,[&](HDC out,RECT r){drawControlBattery(out,r,radio.battery);});
+    if(!shownQuickActions.empty()&&!rows.allOnTop)write(rows.pluginTitle,[&](HDC out,RECT r){
+        surfaceText(out,L"プラグイン",r,smallFont,c.quiet);
     });
+}
+
+ControlTile App::controlTile(int choice) const {
+    using Kind=ControlTile::Kind;
+    ControlTile tile;
+    if(choice==10||choice==11){
+        const auto& card=controlCards[static_cast<size_t>(choice-10)];
+        tile={Kind::connection,card.glyph,card.caption,card.status,card.active};
+        tile.bars=card.bars;
+    }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
+    else if(choice==13)tile={Kind::settings,Glyph::settings};
+    // At the top it has no heading beside it, so it says where it leads.
+    else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,controlRows.allOnTop?L"プラグイン":L"すべて表示"};
+    else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
+        const auto& action=shownQuickActions[static_cast<size_t>(choice-pluginTileFirst)];
+        tile={Kind::plugin,Glyph::apps,action.label,quickActionLine(action)};
+        tile.symbol=action.glyph;tile.disabled=!action.enabled;
+    }else for(const auto& action:controlActions)if(action.id==choice)tile={Kind::action,action.glyph,action.caption};
+    return tile;
 }
 
 bool App::drawControlCenterButton(const DRAWITEMSTRUCT& item) {
     if(!controlOverview()||GetParent(item.hwndItem)!=dropdown)return false;
-    using Kind=ControlTile::Kind;
-    const int choice=static_cast<int>(item.CtlID)-detail;
-    ControlTile tile;
-    if(choice==10||choice==11){
-        const bool network=choice==10;
-        tile={Kind::connection,network?networkGlyph(radio):Glyph::bluetooth,windowText(item.hwndItem),
-            network?radio.networkStatus():radio.bluetooth};
-        tile.active=connected(tile.status);
-    }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
-    else if(choice==13)tile={Kind::settings,Glyph::settings};
-    else{
-        const auto action=std::find_if(controlActions.begin(),controlActions.end(),
-            [&](const ControlAction& a){return a.id==choice;});
-        if(action==controlActions.end())return false;
-        tile={Kind::action,action->glyph,action->caption};
-    }
-    tile.disabled=(item.itemState&ODS_DISABLED)!=0;
+    auto tile=controlTile(static_cast<int>(item.CtlID)-detail);
+    if(tile.kind==ControlTile::Kind::connection&&tile.caption.empty())return false;
+    tile.disabled|=(item.itemState&ODS_DISABLED)!=0;
     tile.focused=(item.itemState&ODS_FOCUS)&&!(item.itemState&ODS_NOFOCUSRECT)&&
         !(SendMessageW(item.hwndItem,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     RECT client{};
@@ -223,6 +365,11 @@ bool App::drawControlCenterButton(const DRAWITEMSTRUCT& item) {
     MapWindowPoints(item.hwndItem,dropdown,reinterpret_cast<POINT*>(&surface),2);
     paintOnDropdown(item.hDC,client,surface,[&](HDC dc,RECT r){drawControlTile(dc,r,tile);});
     return true;
+}
+
+// The room for the text of a card, which follows its circle: the tip tells what does not fit.
+int App::controlTileText(const ControlTile& tile,int wide) const {
+    return wide-(p(controlTileSize(tile.kind).cy)-p(dot))/2-p(dot)-p(8)-p(10);
 }
 
 // Draws over the tile's plates. r starts at the origin.
@@ -235,12 +382,26 @@ void App::drawControlTile(HDC dc,RECT r,const ControlTile& tile) const {
         if(tile.focused)ui::card(dc,shape,radius,CLR_INVALID,c.focus);
     };
     switch(tile.kind){
-    case ControlTile::Kind::connection:{
+    case ControlTile::Kind::connection:case ControlTile::Kind::plugin:{
         const int d=p(dot),inset=(height(r)-d)/2;
         if(tile.active)ui::card(dc,{inset,inset,inset+d+1,inset+d+1},d/2,c.accent);
-        ui::icon(dc,tile.glyph,symbolAt(inset+p(10),inset+p(10),p(20)),tile.active?onAccent:c.quiet);
-        surfaceText(dc,tile.caption,{inset+d+p(8),p(8),r.right-p(10),p(31)},bold,ink);
-        surfaceText(dc,tile.status,{inset+d+p(8),p(30),r.right-p(10),p(52)},smallFont,c.quiet);
+        const auto at=symbolAt(inset+p(10),inset+p(10),p(20));
+        const auto mark=tile.active?onAccent:tile.kind==ControlTile::Kind::plugin?ink:c.quiet;
+        if(tile.symbol){
+            const wchar_t text[]{tile.symbol,0};
+            ui::label(dc,text,at,pluginIconFont,mark,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+        }else if(tile.bars>=0)ui::signal(dc,at,tile.bars,mark,ui::mix(mark,tile.active?c.accent:c.base,.65));
+        else ui::icon(dc,tile.glyph,at,mark);
+        const int left=inset+d+p(8),right=left+controlTileText(tile,static_cast<int>(width(r)));
+        surfaceText(dc,tile.caption,{left,p(8),right,p(31)},font,ink);
+        surfaceText(dc,tile.status,{left,p(30),right,p(52)},smallFont,c.quiet);
+        outline(r,height(r)/2);
+        break;
+    }
+    case ControlTile::Kind::more:{
+        const int size=p(12),right=static_cast<int>(width(r))-p(10);
+        ui::label(dc,tile.caption,{p(10),0,right-size-p(3),r.bottom},smallFont,c.quiet,DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+        ui::icon(dc,tile.glyph,symbolAt(right-size,(height(r)-size)/2,size),c.quiet);
         outline(r,height(r)/2);
         break;
     }
@@ -292,10 +453,33 @@ void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
         level.disabled?c.quiet:onAccent);
     const RECT amount{width(r)-p(58),0,width(r)-p(14),h};
     const std::wstring text=level.disabled?L"—":std::to_wstring(level.value)+L"%";
-    ui::label(dc,text,amount,bold,!level.disabled&&filled>amount.left+width(amount)/2?onAccent:c.text,
+    ui::label(dc,text,amount,font,!level.disabled&&filled>amount.left+width(amount)/2?onAccent:c.text,
         DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
     if(highContrast())ui::card(dc,r,h/2,CLR_INVALID,c.line);
     if(level.focused)ui::card(dc,r,h/2,CLR_INVALID,c.focus);
+}
+
+// Over its plates, of the same material as the tracks: the charge fills the mark from the left, green with a bolt
+// while charging, and the number stands on it. One text colour reads on the fill and beside it.
+void App::drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const {
+    const auto c=palette();
+    const int h=height(r),wide=p(batteryBody),filled=batteryFill(battery.percent,wide);
+    if(highContrast()){
+        // Below the number: no fill is sure to let system colours be read on it.
+        const int saved=SaveDC(dc);
+        IntersectClipRect(dc,0,h-p(2),wide,h);
+        ui::cardPart(dc,{0,0,wide,h},p(5),filled,c.accent);
+        RestoreDC(dc,saved);
+        ui::card(dc,{0,0,wide,h},p(5),CLR_INVALID,c.line);
+    }else ui::cardPart(dc,{0,0,wide,h},p(5),filled,battery.charging?(lightTheme()?RGB(112,196,162):RGB(38,116,90)):
+        ui::mix(c.base,c.text,lightTheme()?.36:.32));
+    // Read aloud, it also tells what the colour and the bolt say.
+    const auto number=std::to_wstring(battery.percent);
+    const auto spoken=L"バッテリー "+number+L"%"+(battery.charging?L"、充電中":battery.plugged?L"、電源接続中":L"");
+    const int mark=battery.charging?p(7):0;
+    ui::label(dc,ui::LabelLog::current()?spoken:number,{0,0,wide-mark,h},batteryFont,c.text,
+        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    if(mark)ui::bolt(dc,{wide-p(2)-mark,(h-p(9))/2,wide-p(2),(h-p(9))/2+p(9)},c.text);
 }
 
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;
@@ -386,5 +570,36 @@ void App::updateControlHover() {
     syncSurface(dropdown);
     if(previous&&IsWindow(previous))InvalidateRect(previous,nullptr,FALSE);
     if(next)InvalidateRect(next,nullptr,FALSE);
+    hideTip(trayTip);
+    KillTimer(bar,controlTipTimer);
+    if(next&&controlOverview())SetTimer(bar,controlTipTimer,420,nullptr);
+}
+
+// What the tile under the pointer has no room for.
+void App::showControlTip() {
+    KillTimer(bar,controlTipTimer);
+    if(!controlOverview()||!dropdownHover||GetCapture()||dropdownVisual.pose.opacity<1)return;
+    const int id=GetDlgCtrlID(dropdownHover)-detail;
+    RECT area{};
+    GetWindowRect(dropdownHover,&area);
+    std::wstring first,second;
+    if(id==10||id==11){
+        const auto tile=controlTile(id);
+        if(ui::textWidth(tile.status,smallFont)>controlTileText(tile,static_cast<int>(width(area))))first=tile.status;
+    }else if(id>=pluginTileFirst&&id<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
+        const auto& action=shownQuickActions[static_cast<size_t>(id-pluginTileFirst)];
+        // A card is narrow: what it cuts off is told, the name before what the action does and the
+        // line below it, mostly the plugin's own name, under that.
+        const int room=controlTileText(controlTile(id),static_cast<int>(width(area)));
+        const auto line=quickActionLine(action);
+        const bool cut=ui::textWidth(action.label,font)>room;
+        first=cut||action.description.empty()?action.label:action.description;
+        second=ui::textWidth(line,smallFont)>room?line:!action.message.empty()?action.message:
+            cut?action.description:std::wstring{};
+    }else if(id==13||id==8)first=windowText(dropdownHover);
+    else for(const auto& action:controlActions)if(action.id==id)first=action.name;
+    if(first.empty())return;
+    trayTip.lines={first,second};
+    placeTip(trayTip,(area.left+area.right)/2,area.bottom+p(4),p(290));
 }
 } // namespace dx
