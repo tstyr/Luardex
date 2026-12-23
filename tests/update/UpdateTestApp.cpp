@@ -3,6 +3,7 @@
 //   crash              exits during start-up
 //   hang               never reports
 //   deaf               reports and then stops answering messages
+//   late               each wait fits separately, but together they exceed the 4 s test deadline
 // Copied as LuardexUpdater.exe it also stands in for the updater that the launcher runs to recover.
 #include "update/files.h"
 #include "update/process_platform.h"
@@ -62,10 +63,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RegisterClassW(&windowClass);
     // Never shown: a top-level window that FindWindow finds.
     CreateWindowExW(0, windowClass.lpszClassName, L"", WS_OVERLAPPED, 0, 0, 10, 10, nullptr, nullptr, instance, nullptr);
+    if (mode == "late") Sleep(2000);
     if (mode != "hang" && healthToken(token)) {
         if (const HANDLE healthy = OpenEventW(EVENT_MODIFY_STATE, FALSE, healthEventName(token).c_str()))
             SetEvent(healthy);
     }
+    if (mode == "late") Sleep(2500);
     if (mode == "deaf") Sleep(20000);
     // Ends by itself if a test is stopped, so that no copy is left running.
     SetTimer(nullptr, 0, 60000, [](HWND, UINT, UINT_PTR, DWORD) { PostQuitMessage(0); });
