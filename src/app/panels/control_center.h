@@ -46,7 +46,7 @@ inline constexpr std::array<ControlAction,5> controlActions{{
 // Where the parts of the overview lie. The optional ones take no room when they have nothing to show.
 struct ControlLayout {
     static constexpr int width=380,side=16;
-    ControlBox title{20,12,290,31},settings{328,12,36,36},network{side,62,168,60},bluetooth{196,62,168,60},
+    ControlBox settings{328,12,36,36},network{side,62,168,60},bluetooth{196,62,168,60},
         quick{side,134,348,84},volume{side,230,300,controlLevelHeight},mute{324,230,controlLevelHeight,controlLevelHeight},
         brightness{side,280,348,controlLevelHeight},battery{22,0,336,20};
     std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
@@ -87,7 +87,6 @@ inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTil
         }else{
             to.all=to.allOnTop=true;
             to.pluginAll={222,16,98,28};
-            to.title.w=196;
         }
     }
     if(to.showBattery&&y+to.side>room){to.showBattery=false;y=levels;}

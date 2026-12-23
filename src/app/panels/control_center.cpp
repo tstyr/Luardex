@@ -311,7 +311,6 @@ void App::drawControlCenter(HDC dc,RECT area) {
         const RECT at{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
         paintOnDropdown(dc,at,at,paint);
     };
-    write(rows.title,[&](HDC out,RECT r){surfaceText(out,L"コントロール",r,plainHeading,c.text);});
     if(rows.showBattery&&!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
         ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
         surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);

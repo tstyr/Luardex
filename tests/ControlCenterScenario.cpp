@@ -15,7 +15,7 @@ bool apart(const dx::ControlBox& a,const dx::ControlBox& b) {
 void layout() {
     for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,9}){
         const auto rows=dx::controlLayout(brightness,battery,plugins);
-        std::vector<dx::ControlBox> shown{rows.title,rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
         if(brightness)shown.push_back(rows.brightness);
         if(battery)shown.push_back(rows.battery);
         if(plugins)shown.push_back(rows.pluginTitle);
@@ -61,7 +61,7 @@ void rooms() {
     for(const int room:{336,366,398,429,475,506,554,enough})
     for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,5,9}){
         const auto rows=dx::controlLayout(brightness,battery,plugins,room);
-        std::vector<dx::ControlBox> shown{rows.title,rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
         if(brightness)shown.push_back(rows.brightness);
         if(rows.showBattery)shown.push_back(rows.battery);
         if(plugins&&!rows.allOnTop)shown.push_back(rows.pluginTitle);
