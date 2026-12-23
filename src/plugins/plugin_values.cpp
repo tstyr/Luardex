@@ -75,9 +75,10 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     // Added to version 1: an older build ignores it, so its approvals keep working after going back.
     json.SetNamedValue(L"sha256",JsonValue::CreateStringValue(sha256));
     // 2: given while the confirmation said that media and window events are sent. One recorded as 1 for such a
-    // plugin was given while it said they are not, so it is asked again.
+    // plugin was given while it said they are not, so it is asked again. 3: likewise for what is typed into the
+    // list of apps, which the confirmation left out before.
     const bool told=manifest.has(L"events:media")||manifest.has(L"events:window");
-    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(told?2:1));
+    json.SetNamedValue(L"version",JsonValue::CreateNumberValue(manifest.has(L"launcher:query")?3:told?2:1));
     json.SetNamedValue(L"contributes",declaration(manifest.contributes));
     json.SetNamedValue(L"permissions",declaration(manifest.permissions));
     json.SetNamedValue(L"settings",JsonValue::CreateBooleanValue(manifest.settings.has_value()));

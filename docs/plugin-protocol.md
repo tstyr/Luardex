@@ -192,7 +192,7 @@ C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, s
 
 ## ランチャー検索
 
-`contributes` に `search` を宣言し、`permissions` に `launcher:query` を書きます。2 つは組で、片方だけの manifest は拒否します。有効化の確認画面には、入力した語がこのプラグインへ渡ることを表示します。`search` を足した版は、もう一度確認します。`features` に `search` がある本体で使えます。全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。
+`contributes` に `search` を宣言し、`permissions` に `launcher:query` を書きます。2 つは組で、片方だけの manifest は拒否します。有効化の確認画面には、入力した語がこのプラグインへ渡ることを表示します。`search` を足した版は、もう一度確認します。確認画面にアプリ一覧の入力欄を書いていなかった版で得た承認も使えないので、オフにしてからオンにして確認し直します。`features` に `search` がある本体で使えます。全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。
 
 | 向き | 名前 | params / result |
 | --- | --- | --- |
