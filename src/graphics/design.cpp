@@ -381,7 +381,7 @@ void onePass(HDC dc,const RECT& area,const std::function<void()>& draw) {
     draw(); // Each call tries a pass of its own.
 }
 namespace {
-void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush);
+void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush);
 }
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
     if(width(area)<=1||height(area)<=1)return;
@@ -389,25 +389,25 @@ void icon(HDC dc,Glyph glyph,RECT area,COLORREF value) {
         const auto tint=D2D1::ColorF(GetRValue(value)/255.0f,GetGValue(value)/255.0f,GetBValue(value)/255.0f);
         ComPtr<ID2D1SolidColorBrush> brush;
         const auto made=target->CreateSolidColorBrush(tint,&brush);
-        if(SUCCEEDED(made))drawGlyph(glyph,area,brush.Get());
+        if(SUCCEEDED(made))drawGlyph(glyph,area,brush);
         return made;
     });
     if(status==D2DERR_RECREATE_TARGET&&!passDc)target.Reset();
 }
 namespace {
-void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush) {
+void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush) {
     const float sx=width(area)/24.0f,sy=height(area)/24.0f;
     auto point=[&](float x,float y){return D2D1::Point2F(x*sx,y*sy);};
     const float stroke=std::max(1.25f,1.7f*std::min(sx,sy));
-    auto line=[&](XY a,XY b){target->DrawLine(point(a.first,a.second),point(b.first,b.second),brush,stroke);};
+    auto line=[&](XY a,XY b){target->DrawLine(point(a.first,a.second),point(b.first,b.second),brush.Get(),stroke);};
     auto poly=[&](std::initializer_list<XY> pts){
         if(pts.size()<2)return;
         for(auto first=pts.begin(),second=first+1;second!=pts.end();++first,++second)line(*first,*second);
     };
-    auto ell=[&](float x,float y,float rx,float ry){target->DrawEllipse(D2D1::Ellipse(point(x,y),rx*sx,ry*sy),brush,stroke);};
-    auto dot=[&](float x,float y,float radius){target->FillEllipse(D2D1::Ellipse(point(x,y),radius*sx,radius*sy),brush);};
+    auto ell=[&](float x,float y,float rx,float ry){target->DrawEllipse(D2D1::Ellipse(point(x,y),rx*sx,ry*sy),brush.Get(),stroke);};
+    auto dot=[&](float x,float y,float radius){target->FillEllipse(D2D1::Ellipse(point(x,y),radius*sx,radius*sy),brush.Get());};
     auto rect=[&](float x,float y,float w,float h,float r=2){
-        target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x*sx,y*sy,(x+w)*sx,(y+h)*sy),r*sx,r*sy),brush,stroke);
+        target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x*sx,y*sy,(x+w)*sx,(y+h)*sy),r*sx,r*sy),brush.Get(),stroke);
     };
     switch(glyph){
     case Glyph::search:ell(10.5f,10.5f,5.8f,5.8f);line({15,15},{20,20});break;
@@ -442,7 +442,7 @@ void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush) {
                     D2D1::SizeF(radius*sx,radius*sy),0,D2D1_SWEEP_DIRECTION_CLOCKWISE,D2D1_ARC_SIZE_SMALL));
                 sink->EndFigure(D2D1_FIGURE_END_OPEN);
             }
-            if(SUCCEEDED(sink->Close()))target->DrawGeometry(arcs.Get(),brush,stroke);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(arcs.Get(),brush.Get(),stroke);
         }
         dot(12,19,1.3f);
         break;
@@ -495,7 +495,7 @@ void drawGlyph(Glyph glyph,RECT area,ID2D1SolidColorBrush* brush) {
             sink->AddArc(D2D1::ArcSegment(point(19,14.5f),D2D1::SizeF(7.5f*sx,7.5f*sy),0,
                 D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,D2D1_ARC_SIZE_LARGE));
             sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            if(SUCCEEDED(sink->Close()))target->DrawGeometry(crescent.Get(),brush,stroke);
+            if(SUCCEEDED(sink->Close()))target->DrawGeometry(crescent.Get(),brush.Get(),stroke);
         }
         break;
     }
