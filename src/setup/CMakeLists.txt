@@ -15,13 +15,28 @@ add_executable(LuardexSetup WIN32 main.cpp setup.cpp setup.rc ${payload}/payload
 luardex_program(LuardexSetup)
 luardex_resource(LuardexSetup LuardexSetup.exe "Luardex Setup")
 target_link_libraries(LuardexSetup PRIVATE LuardexUpdateCore advapi32 comctl32)
+# It runs from the download folder: the libraries it is linked to come from System32 only, never from beside it.
+# main.cpp says the same for those loaded later.
+target_link_options(LuardexSetup PRIVATE /DEPENDENTLOADFLAG:0x800)
 
 if(BUILD_TESTING)
   add_executable(SetupScenario ${CMAKE_SOURCE_DIR}/tests/update/SetupScenario.cpp setup.cpp)
   luardex_program(SetupScenario)
   target_link_libraries(SetupScenario PRIVATE LuardexUpdateCore advapi32)
+  luardex_use_precompiled(SetupScenario)
   add_dependencies(SetupScenario UpdateTestApp LuardexLauncher)
   add_test(NAME setup-install COMMAND SetupScenario "${CMAKE_BINARY_DIR}/Testing/Update/Setup/$<CONFIG>"
     $<TARGET_FILE:UpdateTestApp> $<TARGET_FILE:LuardexLauncher>)
   set_tests_properties(setup-install PROPERTIES TIMEOUT 120)
+
+  add_library(PlantedLibrary SHARED ${CMAKE_SOURCE_DIR}/tests/update/PlantedLibrary.cpp)
+  luardex_program(PlantedLibrary)
+  set_target_properties(PlantedLibrary PROPERTIES OUTPUT_NAME bcrypt
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Testing/PlantedLibrary/$<CONFIG>"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Testing/PlantedLibrary/$<CONFIG>")
+  add_dependencies(PlantedLibrary LuardexSetup)
+  add_test(NAME setup-planted-library COMMAND ${CMAKE_COMMAND} -DSETUP=$<TARGET_FILE:LuardexSetup>
+    -DLIBRARY=$<TARGET_FILE:PlantedLibrary> -DWORK=${CMAKE_BINARY_DIR}/Testing/Update/Planted/$<CONFIG>
+    -P ${CMAKE_SOURCE_DIR}/tests/update/PlantedLibrary.cmake)
+  set_tests_properties(setup-planted-library PROPERTIES TIMEOUT 60)
 endif()

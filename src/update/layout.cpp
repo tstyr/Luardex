@@ -39,6 +39,16 @@ bool writeRecord(const std::filesystem::path& path, const Record& values) {
     bytes += "end\n";
     return atomicWrite(path, bytes);
 }
+bool settingsRestorePending(const Layout& layout, bool healthProbe) {
+    const auto record = readRecord(layout.transactionState());
+    if (record.state != RecordState::present) return record.state == RecordState::damaged;
+    const auto ran = record.values.find("ran");
+    if (ran == record.values.end() || ran->second != L"1") return false;
+    const auto step = record.values.find("step");
+    if (step == record.values.end()) return true;
+    return step->second != L"failed" && step->second != L"completed" &&
+        !(healthProbe && step->second == L"health-checking");
+}
 bool versionName(const std::wstring& name) {
     const auto version = parseVersion(name);
     return version && version->text() == name && name.size() <= 64;

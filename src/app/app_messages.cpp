@@ -20,6 +20,7 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);
         noticePolling=poll&&SetCoalescableTimer(bar,noticeTimer,noticePollMs,nullptr,400)!=0;
@@ -45,7 +46,7 @@ void App::serviceChanged(WPARAM reason) {
     if(panel==Panel::media){
         updateMediaControls();
         updateMediaProgress(timelineChanged);
-        if(artChanged||mediaDetailsChanged)InvalidateRect(dropdown,nullptr,FALSE);
+        if(artChanged||mediaDetailsChanged)InvalidateRect(GetDlgItem(dropdown,detail+mediaOpenSource),nullptr,FALSE);
     }else if(panel==Panel::notice&&reason!=1){
         // Marking read or an unchanged sync only repaints; compare with what the controls actually show.
         const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
@@ -139,7 +140,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();}
+        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();sendPluginApps();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -195,13 +196,14 @@ void App::timer(UINT_PTR id) {
             // Rendering closes the player when the GPU device is lost; no video event follows.
             if(!wallpaper->active()){
                 KillTimer(bar,frameTimer);status=wallpaper->status();
-                if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+                showWallpaper();
             }
         }
         break;
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
+        if(toolType==Tool::apps)askGridSources(); // Only this timer asks, so that text still being typed is not sent.
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
@@ -260,7 +262,9 @@ LRESULT App::handlePaint(HWND hwnd) {
         ui::fill(dc,rect,launcherBackground());
         if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
         else if(gridMatches.empty()){
-            const auto message=!indexReady?L"アプリを読み込んでいます…":!latestSearch.empty()?L"一致する項目がありません":
+            const auto message=!indexReady?L"アプリを読み込んでいます…":
+                gridCategorized&&(filePending||gridFileQuery!=latestSearch)?L"検索しています…":
+                !latestSearch.empty()?L"一致する項目がありません":
                 !gridFolders.empty()?L"このフォルダーにアプリはありません":
                 gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
                 !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
@@ -429,7 +433,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
         if(panel==Panel::media&&ctrl==slider){
             if(GetCapture()!=slider&&seekRequested(code))commitMediaSeek();
         }else if(code==TB_ENDTRACK||code==TB_THUMBPOSITION){
-            if(id==detail+31||id==detail+32||id==detail+33)audioChanged(ctrl);
+            if(id==detail+31||id==detail+33)audioChanged(ctrl);
         }
         if(code==TB_THUMBTRACK&&(id==detail+31||id==detail+33))InvalidateRect(dropdown,nullptr,FALSE);
         return 0;
@@ -463,6 +467,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
 }
 
 LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_GETOBJECT)return answerAutomation(hwnd,w,l).value_or(0);
     if(hwnd==settingsBody.window)return settingsPaneMessage(settingsBody,msg,w,l);
     if(hwnd==settingsNav.window)return settingsPaneMessage(settingsNav,msg,w,l);
     if(taskbarCreated&&msg==taskbarCreated){if(hwnd==bar)reconnect();return 0;}
@@ -600,6 +605,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // With the focus on the panel itself the wheel arrives here rather than at the view.
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&panel==Panel::plugin&&pluginPane.window)
             return SendMessageW(pluginPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&mixerPane.window)return SendMessageW(mixerPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&listPane.window)return SendMessageW(listPane.window,msg,w,l);
         break;
     case WM_COMMAND:
         if(const auto result=handleCommand(hwnd,w,l))return *result;
@@ -640,8 +648,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     layoutDropdown();
                 }
                 for(auto ctrl:panelChildren)InvalidateRect(ctrl,nullptr,FALSE);
-            }else if(controlPage==ControlPage::network&&networkChanged){
-                SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
+            }else if(networkPage()){
+                if(networkChanged)SetDlgItemTextW(dropdown,detail+19,networkSettingsLabel());
+                this->networkChanged();
             }
             InvalidateRect(dropdown,nullptr,FALSE);
         }
@@ -649,7 +658,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
     case WM_THUMBNAILS:
         if(cfg.wallAccent)refreshWallpaperTint();
-        if(panel==Panel::wallpaper&&list)InvalidateRect(list,nullptr,FALSE);
+        if(panel==Panel::wallpaper)showWallpaper();
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();
         return 0;
     case trayAppsReady:
@@ -659,9 +668,17 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case filesReady:
-        if(tool&&toolType==Tool::search)fillResults();
+        if(tool&&(toolType==Tool::search||toolType==Tool::apps&&gridCategorized))fillResults();
         return 0;
+    case wallpaperFound:{
+        const std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(l));
+        if(hwnd==bar&&!exiting&&path)wallpaperChanged(std::move(*path));
+        return 0;
+    }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
+    case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
+    case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
+    case wifiReady:if(hwnd==bar&&!exiting)networkChanged();return 0;
     case WM_HSCROLL:
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
@@ -673,11 +690,18 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool&&tool)syncSurface(tool);
         break;
     case WM_HOTKEY:if(w==1)taskbar(false,true);else if(w==2)showTool(Tool::search);return 0;
+    case ui::WM_SURFACE_OBJECT:{
+        const auto* query=ui::surfaceObjectQuery();
+        return query&&!exiting?answerCover(query->input,hwnd,query->w,query->l).value_or(0):0;
+    }
     case ui::WM_SURFACE_HOVER: {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
         if(hwnd!=dropdown)return 0;
-        if(controlOverview()){updateControlHover();return 0;}
+        if(plateHover()){updateControlHover();return 0;}
+        // The buttons outside the list follow below.
+        if(mixerPage())updateMixerHover();
+        if(listPage())updateListHover();
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;
@@ -698,6 +722,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(!exiting){
             if(refreshDelay.event(ticks())&&!SetTimer(bar,refreshTimer,RefreshDelay::quietMs,nullptr))refreshDelay.done();
             policy();
+            sendPluginForeground();
         }
         return 0;
     case WM_SERVICE:if(!exiting)serviceChanged(w);return 0;
@@ -709,7 +734,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();refreshWindows();if(trayStarted)trayApps.refresh();}
+        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
@@ -736,6 +761,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(pluginPanel.open)setPanel(Panel::closed);
         }
         if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMRESUMESUSPEND){sleeping=false;reconnect();}
+        // Every top-level window is told, so only the bar counts. A return from sleep sends the first of these
+        // once; a change of source or charge the second.
+        if(hwnd==bar&&!exiting){
+            if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+        }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))
@@ -772,8 +803,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_ENDSESSION:
         if(hwnd!=bar)return 0;
         sessionEnding=false;
-        if(w)saveDirtyConfig(); // The process ends without shutdown().
-        else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
+        if(w){
+            saveDirtyConfig(); // The process ends without shutdown().
+            // History is erased and saved on its own thread, which Windows does not wait for.
+            if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
+                log(L"Notification history was not written before the session ended");
+        }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[]{return restoreTaskbar();},[this]{taskbar(true);});
         return 0;
     case WM_CLOSE:
         if(hwnd==bar){
@@ -793,6 +828,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
             stopGridScroll();stopLauncherFades();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
+            gridCategorized=false;gridFileQuery.clear();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();

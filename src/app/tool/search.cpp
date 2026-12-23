@@ -3,26 +3,26 @@
 namespace dx {
 namespace {
 constexpr int iconLoaders=3;
-}
-void App::indexApps() {
-    if(searchIndexStarted)return;
-    searchIndexStarted=true;
-    indexWorker=std::jthread([this,owner=bar](std::stop_token stop) {
-        const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        try{
-            if(SUCCEEDED(apartment)){
+void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    try{
+        if(SUCCEEDED(apartment)&&!stop.stop_requested()){
+            const auto scanCatalog=[&]{
                 // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
                 std::vector<AppItem> apps;
-                std::jthread listing([&apps]{
+                std::jthread listing([&apps,&owner,stop]{
                     const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{apps=installedApps();}catch(...){log(L"Installed app listing failed");}
+                    try{apps=installedApps(stop);}
+                    catch(...){owner.whileConnected([]{log(L"Installed app listing failed");});}
                     if(SUCCEEDED(listingApartment))CoUninitialize();
                 });
-                auto scan=scanStartMenu();
+                auto scan=scanStartMenu(stop);
                 listing.join();
+                if(stop.stop_requested())return;
                 auto menu=startMenuApps(std::move(scan),apps);
                 {
                     std::lock_guard lock(index.mutex);
+                    if(stop.stop_requested())return;
                     index.apps=std::move(apps);
                     index.menu=std::move(menu);
                     if(index.pending.empty()){
@@ -44,9 +44,10 @@ void App::indexApps() {
                     }
                     index.ready=true;
                 }
-                PostMessageW(owner,appsReady,0,0);
+                owner.post(appsReady);
+                if(stop.stop_requested())return;
                 // Loading one icon takes tens of milliseconds, so a few threads share the queue.
-                const auto loadImages=[this,owner](std::stop_token stop) {
+                const auto loadImages=[&index,&owner,stop] {
                     const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
                     try{
                         DockImages loader;
@@ -54,7 +55,7 @@ void App::indexApps() {
                             std::wstring target;
                             {
                                 std::unique_lock lock(index.mutex);
-                                if(!index.work.wait(lock,stop,[this]{return !index.pending.empty();}))break;
+                                if(!index.work.wait(lock,stop,[&index]{return !index.pending.empty();})||stop.stop_requested())break;
                                 target=std::move(index.pending.front());
                                 index.pending.pop_front();
                                 if(index.images.contains(target))continue;
@@ -62,9 +63,11 @@ void App::indexApps() {
                             auto image=std::make_shared<DockImages::Image>(loader.load(target));
                             // A thread's first load can fail while the shell is still setting up its icon lists
                             // for other threads. The same load then succeeds, and a failure would be kept as a blank.
+                            if(stop.stop_requested())break;
                             if(!image->pixels)*image=loader.load(target);
                             {
                                 std::lock_guard lock(index.mutex);
+                                if(stop.stop_requested())break;
                                 if(index.images.contains(target))continue; // Another thread finished it first.
                                 if(index.cachedOrder.size()>=192){
                                     index.images.erase(index.cachedOrder.front());
@@ -73,37 +76,44 @@ void App::indexApps() {
                                 index.images.emplace(target,std::move(image));
                                 index.cachedOrder.push_back(target);
                                 index.arrived.push_back(target);
-                                if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
+                                if(!index.imagesPosted)index.imagesPosted=owner.post(gridImagesReady);
                             }
                         }
                     }catch(...){
-                        log(L"Icon loading failed");
+                        owner.whileConnected([]{log(L"Icon loading failed");});
                     }
                     if(SUCCEEDED(loaderApartment))CoUninitialize();
                 };
                 std::vector<std::jthread> helpers;
-                for(int i=1;i<iconLoaders;++i){
+                for(int i=1;i<iconLoaders&&!stop.stop_requested();++i){
                     try{helpers.emplace_back(loadImages);}catch(...){break;}
                 }
-                loadImages(stop);
-                helpers.clear(); // Stops and joins them before this thread reports that it has finished.
-            }
-        }catch(...){
-            log(L"App catalog or icon loading failed");
+                loadImages();
+            };
+            scanCatalog();
         }
-        if(SUCCEEDED(apartment))CoUninitialize();
-        {
-            std::lock_guard lock(index.mutex);
-            index.ready=true;
-        }
-        if(!stop.stop_requested())PostMessageW(owner,appsReady,0,0);
-    });
+    }catch(...){
+        owner.whileConnected([]{log(L"App catalog or icon loading failed");});
+    }
+    if(SUCCEEDED(apartment))CoUninitialize();
+    {
+        std::lock_guard lock(index.mutex);
+        index.ready=true;
+    }
+    if(!stop.stop_requested())owner.post(appsReady);
+}
+}
+
+void App::indexApps() {
+    if(searchIndexStarted)return;
+    searchIndexStarted=true;
+    indexWorker.start(bar,buildIndex);
 }
 
 void App::requestFiles(const std::wstring& input) {
     if(!async)return;
     const auto queue=[&](AsyncFileSearch& lane){
-        lane.pendingQuery=toolType==Tool::search&&input.size()>=2?input:std::wstring{};
+        lane.pendingQuery=(toolType==Tool::search||toolType==Tool::apps)&&input.size()>=2?input:std::wstring{};
         lane.result={};
         if(lane.pendingQuery.empty()||lane.running)return false;
         lane.running=true;
@@ -158,8 +168,35 @@ void App::requestFiles(const std::wstring& input) {
     if(startSubstring)start(&AsyncSurface::substringFiles,FileSearchMode::substring);
 }
 
+std::vector<AppItem> App::settingResults(const std::wstring& query) {
+    std::vector<AppItem> found{
+        {L"Windows の設定",L"ms-settings:",AppKind::settings},{L"サウンドの設定",L"ms-settings:sound",AppKind::settings},
+        {L"通知の設定",L"ms-settings:notifications",AppKind::settings},{L"Wi-Fi の設定",L"ms-settings:network-wifi",AppKind::settings},
+        {L"ディスプレイの設定",L"ms-settings:display",AppKind::settings},{L"Bluetooth の設定",L"ms-settings:bluetooth",AppKind::settings}};
+    std::erase_if(found,[&](const AppItem& item){return !matchesSearch(item.name,query);});
+    return found;
+}
+
+// Adds what Windows Search has found so far, at most this many files.
+void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& found,size_t most) {
+    if(!async||query.size()<2)return;
+    std::lock_guard lock(async->mutex);
+    const auto& exact=async->exactFiles;
+    const auto& substring=async->substringFiles;
+    filePending=exact.completed!=async->generation||substring.completed!=async->generation;
+    fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
+    const size_t fileEnd=found.size()+most;
+    for(const auto* lane:{&exact,&substring})for(const auto& match:lane->result.items){
+        if(found.size()>=fileEnd)return;
+        const auto duplicate=std::ranges::any_of(found,[&](const AppItem& item){
+            return item.kind==AppKind::file&&item.target==match.path;
+        });
+        if(!duplicate)found.push_back({match.name,match.path,AppKind::file});
+    }
+}
+
 void App::fillResults() {
-    if(toolType==Tool::apps){filterGrid();return;}
+    if(toolType==Tool::apps){if(!toolClosing)filterGrid(true);return;}
     // A closing window keeps the rows it shows; refilling would also ask plugins about text it gave up.
     if(!toolList||toolClosing)return;
     std::vector<AppItem> entries;
@@ -173,10 +210,6 @@ void App::fillResults() {
         searchSelectionExplicit=false;
         requestFiles(query);
     }
-    const std::array<AppItem,6> settings{
-        AppItem{L"Windows の設定",L"ms-settings:",AppKind::settings},AppItem{L"サウンドの設定",L"ms-settings:sound",AppKind::settings},
-        AppItem{L"通知の設定",L"ms-settings:notifications",AppKind::settings},AppItem{L"Wi-Fi の設定",L"ms-settings:network-wifi",AppKind::settings},
-        AppItem{L"ディスプレイの設定",L"ms-settings:display",AppKind::settings},AppItem{L"Bluetooth の設定",L"ms-settings:bluetooth",AppKind::settings}};
     const auto contains=[&](const std::wstring& text){return matchesSearch(text,query);};
     const auto before=std::exchange(results,{});
     if(query.empty()&&!recentApps.empty())results=recentApps;
@@ -187,26 +220,8 @@ void App::fillResults() {
         }
     }
     if(!query.empty()){
-        for(auto& item:settings)if(contains(item.name))results.push_back(item);
-        if(async&&query.size()>=2){
-            std::lock_guard lock(async->mutex);
-            const auto& exact=async->exactFiles;
-            const auto& substring=async->substringFiles;
-            filePending=exact.completed!=async->generation||substring.completed!=async->generation;
-            fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
-            const size_t fileEnd=results.size()+18;
-            const auto appendFiles=[&](const FileQueryResult& found){
-                for(const auto& match:found.items){
-                    if(results.size()>=fileEnd)break;
-                    const auto duplicate=std::ranges::any_of(results,[&](const AppItem& item){
-                        return item.kind==AppKind::file&&item.target==match.path;
-                    });
-                    if(!duplicate)results.push_back({match.name,match.path,AppKind::file});
-                }
-            };
-            appendFiles(exact.result);
-            appendFiles(substring.result);
-        }
+        for(auto& item:settingResults(query))results.push_back(std::move(item));
+        appendFileResults(query,results,18);
     }
     // After the built-in results, so that a late answer does not change which row comes first.
     askSearchPlugins(query);
@@ -237,7 +252,10 @@ void App::openResult() {
     const auto item=results[at];
     if(item.kind==AppKind::plugin){
         const auto* row=searchRow(item.target);
-        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        if(row&&row->quickAction){
+            runPluginQuickAction(row->plugin,row->id);
+            refreshPluginSearch(); // The launcher stays, so that the row can say how it went.
+        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
         return;
     }
     if(!launchTarget(item.target))return;

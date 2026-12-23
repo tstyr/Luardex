@@ -7,15 +7,16 @@
 #include <thread>
 
 namespace dx {
-std::vector<AppItem> installedApps() {
+std::vector<AppItem> installedApps(std::stop_token stop) {
+    if(stop.stop_requested())return {};
     ComPtr<IShellItem> folder;
     std::vector<AppItem> result;
     if (FAILED(SHCreateItemFromParsingName(L"shell:AppsFolder", nullptr, IID_PPV_ARGS(&folder)))) return result;
     ComPtr<IEnumShellItems> entries;
-    if (FAILED(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&entries)))) return result;
-    for (;;) {
+    if (stop.stop_requested() || FAILED(folder->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&entries)))) return result;
+    while (!stop.stop_requested()) {
         ComPtr<IShellItem> item;
-        if (entries->Next(1, &item, nullptr) != S_OK) break;
+        if (entries->Next(1, &item, nullptr) != S_OK || stop.stop_requested()) break;
         PWSTR title{}, id{};
         if (SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &title)) &&
             SUCCEEDED(item->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &id)) && *id) {
@@ -27,6 +28,7 @@ std::vector<AppItem> installedApps() {
         CoTaskMemFree(title); CoTaskMemFree(id);
         if (result.size() == 2048) break;
     }
+    if(stop.stop_requested())return {};
     std::sort(result.begin(), result.end(), [](const AppItem& left, const AppItem& right) {
         return CompareStringEx(LOCALE_NAME_USER_DEFAULT, NORM_IGNORECASE, left.name.c_str(), -1,
             right.name.c_str(), -1, nullptr, nullptr, 0) == CSTR_LESS_THAN;
@@ -40,10 +42,11 @@ struct StartMenuEntry {
     std::wstring title,target,group,appId;
     bool folder{};
 };
-void gatherStartMenu(const fs::path& directory,const fs::path& group,std::vector<StartMenuEntry>& entries) {
+void gatherStartMenu(const fs::path& directory,const fs::path& group,std::vector<StartMenuEntry>& entries,std::stop_token stop) {
+    if(stop.stop_requested())return;
     std::error_code error;
     fs::directory_iterator entry(directory,fs::directory_options::skip_permission_denied,error),end;
-    for(;!error&&entry!=end;entry.increment(error)){
+    for(;!error&&entry!=end&&!stop.stop_requested();entry.increment(error)){
         const auto path=entry->path();
         const auto attributes=GetFileAttributesW(path.c_str());
         if(attributes==INVALID_FILE_ATTRIBUTES||(attributes&FILE_ATTRIBUTE_HIDDEN))continue;
@@ -55,7 +58,8 @@ void gatherStartMenu(const fs::path& directory,const fs::path& group,std::vector
         const auto relative=group/path.filename();
         StartMenuEntry found{path,folder?path.filename().wstring():path.stem().wstring(),
             folder?relative.wstring():path.wstring(),group.wstring(),{},folder};
-        if(folder)gatherStartMenu(path,relative,entries);
+        if(folder)gatherStartMenu(path,relative,entries,stop);
+        if(stop.stop_requested())return;
         entries.push_back(std::move(found));
     }
 }
@@ -72,14 +76,14 @@ void resolveStartMenu(StartMenuEntry& found) {
         found.appId=L"shell:AppsFolder\\"+std::wstring(value);
     CoTaskMemFree(value);
 }
-void resolveStartMenu(std::vector<StartMenuEntry>& entries) {
+void resolveStartMenu(std::vector<StartMenuEntry>& entries,std::stop_token stop) {
     const auto workers=std::min<size_t>(std::clamp(std::thread::hardware_concurrency(),2u,8u),entries.size());
     std::atomic<size_t> next{0};
     const auto run=[&]{
-        for(size_t at;(at=next.fetch_add(1))<entries.size();)resolveStartMenu(entries[at]);
+        for(size_t at;!stop.stop_requested()&&(at=next.fetch_add(1))<entries.size();)resolveStartMenu(entries[at]);
     };
     std::vector<std::jthread> threads;
-    for(size_t i=1;i<workers;++i){
+    for(size_t i=1;i<workers&&!stop.stop_requested();++i){
         try{
             threads.emplace_back([&]{
                 const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -111,17 +115,19 @@ void appendStartMenuFolders(std::vector<AppItem>& items,std::vector<AppItem>& fo
     for(auto& folder:folders)items.push_back(std::move(folder));
 }
 }
-StartMenuScan scanStartMenu() {
+StartMenuScan scanStartMenu(std::stop_token stop) {
     std::vector<StartMenuEntry> entries;
     for(const auto* location:{&FOLDERID_Programs,&FOLDERID_CommonPrograms}){
+        if(stop.stop_requested())return {};
         PWSTR directory{};
         if(SUCCEEDED(SHGetKnownFolderPath(*location,KF_FLAG_DEFAULT,nullptr,&directory))&&directory)
-            gatherStartMenu(directory,{},entries);
+            gatherStartMenu(directory,{},entries,stop);
         CoTaskMemFree(directory);
     }
-    resolveStartMenu(entries);
+    resolveStartMenu(entries,stop);
     StartMenuScan scan;
     for(auto& entry:entries){
+        if(stop.stop_requested())return {};
         if(entry.folder){
             const auto duplicate=std::any_of(scan.folders.begin(),scan.folders.end(),[&](const AppItem& prior){
                 return equal(prior.target,entry.target);

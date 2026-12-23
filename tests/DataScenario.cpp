@@ -1,3 +1,4 @@
+#include "services/audio_mixer.h"
 #include "services/system_data.h"
 #include <cstdio>
 #include <winrt/base.h>
@@ -23,7 +24,10 @@ int wmain(int argc,wchar_t** argv) {
         }
     }
     auto matches=dx::searchFiles(argv[1]);
-    auto audio=dx::audioStreams();
+    dx::AudioMixer mixer;
+    mixer.open(nullptr,0);
+    for(int i=0;i<100&&!mixer.snapshot()->ready;++i)Sleep(20);
+    const auto audio=mixer.snapshot();
     auto radio=dx::readRadioStatus();
     dx::SystemTelemetry telemetry;
     for(int i=0;i<3;++i){
@@ -31,8 +35,8 @@ int wmain(int argc,wchar_t** argv) {
         if(i!=2)Sleep(1000);
     }
     std::wprintf(L"file_query_hresult=0x%08lX\nfile_matches=%zu\n",static_cast<unsigned long>(matches.status),matches.items.size());
-    std::wprintf(L"audio_sessions=%zu\nbluetooth_available=%u\nwifi_available=%u\n",
-        audio.size(),radio.bluetooth!=L"Windows で確認",radio.wifi!=L"Windows で確認");
+    std::wprintf(L"audio_outputs=%zu\naudio_sessions=%zu\nbluetooth_available=%u\nwifi_available=%u\n",
+        audio->devices.size(),audio->apps.size(),radio.bluetooth!=L"Windows で確認",radio.wifi!=L"Windows で確認");
     std::wprintf(L"gpu_3d=%d\nnetwork_counter_available=%u\n",telemetry.gpu,telemetry.networkAvailable);
     return FAILED(matches.status)?1:0;
 }

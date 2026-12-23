@@ -42,6 +42,129 @@
       ],
       "properties": {
         "name": {
+          "const": "media.changed"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "state",
+            "title",
+            "artist"
+          ],
+          "properties": {
+            "state": {
+              "enum": [
+                "playing",
+                "paused",
+                "none"
+              ]
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "artist": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "network.changed" },
+        "data": {
+          "type": "object",
+          "required": ["connectivity", "metered"],
+          "properties": {
+            "connectivity": { "enum": ["none", "local", "constrained", "internet", "unknown"] },
+            "metered": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "apps.changed" },
+        "data": {
+          "type": "object",
+          "required": ["apps"],
+          "properties": {
+            "apps": { "type": "array", "maxItems": 64, "items": { "type": "string", "maxLength": 128 } }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "power.changed" },
+        "data": {
+          "type": "object",
+          "required": ["source", "resumes"],
+          "properties": {
+            "source": { "enum": ["ac", "battery", "unknown"] },
+            "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "resumes": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": ["name", "data"],
+      "properties": {
+        "name": { "const": "display.changed" },
+        "data": {
+          "type": "object",
+          "required": ["count", "width", "height", "scale"],
+          "properties": {
+            "count": { "type": "integer", "minimum": 0 },
+            "width": { "type": "integer", "minimum": 0 },
+            "height": { "type": "integer", "minimum": 0 },
+            "scale": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
+          "const": "window.foreground"
+        },
+        "data": {
+          "type": "object",
+          "required": [
+            "app"
+          ],
+          "properties": {
+            "app": {
+              "type": "string",
+              "maxLength": 128
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
+        "name",
+        "data"
+      ],
+      "properties": {
+        "name": {
           "const": "settings.changed"
         },
         "data": {

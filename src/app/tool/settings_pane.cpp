@@ -90,6 +90,7 @@ struct App::SettingsPageBuilder {
     void sliderRow(const wchar_t* name,int id,int low,int high,int value,const wchar_t* unit) {
         auto control=app.child(body,TRACKBAR_CLASSW,name,setting+id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(control,sliderSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+        nameControl(control,name);
         SendMessageW(control,TBM_SETRANGE,TRUE,MAKELPARAM(low,high));
         SendMessageW(control,TBM_SETPOS,TRUE,value);
         add(48,SettingsColumns::slider,true,{label(name),control,label(std::to_wstring(value)+unit,true,setting+id+10)});
@@ -123,6 +124,8 @@ struct App::SettingsPageBuilder {
         change(L"現在の設定を保存",L"エクスポート",3);
         change(L"保存済みの設定を読み込む",L"インポート",4);
         change(L"機能と外観",L"初期化する",5);
+        group(L"アプリの終了");
+        change(L"Luardex",L"終了",30);
     }
 
     void appearance() {
@@ -258,7 +261,6 @@ struct App::SettingsPageBuilder {
         note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
         group(L"診断");
         change(L"ログと設定の保存先",L"フォルダーを開く",29);
-        change(L"Luardex",L"終了",30);
     }
 
     void debug() {
@@ -455,6 +457,7 @@ struct App::SettingsPageBuilder {
                 for(const auto& plugin:running){
                     if(plugin.id!=id)continue;
                     if(plugin.state==PluginState::running)state=L"実行中";
+                    if(plugin.state==PluginState::idle)state=L"待機中（操作すると起動します）";
                     stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
                     if(plugin.state==PluginState::failed)
                         state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
@@ -527,6 +530,7 @@ void App::buildSettings() {
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
+    nameControl(find,settingsSearchCue);
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
     for(int i=0;i<settingsPageCount();++i)
@@ -1086,6 +1090,8 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
 
 LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_GETOBJECT)
+        if(const auto answer=reinterpret_cast<App*>(context)->answerAutomation(hwnd,w,l))return *answer;
     if(msg==WM_PAINT){
         auto& app=*reinterpret_cast<App*>(context);
         auto& pane=app.settingsBody;
@@ -1139,7 +1145,7 @@ LRESULT CALLBACK App::settingsSearchSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UI
         else paint(dc);
         return 0;
     }
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingsSearchSkin,key);
+    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsSearchSkin,key);}
     return DefSubclassProc(hwnd,msg,w,l);
 }
 

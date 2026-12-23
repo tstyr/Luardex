@@ -25,6 +25,8 @@ const char* pluginErrorName(PluginError code);
 inline constexpr size_t pluginIncomingBytes=256*1024,pluginOutgoingBytes=128*1024;
 struct PluginLimits {
     DWORD startMs{3000},requestMs{500},stopMs{500};
+    DWORD actionMs{3000};  // To answer a quick action.
+    DWORD idleMs{30000};   // A plugin that only has quick actions is ended this long after the last one.
     size_t queuedLines{256};                 // More unread messages than this ends the plugin.
     size_t memoryBytes{256ull*1024*1024};    // Per process.
     DWORD processes{4};                      // The plugin and what it starts.
@@ -32,6 +34,13 @@ struct PluginLimits {
     // leaves the rest of the computer usable. 0 leaves it free.
     DWORD cpuPercent{25};
 };
+
+// How a quick action ended. message is one line from the plugin, or empty.
+struct PluginActionResult {
+    bool done{};
+    std::wstring message;
+};
+inline constexpr size_t pluginActionMessageUnits=200;
 
 class PluginProcess {
 public:
@@ -47,6 +56,9 @@ public:
     // Refused without the matching permission: "theme.changed" needs "events:theme".
     bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
     bool sendAction(std::wstring_view buttonId);
+    // Asks for one of the declared quick actions and waits for the outcome. An error answer is an action that
+    // was not done; no answer in actionMs ends the plugin, as for any request, and gives nothing.
+    std::optional<PluginActionResult> runQuickAction(std::wstring_view id);
     // The panel calls are refused, without ending the plugin, unless its manifest offers "panel".
     std::optional<ViewNode> renderPanel(std::wstring_view panel);
     bool sendPanelInput(std::wstring_view panel,const PluginPanelInput& input);
@@ -58,6 +70,8 @@ public:
     // The launcher search, refused unless the manifest offers it. Asking does not wait: the answer is taken
     // later, and one question is out at a time.
     bool sendSearch(std::wstring_view query,uint64_t generation);
+    ULONGLONG searchDeadline() const {return searchDeadline_;}
+    static constexpr bool onTime(ULONGLONG received,ULONGLONG deadline) {return received<deadline;}
     // The answer to the question out, once it has arrived. An error answer is an empty one.
     std::optional<std::vector<PluginSearchResult>> takeSearch();
     bool cancelSearch(uint64_t generation); // Tells the plugin that its answer is no longer wanted.
@@ -87,9 +101,9 @@ private:
     std::optional<ViewNode> renderView(const winrt::Windows::Data::Json::JsonObject& params,const wchar_t* what);
     bool sendInput(const wchar_t* target,std::wstring_view name,const PluginPanelInput& input);
     std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
-        const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout);
+        const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout,bool* refused=nullptr);
     bool send(std::string line);
-    void handle(const PluginMessage& message);
+    void handle(const PluginMessage& message,ULONGLONG received);
     void drain();
     void fail(std::wstring reason,PluginError code=PluginError::launch); // Records the first reason and ends the plugin's processes.
     void readLoop();
@@ -106,6 +120,7 @@ private:
     // Searches are numbered apart, so that a late answer is told from an answer to the wrong request.
     static constexpr int searchIdBase=1<<30;
     int nextSearchId_{searchIdBase},searchId_{}; // searchId_ is 0 while no answer is awaited.
+    ULONGLONG searchDeadline_{};
     std::optional<std::vector<PluginSearchResult>> searchAnswer_;
     bool invalidated_{},started_{},asked_{},cpuLimited_{};
     PluginTraffic traffic_;
@@ -113,7 +128,9 @@ private:
     std::vector<std::wstring> log_;
     mutable std::mutex mutex_;
     std::condition_variable received_,queued_;
-    std::deque<std::string> incoming_,outgoing_;
+    struct Incoming {std::string line;ULONGLONG received;};
+    std::deque<Incoming> incoming_;
+    std::deque<std::string> outgoing_;
     bool readerDone_{},stopping_{};
     std::wstring error_,phase_{L"initialize"},errorPhase_;
     PluginError code_{};

@@ -33,8 +33,9 @@ void App::addWallpaper(HWND owner) {
     if (!path.empty()) applyWallpaper(path,owner,true);
 }
 
-void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
-    if (path.empty()) return;
+void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
+    if (chosen.empty()) return;
+    const auto path=chosen; // chosen may be an element of a list that changes below.
     std::wstring error;
     if (isVideo(path)) {
         startVideo(path);
@@ -54,14 +55,14 @@ void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
             status=error;
             if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
         } else {
-            cfg.image=path;cfg.video.clear();startVideo({});refreshWallpaperTint();
+            cfg.image=wallpaperNow=path;cfg.video.clear();startVideo({});refreshWallpaperTint();
         }
     }
     if (adding||error.empty()) {
-        std::erase(cfg.gallery,path);cfg.gallery.insert(cfg.gallery.begin(),path);
-        if (cfg.gallery.size()>80) cfg.gallery.pop_back();
+        keepInGallery(cfg.gallery,cfg.favorites,path,adding);
+        if (error.empty()) rememberWallpaper(cfg.wallpaperHistory,path);
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
-        if (panel==Panel::wallpaper) {panelWidgets();layoutDropdown();}
+        refreshWallpapers(true);
         if (tool&&toolType==Tool::settings&&page==4) {
             if (adding) {
                 const auto favorite=[&](const auto& item) {
@@ -75,10 +76,13 @@ void App::applyWallpaper(const std::wstring& path,HWND owner,bool adding) {
             buildTool();
         }
     }
+    wallpaperNote=error;
+    if (error.empty()) stoppedVideo.clear();
+    showWallpaper();
     if (!error.empty()) {
         log(L"Wallpaper "+error);
         if (adding) error=L"ギャラリーに追加しました。\n"+error;
-        MessageBoxW(owner,error.c_str(),L"壁紙",MB_OK|MB_ICONWARNING);
+        if (owner!=dropdown) MessageBoxW(owner,error.c_str(),L"壁紙",MB_OK|MB_ICONWARNING);
     }
 }
 

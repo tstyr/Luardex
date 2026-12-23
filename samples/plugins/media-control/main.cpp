@@ -223,5 +223,9 @@ int main() {
             luardex::log(L"The player did not accept the command");
         }
     };
-    return luardex::run(plugin);
+    const int code = luardex::run(plugin);
+    // The first call to the media session starts it and cannot be interrupted, and it can take longer than the
+    // host waits for a plugin to end. There is nothing to save, so the process ends without waiting for it.
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+    return code;
 }

@@ -169,6 +169,7 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
     const std::function<void(HDC,RECT)>& paint) {
     const int w=width(surfaceArea),h=height(surfaceArea);
     if(w<=0||h<=0)return;
+    const ui::LabelOrigin origin(targetArea);
     if(dropdownGlass){
         std::vector<DWORD> under(static_cast<size_t>(w)*h);
         if(dropdownSurface.underlay(surfaceArea,under)){
@@ -176,7 +177,7 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
             return;
         }
     }
-    paintOnPlates(target,targetArea,surfaceArea,controlCenterPlates(),paint);
+    paintOnPlates(target,targetArea,surfaceArea,dropdownPlates(),paint);
 }
 
 void App::drawControlCenter(HDC dc,RECT area) {
@@ -374,7 +375,7 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
 // The pointer reaches a button's drawn pixels or, through the keyed ones, the input window behind, so
 // the hovered button follows the cursor position rather than either window's messages.
 void App::updateControlHover() {
-    if(!controlOverview())return;
+    if(!plateHover())return;
     POINT cursor{};
     GetCursorPos(&cursor);
     const auto top=WindowFromPoint(cursor);
