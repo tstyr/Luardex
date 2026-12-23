@@ -123,6 +123,8 @@ struct App::SettingsPageBuilder {
         change(L"現在の設定を保存",L"エクスポート",3);
         change(L"保存済みの設定を読み込む",L"インポート",4);
         change(L"機能と外観",L"初期化する",5);
+        group(L"アプリの終了");
+        change(L"Luardex",L"終了",30);
     }
 
     void appearance() {
@@ -258,7 +260,6 @@ struct App::SettingsPageBuilder {
         note(L"緊急復旧　　Ctrl + Alt + Shift + F12");
         group(L"診断");
         change(L"ログと設定の保存先",L"フォルダーを開く",29);
-        change(L"Luardex",L"終了",30);
     }
 
     void debug() {
