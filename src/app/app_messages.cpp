@@ -46,7 +46,7 @@ void App::serviceChanged(WPARAM reason) {
     if(panel==Panel::media){
         updateMediaControls();
         updateMediaProgress(timelineChanged);
-        if(artChanged||mediaDetailsChanged)InvalidateRect(dropdown,nullptr,FALSE);
+        if(artChanged||mediaDetailsChanged)InvalidateRect(GetDlgItem(dropdown,detail+mediaOpenSource),nullptr,FALSE);
     }else if(panel==Panel::notice&&reason!=1){
         // Marking read or an unchanged sync only repaints; compare with what the controls actually show.
         const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
@@ -682,7 +682,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}
         if(hwnd!=dropdown)return 0;
-        if(controlOverview()){updateControlHover();return 0;}
+        if(plateHover()){updateControlHover();return 0;}
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;
