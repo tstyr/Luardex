@@ -488,6 +488,48 @@ void interruptions() {
     CHECK(world.recover().state == State::idle && world.current() == L"0.1.0");
 }
 
+void incompleteSnapshots() {
+    const path plugin = path(L"plugin-settings") / L"sample.plugin.json";
+    for (const std::string kind : {"folder", "settings", "plugin", "held", "index", "changed", "empty", "legacy"}) {
+        World world(("snapshot-" + kind).c_str());
+        const Layout layout{world.root};
+        world.install(L"0.2.0", "healthy");
+        CHECK(writeInstallation(layout, {L"0.2.0", L"0.1.0"}));
+        if (kind == "empty") {
+            fs::remove(world.data / L"settings.json");
+            fs::remove(world.data / plugin);
+        }
+        try { world.rollback(crashAt("switched")); CHECK(false); } catch (const Crash&) {}
+        const auto folder = layout.snapshots() / L"before-rollback";
+        CHECK(fs::exists(folder / L"snapshot.index"));
+        write(world.data / L"settings.json", "live");
+        write(world.data / plugin, "live-plugin");
+        if (kind == "legacy") {
+            auto record = readRecord(layout.transactionState());
+            record.values.erase("indexed");
+            CHECK(writeRecord(layout.transactionState(), record.values));
+            fs::remove(folder / L"snapshot.index");
+        } else if (kind != "empty") {
+            const auto missing = kind == "folder" ? folder : kind == "index" ? folder / L"snapshot.index" :
+                kind == "settings" ? folder / L"settings.json" : folder / plugin;
+            const auto saved = world.root / L"saved";
+            Held held;
+            if (kind == "held") held.take(missing);
+            else fs::rename(missing, saved);
+            if (kind == "changed") write(missing, "different");
+            CHECK(world.recover().state == State::failed && interrupted(layout));
+            CHECK(world.settings() == "live" && read(world.data / plugin) == "live-plugin");
+            if (kind == "changed") fs::remove(missing);
+            if (kind == "held") held.release();
+            else fs::rename(saved, missing);
+        }
+        world.recover();
+        CHECK(!interrupted(layout) && world.current() == L"0.2.0");
+        if (kind == "empty") CHECK(world.settings() == "live");
+        else CHECK(world.settings().find("original") != std::string::npos && read(world.data / plugin) == "{\"value\":1}");
+    }
+}
+
 // The application checks at every start, also when an update is waiting to be applied.
 void checkingAgainWhenReady() {
     World world("ready-again");
@@ -749,6 +791,7 @@ int wmain(int argc, wchar_t** argv) {
     failedDownloads();
     refusedApplies();
     hostileFiles();
+    incompleteSnapshots();
     startingFromTheRoot();
     std::printf("%d failure(s)\n", test::failures);
     return test::failures ? 1 : 0;
