@@ -64,6 +64,81 @@ int main() {
         if(owner)DestroyWindow(owner);
     }
     CoUninitialize();
+    {
+        // A picture made smaller: the mean of what each pixel covers, in the same shape.
+        const auto make=[](int w,int h,auto&& colour){
+            dx::DockImages::Image image{std::make_unique<BYTE[]>(static_cast<size_t>(w)*h*4),{0,0,w,h},0};
+            for(int y=0;y<h;++y)for(int x=0;x<w;++x){
+                const DWORD value=colour(x,y);
+                std::memcpy(image.pixels.get()+(static_cast<size_t>(y)*w+x)*4,&value,4);
+            }
+            return image;
+        };
+        const auto pixel=[](const dx::DockImages::Image& image,int x,int y){
+            DWORD value{};
+            std::memcpy(&value,image.pixels.get()+(static_cast<size_t>(y)*dx::width(image.visible)+x)*4,4);
+            return value;
+        };
+        const auto plain=make(128,96,[](int,int){return 0x80402010u;});
+        const auto half=dx::DockImages::reduced(plain,64);
+        if(!half.pixels||dx::width(half.visible)!=64||dx::height(half.visible)!=48||pixel(half,0,0)!=0x80402010u||
+            pixel(half,63,47)!=0x80402010u||dx::DockImages::bytes(half)!=64*48*4)++failures;
+        // Left half opaque white, right half clear: the pixel across the border is half of each.
+        const auto split=make(100,100,[](int x,int){return x<50?0xFFFFFFFFu:0u;});
+        const auto third=dx::DockImages::reduced(split,33);
+        const auto across=third.pixels?pixel(third,16,10):0;
+        std::printf("reduced: %d x %d, border pixel %08lX\n",dx::width(third.visible),dx::height(third.visible),static_cast<unsigned long>(across));
+        if(!third.pixels||dx::width(third.visible)!=33||pixel(third,0,0)!=0xFFFFFFFFu||pixel(third,32,32)!=0u||
+            (across>>24)<100||(across>>24)>160||(across&255)>(across>>24))++failures;
+        if(dx::DockImages::reduced(plain,128).pixels||dx::DockImages::reduced(plain,400).pixels||dx::DockImages::reduced({},64).pixels)++failures;
+
+        // The icons of the pages: each at the size it is wanted, within a budget, and little of them at rest.
+        using dx::launcher::IconShelf;
+        IconShelf shelf;
+        const auto large=std::make_shared<const dx::DockImages::Image>(make(128,128,[](int,int){return 0xFF336699u;}));
+        const auto blank=std::make_shared<const dx::DockImages::Image>();
+        const size_t one=72*72*4,budget=3*one;
+        shelf.put(L"a",large,72,budget);
+        if(shelf.count()!=1||shelf.bytes()!=one||shelf.side(L"a")!=72||!shelf.find(L"a")||dx::width(shelf.find(L"a")->visible)!=72)++failures;
+        shelf.put(L"a",large,20,budget); // Wanted smaller as well: the larger one serves.
+        if(shelf.side(L"a")!=72||shelf.bytes()!=one)++failures;
+        shelf.put(L"none",blank,72,budget); // Asked for and not there: remembered, without bytes.
+        if(shelf.side(L"none")!=72||!shelf.find(L"none")||shelf.find(L"none")->pixels||shelf.bytes()!=one)++failures;
+        shelf.put(L"b",large,72,budget);
+        shelf.put(L"c",large,72,budget);
+        shelf.find(L"a"); // Used: the next one that has to go is b.
+        shelf.put(L"d",large,72,budget);
+        if(shelf.bytes()>budget||!shelf.side(L"a")||shelf.side(L"b")||!shelf.side(L"c")||!shelf.side(L"d"))++failures;
+        shelf.put(L"huge",large,128,one); // More than the budget alone: it stays, the others go.
+        if(shelf.side(L"huge")!=128||shelf.bytes()!=128*128*4)++failures;
+        shelf.clear();
+        for(const wchar_t* name:{L"a",L"b",L"c",L"d"})shelf.put(name,large,72,size_t{1}<<24);
+        // At rest: a on a tile, b inside a folder and on a tile, c inside a folder only, d not on the first page.
+        shelf.keep({{L"a",72},{L"b",20},{L"b",72},{L"c",20},{L"missing",72}});
+        std::printf("shelf at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
+        if(shelf.count()!=3||shelf.side(L"a")!=72||shelf.side(L"b")!=72||shelf.side(L"c")!=20||shelf.side(L"d")||
+            shelf.bytes()!=2*one+20*20*4||dx::width(shelf.find(L"c")->visible)!=20)++failures;
+        shelf.put(L"c",large,72,size_t{1}<<24); // Its folder is opened: the icon comes back at the size of a tile.
+        if(shelf.side(L"c")!=72||dx::width(shelf.find(L"c")->visible)!=72)++failures;
+
+        // What is asked for when the loaders have room: every missing icon once, however many times it is tried.
+        std::vector<std::wstring> wanted;
+        for(int at=0;at<315;++at)wanted.push_back(L"icon"+std::to_wstring(at));
+        std::unordered_set<std::wstring> asked,held;
+        size_t rounds=0,requests=0;
+        for(;rounds<100;++rounds){
+            const auto next=dx::launcher::iconsToAsk(wanted,asked,96,[&](const std::wstring& target){return held.contains(target);});
+            if(next.empty())break;
+            requests+=next.size();
+            // Only 192 are kept: every arrival beyond that pushes an older one out.
+            for(const auto& target:next){held.insert(target);if(held.size()>192)held.erase(held.begin());}
+        }
+        std::printf("asking for 315 icons with room for 192: %zu rounds, %zu requests\n",rounds,requests);
+        if(rounds!=4||requests!=315)++failures;
+        asked.clear(); // The page is shown again: what is missing is asked for once more, and no more.
+        if(dx::launcher::iconsToAsk(wanted,asked,96,[&](const std::wstring& target){return held.contains(target);}).size()!=96)++failures;
+        if(dx::launcher::SharpIcons::sideFor(300)!=256||dx::launcher::SharpIcons::sideFor(144)!=144)++failures;
+    }
     if(loaded.empty()){std::puts("no icon could be loaded");return 1;}
 
     ULONG_PTR token{};

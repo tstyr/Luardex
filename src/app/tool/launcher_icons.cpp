@@ -33,7 +33,7 @@ bool SharpIcons::ask(const std::wstring& target, int side) {
     {
         std::lock_guard lock(state_->mutex);
         // The tile that was drawn last is the one on screen now.
-        state_->waiting.push_front({target, std::min(side, 256)});
+        state_->waiting.push_front({target, sideFor(side)});
         if (state_->running) return true;
         state_->running = true;
     }

@@ -92,6 +92,40 @@ DockImages::Image DockImages::load(const std::wstring& target,int side) {
     }
     return best;
 }
+// Every pixel of the result is the mean of the part of the picture that it covers. The colours are already
+// multiplied by their alpha, so the mean of the four channels is the right one.
+DockImages::Image DockImages::reduced(const Image& image,int side) {
+    const int w=width(image.visible),h=height(image.visible),longest=std::max(w,h);
+    if(!image.pixels||side<1||w<1||h<1||longest<=side)return {};
+    const int outWidth=std::max(1,MulDiv(w,side,longest)),outHeight=std::max(1,MulDiv(h,side,longest));
+    // First every row at the new width, then the rows together.
+    std::vector<float> rows(static_cast<size_t>(outWidth)*h*4);
+    const auto shrink=[](const auto& from,auto&& to,int length,int outLength){
+        const double step=static_cast<double>(length)/outLength;
+        for(int out=0;out<outLength;++out){
+            const double start=out*step,end=std::min<double>(length,start+step);
+            float sum[4]{};
+            for(int at=static_cast<int>(start);at<length&&at<end;++at){
+                const float part=static_cast<float>(std::min<double>(at+1,end)-std::max<double>(at,start));
+                for(int channel=0;channel<4;++channel)sum[channel]+=part*from(at,channel);
+            }
+            for(int channel=0;channel<4;++channel)to(out,channel,sum[channel]/static_cast<float>(end-start));
+        }
+    };
+    for(int y=0;y<h;++y){
+        const BYTE* line=image.pixels.get()+static_cast<size_t>(y)*w*4;
+        float* target=rows.data()+static_cast<size_t>(y)*outWidth*4;
+        shrink([&](int x,int channel){return static_cast<float>(line[x*4+channel]);},
+            [&](int x,int channel,float value){target[x*4+channel]=value;},w,outWidth);
+    }
+    auto result=std::make_unique<BYTE[]>(static_cast<size_t>(outWidth)*outHeight*4);
+    for(int x=0;x<outWidth;++x)
+        shrink([&](int y,int channel){return rows[(static_cast<size_t>(y)*outWidth+x)*4+channel];},
+            [&](int y,int channel,float value){
+                result[(static_cast<size_t>(y)*outWidth+x)*4+channel]=static_cast<BYTE>(std::clamp(std::lround(value),0L,255L));
+            },h,outHeight);
+    return {std::move(result),{0,0,outWidth,outHeight},0};
+}
 bool DockImages::draw(HDC dc,RECT area,const Image& image) {
     if(!image.pixels||IsRectEmpty(&area))return false;
     const auto& a=image.visible;

@@ -20,6 +20,12 @@ public:
     // and not kept (app/tool/launcher_icons.h): 192 icons of 256 pixels would be 50 MB.
     Image load(const std::wstring& target,int side=keptSide);
     static bool draw(HDC dc,RECT area,const Image& image);
+    // The same picture with `side` pixels at its longest, for whoever keeps it and draws it no larger. Without
+    // pixels where the image is already that small: the caller then keeps what it has.
+    static Image reduced(const Image& image,int side);
+    static size_t bytes(const Image& image) {
+        return image.pixels?static_cast<size_t>(width(image.visible))*height(image.visible)*4:0;
+    }
 private:
     ComPtr<IWICImagingFactory> factory_;
     Image decode(IWICBitmapSource* source,int side);
