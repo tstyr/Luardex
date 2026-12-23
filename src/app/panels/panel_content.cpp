@@ -151,8 +151,8 @@ void App::audioChanged(HWND ctrl) {
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
 }
 
-void App::drawPanelTitle(HDC dc,std::wstring_view title,int right) const {
-    surfaceText(dc,title,{p(20),p(12),right,p(43)},heading,palette().text);
+void App::drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain) const {
+    surfaceText(dc,title,{p(20),p(12),right,p(43)},plain?plainHeading:heading,palette().text);
 }
 
 void App::drawPanelContent(HDC dc,RECT area) {
@@ -166,7 +166,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::plugins?L"プラグインの操作":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
-            drawPanelTitle(dc,caption,area.right-p(64));
+            drawPanelTitle(dc,caption,area.right-p(64),true);
         }
     }
     if(panel==Panel::media){
@@ -237,7 +237,6 @@ void App::panelWidgets(bool refresh) {
     if(!networkPage()&&!controlOverview())wifi.close();
     if(!outputPage())outputs.close();
     if(!bluetoothPage())bluetooth.close();
-    controlGlows.clear();
     KillTimer(bar,controlTipTimer);
     // What the tooltip named may be gone. One of an icon on the bar stays: the pointer is still on it.
     if(!trayHoverTarget)hideTip(trayTip);

@@ -14,8 +14,8 @@ bool apart(const dx::ControlBox& a,const dx::ControlBox& b) {
 void layout() {
     for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,9}){
         const auto rows=dx::controlLayout(brightness,battery,plugins);
-        std::vector<dx::ControlBox> shown{rows.network,rows.bluetooth,rows.settings,rows.levels};
-        for(const auto& box:rows.actions)shown.push_back(box);
+        std::vector<dx::ControlBox> shown{rows.title,rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(brightness)shown.push_back(rows.brightness);
         if(battery)shown.push_back(rows.battery);
         if(plugins)shown.push_back(rows.pluginTitle);
         if(plugins>4)shown.push_back(rows.pluginAll);
@@ -27,14 +27,30 @@ void layout() {
             for(size_t j=0;j<i;++j)check(apart(shown[i],shown[j]),"no part covers another");
         }
         check(rows.height==bottom+rows.side,"the panel ends below its last part");
-        for(const auto& inner:{rows.mute,rows.volume})
-            check(inner.x>=rows.levels.x&&inner.x+inner.w<=rows.levels.x+rows.levels.w&&
-                inner.y>=rows.levels.y&&inner.y+inner.h<=rows.levels.y+rows.levels.h,"the volume lies in its group");
-        if(brightness)check(rows.brightness.y+rows.brightness.h<=rows.levels.y+rows.levels.h,"and the brightness");
+        for(size_t i=0;i<rows.actions.size();++i){
+            const auto& action=rows.actions[i];
+            check(action.x>=rows.quick.x&&action.x+action.w<=rows.quick.x+rows.quick.w&&
+                action.y>=rows.quick.y&&action.y+action.h<=rows.quick.y+rows.quick.h,"the five circles lie in their group");
+            for(size_t j=0;j<i;++j)check(apart(action,rows.actions[j]),"no circle covers another");
+        }
+        check(rows.mute.y==rows.volume.y&&rows.mute.h==rows.volume.h&&rows.mute.w==rows.mute.h&&
+            rows.mute.x>rows.volume.x+rows.volume.w,"the round mute button stands beside the volume");
+        if(brightness)check(rows.brightness.x==rows.volume.x&&rows.brightness.h==rows.volume.h&&
+            rows.brightness.y>=rows.volume.y+rows.volume.h,"the brightness is a capsule below the volume");
+        const auto& last=brightness?rows.brightness:rows.volume;
+        if(battery)check(rows.battery.y-(last.y+last.h)==10,"the battery follows the last level");
+        if(plugins)check(rows.plugins[0].w==rows.network.w&&rows.plugins[0].h==rows.network.h&&
+            rows.plugins[0].x==rows.network.x&&rows.plugins[1].x==rows.bluetooth.x,"plugin actions are cards in the columns of the connections");
     }
-    check(dx::controlLayout(false,false,0).height<dx::controlLayout(true,false,0).height,"nothing is kept free for what is missing");
-    check(dx::controlLevelAt(10,110,10)==0&&dx::controlLevelAt(10,110,60)==50&&dx::controlLevelAt(10,110,110)==100,"the ends of the line are 0 and 100");
-    check(dx::controlLevelAt(10,110,-50)==0&&dx::controlLevelAt(10,110,900)==100&&dx::controlLevelAt(10,10,10)==0,"and hold beyond it");
+    const auto height=[](bool brightness,bool battery,size_t plugins){return dx::controlLayout(brightness,battery,plugins).height;};
+    check(height(false,false,0)<height(true,false,0),"nothing is kept free for a missing brightness");
+    check(height(false,false,0)<height(false,true,0),"nor for a missing battery");
+    check(height(false,false,0)<height(false,false,1),"nor for missing plugins");
+    check(height(false,false,1)==height(false,false,2)&&height(false,false,2)<height(false,false,3),"a row of cards at a time");
+    check(height(false,false,4)==height(false,false,9),"four cards at most");
+    const RECT level{0,0,300,40};
+    check(dx::controlLevelAt(level,20)==0&&dx::controlLevelAt(level,150)==50&&dx::controlLevelAt(level,280)==100,"the ends of the range are half a height inside");
+    check(dx::controlLevelAt(level,-50)==0&&dx::controlLevelAt(level,900)==100&&dx::controlLevelAt(RECT{0,0,0,40},0)==0,"and hold beyond it");
 }
 void connections() {
     dx::RadioStatus radio;

@@ -502,7 +502,6 @@ void drawGlyph(Glyph glyph,RECT area,const ComPtr<ID2D1SolidColorBrush>& brush) 
         rect(3.4f,13.5f,4.2f,6.5f,1.6f);rect(16.4f,13.5f,4.2f,6.5f,1.6f);break;
     case Glyph::brightness:ell(12,12,4.1f,4.1f);for(float a=0;a<6.27f;a+=0.7854f)line({12.f+6.5f*cosf(a),12.f+6.5f*sinf(a)},{12.f+9.4f*cosf(a),12.f+9.4f*sinf(a)});break;
     case Glyph::chevron:poly({{9,5},{16,12},{9,19}});break;
-    case Glyph::outside:poly({{7,17},{17,7}});poly({{9,7},{17,7},{17,15}});break;
     case Glyph::chevronDown:poly({{5,9},{12,16},{19,9}});break;
     case Glyph::chevronUp:poly({{5,15},{12,8},{19,15}});break;
     case Glyph::back:poly({{14,5},{7,12},{14,19}});break;

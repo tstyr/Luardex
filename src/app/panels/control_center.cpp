@@ -1,5 +1,5 @@
-// The control centre overview. Groups and tiles are plates in the material layer, so that they stay
-// translucent; the child windows draw icons, text and the lines of the levels over them.
+// The control centre overview. Groups, circles and slider tracks are plates in the material layer, so
+// that they stay translucent; the child windows draw accent fills, icons and text over them.
 // See docs/design/topbar-redesign.md.
 #include "app/app.h"
 #include "app/panels/control_rows.h"
@@ -10,8 +10,7 @@
 
 namespace dx {
 namespace {
-constexpr int hoverMs=120,pressMs=80;
-constexpr UINT oneLine=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
+constexpr int circle=44,dot=40,capsule=controlLevelHeight;
 }
 
 SIZE controlTileSize(ControlTile::Kind kind) {
@@ -59,12 +58,12 @@ void App::controlCenterWidgets() {
         return handle;
     };
     controlCards={networkCard(radio,*wifi.snapshot()),bluetoothCard(radio)};
+    add(L"設定",13,rows.settings);
     add(L"",10,rows.network);
     add(L"",11,rows.bluetooth);
-    add(L"設定",13,rows.settings);
     for(size_t i=0;i<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
-    add(L"",8,rows.mute);
     slider=level(L"システム音量",31,rows.volume,0);
+    add(L"",8,rows.mute);
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
     for(size_t i=0;i<std::min(shownQuickActions.size(),rows.plugins.size());++i)
         add(L"",pluginTileFirst+static_cast<int>(i),rows.plugins[i]);
@@ -197,46 +196,65 @@ ui::Plate App::controlPlate(const ControlBox& box,int radius,ControlVeil veil) c
     const auto c=palette();
     const bool light=lightTheme();
     const RECT area{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
-    if(highContrast())return {area,p(radius),veil==ControlVeil::hover?c.hover:veil==ControlVeil::on?c.track:c.card,255};
+    if(highContrast())return {area,p(radius),veil==ControlVeil::hover?c.hover:veil==ControlVeil::track?c.track:c.card,255};
     const auto alpha=[&]()->int{
         switch(veil){
         case ControlVeil::hover:return light?13:18;
         case ControlVeil::group:return light?14:18;
+        case ControlVeil::track:return light?20:26;
         default:return light?26:31;
         }
     }();
     return {area,p(radius),light?c.text:RGB(255,255,255),static_cast<BYTE>(alpha)};
 }
 
-// hover: 0 to 1, and up to 2 while pressed.
-void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,const ControlTile& tile,double hover) const {
+void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const {
     using Kind=ControlTile::Kind;
-    const int radius=tile.kind==Kind::connection||tile.kind==Kind::plugin?controlTileRadius:controlActionRadius;
-    if(tile.kind!=Kind::mute&&tile.kind!=Kind::settings&&tile.kind!=Kind::more)plates.push_back(controlPlate(box,radius,ControlVeil::group));
-    else if(tile.active)plates.push_back(controlPlate(box,radius,ControlVeil::on));
-    if(hover<=0||tile.disabled)return;
-    auto veil=controlPlate(box,radius,ControlVeil::hover);
-    if(!highContrast())veil.alpha=static_cast<BYTE>(std::min(255L,std::lround(veil.alpha*hover)));
-    if(veil.alpha)plates.push_back(veil);
+    const auto surface=[&](const ControlBox& area,ControlVeil veil){
+        plates.push_back(controlPlate(area,area.h/2,veil));
+        if(hover)plates.push_back(controlPlate(area,area.h/2,ControlVeil::hover));
+    };
+    // drawControlTile centres in the scaled pixels of the button. A circle centred in DIPs and then
+    // scaled can round to the next pixel, away from its icon.
+    const auto circlePlate=[&](int size,int left,int top,ControlVeil veil){
+        auto plate=controlPlate({box.x,box.y,size,size},size/2,veil);
+        OffsetRect(&plate.area,left,top);
+        plates.push_back(plate);
+    };
+    switch(kind){
+    case Kind::connection:case Kind::plugin:{
+        surface(box,ControlVeil::group);
+        const int inset=(p(box.h)-p(dot))/2;
+        circlePlate(dot,inset,inset,ControlVeil::circle);
+        break;
+    }
+    case Kind::action:{
+        const int left=(p(box.w)-p(circle))/2;
+        circlePlate(circle,left,0,ControlVeil::circle);
+        if(hover)circlePlate(circle,left,0,ControlVeil::hover);
+        break;
+    }
+    case Kind::settings:case Kind::more:surface(box,ControlVeil::group);break;
+    case Kind::mute:surface(box,ControlVeil::circle);break;
+    }
 }
 
 std::vector<ui::Plate> App::controlCenterPlates() const {
     using Kind=ControlTile::Kind;
     const auto rows=controlCenterLayout();
     std::vector<ui::Plate> plates;
-    plates.reserve(16);
-    const auto add=[&](const ControlBox& box,Kind kind,int id,bool active=false){
-        const auto control=GetDlgItem(dropdown,detail+id);
-        ControlTile tile;
-        tile.kind=kind;tile.active=active;tile.disabled=control&&!IsWindowEnabled(control);
-        addControlPlates(plates,box,tile,controlGlow(control));
+    plates.reserve(24);
+    const auto add=[&](const ControlBox& box,Kind kind,int id){
+        addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
+    add(rows.settings,Kind::settings,13);
     add(rows.network,Kind::connection,10);
     add(rows.bluetooth,Kind::connection,11);
-    add(rows.settings,Kind::settings,13);
+    plates.push_back(controlPlate(rows.quick,24,ControlVeil::group));
     for(size_t i=0;i<controlActions.size();++i)add(rows.actions[i],Kind::action,controlActions[i].id);
-    plates.push_back(controlPlate(rows.levels,controlTileRadius,ControlVeil::group));
-    add(rows.mute,Kind::mute,8,volumeMuted);
+    plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
+    add(rows.mute,Kind::mute,8);
+    if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
     for(size_t i=0;i<std::min(shownQuickActions.size(),rows.plugins.size());++i)
         add(rows.plugins[i],Kind::plugin,pluginTileFirst+static_cast<int>(i));
     if(shownQuickActions.size()>rows.plugins.size())add(rows.pluginAll,Kind::more,pluginTilesAll);
@@ -283,12 +301,10 @@ void App::drawControlCenter(HDC dc,RECT area) {
         const RECT at{p(box.x),p(box.y),p(box.x)+p(box.w),p(box.y)+p(box.h)};
         paintOnDropdown(dc,at,at,paint);
     };
-    if(GetDlgItem(dropdown,detail+33))write(rows.brightnessIcon,[&](HDC out,RECT r){
-        ui::icon(out,Glyph::brightness,symbolAt((width(r)-p(18))/2,(height(r)-p(18))/2,p(18)),c.quiet);
-    });
+    write(rows.title,[&](HDC out,RECT r){surfaceText(out,L"コントロール",r,plainHeading,c.text);});
     if(!radio.battery.empty())write(rows.battery,[&](HDC out,RECT r){
-        ui::icon(out,Glyph::battery,symbolAt(p(10),(height(r)-p(16))/2,p(16)),c.quiet);
-        surfaceText(out,radio.battery,{p(38),0,r.right,r.bottom},smallFont,c.quiet);
+        ui::icon(out,Glyph::battery,symbolAt(0,(height(r)-p(16))/2,p(16)),c.quiet);
+        surfaceText(out,radio.battery,{p(24),0,r.right,r.bottom},smallFont,c.quiet);
     });
     if(!shownQuickActions.empty())write(rows.pluginTitle,[&](HDC out,RECT r){
         surfaceText(out,L"プラグイン",r,smallFont,c.quiet);
@@ -297,23 +313,19 @@ void App::drawControlCenter(HDC dc,RECT area) {
 
 ControlTile App::controlTile(int choice) const {
     using Kind=ControlTile::Kind;
-    using Leads=ControlTile::Leads;
     ControlTile tile;
     if(choice==10||choice==11){
         const auto& card=controlCards[static_cast<size_t>(choice-10)];
         tile={Kind::connection,card.glyph,card.caption,card.status,card.active};
-        tile.leads=Leads::page;tile.bars=card.bars;
-    }else if(choice==8)tile={Kind::mute,volumeMuted?Glyph::muted:Glyph::sound,{},{},volumeMuted};
+        tile.bars=card.bars;
+    }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
     else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,L"すべて表示"};
     else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
         const auto& action=shownQuickActions[static_cast<size_t>(choice-pluginTileFirst)];
         tile={Kind::plugin,Glyph::apps,action.label,quickActionLine(action)};
         tile.symbol=action.glyph;tile.disabled=!action.enabled;
-    }else for(const auto& action:controlActions)if(action.id==choice){
-        tile={Kind::action,action.glyph,action.caption};
-        tile.leads=action.leads;
-    }
+    }else for(const auto& action:controlActions)if(action.id==choice)tile={Kind::action,action.glyph,action.caption};
     return tile;
 }
 
@@ -332,60 +344,61 @@ bool App::drawControlCenterButton(const DRAWITEMSTRUCT& item) {
     return true;
 }
 
-// The room for the second line of a tile: the tip tells what does not fit.
+// The room for the text of a card, which follows its circle: the tip tells what does not fit.
 int App::controlTileText(const ControlTile& tile,int wide) const {
-    return wide-p(tile.kind==ControlTile::Kind::connection?42+26:42+10);
+    return wide-(p(controlTileSize(tile.kind).cy)-p(dot))/2-p(dot)-p(8)-p(10);
 }
 
 // Draws over the tile's plates. r starts at the origin.
 void App::drawControlTile(HDC dc,RECT r,const ControlTile& tile) const {
     const auto c=palette();
+    const auto onAccent=lightTheme()?c.card:c.base;
     const auto ink=tile.disabled?c.quiet:c.text;
-    const int middle=static_cast<int>(height(r))/2;
-    int radius=p(controlActionRadius);
+    const auto outline=[&](const RECT& shape,int radius){
+        if(highContrast())ui::card(dc,shape,radius,CLR_INVALID,c.line);
+        if(tile.focused)ui::card(dc,shape,radius,CLR_INVALID,c.focus);
+    };
     switch(tile.kind){
     case ControlTile::Kind::connection:case ControlTile::Kind::plugin:{
-        radius=p(controlTileRadius);
-        const auto tint=tile.active?c.accent:c.quiet;
-        const auto at=symbolAt(p(12),middle-p(10),p(20));
+        const int d=p(dot),inset=(height(r)-d)/2;
+        if(tile.active)ui::card(dc,{inset,inset,inset+d+1,inset+d+1},d/2,c.accent);
+        const auto at=symbolAt(inset+p(10),inset+p(10),p(20));
+        const auto mark=tile.active?onAccent:tile.kind==ControlTile::Kind::plugin?ink:c.quiet;
         if(tile.symbol){
             const wchar_t text[]{tile.symbol,0};
-            ui::label(dc,text,at,pluginIconFont,tile.disabled?c.quiet:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-        }else if(tile.bars>=0)ui::signal(dc,at,tile.bars,tint,ui::mix(c.quiet,c.base,.65));
-        else ui::icon(dc,tile.glyph,at,tint);
-        const int left=p(42),right=left+controlTileText(tile,static_cast<int>(width(r)));
-        ui::label(dc,tile.caption,{left,middle-p(20),right,middle},font,ink,oneLine);
-        // In use is told by the stronger text as well, not by the colour alone.
-        ui::label(dc,tile.status,{left,middle,right,middle+p(18)},smallFont,tile.active?c.text:c.quiet,oneLine);
-        if(tile.leads!=ControlTile::Leads::nowhere)
-            ui::icon(dc,Glyph::chevron,symbolAt(static_cast<int>(width(r))-p(24),middle-p(7),p(14)),c.quiet);
-        break;
-    }
-    case ControlTile::Kind::action:{
-        const int size=p(18);
-        ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,p(11),size),ink);
-        ui::label(dc,tile.caption,{p(2),p(34),r.right-p(2),p(52)},smallFont,tile.disabled?c.quiet:c.text,
-            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
-        if(tile.leads!=ControlTile::Leads::nowhere)
-            ui::icon(dc,tile.leads==ControlTile::Leads::page?Glyph::chevron:Glyph::outside,
-                symbolAt(static_cast<int>(width(r))-p(16),p(6),p(10)),c.quiet);
+            ui::label(dc,text,at,pluginIconFont,mark,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+        }else if(tile.bars>=0)ui::signal(dc,at,tile.bars,mark,ui::mix(mark,tile.active?c.accent:c.base,.65));
+        else ui::icon(dc,tile.glyph,at,mark);
+        const int left=inset+d+p(8),right=left+controlTileText(tile,static_cast<int>(width(r)));
+        surfaceText(dc,tile.caption,{left,p(8),right,p(31)},font,ink);
+        surfaceText(dc,tile.status,{left,p(30),right,p(52)},smallFont,c.quiet);
+        outline(r,height(r)/2);
         break;
     }
     case ControlTile::Kind::more:{
-        const int size=p(12),right=static_cast<int>(width(r))-p(8);
-        ui::label(dc,tile.caption,{p(8),0,right-size-p(3),r.bottom},smallFont,c.quiet,DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
-        ui::icon(dc,tile.glyph,symbolAt(right-size,middle-size/2,size),c.quiet);
+        const int size=p(12),right=static_cast<int>(width(r))-p(10);
+        ui::label(dc,tile.caption,{p(10),0,right-size-p(3),r.bottom},smallFont,c.quiet,DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+        ui::icon(dc,tile.glyph,symbolAt(right-size,(height(r)-size)/2,size),c.quiet);
+        outline(r,height(r)/2);
+        break;
+    }
+    case ControlTile::Kind::action:{
+        const int d=p(circle),left=(width(r)-d)/2,size=p(19);
+        ui::icon(dc,tile.glyph,symbolAt(left+(d-size)/2,(d-size)/2,size),ink);
+        ui::label(dc,tile.caption,{0,p(48),r.right,p(68)},smallFont,c.quiet,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+        outline({left,0,left+d,d},d/2);
         break;
     }
     case ControlTile::Kind::settings:case ControlTile::Kind::mute:{
+        if(tile.active)ui::card(dc,r,height(r)/2,c.accent);
         const int size=p(18);
-        ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,(height(r)-size)/2,size),
-            tile.active?c.text:c.quiet);
+        ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,(height(r)-size)/2,size),tile.active?onAccent:ink);
+        if(tile.active)ui::icon(dc,Glyph::close,symbolAt(width(r)-p(17),height(r)-p(17),p(10)),onAccent);
+        outline(r,height(r)/2);
         break;
     }
     }
-    if(highContrast())ui::card(dc,r,radius,CLR_INVALID,c.line);
-    if(tile.focused)ui::card(dc,r,radius,CLR_INVALID,c.focus);
 }
 
 void App::paintControlSlider(HWND control,HDC target) {
@@ -401,32 +414,26 @@ void App::paintControlSlider(HWND control,HDC target) {
 // What a trackbar shows as a level.
 ControlLevel App::controlLevelOf(HWND control,bool volume,bool muted) {
     return {volume,std::clamp(static_cast<int>(SendMessageW(control,TBM_GETPOS,0,0)),0,100),muted,
-        GetFocus()==control&&!(SendMessageW(control,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS),!IsWindowEnabled(control),
-        GetCapture()==control};
+        GetFocus()==control&&!(SendMessageW(control,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS),!IsWindowEnabled(control)};
 }
 
-// The line of a level within its control; the number stands at its right.
-RECT App::controlLevelLine(RECT area,bool held) const {
-    area.right-=p(48);
-    return sliderTrack(area,p(8),p(held?6:4));
-}
-
-// Draws over the plate of its group. r starts at the origin.
+// Draws over the level's track plate. r starts at the origin.
 void App::drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const {
     const auto c=palette();
-    const auto line=controlLevelLine(r,level.held);
-    const int thick=static_cast<int>(height(line)),middle=(line.top+line.bottom)/2,knob=p(level.held?7:6);
-    const int x=line.left+MulDiv(static_cast<int>(width(line)),level.value,100);
-    ui::card(dc,line,std::max(1,thick/2),c.track);
-    if(!level.disabled){
-        if(level.value)ui::card(dc,{line.left,line.top,x+1,line.bottom},std::max(1,thick/2),level.muted?c.quiet:c.accent);
-        ui::card(dc,{x-knob,middle-knob,x+knob+1,middle+knob+1},knob,level.muted?c.quiet:c.text);
-    }
-    // Muted is told by a word, not by the colour alone.
-    ui::label(dc,level.disabled?L"—":level.muted?L"消音":std::to_wstring(level.value)+L"%",
-        {r.right-p(48),r.top,r.right-p(6),r.bottom},font,level.disabled||level.muted?c.quiet:c.text,
-        DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_NOCLIP);
-    if(level.focused)ui::card(dc,{r.left+1,r.top+p(3),r.right-1,r.bottom-p(3)},p(8),CLR_INVALID,c.focus);
+    const auto onAccent=lightTheme()?c.card:c.base;
+    const int h=height(r);
+    // The fill never gets shorter than the circle that holds the icon.
+    const int filled=h+MulDiv(std::max(0,width(r)-h),level.value,100);
+    if(!level.disabled)ui::card(dc,{0,0,filled+1,h+1},h/2,level.muted?c.quiet:c.accent);
+    const int size=p(18);
+    ui::icon(dc,level.volume?Glyph::sound:Glyph::brightness,symbolAt((h-size)/2,(h-size)/2,size),
+        level.disabled?c.quiet:onAccent);
+    const RECT amount{width(r)-p(58),0,width(r)-p(14),h};
+    const std::wstring text=level.disabled?L"—":std::to_wstring(level.value)+L"%";
+    ui::label(dc,text,amount,font,!level.disabled&&filled>amount.left+width(amount)/2?onAccent:c.text,
+        DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
+    if(highContrast())ui::card(dc,r,h/2,CLR_INVALID,c.line);
+    if(level.focused)ui::card(dc,r,h/2,CLR_INVALID,c.focus);
 }
 
 // A press moves the value to the pointer and dragging follows it. Volume changes while it moves;
@@ -446,8 +453,7 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
     const auto follow=[&]{
         RECT area{};
         GetClientRect(control,&area);
-        const auto line=controlLevelLine(area,false);
-        move(controlLevelAt(line.left,line.right,GET_X_LPARAM(l)));
+        move(controlLevelAt(area,GET_X_LPARAM(l)));
     };
     switch(msg){
     case WM_NCDESTROY:
@@ -469,7 +475,6 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
                     brightnessDragStart=position();
                 }
                 follow();
-                InvalidateRect(control,nullptr,FALSE); // The knob is larger while it is held.
             }
         }
         return true;
@@ -490,7 +495,6 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
         if(GetCapture()==control)ReleaseCapture();
         return false;
     case WM_CAPTURECHANGED:
-        InvalidateRect(control,nullptr,FALSE);
         if(brightnessDrag==control){
             brightnessDrag=nullptr;
             move(brightnessDragStart);
@@ -506,58 +510,6 @@ bool App::controlSliderInput(HWND control,UINT msg,WPARAM w,LPARAM l) {
     }
 }
 
-// How strongly a control answers to the pointer: 0, 1 under it and 2 while pressed.
-double App::controlGlow(HWND control) const {
-    if(!control)return 0;
-    for(const auto& glow:controlGlows)if(glow.control==control)return glow.now;
-    return 0;
-}
-
-void App::glowControl(HWND control) {
-    if(!control||!plateHover()||GetParent(control)!=dropdown)return;
-    wchar_t type[16]{};
-    GetClassNameW(control,type,static_cast<int>(std::size(type)));
-    const bool pressed=!lstrcmpiW(type,L"Button")&&(SendMessageW(control,BM_GETSTATE,0,0)&BST_PUSHED);
-    const double to=(control==dropdownHover?1.:0.)+(pressed?1.:0.);
-    auto glow=std::find_if(controlGlows.begin(),controlGlows.end(),[&](const ControlGlow& g){return g.control==control;});
-    if(glow==controlGlows.end()){
-        if(!to)return;
-        glow=controlGlows.insert(controlGlows.end(),{control});
-    }
-    if(glow->to==to)return;
-    LARGE_INTEGER now{};
-    const bool timed=animationsEnabled()&&motionFrequency&&QueryPerformanceCounter(&now);
-    const int span=std::max(glow->to,to)>1?pressMs:hoverMs;
-    *glow={control,glow->now,to,timed?glow->now:to,timed?now.QuadPart:0,span};
-    if(timed){
-        scheduleFrame();
-        if(frameArmed)return;
-        glow->now=to;glow->started=0;
-    }
-    const auto drawn=glow->control;
-    if(!to)controlGlows.erase(glow);
-    syncSurface(dropdown);
-    InvalidateRect(drawn,nullptr,FALSE);
-}
-
-bool App::controlGlowing() const {
-    return std::any_of(controlGlows.begin(),controlGlows.end(),[](const ControlGlow& glow){return glow.started!=0;});
-}
-
-void App::animateControlGlow(long long now) {
-    if(!controlGlowing())return;
-    std::vector<HWND> moved;
-    for(auto& glow:controlGlows)if(glow.started){
-        const double t=std::clamp((now-glow.started)*1000./motionFrequency*motionSpeed/glow.span,0.,1.);
-        glow.now=std::lerp(glow.from,glow.to,ui::ease(t));
-        if(t>=1)glow.started=0;
-        moved.push_back(glow.control);
-    }
-    std::erase_if(controlGlows,[](const ControlGlow& glow){return !glow.started&&!glow.to;});
-    syncSurface(dropdown);
-    for(const auto control:moved)InvalidateRect(control,nullptr,FALSE);
-}
-
 // The pointer reaches a button's drawn pixels or, through the keyed ones, the input window behind, so
 // the hovered button follows the cursor position rather than either window's messages.
 void App::updateControlHover() {
@@ -569,8 +521,9 @@ void App::updateControlHover() {
     if(top==dropdown||GetParent(top)==dropdown||dropdownSurface.isInputWindow(top))next=childAt(dropdown,cursor);
     if(next==dropdownHover)return;
     const auto previous=std::exchange(dropdownHover,next);
-    if(previous&&IsWindow(previous))glowControl(previous);
-    if(next)glowControl(next);
+    syncSurface(dropdown);
+    if(previous&&IsWindow(previous))InvalidateRect(previous,nullptr,FALSE);
+    if(next)InvalidateRect(next,nullptr,FALSE);
     hideTip(trayTip);
     KillTimer(bar,controlTipTimer);
     if(next&&controlOverview())SetTimer(bar,controlTipTimer,420,nullptr);
@@ -589,8 +542,10 @@ void App::showControlTip() {
         if(ui::textWidth(tile.status,smallFont)>controlTileText(tile,static_cast<int>(width(area))))first=tile.status;
     }else if(id>=pluginTileFirst&&id<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
         const auto& action=shownQuickActions[static_cast<size_t>(id-pluginTileFirst)];
-        first=action.description.empty()?action.label:action.description;
-        second=action.message;
+        // A card is narrow: a name it cuts off is told before what the action does.
+        const bool cut=ui::textWidth(action.label,font)>controlTileText(controlTile(id),static_cast<int>(width(area)));
+        first=cut||action.description.empty()?action.label:action.description;
+        second=!action.message.empty()?action.message:cut?action.description:std::wstring{};
     }else if(id==13||id==8)first=windowText(dropdownHover);
     else for(const auto& action:controlActions)if(action.id==id)first=action.name;
     if(first.empty())return;

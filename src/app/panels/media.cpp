@@ -141,19 +141,16 @@ void App::drawMediaDetails(HDC dc,RECT area,bool focused) {
 // Hover on the art and names, and on the round buttons, as veils in the material.
 std::vector<ui::Plate> App::mediaPlates() const {
     std::vector<ui::Plate> plates;
-    for(const auto& glow:controlGlows){
-        if(glow.control==slider||GetParent(glow.control)!=dropdown||!IsWindowEnabled(glow.control))continue;
-        const int id=GetDlgCtrlID(glow.control)-detail;
-        if(id==2)continue; // Its own fill covers the button.
-        RECT area{};
-        GetWindowRect(glow.control,&area);
-        MapWindowPoints(nullptr,dropdown,reinterpret_cast<POINT*>(&area),2);
-        auto plate=controlPlate({},0,ControlVeil::hover);
-        plate.area=area;
-        plate.radius=id==mediaOpenSource?p(16):height(area)/2;
-        if(!highContrast())plate.alpha=static_cast<BYTE>(std::lround(plate.alpha*glow.now));
-        if(plate.alpha)plates.push_back(plate);
-    }
+    if(!dropdownHover||dropdownHover==slider||GetParent(dropdownHover)!=dropdown||!IsWindowEnabled(dropdownHover))return plates;
+    const int id=GetDlgCtrlID(dropdownHover)-detail;
+    if(id==2)return plates; // Its own fill covers the button.
+    RECT area{};
+    GetWindowRect(dropdownHover,&area);
+    MapWindowPoints(nullptr,dropdown,reinterpret_cast<POINT*>(&area),2);
+    auto plate=controlPlate({},0,ControlVeil::hover);
+    plate.area=area;
+    plate.radius=id==mediaOpenSource?p(16):height(area)/2;
+    plates.push_back(plate);
     return plates;
 }
 

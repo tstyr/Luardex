@@ -270,12 +270,12 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     }else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
     const auto shift=[&](RECT box){OffsetRect(&box,0,-listRowArea(at).top);return box;};
     const auto name=shift(listNameArea(at));
-    ui::label(dc,row.name,name,row.current?bold:font,row.quiet?c.quiet:c.text,line);
-    int x=std::min(static_cast<int>(name.right),static_cast<int>(name.left)+ui::textWidth(row.name,row.current?bold:font))+p(6);
+    ui::label(dc,row.name,name,font,row.quiet?c.quiet:c.text,line);
+    int x=std::min(static_cast<int>(name.right),static_cast<int>(name.left)+ui::textWidth(row.name,font))+p(6);
     if(row.locked)ui::icon(dc,Glyph::lock,symbolAt(x,middle-p(6),p(12)),c.quiet);
     else if(row.checked)ui::icon(dc,Glyph::check,symbolAt(x,middle-p(7),p(14)),c.accent);
     const auto action=row.action.empty()?RECT{r.right-p(barRoom+8),0,r.right-p(barRoom+8),0}:shift(listActionArea(at));
-    // In use is told by the weight and a word as well, not by the colour alone.
+    // In use is told by a word or a check as well, not by the colour alone.
     const int end=action.left-p(6);
     ui::label(dc,row.detail,{name.right,r.top,end,r.bottom},smallFont,row.current?c.text:c.quiet,line|DT_RIGHT);
     if(row.action.empty())return;

@@ -8,67 +8,67 @@
 namespace dx {
 struct ControlBox { int x{},y{},w{},h{}; }; // DIPs.
 // The translucent surfaces of the overview, from the palest one up.
-enum class ControlVeil { hover, group, on };
+enum class ControlVeil { hover, group, track, circle };
 
 struct ControlTile {
     enum class Kind { connection, action, settings, mute, plugin, more };
-    // What a press leads to, told by a small mark: another page of the panel or a window of Windows.
-    enum class Leads { nowhere, page, windows };
     Kind kind{};
     ui::Glyph glyph{};
     std::wstring caption,status; // A connection and a plugin's action show both, the others the caption at most.
     bool active{}; // Connected, or muted.
     bool focused{},disabled{};
-    Leads leads{};
     int bars{-1};     // 0 to 3: the strength of a signal instead of the glyph.
     wchar_t symbol{}; // Of a plugin's action, in the plugin icon font; 0 for none.
 };
 SIZE controlTileSize(ControlTile::Kind kind); // DIPs.
-inline constexpr int controlTileRadius=12,controlActionRadius=10; // DIPs.
 
 struct ControlLevel {
     bool volume{}; // Otherwise the brightness.
     int value{}; // Percent.
-    bool muted{},focused{},disabled{},held{};
+    bool muted{},focused{},disabled{};
 };
 inline constexpr int controlLevelHeight=40; // DIPs.
-// The value at x for a level whose line goes from left to right.
-inline int controlLevelAt(int left,int right,int x) {
-    return std::clamp(MulDiv(x-left,100,std::max(1,right-left)),0,100);
+// The value at x: the ends of the range are half a height inside the level.
+inline int controlLevelAt(const RECT& area,int x) {
+    const int h=height(area);
+    return std::clamp(MulDiv(x-h/2,100,std::max(1,static_cast<int>(width(area))-h)),0,100);
 }
 
-struct ControlAction { int id; ui::Glyph glyph; const wchar_t* name; const wchar_t* caption; ControlTile::Leads leads; };
+struct ControlAction { int id; ui::Glyph glyph; const wchar_t* name; const wchar_t* caption; };
 inline constexpr std::array<ControlAction,5> controlActions{{
-    {controlFocus,ui::Glyph::moon,L"集中モードを Windows の設定で開く",L"集中",ControlTile::Leads::windows},
-    {controlDisplay,ui::Glyph::monitor,L"ディスプレイを Windows の設定で開く",L"画面",ControlTile::Leads::windows},
-    {controlWallpaper,ui::Glyph::wallpaper,L"壁紙",L"壁紙",ControlTile::Leads::page},
-    {9,ui::Glyph::sound,L"オーディオ出力",L"出力",ControlTile::Leads::page},
-    {17,ui::Glyph::controls,L"アプリ別音量",L"アプリ音量",ControlTile::Leads::page}}};
+    {controlFocus,ui::Glyph::moon,L"集中モードを Windows の設定で開く",L"集中"},
+    {controlDisplay,ui::Glyph::monitor,L"ディスプレイを Windows の設定で開く",L"画面"},
+    {controlWallpaper,ui::Glyph::wallpaper,L"壁紙",L"壁紙"},
+    {9,ui::Glyph::sound,L"オーディオ出力",L"出力"},
+    {17,ui::Glyph::controls,L"アプリ別音量",L"アプリ音量"}}};
 
 // Where the parts of the overview lie. The optional ones take no room when they have nothing to show.
 struct ControlLayout {
-    static constexpr int width=430,side=16,gap=12;
-    ControlBox network{side,16,173,54},bluetooth{197,16,173,54},settings{378,25,36,36};
-    std::array<ControlBox,controlActions.size()> actions{};
-    ControlBox levels{side,152,398,48},mute{22,158,36,36},volume{60,156,346,controlLevelHeight},
-        brightnessIcon{22,198,36,36},brightness{60,196,346,controlLevelHeight},battery{22,0,386,20};
-    ControlBox pluginTitle{20,0,240,24},pluginAll{298,0,116,24};
-    std::array<ControlBox,4> plugins{};
+    static constexpr int width=380,side=16;
+    ControlBox title{20,12,290,31},settings{328,12,36,36},network{side,62,168,60},bluetooth{196,62,168,60},
+        quick{side,134,348,84},volume{side,230,300,controlLevelHeight},mute{324,230,controlLevelHeight,controlLevelHeight},
+        brightness{side,280,348,controlLevelHeight},battery{22,0,336,20};
+    std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
+    ControlBox pluginTitle{20,0,240,28},pluginAll{268,0,96,28};
+    std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
     int height{};
 };
 inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles) {
     ControlLayout to;
-    for(int i=0;i<static_cast<int>(to.actions.size());++i)to.actions[i]={to.side+i*81,82,74,58};
-    if(brightness)to.levels.h+=controlLevelHeight;
-    int y=to.levels.y+to.levels.h;
-    to.battery.y=y+8;
+    for(int i=0;i<static_cast<int>(to.actions.size());++i){
+        const int left=16+348*i/5,right=16+348*(i+1)/5;
+        to.actions[i]={left,144,right-left,68};
+    }
+    const auto& last=brightness?to.brightness:to.volume;
+    int y=last.y+last.h;
+    to.battery.y=y+10;
     if(battery)y=to.battery.y+to.battery.h;
     if(pluginTiles){
-        to.pluginTitle.y=to.pluginAll.y=y+to.gap-2;
-        y=to.pluginTitle.y+to.pluginTitle.h+4;
-        const int rows=static_cast<int>(std::min(pluginTiles,to.plugins.size())+1)/2;
-        for(int i=0;i<static_cast<int>(to.plugins.size());++i)to.plugins[i]={to.side+(i%2)*202,y+i/2*50,196,44};
-        y+=rows*50-6;
+        to.pluginTitle.y=to.pluginAll.y=y+10;
+        y=to.pluginTitle.y+to.pluginTitle.h+8;
+        for(int i=0;i<static_cast<int>(to.plugins.size());++i)
+            to.plugins[i]={to.side+(i%2)*180,y+i/2*68,168,60};
+        y+=static_cast<int>(std::min(pluginTiles,to.plugins.size())+1)/2*68-8;
     }
     to.height=y+to.side;
     return to;

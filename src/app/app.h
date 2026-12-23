@@ -251,6 +251,7 @@ private:
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
+    HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
@@ -873,16 +874,9 @@ private:
     // The page with all actions of the plugins.
     bool quickActionPage() const {return panel==Panel::control&&controlPage==ControlPage::plugins;}
     void quickActionPressed(const ListRow& pressed);
-    // The answer of a plate to the pointer runs on the frame clock of App::animate().
-    struct ControlGlow { HWND control{}; double from{},to{},now{}; long long started{}; int span{}; };
-    std::vector<ControlGlow> controlGlows;
-    double controlGlow(HWND control) const;
-    void glowControl(HWND control);
-    bool controlGlowing() const;
-    void animateControlGlow(long long now);
     void showControlTip();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
-    void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,const ControlTile& tile,double hover) const;
+    void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const;
     std::vector<ui::Plate> controlCenterPlates() const;
     void paintOnPlates(HDC target,const RECT& targetArea,const RECT& surfaceArea,std::span<const ui::Plate> plates,
         const std::function<void(HDC,RECT)>& paint) const;
@@ -891,7 +885,6 @@ private:
     int controlTileText(const ControlTile& tile,int wide) const;
     void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
     static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
-    RECT controlLevelLine(RECT area,bool held) const;
     void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
@@ -903,7 +896,7 @@ private:
     HWND brightnessDrag{};
     int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
-    void drawPanelTitle(HDC dc,std::wstring_view title,int right) const;
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain=false) const; // plain: not bold.
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);
