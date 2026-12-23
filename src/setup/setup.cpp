@@ -327,7 +327,12 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
     // being given up the copy waits under another name: under its own it could pass for the one the record
     // needs, and a run cut off here would then look like one that a recovery can finish.
     const auto waiting = layout.snapshots() / (payload.version + L"~new");
-    if (!pending && existing && installation->current != payload.version &&
+    const bool switching = !pending && existing && installation->current != payload.version;
+    // One that an earlier run left is out of date once a run takes another copy, or a recovery can use the
+    // record again; it must not take the place of a newer one later.
+    if (!discardRecord && (pending || switching) && (!noReparsePoints(root, waiting) || !removeTree(waiting)))
+        return discard(failed(L"設定の控えを作れないため中止しました"));
+    if (switching &&
         !snapshotSettings(layout, places.data, discardRecord ? waiting.filename().wstring() : payload.version))
         return discard(failed(L"設定の控えを作れないため中止しました"));
 
@@ -388,10 +393,14 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
         aside += suffix;
         if (!MoveFileExW(layout.transactionState().c_str(), aside.c_str(), MOVEFILE_WRITE_THROUGH))
             return discard(failed(L"壊れた更新の記録を退避できません。使用中のファイルを閉じてから、もう一度実行してください"));
+    }
+    // The copy that waited takes its place once the record is out of the way, in this run or in one that
+    // finishes it. Only a complete one: the list of its files is written last.
+    if (fileExists(waiting / L"snapshot.index")) {
         const auto copy = layout.snapshots() / payload.version;
-        if (fileExists(waiting) && (!noReparsePoints(root, copy) || !removeTree(copy) ||
-                !MoveFileExW(waiting.c_str(), copy.c_str(), MOVEFILE_WRITE_THROUGH)))
-            return discard(failed(L"修復しましたが、設定の控えを置けません。もう一度実行してください"));
+        if (!noReparsePoints(root, copy) || !removeTree(copy) ||
+            !MoveFileExW(waiting.c_str(), copy.c_str(), MOVEFILE_WRITE_THROUGH))
+            return discard(failed(L"設定の控えを置けません。使用中のファイルを閉じてから、もう一度実行してください"));
     }
     reach(fault, "switched");
 

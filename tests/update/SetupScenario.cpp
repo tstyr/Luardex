@@ -338,6 +338,16 @@ void brokenUpdate() {
             if (version == L"0.2.0") CHECK(returnsToPrevious(world) && copiesAside(layout) == copies);
         }
     }
+    // Where the record cannot be read at all, removing with the settings kept and installing again is the way.
+    {
+        World world("bad-reinstall");
+        cutOff(world);
+        spoil(world, "cut");
+        const Layout layout{world.root};
+        CHECK(world.remove().outcome == Outcome::ok && !fs::exists(layout.updates()));
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok && !settingsRestorePending(layout));
+        CHECK(read(world.places.data / L"settings.json") == changedSettings);
+    }
     // A damaged record does not say which copy it needs: each one that cannot be used is moved.
     {
         World world("bad-both");
@@ -365,6 +375,31 @@ void brokenUpdate() {
         CHECK(setAside(layout).size() == 1 && copiesAside(layout).size() == 1);
         CHECK(read(layout.snapshots() / L"0.3.0" / L"settings.json") == changedSettings);
         CHECK(!fs::exists(layout.snapshots() / L"0.3.0~new"));
+    }
+    // The new copy cannot be put in its place after the record was set aside: the same version run again,
+    // which needs no consent any more, finishes it.
+    {
+        World world("bad-copy-late");
+        cutOff(world);
+        spoil(world, "altered");
+        const Layout layout{world.root};
+        const auto target = layout.snapshots() / L"0.3.0";
+        write(target / L"held.txt", "held");
+        const auto held = CreateFileW((target / L"held.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, 0, nullptr);
+        CHECK(held != INVALID_HANDLE_VALUE);
+        CHECK(world.put(L"0.3.0", discardUpdate).outcome == Outcome::failed);
+        CHECK(!settingsRestorePending(layout) && setAside(layout).size() == 1 && world.current() == L"0.3.0");
+        CHECK(fs::exists(layout.snapshots() / L"0.3.0~new"));
+        CloseHandle(held);
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        CHECK(read(target / L"settings.json") == changedSettings && !fs::exists(layout.snapshots() / L"0.3.0~new"));
+        // A waiting copy that a later switch finds is older than the one it takes.
+        CHECK(world.put(L"0.2.0", downgrade).outcome == Outcome::ok);
+        write(layout.snapshots() / L"0.3.0~new" / L"settings.json", "stale");
+        write(layout.snapshots() / L"0.3.0~new" / L"snapshot.index", "stale");
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        CHECK(read(target / L"settings.json") == changedSettings && !fs::exists(layout.snapshots() / L"0.3.0~new"));
     }
     // Cut off between the copy and the record.
     {
