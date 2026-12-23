@@ -448,7 +448,7 @@ bool App::wallpaperKey(const MSG& msg) {
 
 void App::drawWallpaperPanel(HDC dc,RECT area) {
     const auto& c=palette();
-    drawPanelTitle(dc,L"壁紙",area.right-p(64));
+    drawPanelTitle(dc,L"壁紙",area.right-p(64),true);
     const auto& shown=wallpaperShown();
     const RECT at{p(side),p(previewTop),p(side+previewWide),p(previewTop+previewHigh)};
     const auto look=shown.empty()||!thumbs?Thumbnails::Look::none:thumbs->look(shown,true);
@@ -465,7 +465,7 @@ void App::drawWallpaperPanel(HDC dc,RECT area) {
     };
     constexpr UINT single=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
     line(L"現在の壁紙",previewTop,18,smallFont,c.quiet,single);
-    line(shown.empty()?L"設定されていません":filename(shown),previewTop+20,24,bold,c.text,single);
+    line(shown.empty()?L"設定されていません":filename(shown),previewTop+20,24,font,c.text,single);
     if(!wallpaperNote.empty()){line(wallpaperNote,previewTop+46,38,smallFont,c.text,DT_WORDBREAK);return;}
     if(!shown.empty())line(look==Thumbnails::Look::missing?L"元のファイルが見つかりません":!cfg.video.empty()?std::wstring_view(status):L"静止画",
         previewTop+46,18,smallFont,c.quiet,single);

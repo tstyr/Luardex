@@ -107,12 +107,14 @@ void App::display() {
     ui::useJapaneseFace(chosen);
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
-    auto oldFonts=std::array{font,bold,smallFont,heading,hero,mono,weatherTemperatureFont,pluginIconFont};
+    auto oldFonts=std::array{font,bold,smallFont,heading,plainHeading,batteryFont,hero,mono,weatherTemperatureFont,pluginIconFont};
     // Plugins name icons by their code in the Windows icon font.
     pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
     font=make(typeStyle(1));bold=make(typeStyle(2));smallFont=make(typeStyle(0));
     heading=make(typeStyle(3));hero=make(typeStyle(4));
+    plainHeading=make({typeStyle(3).size,FW_NORMAL});
+    batteryFont=make({10,FW_NORMAL});
     weatherTemperatureFont=make(typeStyle(5));
     mono=CreateFontW(-p(typeStyle(6).size),0,0,0,typeStyle(6).weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
@@ -132,6 +134,7 @@ void App::display() {
     reserve();
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
+    fitControlCenter(); // The panel was built before the bar and the work area had their places.
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
     const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN);
     const RECT desktop{left,top,left+GetSystemMetrics(SM_CXVIRTUALSCREEN),top+GetSystemMetrics(SM_CYVIRTUALSCREEN)};

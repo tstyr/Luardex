@@ -38,6 +38,12 @@ void App::alignDropdown() {
     syncSurface(dropdown);
 }
 
+int App::dropdownRoom() const {
+    RECT barBounds{};
+    if(!GetWindowRect(bar,&barBounds))return 0;
+    return static_cast<int>(screen.rcWork.bottom)-(barBounds.bottom+p(7))-p(8);
+}
+
 void App::layoutDropdown() {
     if(!dropdown||panel==Panel::closed)return;
     SIZE size{};
@@ -62,11 +68,8 @@ void App::layoutDropdown() {
         break;
     default:return;
     }
-    RECT barBounds{};
-    if(!GetWindowRect(bar,&barBounds))return;
-    const int y=barBounds.bottom+p(7);
     const int w=std::min(p(size.cx),width(screen.rcWork)-p(10)*2);
-    const int h=std::min(p(size.cy)-dropdownInset(),static_cast<int>(screen.rcWork.bottom)-y-p(8));
+    const int h=std::min(p(size.cy)-dropdownInset(),dropdownRoom());
     if(w<=0||h<=0)return;
     dropdownVisual.bounds=placeDropdown(w,h);
     RECT intended=dropdownVisual.bounds,old{};
@@ -231,13 +234,11 @@ void App::animateDropdown(long long now) {
     if(t<1)return;
     dropdownVisual.motion.started=0;
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"settled");
-    log(L"Dropdown "+std::wstring(opening?L"opened":L"closed")+L" at "+std::to_wstring(displayHz)+
+    log(L"Dropdown "+std::wstring(opening?L"opened":dropdownVisual.motion.to.opacity>0?L"turned":L"closed")+L" at "+std::to_wstring(displayHz)+
         L" Hz in "+std::to_wstring(elapsed)+L" ms; updates="+std::to_wstring(dropdownVisual.motion.updates)+
         L"; largest update interval="+std::to_wstring(dropdownVisual.motion.maxInterval)+L" ms");
     if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(requestedPanel!=Panel::closed);
-    else if(!GetCapture()&&std::exchange(refreshRadioPanel,false)&&panel==Panel::control&&controlPage==ControlPage::overview){
-        panelWidgets();layoutDropdown();
-    }
+    else refreshOverview();
 }
 
 bool App::overDropdown(POINT position) const {
@@ -281,10 +282,7 @@ void App::changePanel(bool changingTab) {
 
 void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(full&&next!=Panel::closed)return;
-    if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage){
-        controlPage=detailPage;
-        panelWidgets();layoutDropdown();
-    }
+    if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage)turnControlPage(detailPage);
     if(next==Panel::closed)module=0;
     else if(next==Panel::tray)module=trayModule;
     else if(next==Panel::wallpaper)module=7;

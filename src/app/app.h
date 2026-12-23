@@ -17,8 +17,10 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
+#include "app/panels/control_rows.h"
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_view.h"
@@ -250,6 +252,8 @@ private:
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
+    HFONT batteryFont{}; // The number on the battery mark of the control centre.
+    HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
@@ -858,21 +862,43 @@ private:
     int dropdownInset() const {
         return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||panel==Panel::plugin||controlOverview()?0:p(26);
     }
+    int dropdownRoom() const; // Pixels below the bar that a panel may take.
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
     // Panels that show hover as a plate in the material (updateControlHover).
     bool plateHover() const {return controlOverview()||panel==Panel::media;}
+    ControlLayout controlRows; // As built: the plates, the text and the buttons all go by it.
+    ControlLayout fittingControlRows() const;
+    void fitControlCenter();
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
+    void nameControls();
+    // What may change while the overview is open. Each touches only the controls that show it.
+    void controlCardsChanged();
+    void followVolume();
+    void quickActionsChanged();
+    void refreshOverview(); // Builds it anew when refreshRadioPanel asks for it and nothing is held.
+    void turnControlPage(ControlPage next);
+    std::array<ConnectionCard,2> controlCards;
+    std::vector<PluginQuickAction> quickActionsSeen,shownQuickActions; // As last told by the plugins, and on the tiles.
+    void pressPluginTile(int tile);
+    // The page with all actions of the plugins.
+    bool quickActionPage() const {return panel==Panel::control&&controlPage==ControlPage::plugins;}
+    void quickActionPressed(const ListRow& pressed);
+    void showControlTip();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
     void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const;
     std::vector<ui::Plate> controlCenterPlates() const;
     void paintOnPlates(HDC target,const RECT& targetArea,const RECT& surfaceArea,std::span<const ui::Plate> plates,
         const std::function<void(HDC,RECT)>& paint) const;
     void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    ControlTile controlTile(int choice) const;
+    int controlTileText(const ControlTile& tile,int wide) const;
     void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
     static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
     void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
+    void drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const;
+    void followBattery(); // While the overview is open.
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
     void paintControlSlider(HWND control,HDC target);
@@ -883,7 +909,7 @@ private:
     HWND brightnessDrag{};
     int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
-    void drawPanelTitle(HDC dc,std::wstring_view title,int right) const;
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain=false) const; // plain: not bold.
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);
@@ -959,7 +985,7 @@ private:
     void audioChanged(HWND control);
     // The pages of the control panel that are a list (panels/list_pane.cpp).
     ListPane listPane;
-    bool listPage() const {return networkPage();}
+    bool listPage() const {return networkPage()||outputPage()||bluetoothPage()||quickActionPage();}
     int listPaneHeight() const;
     SIZE listPanelSize() const;
     void listWidgets(const wchar_t* title);
@@ -985,6 +1011,18 @@ private:
     bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
     void networkWidgets();
     void networkChanged();
+    // The audio output page (panels/output_page.cpp).
+    AudioMixer outputs; // As above. Reads no apps.
+    bool outputPage() const {return panel==Panel::control&&controlPage==ControlPage::output;}
+    void outputWidgets();
+    void outputsChanged();
+    void outputAction(const ListRow& pressed);
+    // The Bluetooth page (panels/bluetooth_page.cpp).
+    Bluetooth bluetooth; // As above.
+    bool bluetoothPage() const {return panel==Panel::control&&controlPage==ControlPage::radio;}
+    void bluetoothWidgets();
+    void bluetoothChanged();
+    void bluetoothAction(const ListRow& pressed);
     // The mixer of the control panel (panels/mixer_panel.cpp).
     AudioMixer mixer; // Open only while its page is shown.
     MixerPane mixerPane;

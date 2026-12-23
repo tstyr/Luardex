@@ -37,11 +37,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.
     if(parent==dropdown){
         const int choice=id-detail;
-        // The tile paints its second line itself.
-        if(controlOverview()&&(choice==10||choice==11)){
-            const std::wstring shown=choice==10?radio.networkStatus():radio.bluetooth;
-            return {windowText(control)+(shown.empty()?L"":L"、"+shown)};
-        }
+        // nameControls() has already put the state into the names of the tiles.
         if(panel==Panel::wallpaper&&choice>=wallpaperTabFirst&&choice<wallpaperTabFirst+3)
             return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|
                 (choice-wallpaperTabFirst==static_cast<int>(wallTab)?STATE_SYSTEM_SELECTED:0)};

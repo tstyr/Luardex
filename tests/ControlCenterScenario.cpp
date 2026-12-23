@@ -1,0 +1,215 @@
+// Where the parts of the control centre overview lie, and what it says of connections and plugin actions.
+#include "app/panels/control_center.h"
+#include "app/panels/control_rows.h"
+#include <climits>
+#include <cstdio>
+
+namespace {
+int failures=0;
+void check(bool ok,const char* what) {
+    if(!ok){++failures;std::printf("FAIL %s\n",what);}
+}
+bool apart(const dx::ControlBox& a,const dx::ControlBox& b) {
+    return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;
+}
+void layout() {
+    for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,9}){
+        const auto rows=dx::controlLayout(brightness,battery,plugins);
+        std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(brightness)shown.push_back(rows.brightness);
+        if(battery)shown.push_back(rows.battery);
+        if(plugins)shown.push_back(rows.pluginTitle);
+        check(rows.all==(plugins>4)&&rows.showBattery==battery&&rows.cards==std::min<size_t>(plugins,4)&&!rows.allOnTop,"by default nothing gives way");
+        if(plugins>4)shown.push_back(rows.pluginAll);
+        for(size_t i=0;i<std::min<size_t>(plugins,4);++i)shown.push_back(rows.plugins[i]);
+        int bottom=0;
+        for(size_t i=0;i<shown.size();++i){
+            check(shown[i].x>=rows.side&&shown[i].x+shown[i].w<=rows.width-rows.side,"every part keeps the margin");
+            bottom=std::max(bottom,shown[i].y+shown[i].h);
+            for(size_t j=0;j<i;++j)check(apart(shown[i],shown[j]),"no part covers another");
+        }
+        check(rows.height==bottom+rows.side,"the panel ends below its last part");
+        for(size_t i=0;i<rows.actions.size();++i){
+            const auto& action=rows.actions[i];
+            check(action.x>=rows.quick.x&&action.x+action.w<=rows.quick.x+rows.quick.w&&
+                action.y>=rows.quick.y&&action.y+action.h<=rows.quick.y+rows.quick.h,"the five circles lie in their group");
+            for(size_t j=0;j<i;++j)check(apart(action,rows.actions[j]),"no circle covers another");
+        }
+        check(rows.mute.y==rows.volume.y&&rows.mute.h==rows.volume.h&&rows.mute.w==rows.mute.h&&
+            rows.mute.x>rows.volume.x+rows.volume.w,"the round mute button stands beside the volume");
+        if(brightness)check(rows.brightness.x==rows.volume.x&&rows.brightness.h==rows.volume.h&&
+            rows.brightness.y>=rows.volume.y+rows.volume.h,"the brightness is a capsule below the volume");
+        if(battery)check(rows.battery.x+rows.battery.w<rows.settings.x&&rows.settings.x-rows.battery.x-rows.battery.w<=8&&
+            2*rows.battery.y+rows.battery.h==2*rows.settings.y+rows.settings.h&&rows.battery.w>dx::batteryBody,
+            "the battery stands beside the settings button, at its middle");
+        if(plugins)check(rows.plugins[0].w==rows.network.w&&rows.plugins[0].h==rows.network.h&&
+            rows.plugins[0].x==rows.network.x&&rows.plugins[1].x==rows.bluetooth.x,"plugin actions are cards in the columns of the connections");
+    }
+    const auto height=[](bool brightness,bool battery,size_t plugins){return dx::controlLayout(brightness,battery,plugins).height;};
+    check(height(false,false,0)<height(true,false,0),"nothing is kept free for a missing brightness");
+    check(height(false,false,0)==height(false,true,0)&&height(true,false,9)==height(true,true,9),"the battery makes the panel no higher");
+    check(height(false,false,0)<height(false,false,1),"nor for missing plugins");
+    check(height(false,false,1)==height(false,false,2)&&height(false,false,2)<height(false,false,3),"a row of cards at a time");
+    check(height(false,false,4)==height(false,false,9),"four cards at most");
+    const RECT level{0,0,300,40};
+    check(dx::controlLevelAt(level,20)==0&&dx::controlLevelAt(level,150)==50&&dx::controlLevelAt(level,280)==100,"the ends of the range are half a height inside");
+    check(dx::controlLevelAt(level,-50)==0&&dx::controlLevelAt(level,900)==100&&dx::controlLevelAt(RECT{0,0,0,40},0)==0,"and hold beyond it");
+}
+// A low screen: whatever the room below the bar, every part that is shown lies inside the panel, and an
+// action without a card can still be reached.
+void rooms() {
+    constexpr int enough=INT_MAX;
+    for(const int room:{336,366,398,429,475,506,554,enough})
+    for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,5,9}){
+        const auto rows=dx::controlLayout(brightness,battery,plugins,room);
+        std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(brightness)shown.push_back(rows.brightness);
+        if(rows.showBattery)shown.push_back(rows.battery);
+        if(plugins&&!rows.allOnTop)shown.push_back(rows.pluginTitle);
+        if(rows.all)shown.push_back(rows.pluginAll);
+        for(size_t i=0;i<rows.cards&&i<rows.plugins.size();++i)shown.push_back(rows.plugins[i]);
+        for(size_t i=0;i<shown.size();++i){
+            check(shown[i].x>=rows.side&&shown[i].y>=0&&shown[i].x+shown[i].w<=rows.width-rows.side&&
+                shown[i].y+shown[i].h<=rows.height-(shown[i].y<rows.network.y?0:rows.side),"low: every part lies inside the panel");
+            for(size_t j=0;j<i;++j)check(apart(shown[i],shown[j]),"low: no part covers another");
+        }
+        check(rows.height<=room,"low: the panel fits in the room");
+        check(rows.cards<=std::min<size_t>(plugins,rows.plugins.size()),"low: no card without an action");
+        check(rows.all==(rows.cards<plugins),"low: an action without a card has a way to it, and only then");
+        check(!rows.allOnTop||(rows.all&&!rows.cards),"low: the button moves up only where no card is left");
+        check(battery==rows.showBattery,"low: no mark for a missing battery");
+        if(room==enough)check(rows.showBattery==battery&&rows.cards==std::min<size_t>(plugins,4)&&!rows.allOnTop,
+            "with room enough nothing gives way");
+    }
+    // With the brightness and the battery: what gives way first.
+    const auto at=[](int room,size_t plugins=9){return dx::controlLayout(true,true,plugins,room);};
+    check(at(554).cards==4&&at(554).height==510,"554 keeps two rows of cards");
+    check(at(506).cards==2&&at(475).cards==2&&at(475).height==442,"506 and 475 keep one row");
+    check(!at(429).cards&&at(429).all&&!at(429).allOnTop&&at(429).showBattery,"429 keeps the heading and the button");
+    check(!at(398).cards&&at(398).all&&!at(398).allOnTop&&at(398).height==374,"so does 398");
+    check(at(366).allOnTop&&at(366).height==336&&at(336).allOnTop&&at(336).height==336,"below that the button moves to the top");
+    check(at(366,1).allOnTop&&at(366,1).all,"also for a single action");
+    check(at(336).showBattery&&dx::controlLayout(true,true,0,336).height==336,"the battery and the levels stay");
+}
+void connections() {
+    dx::RadioStatus radio;
+    dx::WifiSnapshot wifi;
+    radio.wifi=L"接続済み";
+    auto card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続済み"&&card.active&&card.bars<0,"until the networks are read Windows' own answer stands");
+    wifi.state=dx::WifiState::ready;
+    dx::WifiNetwork network;
+    network.name=L"Sample";network.signal=80;network.inRange=network.connected=true;
+    wifi.networks={network};
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"Sample"&&card.active&&card.bars==3,"the name and the strength of the joined network");
+    wifi.networks[0].connected=false;wifi.networks[0].connecting=true;
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続しています…"&&!card.active,"joining is not joined");
+    wifi.networks.clear();
+    check(dx::networkCard(radio,wifi).status==L"未接続","an older answer does not outlive the connection");
+    // Location refused: neither the networks around nor the link are told, only the saved ones.
+    wifi.denied=true;
+    network.name=L"Saved";network.inRange=network.connected=false;
+    wifi.networks={network};
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続済み"&&card.active&&card.bars<0,"what Windows told stands where the networks are kept back");
+    radio.wifi=L"未接続";
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"未接続"&&!card.active,"whichever it told");
+    radio.wifi=L"接続済み";
+    wifi.networks[0].connecting=true;
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続しています…"&&!card.active,"joining is told all the same");
+    wifi.networks[0].connecting=false;wifi.networks[0].connected=true;
+    check(dx::networkCard(radio,wifi).status==L"Saved","and so is a joined network that is known");
+    wifi.denied=false;wifi.networks.clear();
+    wifi.state=dx::WifiState::off;
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"オフ"&&!card.active,"off");
+    radio.ethernet=L"接続済み";
+    card=dx::networkCard(radio,wifi);
+    check(card.caption==L"イーサネット"&&card.active&&card.glyph==dx::ui::Glyph::ethernet,"a computer on a cable");
+    radio.bluetooth=L"オン";
+    check(dx::bluetoothCard(radio).active,"Bluetooth on");
+    radio.bluetooth=L"オフ";
+    check(!dx::bluetoothCard(radio).active&&dx::bluetoothCard(radio).status==L"オフ","Bluetooth off");
+}
+// The radios are read again on the way back to the overview, without one reading beside another.
+void radioReads() {
+    dx::ReadTurns reads;
+    check(reads.ask(),"the first request starts a reading");
+    check(!reads.ask()&&!reads.ask(),"none starts beside it");
+    check(reads.done(),"it goes round once more for what was asked meanwhile");
+    check(!reads.done(),"once, however often it was asked");
+    check(reads.ask(),"the next request starts anew");
+    check(!reads.done()&&reads.ask(),"and so does one after a quiet reading");
+    check(!reads.ask(),"under way again");
+    reads.fail();
+    check(reads.ask(),"a reading that failed does not block the next");
+}
+void actions() {
+    dx::PluginQuickAction a;
+    a.plugin=L"one";a.pluginName=L"One";a.id=L"x";a.label=L"Start";a.description=L"What it does";
+    auto b=a;b.plugin=L"two";b.pluginName=L"Two";
+    auto c=b;c.id=L"y";
+    std::vector actions{a,b,c};
+    check(dx::quickActionKey(a)!=dx::quickActionKey(b),"the same id in two plugins are two actions");
+    check(dx::quickActionLine(a)==L"One","at rest the tile names the plugin");
+    auto next=actions;
+    next[0].state=dx::PluginQuickActionState::running;
+    check(dx::quickActionLine(next[0])==L"実行しています…","running");
+    check(dx::sameQuickActions(actions,next),"a state keeps the tiles");
+    next[0].state=dx::PluginQuickActionState::ready;next[0].message=L"Done";
+    check(dx::quickActionLine(next[0])==L"Done","the answer");
+    next[1].enabled=false;
+    check(dx::quickActionLine(next[1])==L"使用できません","one that cannot run says so");
+    const auto rows=dx::quickActionRows(next);
+    int headings=0,items=0;
+    for(const auto& row:rows){
+        headings+=row.kind==dx::ListRow::Kind::heading;
+        items+=row.kind==dx::ListRow::Kind::item;
+        if(row.key==dx::quickActionKey(next[1]))check(row.action.empty()&&row.quiet,"and has no button");
+        if(row.key==L"message\n"+dx::quickActionKey(next[0]))check(row.name==L"Done"&&row.below,"the answer stands below its row");
+    }
+    check(headings==2&&items==3,"one heading for every plugin");
+    next.pop_back();
+    check(!dx::sameQuickActions(actions,next),"one less");
+    check(dx::quickActionRows({}).empty(),"none");
+}
+}
+
+void battery() {
+    const auto of=[](int line,int flag,int percent){
+        SYSTEM_POWER_STATUS power{};
+        power.ACLineStatus=static_cast<BYTE>(line);power.BatteryFlag=static_cast<BYTE>(flag);
+        power.BatteryLifePercent=static_cast<BYTE>(percent);
+        return dx::batteryStatus(power);
+    };
+    check(!of(1,128,255).present()&&!of(1,128,100).present(),"a computer without a battery shows none");
+    check(!of(1,255,80).present()&&!of(0,0,255).present(),"nor one that Windows does not know");
+    check(of(0,0,47)==dx::BatteryStatus{47,false,false},"on battery");
+    check(of(1,8,47)==dx::BatteryStatus{47,true,true}&&of(1,9,82).charging,"charging, whatever else the flags tell");
+    check(of(1,1,80)==dx::BatteryStatus{80,true,false},"plugged in at a limit is not charging");
+    check(!of(0,8,47).charging&&!of(255,8,47).plugged,"no charging without the mains");
+    check(of(0,4,0).present()&&of(0,1,100).percent==100,"both ends of the charge are shown");
+    for(const int wide:{1,2,42,63,84}){
+        check(dx::batteryFill(0,wide)==0&&dx::batteryFill(-1,wide)==0&&dx::batteryFill(100,wide)==wide,"empty and full");
+        for(int percent=1;percent<=100;++percent){
+            const int now=dx::batteryFill(percent,wide);
+            check(now>0&&now<=wide&&now>=dx::batteryFill(percent-1,wide),"the fill follows the charge inside the mark");
+        }
+    }
+    check(dx::batteryFill(50,84)==42,"half is half");
+}
+
+int main() {
+    layout();
+    battery();
+    rooms();
+    connections();
+    radioReads();
+    actions();
+    if(!failures)std::puts("ok");
+    return failures?1:0;
+}

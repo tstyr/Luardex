@@ -286,10 +286,10 @@ private:
             if(known==outputs_.end()){
                 auto output=std::make_unique<Output>();
                 output->device.id=id;
-                describe(*output,device.Get());
+                describe(output->device,device.Get());
                 listen(*output,device.Get());
                 outputs_.push_back(std::move(output));
-            }else describe(**known,device.Get());
+            }else describe((*known)->device,device.Get());
         }
         std::erase_if(outputs_,[&](const auto& output){
             if(std::find(present.begin(),present.end(),output->device.id)!=present.end())return false;
@@ -300,17 +300,34 @@ private:
         // The usual output comes first when the mixer opens. Later the outputs keep their places: a list that
         // rearranges itself moves away from under the pointer.
         if(!published_)std::stable_partition(outputs_.begin(),outputs_.end(),[](const auto& o){return o->device.isDefault;});
+        readUnplugged();
         return status_;
     }
-    static void describe(Output& output,IMMDevice* device) {
+    // A socket or a monitor output that nothing is connected to.
+    void readUnplugged() {
+        unplugged_.clear();
+        ComPtr<IMMDeviceCollection> found;
+        UINT count{};
+        if(FAILED(enumerator_->EnumAudioEndpoints(eRender,DEVICE_STATE_UNPLUGGED,&found))||FAILED(found->GetCount(&count)))return;
+        for(UINT i=0;i<count;++i){
+            ComPtr<IMMDevice> device;
+            PWSTR text{};
+            if(FAILED(found->Item(i,&device))||FAILED(device->GetId(&text)))continue;
+            AudioDevice output;
+            output.id=taken(text);
+            describe(output,device.Get());
+            unplugged_.push_back(std::move(output));
+        }
+    }
+    static void describe(AudioDevice& output,IMMDevice* device) {
         ComPtr<IPropertyStore> properties;
         if(FAILED(device->OpenPropertyStore(STGM_READ,&properties)))return;
         PROPVARIANT value{};
         if(SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName,&value))&&value.vt==VT_LPWSTR&&value.pwszVal)
-            output.device.name=value.pwszVal;
+            output.name=value.pwszVal;
         PropVariantClear(&value);
-        if(output.device.name.empty())output.device.name=L"音声出力";
-        output.device.kind=deviceKind(properties.Get());
+        if(output.name.empty())output.name=L"音声出力";
+        output.kind=deviceKind(properties.Get());
     }
     void listen(Output& output,IMMDevice* device) {
         if(SUCCEEDED(device->Activate(__uuidof(IAudioEndpointVolume),CLSCTX_INPROC_SERVER,nullptr,
@@ -319,6 +336,7 @@ private:
             output.volumeListening=output.volumeEvents&&
                 SUCCEEDED(output.volume->RegisterControlChangeNotify(output.volumeEvents.Get()));
         }
+        if(!state_->sources.apps)return;
         ComPtr<IAudioSessionEnumerator> sessions;
         const HRESULT hr=device->Activate(__uuidof(IAudioSessionManager2),CLSCTX_INPROC_SERVER,nullptr,
             reinterpret_cast<void**>(output.manager.GetAddressOf()));
@@ -456,6 +474,7 @@ private:
     AudioSnapshot current() const {
         AudioSnapshot result;
         result.ready=true;result.status=status_;result.applied=applied_;
+        result.unplugged=unplugged_;
         for(const auto& output:outputs_){
             result.devices.push_back(output->device);
             for(const auto& group:output->groups)result.apps.push_back(group.app);
@@ -490,6 +509,7 @@ private:
     ComPtr<DeviceEvents> events_;
     std::vector<std::unique_ptr<Output>> outputs_;
     std::unordered_map<std::wstring,std::shared_ptr<const void>> icons_;
+    std::vector<AudioDevice> unplugged_;
     HRESULT status_{S_OK},reported_{S_OK};
     ULONGLONG lastRead_{};
     std::uint64_t applied_{},publishedChange_{};
