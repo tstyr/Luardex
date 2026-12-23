@@ -211,7 +211,6 @@ void App::timer(UINT_PTR id) {
     case searchTimer:{
         KillTimer(bar,searchTimer);
         if(!tool||!find)break;
-        if(toolType==Tool::apps)askGridSources(); // Only this timer asks, so that text still being typed is not sent.
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
@@ -225,6 +224,7 @@ void App::timer(UINT_PTR id) {
         }
         break;
     }
+    case searchAskTimer:KillTimer(bar,searchAskTimer);askSearchSources();break;
     case exerciseTimer:
         ++scenarioStep;
         if(scenarioStep==1){setPanel(Panel::wallpaper);log(L"Exercise selected wallpaper");}
@@ -271,15 +271,13 @@ LRESULT App::handlePaint(HWND hwnd) {
         if(!gridSections.empty())drawGridLetters(dc,drawing.rcPaint);
         else if(gridMatches.empty()){
             const auto message=!indexReady?L"アプリを読み込んでいます…":
-                gridCategorized&&(filePending||gridFileQuery!=latestSearch)?L"検索しています…":
-                !latestSearch.empty()?L"一致する項目がありません":
                 !gridFolders.empty()?L"このフォルダーにアプリはありません":
                 gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name&&
                 !(cfg.launcherPinned&&cfg.launcherFrequent&&cfg.launcherRecent&&cfg.launcherAll)?
                 L"設定の「ランチャー」で表示する区分を選べます":gridFilter==launcher::Filter::favorites?
                 L"アプリの右クリックからお気に入りに追加できます":gridFilter==launcher::Filter::recent?
                 L"最近使ったアプリはありません":L"表示する項目はありません";
-            ui::label(dc,message,rect,font,palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
+            ui::label(dc,message,rect,launcherFont(font),palette().quiet,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS|DT_NOPREFIX);
         }
     }
     if(hwnd==dockTip.window||hwnd==trayTip.window)bufferedPaint(dc,drawing.rcPaint,[&](HDC output){
@@ -316,7 +314,13 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
             area.left+=p(11);area.right-=p(8);
             surfaceText(item.hDC,reinterpret_cast<const wchar_t*>(item.itemData),area,font,c.text);
         }else if(item.CtlType==ODT_LISTBOX){
-            drawList(item,hwnd);
+            if(hwnd==tool&&toolType!=Tool::settings&&item.hwndItem==toolList){
+                bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
+                    auto frame=item;
+                    frame.hDC=output;
+                    drawSearchRow(frame);
+                });
+            }else drawList(item,hwnd);
         }else if(hwnd==gridViewport&&toolType==Tool::apps){
             if(item.CtlID<gridItemId)drawGridHeading(item);
             else paintGridTile(item);
@@ -375,7 +379,7 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         if(event==BN_CLICKED)openGridItem(static_cast<size_t>(id-gridItemId));
         return 0;
     }
-    if(hwnd==tool&&toolType==Tool::apps){
+    if(hwnd==tool&&toolType!=Tool::settings){
         if((id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)&&buttonPressed(event)){
             launcherCommand(id);
             return 0;
@@ -451,7 +455,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
 
 std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
     if(trayContextMenu(hwnd,reinterpret_cast<HWND>(w),l))return 0;
-    if((hwnd==gridViewport||hwnd==tool)&&toolType==Tool::apps&&
+    if((hwnd==gridViewport||hwnd==tool)&&toolType!=Tool::settings&&
         contextLauncher(reinterpret_cast<HWND>(w),{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))return 0;
     if(hwnd==bar||hwnd==dropdown||hwnd==dock){
         if(hwnd!=dock){
@@ -552,7 +556,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_CTLCOLORBTN:case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:case WM_CTLCOLORLISTBOX:{
         auto dc=reinterpret_cast<HDC>(w);
         const bool settingsEdit=hwnd==tool&&toolType==Tool::settings&&msg==WM_CTLCOLOREDIT;
-        const bool field=(msg==WM_CTLCOLOREDIT&&!settingsEdit)||msg==WM_CTLCOLORLISTBOX;
+        const bool searchList=hwnd==tool&&toolType!=Tool::settings&&reinterpret_cast<HWND>(l)==toolList;
+        const bool field=(msg==WM_CTLCOLOREDIT&&!settingsEdit)||(msg==WM_CTLCOLORLISTBOX&&!searchList);
         SetTextColor(dc,palette().text);
         if((hwnd==bar&&barGlass)||(hwnd==dropdown&&dropdownGlass)||(hwnd==dock&&dockGlass)){
             SetBkColor(dc,paintKey);
@@ -562,22 +567,22 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return reinterpret_cast<LRESULT>(field?cardBrush:baseBrush);
     }
     case WM_ACTIVATE:
-        if(hwnd==tool&&toolType==Tool::apps&&LOWORD(w)==WA_INACTIVE&&reinterpret_cast<HWND>(l)!=dock)
+        if(hwnd==tool&&toolType!=Tool::settings&&LOWORD(w)==WA_INACTIVE&&reinterpret_cast<HWND>(l)!=dock)
             PostMessageW(hwnd,dismissApps,0,0);
         break;
     case WM_ACTIVATEAPP:
-        if(hwnd==tool&&toolType==Tool::apps&&!w)PostMessageW(hwnd,dismissApps,0,0);
+        if(hwnd==tool&&toolType!=Tool::settings&&!w)PostMessageW(hwnd,dismissApps,0,0);
         break;
     case toolFadeReady:
         if(hwnd==bar){startToolFade();return 0;}
         break;
     case dismissApps:
-        if(hwnd==tool&&toolType==Tool::apps&&!gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();
+        if(hwnd==tool&&toolType!=Tool::settings&&!gridMenuOpen&&GetForegroundWindow()!=tool)closeTool();
         return 0;
     case WM_LBUTTONDOWN:
         if(hwnd==tool&&toolType==Tool::settings&&focusSettingsEditAt(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))
             return 0;
-        if(hwnd==tool&&toolType==Tool::apps){
+        if(hwnd==tool&&toolType!=Tool::settings){
             const auto field=launcherChrome().field;
             if(PtInRect(&field,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})){SetFocus(find);return 0;}
         }
@@ -602,7 +607,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool){
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             // The launcher has no title bar: the strip above its search field moves it.
-            if(position.y>=0&&position.y<p(toolType==Tool::apps?14:45)&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
+            if(position.y>=0&&position.y<(toolType==Tool::settings?p(45):lp(14))&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }
         break;
     case WM_CONTEXTMENU:
@@ -624,7 +629,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto notice=reinterpret_cast<NMHDR*>(l);notice&&gridTooltip&&notice->hwndFrom==gridTooltip&&notice->code==TTN_GETDISPINFOW){
             const auto slot=GetDlgCtrlID(reinterpret_cast<HWND>(notice->idFrom))-gridItemId;
             auto* data=reinterpret_cast<NMTTDISPINFOW*>(l);
-            gridTooltipText=slot>=0&&static_cast<size_t>(slot)<results.size()?results[slot].name:std::wstring{};
+            gridTooltipText=slot>=0&&static_cast<size_t>(slot)<visibleGrid.size()?visibleGrid[slot].name:std::wstring{};
             data->lpszText=gridTooltipText.data();
             return 0;
         }
@@ -672,7 +677,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case filesReady:
-        if(tool&&(toolType==Tool::search||toolType==Tool::apps&&gridCategorized))fillResults();
+        if(tool&&toolType!=Tool::settings&&searchVisible()&&windowText(find)==latestSearch)fillResults();
         return 0;
     case wallpaperFound:{
         const std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(l));
@@ -692,6 +697,15 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
+    case WM_EXITSIZEMOVE:
+        if(hwnd==tool&&toolType!=Tool::settings&&!launcherStarted){
+            RECT moved{};
+            if(GetWindowRect(hwnd,&moved)){
+                if(appSearch)OffsetRect(&browserBounds,moved.left-toolFinal.left,moved.top-toolFinal.top);
+                toolFinal=moved;
+            }
+        }
+        break;
     case WM_WINDOWPOSCHANGED:
         if(hwnd==tool&&tool)syncSurface(tool);
         break;
@@ -745,6 +759,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
         if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
+        else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
+            launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
@@ -800,7 +816,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                     if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
                 });
             }
-            if(tool&&toolType==Tool::apps)showGridImages(arrived);
+            if(tool&&toolType!=Tool::settings&&searchVisible()&&toolList)
+                InvalidateRect(toolList,nullptr,FALSE);
+            else if(tool&&toolType==Tool::apps)showGridImages(arrived);
         }
         return 0;
     case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
@@ -840,11 +858,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             toolSurface.hide();toolSurface.reset();
             const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
+            releaseLauncherFonts();launcherDpi=0;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
-            gridButtons.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
+            gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
-            stopGridScroll();stopLauncherFades();gridMenuOpen=false;results.clear();searchRows.clear();endPluginSearch();
-            gridCategorized=false;gridFileQuery.clear();
+            stopGridScroll();stopLauncherFades();gridMenuOpen=false;appSearch=false;results.clear();searchRows.clear();
+            KillTimer(bar,searchAskTimer);searchAsked.clear();endPluginSearch();
             galleryButtons.clear();
             KillTimer(bar,toolTimer);KillTimer(bar,searchTimer);toolStart=0;launcherStarted.reset();toolClosing=false;
             if(wasLauncher&&!exiting)refreshDockVisibility();

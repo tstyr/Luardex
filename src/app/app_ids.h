@@ -7,6 +7,7 @@ inline constexpr wchar_t dockIndicatorClass[] = L"DesktopExtension.DockIndicator
 inline constexpr wchar_t dropdownClass[] = L"DesktopExtension.Dropdown";
 inline constexpr wchar_t reserveClass[] = L"DesktopExtension.Reserve";
 inline constexpr wchar_t tipClass[]=L"DesktopExtension.Tooltip";
+inline constexpr wchar_t launcherImeActive[]=L"DesktopExtension.LauncherImeActive";
 inline constexpr wchar_t launcherViewportClass[]=L"DesktopExtension.LauncherViewport";
 inline constexpr wchar_t previewClass[] = L"DesktopExtension.Preview";
 inline constexpr int previewCloseId = 1, previewOpenId = 2;
@@ -46,6 +47,7 @@ inline constexpr int gridSectionId=400;
 inline constexpr UINT_PTR noticeTimer=20, segmentTimer=21;
 inline constexpr UINT_PTR toggleTimer=22, settingsSliderTimer=24;
 inline constexpr UINT_PTR gridBarTimer=25; // The launcher scroll bar fades some time after its last use.
+inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.

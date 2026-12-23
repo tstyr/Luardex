@@ -36,7 +36,7 @@ bool App::contextFile(HWND button,POINT position,AppItem file) {
     const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
     gridMenuOpen=false;
     DestroyMenu(menu);
-    if(!tool||toolType!=Tool::apps)return true;
+    if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(std::move(file));
     if(command==2&&launchTarget(folder.wstring()))closeTool();
     return true;
@@ -47,8 +47,27 @@ bool App::contextLauncher(HWND button,POINT position) {
     const auto parent=GetParent(button);
     const int id=GetDlgCtrlID(button);
     const AppItem* entry=nullptr;
-    if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<results.size())
-        entry=&results[id-gridItemId];
+    if(parent==gridViewport&&id>=gridItemId&&static_cast<size_t>(id-gridItemId)<visibleGrid.size())
+        entry=&visibleGrid[id-gridItemId];
+    else if(button==toolList&&searchVisible()&&!composingLauncherText(find)&&windowText(find)==latestSearch){
+        auto row=SendMessageW(toolList,LB_GETCURSEL,0,0);
+        if(position.x!=-1||position.y!=-1){
+            auto client=position;
+            ScreenToClient(toolList,&client);
+            const auto hit=SendMessageW(toolList,LB_ITEMFROMPOINT,0,MAKELPARAM(client.x,client.y));
+            RECT bounds{};
+            row=LOWORD(hit);
+            if(HIWORD(hit)||SendMessageW(toolList,LB_GETITEMRECT,row,reinterpret_cast<LPARAM>(&bounds))==LB_ERR||
+                !PtInRect(&bounds,client))return false;
+        }else if(row>=0){
+            RECT bounds{};
+            if(SendMessageW(toolList,LB_GETITEMRECT,row,reinterpret_cast<LPARAM>(&bounds))!=LB_ERR){
+                position={bounds.left,bounds.bottom};
+                ClientToScreen(toolList,&position);
+            }
+        }
+        if(row>=0&&static_cast<size_t>(row)<results.size())entry=&results[row];
+    }
     if(entry&&entry->kind==AppKind::file)return contextFile(button,position,*entry);
     if(!entry||entry->kind!=AppKind::application)return false;
     const auto app=*entry;
@@ -83,7 +102,7 @@ bool App::contextLauncher(HWND button,POINT position) {
     const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
     gridMenuOpen=false;
     DestroyMenu(menu);
-    if(!tool||toolType!=Tool::apps)return true;
+    if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(app);
     if(command==4&&canBrowse)launchTarget(parentPath.wstring());
     if(command==2){
@@ -106,7 +125,8 @@ bool App::contextLauncher(HWND button,POINT position) {
     if(command==2||command==3||command==5||command==6){
         dirtyConfig=true;
         SetTimer(bar,saveTimer,350,nullptr);
-        filterGrid();
+        if(command!=3)beginGridFade();
+        fillResults();
     }
     return true;
 }

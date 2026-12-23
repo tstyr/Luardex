@@ -33,8 +33,9 @@ void App::syncSurface(HWND target) {
             dockGlass=false;InvalidateRect(dock,nullptr,FALSE);log(L"Dock backing unavailable; clipped opaque fallback");
         }
     }
-    else if(target==tool && tool && (!toolClosing||toolType==Tool::apps))
-        toolSurface.sync(tool,p(25),p(13),materialFor(true),ui::SurfaceInput::none,toolType==Tool::apps?launcherOpacity():BYTE{255});
+    else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings))
+        toolSurface.sync(tool,toolType==Tool::settings?p(25):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
+            materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():BYTE{255});
 }
 
 void App::material() {
@@ -77,7 +78,9 @@ void App::material() {
         SetLayeredWindowAttributes(dockIndicator,0,contrast?255:150,LWA_ALPHA);
         InvalidateRect(dockIndicator,nullptr,FALSE);
     }
-    syncSurface(bar); syncSurface(dropdown); syncSurface(dock); syncSurface(tool);
+    syncSurface(bar); syncSurface(dropdown); syncSurface(dock);
+    if(tool&&toolType!=Tool::settings&&!toolStart)presentLauncher();
+    else syncSurface(tool);
     // The view pane takes its scroll bar theme and metrics when it is made.
     if(panel==Panel::plugin&&pluginPane.window){panelWidgets();layoutDropdown();}
     log(barGlass?L"Glass PBGRA surface; keyed Win32 content":L"Glass surface unavailable; opaque content fallback");

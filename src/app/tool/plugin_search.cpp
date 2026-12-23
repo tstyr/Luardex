@@ -58,14 +58,44 @@ const App::PluginSearchRow* App::searchRow(std::wstring_view key) const {
 
 // Answers arrive after the list was filled. A newer text is left to the search timer.
 void App::refreshPluginSearch() {
-    if(!tool||toolClosing||toolType!=Tool::search||!find||windowText(find)!=latestSearch)return;
+    if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||windowText(find)!=latestSearch)return;
     if(pluginSearchRows()!=searchRows)fillResults();
 }
 
 // The end of an input method composition may leave the text as it was, with no change to search for.
 LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
-    if(message==WM_IME_ENDCOMPOSITION)SetTimer(reinterpret_cast<App*>(context)->bar,searchTimer,125,nullptr);
-    else if(message==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,searchInputSkin,key);}
+    auto& app=*reinterpret_cast<App*>(context);
+    if((message==WM_PAINT||message==WM_PRINTCLIENT)&&!GetWindowTextLengthW(hwnd)&&!composingLauncherText(hwnd)){
+        wchar_t cue[256]{};
+        SendMessageW(hwnd,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(cue),std::size(cue));
+        RECT area{};
+        GetClientRect(hwnd,&area);
+        PAINTSTRUCT ps{};
+        const auto dc=message==WM_PAINT?BeginPaint(hwnd,&ps):reinterpret_cast<HDC>(w);
+        const auto colors=app.palette();
+        const auto paint=[&](HDC output){
+            ui::fill(output,area,colors.card);
+            // Keep space for the EDIT caret when the field has the keyboard focus.
+            RECT text=area;
+            text.left+=app.lp(2);
+            surfaceText(output,cue,text,app.launcherFont(app.font),colors.quiet);
+        };
+        if(message==WM_PAINT){bufferedPaint(dc,ps.rcPaint,paint);EndPaint(hwnd,&ps);}
+        else paint(dc);
+        return 0;
+    }
+    if(message==WM_IME_STARTCOMPOSITION)SetPropW(hwnd,launcherImeActive,reinterpret_cast<HANDLE>(1));
+    if(message==WM_IME_ENDCOMPOSITION){
+        const auto result=DefSubclassProc(hwnd,message,w,l);
+        RemovePropW(hwnd,launcherImeActive);
+        SetTimer(app.bar,searchTimer,1,nullptr);
+        return result;
+    }
+    if(message==WM_NCDESTROY){
+        RemovePropW(hwnd,launcherImeActive);
+        nameControl(hwnd,{});
+        RemoveWindowSubclass(hwnd,searchInputSkin,key);
+    }
     return DefSubclassProc(hwnd,message,w,l);
 }
 } // namespace dx

@@ -176,7 +176,7 @@ App::~App() {
 }
 
 bool App::handleGridWheel(const MSG& msg) {
-    if(msg.message!=WM_MOUSEWHEEL||!gridViewport||toolType!=Tool::apps||
+    if(msg.message!=WM_MOUSEWHEEL||!gridViewport||toolType!=Tool::apps||appSearch||
         (msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
     UINT lines=3;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
@@ -213,6 +213,7 @@ bool App::handleWeatherKey(const MSG& msg) {
 }
 
 bool composingLauncherText(HWND edit){
+    if(GetPropW(edit,launcherImeActive))return true;
     const auto ime=ImmGetContext(edit);
     if(!ime)return false;
     const bool composing=ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
@@ -226,8 +227,8 @@ bool App::handleGridKey(const MSG& msg) {
     if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){SetFocus(find);return true;}
     const auto found=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd);
     const auto slot=static_cast<size_t>(found-gridButtons.begin());
-    const bool tile=slot<results.size()&&found!=gridButtons.end();
-    if(key==VK_RETURN&&(tile||msg.hwnd==find)&&!results.empty()){
+    const bool tile=slot<visibleGrid.size()&&found!=gridButtons.end();
+    if(key==VK_RETURN&&(tile||msg.hwnd==find)&&!visibleGrid.empty()){
         // A held key must never open the first item of the next folder.
         if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
         return true;
@@ -284,40 +285,37 @@ bool App::handleGridKey(const MSG& msg) {
 
 void App::focusGridItem(size_t at) {
     scrollGrid(gridLayout.reveal(at,gridOffset),false);
-    if(at>=gridFirst&&at-gridFirst<results.size())SetFocus(gridButtons[at-gridFirst]);
+    if(at>=gridFirst&&at-gridFirst<visibleGrid.size())SetFocus(gridButtons[at-gridFirst]);
 }
 
 bool App::handleSearchKey(const MSG& msg) {
-    if(msg.hwnd==find&&toolList&&
-        (msg.wParam==VK_DOWN||msg.wParam==VK_UP)){
-        HIMC ime=ImmGetContext(find);
-        const bool composition=ime&&ImmGetCompositionStringW(ime,GCS_COMPSTR,nullptr,0)>0;
-        if(ime)ImmReleaseContext(find,ime);
-        if(!composition){
-            flushSearch();
-            if(!results.empty()){
-                const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
-                const auto next=std::clamp(at+(msg.wParam==VK_DOWN?1:-1),0LL,static_cast<long long>(results.size())-1);
-                searchSelectionExplicit=true;
-                SendMessageW(toolList,LB_SETCURSEL,next,0);
-            }
-            return true;
-        }
+    if(!toolList||toolClosing||composingLauncherText(find))return false;
+    const auto key=msg.wParam;
+    if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){SetFocus(find);return true;}
+    if(msg.hwnd!=find&&msg.hwnd!=toolList)return false;
+    if(key!=VK_UP&&key!=VK_DOWN&&key!=VK_RETURN)return false;
+    const bool changed=windowText(find)!=latestSearch;
+    flushSearch();
+    if(!searchVisible())return false;
+    if(key==VK_RETURN){
+        if(!(msg.lParam&(1LL<<30)))openResult();
+        return true;
     }
-    if((msg.hwnd==find||msg.hwnd==toolList)&&msg.wParam==VK_RETURN) {
-        HIMC context=ImmGetContext(find);
-        const bool composing=context&&ImmGetCompositionStringW(context,GCS_COMPSTR,nullptr,0)>0;
-        if(context)ImmReleaseContext(find,context);
-        if(!composing){flushSearch();openResult();return true;}
+    if(msg.hwnd==toolList)return false; // Native list navigation and LBN_SELCHANGE.
+    if(!results.empty()&&!changed){
+        const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
+        const auto next=std::clamp(at+(key==VK_DOWN?1:-1),0LL,static_cast<long long>(results.size())-1);
+        searchSelectionExplicit=true;
+        SendMessageW(toolList,LB_SETCURSEL,next,0);
     }
-    return false;
+    return true;
 }
 
 bool App::handleInput(const MSG& msg) {
     if(widgetArrangeKey(msg))return true;
     if(watchDebugSequence(msg))return true;
     if(handleSettingsInput(msg))return true;
-    if(msg.message==WM_LBUTTONDOWN&&toolType==Tool::search&&toolList&&msg.hwnd==toolList){
+    if(msg.message==WM_LBUTTONDOWN&&toolType!=Tool::settings&&searchVisible()&&toolList&&msg.hwnd==toolList){
         const auto item=SendMessageW(toolList,LB_ITEMFROMPOINT,0,msg.lParam);
         RECT bounds{};
         if(!HIWORD(item)&&LOWORD(item)<results.size()&&
@@ -343,13 +341,16 @@ bool App::handleInput(const MSG& msg) {
         if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
-            if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
+            if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);
+            else if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
             else if(inTool)closeTool();
             else if(panel!=Panel::closed)setPanel(Panel::closed);
             return true;
         }
-        if(inTool&&toolType==Tool::apps&&handleGridKey(msg))return true;
-        if(inTool&&toolType==Tool::search&&handleSearchKey(msg))return true;
+        if(inTool&&toolType!=Tool::settings){
+            if((searchVisible()||(msg.hwnd==find&&!windowText(find).empty()))&&handleSearchKey(msg))return true;
+            if(toolType==Tool::apps&&!appSearch&&handleGridKey(msg))return true;
+        }
     }
     return false;
 }

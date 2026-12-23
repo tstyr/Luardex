@@ -95,6 +95,14 @@ int main() {
                     "the rows follow one another and leave room for the list");
                 const auto bare=dx::launcher::measureChrome(width,height,dpi,folder,false);
                 require(bare.listTop<chrome.listTop&&!bare.captionTop,"a row that is not shown takes no room");
+                for(const bool close:{false,true}){
+                    const auto search=dx::launcher::measureChrome(width,height,dpi,folder,folder,true,close);
+                    require(search.field.right<=width&&(!close||search.field.right<=search.mode.left),
+                        "the palette has room for its search field and close button");
+                    require(search.icon.right<search.editLeft&&search.editLeft<search.editRight&&
+                        search.editRight<search.clear.left&&search.clear.right<search.field.right,
+                        "the palette keeps its text and clear action apart");
+                }
             }
         }
     }
@@ -125,6 +133,25 @@ int main() {
         "revealing shows the item, with its heading on the way up");
     require(parts.rowStop(0,1)==110&&parts.rowStop(110,-1)==0,"one notch stops at the next heading or row");
     require(parts.rowStop(parts.maximum(),1)==parts.maximum(),"the list does not pass its end");
+
+    // A 3-column, two-row recent section mixes shorter rows with a 6-column grid.
+    auto hybrid=dx::launcher::measure(630,246,100,96,25,false);
+    hybrid.sections={{0,6,30},{6,6,34,3,55},{12,13,34}};
+    const auto firstRecent=30+96+34;
+    require(hybrid.bounds(7,0).top==firstRecent&&hybrid.bounds(7,0).left==210&&
+        hybrid.bounds(10,0).top==firstRecent+55,"recent items use compact 3-column rows");
+    require(hybrid.step(5,true)==std::optional<size_t>{8}&&hybrid.step(8,false)==std::optional<size_t>{2}&&
+        hybrid.step(17,false)==std::optional<size_t>{11},"keyboard navigation crosses different column counts");
+    require(hybrid.rowStop(126,1)==firstRecent+55,"wheel steps use the height of the recent row");
+    for(int scroll=0;scroll<=hybrid.maximum();++scroll){
+        const auto first=hybrid.first(scroll),last=hybrid.last(scroll);
+        require(first<=last&&last-first<=hybrid.poolSize(),"mixed rows fit in the tile pool");
+        for(size_t item=0;item<hybrid.count;++item){
+            const auto bounds=hybrid.bounds(item,scroll);
+            const bool visible=bounds.bottom>0&&bounds.top<hybrid.height;
+            require(visible==(item>=first&&item<last),"mixed rows bind exactly the visible tiles");
+        }
+    }
 
     using dx::launcher::initialGroup;
     using dx::launcher::initialTitle;

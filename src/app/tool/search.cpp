@@ -3,6 +3,8 @@
 namespace dx {
 namespace {
 constexpr int iconLoaders=3;
+constexpr int searchStatusHeight=27;
+constexpr size_t searchAppsMax=24; // In the search window. The launcher lists every match in the folder on screen.
 struct ComApartment {
     const HRESULT result{CoInitializeEx(nullptr,COINIT_MULTITHREADED)};
     ComApartment()=default;
@@ -83,7 +85,7 @@ void App::indexApps() {
 void App::requestFiles(const std::wstring& input) {
     if(!async)return;
     const auto queue=[&](AsyncFileSearch& lane){
-        lane.pendingQuery=(toolType==Tool::search||toolType==Tool::apps)&&input.size()>=2?input:std::wstring{};
+        lane.pendingQuery=input.size()>=2?input:std::wstring{};
         lane.result={};
         if(lane.pendingQuery.empty()||lane.running)return false;
         lane.running=true;
@@ -96,7 +98,6 @@ void App::requestFiles(const std::wstring& input) {
         startExact=queue(async->exactFiles);
         startSubstring=queue(async->substringFiles);
         filePending=!async->exactFiles.pendingQuery.empty();
-        fileUnavailable=false;
     }
     // Exact names use a separate worker so a scan for an older partial query cannot delay them.
     const auto start=[state=async](AsyncFileSearch AsyncSurface::*member,FileSearchMode mode){
@@ -138,6 +139,157 @@ void App::requestFiles(const std::wstring& input) {
     if(startSubstring)start(&AsyncSurface::substringFiles,FileSearchMode::substring);
 }
 
+void App::buildSearchList() {
+    toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,0,0,1,1,
+        WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS,false);
+    if(!toolList)return;
+    searchHover=-1;
+    SetWindowSubclass(toolList,scrollSkin,0,0);
+    SetWindowSubclass(toolList,searchListSkin,1,reinterpret_cast<DWORD_PTR>(this));
+    nameControl(toolList,L"検索結果");
+    SendMessageW(toolList,LB_SETITEMHEIGHT,0,lp(launcher::searchRowHeight));
+    toolChildren.push_back(toolList);
+}
+
+LRESULT CALLBACK App::searchListSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    if(message==WM_CONTEXTMENU&&app.contextLauncher(hwnd,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))return 0;
+    if(message==WM_MOUSEMOVE||message==WM_MOUSELEAVE||message==WM_MOUSEWHEEL||message==WM_VSCROLL){
+        int hovered=-1;
+        if(message==WM_MOUSEMOVE){
+            TRACKMOUSEEVENT track{sizeof(track),TME_LEAVE,hwnd,0};
+            TrackMouseEvent(&track);
+            const auto at=SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l);
+            RECT area{};
+            if(!HIWORD(at)&&LOWORD(at)<app.results.size()&&
+                SendMessageW(hwnd,LB_GETITEMRECT,LOWORD(at),reinterpret_cast<LPARAM>(&area))!=LB_ERR&&
+                PtInRect(&area,{GET_X_LPARAM(l),GET_Y_LPARAM(l)}))hovered=LOWORD(at);
+        }
+        if(app.searchHover!=hovered){
+            const auto previous=std::exchange(app.searchHover,hovered);
+            for(const auto row:{previous,hovered}){
+                RECT area{};
+                if(row>=0&&SendMessageW(hwnd,LB_GETITEMRECT,row,reinterpret_cast<LPARAM>(&area))!=LB_ERR)
+                    InvalidateRect(hwnd,&area,FALSE);
+            }
+        }
+    }
+    // A click opens the row, as it opens a tile of the list: pressed and released on the same item.
+    const auto rowAt=[&]()->const AppItem*{
+        const auto at=SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l);
+        RECT area{};
+        return !HIWORD(at)&&LOWORD(at)<app.results.size()&&
+            SendMessageW(hwnd,LB_GETITEMRECT,LOWORD(at),reinterpret_cast<LPARAM>(&area))!=LB_ERR&&
+            PtInRect(&area,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})?&app.results[LOWORD(at)]:nullptr;
+    };
+    if(message==WM_LBUTTONDOWN){
+        const auto* row=rowAt();
+        app.searchPress=row?std::optional(*row):std::nullopt;
+    }else if(message==WM_LBUTTONUP&&app.searchPress){
+        const auto pressed=*std::exchange(app.searchPress,{});
+        const auto result=DefSubclassProc(hwnd,message,w,l);
+        if(const auto* row=rowAt();row&&row->kind==pressed.kind&&row->target==pressed.target)app.openResult();
+        return result; // The window may be gone by now.
+    }else if(message==WM_CANCELMODE||message==WM_CAPTURECHANGED&&reinterpret_cast<HWND>(l)!=hwnd&&!(GetKeyState(VK_LBUTTON)&0x8000))
+        app.searchPress.reset();
+    if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,searchListSkin,key);
+    return DefSubclassProc(hwnd,message,w,l);
+}
+
+void App::animateSearchReveal() {
+    if(!searchReveal)return;
+    const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*searchReveal;
+    searchRevealAmount=gridMotionEnabled()?ui::ease(age.count()*motionSpeed*cfg.launcherSpeed/14000.):1.;
+    if(searchRevealAmount>=1.)searchReveal.reset();
+    if(toolList)InvalidateRect(toolList,nullptr,FALSE);
+}
+
+void App::resizeLauncher(RECT bounds) {
+    if(EqualRect(&bounds,&toolFinal))return;
+    toolFinal=bounds;
+    const int w=width(bounds),h=height(bounds);
+    crop(tool,w,h,lp(ui::panelRadius));
+    if(launcherStarted)bounds.top+=static_cast<int>((1-launcherAlpha)*lp(10));
+    SetWindowPos(tool,nullptr,bounds.left,bounds.top,w,h,SWP_NOACTIVATE|SWP_NOZORDER);
+}
+
+void App::positionSearchResults() {
+    const RECT anchor=appSearch?browserBounds:toolFinal;
+    MONITORINFO monitorInfo{sizeof(monitorInfo)};
+    const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
+    RECT work=GetMonitorInfoW(display,&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
+    // Beside the Dock and never under it. The top stays where the launcher has its search field.
+    if(appSearch&&display==monitor)if(const auto room=launcherRoom())work.bottom=room->bottom;
+    const int w=std::max(1,std::min(lp(668),width(work)-lp(24)));
+    const int rows=static_cast<int>(std::clamp(results.size(),size_t{1},size_t{launcher::searchRows}));
+    const int statusHeight=searchStatus()?lp(searchStatusHeight):0;
+    const int maxHeight=std::max(1,height(work)-lp(24));
+    const auto top=launcher::measureChrome(w,maxHeight,static_cast<int>(launcherScale()),
+        !gridFolders.empty(),appSearch&&!launcherCaption().empty(),true,toolType==Tool::search).listTop;
+    const int h=std::min(maxHeight,top+rows*lp(launcher::searchRowHeight)+lp(14)+statusHeight);
+    const int left=std::clamp(static_cast<int>(anchor.left)+(width(anchor)-w)/2,
+        static_cast<int>(work.left),static_cast<int>(work.right)-w);
+    const int y=std::clamp(static_cast<int>(anchor.top),static_cast<int>(work.top),static_cast<int>(work.bottom)-h);
+    resizeLauncher({left,y,left+w,y+h});
+    positionLauncherHeader();
+    const auto chrome=launcherChrome();
+    SetWindowPos(toolList,nullptr,lp(launcher::inset),chrome.listTop,std::max(1,w-2*lp(launcher::inset)),
+        std::max(1,chrome.listBottom-chrome.listTop-statusHeight),SWP_NOACTIVATE|SWP_NOZORDER);
+}
+
+void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
+    const auto colors=palette();
+    const auto dc=item.hDC;
+    auto row=item.rcItem;
+    ui::fill(dc,row,launcherBackground());
+    if(item.itemID>=results.size())return;
+    const auto& entry=results[item.itemID];
+    const bool selected=(item.itemState&ODS_SELECTED)!=0;
+    const bool focus=(item.itemState&ODS_FOCUS)!=0;
+    const bool hover=static_cast<int>(item.itemID)==searchHover;
+    InflateRect(&row,-lp(1),-lp(2));
+    const auto highlight=highContrast()?colors.hover:ui::mix(colors.raised,colors.accent,.16);
+    const auto face=selected?highlight:hover?colors.raised:CLR_INVALID;
+    const auto fade=[&](COLORREF color){return ui::mix(launcherBackground(),color,.72+.28*searchRevealAmount);};
+    if(selected||hover||focus)ui::card(dc,row,lp(10),face==CLR_INVALID?CLR_INVALID:fade(face),
+        focus||highContrast()?colors.focus:CLR_INVALID);
+    OffsetRect(&row,0,static_cast<int>((1.-searchRevealAmount)*lp(4)));
+
+    const PluginSearchRow* provided=nullptr;
+    std::wstring secondary;
+    std::wstring_view kind;
+    switch(entry.kind){
+    case AppKind::application:kind=L"アプリ";break;
+    case AppKind::file:kind=L"ファイル";secondary=fs::path(entry.target).parent_path().wstring();break;
+    case AppKind::settings:kind=L"Windows 設定";break;
+    case AppKind::folder:kind=L"フォルダー";break;
+    case AppKind::plugin:kind=L"プラグイン";
+        provided=searchRow(entry.target);
+        if(provided)secondary=provided->secondary;
+        break;
+    }
+    const auto icon=symbolAt(row.left+lp(12),row.top+(height(row)-lp(23))/2,lp(23));
+    if(entry.kind==AppKind::settings)ui::icon(dc,Glyph::settings,icon,colors.quiet);
+    else if(provided&&provided->glyph){
+        const wchar_t glyph[]{provided->glyph,0};
+        ui::label(dc,glyph,icon,launcherFont(pluginIconFont),colors.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+    }else if(entry.kind==AppKind::plugin)ui::icon(dc,Glyph::apps,icon,colors.quiet);
+    else drawLauncherIcon(dc,entry,icon);
+
+    const int right=row.right-lp(selected?32:13);
+    const int tagWidth=ui::textWidth(kind,launcherFont(smallFont))+lp(3);
+    const int nameLeft=icon.right+lp(12);
+    const int nameRight=std::max(nameLeft+1,right-tagWidth-lp(16));
+    RECT name{nameLeft,row.top,nameRight,row.bottom};
+    if(!secondary.empty())name.bottom=row.top+lp(23);
+    surfaceText(dc,entry.name,name,launcherFont(font),fade(colors.text));
+    if(!secondary.empty())
+        ui::label(dc,secondary,{name.left,name.bottom-lp(2),name.right,row.bottom},launcherFont(smallFont),fade(colors.quiet),
+            DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|(entry.kind==AppKind::file?DT_PATH_ELLIPSIS:DT_END_ELLIPSIS));
+    surfaceText(dc,kind,{right-tagWidth,row.top,right,row.bottom},launcherFont(smallFont),highContrast()&&selected?colors.text:fade(colors.quiet));
+    if(selected)ui::icon(dc,Glyph::chevron,symbolAt(row.right-lp(22),row.top+(height(row)-lp(13))/2,lp(13)),colors.accent);
+}
+
 std::vector<AppItem> App::settingResults(const std::wstring& query) {
     std::vector<AppItem> found{
         {L"Windows の設定",L"ms-settings:",AppKind::settings},{L"サウンドの設定",L"ms-settings:sound",AppKind::settings},
@@ -154,7 +306,8 @@ void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& foun
     const auto& exact=async->exactFiles;
     const auto& substring=async->substringFiles;
     filePending=exact.completed!=async->generation||substring.completed!=async->generation;
-    fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
+    // Kept while the next answer is awaited, so that the line about it does not come and go with every key.
+    if(!filePending)fileUnavailable=exact.result.items.empty()&&FAILED(substring.result.status);
     const size_t fileEnd=found.size()+most;
     for(const auto* lane:{&exact,&substring})for(const auto& match:lane->result.items){
         if(found.size()>=fileEnd)return;
@@ -165,45 +318,168 @@ void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& foun
     }
 }
 
-void App::fillResults() {
-    if(toolType==Tool::apps){if(!toolClosing)filterGrid(true);return;}
-    // A closing window keeps the rows it shows; refilling would also ask plugins about text it gave up.
-    if(!toolList||toolClosing)return;
-    std::vector<AppItem> entries;
-    {std::lock_guard lock(index.mutex);entries=index.apps;indexReady=index.ready;}
-    const auto query=windowText(find);
-    // A refill for the same query (late apps or files) keeps the row the user moved to.
-    const auto selected=query==latestSearch?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
-    const auto top=SendMessageW(toolList,LB_GETTOPINDEX,0,0);
-    if(query!=latestSearch){
-        latestSearch=query;
-        searchSelectionExplicit=false;
-        requestFiles(query);
+// Files and plugins are asked once typing rests; apps and settings follow each key. Only this asks, so that a text
+// still being typed or composed is given to nobody.
+void App::askSearchSources() {
+    if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||latestSearch.empty()||
+        composingLauncherText(find)||windowText(find)!=latestSearch)return;
+    if(searchAsked!=latestSearch){
+        searchAsked=latestSearch;
+        requestFiles(latestSearch);
     }
-    const auto contains=[&](const std::wstring& text){return matchesSearch(text,query);};
-    const auto before=std::exchange(results,{});
-    if(query.empty()&&!recentApps.empty())results=recentApps;
+    askSearchPlugins(latestSearch);
+    fillResults();
+}
+
+// Nobody will see what is still being searched.
+void App::endSearchSources() {
+    KillTimer(bar,searchAskTimer);
+    if(!searchAsked.empty()){requestFiles({});searchAsked.clear();}
+    endPluginSearch();
+}
+
+bool App::searchWaiting() const {
+    return async&&globalSearch()&&latestSearch.size()>=2&&(searchAsked!=latestSearch||filePending);
+}
+
+// What is said below the results about the files; nullptr when there is nothing to say.
+const wchar_t* App::searchStatus() const {
+    if(!globalSearch()||latestSearch.size()<2)return nullptr;
+    return fileUnavailable?L"Windows のファイル索引を利用できません":nullptr;
+}
+
+// The launcher becomes a small search window: the list makes way for the results, and keeps its place.
+void App::beginAppSearch() {
+    // A press or a drag in the list ends here, because its items give way to what the search finds.
+    if(const auto capture=GetCapture();capture&&(capture==gridScroll||GetParent(capture)==gridViewport))
+        SendMessageW(capture,WM_CANCELMODE,0,0);
+    stopGridScroll();
+    endGridFade();
+    browserBounds=toolFinal;
+    appSearch=true;
+    gridWheelRemainder=0;
+    if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
+    ShowWindow(gridViewport,SW_HIDE);
+    if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
+    if(GetFocus()!=find)SetFocus(find);
+}
+
+void App::endAppSearch() {
+    if(GetFocus()==toolList)SetFocus(find);
+    ShowWindow(toolList,SW_HIDE);
+    SendMessageW(toolList,LB_RESETCONTENT,0,0);
+    appSearch=false;
+    searchReveal.reset();searchRevealAmount=1.;
+    endSearchSources();
+    results.clear();
+    searchRows.clear();
+    latestSearch.clear();
+    MONITORINFO info{sizeof(info)};
+    if(GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&info)){
+        const auto& work=info.rcWork;
+        const int w=std::max(1,std::min(width(browserBounds),width(work)-lp(24)));
+        const int h=std::max(1,std::min(height(browserBounds),height(work)-lp(24)));
+        const int x=std::clamp(static_cast<int>(browserBounds.left),static_cast<int>(work.left),
+            static_cast<int>(work.right)-w);
+        const int y=std::clamp(static_cast<int>(browserBounds.top),static_cast<int>(work.top),
+            static_cast<int>(work.bottom)-h);
+        browserBounds={x,y,x+w,y+h};
+    }
+    resizeLauncher(browserBounds);
+}
+
+void App::fillResults() {
+    // A closing window keeps the rows it shows. An input method owns the text until its composition ends.
+    if(!toolList||!find||toolClosing||composingLauncherText(find))return;
+    const auto query=windowText(find);
+    if(toolType==Tool::apps&&query.empty()){
+        if(appSearch)endAppSearch();
+        filterGrid();
+        return;
+    }
+    if(toolType==Tool::apps&&!appSearch)beginAppSearch();
+    const bool global=globalSearch();
+    const auto contains=[&](const AppItem& item){return matchesSearch(item.name,query);};
+    std::vector<AppItem> found;
+    if(toolType==Tool::apps){
+        collectGridMatches(query);
+        found=std::move(gridMatches);
+        gridMatches.clear();
+    }else if(query.empty()&&!recentApps.empty())found=recentApps;
     else{
-        for(auto& item:entries){
-            if(contains(item.name))results.push_back(std::move(item));
-            if(results.size()>=(query.empty()?8u:24u))break;
+        std::lock_guard lock(index.mutex);
+        indexReady=index.ready;
+        for(const auto& item:index.apps){
+            if(contains(item))found.push_back(item);
+            if(query.empty()&&found.size()>=8)break;
         }
     }
-    if(!query.empty()){
-        for(auto& item:settingResults(query))results.push_back(std::move(item));
-        appendFileResults(query,results,18);
+    // A refill for the same query (late apps or files) keeps the row the user moved to, and what was scrolled to.
+    const bool refill=query==latestSearch;
+    const auto selected=refill?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
+    const auto top=SendMessageW(toolList,LB_GETTOPINDEX,0,0);
+    if(!refill){
+        latestSearch=query;
+        searchSelectionExplicit=false;
+    }
+    if(!global)endSearchSources();
+    else if(query.empty()){if(!searchAsked.empty())endSearchSources();}
+    else if(searchAsked!=query)SetTimer(bar,searchAskTimer,125,nullptr);
+    if(global&&!query.empty()){
+        const auto better=[&](const AppItem& a,const AppItem& b){
+            const auto priority=[&](std::wstring_view name){
+                return equal(name,query)?0:equal(name.substr(0,query.size()),query)?1:2;
+            };
+            return priority(a.name)<priority(b.name);
+        };
+        // Sorted before the rest is cut off, so that the best match is never among it.
+        if(toolType==Tool::search){
+            std::ranges::stable_sort(found,better);
+            if(found.size()>searchAppsMax)found.resize(searchAppsMax);
+        }
+        for(auto& item:settingResults(query))found.push_back(std::move(item));
+        if(toolType==Tool::search||gridOrder==launcher::Order::name)std::ranges::stable_sort(found,better);
+        if(searchAsked==query)appendFileResults(query,found,18); // Files found for an earlier text are not listed.
     }
     // After the built-in results, so that a late answer does not change which row comes first.
-    askSearchPlugins(query);
-    searchRows=pluginSearchRows();
-    for(const auto& row:searchRows)results.push_back({row.title,row.key,AppKind::plugin});
-    SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
-    SendMessageW(toolList,LB_RESETCONTENT,0,0);
-    for(auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
+    searchRows=global?pluginSearchRows():std::vector<PluginSearchRow>{};
+    for(const auto& row:searchRows)found.push_back({row.title,row.key,AppKind::plugin});
+    const auto before=std::exchange(results,std::move(found));
+    if(before.empty()&&!results.empty()&&appSearch&&gridMotionEnabled()&&!highContrast()){
+        searchReveal=std::chrono::steady_clock::now();
+        scheduleFrame();
+        if(frameArmed)searchRevealAmount=0.;
+        else searchReveal.reset();
+    }
     const auto row=keptRow(before,selected,results,searchSelectionExplicit);
-    if(row>0)SendMessageW(toolList,LB_SETTOPINDEX,top,0);
-    if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
-    SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
+    // An answer that changes no row leaves the list, and a press on it, alone.
+    const bool same=SendMessageW(toolList,LB_GETCOUNT,0,0)==static_cast<LRESULT>(results.size())&&
+        std::ranges::equal(before,results,[](const AppItem& a,const AppItem& b){
+            return a.kind==b.kind&&a.target==b.target&&a.name==b.name;});
+    if(same){
+        if(!results.empty()&&SendMessageW(toolList,LB_GETCURSEL,0,0)!=row)
+            SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
+    }else{
+        searchHover=-1;
+        const bool shown=(GetWindowLongPtrW(toolList,GWL_STYLE)&WS_VISIBLE)!=0;
+        if(shown)SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
+        SendMessageW(toolList,LB_RESETCONTENT,0,0);
+        for(const auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
+        if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
+        // After the selection, which scrolls to its row. A chosen row that was in view stays in view.
+        if(refill&&top>0)if(const auto kept=keptRow(before,top,results,true);kept>=0){
+            RECT room{};
+            GetClientRect(toolList,&room);
+            const auto shows=[&,rows=std::max(1,height(room)/lp(launcher::searchRowHeight))](LRESULT from,LRESULT at){
+                return at>=from&&at<from+rows;
+            };
+            if(!searchSelectionExplicit||row<0||!shows(top,selected)||shows(kept,row))
+                SendMessageW(toolList,LB_SETTOPINDEX,static_cast<WPARAM>(kept),0);
+        }
+        if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
+    }
+    positionSearchResults();
+    if(results.empty()&&GetFocus()==toolList)SetFocus(find);
     ShowWindow(toolList,results.empty()?SW_HIDE:SW_SHOWNA);
     InvalidateRect(toolList,nullptr,FALSE);
     InvalidateRect(tool,nullptr,FALSE);
@@ -216,24 +492,11 @@ void App::flushSearch() {
 }
 
 void App::openResult() {
-    if(!toolList||toolClosing||windowText(find)!=latestSearch)return;
+    if(!searchVisible()||!toolList||toolClosing||composingLauncherText(find)||windowText(find)!=latestSearch)return;
     const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
     if(at<0||static_cast<size_t>(at)>=results.size())return;
     const auto item=results[at];
-    if(item.kind==AppKind::plugin){
-        const auto* row=searchRow(item.target);
-        if(row&&row->quickAction){
-            runPluginQuickAction(row->plugin,row->id);
-            refreshPluginSearch(); // The launcher stays, so that the row can say how it went.
-        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
-        return;
-    }
-    if(!launchTarget(item.target))return;
-    if(item.kind==AppKind::application){
-        std::erase_if(recentApps,[&](const auto& prior){return equal(prior.target,item.target);});
-        recentApps.insert(recentApps.begin(),item);
-        if(recentApps.size()>8)recentApps.pop_back();
-    }
-    closeTool();
+    if(item.kind==AppKind::folder)openGridFolder(item);
+    else launchGridApp(item);
 }
 } // namespace dx

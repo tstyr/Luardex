@@ -362,13 +362,14 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
-    ui::fill(dc,r,onTool&&toolType==Tool::apps?launcherBackground():background);
+    ui::fill(dc,r,onTool&&toolType!=Tool::settings?launcherBackground():background);
     if (onBar && id == imeIndicatorId) {
         ui::label(dc, caption, r, font, c.quiet, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         return;
     }
     RECT cardBox=r;
-    InflateRect(&cardBox,-p(2),-p(2));
+    const int edge=GetParent(item.hwndItem)==tool&&toolType!=Tool::settings?lp(2):p(2);
+    InflateRect(&cardBox,-edge,-edge);
     const ButtonPaint paint{c,dc,item.hwndItem,r,cardBox,caption,id,tint,isHover,pressed,focused,disabled};
     if(onDropdown&&panel==Panel::weather){drawWeatherButton(paint);return;}
     if(onDock){drawDockButton(paint);return;}

@@ -273,6 +273,40 @@ private:
     std::optional<std::uint64_t> noticeDismissedAt;
     std::vector<AppItem> recentApps;
     std::wstring latestSearch;
+    // Typing in the launcher turns the same window into a small search window until the text is gone. results
+    // are the rows of the search, visibleGrid the items that the tiles of the list show.
+    bool appSearch{};
+    UINT launcherDpi{}; // Of the display with the launcher or the search window, which may not be the bar's.
+    std::array<HFONT,4> launcherFonts{};
+    UINT launcherScale() const { return scaledDpi(launcherDpi?launcherDpi:dpi,cfg.uiScale); }
+    int lp(int value) const { return dip(value,launcherScale()); }
+    HFONT launcherFont(HFONT normal) const;
+    void updateLauncherFonts();
+    void releaseLauncherFonts();
+    void launcherDpiChanged(UINT next,RECT bounds);
+    RECT browserBounds{}; // Where the launcher stands again after a search.
+    std::vector<AppItem> visibleGrid;
+    bool searchVisible() const { return toolType==Tool::search||appSearch; }
+    bool globalSearch() const {
+        return toolType==Tool::search||(gridFolders.empty()&&gridFilter==launcher::Filter::all);
+    }
+    void beginAppSearch();
+    void endAppSearch();
+    void buildSearchField();
+    void buildSearchList();
+    void positionLauncherHeader();
+    void positionSearchResults();
+    void resizeLauncher(RECT bounds);
+    void drawSearchRow(const DRAWITEMSTRUCT& item);
+    static LRESULT CALLBACK searchListSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    int searchHover{-1};
+    std::optional<std::chrono::steady_clock::time_point> searchReveal;
+    double searchRevealAmount{1.};
+    void animateSearchReveal();
+    void drawLauncherIcon(HDC dc, const AppItem& item, RECT area);
+    void collectGridMatches(const std::wstring& query);
+    int gridRecentColumns() const;
+    void openGridFolder(const AppItem& item);
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
     ULONGLONG toolStart{};
@@ -537,6 +571,12 @@ private:
         bool operator==(const PluginSearchRow&) const=default;
     };
     std::vector<PluginSearchRow> searchRows;
+    std::wstring searchAsked; // What files and plugins were last asked for; empty while nothing is.
+    std::optional<AppItem> searchPress; // The row under the button of the mouse, which a release opens.
+    void askSearchSources();
+    void endSearchSources();
+    bool searchWaiting() const;
+    const wchar_t* searchStatus() const;
     std::wstring pluginQuery; // What plugins were last asked; empty while no search is shown.
     uint64_t pluginQueryGeneration{};
     void askSearchPlugins(const std::wstring& query);
@@ -625,13 +665,6 @@ private:
     void revealGridHeading(int kind);
     void toggleGridSection(int kind);
     void drawGridLetters(HDC dc,const RECT& dirty);
-    // With a query at the top level the launcher lists what it finds in rows, under the name of each kind.
-    bool gridCategorized{};
-    bool gridLines() const { return cfg.launcherList||gridCategorized; }
-    void buildSearchSections(const std::wstring& query);
-    std::wstring gridFileQuery; // What files were last searched for the launcher.
-    void askGridSources();
-    std::wstring gridDetail(const AppItem& item) const;
     void focusGridItem(size_t at);
     // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
     std::vector<LauncherUse> launcherUses;
@@ -697,8 +730,7 @@ private:
     void presentLauncher();
     std::wstring gridTooltipText;
     void buildLauncher();
-    // late: an answer arrived for the text already listed.
-    void filterGrid(bool late=false);
+    void filterGrid();
     void showGridOffset(int offset);
     void turnGridTiles(size_t from);
     void queueGridImages();
@@ -1168,7 +1200,8 @@ private:
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
     // Where a window of this kind opens, for the present scale and work area.
-    RECT toolPlacement(Tool type) const;
+    RECT toolPlacement(Tool type,const RECT& work) const;
+    std::optional<RECT> launcherRoom() const;
     bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();

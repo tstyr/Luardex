@@ -232,6 +232,7 @@ void App::animate() {
     if(hasCounter){animateDropdown(frame.QuadPart);animateWave(frame.QuadPart);}
     animateGridScroll();
     animateLauncher();
+    animateSearchReveal();
     animateLauncherFades();
     animateDockMove();
     animateWeatherHours();
@@ -247,12 +248,16 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
+    if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||searchReveal||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active())scheduleFrame();
     if(!frameArmed){
         frameDue=0;weatherHourSlide.reset();
         if(gridScrollMotion.active)scrollGrid(gridScrollTarget,false);
         if(launcherStarted)finishLauncherMotion();
+        if(searchReveal){
+            searchReveal.reset();searchRevealAmount=1.;
+            if(toolList)InvalidateRect(toolList,nullptr,FALSE);
+        }
         finishLauncherFades();
         if(dockUi.moveStarted)finishDockMove();
         settleScroll(settingsNav);

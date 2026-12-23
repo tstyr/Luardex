@@ -209,7 +209,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             return value;
         })+
         L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
-            if(value==L"launcher:query")return L"ランチャー検索に入力した語（このプラグインに渡ります）";
+            if(value==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
             if(value==L"events:theme")return L"テーマの変更";
             if(value==L"events:media")return L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）";
             if(value==L"events:window")return L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）";
