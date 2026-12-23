@@ -297,6 +297,19 @@ void checkRefusals(const fs::path& work) {
     CHECK(entries(at.plugins)==0);
 }
 
+// The id of a folder that does not load is whatever its plugin.json says. Removing it touches nothing else.
+void checkHostileId(const fs::path& work) {
+    const auto at=fresh(work,L"hostile");
+    put(at.root/L"settings.json","the settings of the application");
+    fs::create_directories(at.profile/L"plugin-approvals");
+    put(at.plugins/L"hostile"/L"plugin.json",manifest("..\\\\settings","1.0.0"));
+    put(at.plugins/L"hostile"/L"plugin.exe","program");
+    std::wstring error;
+    CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"..\\settings",error));
+    CHECK(entries(at.plugins)==0&&entries(at.staging)==0);
+    CHECK(get(at.root/L"settings.json")=="the settings of the application");
+}
+
 void checkPacking(const fs::path& work) {
     const auto at=fresh(work,L"packing");
     const auto folder=source(at.root,"1.0.0","one");
@@ -360,6 +373,7 @@ int wmain(int argc,wchar_t** argv) {
     checkBroken(work);
     checkWhereItGoes(work);
     checkRefusals(work);
+    checkHostileId(work);
     checkPacking(work);
     checkLeftovers(work);
     checkInterrupted(work);
