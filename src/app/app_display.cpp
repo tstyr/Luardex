@@ -226,12 +226,17 @@ void App::retryTaskbarRestore() {
         log(trayRestore.waitingForSpace?L"Taskbar work area still pending; retry with Ctrl+Alt+Shift+F12":
             L"Taskbar visibility unconfirmed; retry with Ctrl+Alt+Shift+F12");
     }
+    // Withheld while the restore was unconfirmed, or while hiding was on and the guard was slow.
+    if (!trayRestore.pending&&initialized) reportHealth();
 }
 
 // For the paths that wait for the result. A success also ends a restore that is still being retried.
 bool App::restoreTaskbarNow() {
     const bool restored=restoreTaskbar(trayRestore.pending&&trayRestore.explicitShow);
-    if (restored) trayRestore.finish();
+    if (restored) {
+        trayRestore.finish();
+        if (initialized) reportHealth(); // Confirmed here instead of by a retry.
+    }
     return restored;
 }
 
@@ -266,7 +271,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
         temporaryTray=true; hideFailures=0;
         trayRestore.hideAfter=false;
         trayRestore.begin(explicitlyRequested);
-        retryTaskbarRestore();
+        retryTaskbarRestore(); // Also reports a withheld update health once the taskbar is confirmed.
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
@@ -283,6 +288,9 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     }
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
+    // Withheld at start-up while the guard was slow. Every way to hide the taskbar comes through here.
+    // After a failed hide it stays withheld until retryTaskbarRestore() confirms the taskbar.
+    if (initialized) reportHealth();
 }
 
 void App::reconnect() {
