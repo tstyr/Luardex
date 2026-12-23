@@ -63,6 +63,8 @@ public:
     void removeNotification(unsigned id);
     void removeFromHistory(const std::vector<NoticeKey>& keys);
     void persistHistory(bool enabled);
+    // For an end of the process without this object's destructor. False: history may not be on disk.
+    bool waitForHistory(std::chrono::milliseconds limit);
     void markRead();
     void selectMedia(const std::wstring& source);
     void transport(int command);

@@ -787,7 +787,6 @@ void PluginManager::run() {
                             // The launcher query last seen and last asked about, and whether an answer is out.
                             uint64_t searchSeen=0,searchAsked=0;
                             bool searching=false;
-                            ULONGLONG searchSent=0;
                             std::vector<ShownWidget> widgets; // Those on screen.
                             const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
                             if(!topbar){
@@ -998,7 +997,7 @@ void PluginManager::run() {
                                                 status.search=PluginSearchState{searchAsked,std::move(*answer)};
                                                 publish(status);
                                             }
-                                        }else if(now>=searchSent+limits_.requestMs){
+                                        }else if(GetTickCount64()>=process.searchDeadline()){
                                             // Too late to be of use; the plugin goes on running.
                                             process.abandonSearch();
                                             searching=false;
@@ -1013,7 +1012,6 @@ void PluginManager::run() {
                                     if(!searching&&searchAsked!=wanted&&!query.empty()){
                                         searchAsked=wanted;
                                         searching=process.sendSearch(query,wanted);
-                                        searchSent=now;
                                     }
                                 }
                                 if(arrived&&now>=drained+drainMs){
@@ -1038,7 +1036,7 @@ void PluginManager::run() {
                                 if(panelStale&&!openedPanel.empty())
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));
                                 if(sliderWaiting)timeout=std::min(timeout,timeoutAt(sliderSent+sliderMs));
-                                if(searching)timeout=std::min(timeout,timeoutAt(searchSent+limits_.requestMs));
+                                if(searching)timeout=std::min(timeout,timeoutAt(process.searchDeadline()));
                                 if(eventDue)timeout=std::min(timeout,timeoutAt(eventDue));
                                 if(monitored&&sampled)timeout=std::min(timeout,timeoutAt(sampled+sampleMs));
                                 if(manifest.onDemand()){

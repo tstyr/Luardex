@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "services/catalog_worker.h"
 #include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
@@ -415,8 +416,8 @@ private:
     std::unique_ptr<WeatherArt> weatherArt;
     std::unique_ptr<WeatherChart> weatherChart;
     ComPtr<IAccPropServices> dropdownAccessibility;
-    Index index;
-    std::jthread indexWorker;
+    CatalogWorker<Index> indexWorker;
+    Index& index{indexWorker.data()};
     ServiceSnapshot snapshot;
     Panel panel{Panel::closed};
     Panel requestedPanel{Panel::closed};

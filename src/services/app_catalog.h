@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include <unordered_map>
+#include <stop_token>
 
 namespace dx {
 // plugin: a candidate a plugin offered for the search. Its target is a key, not something to open.
@@ -19,9 +20,9 @@ struct StartMenuScan {
     std::vector<AppItem> folders;
 };
 // Reading the Start menu and listing installed apps do not depend on each other, so they can run together.
-StartMenuScan scanStartMenu();
+StartMenuScan scanStartMenu(std::stop_token stop={});
 std::vector<AppItem> startMenuApps(StartMenuScan scan,std::vector<AppItem> apps);
-std::vector<AppItem> installedApps();
+std::vector<AppItem> installedApps(std::stop_token stop={});
 // The applications a folder tile shows as its icon, up to four, for every folder that holds one.
 std::unordered_map<std::wstring,std::vector<std::wstring>> folderIconTargets(const std::vector<AppItem>& menu);
 // The name Windows shows for an AppUserModelID, such as "Apple Music". Without a Start menu entry, a file name
