@@ -25,6 +25,7 @@
 - `WM_DISPLAYCHANGE`・`WM_DPICHANGED` で画面情報と配置を再計算します。現行の `display()` の基準は座標原点側のプライマリ画面とバーの DPI です。テーマ変更は素材を更新し、電源・セッション通知や前面ウィンドウの変化は Dock・壁紙のポリシーに伝わります。
 - `app_messages.cpp` の `WM_TIMER` は 1 秒の定期更新とガードの心拍、Dock の端検知、再配置、設定の遅延保存、検索、壁紙フレームを振り分けます。トップバーの幅と独立した詳細パネルは、ディスプレイ周期に合わせた待機可能タイマーを共有します。利用できないときはウィンドウタイマーへ切り替えます。Dock と設定には別のモーションタイマーがあります。 [計測手順](alpha5-performance.md)
 - [storage.h](../src/core/storage.h) はプロファイル別のデータ保存先、原子的な書き込み、診断ログを提供します。復旧ジャーナルは起動プロファイルにかかわらず配布プロファイルの保存先を使います。
+- `WM_GETOBJECT` には `app_accessibility.cpp` が答えます。種類・状態・描画した文字は App の現在の状態から読み、COM オブジェクトは [accessibility.h](../src/app/accessibility.h) が持ちます。ガラスの入力窓は `WM_SURFACE_OBJECT` で本体の窓に尋ねます。 [UI Automation での検証](ui-automation.md)
 - 設定は `config.cpp` の `Config` が読み書きします。`schemaVersion` 1 と、スキーマ番号のない旧設定を扱い、既定値・範囲制限・インポートを通します。設定・通知履歴・復旧記録は [設計](design.md) で扱うローカルデータです。
 - AppBar の予約は App が管理し、標準タスクバーの非表示は同じ EXE の `--guard` で起動したガードの準備後に行います。復旧記録の対象は Explorer の HWND・PID・生成時刻で照合します。通常終了、明示復旧、強制終了後のガード復旧と、`TaskbarCreated` 後の再接続が関係します。 [復旧手順](recovery.md)
 
