@@ -39,6 +39,8 @@ bool App::tracksButtonHover(HWND target) const {
 LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_GETOBJECT)
+        if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
     if(GetParent(hwnd)==app.dock) {
         if(msg==WM_MOUSEMOVE){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
@@ -183,6 +185,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     const bool settings=GetParent(hwnd)==app.settingsBody.window;
     auto& motion=app.settingsSliderSlide;
     const bool stepped=settings&&(msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN)&&GetCapture()!=hwnd;
+    if(msg==WM_GETOBJECT)if(const auto answer=answerSlider(hwnd,w,l))return *answer;
     const auto position=[&]{return static_cast<int>(SendMessageW(hwnd,TBM_GETPOS,0,0));};
     const int before=stepped?position():0;
     if(motion.window==hwnd&&(msg==WM_NCDESTROY||msg==TBM_SETPOS||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK)){
@@ -219,6 +222,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     }
     if(msg==WM_NCDESTROY){
         if(app.sliderDrag.window==hwnd)app.sliderDrag={};
+        nameControl(hwnd,{});
         RemoveWindowSubclass(hwnd,sliderSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
@@ -290,7 +294,7 @@ LRESULT CALLBACK App::scrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         }
         return 0;
     }
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,scrollSkin,key);
+    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,scrollSkin,key);}
     const auto result=DefSubclassProc(hwnd,msg,w,l);
     if(msg==LB_ADDSTRING||msg==LB_RESETCONTENT||msg==WM_SIZE)ShowScrollBar(hwnd,SB_VERT,FALSE);
     return result;

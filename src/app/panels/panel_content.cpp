@@ -183,7 +183,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
         text(newest.app,55,9,255,20,smallFont,c.accent);
         text(newest.title,55,29,255,24,bold,c.text);
         text(newest.body,55,54,255,25,font,c.quiet);
-        if(bannerArrival.sequence){
+        if(bannerArrival.sequence&&!ui::LabelLog::current()){
             // First paint of this arrival. Numbers only: notification text is never logged.
             const auto paintMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-bannerArrival.posted).count();
             const auto total=bannerArrival.beforePaintMs+paintMs;
@@ -232,12 +232,14 @@ void App::panelWidgets(bool refresh) {
     const auto selection=[&](int id,int x,int y,int w,int h,const wchar_t* title) {
         list=child(dropdown,L"LISTBOX",title,detail+id,x,y-inset,w,h,WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         SetWindowSubclass(list,scrollSkin,0,0);
+        nameControl(list,title);
         panelChildren.push_back(list);
         SendMessageW(list,LB_SETITEMHEIGHT,0,p(listItemHeight(detail+id)));
     };
     const auto range=[&](int id,const wchar_t* title,int x,int y,int w,int maximum,int value) {
         auto handle=child(dropdown,TRACKBAR_CLASSW,title,detail+id,x,y-inset,w,31,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
+        nameControl(handle,title);
         SendMessageW(handle,TBM_SETRANGE,FALSE,MAKELPARAM(0,maximum));SendMessageW(handle,TBM_SETPOS,TRUE,value);
         panelChildren.push_back(handle);
         if(id!=33)slider=handle;

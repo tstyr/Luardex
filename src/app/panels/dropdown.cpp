@@ -250,7 +250,9 @@ void App::changePanel(bool changingTab) {
     panelModule=panel==Panel::fresh?0:selectedModule;
     refreshRadioPanel=refreshNoticePanel=panelActivated=false;
     if(panel==Panel::calendar){refreshAdditionalClocks();changeCalendarMonth(0);}
-    else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":L"Luardex 詳細");
+    else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":panel==Panel::control?L"Luardex コントロールセンター":
+        panel==Panel::media?L"Luardex メディア":panel==Panel::notice?L"Luardex 通知センター":
+        panel==Panel::fresh?L"Luardex 新しい通知":panel==Panel::wallpaper?L"Luardex 壁紙":L"Luardex 詳細");
     if(panel==Panel::control){
         controlPage=requestedControlPage;
         requestRadios();

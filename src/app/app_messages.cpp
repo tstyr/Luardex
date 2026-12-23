@@ -466,6 +466,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
 }
 
 LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_GETOBJECT)return answerAutomation(hwnd,w,l).value_or(0);
     if(hwnd==settingsBody.window)return settingsPaneMessage(settingsBody,msg,w,l);
     if(hwnd==settingsNav.window)return settingsPaneMessage(settingsNav,msg,w,l);
     if(taskbarCreated&&msg==taskbarCreated){if(hwnd==bar)reconnect();return 0;}
@@ -683,6 +684,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==tool&&tool)syncSurface(tool);
         break;
     case WM_HOTKEY:if(w==1)taskbar(false,true);else if(w==2)showTool(Tool::search);return 0;
+    case ui::WM_SURFACE_OBJECT:{
+        const auto* query=ui::surfaceObjectQuery();
+        return query&&!exiting?answerCover(query->input,hwnd,query->w,query->l).value_or(0):0;
+    }
     case ui::WM_SURFACE_HOVER: {
         if(hwnd==dock){updateDockHover();return 0;}
         if(hwnd==bar){hoverTray(reinterpret_cast<HWND>(w));return 0;}

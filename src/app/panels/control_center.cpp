@@ -261,6 +261,7 @@ void App::paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceA
     const std::function<void(HDC,RECT)>& paint) {
     const int w=width(surfaceArea),h=height(surfaceArea);
     if(w<=0||h<=0)return;
+    const ui::LabelOrigin origin(targetArea);
     if(dropdownGlass){
         std::vector<DWORD> under(static_cast<size_t>(w)*h);
         if(dropdownSurface.underlay(surfaceArea,under)){

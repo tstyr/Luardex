@@ -309,8 +309,21 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
     if(background!=CLR_INVALID){Gdiplus::SolidBrush fill(color(background));graphics.FillPath(&fill,&geometry);}
     if(stroke!=CLR_INVALID){Gdiplus::Pen pen(color(stroke),1.0f);graphics.DrawPath(&pen,&geometry);}
 }
+namespace {LabelLog* labelLog{};}
+LabelLog::LabelLog() {labelLog=this;}
+LabelLog::~LabelLog() {labelLog=nullptr;}
+LabelLog* LabelLog::current() {return labelLog;}
+LabelOrigin::LabelOrigin(const RECT& part) {
+    if(labelLog)previous=std::exchange(labelLog->origin,{labelLog->origin.x+part.left,labelLog->origin.y+part.top});
+}
+LabelOrigin::~LabelOrigin() {if(labelLog)labelLog->origin=previous;}
 void label(HDC dc,std::wstring_view value,RECT area,HFONT font,COLORREF color,UINT flags) {
     if(value.empty()||width(area)<=0||height(area)<=0)return;
+    if(labelLog){
+        OffsetRect(&area,labelLog->origin.x,labelLog->origin.y);
+        labelLog->entries.push_back({std::wstring(value),area});
+        return;
+    }
     std::wstring flat;
     if(flags&DT_SINGLELINE)value=oneLine(value,flat);
     auto layout=textLayout(value,font,width(area),height(area),flags);
