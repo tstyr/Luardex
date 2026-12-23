@@ -3,26 +3,25 @@
 namespace dx {
 namespace {
 constexpr int iconLoaders=3;
-}
-void App::indexApps() {
-    if(searchIndexStarted)return;
-    searchIndexStarted=true;
-    indexWorker=std::jthread([this,owner=bar](std::stop_token stop) {
-        const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        try{
-            if(SUCCEEDED(apartment)){
+void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    try{
+        if(SUCCEEDED(apartment)&&!stop.stop_requested()){
+            const auto scanCatalog=[&]{
                 // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
                 std::vector<AppItem> apps;
-                std::jthread listing([&apps]{
+                std::jthread listing([&apps,stop]{
                     const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{apps=installedApps();}catch(...){log(L"Installed app listing failed");}
+                    try{apps=installedApps(stop);}catch(...){log(L"Installed app listing failed");}
                     if(SUCCEEDED(listingApartment))CoUninitialize();
                 });
-                auto scan=scanStartMenu();
+                auto scan=scanStartMenu(stop);
                 listing.join();
+                if(stop.stop_requested())return;
                 auto menu=startMenuApps(std::move(scan),apps);
                 {
                     std::lock_guard lock(index.mutex);
+                    if(stop.stop_requested())return;
                     index.apps=std::move(apps);
                     index.menu=std::move(menu);
                     if(index.pending.empty()){
@@ -44,9 +43,12 @@ void App::indexApps() {
                     }
                     index.ready=true;
                 }
-                PostMessageW(owner,appsReady,0,0);
+                owner.post(appsReady);
+                if(stop.stop_requested())return;
+                Gdiplus::GdiplusStartupInput input;
+                if(Gdiplus::GdiplusStartup(&index.graphics.token,&input,nullptr)!=Gdiplus::Ok)return;
                 // Loading one icon takes tens of milliseconds, so a few threads share the queue.
-                const auto loadImages=[this,owner](std::stop_token stop) {
+                const auto loadImages=[&index,&owner,stop] {
                     const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
                     try{
                         DockImages loader;
@@ -54,7 +56,7 @@ void App::indexApps() {
                             std::wstring target;
                             {
                                 std::unique_lock lock(index.mutex);
-                                if(!index.work.wait(lock,stop,[this]{return !index.pending.empty();}))break;
+                                if(!index.work.wait(lock,stop,[&index]{return !index.pending.empty();})||stop.stop_requested())break;
                                 target=std::move(index.pending.front());
                                 index.pending.pop_front();
                                 if(index.images.contains(target))continue;
@@ -62,9 +64,11 @@ void App::indexApps() {
                             auto image=std::make_shared<DockImages::Image>(loader.load(target));
                             // A thread's first load can fail while the shell is still setting up its icon lists
                             // for other threads. The same load then succeeds, and a failure would be kept as a blank.
+                            if(stop.stop_requested())break;
                             if(!image->pixels)*image=loader.load(target);
                             {
                                 std::lock_guard lock(index.mutex);
+                                if(stop.stop_requested())break;
                                 if(index.images.contains(target))continue; // Another thread finished it first.
                                 if(index.cachedOrder.size()>=192){
                                     index.images.erase(index.cachedOrder.front());
@@ -73,7 +77,7 @@ void App::indexApps() {
                                 index.images.emplace(target,std::move(image));
                                 index.cachedOrder.push_back(target);
                                 index.arrived.push_back(target);
-                                if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
+                                if(!index.imagesPosted)index.imagesPosted=owner.post(gridImagesReady);
                             }
                         }
                     }catch(...){
@@ -82,22 +86,29 @@ void App::indexApps() {
                     if(SUCCEEDED(loaderApartment))CoUninitialize();
                 };
                 std::vector<std::jthread> helpers;
-                for(int i=1;i<iconLoaders;++i){
+                for(int i=1;i<iconLoaders&&!stop.stop_requested();++i){
                     try{helpers.emplace_back(loadImages);}catch(...){break;}
                 }
-                loadImages(stop);
-                helpers.clear(); // Stops and joins them before this thread reports that it has finished.
-            }
-        }catch(...){
-            log(L"App catalog or icon loading failed");
+                loadImages();
+            };
+            scanCatalog();
         }
-        if(SUCCEEDED(apartment))CoUninitialize();
-        {
-            std::lock_guard lock(index.mutex);
-            index.ready=true;
-        }
-        if(!stop.stop_requested())PostMessageW(owner,appsReady,0,0);
-    });
+    }catch(...){
+        log(L"App catalog or icon loading failed");
+    }
+    if(SUCCEEDED(apartment))CoUninitialize();
+    {
+        std::lock_guard lock(index.mutex);
+        index.ready=true;
+    }
+    if(!stop.stop_requested())owner.post(appsReady);
+}
+}
+
+void App::indexApps() {
+    if(searchIndexStarted)return;
+    searchIndexStarted=true;
+    indexWorker.start(bar,buildIndex);
 }
 
 void App::requestFiles(const std::wstring& input) {

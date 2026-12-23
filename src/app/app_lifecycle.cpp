@@ -99,7 +99,7 @@ void App::shutdown() {
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
-    indexWorker.request_stop();
+    indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
@@ -138,8 +138,7 @@ void App::shutdown() {
     if(dockIndicator)DestroyWindow(dockIndicator);
     if(reservedWindow)DestroyWindow(reservedWindow);
     if(dockReservedWindow)DestroyWindow(dockReservedWindow);
-    if(indexWorker.joinable())indexWorker.join();
-    index.images.clear();
+    if(!indexWorker.finish(500))log(L"Catalog still completing a shell call; notification target disconnected");
     if(baseBrush)DeleteObject(baseBrush);
     if(cardBrush)DeleteObject(cardBrush);
     if(clearBrush)DeleteObject(clearBrush);

@@ -30,6 +30,12 @@ struct AsyncSurface {
 };
 
 struct Index {
+    // An image loader may still be in the shell when the main GDI+ session ends.
+    // Destroy this lease after every cached image, even on the worker's last reference.
+    struct Graphics {
+        ULONG_PTR token{};
+        ~Graphics(){if(token)Gdiplus::GdiplusShutdown(token);}
+    } graphics;
     std::mutex mutex;
     std::condition_variable_any work;
     std::vector<AppItem> apps, menu;
