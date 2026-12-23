@@ -7,6 +7,9 @@
 namespace dx {
 namespace {
 constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
+// Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
+// after the launcher has opened; a longer pause left the first turn waiting for its tiles.
+constexpr int screenWarmPause=16;
 
 bool sameTone(const launcher::BackdropTone& a,const launcher::BackdropTone& b) { return a.base==b.base&&a.text==b.text; }
 }
@@ -159,7 +162,7 @@ void App::showGridPage(int sheet) {
     gridBindingsDirty=false;
     queueGridImages();
     updateGridDots();
-    SetTimer(bar,screenWarmTimer,40,nullptr);
+    SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
     RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
@@ -582,7 +585,7 @@ void App::forgetScreenTiles(const std::vector<std::wstring>& targets) {
         DeleteObject(tile->second.bitmap);
         tile=screenTiles.erase(tile);
     }
-    if(launcherScreen()&&gridViewport)SetTimer(bar,screenWarmTimer,40,nullptr);
+    if(launcherScreen()&&gridViewport)SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
 }
 
 // Icons at the size of the pages have been loaded. Each replaces the picture of its tile and is then let go.
@@ -607,7 +610,7 @@ void App::showSharpIcons() {
 // The pages beside the one on screen get the pictures of their tiles while nothing else happens, so that the
 // first turn to them starts at once. A few tiles for each tick of the timer, which stops when all are there.
 void App::warmScreenTiles() {
-    constexpr int budget=8; // Milliseconds for one tick.
+    constexpr int budget=screenWarmPause/2; // Milliseconds for one tick: half of the time stays free for input.
     const bool wanted=launcherScreen()&&gridViewport&&!toolClosing&&!appSearch&&!gridMatches.empty();
     if(!wanted){KillTimer(bar,screenWarmTimer);return;}
     if(launcherStarted||screenMoving()||screenPress.held)return; // Later: now every millisecond belongs to the movement.
