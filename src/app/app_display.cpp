@@ -217,6 +217,8 @@ void App::retryTaskbarRestore() {
     }
     if (tool&&toolType==Tool::settings&&page==12&&
         (initial||space!=trayRestore.waitingForSpace||!trayRestore.remaining)) buildTool();
+    // Withheld while the restore was unconfirmed, or while hiding was on and the guard was slow.
+    if (!trayRestore.pending&&initialized) reportHealth();
 }
 
 void App::taskbar(bool hide,bool explicitlyRequested) {
@@ -227,9 +229,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     if (!hide) {
         temporaryTray=true; hideFailures=0;
         trayRestore.begin(explicitlyRequested);
-        retryTaskbarRestore();
-        // Withheld at start-up while the guard was slow: no guard is needed once hiding is turned off.
-        if (initialized) reportHealth();
+        retryTaskbarRestore(); // Also reports a withheld update health once the taskbar is confirmed.
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
@@ -247,6 +247,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
     // Withheld at start-up while the guard was slow. Every way to hide the taskbar comes through here.
+    // After a failed hide it stays withheld until retryTaskbarRestore() confirms the taskbar.
     if (initialized) reportHealth();
 }
 
