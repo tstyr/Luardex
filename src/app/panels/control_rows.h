@@ -19,12 +19,15 @@ inline ConnectionCard networkCard(const RadioStatus& radio,const WifiSnapshot& w
     ConnectionCard card{radio.networkName(),radio.wifi,ui::Glyph::wifi,-1,radio.wifi==L"接続済み"};
     if(wifi.state==WifiState::off){card.status=L"オフ";card.active=false;}
     if(wifi.state!=WifiState::ready)return card;
-    card.active=false;
-    card.status=L"未接続";
+    bool connecting=false;
     for(const auto& network:wifi.networks){
         if(network.connected)return {card.caption,network.name,card.glyph,network.inRange?wifiBars(network.signal):-1,true};
-        if(network.connecting)card.status=L"接続しています…";
+        connecting|=network.connecting;
     }
+    // Where Windows keeps the networks to itself, finding no joined one does not mean that there is none.
+    if(!connecting&&wifi.denied)return card;
+    card.active=false;
+    card.status=connecting?L"接続しています…":L"未接続";
     return card;
 }
 inline ConnectionCard bluetoothCard(const RadioStatus& radio) {

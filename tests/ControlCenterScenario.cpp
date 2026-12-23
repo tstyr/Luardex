@@ -53,6 +53,22 @@ void connections() {
     check(card.status==L"接続しています…"&&!card.active,"joining is not joined");
     wifi.networks.clear();
     check(dx::networkCard(radio,wifi).status==L"未接続","an older answer does not outlive the connection");
+    // Location refused: neither the networks around nor the link are told, only the saved ones.
+    wifi.denied=true;
+    network.name=L"Saved";network.inRange=network.connected=false;
+    wifi.networks={network};
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続済み"&&card.active&&card.bars<0,"what Windows told stands where the networks are kept back");
+    radio.wifi=L"未接続";
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"未接続"&&!card.active,"whichever it told");
+    radio.wifi=L"接続済み";
+    wifi.networks[0].connecting=true;
+    card=dx::networkCard(radio,wifi);
+    check(card.status==L"接続しています…"&&!card.active,"joining is told all the same");
+    wifi.networks[0].connecting=false;wifi.networks[0].connected=true;
+    check(dx::networkCard(radio,wifi).status==L"Saved","and so is a joined network that is known");
+    wifi.denied=false;wifi.networks.clear();
     wifi.state=dx::WifiState::off;
     card=dx::networkCard(radio,wifi);
     check(card.status==L"オフ"&&!card.active,"off");
