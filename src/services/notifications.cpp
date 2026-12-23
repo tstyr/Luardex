@@ -429,6 +429,7 @@ void Services::persistHistory(bool enabled) {
     if(!enabled){state_->values.recent.clear();state_->changed(2);}
     else if(state_->values.access==1)state_->values.recent=state_->history.entries;
 }
+bool Services::waitForHistory(std::chrono::milliseconds limit) { return state_->writer.wait(limit); }
 void Services::removeFromHistory(const std::vector<NoticeKey>& keys) {
     std::lock_guard lock(state_->lock);
     state_->history.remove(keys);

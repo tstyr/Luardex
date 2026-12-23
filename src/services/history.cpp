@@ -26,6 +26,13 @@ bool setAside(const fs::path& file){
     }
     return false;
 }
+// A file that stays behind can bring removed notices back, so a failure is logged. No path, no content.
+void eraseStored(const fs::path& file){
+    if(DeleteFileW(file.c_str()))return;
+    const auto error=GetLastError();
+    if(error!=ERROR_FILE_NOT_FOUND&&error!=ERROR_PATH_NOT_FOUND)
+        log(L"Notification history erase failed: "+std::to_wstring(error));
+}
 // Deletes the copies last written before the cutoff. Each expires with the seven days of history in it.
 void erasePreserved(const fs::path& file,long long cutoff){
     auto pattern=preserved(file);pattern+=L"*";
@@ -33,7 +40,7 @@ void erasePreserved(const fs::path& file,long long cutoff){
     const auto search=FindFirstFileW(pattern.c_str(),&found);
     if(search==INVALID_HANDLE_VALUE)return;
     do{
-        if(stamp(found.ftLastWriteTime)<cutoff)DeleteFileW((file.parent_path()/found.cFileName).c_str());
+        if(stamp(found.ftLastWriteTime)<cutoff)eraseStored(file.parent_path()/found.cFileName);
     }while(FindNextFileW(search,&found));
     FindClose(search);
 }
@@ -164,14 +171,28 @@ void HistoryWriter::finish() {
         thread_.join();
     }
 }
+bool HistoryWriter::wait(std::chrono::milliseconds limit) {
+    const auto deadline=std::chrono::steady_clock::now()+limit;
+    std::unique_lock lock(mutex_);
+    const auto idle=[&]{return !erase_&&!load_&&!dirty_&&!busy_;};
+    if(!idle_.wait_until(lock,deadline,idle))return false;
+    if(retry_){
+        dirty_=true;
+        wake_.notify_one();
+        if(!idle_.wait_until(lock,deadline,idle))return false;
+    }
+    return !retry_;
+}
 void HistoryWriter::run(std::stop_token stop) {
     const auto file=file_.empty()?NoticeHistory::location():file_;
-    bool retry=false;
     std::unique_lock lock(mutex_);
     for(;;){
+        busy_=false;
+        idle_.notify_all();
         wake_.wait(lock,stop,[&]{return erase_||load_||dirty_;});
+        busy_=true;
         if(erase_){
-            erase_=retry=false;
+            erase_=retry_=false;
             lock.unlock();
             NoticeHistory::eraseFile(file);
             lock.lock();
@@ -181,7 +202,8 @@ void HistoryWriter::run(std::stop_token stop) {
             load_=false;
             lock.unlock();
             NoticeHistory disk;
-            if(!disk.load(file)&&disk.unreadable)log(L"Notification history could not be read");
+            const bool read=loader_?loader_(disk,file):disk.load(file);
+            if(!read&&disk.unreadable)log(L"Notification history could not be read");
             lock.lock();
             if(erase_||!enabled_)continue;
             // A notification can arrive or be dismissed while DPAPI is working.
@@ -198,7 +220,11 @@ void HistoryWriter::run(std::stop_token stop) {
             continue;
         }
         // Coalesce rapid changes. Retry a failed write on the next change or once at shutdown.
-        if(!dirty_&&!(retry&&enabled_))return;
+        if(!dirty_&&!(retry_&&enabled_)){
+            busy_=false;
+            idle_.notify_all();
+            return;
+        }
         const bool last=stop.stop_requested();
         dirty_=false;
         auto copy=history_;
@@ -207,11 +233,11 @@ void HistoryWriter::run(std::stop_token stop) {
         if(!saved)log(L"Notification history save failed");
         lock.lock();
         history_.unreadable=copy.unreadable;
-        retry=!saved&&!last;
+        retry_=!saved&&!last;
     }
 }
 void NoticeHistory::eraseFile(const fs::path& file){
     if(file.empty())return;
-    DeleteFileW(file.c_str());erasePreserved(file,MAXLONGLONG);
+    eraseStored(file);erasePreserved(file,MAXLONGLONG);
 }
 }
