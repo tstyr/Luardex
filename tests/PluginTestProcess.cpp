@@ -146,6 +146,7 @@ int serveSearch(const std::string& mode) {
     };
     plugin.search = [&](std::wstring_view query) {
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
+        if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
         if (mode == "search-crash") std::exit(3);
         if (mode == "search-error") throw std::runtime_error("no");

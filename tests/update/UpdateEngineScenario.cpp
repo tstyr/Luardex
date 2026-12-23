@@ -3,6 +3,7 @@
 #include "test_support.h"
 #include "update/apply.h"
 #include "update/files.h"
+#include "update/health_deadline.h"
 #include "update/process_platform.h"
 #include "core/data_profile.h"
 #include <winrt/base.h>
@@ -315,8 +316,21 @@ void updatingAndBack() {
     CHECK(world.rollback().state == State::failed && world.current() == L"0.1.0");
 }
 
+void healthDeadline() {
+    constexpr auto start = 12345678900ull;
+    constexpr HealthDeadline deadline{start + 30000};
+    CHECK(deadline.replyTimeout(start) == 5000);
+    const auto signal = start + 29000;
+    CHECK(deadline.replyTimeout(signal) == 1000);
+    CHECK(deadline.onTime(signal + 999));
+    CHECK(deadline.onTime(signal + 1000));
+    CHECK(!deadline.onTime(signal + 2000));
+    CHECK(deadline.replyTimeout(start + 30000) == 0);
+    CHECK(deadline.replyTimeout(start + 30001) == 0);
+}
+
 void unhealthyVersions() {
-    for (const char* mode : {"crash", "hang", "deaf"}) {
+    for (const char* mode : {"crash", "hang", "deaf", "late"}) {
         World world(("bad-" + std::string(mode)).c_str());
         world.publishRelease(L"0.2.0", mode);
         CHECK(world.check().installable);
@@ -784,6 +798,7 @@ int wmain(int argc, wchar_t** argv) {
     scratch.make_preferred();
     checking();
     updatingAndBack();
+    healthDeadline();
     unhealthyVersions();
     interruptions();
     blockedRollbackRecord();
