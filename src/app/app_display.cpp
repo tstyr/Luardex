@@ -216,6 +216,8 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     if (!shellHidden) restoreTaskbar();
     hideFailures=shellHidden?0:hideFailures+1; // The periodic check tries a failed hide a few more times.
     layoutDock();
+    // Withheld at start-up while the guard was slow. Every way to hide the taskbar comes through here.
+    if (initialized) reportHealth();
 }
 
 void App::reconnect() {

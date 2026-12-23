@@ -129,10 +129,7 @@ void App::timer(UINT_PTR id) {
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
             if(cfg.hideTaskbar&&!shellHidden&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
-                hideFailures>0&&hideFailures<4){
-                taskbar(true);
-                if(guard)reportHealth(); // Withheld while the guard was slow to start.
-            }
+                hideFailures>0&&hideFailures<4)taskbar(true);
             if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
                 --videoRetries;
                 auto path=video;startVideo(path);
