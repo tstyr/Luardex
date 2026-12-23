@@ -201,6 +201,15 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
     if (!version || !versionName(payload.version)) return failed(L"インストーラーの版が不正です");
     const Layout layout{root};
     auto installation = readInstallation(layout);
+    // The setup entry point holds the updater mutex. Never switch versions over a recoverable transaction.
+    if (!noReparsePoints(root, layout.transactionState())) return failed(L"更新の記録を確認できません");
+    const auto transaction = readTransaction(layout);
+    if (!transaction && readRecord(layout.transactionState()).state != RecordState::missing)
+        return failed(L"更新の記録を読めません。ファイルの使用状況と内容を確認してください");
+    const bool pending = transaction && transaction->step != Step::completed && transaction->step != Step::failed;
+    if (pending && (transaction->from != payload.version || transaction->development != places.development))
+        return failed(L"前の更新が途中です。Luardex を起動して復旧してください。戻す版が壊れている場合は " +
+            transaction->from + L" のインストーラーで修復してください");
     if (installation && !choices.allowDowngrade) {
         const auto current = parseVersion(installation->current);
         if (current && compareVersions(*current, *version) > 0)
@@ -238,7 +247,7 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
     std::error_code code;
     if (fs::exists(layout.versions(), code) && !platform.stop(error)) return discard({Outcome::running, error});
     // So that a later rollback has the settings as they were before this version ran.
-    if (existing && installation->current != payload.version &&
+    if (!pending && existing && installation->current != payload.version &&
         !snapshotSettings(layout, places.data, payload.version))
         return discard(failed(L"設定の控えを作れないため中止しました"));
 
@@ -262,20 +271,32 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
         if (!writeFileList(target, programs)) return discard(failed(L"ファイルの一覧を書けません"));
     }
     reach(fault, "placed");
+    if (pending) {
+        // Repairing 'from' is how recovery can proceed if that version or its updater was missing.
+        // Do not discard its settings copy, or adopt a half-switched 'current' as the previous version.
+        Environment environment{};
+        environment.layout = layout;
+        environment.data = places.data;
+        environment.development = places.development;
+        const auto result = recoverUpdate(environment, platform, false);
+        const auto finished = readTransaction(layout);
+        installation = readInstallation(layout);
+        if (!finished || finished->step != Step::failed || !installation || installation->current != payload.version)
+            return discard(failed(L"前の更新を復旧できません。" + result.message));
+    }
     if (!replaceFile(launcherPath, root / L"Luardex.exe")) return discard(failed(L"起動用のファイルを置き換えられません"));
     const auto setup = root / setupName;
     if (!fs::equivalent(self, setup, code) && !copyOver(self, setup))
         return discard(failed(L"インストーラーを保存できません"));
 
     Installation next{payload.version, {}};
-    if (existing) next.previous = installation->current != payload.version ? installation->current : installation->previous;
+    if (installation) next.previous = installation->current != payload.version ? installation->current : installation->previous;
     if (next.previous == next.current || (!next.previous.empty() &&
             !fileExists(layout.version(next.previous) / programName))) next.previous.clear();
     if (!writeInstallation(layout, next)) return discard(failed(L"現在の版を記録できません"));
     reach(fault, "switched");
 
-    // An update that was cut off is superseded by what was just installed.
-    DeleteFileW(layout.transactionState().c_str());
+    // Terminal records cannot trigger recovery. The next update replaces them.
     removeTree(layout.staging());
     removeTree(layout.download());
     std::vector<fs::path> old;

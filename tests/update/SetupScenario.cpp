@@ -180,6 +180,61 @@ void updatingOver() {
     CHECK(world.dataKept());
 }
 
+void pendingUpdate() {
+    for (const bool development : {false, true}) {
+        World world(development ? "pending-dev" : "pending");
+        world.places.development = development;
+        CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+        const Layout layout{world.root};
+        CHECK(writeRecord(layout.transactionState(), {{"from", L"0.2.0"}, {"to", L"0.1.0"},
+            {"step", L"applying"}, {"manual", L"1"}, {"ran", L"0"}, {"earlier", L"0.1.0"},
+            {"profile", development ? L"development" : L"product"}}));
+        const int calls = world.platform.calls;
+        for (const DWORD share : {DWORD{FILE_SHARE_READ}, DWORD{0}}) {
+            const auto held = CreateFileW(layout.transactionState().c_str(), GENERIC_READ, share, nullptr,
+                OPEN_EXISTING, 0, nullptr);
+            CHECK(held != INVALID_HANDLE_VALUE);
+            CHECK(world.put(L"0.3.0").outcome == Outcome::failed);
+            CloseHandle(held);
+            CHECK(world.platform.calls == calls && interrupted(layout));
+            CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0" && world.intact());
+            CHECK(world.registered(L"DisplayVersion") == world.current());
+            CHECK(!fs::exists(layout.version(L"0.3.0")) && fs::exists(layout.version(world.previous())));
+        }
+        CHECK(world.put(L"0.3.0").outcome == Outcome::failed);
+        // The original updater can itself need repair. A cut during repair must leave recovery possible.
+        fs::remove(layout.version(L"0.2.0") / L"LuardexUpdater.exe");
+        try {
+            world.put(L"0.2.0", {}, [](const char* at) { if (std::string_view(at) == "placed") throw Crash{}; });
+            CHECK(false);
+        } catch (const Crash&) {}
+        CHECK(interrupted(layout) && world.intact());
+        CHECK(world.put(L"0.2.0").outcome == Outcome::ok && !interrupted(layout));
+        CHECK(world.put(L"0.3.0").outcome == Outcome::ok);
+        Environment environment{};
+        environment.layout = layout;
+        environment.data = world.places.data;
+        environment.development = development;
+        recoverUpdate(environment, world.platform, false);
+        CHECK(world.current() == L"0.3.0" && world.registered(L"DisplayVersion") == world.current());
+        CHECK(world.previous() == L"0.2.0" && fs::exists(layout.version(world.previous())));
+        CHECK(world.intact() && world.dataKept());
+    }
+    // A failed update already switched the pointer. Repair still needs explicit downgrade consent.
+    World world("pending-switch");
+    const Layout layout{world.root};
+    CHECK(world.put(L"0.1.0").outcome == Outcome::ok);
+    CHECK(world.put(L"0.2.0").outcome == Outcome::ok);
+    CHECK(writeRecord(layout.transactionState(), {{"from", L"0.1.0"}, {"to", L"0.2.0"},
+        {"step", L"health-checking"}, {"ran", L"1"}}));
+    write(world.places.data / L"settings.json", "changed");
+    CHECK(world.put(L"0.1.0").outcome == Outcome::newer && interrupted(layout));
+    CHECK(world.put(L"0.1.0", {{}, {}, {}, true}).outcome == Outcome::ok);
+    CHECK(world.current() == L"0.1.0" && world.previous().empty() && !interrupted(layout));
+    CHECK(world.registered(L"DisplayVersion") == world.current() && world.dataKept());
+}
+
 void interruptions() {
     for (const char* point : {"extract", "staged", "placed", "switched"}) {
         World world(("cut-" + std::string(point)).c_str());
@@ -353,6 +408,7 @@ int wmain(int argc, wchar_t** argv) {
     installingAndRepairing();
     developmentProfile();
     updatingOver();
+    pendingUpdate();
     interruptions();
     refusedDirectories();
     ownership();
