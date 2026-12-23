@@ -186,6 +186,43 @@ bool acceptableRoot(const Places& places, const fs::path& root, std::wstring& er
     }
     return !otherProfile(places, root, error);
 }
+UpdateState inspectUpdate(const Layout& layout) {
+    using Kind = UpdateState::Kind;
+    // Judged from one read: a file that is let go in between must not pass for a damaged one.
+    std::string bytes;
+    switch (readFile(layout.transactionState(), recordLimit, bytes)) {
+    case FileRead::missing: return {Kind::settled};
+    case FileRead::unavailable: return {Kind::unreadable};
+    case FileRead::unusable: return {Kind::damaged};
+    case FileRead::ok: break;
+    }
+    const auto record = parseRecord(bytes);
+    const auto transaction = record.state == RecordState::present ? parseTransaction(record.values) : std::nullopt;
+    if (!transaction) return {Kind::damaged};
+    if (transaction->step == Step::completed || transaction->step == Step::failed) return {Kind::settled};
+    // Only a version that ran makes a recovery put the copy back.
+    if (transaction->ran) switch (rollbackSnapshot(layout, *transaction)) {
+    case SnapshotState::unavailable: return {Kind::unreadable};
+    case SnapshotState::damaged: return {Kind::unrestorable, transaction};
+    case SnapshotState::usable: break;
+    }
+    return {Kind::pending, transaction};
+}
+RepairOffer repairOffer(const fs::path& root, const std::wstring& version) {
+    using Kind = UpdateState::Kind;
+    const Layout layout{root};
+    const auto installation = readInstallation(layout);
+    const auto have = installation ? parseVersion(installation->current) : std::nullopt;
+    const auto own = parseVersion(version);
+    const auto update = inspectUpdate(layout);
+    RepairOffer offer;
+    if (update.kind == Kind::pending) offer.from = update.transaction->from;
+    offer.returning = update.transaction && update.transaction->from == version;
+    // An older installer cannot repair what is newer than itself, unless an update is to return to it.
+    offer.repair = offer.returning || !(have && own && compareVersions(*have, *own) > 0);
+    offer.discardUpdate = offer.repair && (update.kind == Kind::damaged || update.kind == Kind::unrestorable);
+    return offer;
+}
 std::optional<fs::path> registeredRoot(const Places& places) {
     const auto location = readValue(uninstallKey(places), L"InstallLocation");
     if (!location || location->empty()) return std::nullopt;
@@ -203,13 +240,24 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
     auto installation = readInstallation(layout);
     // The setup entry point holds the updater mutex. Never switch versions over a recoverable transaction.
     if (!noReparsePoints(root, layout.transactionState())) return failed(L"更新の記録を確認できません");
-    const auto transaction = readTransaction(layout);
-    if (!transaction && readRecord(layout.transactionState()).state != RecordState::missing)
-        return failed(L"更新の記録を読めません。ファイルの使用状況と内容を確認してください");
-    const bool pending = transaction && transaction->step != Step::completed && transaction->step != Step::failed;
-    if (pending && (transaction->from != payload.version || transaction->development != places.development))
+    using Kind = UpdateState::Kind;
+    const auto update = inspectUpdate(layout);
+    const auto& transaction = update.transaction;
+    if (update.kind == Kind::unreadable)
+        return failed(L"更新の記録か設定の控えを読めません。使用中のファイルを閉じてから、もう一度実行してください");
+    const bool pending = update.kind == Kind::pending;
+    if (transaction && (transaction->development != places.development ||
+            (pending && transaction->from != payload.version)))
         return failed(L"前の更新が途中です。Luardex を起動して復旧してください。戻す版が壊れている場合は " +
             transaction->from + L" のインストーラーで修復してください");
+    // No recovery can finish these. They are given up only with consent, and the record is kept.
+    const bool discardRecord = update.kind == Kind::damaged || update.kind == Kind::unrestorable;
+    if (discardRecord && !choices.discardUpdate)
+        return failed((update.kind == Kind::damaged
+            ? std::wstring(L"更新の記録が壊れています。")
+            : std::wstring(L"設定の控えが欠けているか変わっているため、前の更新を復旧できません。"
+                           L"保全していた控えがあれば戻してください。")) +
+            L"更新前の設定へ戻さず、今の設定のまま修復するには、--discard-update-record を付けて実行してください");
     if (installation && !choices.allowDowngrade) {
         const auto current = parseVersion(installation->current);
         if (current && compareVersions(*current, *version) > 0)
@@ -291,9 +339,19 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
 
     Installation next{payload.version, {}};
     if (installation) next.previous = installation->current != payload.version ? installation->current : installation->previous;
+    // As a recovery would: a version that never reported healthy is not the one to return to.
+    if (update.kind == Kind::unrestorable && !transaction->manual && next.previous == transaction->to)
+        next.previous = next.current == transaction->from ? transaction->earlier : transaction->from;
     if (next.previous == next.current || (!next.previous.empty() &&
             !fileExists(layout.version(next.previous) / programName))) next.previous.clear();
     if (!writeInstallation(layout, next)) return discard(failed(L"現在の版を記録できません"));
+    // Only once the repaired version is in place: until then the record keeps the launcher from starting.
+    if (discardRecord) {
+        auto aside = layout.transactionState();
+        aside += L".invalid-" + std::to_wstring(GetTickCount64());
+        if (!MoveFileExW(layout.transactionState().c_str(), aside.c_str(), MOVEFILE_WRITE_THROUGH))
+            return discard(failed(L"壊れた更新の記録を退避できません。使用中のファイルを閉じてから、もう一度実行してください"));
+    }
     reach(fault, "switched");
 
     // Terminal records cannot trigger recovery. The next update replaces them.

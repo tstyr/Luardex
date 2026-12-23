@@ -28,6 +28,9 @@ struct Payload {
 struct Choices {
     std::optional<bool> startMenu, desktopShortcut, autostart;
     bool allowDowngrade{};
+    // Consent to give up the settings from before an unfinished update, when its record or its copy of
+    // them is damaged. The record is set aside, and the settings stay as they are now.
+    bool discardUpdate{};
 };
 enum class Outcome { ok = 0, failed = 1, usage = 2, running = 3, newer = 4 };
 struct Report {
@@ -42,6 +45,27 @@ std::filesystem::path longForm(const std::filesystem::path& path);
 bool acceptableRoot(const Places& places, const std::filesystem::path& root, std::wstring& error);
 // The directory registered for the product, if any.
 std::optional<std::filesystem::path> registeredRoot(const Places& places);
+// What the last update left behind, as the installer has to treat it.
+struct UpdateState {
+    enum class Kind {
+        settled,       // No record, or a finished one.
+        pending,       // Cut off, and a recovery can finish it.
+        unreadable,    // The record or the settings copy cannot be read now: nothing is changed.
+        damaged,       // The record holds no usable transaction.
+        unrestorable   // Cut off, and the settings copy it needs is missing or altered.
+    };
+    Kind kind{Kind::settled};
+    std::optional<update::Transaction> transaction; // Of pending and unrestorable.
+};
+UpdateState inspectUpdate(const update::Layout& layout);
+// What the window can offer this version for an existing installation, and what choosing repair accepts.
+struct RepairOffer {
+    bool repair{};
+    bool returning{};     // It is the version an unfinished update returns to: going back is accepted.
+    bool discardUpdate{}; // Choices::discardUpdate is accepted, so the window has to say what is lost.
+    std::wstring from;    // The one version that can repair an unfinished update that can still be finished.
+};
+RepairOffer repairOffer(const std::filesystem::path& root, const std::wstring& version);
 // self is copied into the directory, to repair and uninstall with later.
 Report install(const Places& places, const std::filesystem::path& root, const Payload& payload, const Choices& choices,
     update::Platform& platform, const std::filesystem::path& self, const update::Fault& fault = {});

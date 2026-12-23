@@ -10,14 +10,15 @@ namespace {
 constexpr char header[] = "luardex-record 1";
 }
 ReadRecord readRecord(const std::filesystem::path& path) {
-    const auto bytes = readSmallFile(path, 64 * 1024);
-    if (!bytes) {
-        const bool missing = !fileExists(path) &&
-            (GetLastError() == ERROR_FILE_NOT_FOUND || GetLastError() == ERROR_PATH_NOT_FOUND);
-        return {missing ? RecordState::missing : RecordState::damaged, {}};
-    }
+    std::string bytes;
+    const auto read = readFile(path, recordLimit, bytes);
+    if (read != FileRead::ok)
+        return {read == FileRead::missing ? RecordState::missing : RecordState::damaged, {}};
+    return parseRecord(bytes);
+}
+ReadRecord parseRecord(const std::string& bytes) {
     ReadRecord result{RecordState::damaged, {}};
-    std::istringstream input(*bytes);
+    std::istringstream input(bytes);
     std::string line;
     if (!std::getline(input, line) || line != header) return result;
     while (std::getline(input, line)) {
