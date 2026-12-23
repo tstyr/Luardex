@@ -5,6 +5,10 @@ namespace {
 constexpr int launcherRise=10; // How far below its place the launcher starts.
 LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_MOUSEWHEEL){
+        // With every row in sight the wheel is for the page behind the list.
+        RECT client{};GetClientRect(hwnd,&client);
+        if(SendMessageW(hwnd,LB_GETCOUNT,0,0)*SendMessageW(hwnd,LB_GETITEMHEIGHT,0,0)<=client.bottom)
+            return SendMessageW(GetParent(hwnd),msg,w,l);
         // Use one row per detent. Keep partial deltas without basing travel on input timing.
         const int delta=static_cast<int>(static_cast<INT_PTR>(context))+GET_WHEEL_DELTA_WPARAM(w);
         if(SetWindowSubclass(hwnd,moduleOrderWheel,key,static_cast<DWORD_PTR>(static_cast<INT_PTR>(delta%WHEEL_DELTA)))){
@@ -135,6 +139,12 @@ void App::showTool(Tool type) {
     if(find)SetFocus(find);
     if(type==Tool::apps)refreshDockVisibility();
     if(!launcher&&type!=Tool::settings)presentLauncher();
+    if(type==Tool::settings&&toolStart){
+        // Building took longer than a part of the fade, which therefore begins now, with the page painted.
+        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        toolStart=ticks();
+    }
     if(launcher){
         // Painted while still transparent, so that the fade starts from a complete launcher and none of it
         // passes during the painting.
@@ -339,6 +349,7 @@ void App::buildTool() {
         settingsBuilding=false;
         // RDW_FRAME and RDW_ERASE: the controls were moved without redrawing, list frames included.
         if(settings)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        startSettingsPlate();
         if(focusId){
             auto replacement=GetDlgItem(tool,focusId);
             if(!replacement&&settingsNav.window)replacement=GetDlgItem(settingsNav.window,focusId);

@@ -547,9 +547,10 @@ private:
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     bool settingsHeaderRule{}; // The page is scrolled, so a line divides it from the header.
     // The plate behind the selected page of the sidebar, and its way there from the one before.
-    struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{};} settingsPlate;
+    struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{}; bool waiting{};} settingsPlate;
     double settingsPlateTop() const;
     void moveSettingsPlate(int top);
+    void startSettingsPlate(); // Once the new page can be seen.
     void animateSettingsPlate();
     void drawSettingsPlate(HDC dc,RECT row) const;
     void updateSettingsHeaderRule();

@@ -215,7 +215,7 @@ struct App::SettingsPageBuilder {
         app.toolList=app.child(body,L"LISTBOX",L"モジュール順",setting+92,0,0,1,1,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         for(auto id:app.cfg.modules)SendMessageW(app.toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[id-1]));
-        add(Kind::single,{app.toolList},true,180);
+        add(Kind::single,{app.toolList},true,180); // layoutSettings() makes it as tall as the page has room for.
         add(Kind::buttons,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
     }
 
@@ -728,7 +728,16 @@ void App::layoutSettings() {
     std::vector<ui::SettingsStackRow> stacked;
     plans.reserve(settingsRows.size());stacked.reserve(settingsRows.size());
     for(const auto& row:settingsRows){
-        plans.push_back(ui::planSettingsRow({row.columns,p(row.height),wantsOf(row)},content,grid,
+        int tall=p(row.height);
+        // The module list shows every module where the page has the room, also one that is added back without
+        // rebuilding, so that it needs no scroll bar. On a low screen it shows fewer whole rows, to stay in sight
+        // together with its buttons.
+        if(toolList&&!row.controls.empty()&&row.controls.front()==toolList){
+            const int item=p(listItemHeight(setting+92));
+            const int rows=std::clamp((height(mainArea)-2*grid.padY-p(64))/item,4,static_cast<int>(modules.size())-1);
+            tall=rows*item+2*grid.padY;
+        }
+        plans.push_back(ui::planSettingsRow({row.columns,tall,wantsOf(row)},content,grid,
             [&](size_t at,int room) {
                 const auto control=row.controls[at];
                 if(!isClass(control,L"STATIC"))return grid.control;
@@ -781,6 +790,7 @@ void App::updateSettingsHeaderRule() {
 
 // Where the plate behind the selected page is now, from the top of the list.
 double App::settingsPlateTop() const {
+    if(settingsPlate.waiting)return settingsPlate.from;
     if(!settingsPlate.start)return settingsPlate.to;
     const double progress=std::min(1.0,motionSince(settingsPlate.start)/static_cast<double>(ui::motion::change));
     return settingsPlate.from+(settingsPlate.to-settingsPlate.from)*ui::ease(progress);
@@ -793,7 +803,17 @@ void App::moveSettingsPlate(int top) {
     // A slide under way turns from where it is; a new size of the list moves the plate at once.
     const double from=turned?settingsPlateTop():top;
     plate={page,from,top,0};
-    if(turned&&animationsEnabled()&&SetTimer(bar,settingsPlateTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
+    if(!turned||!animationsEnabled())return;
+    // Building the page takes much of the time of the slide, so the way begins when the page can be seen.
+    plate.waiting=true;
+    if(!settingsBuilding)startSettingsPlate();
+}
+
+void App::startSettingsPlate() {
+    auto& plate=settingsPlate;
+    if(!plate.waiting)return;
+    plate.waiting=false;
+    if(SetTimer(bar,settingsPlateTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
         plate.start=ticks();
 }
 

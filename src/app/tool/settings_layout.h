@@ -1,5 +1,7 @@
 #pragma once
 
+#include "graphics/motion.h"
+
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -55,7 +57,7 @@ enum class SettingsColumns {
     gap         // Between two cards of one group.
 };
 
-inline constexpr int segmentSlideMs = 160;
+inline constexpr int segmentSlideMs = motion::change;
 // Where the selection is, in segments, while it slides from one choice to another.
 inline double segmentPosition(double from, int to, unsigned long long elapsed) {
     const double left = 1.0 - (elapsed >= segmentSlideMs ? 1.0 : static_cast<double>(elapsed) / segmentSlideMs);
