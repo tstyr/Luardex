@@ -3,20 +3,30 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "services/catalog_worker.h"
+#include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
+#include "app/tool/launcher_motion.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
 #include "desktop/wallpaper.h"
+#include "app/panels/wallpaper_pane.h"
 #include "desktop/window_tracker.h"
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/bluetooth.h"
+#include "services/wifi.h"
 #include "app/panels/control_center.h"
+#include "app/panels/control_rows.h"
+#include "app/panels/list_pane.h"
+#include "app/panels/mixer_panel.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
+#include "app/dock/dock_images.h"
 #include "services/config_effects.h"
 #include "services/weather.h"
 #include "desktop/widget.h"
@@ -27,9 +37,11 @@
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
+#include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
+#include "update/state.h"
 #include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
@@ -63,6 +75,8 @@
 struct IAccPropServices;
 
 namespace dx {
+bool updaterRunning();                 // Whether any updater is at work, this program's or another.
+const wchar_t* updateChannelName(int channel);
 inline constexpr int tooltipHeight=29;
 inline constexpr int mediaTimelineTop=156;
 // Every module with text puts its icon in the same slot and starts the text at the same place.
@@ -76,7 +90,7 @@ inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOf
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int pluginsPage=14, launcherPage=15, debugPage=16;
+inline constexpr int aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
@@ -182,12 +196,15 @@ class App {
 public:
     Config cfg;
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
+    // Set by the command line and the settings load, for the health check of an update.
+    std::wstring healthToken;
+    bool settingsDamaged{};
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
     ~App();
 private:
-    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{};
+    HWND bar{},dropdown{},dock{},dockIndicator{},reservedWindow{},dockReservedWindow{},tool{},preview{},list{},find{},toolList{},slider{},gameEdit{},ruleEdit{},cityEdit{},pluginFilterEdit{};
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
@@ -235,10 +252,15 @@ private:
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
+    HFONT batteryFont{}; // The number on the battery mark of the control centre.
+    HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
+    TaskbarRestore trayRestore;
+    bool peekAfterRestore{},trayRestoreSoon{};
+    TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;
     Metrics metrics;
     SystemTelemetry telemetry;
@@ -246,14 +268,15 @@ private:
     ControlPage requestedControlPage{ControlPage::overview};
     std::shared_ptr<AsyncSurface> async;
     RadioStatus radio;
-    std::vector<AudioStream> audio;
     std::vector<Notice> visibleNotices;
     NoticeMode shownNoticeMode{};
     std::optional<std::uint64_t> noticeDismissedAt;
     std::vector<AppItem> recentApps;
     std::wstring latestSearch;
+    // Typing in the launcher turns the same window into a small search window until the text is gone. results
+    // are the rows of the search, visibleGrid the items that the tiles of the list show.
     bool appSearch{};
-    UINT launcherDpi{};
+    UINT launcherDpi{}; // Of the display with the launcher or the search window, which may not be the bar's.
     std::array<HFONT,4> launcherFonts{};
     UINT launcherScale() const { return scaledDpi(launcherDpi?launcherDpi:dpi,cfg.uiScale); }
     int lp(int value) const { return dip(value,launcherScale()); }
@@ -261,12 +284,14 @@ private:
     void updateLauncherFonts();
     void releaseLauncherFonts();
     void launcherDpiChanged(UINT next,RECT bounds);
-    RECT browserBounds{};
+    RECT browserBounds{}; // Where the launcher stands again after a search.
     std::vector<AppItem> visibleGrid;
     bool searchVisible() const { return toolType==Tool::search||appSearch; }
     bool globalSearch() const {
         return toolType==Tool::search||(gridFolders.empty()&&gridFilter==launcher::Filter::all);
     }
+    void beginAppSearch();
+    void endAppSearch();
     void buildSearchField();
     void buildSearchList();
     void positionLauncherHeader();
@@ -333,13 +358,37 @@ private:
     WidgetHost widgets;
     // Exists only once a plugin has been turned on; its thread runs them.
     std::unique_ptr<PluginManager> plugins;
+    // The window last looked up for events:window, so that its program is read once.
+    HWND pluginForegroundWindow{};
+    DWORD pluginForegroundPid{};
+    std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     std::wstring pluginEditId;
     std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
+    std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
+    void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
+    void addPluginPackage();
+    void removePlugin(const std::wstring& id);
+    void closePluginEditor(const std::wstring& id);
     void syncPlugins();
+    void sendPluginMedia();
+    void sendPluginPower();   // For events:power, at start and when Windows reports a change.
+    void sendPluginDisplay(); // For events:display.
+    void sendPluginApps();    // For events:apps; only while a running plugin asks for it.
+    // Windows is asked to report network changes only while a running plugin declares events:network.
+    void watchPluginNetwork();
+    void sendPluginNetwork();
+    HANDLE pluginNetworkWatch{};
+    uint64_t pluginResumes{}; // Returns from sleep since start.
+    void sendPluginForeground(); // Only while a running plugin asks for it.
+    // Quick actions of the enabled plugins, for the panels that offer them. Neither call waits for a plugin;
+    // a change arrives as pluginsChanged().
+    std::vector<PluginQuickAction> pluginQuickActions() const;
+    void runPluginQuickAction(const std::wstring& plugin,const std::wstring& action);
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
     struct DeskWidget {
@@ -409,8 +458,8 @@ private:
     std::unique_ptr<WeatherArt> weatherArt;
     std::unique_ptr<WeatherChart> weatherChart;
     ComPtr<IAccPropServices> dropdownAccessibility;
-    Index index;
-    std::jthread indexWorker;
+    CatalogWorker<Index> indexWorker;
+    Index& index{indexWorker.data()};
     ServiceSnapshot snapshot;
     Panel panel{Panel::closed};
     Panel requestedPanel{Panel::closed};
@@ -518,9 +567,16 @@ private:
         std::wstring key,plugin,id,title,secondary;
         uint64_t generation{};
         wchar_t glyph{};
+        bool quickAction{}; // Matched by the app itself; choosing it runs the action id.
         bool operator==(const PluginSearchRow&) const=default;
     };
     std::vector<PluginSearchRow> searchRows;
+    std::wstring searchAsked; // What files and plugins were last asked for; empty while nothing is.
+    std::optional<AppItem> searchPress; // The row under the button of the mouse, which a release opens.
+    void askSearchSources();
+    void endSearchSources();
+    bool searchWaiting() const;
+    const wchar_t* searchStatus() const;
     std::wstring pluginQuery; // What plugins were last asked; empty while no search is shown.
     uint64_t pluginQueryGeneration{};
     void askSearchPlugins(const std::wstring& query);
@@ -531,7 +587,7 @@ private:
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<unsigned> noticeIds;
     IconCache icons;
-    DockImages dockImages;
+    DockPictures<DockImages::Image> dockImages;
     RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
@@ -553,7 +609,17 @@ private:
     void commitMediaSeek();
     void updateMediaControls();
     void updateMediaProgress(bool timelineChanged=false);
-    void drawMediaDetails(HDC dc,RECT area);
+    void drawMediaDetails(HDC dc,RECT area,bool focused);
+    std::vector<ui::Plate> mediaPlates() const;
+    // The wave behind the media panel (app/panels/media_wave.cpp).
+    ui::Wave wave;
+    bool waveListening{},waveMoving{};
+    unsigned waveFrames{};
+    long long waveFrame{};
+    bool waveShown() const { return panel==Panel::media&&!highContrast(); }
+    void updateWaveActivity();
+    void animateWave(long long now);
+    void paintWave(const ui::OverlayPixels& target) const;
     ui::CapsuleMotion motion;
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
@@ -620,7 +686,7 @@ private:
     struct GridPicture {
         HBITMAP bitmap{};
         UINT state{};
-        bool hover{};
+        double level{};
         GridPicture()=default;
         GridPicture(const GridPicture&)=delete;
         GridPicture& operator=(const GridPicture&)=delete;
@@ -629,6 +695,30 @@ private:
     std::unordered_map<HWND,GridPicture> gridPictures;
     void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
     void paintGridTile(const DRAWITEMSTRUCT& item);
+    // Hover and press levels, and the focus of the search field, for the controls that are away from rest.
+    struct ControlFade {
+        double level{}, target{};
+        std::chrono::steady_clock::time_point last;
+    };
+    std::unordered_map<HWND,ControlFade> launcherFades;
+    double launcherLevel(HWND control,double target);
+    void repaintLauncherControl(HWND control);
+    // The old content of the list fades out over the new one, in a window that lets the mouse through.
+    ui::Crossfade gridFade;
+    std::optional<std::chrono::steady_clock::time_point> gridFadeStarted; // Empty until its first frame.
+    int gridFadeOffset{};
+    void beginGridFade();
+    void endGridFade();
+    // The scroll bar shows while it is used and then fades away.
+    double gridBarLevel{},gridBarTarget{};
+    std::chrono::steady_clock::time_point gridBarFrame;
+    bool gridBarStays{}; // Windows or high contrast asks for scroll bars that do not hide.
+    void showGridBar();
+    void fadeGridBar(double target);
+    bool launcherFading() const;
+    void animateLauncherFades();
+    void finishLauncherFades();
+    void stopLauncherFades();
     bool gridBindingsDirty{}, gridMenuOpen{};
     // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
     std::optional<std::chrono::steady_clock::time_point> launcherStarted;
@@ -653,10 +743,12 @@ private:
     void leaveGridFolder();
     void launcherCommand(int id);
     bool contextLauncher(HWND item,POINT position);
+    bool contextFile(HWND item,POINT position,AppItem file);
     bool gridMotionEnabled() const;
     COLORREF launcherBackground() const;
+    COLORREF launcherFace(COLORREF under,double level) const;
     void drawLauncher(HDC dc,RECT area);
-    void drawGridItem(const DRAWITEMSTRUCT& item);
+    void drawGridItem(const DRAWITEMSTRUCT& item,double level);
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
@@ -671,6 +763,27 @@ private:
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
+    // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
+    HANDLE updater{};
+    bool updateCheckQuiet{},updateNoticeShown{};
+    update::Status updateStatus;
+    update::State updatePageState{};
+    bool updatePageRunning{};
+    std::wstring updateProblem; // What the status file cannot say: the updater did not start or end.
+    void reportHealth();
+    bool updatesInstalled() const; // Whether this copy was installed and can update itself.
+    std::wstring installedPreviousVersion() const; // The version a rollback would return to, if any.
+    bool startUpdater(const wchar_t* command);
+    void pollUpdater();
+    update::Status currentUpdateStatus() const;
+    std::wstring updateProgressText(const update::Status& status) const;
+    void updateCommand(int id,int wasToggle);
+    void selectUpdateChannel(int channel);
+    void scheduleUpdateCheck();
+    void checkForUpdatesQuietly();
+    void showUpdateNotice();
+    void updateNoticeEvent(UINT event);
+    void removeUpdateNotice();
     int p(int amount) const { return dip(amount,scaledDpi(dpi,cfg.uiScale)); }
     bool lightTheme() const { return forcedLight?*forcedLight:cfg.systemTheme?systemLight:cfg.light; }
     Palette palette() const { return forcedPalette?*forcedPalette:paletteFor(lightTheme(),contrast); }
@@ -749,6 +862,9 @@ private:
     void reserve();
     void unreserve();
     void taskbar(bool hide,bool explicitlyRequested=false);
+    void retryTaskbarRestore();
+    bool restoreTaskbarNow();
+    void refreshRestoreNote();
     void reconnect();
     void measureBar();
     // Moves the capsule towards a width; measureBar() calls it when the content changes.
@@ -778,19 +894,44 @@ private:
     int dropdownInset() const {
         return panel==Panel::fresh||panel==Panel::calendar||panel==Panel::weather||panel==Panel::tray||panel==Panel::media||panel==Panel::plugin||controlOverview()?0:p(26);
     }
+    int dropdownRoom() const; // Pixels below the bar that a panel may take.
     // The control centre overview (panels/control_center.cpp).
     bool controlOverview() const {return panel==Panel::control&&controlPage==ControlPage::overview;}
+    // Panels that show hover as a plate in the material (updateControlHover).
+    bool plateHover() const {return controlOverview()||panel==Panel::media;}
+    ControlLayout controlRows; // As built: the plates, the text and the buttons all go by it.
+    ControlLayout fittingControlRows() const;
+    void fitControlCenter();
+    void fitLauncher();
     SIZE controlCenterSize() const;
     void controlCenterWidgets();
+    void nameControls();
+    // What may change while the overview is open. Each touches only the controls that show it.
+    void controlCardsChanged();
+    void followVolume();
+    void quickActionsChanged();
+    void refreshOverview(); // Builds it anew when refreshRadioPanel asks for it and nothing is held.
+    void turnControlPage(ControlPage next);
+    std::array<ConnectionCard,2> controlCards;
+    std::vector<PluginQuickAction> quickActionsSeen,shownQuickActions; // As last told by the plugins, and on the tiles.
+    void pressPluginTile(int tile);
+    // The page with all actions of the plugins.
+    bool quickActionPage() const {return panel==Panel::control&&controlPage==ControlPage::plugins;}
+    void quickActionPressed(const ListRow& pressed);
+    void showControlTip();
     ui::Plate controlPlate(const ControlBox& box,int radius,ControlVeil veil) const;
     void addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,ControlTile::Kind kind,bool hover) const;
     std::vector<ui::Plate> controlCenterPlates() const;
     void paintOnPlates(HDC target,const RECT& targetArea,const RECT& surfaceArea,std::span<const ui::Plate> plates,
         const std::function<void(HDC,RECT)>& paint) const;
     void paintOnDropdown(HDC target,const RECT& targetArea,const RECT& surfaceArea,const std::function<void(HDC,RECT)>& paint);
+    ControlTile controlTile(int choice) const;
+    int controlTileText(const ControlTile& tile,int wide) const;
     void drawControlTile(HDC dc,RECT r,const ControlTile& tile) const;
     static ControlLevel controlLevelOf(HWND control,bool volume,bool muted);
     void drawControlLevel(HDC dc,RECT r,const ControlLevel& level) const;
+    void drawControlBattery(HDC dc,RECT r,const BatteryStatus& battery) const;
+    void followBattery(); // While the overview is open.
     void drawControlCenter(HDC dc,RECT area);
     bool drawControlCenterButton(const DRAWITEMSTRUCT& item);
     void paintControlSlider(HWND control,HDC target);
@@ -801,7 +942,7 @@ private:
     HWND brightnessDrag{};
     int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
-    void drawPanelTitle(HDC dc,std::wstring_view title,int right) const;
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain=false) const; // plain: not bold.
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);
@@ -835,6 +976,11 @@ private:
     void drawSettingsNavButton(const ButtonPaint& paint,bool selected);
     void drawSettingsBodyButton(const ButtonPaint& paint);
     bool drawToolChromeButton(const ButtonPaint& paint);
+    // app_accessibility.cpp: what WM_GETOBJECT is answered with.
+    std::optional<LRESULT> answerAutomation(HWND window,WPARAM w,LPARAM l);
+    AccessibleTraits accessibleTraits(HWND control) const;
+    std::vector<AccessibleText> paintedTexts(HWND window);
+    static std::optional<bool> viewToggleState(HWND control);
     static LRESULT CALLBACK buttonSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     static LRESULT CALLBACK sliderSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     struct SettingsSliderSlide {HWND window{}; double from{}; int to{}; ULONGLONG start{};} settingsSliderSlide;
@@ -845,6 +991,9 @@ private:
 
     void drawList(const DRAWITEMSTRUCT& item,HWND parent);
     void requestFiles(const std::wstring& input);
+    // Shared by the search window and the launcher.
+    static std::vector<AppItem> settingResults(const std::wstring& query);
+    void appendFileResults(const std::wstring& query,std::vector<AppItem>& found,size_t most);
     void requestRadios();
     const wchar_t* networkSettingsLabel() const {
         return radio.usesEthernet()?L"Windows イーサネット設定を開く":L"Windows Wi-Fi 設定を開く";
@@ -867,6 +1016,82 @@ private:
     void hoverDock(int at);
     void reorderDock(int from,int to);
     void audioChanged(HWND control);
+    // The pages of the control panel that are a list (panels/list_pane.cpp).
+    ListPane listPane;
+    bool listPage() const {return networkPage()||outputPage()||bluetoothPage()||quickActionPage();}
+    int listPaneHeight() const;
+    SIZE listPanelSize() const;
+    void listWidgets(const wchar_t* title);
+    void showList(std::vector<ListRow> rows,std::wstring empty);
+    void layoutListPanel(int w,int h);
+    void layoutList();
+    void scrollList(int to);
+    RECT listRowArea(size_t row) const;
+    RECT listActionArea(size_t row) const;
+    RECT listNameArea(size_t row) const;
+    void pressList(HWND button);
+    void listAction(const ListRow& pressed);
+    bool listKey(const MSG& msg);
+    void updateListHover();
+    void showListName();
+    std::vector<ui::Plate> listPlates() const;
+    void drawListRow(HDC dc,RECT r,size_t at) const;
+    void paintList(HDC dc);
+    static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    // The network page (panels/network_page.cpp).
+    Wifi wifi; // Open only while its page is shown.
+    bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
+    void networkWidgets();
+    void networkChanged();
+    // The audio output page (panels/output_page.cpp).
+    AudioMixer outputs; // As above. Reads no apps.
+    bool outputPage() const {return panel==Panel::control&&controlPage==ControlPage::output;}
+    void outputWidgets();
+    void outputsChanged();
+    void outputAction(const ListRow& pressed);
+    // The Bluetooth page (panels/bluetooth_page.cpp).
+    Bluetooth bluetooth; // As above.
+    bool bluetoothPage() const {return panel==Panel::control&&controlPage==ControlPage::radio;}
+    void bluetoothWidgets();
+    void bluetoothChanged();
+    void bluetoothAction(const ListRow& pressed);
+    // The mixer of the control panel (panels/mixer_panel.cpp).
+    AudioMixer mixer; // Open only while its page is shown.
+    MixerPane mixerPane;
+    bool mixerPage() const {return panel==Panel::control&&controlPage==ControlPage::mixer;}
+    int mixerListHeight() const;
+    SIZE mixerPanelSize() const;
+    void mixerWidgets();
+    void closeMixer();
+    bool mixerHeld() const;
+    void mixerChanged();
+    void showMixer(std::shared_ptr<const AudioSnapshot> audio,bool rebuild);
+    void arrangeMixer(std::vector<MixerRow> rows);
+    void readMixerItem(MixerItem& item,const std::vector<std::wstring>& names);
+    void layoutMixerPanel(int w,int h);
+    void layoutMixer(bool all=true);
+    void scrollMixer(int to);
+    RECT mixerRowArea(const MixerItem& item) const;
+    RECT mixerNameArea(const MixerItem& item) const;
+    MixerItem* mixerItemOf(HWND control);
+    void redrawMixerRow(HWND control);
+    void moveMixerSlider(MixerItem& item,int value);
+    void pressMixer(HWND control);
+    void wheelMixer(int delta,POINT at);
+    bool mixerKey(const MSG& msg);
+    void updateMixerHover();
+    void showMixerName();
+    std::wstring mixerOutputNote(const MixerItem& item) const;
+    std::vector<ui::Plate> mixerPlates() const;
+    std::vector<ui::Plate> dropdownPlates() const {
+        return controlOverview()?controlCenterPlates():panel==Panel::media?mediaPlates():mixerPage()?mixerPlates():
+            listPage()?listPlates():std::vector<ui::Plate>{};
+    }
+    void drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const;
+    void paintMixer(HDC dc);
+    static LRESULT CALLBACK mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK mixerSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void openRoute(unsigned route);
     // The debug menu exists in the development profile once the key sequence has unlocked it.
     bool debugMenuShown() const { return dataProfile()==DataProfile::development&&cfg.debugMenu; }
@@ -974,6 +1199,10 @@ private:
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
+    // Where a window of this kind opens, for the present scale and work area.
+    RECT toolPlacement(Tool type,const RECT& work) const;
+    std::optional<RECT> launcherRoom() const;
+    bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();
     void settingsCommand(int id,int event);
@@ -991,6 +1220,7 @@ private:
     bool handleWeatherSettings(int id,SettingsChange& change);
     bool handleRecoverySettings(int id,SettingsChange& change);
     bool handlePluginSettings(int id,SettingsChange& change);
+    void updatePluginUsage(); // Refreshes the plugin page's figures, and ends the measuring once it is gone.
     bool handlePluginWidgetSettings(int id,SettingsChange& change);
     void addDeskWidget(const std::wstring& plugin,const PluginWidget& widget);
     bool updateSettingsSelection(std::initializer_list<std::pair<int,bool>> choices);
@@ -1046,6 +1276,47 @@ private:
     void startVideo(const std::wstring& path);
     void addWallpaper(HWND owner);
     void applyWallpaper(const std::wstring& path,HWND owner,bool adding=false);
+    void stopVideo();
+    // The wallpaper page (panels/wallpaper_panel.cpp).
+    WallpaperPane wallPane;
+    WallpaperTab wallTab{};
+    std::wstring wallpaperNow;  // The still picture Windows shows, as it told last.
+    std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
+    std::wstring wallpaperNote; // Why the last command came to nothing.
+    const std::wstring& wallpaperShown() const;
+    const std::vector<std::wstring>& wallpaperList() const;
+    void watchWallpaper();
+    void wallpaperChanged(std::wstring path);
+    int wallpaperPaneHeight() const;
+    SIZE wallpaperPanelSize() const;
+    void wallpaperWidgets();
+    void closeWallpapers(const WallpaperPane& pane);
+    void refreshWallpapers(bool settled);
+    void nameWallpapers();
+    void showWallpaper();
+    void layoutWallpaperPanel(int w,int h);
+    TileGrid wallpaperGrid() const;
+    RECT wallpaperTile(size_t at) const;
+    RECT wallpaperCommandArea(size_t at,bool star) const;
+    int activeWallpaper() const;
+    void layoutWallpapers();
+    void placeWallpaperCommands();
+    void scrollWallpapers(int to);
+    void updateWallpaperHover();
+    void hoverWallpaper(int next);
+    void saveWallpapers();
+    void useWallpaper(size_t at);
+    void toggleFavorite(size_t at);
+    void forgetWallpaper(size_t at);
+    bool wallpaperCommand(int id);
+    void wallpaperMenu(size_t at,POINT where);
+    bool wallpaperKey(const MSG& msg);
+    void drawWallpaperPanel(HDC dc,RECT area);
+    bool drawWallpaperButton(const ButtonPaint& paint);
+    void drawWallpaperTile(HDC dc,RECT r,size_t at);
+    void paintWallpapers(HDC dc);
+    static LRESULT CALLBACK wallpaperPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK wallpaperPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();

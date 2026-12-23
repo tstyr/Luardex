@@ -1,4 +1,5 @@
 #include "update/process_platform.h"
+#include "update/health_deadline.h"
 #include "app/lifetime.h"
 #include <windows.h>
 #include <bcrypt.h>
@@ -55,12 +56,6 @@ HWND windowOf(DWORD process, const std::wstring& windowClass) {
     }
     return nullptr;
 }
-}
-std::wstring healthEventName(const std::wstring& token) { return L"Local\\Luardex.Health." + token; }
-bool healthToken(const std::wstring& token) {
-    return token.size() == 32 && std::all_of(token.begin(), token.end(), [](wchar_t c) {
-        return (c >= L'0' && c <= L'9') || (c >= L'a' && c <= L'f');
-    });
 }
 void appendArgument(std::wstring& command, const std::wstring& argument) {
     if (!command.empty()) command += L' ';
@@ -143,16 +138,20 @@ bool ProcessPlatform::probe(const fs::path& program, std::wstring& error) {
     if (!start(program, arguments, child)) { error = L"起動できません"; return false; }
     Handle process{child.hProcess}, thread{child.hThread};
     HANDLE wait[]{healthy.value, process.value};
+    const HealthDeadline deadline{GetTickCount64() + options_.healthTimeout};
     const DWORD result = WaitForMultipleObjects(2, wait, FALSE, options_.healthTimeout);
     bool ok = result == WAIT_OBJECT_0 && WaitForSingleObject(process.value, 0) == WAIT_TIMEOUT;
     if (ok && !options_.windowClass.empty()) {
         // The signal says start-up finished; this says the window still answers.
         const HWND window = windowOf(child.dwProcessId, options_.windowClass);
+        const DWORD timeout = deadline.replyTimeout(GetTickCount64());
         DWORD_PTR reply{};
-        ok = window && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 5000, &reply);
+        ok = window && timeout && SendMessageTimeoutW(window, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, timeout, &reply);
     }
-    if (ok) return true;
-    error = result == WAIT_TIMEOUT ? L"起動の確認が時間内にありませんでした" : L"起動の途中で終了したか、応答がありません";
+    const auto finished = GetTickCount64();
+    if (ok && deadline.onTime(finished)) return true;
+    error = result == WAIT_TIMEOUT || finished >= deadline.end
+        ? L"起動の確認が時間内にありませんでした" : L"起動の途中で終了したか、応答がありません";
     // This process is one this run started, and it is being given up. Its guard restores the taskbar.
     const HWND window = windowOf(child.dwProcessId, options_.windowClass);
     if (window) PostMessageW(window, WM_CLOSE, 0, 0);

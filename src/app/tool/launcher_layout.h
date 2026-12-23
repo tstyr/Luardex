@@ -1,12 +1,18 @@
 #pragma once
 
 #include "core/common.h"
+#include <array>
 #include <cmath>
 #include <optional>
 
 namespace dx::launcher {
 enum class Filter { all, folders, favorites, recent };
 enum class Order { name, recent, favorites, frequent };
+// The words for the settings that offer a choice, in the order of their values.
+inline constexpr std::array<const wchar_t*,4> orderNames{L"名前順", L"最近使用順", L"お気に入り順", L"使用頻度順"};
+inline constexpr std::array<const wchar_t*,3> densityNames{L"詰める", L"標準", L"ゆったり"}, positionNames{L"上", L"中央", L"下"};
+// The least width of a tile for each density, in DIP.
+inline constexpr std::array<int,3> tileWidths{92, 104, 124};
 // The sections of the list of apps; each has a heading that folds it.
 enum SectionKind { sectionPinned, sectionFrequent, sectionRecent, sectionAll, sectionKinds };
 

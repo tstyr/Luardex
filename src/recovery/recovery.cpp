@@ -85,7 +85,7 @@ bool tuckedAway(HWND window) {
         taskbarTucked(bounds, monitor.rcMonitor, 6);
 }
 // Every show is requested before one shared wait, so a stalled tray neither stops nor delays the others.
-std::vector<HWND> reveal(const std::vector<HWND>& windows) {
+std::vector<HWND> reveal(const std::vector<HWND>& windows, bool wait) {
     std::vector<HWND> requested, hidden;
     for (HWND window : windows) {
         // An earlier asynchronous hide may still be queued while the window appears visible.
@@ -93,7 +93,7 @@ std::vector<HWND> reveal(const std::vector<HWND>& windows) {
         else if (IsWindow(window)) hidden.push_back(window);
     }
     const auto waiting = [](HWND window) { return IsWindow(window) && !IsWindowVisible(window); };
-    for (int i=0;i<80&&std::any_of(requested.begin(), requested.end(), waiting);++i) Sleep(25);
+    for (int i=0;wait&&i<80&&std::any_of(requested.begin(), requested.end(), waiting);++i) Sleep(25);
     for (HWND window : requested) if (waiting(window)) hidden.push_back(window);
     return hidden;
 }
@@ -103,12 +103,13 @@ bool taskbarVisible() {
     return std::any_of(windows.begin(), windows.end(), [](HWND hwnd) { return IsWindowVisible(hwnd); });
 }
 namespace {
-bool restoreTrays(bool explicitlyRequested) {
+bool restoreTrays(bool explicitlyRequested, bool wait) {
     const auto path = journal();
     // Without a journal location nothing can have been hidden through it.
     const auto contents = path.empty() ? Journal{JournalStatus::missing, {}} : readJournal(path);
     if (contents.status == JournalStatus::unreadable) log(L"Taskbar journal unreadable; kept");
-    const auto result = restoreJournal(contents, explicitlyRequested, {stillRecorded, trays, reveal});
+    const auto result = restoreJournal(contents, explicitlyRequested,
+        {stillRecorded, trays, [wait](const auto& windows) { return reveal(windows, wait); }});
     if (explicitlyRequested && result.revealed) log(L"Taskbar shown by explicit recovery");
     if (contents.status == JournalStatus::corrupt && result.action == JournalAction::keep) log(L"Taskbar journal corrupt; kept");
     if (result.action == JournalAction::keep) return result.restored;
@@ -121,16 +122,23 @@ bool restoreTrays(bool explicitlyRequested) {
     log(settled ? L"Damaged taskbar journal quarantined" : L"Damaged taskbar journal could not be renamed");
     return result.restored;
 }
-}
-bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace) {
+TaskbarResult restoreOnce(bool explicitlyRequested, DWORD lockWait, bool wait) {
     JournalLock lock(lockWait);
-    if (!lock.locked) return false;
+    if (!lock.locked) return {};
     // The trays first: showing them does not wait for Explorer, changing the bar state does.
-    const bool shown = restoreTrays(explicitlyRequested);
+    const bool shown = restoreTrays(explicitlyRequested, wait);
     const auto path = barStateFile();
     const bool space = path.empty() || restoreBarState(path, {barState, setBarState});
     if (!space) log(L"Taskbar auto-hide state not restored; kept");
-    return shown && (space || !requireSpace);
+    return {shown, space};
+}
+}
+TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
+    return restoreOnce(explicitlyRequested, 0, false);
+}
+bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace) {
+    const auto result = restoreOnce(explicitlyRequested, lockWait, true);
+    return result.shown && (result.space || !requireSpace);
 }
 ShellSnapshot shellSnapshot() {
     ShellSnapshot result;

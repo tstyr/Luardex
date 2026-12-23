@@ -13,6 +13,9 @@ struct ReadRecord {
     Record values;
 };
 ReadRecord readRecord(const std::filesystem::path& path);
+inline constexpr size_t recordLimit = 64 * 1024;
+// What bytes that were already read hold: present or damaged.
+ReadRecord parseRecord(const std::string& bytes);
 bool writeRecord(const std::filesystem::path& path, const Record& values);
 
 // An installed copy. Programs live in one directory per version and are never overwritten in place;
@@ -35,6 +38,8 @@ struct Installation {
 // nullopt unless both names are versions that can be directory names.
 std::optional<Installation> readInstallation(const Layout& layout);
 bool writeInstallation(const Layout& layout, const Installation& installation);
+// A normal launch could let the user edit settings that the next recovery overwrites.
+bool settingsRestorePending(const Layout& layout, bool healthProbe = false);
 // A version written the way its directory is named: SemVer without 'v' or build metadata.
 bool versionName(const std::wstring& name);
 // <root> for a program at <root>\versions\<version>\name.exe that has an install.state; else nullopt.

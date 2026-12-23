@@ -6,6 +6,7 @@ HWND App::window(const wchar_t* cls,const wchar_t* title,DWORD style,DWORD ex,in
 }
 
 HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x,int y,int w,int h,DWORD style,bool visible) {
+    if(!lstrcmpiW(cls,TRACKBAR_CLASSW))style=sliderStyle(style);
     auto control=CreateWindowExW(0,cls,value,WS_CHILD|(visible?WS_VISIBLE:0)|style,p(x),p(y),p(w),p(h),parent,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance(),nullptr);
     if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
@@ -30,8 +31,8 @@ HICON App::icon(const std::wstring& path) {
 bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
-    // The control centre overview shows hover as a plate (updateControlHover).
-    if(parent==dropdown)return panel!=Panel::media&&panel!=Panel::control;
+    // The control centre overview and the media panel show hover as a plate (updateControlHover).
+    if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||mixerPage()||listPage());
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }
@@ -39,6 +40,8 @@ bool App::tracksButtonHover(HWND target) const {
 LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_GETOBJECT)
+        if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
     if(GetParent(hwnd)==app.dock) {
         if(msg==WM_MOUSEMOVE){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
@@ -73,7 +76,7 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,buttonSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
-    if((msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE)&&GetParent(hwnd)==app.dropdown&&app.controlOverview()){
+    if((msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE)&&GetParent(hwnd)==app.dropdown&&app.plateHover()){
         if(msg==WM_MOUSEMOVE){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
             TrackMouseEvent(&tracking);
@@ -177,6 +180,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     const bool settings=GetParent(hwnd)==app.settingsBody.window;
     auto& motion=app.settingsSliderSlide;
     const bool stepped=settings&&(msg==WM_MOUSEWHEEL||msg==WM_KEYDOWN)&&GetCapture()!=hwnd;
+    if(msg==WM_GETOBJECT)if(const auto answer=answerSlider(hwnd,w,l))return *answer;
     const auto position=[&]{return static_cast<int>(SendMessageW(hwnd,TBM_GETPOS,0,0));};
     const int before=stepped?position():0;
     if(motion.window==hwnd&&(msg==WM_NCDESTROY||msg==TBM_SETPOS||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONDBLCLK)){
@@ -213,6 +217,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     }
     if(msg==WM_NCDESTROY){
         if(app.sliderDrag.window==hwnd)app.sliderDrag={};
+        nameControl(hwnd,{});
         RemoveWindowSubclass(hwnd,sliderSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     }
@@ -284,7 +289,7 @@ LRESULT CALLBACK App::scrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         }
         return 0;
     }
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,scrollSkin,key);
+    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,scrollSkin,key);}
     const auto result=DefSubclassProc(hwnd,msg,w,l);
     if(msg==LB_ADDSTRING||msg==LB_RESETCONTENT||msg==WM_SIZE)ShowScrollBar(hwnd,SB_VERT,FALSE);
     return result;
@@ -357,7 +362,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
         (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
-    ui::fill(dc,r,onTool&&toolType==Tool::apps?launcherBackground():background);
+    ui::fill(dc,r,onTool&&toolType!=Tool::settings?launcherBackground():background);
     if (onBar && id == imeIndicatorId) {
         ui::label(dc, caption, r, font, c.quiet, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
         return;

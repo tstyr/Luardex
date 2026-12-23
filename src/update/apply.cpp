@@ -1,6 +1,8 @@
 #include "update/apply.h"
 #include "core/storage.h"
 #include "update/files.h"
+#include "update/signature.h"
+#include <algorithm>
 #include <windows.h>
 #include <winrt/Windows.Data.Json.h>
 
@@ -20,6 +22,7 @@ bool write(const Layout& layout, const Transaction& transaction) {
         {{"from", transaction.from}, {"to", transaction.to}, {"step", steps[static_cast<size_t>(transaction.step)]},
          {"manual", transaction.manual ? L"1" : L"0"}, {"ran", transaction.ran ? L"1" : L"0"},
          {"earlier", transaction.earlier}, {"error", transaction.error},
+         {"indexed", transaction.indexed ? L"1" : L"0"},
          {"profile", transaction.development ? L"development" : L"product"}});
 }
 // A record that the next start depends on: a brief hold by another program is waited out.
@@ -31,32 +34,99 @@ bool writeDurably(const Layout& layout, const Transaction& transaction) {
     log(L"Update: the transaction record could not be written");
     return false;
 }
-bool copySetting(const fs::path& from, const fs::path& to) {
-    if (!fileExists(from)) return true;
-    if (isReparsePoint(from) || isReparsePoint(to.parent_path()) || !makeDirectories(to.parent_path())) return false;
-    const auto bytes = readSmallFile(from, 4 * 1024 * 1024);
-    return bytes && atomicWrite(to, *bytes);
-}
-bool copySettings(const fs::path& from, const fs::path& to) {
-    bool ok = true;
-    for (const auto* name : settingFiles) ok = copySetting(from / name, to / name) && ok;
-    for (const auto* folder : settingFolders) {
-        std::error_code error;
-        if (!fs::is_directory(from / folder, error) || isReparsePoint(from / folder)) continue;
-        for (const auto& entry : fs::directory_iterator(from / folder, error))
-            if (entry.path().extension() == L".json")
-                ok = copySetting(entry.path(), to / folder / entry.path().filename()) && ok;
-        ok = ok && !error;
+constexpr wchar_t inventory[] = L"snapshot.index";
+constexpr size_t settingLimit = 4 * 1024 * 1024;
+using Settings = std::vector<fs::path>;
+
+// Enumerate only known settings. Never use a path supplied by the inventory for a read or write.
+// unavailable is set when a failure is a matter of access, not of what is there.
+std::optional<Settings> settingsIn(const fs::path& folder, bool* unavailable = nullptr) {
+    Settings files;
+    std::error_code error;
+    const auto inaccessible = [&]() -> std::optional<Settings> {
+        if (unavailable) *unavailable = true;
+        return std::nullopt;
+    };
+    for (const auto* name : settingFiles) {
+        if (fs::exists(folder / name, error)) files.emplace_back(name);
+        if (error) return inaccessible();
     }
-    return ok;
+    for (const auto* name : settingFolders) {
+        const auto path = folder / name;
+        if (isReparsePoint(path)) return std::nullopt;
+        if (!fs::exists(path, error) && !error) continue;
+        if (error) return inaccessible();
+        for (fs::directory_iterator it(path, error), end; !error && it != end; it.increment(error))
+            if (it->path().extension() == L".json") files.push_back(fs::path(name) / it->path().filename());
+        if (error) return inaccessible();
+    }
+    std::sort(files.begin(), files.end());
+    return files;
+}
+// Snapshot creation records every file actually copied. A valid empty snapshot has just a header.
+// On recovery, check the entire source before writing the first live setting.
+std::optional<std::string> indexSettings(const fs::path& from, const Settings& files, const fs::path& saveTo = {},
+    bool* unavailable = nullptr) {
+    std::string index = "luardex-snapshot 1\n";
+    for (const auto& file : files) {
+        const auto name = utf8(file.generic_wstring());
+        if (name.empty() || !noReparsePoints(from, from / file)) return std::nullopt;
+        std::string bytes;
+        const auto read = readFile(from / file, settingLimit, bytes);
+        const auto hash = read == FileRead::ok ? sha256Hex(bytes) : std::wstring{};
+        if (hash.empty()) {
+            if (unavailable && (read == FileRead::ok || read == FileRead::unavailable)) *unavailable = true;
+            return std::nullopt;
+        }
+        index += utf8(hash) + " " + name + "\n";
+        if (index.size() > settingLimit) return std::nullopt;
+        if (!saveTo.empty() && (!makeDirectories((saveTo / file).parent_path()) ||
+                !atomicWrite(saveTo / file, bytes))) return std::nullopt;
+    }
+    return index;
+}
+std::optional<Settings> verifySnapshot(const Layout& layout, const fs::path& folder, bool indexed,
+    bool* unavailable = nullptr) {
+    std::error_code error;
+    const auto inaccessible = [&]() -> std::optional<Settings> {
+        if (unavailable) *unavailable = true;
+        return std::nullopt;
+    };
+    if (!noReparsePoints(layout.root, folder / inventory)) return std::nullopt;
+    if (!fs::is_directory(folder, error))
+        return error && error != std::errc::no_such_file_or_directory ? inaccessible() : std::nullopt;
+    auto files = settingsIn(folder, unavailable);
+    if (!files) return std::nullopt;
+    const auto actual = indexSettings(folder, *files, {}, unavailable);
+    if (!actual) return std::nullopt;
+    if (indexed || fs::exists(folder / inventory, error)) {
+        std::string recorded;
+        const auto read = readFile(folder / inventory, settingLimit, recorded);
+        if (read == FileRead::unavailable) return inaccessible();
+        if (read != FileRead::ok || recorded != *actual) return std::nullopt;
+    } else if (error) return inaccessible();
+    return files;
+}
+bool copySettings(const fs::path& from, const fs::path& to, const Settings& files) {
+    for (const auto& file : files) {
+        if (!noReparsePoints(from, from / file) || !noReparsePoints(to, to / file) ||
+            !makeDirectories((to / file).parent_path())) return false;
+        const auto bytes = readSmallFile(from / file, settingLimit);
+        if (!bytes || !atomicWrite(to / file, *bytes)) return false;
+    }
+    return true;
 }
 bool takeSnapshot(const Environment& environment, const std::wstring& name) {
     return snapshotSettings(environment.layout, environment.data, name);
 }
-bool restoreSnapshot(const Environment& environment, const std::wstring& name) {
-    const auto folder = environment.layout.snapshots() / name;
-    std::error_code error;
-    return !fs::is_directory(folder, error) || copySettings(folder, environment.data);
+// The copy that undoing a transaction puts back.
+fs::path restoreFolder(const Layout& layout, const Transaction& transaction) {
+    return layout.snapshots() / (transaction.manual ? beforeRollback : transaction.to);
+}
+bool restoreSnapshot(const Environment& environment, const Transaction& transaction) {
+    const auto folder = restoreFolder(environment.layout, transaction);
+    const auto files = verifySnapshot(environment.layout, folder, transaction.indexed);
+    return files && copySettings(folder, environment.data, *files);
 }
 double settingsSchema(const fs::path& file) {
     const auto bytes = readSmallFile(file, 4 * 1024 * 1024);
@@ -138,10 +208,10 @@ struct Run {
             return refuse(L"戻す先の版が壊れています。インストーラーの修復を実行してください");
         }
         // Only a version that ran can have changed them; the snapshot of one that did not may be stale.
-        if (transaction.ran && !restoreSnapshot(environment, transaction.manual ? beforeRollback : transaction.to)) {
+        if (transaction.ran && !restoreSnapshot(environment, transaction)) {
             // Left unfinished, with the copy intact, for a later run to try again.
             log(L"Update: settings snapshot could not be restored");
-            return refuse(L"設定を元に戻せません。空き容量と設定ファイルを確認してください");
+            return refuse(L"設定を元に戻せません。控えの欠落、ファイルの使用状況と空き容量を確認してください");
         }
         const bool discard = !transaction.manual && transaction.to != transaction.from;
         Installation installation{transaction.from, transaction.earlier};
@@ -149,10 +219,13 @@ struct Run {
         if (!writeInstallation(layout, installation)) return refuse(L"現在の版を記録できません");
         // The settings are back: repeating this must not put the copy over what changes from now on.
         transaction.ran = false;
-        writeDurably(layout, transaction);
+        if (!writeDurably(layout, transaction))
+            return refuse(L"設定の復元を記録できません。ファイルを閉じてから起動し直してください");
+        reach(environment.fault, "rollback-final");
         if (discard) removeTree(layout.version(transaction.to));
         transaction.step = Step::failed;
-        writeDurably(layout, transaction);
+        if (!writeDurably(layout, transaction))
+            return refuse(L"復旧の完了を記録できません。起動し直してください");
         if (launch) platform.launch(program(layout, transaction.from));
         return finish(State::failed, reason);
     }
@@ -191,21 +264,33 @@ struct Run {
 }
 bool snapshotSettings(const Layout& layout, const fs::path& data, const std::wstring& name) {
     const auto folder = layout.snapshots() / name;
-    return noReparsePoints(layout.root, folder) && removeTree(folder) && makeDirectories(folder) &&
-        copySettings(data, folder);
+    const auto files = settingsIn(data);
+    if (!files || !noReparsePoints(layout.root, folder) || !removeTree(folder) || !makeDirectories(folder)) return false;
+    const auto index = indexSettings(data, *files, folder);
+    return index && atomicWrite(folder / inventory, *index);
+}
+SnapshotState rollbackSnapshot(const Layout& layout, const Transaction& transaction) {
+    bool unavailable = false;
+    if (verifySnapshot(layout, restoreFolder(layout, transaction), transaction.indexed, &unavailable))
+        return SnapshotState::usable;
+    return unavailable ? SnapshotState::unavailable : SnapshotState::damaged;
 }
 std::optional<Transaction> readTransaction(const Layout& layout) {
     const auto record = readRecord(layout.transactionState());
     if (record.state != RecordState::present) return std::nullopt;
+    return parseTransaction(record.values);
+}
+std::optional<Transaction> parseTransaction(const Record& values) {
     const auto value = [&](const char* key) {
-        const auto found = record.values.find(key);
-        return found == record.values.end() ? std::wstring{} : found->second;
+        const auto found = values.find(key);
+        return found == values.end() ? std::wstring{} : found->second;
     };
     Transaction transaction;
     transaction.from = value("from");
     transaction.to = value("to");
     transaction.manual = value("manual") == L"1";
     transaction.ran = value("ran") == L"1";
+    transaction.indexed = value("indexed") == L"1";
     transaction.earlier = value("earlier");
     transaction.development = value("profile") == L"development";
     transaction.error = value("error");
@@ -249,6 +334,7 @@ Status applyUpdate(Environment& environment, Platform& platform) {
     if (!platform.stop(error)) return run.abandon(transaction, error);
     if (!takeSnapshot(environment, to))
         return run.abandon(transaction, L"設定の控えを作れないため中止しました");
+    transaction.indexed = true;
     reach(environment.fault, "snapshot");
     const auto target = layout.version(to);
     if (!makeDirectories(layout.versions()) || !noReparsePoints(layout.root, target) || !removeTree(target) ||
@@ -279,15 +365,22 @@ Status rollbackUpdate(Environment& environment, Platform& platform) {
     // For the case that the older version does not start, and for the user to recover newer settings from.
     if (!takeSnapshot(environment, beforeRollback))
         return run.abandon(transaction, L"設定の控えを作れないため中止しました");
+    transaction.indexed = true;
     // Settings stay as they are, unless the version returned to could not read them: then the copy
     // taken before the update goes back.
     const auto before = layout.snapshots() / transaction.from;
-    const auto oldSchema = settingsSchema(before / L"settings.json");
+    std::error_code code;
+    std::optional<Settings> files;
+    const bool present = fs::exists(before, code);
+    if (present) files = verifySnapshot(layout, before, false);
+    if (code || (present && !files))
+        return run.abandon(transaction, L"更新前の設定の控えを確認できないため中止しました");
+    const auto oldSchema = files ? settingsSchema(before / L"settings.json") : 0;
     if (oldSchema && settingsSchema(environment.data / L"settings.json") > oldSchema) {
         // Recorded before the live settings are touched, so that a cut here puts them back.
         transaction.ran = true;
         if (!write(layout, transaction)) return run.abandon(transaction, L"更新の記録を書けないため中止しました");
-        if (!copySettings(before, environment.data))
+        if (!files || !copySettings(before, environment.data, *files))
             return run.undo(transaction, L"設定を戻せないため中止しました", true);
         reach(environment.fault, "restored");
     }

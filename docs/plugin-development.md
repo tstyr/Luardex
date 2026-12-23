@@ -8,13 +8,17 @@
 LuardexPluginTool.exe validate --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --json
 LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+LuardexPluginTool.exe pack --plugin-dir .\dist --out .\sample.luardex-plugin --json
+LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 ```
+
+`pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
 | 2 | 引数が不正 |
-| 3 | manifest、entry、API またはアプリの表示先が不適合 |
+| 3 | manifest、entry、API またはアプリの表示先が不適合。`pack` と `inspect` ではパッケージの拒否 |
 | 4 | 実行検証に失敗 |
 
 `validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render（`topbar` がある場合）、宣言したウィジェットの描画、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
@@ -86,7 +90,23 @@ plugin.search = [&](std::wstring_view query) {
 plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wstring(id)); };
 ```
 
+語は、検索ウィンドウとアプリ一覧（ランチャー）の入力欄の両方から届きます。送る条件は[仕様](plugin-protocol.md#ランチャー検索)にあります。
+
 `search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
+
+### クイックアクション
+
+manifest の `quickActions` に ID と名前を書き、`quickAction` で実行します。[公開契約](plugin-protocol.md#クイックアクション)
+
+```cpp
+plugin.quickAction = [&](std::wstring_view id) {
+    if (id != L"reset") return luardex::ActionResult{false, L"この操作はありません"};
+    counter = 0;
+    return luardex::ActionResult{true, L"戻しました"};
+};
+```
+
+3 秒以内に返してください。CLI の `smoke --quick-action reset` は 1 回実行して結果を表示します（指定しなければ実行しません）。
 
 ### バックグラウンドで状態を更新する例
 

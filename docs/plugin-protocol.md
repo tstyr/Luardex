@@ -20,7 +20,12 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | ウィジェット | `contributes: ["widget"]` と `widgets` 定義 | render / action / widget.shown / widget.hidden | 設定で置いたものをデスクトップに表示・操作対応 |
 | テーマ | `permissions: ["events:theme"]` | theme.changed | 初回描画前と変更時 |
 | 個別設定 | `settings` 定義 | settings.changed | 初回描画前と保存後 |
-| メディア・ウィンドウ | `events:media`、`events:window` | 低レベルの event の権限を認識 | 配送なし |
+| メディア | `permissions: ["events:media"]` | media.changed | 起動後と変化時（毎秒 4 回まで） |
+| 前面のアプリ | `permissions: ["events:window"]` | window.foreground | 起動後と切り替え時（毎秒 4 回まで） |
+| 電源とスリープ | `permissions: ["events:power"]` | power.changed | 起動後と変化時（毎秒 4 回まで） |
+| 画面の構成 | `permissions: ["events:display"]` | display.changed | 起動後と変化時（毎秒 4 回まで） |
+| ネットワーク | `permissions: ["events:network"]` | network.changed | 起動後と変化時（毎秒 4 回まで） |
+| 開いているアプリ | `permissions: ["events:apps"]` | apps.changed | 起動後と一覧の変化時（毎秒 4 回まで） |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -32,7 +37,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -62,6 +67,7 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | ホスト → 個体 | render（ウィジェット） | 要求 | `{target:"widget",widget,settings?}` → `{view}`。画面に出ている間だけ。操作の action は `{id,widget,value?,item?}` |
 | ホスト → 個体 | widget.shown、widget.hidden | 通知 | `{widget}` |
 | ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |
+| ホスト → 個体 | quickAction | 要求 | `{id}` → `{ok?,message?}`。manifest で宣言したクイックアクションが選ばれたとき |
 | ホスト → 個体 | shutdown | 通知 | 終了要求 |
 | 個体 → ホスト | invalidate | 通知 | 描画更新を要求 |
 | 個体 → ホスト | log | 通知 | `{message}`。文字列 |
@@ -186,7 +192,7 @@ C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, s
 
 ## ランチャー検索
 
-`contributes` に `search` を宣言し、`permissions` に `launcher:query` を書きます。2 つは組で、片方だけの manifest は拒否します。有効化の確認画面には、入力した語がこのプラグインへ渡ることを表示します。`search` を足した版は、もう一度確認します。`features` に `search` がある本体で使えます。全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。
+`contributes` に `search` を宣言し、`permissions` に `launcher:query` を書きます。2 つは組で、片方だけの manifest は拒否します。有効化の確認画面には、入力した語がこのプラグインへ渡ることを表示します。`search` を足した版は、もう一度確認します。確認画面にアプリ一覧の入力欄を書いていなかった版で得た承認も使えないので、オフにしてからオンにして確認し直します。`features` に `search` がある本体で使えます。全体の例は [sdk/templates/cpp-search](../sdk/templates/cpp-search/README.md) です。
 
 | 向き | 名前 | params / result |
 | --- | --- | --- |
@@ -204,16 +210,38 @@ result の形は [search.schema.json](../sdk/schemas/search.schema.json) です�
 | `category` | 省略可。32 以内 |
 | `glyph` | 省略可。Windows のアイコンフォントの 1 文字（U+E000〜U+F8FF） |
 
-- 本体は、検索欄の入力が 125 ms 止まった後の語を送ります。空白だけの語と 256 UTF-16 コード単位を超える語は送りません。IME の変換中の文字は送らず、変換が終わってから送ります。アプリ一覧（グリッド）の絞り込みの語は送りません。
+- 本体は、検索欄の入力が 125 ms 止まった後の語を送ります。空白だけの語と 256 UTF-16 コード単位を超える語は送りません。IME の変換中の文字は送らず、変換が終わってから送ります。アプリ一覧（ランチャー）の入力欄の語も、同じ条件で送ります。フォルダーの中を検索しているときと、表示する項目を絞り込んでいるときは送りません。入力を消したとき、一覧を閉じたときは、返事を待っている問い合わせを `search.cancel` し、後から届いた古い結果は使いません。
 - 1 つのプラグインへの問い合わせは同時に 1 件です。返事を待つ間に語が変わった場合は、`search.cancel` を送り、返事の後で最新の語だけを送ります。
 - 500 ms 以内に返らない結果は捨てます。この問い合わせではプラグインを停止しません。ただし C++ SDK は要求を 1 つずつ処理するため、`search` が長くかかると、その間に届いた描画の要求が期限を超えて停止することがあります。
 - 結果が 9 件以上、または形が違う場合は、そのプラグインを停止して理由を持ちます。RPC のエラー応答は「候補なし」として扱い、停止しません。
-- 本体は結果を組み込みの候補（アプリ、設定、ファイル）の後ろに、全プラグインの合計 16 件まで並べます。プラグイン名、分類、説明を 2 行目に表示します。
+- 本体は結果を組み込みの候補（アプリ、設定、ファイル）の後ろに、全プラグインの合計 16 件まで並べます。プラグイン名、分類、説明は、検索ウィンドウでは 2 行目、ランチャーでは行の右側に表示します。
 - 結果の選択で本体が何かを起動することはありません。表示中の結果の id を `search.activate` で知らせ、ランチャーを閉じます。
 - 本体は入力した語を記録しません。プラグインも、記録、保存、外部への送信をしないでください。プロセス分離はサンドボックスではないため、本体はこれを強制できません。
 - 有効にした検索のプラグインは、ランチャーを閉じている間もプロセスとして動いています。閉じている間は何も送りません。
 
 C++ SDK では `search(query)` が `luardex::Results` を返し、`activate(id)` で選ばれた結果を受け取ります。
+
+## クイックアクション
+
+何も描かずに「押して実行する」操作を、manifest の `quickActions` に 4 件まで宣言できます。
+
+```json
+"quickActions": [{"id":"reset","label":"タイマーを最初から","description":"残り時間を戻します","glyph":"\uE72C"}]
+```
+
+| キー | 内容 |
+| --- | --- |
+| `id` | ボタン ID と同じ形式で、プラグイン内で一意 |
+| `label` | 必須。32 UTF-16 コード単位まで。本体がプラグイン名と一緒に表示します |
+| `description` | 省略可。128 まで |
+| `glyph` | 省略可。Windows のアイコンフォントの 1 文字（U+E000～U+F8FF） |
+
+- 表示するのは有効で承認済みのプラグインのものだけです。`label` は有効化の確認画面に出て、`id` と `label` は承認の記録に入ります。変えた場合は確認し直します。
+- 現在の本体はランチャーの検索に出します。照合は本体が行い、入力した語はプラグインに渡しません（`launcher:query` は不要です）。コントロールセンターにも最大 4 件をカードで出し、残りは「すべて表示」の一覧に並べます。
+- 選ばれると `quickAction {id}` を送ります。`ok` は省略すると成功、`message` は結果の 1 行（改行と制御文字は空白にし、200 まで）です。3 秒以内に応答しないと個体を停止します。RPC の error を返した場合は「実行できませんでした」と表示し、個体は続けます。
+- 本体がコマンドやファイルを実行することはありません。manifest が持つのは表示する文字と ID だけです。
+- クイックアクションだけのプラグイン（`topbar`、`widget` の定義、`search` のいずれもない）は、有効にしても起動せず、選ばれたときに起動して、30 秒使われなければ終了します。残す状態はファイルに保存してください。
+- `features` に `quick-actions` がない本体は読み飛ばします。必要な場合は `requires` に書きます。
 
 ## 実行管理
 
@@ -233,6 +261,28 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | --- | --- |
 | `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB` |
 | `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
+| `media.changed` | `state`（`playing`、`paused`、`none`）、`title`、`artist`（各 200 UTF-16 コード単位まで。`none` のときは空） |
+| `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |
+| `network.changed` | `connectivity`（`none`、`local`、`constrained`、`internet`、`unknown`）、`metered`（従量制、上限超過、ローミング） |
+| `apps.changed` | `apps`。実行ファイル名の配列。名前順で重複はなく、64 件まで（各 128 UTF-16 コード単位まで） |
+| `power.changed` | `source`（`ac`、`battery`、`unknown`）、`percent`（0～100。バッテリーがないか読めないときは省略）、`resumes`（本体の起動後にスリープから復帰した回数） |
+| `display.changed` | `count`（画面の数）、`width` と `height`（主画面のピクセル数）、`scale`（主画面の拡大率、%） |
+
+`power.changed` と `display.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。スリープに入る通知は、止まる前に届くとは限らないため送りません。`resumes` が増えたら、復帰があったことになります。この 2 つの後も本体から render は要求しないので、表示を変える場合はプラグインが `invalidate` を送ります。画面の名前や配置は渡しません。古い本体は送らないので、必要な場合は `requires` に `power-events` や `display-events` を書きます。
+
+`network.changed` と `apps.changed` も、権限を宣言した個体にだけ、最新の 1 件を毎秒 4 回まで送ります。本体は、宣言した個体が動いている間だけ値を持ち、ネットワークの変化の通知もその間だけ Windows に求めます。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- ネットワークの名前、アダプター、アドレスは渡しません。
+- `apps` は、切り替えられるウィンドウを持つアプリの実行ファイル名の一覧です。最小化中と別の仮想デスクトップも含み、ウィンドウの題名、フォルダー、プロセス ID は渡しません。これは利用者が何を使っているかを示す情報です。
+- アプリの開始と終了は、前後の一覧の差で分かります。ウィンドウを持たないプロセスは含みません。ウィンドウの変化が落ち着いてから調べるため、短い間に開いて閉じたアプリは届かないことがあります。閉じたアプリが、次のウィンドウの変化まで一覧に残ることもあります。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
+- 古い本体は送りません。必要な場合は `requires` に `network-events` や `app-events` を書きます。
+
+`media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- 曲名と演者は利用者の情報です。本体は記録や状態の表示に残しません。
+- ウィンドウの題名、フォルダー、ハンドルは渡しません。Luardex 自身の画面が前面になった場合は送らず、直前の値のままです。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
+- これらの権限を宣言したプラグインは、「このバージョンでは送りません」と表示していた版で得た承認を使えません。オフにしてからオンにして確認し直します。
+- 古い本体は送りません。必要な場合は `requires` に `media-events` や `window-events` を書きます。
 
 テーマはアプリの外観設定・OS 追従・壁紙アクセントを解決した結果です。高コントラスト時はホストの文字色を使います。SDK では両方を既存の event callback で受信できます。 [状態 schema](../sdk/schemas/state.schema.json)
 

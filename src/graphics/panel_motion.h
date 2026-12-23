@@ -21,6 +21,12 @@ constexpr PanelPose panelEntrance(bool changingTab) {
     return {panelEntranceOpacity, changingTab ? 0.0 : -6.0, 0.0, 0.0};
 }
 
+// Another page of the same panel: the material stays and only the content comes in.
+constexpr PanelPose pageEntrance() {
+    return {1.0, 0.0, 0.0, 0.0};
+}
+inline constexpr int pageDuration = 160;
+
 // A request for the pose already being approached leaves the movement as it is.
 constexpr bool samePanelTarget(const PanelPose& a, const PanelPose& b) {
     return a.opacity == b.opacity && a.offset == b.offset;

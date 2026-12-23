@@ -9,7 +9,7 @@ constexpr int listHeight=50, gridHeight=96, headingHeight=32, headingGap=8, lett
 constexpr std::uint32_t frequentUses=2;
 constexpr std::array sectionNames{L"お気に入り", L"よく使うアプリ", L"最近使ったアプリ", L"すべてのアプリ"};
 constexpr std::array filters{L"すべて", L"フォルダ", L"お気に入り", L"最近使用"};
-constexpr std::array orders{L"名前順", L"最近使用順", L"お気に入り順", L"使用頻度順"};
+constexpr const auto& orders=launcher::orderNames;
 constexpr wchar_t backTip[]=L"上のフォルダーへ", clearTip[]=L"検索を消去", optionsTip[]=L"並べ替えと絞り込み";
 constexpr wchar_t listTip[]=L"リスト表示に切り替え", gridTip[]=L"グリッド表示に切り替え";
 
@@ -37,10 +37,12 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const auto background=app.launcherBackground();
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,area,background);
+            if(app.gridBarLevel<=0)return;
             const int thickness=app.lp(app.gridScrollHover||app.gridThumbGrab>=0?8:6);
             const int left=(area.right-thickness)/2,top=inset+thumb.top;
-            ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,app.gridThumbGrab>=0?c.accent:
-                ui::mix(background,c.quiet,app.gridScrollHover?.82:.55));
+            const auto face=app.gridThumbGrab>=0?c.accent:ui::mix(background,c.quiet,app.gridScrollHover?.82:.55);
+            ui::card(output,{left,top,left+thickness,top+thumb.length},thickness/2,
+                ui::mix(background,face,ui::ease(app.gridBarLevel)));
         });
         EndPaint(hwnd,&ps);return 0;
     }
@@ -48,6 +50,7 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
         const int y=GET_Y_LPARAM(l)-inset;
         app.gridThumbGrab=y>=thumb.top&&y<thumb.top+thumb.length?y-thumb.top:thumb.length/2;
         SetCapture(hwnd);
+        app.showGridBar();
         app.scrollGrid(app.gridLayout.offsetAt(y-app.gridThumbGrab,track,minimum),false);
         InvalidateRect(hwnd,nullptr,FALSE);return 0;
     }
@@ -56,15 +59,15 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
             app.scrollGrid(app.gridLayout.offsetAt(GET_Y_LPARAM(l)-inset-app.gridThumbGrab,track,minimum),false);
         else if(!app.gridScrollHover){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};TrackMouseEvent(&tracking);
-            app.gridScrollHover=true;InvalidateRect(hwnd,nullptr,FALSE);
+            app.gridScrollHover=true;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);
         }
         return 0;
     }
-    case WM_MOUSELEAVE:app.gridScrollHover=false;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_MOUSELEAVE:app.gridScrollHover=false;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_LBUTTONUP:case WM_CANCELMODE:
         if(GetCapture()==hwnd)ReleaseCapture();
         return 0;
-    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;InvalidateRect(hwnd,nullptr,FALSE);return 0;
+    case WM_CAPTURECHANGED:app.gridThumbGrab=-1;app.showGridBar();InvalidateRect(hwnd,nullptr,FALSE);return 0;
     case WM_NCDESTROY:RemoveWindowSubclass(hwnd,gridScrollSkin,key);break;
     }
     return DefSubclassProc(hwnd,msg,w,l);
@@ -74,10 +77,146 @@ COLORREF App::launcherBackground() const {
     return palette().base;
 }
 
+// The plate under the pointer (level 1) or under a press (level 2), on top of what lies beneath it. The
+// theme's raised colour is close to the launcher's own surface, where a plate in it cannot be seen.
+COLORREF App::launcherFace(COLORREF under,double level) const {
+    const auto colors=palette();
+    if(highContrast())return level<=launcher::hoverLevel?ui::mix(under,colors.raised,level):
+        ui::mix(colors.raised,colors.hover,level-launcher::hoverLevel);
+    return ui::mix(under,colors.text,level<=launcher::hoverLevel?.065*level:.065+.045*(level-launcher::hoverLevel));
+}
+
 bool App::gridMotionEnabled() const {
     BOOL animations=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     return animations&&cfg.launcherMotion&&!cfg.reduceMotion&&!safe&&!cfg.saver&&!GetSystemMetrics(SM_REMOTESESSION);
+}
+
+// The level of a control on the way to target. Without motion it is the target itself.
+double App::launcherLevel(HWND control,double target) {
+    if(!gridMotionEnabled()){launcherFades.erase(control);return target;}
+    auto found=launcherFades.find(control);
+    if(found==launcherFades.end()){
+        if(target==launcher::restLevel)return target;
+        found=launcherFades.emplace(control,ControlFade{}).first;
+    }
+    auto& fade=found->second;
+    if(fade.target!=target){
+        if(fade.level==fade.target)fade.last=std::chrono::steady_clock::now();
+        fade.target=target;
+        scheduleFrame();
+        if(!frameArmed){launcherFades.erase(found);return target;}
+    }
+    return fade.level;
+}
+
+void App::repaintLauncherControl(HWND control) {
+    if(control!=find){InvalidateRect(control,nullptr,FALSE);return;}
+    const auto field=launcherChrome().field; // The window draws the surface around the edit control.
+    InvalidateRect(tool,&field,FALSE);
+}
+
+// Keeps the list as it looks now on top of it, to fade out once the new one is painted. A second change
+// while it fades keeps what is on screen, so nothing jumps back.
+void App::beginGridFade() {
+    if(!gridViewport||toolClosing||launcherStarted||!IsWindowVisible(gridViewport)||!gridMotionEnabled()){
+        endGridFade();return;
+    }
+    if(!gridFade.capture(gridViewport,0)||!gridFade.show(1)){
+        static bool reported;
+        if(!std::exchange(reported,true))log(L"Launcher transition image unavailable; changing directly");
+        endGridFade();return;
+    }
+    gridFadeStarted.reset();
+    scheduleFrame();
+    if(!frameArmed)endGridFade();
+}
+
+void App::endGridFade() {
+    gridFade.reset();
+    gridFadeStarted.reset();
+}
+
+void App::showGridBar() {
+    if(!gridScroll)return;
+    KillTimer(bar,gridBarTimer);
+    // Where the timer cannot be set the bar stays, which is how it was before it learned to hide.
+    if(!gridBarStays&&!gridScrollHover&&gridThumbGrab<0)SetTimer(bar,gridBarTimer,launcher::scrollBarHoldMs,nullptr);
+    fadeGridBar(1);
+}
+
+void App::fadeGridBar(double target) {
+    if(!gridScroll)return;
+    if(gridBarLevel==gridBarTarget)gridBarFrame=std::chrono::steady_clock::now();
+    gridBarTarget=target;
+    if(gridBarLevel==target)return;
+    if(gridMotionEnabled()){
+        scheduleFrame();
+        if(frameArmed)return;
+    }
+    gridBarLevel=target;
+    InvalidateRect(gridScroll,nullptr,FALSE);
+}
+
+bool App::launcherFading() const {
+    return gridFade.active()||gridBarLevel!=gridBarTarget||
+        std::any_of(launcherFades.begin(),launcherFades.end(),
+            [](const auto& entry){return entry.second.level!=entry.second.target;});
+}
+
+void App::animateLauncherFades() {
+    if(!tool||toolType==Tool::settings)return;
+    const auto now=std::chrono::steady_clock::now();
+    const double speed=motionSpeed*cfg.launcherSpeed/100.;
+    for(auto entry=launcherFades.begin();entry!=launcherFades.end();){
+        auto& fade=entry->second;
+        if(fade.level!=fade.target){
+            const std::chrono::duration<double,std::milli> age=now-std::exchange(fade.last,now);
+            fade.level=launcher::approach(fade.level,fade.target,age.count()*speed);
+            repaintLauncherControl(entry->first);
+        }
+        if(fade.level==launcher::restLevel&&fade.target==launcher::restLevel)entry=launcherFades.erase(entry);
+        else ++entry;
+    }
+    if(gridBarLevel!=gridBarTarget){
+        const std::chrono::duration<double,std::milli> age=now-std::exchange(gridBarFrame,now);
+        gridBarLevel=launcher::fadeBar(gridBarLevel,gridBarTarget,age.count()*speed);
+        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    }
+    if(!gridFade.active())return;
+    if(!gridFadeStarted){
+        // The new list is painted under the image before any of it shows through.
+        RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        gridFadeStarted=std::chrono::steady_clock::now();
+        gridFadeOffset=gridOffset;
+        return;
+    }
+    const std::chrono::duration<double,std::milli> age=now-*gridFadeStarted;
+    const double progress=age.count()*speed/launcher::contentMs;
+    // A list that scrolls on would move under a picture that stays.
+    if(progress>=1||gridOffset!=gridFadeOffset||!gridFade.show(1-ui::ease(progress)))endGridFade();
+}
+
+// Where no further frame can be asked for, everything takes its final look at once.
+void App::finishLauncherFades() {
+    for(auto& [control,fade]:launcherFades){
+        if(fade.level==fade.target)continue;
+        fade.level=fade.target;
+        repaintLauncherControl(control);
+    }
+    if(gridBarLevel!=gridBarTarget){
+        gridBarLevel=gridBarTarget;
+        if(gridScroll)InvalidateRect(gridScroll,nullptr,FALSE);
+    }
+    endGridFade();
+}
+
+void App::stopLauncherFades() {
+    launcherFades.clear();
+    endGridFade();
+    KillTimer(bar,gridBarTimer);
+    gridBarLevel=gridBarTarget=0;
 }
 
 void App::buildSearchField() {
@@ -94,6 +233,7 @@ void App::buildSearchField() {
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         SetWindowTextW(find,latestSearch.c_str());
+        nameControl(find,L"検索");
     }
     add(clearTip,gridClearId);
     if(toolType==Tool::apps){add(optionsTip,gridOptionsId);add(listTip,gridModeId);}
@@ -139,6 +279,14 @@ void App::buildLauncher() {
     buildSearchList();
     indexApps();
     fillResults();
+    // "Always show scroll bars" in the accessibility settings of Windows.
+    DWORD dynamic=1,size=sizeof(dynamic);
+    RegGetValueW(HKEY_CURRENT_USER,L"Control Panel\\Accessibility",L"DynamicScrollbars",RRF_RT_REG_DWORD,
+        nullptr,&dynamic,&size);
+    gridBarStays=!dynamic||highContrast();
+    // It shows when the launcher opens, so that a longer list can be seen to be longer.
+    gridBarLevel=gridBarTarget=1;
+    showGridBar();
 }
 
 std::wstring App::launcherCaption() const {
@@ -187,7 +335,9 @@ void App::positionLauncherHeader() {
     const int editHeight=std::max(lp(18),static_cast<int>(text.tmHeight));
     place(find,chrome.editLeft,chrome.field.top+(height(chrome.field)-editHeight)/2,
         chrome.editRight-chrome.editLeft,editHeight);
-    const auto cue=gridFolders.empty()?std::wstring(L"アプリ、ファイル、設定を検索"):L"「"+gridFolders.back().item.name+L"」内を検索";
+    const auto scope=!gridFolders.empty()?gridFolders.back().item.name:
+        gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
+    const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
     SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
     placeIn(gridOptionsId,chrome.options,!searchVisible());
@@ -221,7 +371,8 @@ void App::positionGrid() {
     const int viewportWidth=gridViewportWidth();
     const int right=chrome.mode.right;
     const int rowHeight=lp(cfg.launcherList?std::max(listHeight,cfg.launcherIcon+14):std::max(gridHeight,cfg.launcherIcon+53));
-    gridLayout=launcher::measure(viewportWidth,viewportHeight,lp(104),rowHeight,gridMatches.size(),cfg.launcherList);
+    gridLayout=launcher::measure(viewportWidth,viewportHeight,lp(launcher::tileWidths[cfg.launcherDensity]),rowHeight,
+        gridMatches.size(),cfg.launcherList);
     for(const auto& section:gridSections)
         gridLayout.sections.push_back({section.first,section.count,gridHeadingHeight(section),
             section.kind==launcher::sectionRecent&&!cfg.launcherList?gridRecentColumns():0,
@@ -257,12 +408,14 @@ void App::positionGrid() {
 }
 
 void App::filterGrid() {
-    if(!gridViewport||!find||appSearch)return;
+    if(!gridViewport||!find||appSearch)return; // The search shows its results in its own list.
     collectGridMatches({});
     gridBindingsDirty=true;
     positionGrid();
 }
 
+// Puts the apps and folders of the folder and filter on screen into gridMatches: all of them, or those a query
+// finds there and below.
 void App::collectGridMatches(const std::wstring& query) {
     if(!launcherUsesRead&&!safe){
         launcherUses=loadLauncherUsage(dataPath());
@@ -299,7 +452,7 @@ void App::collectGridMatches(const std::wstring& query) {
             }
             gridMatches.push_back(item);
         }
-        if(query.empty())gridFolderIcons=folderIconTargets(index.menu);
+        if(query.empty()||gridFolderIcons.empty())gridFolderIcons=folderIconTargets(index.menu);
         if(sectioned&&!gridMatches.empty())buildGridSections(index.menu);
     }
     // The catalog is already ordered by the user's Windows collation. Equal ranks preserve that order.
@@ -332,7 +485,7 @@ void App::buildGridSections(const std::vector<AppItem>& catalog) {
     const auto folded=[&](int kind){return (cfg.launcherCollapsed>>kind&1)!=0;};
     // One row of the grid, a few lines of the list, for the sections that would otherwise grow without end.
     const auto row=cfg.launcherList?size_t{4}:static_cast<size_t>(launcher::measure(
-        gridViewportWidth(),1,lp(104),1,0,false).columns);
+        gridViewportWidth(),1,lp(launcher::tileWidths[cfg.launcherDensity]),1,0,false).columns);
     std::vector<std::wstring> placed; // Shown by a section further up.
     const auto add=[&](int kind,const std::vector<std::wstring>& targets,size_t most){
         std::vector<AppItem> found;
@@ -387,9 +540,9 @@ int App::gridHeadingHeight(const GridSection& section) const {
 }
 
 // Where the button of a section's heading stands in the list: below the gap, above its letter.
-int App::gridHeadingTop(size_t sectionIndex) const {
-    const auto& section=gridSections[sectionIndex];
-    return gridLayout.sectionTop(sectionIndex)+gridHeadingHeight(section)-lp(headingHeight)
+int App::gridHeadingTop(size_t at) const {
+    const auto& section=gridSections[at];
+    return gridLayout.sectionTop(at)+gridHeadingHeight(section)-lp(headingHeight)
         -(section.letter.empty()?0:lp(letterHeight));
 }
 
@@ -438,11 +591,13 @@ void App::drawGridHeading(const DRAWITEMSTRUCT& item) {
     bufferedPaint(item.hDC,item.rcItem,[&](HDC dc){
         const auto colors=palette();
         const auto bounds=item.rcItem;
-        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
+        const double level=launcherLevel(item.hwndItem,
+            GetPropW(item.hwndItem,buttonHover)?launcher::hoverLevel:launcher::restLevel);
         const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
         ui::fill(dc,bounds,launcherBackground());
         RECT face=bounds;InflateRect(&face,-lp(3),-lp(3));
-        if(hover||focus)ui::card(dc,face,lp(8),hover?colors.raised:CLR_INVALID,focus?colors.focus:CLR_INVALID);
+        if(level>0||focus)ui::card(dc,face,lp(8),level>0?launcherFace(launcherBackground(),level):CLR_INVALID,
+            focus?colors.focus:CLR_INVALID);
         SIZE text{};
         const auto old=SelectObject(dc,launcherFont(bold));
         const std::wstring_view name=sectionNames[kind];
@@ -468,10 +623,10 @@ void App::revealGridHeading(int kind) {
 
 void App::toggleGridSection(int kind) {
     if(toolClosing||kind<0||kind>=launcher::sectionKinds)return;
-    beginToolFade(130);
     cfg.launcherCollapsed^=1<<kind;
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
     stopGridScroll();
+    beginGridFade();
     filterGrid();
 }
 
@@ -530,16 +685,19 @@ void App::showGridOffset(int offset) {
         if(const auto capture=GetCapture();capture&&GetParent(capture)==gridViewport&&slotOf(capture)<gridButtons.size()&&
             !kept(slotOf(capture)))
             SendMessageW(capture,WM_CANCELMODE,0,0);
+        const auto focus=slotOf(GetFocus());
+        const bool leaveRow=focus<gridButtons.size()&&!kept(focus); // Asked before visibleGrid changes.
         if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
         visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
         for(size_t slot=0;slot<visible;++slot){
             if(kept(slot))continue;
             const auto tile=gridButtons[slot];
             gridPictures.erase(tile);
+            launcherFades.erase(tile);
             if(windowText(tile)!=visibleGrid[slot].name)SetWindowTextW(tile,visibleGrid[slot].name.c_str());
             InvalidateRect(tile,nullptr,FALSE);
         }
-        if(const auto focus=slotOf(GetFocus());focus<gridButtons.size()&&!kept(focus))SetFocus(find);
+        if(leaveRow)SetFocus(find);
         gridBindingsDirty=false;
         queueGridImages();
     }
@@ -572,6 +730,7 @@ void App::showGridOffset(int offset) {
         InvalidateRect(gridScroll,nullptr,FALSE);
     }
     // The rows that arrive are painted in the same frame, not after the messages that wait.
+    if(priorOffset!=gridOffset)showGridBar();
     if(moved){
         RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         if(gridScroll)UpdateWindow(gridScroll);
@@ -589,6 +748,7 @@ void App::queueGridImages() {
             index.pending.push_back(target);
     };
     const auto add=[&](const AppItem& item){
+        if(item.kind==AppKind::settings||item.kind==AppKind::plugin)return; // They are drawn as symbols.
         if(item.kind!=AppKind::folder)queue(item.target);
         else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
             for(const auto& target:group->second)queue(target);
@@ -597,7 +757,8 @@ void App::queueGridImages() {
     const auto first=gridFirst>static_cast<size_t>(gridLayout.columns)?gridFirst-gridLayout.columns:0;
     const auto last=std::min(gridMatches.size(),gridFirst+visibleGrid.size()+gridLayout.columns);
     for(auto at=first;at<last;++at)add(gridMatches[at]);
-    index.work.notify_one();
+    dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
+    index.work.notify_all();
 }
 
 // Icons arrive one after another. Repainting every tile for each of them kept this thread busy for
@@ -617,6 +778,7 @@ void App::showGridImages(const std::vector<std::wstring>& arrived) {
 }
 
 void App::scrollGrid(int offset,bool animate) {
+    if(appSearch)return; // The hidden list keeps its place, and gridMatches holds what the search found.
     gridScrollTarget=gridLayout.offset(offset);
     if(animate&&cfg.launcherSmooth&&(gridScrollMotion.active||gridScrollTarget!=gridOffset)&&gridMotionEnabled()){
         if(!gridScrollMotion.active)gridScrollFrame=std::chrono::steady_clock::now();
@@ -653,7 +815,6 @@ void App::openGridItem(size_t at) {
 }
 
 void App::openGridFolder(const AppItem& item) {
-    if(!appSearch)beginToolFade(130);
     const auto current=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
     std::vector<GridFolder> opened{{item}};
     auto parent=item.group;
@@ -670,12 +831,26 @@ void App::openGridFolder(const AppItem& item) {
     }
     opened.back().parentOffset=gridOffset;
     opened.back().parentQuery=latestSearch;
+    beginGridFade();
     for(auto next=opened.rbegin();next!=opened.rend();++next)gridFolders.push_back(std::move(*next));
     showGridLocation(0,{});
 }
 
 void App::launchGridApp(AppItem item) {
-    if(toolClosing||!launchTarget(item.target))return;
+    if(toolClosing)return;
+    if(item.kind==AppKind::plugin){
+        // Only the plugin that offered the row is told its id. The app launches nothing for it.
+        const auto* row=searchRow(item.target);
+        if(row&&row->quickAction){
+            // Copied: running it may rebuild the rows. The launcher stays, so that the row can say how it went.
+            const auto plugin=row->plugin,action=row->id;
+            runPluginQuickAction(plugin,action);
+            refreshPluginSearch();
+        }else if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
+        return;
+    }
+    if(!launchTarget(item.target))return;
+    if(item.kind==AppKind::settings||item.kind==AppKind::file){closeTool();return;}
     if(!launcherUsesRead&&!safe){
         launcherUses=loadLauncherUsage(dataPath());
         launcherUsesRead=true;
@@ -695,9 +870,9 @@ void App::launchGridApp(AppItem item) {
 
 void App::leaveGridFolder() {
     if(gridFolders.empty())return;
-    if(!appSearch&&gridFolders.back().parentQuery.empty())beginToolFade(130);
     const auto offset=gridFolders.back().parentOffset;
     auto query=std::move(gridFolders.back().parentQuery);
+    beginGridFade();
     gridFolders.pop_back();
     showGridLocation(offset,std::move(query));
 }
@@ -713,9 +888,9 @@ void App::launcherCommand(int id) {
         return;
     }
     if(id==gridModeId){
-        beginToolFade(130);
         cfg.launcherList=!cfg.launcherList;
         dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        beginGridFade();
         gridOffset=0;filterGrid();return;
     }
     if(id!=gridOptionsId)return;
@@ -743,6 +918,7 @@ void App::launcherCommand(int id) {
     if(!command||!tool||toolType!=Tool::apps)return;
     if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
     else gridOrder=static_cast<launcher::Order>(command-orderId);
+    beginGridFade();
     gridOffset=0;
     filterGrid();
     InvalidateRect(GetDlgItem(tool,gridOptionsId),nullptr,FALSE);
@@ -751,18 +927,19 @@ void App::launcherCommand(int id) {
 void App::paintGridTile(const DRAWITEMSTRUCT& item) {
     // A button draws itself at once when it is renamed, also where the list has scrolled it out of sight.
     if(!RectVisible(item.hDC,&item.rcItem))return;
+    const double level=launcherLevel(item.hwndItem,(item.itemState&ODS_SELECTED)?launcher::pressLevel:
+        GetPropW(item.hwndItem,buttonHover)?launcher::hoverLevel:launcher::restLevel);
     auto frame=item;
     if(gridScrollMotion.active)if(const auto source=CreateCompatibleDC(item.hDC)){
         auto& picture=gridPictures[item.hwndItem];
-        const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
         const bool fresh=!picture.bitmap;
         if(fresh)picture.bitmap=CreateCompatibleBitmap(item.hDC,width(item.rcItem),height(item.rcItem));
         const auto old=picture.bitmap?SelectObject(source,picture.bitmap):nullptr;
         if(old){
-            if(fresh||picture.state!=item.itemState||picture.hover!=hover){
+            if(fresh||picture.state!=item.itemState||picture.level!=level){
                 frame.hDC=source;
-                drawGridItem(frame);
-                picture.state=item.itemState;picture.hover=hover;
+                drawGridItem(frame,level);
+                picture.state=item.itemState;picture.level=level;
             }
             BitBlt(item.hDC,0,0,width(item.rcItem),height(item.rcItem),source,0,0,SRCCOPY);
             SelectObject(source,old);
@@ -773,11 +950,11 @@ void App::paintGridTile(const DRAWITEMSTRUCT& item) {
     }
     bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
         frame.hDC=output;
-        drawGridItem(frame);
+        drawGridItem(frame,level);
     });
 }
 
-void App::drawGridItem(const DRAWITEMSTRUCT& item) {
+void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
     const auto colors=palette();
     const auto bounds=item.rcItem;
     const auto dc=item.hDC;
@@ -786,12 +963,11 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item) {
     ui::fill(dc,bounds,launcherBackground());
     if(slot>=visibleGrid.size())return;
     const auto& entry=visibleGrid[slot];
-    const bool hover=GetPropW(item.hwndItem,buttonHover)!=nullptr;
-    const bool pressed=(item.itemState&ODS_SELECTED)!=0;
     const bool focus=(item.itemState&ODS_FOCUS)&&!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-    if(hover||pressed||focus){
+    if(level>0||focus){
         RECT fill=bounds;InflateRect(&fill,-lp(3),-lp(2));
-        ui::card(dc,fill,lp(12),pressed?colors.hover:hover?colors.raised:CLR_INVALID,focus?colors.focus:CLR_INVALID);
+        ui::card(dc,fill,lp(12),level>0?launcherFace(launcherBackground(),level):CLR_INVALID,
+            focus?colors.focus:CLR_INVALID);
     }
     const auto at=gridLayout.sectionOf(gridFirst+slot);
     const bool recent=at<gridSections.size()&&gridSections[at].kind==launcher::sectionRecent;
@@ -859,7 +1035,6 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
             }
         }
     }else paintIcon(entry.target,iconArea);
-
 }
 
 void App::drawLauncher(HDC dc,RECT area) {
@@ -869,22 +1044,20 @@ void App::drawLauncher(HDC dc,RECT area) {
     const int left=lp(launcher::inset),right=area.right-left;
     const bool focused=GetFocus()==find;
     // The field is a surface, not a box: only the focus gives it an edge. High contrast always does.
+    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
     ui::card(dc,chrome.field,lp(ui::cardRadius+1),colors.card,highContrast()?focused?colors.focus:colors.line:
-        focused?ui::mix(colors.card,colors.accent,.38):CLR_INVALID);
-    ui::icon(dc,Glyph::search,chrome.icon,colors.quiet);
+        glow>0?ui::mix(colors.card,colors.accent,.38*glow):CLR_INVALID);
+    ui::icon(dc,Glyph::search,chrome.icon,ui::mix(colors.quiet,colors.text,glow));
     if(const auto caption=launcherCaption();toolType==Tool::apps&&!caption.empty())
         surfaceText(dc,caption,{left+lp(4),chrome.captionTop,right,chrome.captionBottom},launcherFont(bold),colors.text);
     if(searchVisible()){
-        const auto pending=!indexReady||filePending;
+        const RECT line{left+lp(13),chrome.listBottom-lp(22),right,chrome.listBottom+lp(3)};
         if(results.empty()){
-            const auto message=pending?L"検索しています…":latestSearch.empty()?L"表示できるアプリがありません":
+            const auto message=!indexReady||searchWaiting()?L"検索しています…":latestSearch.empty()?L"表示できるアプリがありません":
                 L"一致する項目がありません";
             surfaceText(dc,message,{left+lp(13),chrome.listTop,right,chrome.listTop+lp(launcher::searchRowHeight)},launcherFont(font),colors.text);
         }
-        if(fileUnavailable||filePending){
-            const auto fileStatus=fileUnavailable?L"Windows のファイル索引を利用できません":L"ファイルを検索しています…";
-            surfaceText(dc,fileStatus,{left+lp(13),chrome.listBottom-lp(22),right,chrome.listBottom+lp(3)},launcherFont(smallFont),colors.quiet);
-        }
+        if(const auto* told=searchStatus())surfaceText(dc,told,line,launcherFont(smallFont),colors.quiet);
     }
     ui::card(dc,area,lp(ui::panelRadius),CLR_INVALID,highContrast()?colors.line:ui::mix(colors.base,colors.line,.65));
 }

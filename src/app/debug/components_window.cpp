@@ -53,6 +53,8 @@ std::vector<Row> controlRows() {
     tile(L"Bluetooth",{normal,hover,focus,selected},{Tile::connection,Glyph::bluetooth,L"Bluetooth"});
     for(const auto& action:controlActions)
         tile(action.caption,{normal,hover,focus},{Tile::action,action.glyph,action.caption});
+    tile(L"プラグインの操作",{normal,hover,disabled,focus},{Tile::plugin,Glyph::apps,L"操作の名前",L"プラグイン名"});
+    tile(L"すべて表示",{normal,hover,focus},{Tile::more,Glyph::chevron,L"すべて表示"});
     tile(L"ミュート",{normal,hover,disabled,focus,selected},{Tile::mute,Glyph::sound});
     level(L"音量",{normal,disabled,focus,selected},{true,60});
     level(L"音量 0%",{normal,focus,selected},{true,0});
@@ -91,7 +93,7 @@ const std::vector<Row>& rowsOf(int category) {
     return category==0?shared:category==1?bar:category==controlCategory?control:none;
 }
 
-constexpr std::array<std::pair<Glyph,const wchar_t*>,44> glyphNames{{
+constexpr std::array<std::pair<Glyph,const wchar_t*>,50> glyphNames{{
     {Glyph::search,L"search"},{Glyph::workspaces,L"workspaces"},{Glyph::music,L"music"},{Glyph::chart,L"chart"},
     {Glyph::clock,L"clock"},{Glyph::bell,L"bell"},{Glyph::controls,L"controls"},{Glyph::wallpaper,L"wallpaper"},
     {Glyph::cloud,L"cloud"},{Glyph::grid,L"grid"},{Glyph::wifi,L"wifi"},{Glyph::bluetooth,L"bluetooth"},
@@ -103,8 +105,10 @@ constexpr std::array<std::pair<Glyph,const wchar_t*>,44> glyphNames{{
     {Glyph::plus,L"plus"},{Glyph::heart,L"heart"},{Glyph::monitor,L"monitor"},{Glyph::minus,L"minus"},
     {Glyph::power,L"power"},{Glyph::droplet,L"droplet"},{Glyph::ethernet,L"ethernet"},{Glyph::moon,L"moon"},
     {Glyph::chevronDown,L"chevronDown"},{Glyph::chevronUp,L"chevronUp"},{Glyph::bug,L"bug"},{Glyph::list,L"list"},
+    {Glyph::muted,L"muted"},{Glyph::headphones,L"headphones"},{Glyph::lock,L"lock"},{Glyph::mouse,L"mouse"},{Glyph::phone,L"phone"},
+    {Glyph::gamepad,L"gamepad"},
 }};
-static_assert(static_cast<int>(Glyph::list)+1==glyphNames.size(),"every glyph is listed");
+static_assert(static_cast<int>(Glyph::gamepad)+1==glyphNames.size(),"every glyph is listed");
 constexpr int glyphColumns=11, glyphCell=88, glyphHeight=64;
 
 // In the order of App::typeRamp.

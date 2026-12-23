@@ -1,6 +1,4 @@
 #include "services/system_data.h"
-#include <audiopolicy.h>
-#include <mmdeviceapi.h>
 #include <physicalmonitorenumerationapi.h>
 #include <highlevelmonitorconfigurationapi.h>
 #include <winsock2.h>
@@ -17,44 +15,6 @@
 #include <winrt/Windows.Devices.Radios.h>
 
 namespace dx {
-std::vector<AudioStream> audioStreams() {
-    ComPtr<IMMDeviceEnumerator> devices;
-    ComPtr<IMMDevice> endpoint;
-    ComPtr<IAudioSessionManager2> manager;
-    ComPtr<IAudioSessionEnumerator> sessions;
-    if(FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&devices)))||
-        FAILED(devices->GetDefaultAudioEndpoint(eRender,eMultimedia,&endpoint))||
-        FAILED(endpoint->Activate(__uuidof(IAudioSessionManager2),CLSCTX_INPROC_SERVER,nullptr,
-            reinterpret_cast<void**>(manager.GetAddressOf())))||FAILED(manager->GetSessionEnumerator(&sessions)))return {};
-    std::vector<AudioStream> result;
-    int count{};
-    if(FAILED(sessions->GetCount(&count)))return result;
-    for(int i=0;i<count&&result.size()<24;++i){
-        ComPtr<IAudioSessionControl> session;ComPtr<IAudioSessionControl2> session2;ComPtr<ISimpleAudioVolume> volume;
-        AudioSessionState state{};
-        if(FAILED(sessions->GetSession(i,&session))||FAILED(session->GetState(&state))||state==AudioSessionStateExpired||
-           FAILED(session.As(&session2))||FAILED(session.As(&volume)))continue;
-        LPWSTR title{}; session->GetDisplayName(&title);
-        std::wstring name=title?title:L"";CoTaskMemFree(title);
-        std::wstring path;
-        DWORD pid{};
-        if(SUCCEEDED(session2->GetProcessId(&pid))&&pid){
-            HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
-            if(process){
-                wchar_t buffer[32768];DWORD size=static_cast<DWORD>(std::size(buffer));
-                if(QueryFullProcessImageNameW(process,0,buffer,&size))path.assign(buffer,size);
-                CloseHandle(process);
-            }
-        }
-        if(session2->IsSystemSoundsSession()==S_OK)name=L"システム サウンド";
-        else if((name.empty()||name.starts_with(L"@"))&&!path.empty())name=fs::path(path).stem().wstring();
-        if(name.empty()||name.starts_with(L"@"))name=L"オーディオ セッション";
-        float level{}; BOOL muted{};
-        if(SUCCEEDED(volume->GetMasterVolume(&level))&&SUCCEEDED(volume->GetMute(&muted)))
-            result.push_back({std::move(name),std::move(path),std::move(volume),level,muted!=FALSE});
-    }
-    return result;
-}
 RadioStatus readRadioStatus() {
     RadioStatus result;
     bool hasWifi=false,wifiConnected=false,ethernetConnected=false;
@@ -97,10 +57,11 @@ RadioStatus readRadioStatus() {
         }
     } catch (...) {}
     if(interfacesKnown&&!hasWifi)result.ethernet=ethernetConnected?L"接続済み":L"未接続";
-    SYSTEM_POWER_STATUS power{};
-    if(GetSystemPowerStatus(&power)&&power.BatteryFlag!=255&&!(power.BatteryFlag&128)&&power.BatteryLifePercent!=255)
-        result.battery=std::to_wstring(power.BatteryLifePercent)+L"%"+(power.ACLineStatus==1?L" · 電源接続中":L"");
     return result;
+}
+BatteryStatus readBattery() {
+    SYSTEM_POWER_STATUS power{};
+    return GetSystemPowerStatus(&power)?batteryStatus(power):BatteryStatus{};
 }
 int monitorBrightness(HMONITOR monitor,int requested) {
     DWORD count{};

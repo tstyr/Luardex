@@ -1,5 +1,7 @@
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_initials.h"
+#include "app/tool/launcher_motion.h"
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -160,5 +162,24 @@ int main() {
     require(heading(L"あさがお")==L"あ"&&heading(L"ゲーム")==L"か"&&heading(L"ｽﾌﾟﾚｯﾄﾞ")==L"さ"&&heading(L"パス")==L"は"&&
         heading(L"ゆき")==L"や"&&heading(L"ワープロ")==L"わ","kana group by their row, whatever the script or width");
     require(heading(L"電卓")==L"漢字"&&heading(L"계산기")==L"その他","kanji and other scripts have their own groups");
+
+    using namespace dx::launcher;
+    const auto same=[](double a,double b){return std::abs(a-b)<1e-6;};
+    require(same(approach(0,1,hoverMs),1)&&same(approach(0,1,hoverMs/2),.5)&&same(approach(1,0,hoverMs),0),
+        "hover takes its duration both ways");
+    require(same(approach(1,2,pressMs),2)&&same(approach(0,2,hoverMs+pressMs),2)&&same(approach(2,0,pressMs+hoverMs/2),.5),
+        "press takes its own duration and a long frame carries over");
+    require(approach(0,1,0)==0&&approach(0,1,-5)==0&&approach(1,1,1000)==1&&approach(0,1,10000)==1,
+        "no time changes nothing and the target is not passed");
+    for(const double hertz:{60.,120.,144.,240.}){
+        double level=0;
+        for(double time=0;time+1000/hertz<=60;time+=1000/hertz)level=approach(level,1,1000/hertz);
+        const double frames=std::floor(60/(1000/hertz));
+        require(same(level,frames*(1000/hertz)/hoverMs),"the level follows the time, not the number of frames");
+    }
+    const double half=approach(0,1,hoverMs/2),back=approach(half,0,hoverMs/4);
+    require(same(back,.25)&&same(approach(back,1,hoverMs/4),.5),"a change of mind turns back from where it is");
+    require(same(fadeBar(0,1,scrollBarMs/2),.5)&&fadeBar(0,1,1000)==1&&fadeBar(1,0,1000)==0&&fadeBar(.5,1,0)==.5,
+        "the scroll bar fades with the time passed");
     return failures?1:0;
 }

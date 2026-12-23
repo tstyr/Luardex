@@ -38,6 +38,12 @@ void App::alignDropdown() {
     syncSurface(dropdown);
 }
 
+int App::dropdownRoom() const {
+    RECT barBounds{};
+    if(!GetWindowRect(bar,&barBounds))return 0;
+    return static_cast<int>(screen.rcWork.bottom)-(barBounds.bottom+p(7))-p(8);
+}
+
 void App::layoutDropdown() {
     if(!dropdown||panel==Panel::closed)return;
     SIZE size{};
@@ -45,7 +51,7 @@ void App::layoutDropdown() {
     case Panel::media:size={406,203};break;
     case Panel::notice:size={466,378};break;
     case Panel::control:
-        size=controlOverview()?controlCenterSize():SIZE{430,340};
+        size=controlOverview()?controlCenterSize():mixerPage()?mixerPanelSize():listPage()?listPanelSize():SIZE{430,340};
         break;
     case Panel::monitor:size={422,278};break;
     case Panel::calendar:{
@@ -53,7 +59,7 @@ void App::layoutDropdown() {
         size={316,298+(count?12+count*25:0)};
         break;
     }
-    case Panel::wallpaper:size={480,312};break;
+    case Panel::wallpaper:size=wallpaperPanelSize();break;
     case Panel::weather:size={508,forecast.current.empty()?106:weatherPanelHeight};break;
     case Panel::fresh:size={328,94};break;
     case Panel::plugin:size=pluginPanelSize();break;
@@ -62,11 +68,8 @@ void App::layoutDropdown() {
         break;
     default:return;
     }
-    RECT barBounds{};
-    if(!GetWindowRect(bar,&barBounds))return;
-    const int y=barBounds.bottom+p(7);
     const int w=std::min(p(size.cx),width(screen.rcWork)-p(10)*2);
-    const int h=std::min(p(size.cy)-dropdownInset(),static_cast<int>(screen.rcWork.bottom)-y-p(8));
+    const int h=std::min(p(size.cy)-dropdownInset(),dropdownRoom());
     if(w<=0||h<=0)return;
     dropdownVisual.bounds=placeDropdown(w,h);
     RECT intended=dropdownVisual.bounds,old{};
@@ -75,7 +78,7 @@ void App::layoutDropdown() {
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
-    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin){
+    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||panel==Panel::wallpaper||mixerPage()||listPage()){
         moveDropdownContent(0);
         dropdownVisual.restingControls.clear();
     }
@@ -89,6 +92,9 @@ void App::layoutDropdown() {
     }
     if(panel==Panel::tray)layoutTrayPanel(w,h);
     if(panel==Panel::plugin)layoutPluginPanel(w,h);
+    if(mixerPage())layoutMixerPanel(w,h);
+    if(panel==Panel::wallpaper)layoutWallpaperPanel(w,h);
+    if(listPage())layoutListPanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
@@ -132,7 +138,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
-    if(controlOverview())pose.contentOffset=0; // Keep the controls aligned with their plates.
+    if(controlOverview()||mixerPage()||listPage()||panel==Panel::wallpaper)pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){
@@ -228,13 +234,11 @@ void App::animateDropdown(long long now) {
     if(t<1)return;
     dropdownVisual.motion.started=0;
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"settled");
-    log(L"Dropdown "+std::wstring(opening?L"opened":L"closed")+L" at "+std::to_wstring(displayHz)+
+    log(L"Dropdown "+std::wstring(opening?L"opened":dropdownVisual.motion.to.opacity>0?L"turned":L"closed")+L" at "+std::to_wstring(displayHz)+
         L" Hz in "+std::to_wstring(elapsed)+L" ms; updates="+std::to_wstring(dropdownVisual.motion.updates)+
         L"; largest update interval="+std::to_wstring(dropdownVisual.motion.maxInterval)+L" ms");
     if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(requestedPanel!=Panel::closed);
-    else if(!GetCapture()&&std::exchange(refreshRadioPanel,false)&&panel==Panel::control&&controlPage==ControlPage::overview){
-        panelWidgets();layoutDropdown();
-    }
+    else refreshOverview();
 }
 
 bool App::overDropdown(POINT position) const {
@@ -248,13 +252,12 @@ void App::changePanel(bool changingTab) {
     panel=requestedPanel;
     panelModule=panel==Panel::fresh?0:selectedModule;
     refreshRadioPanel=refreshNoticePanel=panelActivated=false;
-    if(panel!=Panel::control)audio.clear(); // Other apps' audio sessions are held only for the mixer.
     if(panel==Panel::calendar){refreshAdditionalClocks();changeCalendarMonth(0);}
-    else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":L"Luardex 詳細");
+    else SetWindowTextW(dropdown,panel==Panel::monitor?L"Luardex システム監視":panel==Panel::control?L"Luardex コントロールセンター":
+        panel==Panel::media?L"Luardex メディア":panel==Panel::notice?L"Luardex 通知センター":
+        panel==Panel::fresh?L"Luardex 新しい通知":panel==Panel::wallpaper?L"Luardex 壁紙":L"Luardex 詳細");
     if(panel==Panel::control){
         controlPage=requestedControlPage;
-        audio.clear();
-        if(controlPage==ControlPage::mixer)audio=audioStreams();
         requestRadios();
     }
     if(panel==Panel::weather){
@@ -274,16 +277,12 @@ void App::changePanel(bool changingTab) {
     panelWidgets();
     refreshDockVisibility();
     if(panel!=Panel::closed){layoutDropdown();startDropdown(true,changingTab);}
+    updateWaveActivity();
 }
 
 void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(full&&next!=Panel::closed)return;
-    if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage){
-        controlPage=detailPage;
-        audio.clear();
-        if(controlPage==ControlPage::mixer)audio=audioStreams();
-        panelWidgets();layoutDropdown();
-    }
+    if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage)turnControlPage(detailPage);
     if(next==Panel::closed)module=0;
     else if(next==Panel::tray)module=trayModule;
     else if(next==Panel::wallpaper)module=7;
@@ -301,6 +300,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(next==Panel::tray)trayApps.refreshHidden();
     requestedPanel=next;
     requestedControlPage=detailPage;
+    updateWaveActivity();
     dismissAfter=ticks()+300;
     switch(ui::panelTurn(panel,next,Panel::closed,IsWindowVisible(dropdown)!=FALSE)){
     case ui::PanelTurn::reopen:startDropdown(true);break;

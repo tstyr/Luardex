@@ -9,23 +9,6 @@ namespace {
 // Icons are drawn at 54 DIP at most, and the launcher keeps up to 192 of them, so a 256 pixel icon
 // is scaled down once instead of being held at full size.
 constexpr int keptSide=128;
-DockImages::Image kept(DockImages::Image image) {
-    if(!image.pixels)return image;
-    const auto from=image.visible;
-    const int longest=std::max(width(from),height(from));
-    if(longest<=keptSide)return image;
-    const int w=std::max(1,MulDiv(width(from),keptSide,longest)),h=std::max(1,MulDiv(height(from),keptSide,longest));
-    auto result=std::make_unique<Gdiplus::Bitmap>(w,h,PixelFormat32bppPARGB);
-    Gdiplus::Graphics graphics(result.get());
-    graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
-    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
-    Gdiplus::ImageAttributes edges;
-    edges.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
-    if(graphics.DrawImage(image.pixels.get(),Gdiplus::Rect(0,0,w,h),from.left,from.top,width(from),height(from),
-        Gdiplus::UnitPixel,&edges)!=Gdiplus::Ok)return image;
-    return {std::move(result),{0,0,w,h},0};
-}
 }
 DockImages::Image DockImages::decode(HICON icon) {
     if(!icon)return {};
@@ -52,15 +35,25 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source) {
         }
     }
     if(IsRectEmpty(&visible))return {};
-    const int visibleWidth=width(visible),visibleHeight=height(visible);
-    auto result=std::make_unique<Gdiplus::Bitmap>(visibleWidth,visibleHeight,PixelFormat32bppPARGB);
-    Gdiplus::Rect bounds(0,0,visibleWidth,visibleHeight);
-    Gdiplus::BitmapData surface{};
-    if(result->LockBits(&bounds,Gdiplus::ImageLockModeWrite,PixelFormat32bppPARGB,&surface)!=Gdiplus::Ok)return {};
-    for(int y=0;y<visibleHeight;++y)std::memcpy(static_cast<BYTE*>(surface.Scan0)+static_cast<std::ptrdiff_t>(y)*surface.Stride,
-        bytes.data()+(static_cast<size_t>(visible.top+y)*w+visible.left)*4,static_cast<size_t>(visibleWidth)*4);
-    result->UnlockBits(&surface);
-    return {std::move(result),{0,0,visibleWidth,visibleHeight},0};
+    const int longest=std::max(width(visible),height(visible));
+    const int side=std::min(longest,keptSide);
+    const int outWidth=std::max(1,MulDiv(width(visible),side,longest));
+    const int outHeight=std::max(1,MulDiv(height(visible),side,longest));
+    const UINT stride=outWidth*4,size=stride*outHeight;
+    auto result=std::make_unique<BYTE[]>(size);
+    if(longest<=keptSide){
+        for(int y=0;y<outHeight;++y)std::memcpy(result.get()+y*stride,
+            bytes.data()+(static_cast<size_t>(visible.top+y)*w+visible.left)*4,stride);
+    }else{
+        ComPtr<IWICBitmapClipper> clip;
+        ComPtr<IWICBitmapScaler> scale;
+        const WICRect bounds{visible.left,visible.top,width(visible),height(visible)};
+        if(FAILED(factory_->CreateBitmapClipper(&clip))||FAILED(clip->Initialize(converter.Get(),&bounds))||
+            FAILED(factory_->CreateBitmapScaler(&scale))||
+            FAILED(scale->Initialize(clip.Get(),outWidth,outHeight,WICBitmapInterpolationModeFant))||
+            FAILED(scale->CopyPixels(nullptr,stride,size,result.get())))return {};
+    }
+    return {std::move(result),{0,0,outWidth,outHeight},0};
 }
 DockImages::Image DockImages::load(const std::wstring& target) {
     SHFILEINFOW details{};
@@ -86,7 +79,7 @@ DockImages::Image DockImages::load(const std::wstring& target) {
             if(FAILED(list->GetIcon(details.iIcon,ILD_TRANSPARENT,&icon)))continue;
             consider(decode(icon));
             DestroyIcon(icon);
-            if(std::max(width(best.visible),height(best.visible))>=keptSide)return kept(std::move(best));
+            if(std::max(width(best.visible),height(best.visible))>=keptSide)return best;
         }
     }
     if(shellImage){
@@ -100,21 +93,7 @@ DockImages::Image DockImages::load(const std::wstring& target) {
             DeleteObject(icon);
         }
     }
-    return kept(std::move(best));
-}
-bool DockImages::draw(HDC dc,RECT area,const std::wstring& target) {
-    auto found=images_.find(target);
-    if(found==images_.end()){
-        if(images_.size()>=22){
-            const auto oldest=std::min_element(images_.begin(),images_.end(),
-                [](const auto& a,const auto& b){return a.second.used<b.second.used;});
-            images_.erase(oldest);
-        }
-        found=images_.emplace(target,load(target)).first;
-    }
-    auto& image=found->second;
-    image.used=++use_;
-    return draw(dc,area,image);
+    return best;
 }
 bool DockImages::draw(HDC dc,RECT area,const Image& image) {
     if(!image.pixels||IsRectEmpty(&area))return false;
@@ -122,11 +101,13 @@ bool DockImages::draw(HDC dc,RECT area,const Image& image) {
     const float scale=std::min(width(area)/static_cast<float>(width(a)),height(area)/static_cast<float>(height(a)));
     const int w=std::max(1,static_cast<int>(std::lround(width(a)*scale))),h=std::max(1,static_cast<int>(std::lround(height(a)*scale)));
     const Gdiplus::Rect targetBounds(area.left+(width(area)-w)/2,area.top+(height(area)-h)/2,w,h);
+    Gdiplus::Bitmap bitmap(width(a),height(a),width(a)*4,PixelFormat32bppPARGB,image.pixels.get());
+    if(bitmap.GetLastStatus()!=Gdiplus::Ok)return false;
     Gdiplus::Graphics graphics(dc);
     graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
     graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
     Gdiplus::ImageAttributes edges;
     edges.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
-    return graphics.DrawImage(image.pixels.get(),targetBounds,a.left,a.top,width(a),height(a),Gdiplus::UnitPixel,&edges)==Gdiplus::Ok;
+    return graphics.DrawImage(&bitmap,targetBounds,a.left,a.top,width(a),height(a),Gdiplus::UnitPixel,&edges)==Gdiplus::Ok;
 }
 }

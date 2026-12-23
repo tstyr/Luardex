@@ -1,25 +1,44 @@
 #pragma once
 #include "core/common.h"
 #include "services/search_logic.h"
-#include <audioclient.h>
 #include <memory>
 #include <pdh.h>
+#include <utility>
 
 namespace dx {
-struct AudioStream {
-    std::wstring name, path;
-    ComPtr<ISimpleAudioVolume> control;
-    float volume{};
-    bool muted{};
+struct BatteryStatus {
+    int percent{-1}; // -1: no battery, or Windows does not know.
+    bool plugged{},charging{}; // Plugged in without charging: full, or held at a limit.
+    bool present() const {return percent>=0;}
+    bool operator==(const BatteryStatus&) const=default;
 };
-std::vector<AudioStream> audioStreams();
+inline BatteryStatus batteryStatus(const SYSTEM_POWER_STATUS& power) {
+    if(power.BatteryFlag==255||(power.BatteryFlag&128)||power.BatteryLifePercent>100)return {};
+    const bool plugged=power.ACLineStatus==1;
+    return {power.BatteryLifePercent,plugged,plugged&&(power.BatteryFlag&8)};
+}
+BatteryStatus readBattery(); // Quick: Windows keeps the answer.
 struct RadioStatus {
-    std::wstring wifi=L"Windows で確認", bluetooth=L"Windows で確認", battery;
+    std::wstring wifi=L"Windows で確認", bluetooth=L"Windows で確認";
+    BatteryStatus battery; // Not read with the radios, whose slow answers would bring an old one.
     std::wstring ethernet;
     int brightness{-1};
     bool usesEthernet() const {return !ethernet.empty();}
     const wchar_t* networkName() const {return usesEthernet()?L"イーサネット":L"Wi-Fi";}
     const std::wstring& networkStatus() const {return usesEthernet()?ethernet:wifi;}
+};
+// One reading of the radios at a time. Asked during one, they are read once more, for what changed meanwhile.
+// The owner guards it.
+class ReadTurns {
+public:
+    bool ask() {
+        if(running_){again_=true;return false;}
+        return running_=true; // The caller starts the reading.
+    }
+    bool done() {running_=std::exchange(again_,false);return running_;} // True: the reading goes round again.
+    void fail() {running_=again_=false;}
+private:
+    bool running_{},again_{};
 };
 RadioStatus readRadioStatus();
 int monitorBrightness(HMONITOR monitor, int requested = -1);

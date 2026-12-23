@@ -1,7 +1,9 @@
 param(
     [ValidateSet('Release', 'Debug')]
     [string]$Configuration = 'Release',
-    [switch]$Fresh
+    [switch]$Fresh,
+    # Only Luardex.exe: no tests, samples, plugin tool, updater or installer.
+    [switch]$AppOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +29,9 @@ if ($Fresh) {
     $configure += ' --fresh'
 }
 $build = '"{0}" --build --preset {1} --parallel' -f $cmake, $Configuration.ToLowerInvariant()
+if ($AppOnly) {
+    $build += " --target DesktopExtension"
+}
 # Run configure and build in the same child shell so both inherit the SDK and MSVC environment.
 $command = 'call "{0}" -arch=x64 -host_arch=x64 -winsdk=10.0.26100.0 && {1} && {2}' -f $devCmd, $configure, $build
 

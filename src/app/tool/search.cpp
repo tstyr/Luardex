@@ -4,101 +4,82 @@ namespace dx {
 namespace {
 constexpr int iconLoaders=3;
 constexpr int searchStatusHeight=27;
+constexpr size_t searchAppsMax=24; // In the search window. The launcher lists every match in the folder on screen.
+struct ComApartment {
+    const HRESULT result{CoInitializeEx(nullptr,COINIT_MULTITHREADED)};
+    ComApartment()=default;
+    ComApartment(const ComApartment&)=delete;
+    ~ComApartment(){if(SUCCEEDED(result))CoUninitialize();}
+};
+// The first icon query of a process sets up the shell's image lists. Queries that other threads make meanwhile
+// fail, or answer with a generic icon, so one query is made alone before the loaders start.
+void prepareShellIcons() {
+    SHFILEINFOW details{};
+    SHGetFileInfoW(L"file",FILE_ATTRIBUTE_NORMAL,&details,sizeof(details),SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX);
 }
+// The image loader of one thread.
+struct ShellImageLoader {
+    ComApartment apartment; // First, so that it ends after what the loader holds.
+    DockImages images;
+    std::shared_ptr<const DockImages::Image> operator()(const std::wstring& target,std::stop_token stop) {
+        auto image=std::make_shared<DockImages::Image>(images.load(target));
+        // A failure would be kept as a blank, and the same load can succeed the second time.
+        if(stop.stop_requested())return image;
+        if(!image->pixels)*image=images.load(target);
+        if(!image->pixels&&!stop.stop_requested()){
+            IconCache fallback(1);
+            if(auto handle=fallback.get(target,targetIcon))*image=images.decode(handle);
+        }
+        return image;
+    }
+};
+void listCatalog(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
+    std::vector<AppItem> apps;
+    std::jthread listing([&apps,&owner,stop]{
+        const ComApartment apartment;
+        try{apps=installedApps(stop);}
+        catch(...){owner.whileConnected([]{log(L"Installed app listing failed");});}
+    });
+    auto scan=scanStartMenu(stop);
+    listing.join();
+    if(stop.stop_requested())return;
+    auto menu=startMenuApps(std::move(scan),apps);
+    std::lock_guard lock(index.mutex);
+    if(stop.stop_requested())return;
+    index.apps=std::move(apps);
+    index.menu=std::move(menu);
+    if(index.pending.size()<gridMaxItems){
+        // What the launcher shows first: the top level in name order, with the icons inside folders.
+        const auto folderIcons=folderIconTargets(index.menu);
+        const auto queue=[&](const std::wstring& target){
+            if(index.pending.size()<gridMaxItems&&
+                std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
+                index.pending.push_back(target);
+        };
+        for(const auto& item:index.menu){
+            if(index.pending.size()>=gridMaxItems)break;
+            if(!item.group.empty())continue;
+            if(item.kind==AppKind::application)queue(item.target);
+            else if(item.kind==AppKind::folder)
+                if(const auto children=folderIcons.find(item.target);children!=folderIcons.end())
+                    for(const auto& target:children->second)queue(target);
+        }
+    }
+}
+void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
+    const ComApartment apartment;
+    serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,prepareShellIcons,
+        [&](std::stop_token token){if(SUCCEEDED(apartment.result))listCatalog(index,owner,token);},
+        []{return ShellImageLoader{};},
+        [](const wchar_t* message){log(message);});
+}
+}
+
 void App::indexApps() {
     if(searchIndexStarted)return;
     searchIndexStarted=true;
-    indexWorker=std::jthread([this,owner=bar](std::stop_token stop) {
-        const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        try{
-            if(SUCCEEDED(apartment)){
-                // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
-                std::vector<AppItem> apps;
-                std::jthread listing([&apps]{
-                    const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{apps=installedApps();}catch(...){log(L"Installed app listing failed");}
-                    if(SUCCEEDED(listingApartment))CoUninitialize();
-                });
-                auto scan=scanStartMenu();
-                listing.join();
-                auto menu=startMenuApps(std::move(scan),apps);
-                {
-                    std::lock_guard lock(index.mutex);
-                    index.apps=std::move(apps);
-                    index.menu=std::move(menu);
-                    if(index.pending.empty()){
-                        // What the launcher shows first: the top level in name order, with the icons inside folders.
-                        const auto folderIcons=folderIconTargets(index.menu);
-                        const auto queue=[&](const std::wstring& target){
-                            if(index.pending.size()<gridMaxItems&&
-                                std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end())
-                                index.pending.push_back(target);
-                        };
-                        for(const auto& item:index.menu){
-                            if(index.pending.size()>=gridMaxItems)break;
-                            if(!item.group.empty())continue;
-                            if(item.kind==AppKind::application)queue(item.target);
-                            else if(item.kind==AppKind::folder)
-                                if(const auto children=folderIcons.find(item.target);children!=folderIcons.end())
-                                    for(const auto& target:children->second)queue(target);
-                        }
-                    }
-                    index.ready=true;
-                }
-                PostMessageW(owner,appsReady,0,0);
-                // Loading one icon takes tens of milliseconds, so a few threads share the queue.
-                const auto loadImages=[this,owner](std::stop_token stop) {
-                    const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{
-                        DockImages loader;
-                        while(!stop.stop_requested()){
-                            std::wstring target;
-                            {
-                                std::unique_lock lock(index.mutex);
-                                if(!index.work.wait(lock,stop,[this]{return !index.pending.empty();}))break;
-                                target=std::move(index.pending.front());
-                                index.pending.pop_front();
-                                if(index.images.contains(target))continue;
-                            }
-                            auto image=std::make_shared<DockImages::Image>(loader.load(target));
-                            // A thread's first load can fail while the shell is still setting up its icon lists
-                            // for other threads. The same load then succeeds, and a failure would be kept as a blank.
-                            if(!image->pixels)*image=loader.load(target);
-                            {
-                                std::lock_guard lock(index.mutex);
-                                if(index.images.contains(target))continue; // Another thread finished it first.
-                                if(index.cachedOrder.size()>=192){
-                                    index.images.erase(index.cachedOrder.front());
-                                    index.cachedOrder.pop_front();
-                                }
-                                index.images.emplace(target,std::move(image));
-                                index.cachedOrder.push_back(target);
-                                index.arrived.push_back(target);
-                                if(!index.imagesPosted)index.imagesPosted=PostMessageW(owner,gridImagesReady,0,0)!=FALSE;
-                            }
-                        }
-                    }catch(...){
-                        log(L"Icon loading failed");
-                    }
-                    if(SUCCEEDED(loaderApartment))CoUninitialize();
-                };
-                std::vector<std::jthread> helpers;
-                for(int i=1;i<iconLoaders;++i){
-                    try{helpers.emplace_back(loadImages);}catch(...){break;}
-                }
-                loadImages(stop);
-                helpers.clear(); // Stops and joins them before this thread reports that it has finished.
-            }
-        }catch(...){
-            log(L"App catalog or icon loading failed");
-        }
-        if(SUCCEEDED(apartment))CoUninitialize();
-        {
-            std::lock_guard lock(index.mutex);
-            index.ready=true;
-        }
-        if(!stop.stop_requested())PostMessageW(owner,appsReady,0,0);
-    });
+    indexWorker.start(bar,buildIndex);
 }
 
 void App::requestFiles(const std::wstring& input) {
@@ -166,6 +147,7 @@ void App::buildSearchList() {
     searchHover=-1;
     SetWindowSubclass(toolList,scrollSkin,0,0);
     SetWindowSubclass(toolList,searchListSkin,1,reinterpret_cast<DWORD_PTR>(this));
+    nameControl(toolList,L"検索結果");
     SendMessageW(toolList,LB_SETITEMHEIGHT,0,lp(launcher::searchRowHeight));
     toolChildren.push_back(toolList);
 }
@@ -193,6 +175,24 @@ LRESULT CALLBACK App::searchListSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UI
             }
         }
     }
+    // A click opens the row, as it opens a tile of the list: pressed and released on the same item.
+    const auto rowAt=[&]()->const AppItem*{
+        const auto at=SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l);
+        RECT area{};
+        return !HIWORD(at)&&LOWORD(at)<app.results.size()&&
+            SendMessageW(hwnd,LB_GETITEMRECT,LOWORD(at),reinterpret_cast<LPARAM>(&area))!=LB_ERR&&
+            PtInRect(&area,{GET_X_LPARAM(l),GET_Y_LPARAM(l)})?&app.results[LOWORD(at)]:nullptr;
+    };
+    if(message==WM_LBUTTONDOWN){
+        const auto* row=rowAt();
+        app.searchPress=row?std::optional(*row):std::nullopt;
+    }else if(message==WM_LBUTTONUP&&app.searchPress){
+        const auto pressed=*std::exchange(app.searchPress,{});
+        const auto result=DefSubclassProc(hwnd,message,w,l);
+        if(const auto* row=rowAt();row&&row->kind==pressed.kind&&row->target==pressed.target)app.openResult();
+        return result; // The window may be gone by now.
+    }else if(message==WM_CANCELMODE||message==WM_CAPTURECHANGED&&reinterpret_cast<HWND>(l)!=hwnd&&!(GetKeyState(VK_LBUTTON)&0x8000))
+        app.searchPress.reset();
     if(message==WM_NCDESTROY)RemoveWindowSubclass(hwnd,searchListSkin,key);
     return DefSubclassProc(hwnd,message,w,l);
 }
@@ -217,10 +217,13 @@ void App::resizeLauncher(RECT bounds) {
 void App::positionSearchResults() {
     const RECT anchor=appSearch?browserBounds:toolFinal;
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
-    const auto work=GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
+    const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
+    RECT work=GetMonitorInfoW(display,&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
+    // Beside the Dock and never under it. The top stays where the launcher has its search field.
+    if(appSearch&&display==monitor)if(const auto room=launcherRoom())work.bottom=room->bottom;
     const int w=std::max(1,std::min(lp(668),width(work)-lp(24)));
     const int rows=static_cast<int>(std::clamp(results.size(),size_t{1},size_t{launcher::searchRows}));
-    const int statusHeight=filePending||fileUnavailable?lp(searchStatusHeight):0;
+    const int statusHeight=searchStatus()?lp(searchStatusHeight):0;
     const int maxHeight=std::max(1,height(work)-lp(24));
     const auto top=launcher::measureChrome(w,maxHeight,static_cast<int>(launcherScale()),
         !gridFolders.empty(),appSearch&&!launcherCaption().empty(),true,toolType==Tool::search).listTop;
@@ -254,13 +257,17 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
     OffsetRect(&row,0,static_cast<int>((1.-searchRevealAmount)*lp(4)));
 
     const PluginSearchRow* provided=nullptr;
+    std::wstring secondary;
     std::wstring_view kind;
     switch(entry.kind){
     case AppKind::application:kind=L"アプリ";break;
-    case AppKind::file:kind=L"ファイル";break;
+    case AppKind::file:kind=L"ファイル";secondary=fs::path(entry.target).parent_path().wstring();break;
     case AppKind::settings:kind=L"Windows 設定";break;
     case AppKind::folder:kind=L"フォルダー";break;
-    case AppKind::plugin:kind=L"プラグイン";provided=searchRow(entry.target);break;
+    case AppKind::plugin:kind=L"プラグイン";
+        provided=searchRow(entry.target);
+        if(provided)secondary=provided->secondary;
+        break;
     }
     const auto icon=symbolAt(row.left+lp(12),row.top+(height(row)-lp(23))/2,lp(23));
     if(entry.kind==AppKind::settings)ui::icon(dc,Glyph::settings,icon,colors.quiet);
@@ -275,63 +282,138 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
     const int nameLeft=icon.right+lp(12);
     const int nameRight=std::max(nameLeft+1,right-tagWidth-lp(16));
     RECT name{nameLeft,row.top,nameRight,row.bottom};
-    if(provided&&!provided->secondary.empty())name.bottom=row.top+lp(23);
+    if(!secondary.empty())name.bottom=row.top+lp(23);
     surfaceText(dc,entry.name,name,launcherFont(font),fade(colors.text));
-    if(name.bottom!=row.bottom)
-        surfaceText(dc,provided->secondary,{name.left,name.bottom-lp(2),name.right,row.bottom},launcherFont(smallFont),fade(colors.quiet));
+    if(!secondary.empty())
+        ui::label(dc,secondary,{name.left,name.bottom-lp(2),name.right,row.bottom},launcherFont(smallFont),fade(colors.quiet),
+            DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|(entry.kind==AppKind::file?DT_PATH_ELLIPSIS:DT_END_ELLIPSIS));
     surfaceText(dc,kind,{right-tagWidth,row.top,right,row.bottom},launcherFont(smallFont),highContrast()&&selected?colors.text:fade(colors.quiet));
     if(selected)ui::icon(dc,Glyph::chevron,symbolAt(row.right-lp(22),row.top+(height(row)-lp(13))/2,lp(13)),colors.accent);
 }
 
+std::vector<AppItem> App::settingResults(const std::wstring& query) {
+    std::vector<AppItem> found{
+        {L"Windows の設定",L"ms-settings:",AppKind::settings},{L"サウンドの設定",L"ms-settings:sound",AppKind::settings},
+        {L"通知の設定",L"ms-settings:notifications",AppKind::settings},{L"Wi-Fi の設定",L"ms-settings:network-wifi",AppKind::settings},
+        {L"ディスプレイの設定",L"ms-settings:display",AppKind::settings},{L"Bluetooth の設定",L"ms-settings:bluetooth",AppKind::settings}};
+    std::erase_if(found,[&](const AppItem& item){return !matchesSearch(item.name,query);});
+    return found;
+}
+
+// Adds what Windows Search has found so far, at most this many files.
+void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& found,size_t most) {
+    if(!async||query.size()<2)return;
+    std::lock_guard lock(async->mutex);
+    const auto& exact=async->exactFiles;
+    const auto& substring=async->substringFiles;
+    filePending=exact.completed!=async->generation||substring.completed!=async->generation;
+    fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
+    const size_t fileEnd=found.size()+most;
+    for(const auto* lane:{&exact,&substring})for(const auto& match:lane->result.items){
+        if(found.size()>=fileEnd)return;
+        const auto duplicate=std::ranges::any_of(found,[&](const AppItem& item){
+            return item.kind==AppKind::file&&item.target==match.path;
+        });
+        if(!duplicate)found.push_back({match.name,match.path,AppKind::file});
+    }
+}
+
+// Files and plugins are asked once typing rests; apps and settings follow each key. Only this asks, so that a text
+// still being typed or composed is given to nobody.
+void App::askSearchSources() {
+    if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||latestSearch.empty()||
+        composingLauncherText(find)||windowText(find)!=latestSearch)return;
+    if(searchAsked!=latestSearch){
+        searchAsked=latestSearch;
+        requestFiles(latestSearch);
+    }
+    askSearchPlugins(latestSearch);
+    fillResults();
+}
+
+// Nobody will see what is still being searched.
+void App::endSearchSources() {
+    KillTimer(bar,searchAskTimer);
+    if(!searchAsked.empty()){requestFiles({});searchAsked.clear();}
+    endPluginSearch();
+}
+
+bool App::searchWaiting() const {
+    return async&&globalSearch()&&latestSearch.size()>=2&&(searchAsked!=latestSearch||filePending);
+}
+
+// What is said below the results about the files; nullptr when there is nothing to say.
+const wchar_t* App::searchStatus() const {
+    if(!globalSearch()||latestSearch.size()<2)return nullptr;
+    if(searchAsked==latestSearch&&fileUnavailable)return L"Windows のファイル索引を利用できません";
+    return !results.empty()&&searchWaiting()?L"ファイルを検索しています…":nullptr;
+}
+
+// The launcher becomes a small search window: the list makes way for the results, and keeps its place.
+void App::beginAppSearch() {
+    // A press or a drag in the list ends here, because its items give way to what the search finds.
+    if(const auto capture=GetCapture();capture&&(capture==gridScroll||GetParent(capture)==gridViewport))
+        SendMessageW(capture,WM_CANCELMODE,0,0);
+    stopGridScroll();
+    endGridFade();
+    browserBounds=toolFinal;
+    appSearch=true;
+    gridWheelRemainder=0;
+    if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
+    ShowWindow(gridViewport,SW_HIDE);
+    if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
+    if(GetFocus()!=find)SetFocus(find);
+}
+
+void App::endAppSearch() {
+    if(GetFocus()==toolList)SetFocus(find);
+    ShowWindow(toolList,SW_HIDE);
+    SendMessageW(toolList,LB_RESETCONTENT,0,0);
+    appSearch=false;
+    searchReveal.reset();searchRevealAmount=1.;
+    endSearchSources();
+    results.clear();
+    searchRows.clear();
+    latestSearch.clear();
+    MONITORINFO info{sizeof(info)};
+    if(GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&info)){
+        const auto& work=info.rcWork;
+        const int w=std::max(1,std::min(width(browserBounds),width(work)-lp(24)));
+        const int h=std::max(1,std::min(height(browserBounds),height(work)-lp(24)));
+        const int x=std::clamp(static_cast<int>(browserBounds.left),static_cast<int>(work.left),
+            static_cast<int>(work.right)-w);
+        const int y=std::clamp(static_cast<int>(browserBounds.top),static_cast<int>(work.top),
+            static_cast<int>(work.bottom)-h);
+        browserBounds={x,y,x+w,y+h};
+    }
+    resizeLauncher(browserBounds);
+}
+
 void App::fillResults() {
-    // A closing window keeps the rows it shows. An IME owns the text until composition ends.
+    // A closing window keeps the rows it shows. An input method owns the text until its composition ends.
     if(!toolList||!find||toolClosing||composingLauncherText(find))return;
     const auto query=windowText(find);
     if(toolType==Tool::apps&&query.empty()){
-        if(appSearch){
-            if(GetFocus()==toolList)SetFocus(find);
-            ShowWindow(toolList,SW_HIDE);
-            appSearch=false;
-            searchReveal.reset();searchRevealAmount=1.;
-            endPluginSearch();
-            requestFiles({});
-            results.clear();
-            searchRows.clear();
-            latestSearch.clear();
-            MONITORINFO info{sizeof(info)};
-            if(GetMonitorInfoW(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST),&info)){
-                const auto& work=info.rcWork;
-                const int w=std::max(1,std::min(width(browserBounds),width(work)-lp(24)));
-                const int h=std::max(1,std::min(height(browserBounds),height(work)-lp(24)));
-                const int x=std::clamp(static_cast<int>(browserBounds.left),static_cast<int>(work.left),
-                    static_cast<int>(work.right)-w);
-                const int y=std::clamp(static_cast<int>(browserBounds.top),static_cast<int>(work.top),
-                    static_cast<int>(work.bottom)-h);
-                browserBounds={x,y,x+w,y+h};
-            }
-            resizeLauncher(browserBounds);
-        }
+        if(appSearch)endAppSearch();
         filterGrid();
         return;
     }
-    if(toolType==Tool::apps&&!appSearch){
-        browserBounds=toolFinal;
-        appSearch=true;
-        stopGridScroll();
-        if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
-        ShowWindow(gridViewport,SW_HIDE);
-        if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
-        if(GetFocus()!=find)SetFocus(find);
-    }
+    if(toolType==Tool::apps&&!appSearch)beginAppSearch();
     const bool global=globalSearch();
-    std::vector<AppItem> entries;
+    const auto contains=[&](const AppItem& item){return matchesSearch(item.name,query);};
+    std::vector<AppItem> found;
     if(toolType==Tool::apps){
         collectGridMatches(query);
-        entries=std::move(gridMatches);
-    }else{
+        found=std::move(gridMatches);
+        gridMatches.clear();
+    }else if(query.empty()&&!recentApps.empty())found=recentApps;
+    else{
         std::lock_guard lock(index.mutex);
-        entries=index.apps;
         indexReady=index.ready;
+        for(const auto& item:index.apps){
+            if(contains(item))found.push_back(item);
+            if(query.empty()&&found.size()>=8)break;
+        }
     }
     // A refill for the same query (late apps or files) keeps the row the user moved to.
     const auto selected=query==latestSearch?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
@@ -339,74 +421,55 @@ void App::fillResults() {
     if(query!=latestSearch){
         latestSearch=query;
         searchSelectionExplicit=false;
-        requestFiles(global?query:std::wstring{});
     }
-    const std::array<AppItem,6> settings{
-        AppItem{L"Windows の設定",L"ms-settings:",AppKind::settings},AppItem{L"サウンドの設定",L"ms-settings:sound",AppKind::settings},
-        AppItem{L"通知の設定",L"ms-settings:notifications",AppKind::settings},AppItem{L"Wi-Fi の設定",L"ms-settings:network-wifi",AppKind::settings},
-        AppItem{L"ディスプレイの設定",L"ms-settings:display",AppKind::settings},AppItem{L"Bluetooth の設定",L"ms-settings:bluetooth",AppKind::settings}};
-    const auto contains=[&](const std::wstring& text){return matchesSearch(text,query);};
-    const auto before=std::exchange(results,{});
-    if(toolType==Tool::apps)results=std::move(entries);
-    else if(query.empty()&&!recentApps.empty())results=recentApps;
-    else{
-        for(auto& item:entries){
-            if(contains(item.name))results.push_back(std::move(item));
-            if(results.size()>=(query.empty()?8u:24u))break;
-        }
-    }
+    if(!global)endSearchSources();
+    else if(query.empty()){if(!searchAsked.empty())endSearchSources();}
+    else if(searchAsked!=query)SetTimer(bar,searchAskTimer,125,nullptr);
     if(global&&!query.empty()){
-        for(auto& item:settings)if(contains(item.name))results.push_back(item);
-        if(toolType==Tool::search||gridOrder==launcher::Order::name){
-            const auto priority=[&](const AppItem& item){
-                const std::wstring_view name=item.name;
+        const auto better=[&](const AppItem& a,const AppItem& b){
+            const auto priority=[&](std::wstring_view name){
                 return equal(name,query)?0:equal(name.substr(0,query.size()),query)?1:2;
             };
-            std::stable_sort(results.begin(),results.end(),[&](const AppItem& a,const AppItem& b){
-                return priority(a)<priority(b);
-            });
+            return priority(a.name)<priority(b.name);
+        };
+        // Sorted before the rest is cut off, so that the best match is never among it.
+        if(toolType==Tool::search){
+            std::ranges::stable_sort(found,better);
+            if(found.size()>searchAppsMax)found.resize(searchAppsMax);
         }
-        if(async&&query.size()>=2){
-            std::lock_guard lock(async->mutex);
-            const auto& exact=async->exactFiles;
-            const auto& substring=async->substringFiles;
-            filePending=exact.completed!=async->generation||substring.completed!=async->generation;
-            fileUnavailable=!filePending&&exact.result.items.empty()&&FAILED(substring.result.status);
-            const size_t fileEnd=results.size()+18;
-            const auto appendFiles=[&](const FileQueryResult& found){
-                for(const auto& match:found.items){
-                    if(results.size()>=fileEnd)break;
-                    const auto duplicate=std::ranges::any_of(results,[&](const AppItem& item){
-                        return item.kind==AppKind::file&&item.target==match.path;
-                    });
-                    if(!duplicate)results.push_back({match.name,match.path,AppKind::file});
-                }
-            };
-            appendFiles(exact.result);
-            appendFiles(substring.result);
-        }
+        for(auto& item:settingResults(query))found.push_back(std::move(item));
+        if(toolType==Tool::search||gridOrder==launcher::Order::name)std::ranges::stable_sort(found,better);
+        if(searchAsked==query)appendFileResults(query,found,18); // Files found for an earlier text are not listed.
     }
     // After the built-in results, so that a late answer does not change which row comes first.
-    if(global)askSearchPlugins(query);
-    else endPluginSearch();
-    searchRows=pluginSearchRows();
-    for(const auto& row:searchRows)results.push_back({row.title,row.key,AppKind::plugin});
+    searchRows=global?pluginSearchRows():std::vector<PluginSearchRow>{};
+    for(const auto& row:searchRows)found.push_back({row.title,row.key,AppKind::plugin});
+    const auto before=std::exchange(results,std::move(found));
     if(before.empty()&&!results.empty()&&appSearch&&gridMotionEnabled()&&!highContrast()){
         searchReveal=std::chrono::steady_clock::now();
         scheduleFrame();
         if(frameArmed)searchRevealAmount=0.;
         else searchReveal.reset();
     }
-    searchHover=-1;
-    const bool shown=(GetWindowLongPtrW(toolList,GWL_STYLE)&WS_VISIBLE)!=0;
-    if(shown)SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
-    SendMessageW(toolList,LB_RESETCONTENT,0,0);
-    for(auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
     const auto row=keptRow(before,selected,results,searchSelectionExplicit);
-    const auto oldTop=searchSelectionExplicit?keptRow(before,top,results,true):-1;
-    if(oldTop>=0)SendMessageW(toolList,LB_SETTOPINDEX,oldTop,0);
-    if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
-    if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
+    // An answer that changes no row leaves the list, and a press on it, alone.
+    const bool same=SendMessageW(toolList,LB_GETCOUNT,0,0)==static_cast<LRESULT>(results.size())&&
+        std::ranges::equal(before,results,[](const AppItem& a,const AppItem& b){
+            return a.kind==b.kind&&a.target==b.target&&a.name==b.name;});
+    if(same){
+        if(!results.empty()&&SendMessageW(toolList,LB_GETCURSEL,0,0)!=row)
+            SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
+    }else{
+        searchHover=-1;
+        const bool shown=(GetWindowLongPtrW(toolList,GWL_STYLE)&WS_VISIBLE)!=0;
+        if(shown)SendMessageW(toolList,WM_SETREDRAW,FALSE,0);
+        SendMessageW(toolList,LB_RESETCONTENT,0,0);
+        for(const auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
+        const auto oldTop=searchSelectionExplicit?keptRow(before,top,results,true):-1;
+        if(oldTop>=0)SendMessageW(toolList,LB_SETTOPINDEX,oldTop,0);
+        if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
+        if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
+    }
     positionSearchResults();
     if(results.empty()&&GetFocus()==toolList)SetFocus(find);
     ShowWindow(toolList,results.empty()?SW_HIDE:SW_SHOWNA);
@@ -425,11 +488,6 @@ void App::openResult() {
     const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
     if(at<0||static_cast<size_t>(at)>=results.size())return;
     const auto item=results[at];
-    if(item.kind==AppKind::plugin){
-        const auto* row=searchRow(item.target);
-        if(row&&plugins&&plugins->activateSearch(row->plugin,row->id,row->generation))closeTool();
-        return;
-    }
     if(item.kind==AppKind::folder)openGridFolder(item);
     else launchGridApp(item);
 }

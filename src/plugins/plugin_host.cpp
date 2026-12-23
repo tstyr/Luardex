@@ -1,5 +1,6 @@
 #include "plugins/plugin_host.h"
 #include <chrono>
+#include <psapi.h>
 
 namespace dx {
 using namespace winrt::Windows::Data::Json;
@@ -120,6 +121,13 @@ bool PluginProcess::start() {
         !SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof(limits))){
         fail(L"job object unavailable");return false;
     }
+    if(limits_.cpuPercent){
+        JOBOBJECT_CPU_RATE_CONTROL_INFORMATION rate{};
+        rate.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        rate.CpuRate=std::min<DWORD>(limits_.cpuPercent,100)*100; // In hundredths of a percent.
+        // Refused in some environments; the plugin still runs, and cpuLimited() says it is not capped.
+        cpuLimited_=SetInformationJobObject(job.value,JobObjectCpuRateControlInformation,&rate,sizeof(rate))!=FALSE;
+    }
     // The child inherits these three handles and nothing else, and is in the job from its first instruction.
     HANDLE inherited[]{childInput.value,childOutput.value,childError.value};
     AttributeList attributes;
@@ -184,6 +192,8 @@ void PluginProcess::readLoop() {
     for(;;){
         DWORD read{};
         if(!ReadFile(output_,chunk,sizeof(chunk),&read,nullptr)||!read)break;
+        // A line arrives with its terminating newline, even while render() is waiting for its own reply.
+        const auto received=GetTickCount64();
         {
             std::lock_guard lock(mutex_);
             if(stopping_)break;
@@ -200,7 +210,7 @@ void PluginProcess::readLoop() {
             std::lock_guard lock(mutex_);
             if(incoming_.size()>=limits_.queuedLines||line.size()>pluginIncomingBytes-incomingBytes_){flooded=true;break;}
             incomingBytes_+=line.size();
-            incoming_.push_back(std::move(line));
+            incoming_.push_back({std::move(line),received});
         }
         buffer.erase(0,start);
         received_.notify_all();
@@ -246,6 +256,7 @@ bool PluginProcess::send(std::string line) {
         else{
             outgoingBytes_+=line.size();
             outgoing_.push_back(std::move(line));
+            ++traffic_.sent;
         }
     }
     if(full){fail(L"the plugin exceeded its output queue budget",PluginError::capacity);return false;}
@@ -253,7 +264,7 @@ bool PluginProcess::send(std::string line) {
     return true;
 }
 
-void PluginProcess::handle(const PluginMessage& message) {
+void PluginProcess::handle(const PluginMessage& message,ULONGLONG received) {
     if(message.kind==PluginMessage::Kind::request){
         // Plugins cannot ask the host for anything in this API version.
         JsonObject error,reply;
@@ -266,12 +277,13 @@ void PluginProcess::handle(const PluginMessage& message) {
     }else if((message.kind==PluginMessage::Kind::response||message.kind==PluginMessage::Kind::failure)&&
         message.id==searchId_&&searchId_){
         searchId_=0;
+        if(!onTime(received,searchDeadline_))return;
         if(message.kind==PluginMessage::Kind::failure){searchAnswer_.emplace();return;}
         std::wstring reason;
         searchAnswer_=parsePluginSearch(message.body,reason);
         if(!searchAnswer_)fail(L"invalid search results: "+reason,PluginError::protocol);
     }else if(message.kind==PluginMessage::Kind::notification){
-        if(message.method==L"invalidate")invalidated_=true;
+        if(message.method==L"invalidate"){invalidated_=true;++traffic_.invalidations;}
         else if(message.method==L"log"&&message.body.HasKey(L"message")&&
             message.body.GetNamedValue(L"message").ValueType()==JsonValueType::String){
             std::wstring text{message.body.GetNamedString(L"message")};
@@ -283,7 +295,8 @@ void PluginProcess::handle(const PluginMessage& message) {
     // A late or unknown response is ignored.
 }
 
-std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout) {
+std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const JsonObject& params,DWORD timeout,
+    bool* refused) {
     {
         std::lock_guard lock(mutex_);
         phase_=method;
@@ -295,12 +308,13 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
     if(cancel_.stop_requested())return std::nullopt;
     nextId_=nextId_>=searchIdBase-1?1:nextId_+1;
     const int id=nextId_;
+    const auto asked=std::chrono::steady_clock::now();
     if(!send(pluginRequest(id,method,params))){fail(L"the plugin is not running",PluginError::exited);return std::nullopt;}
-    const auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeout);
+    const auto deadline=asked+std::chrono::milliseconds(timeout);
     for(;;){
         // Checked here too: the wait below does not time out while other messages keep arriving.
         if(std::chrono::steady_clock::now()>=deadline){fail(L"the plugin did not answer in time",PluginError::timeout);return std::nullopt;}
-        std::string line;
+        Incoming reply;
         {
             std::unique_lock lock(mutex_);
             if(!received_.wait_until(lock,deadline,[this]{return !incoming_.empty()||readerDone_||cancel_.stop_requested();})){
@@ -314,11 +328,12 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
                 fail(L"the plugin exited",PluginError::exited);
                 return std::nullopt;
             }
-            line=std::move(incoming_.front());
+            reply=std::move(incoming_.front());
             incoming_.pop_front();
-            incomingBytes_-=line.size();
+            incomingBytes_-=reply.line.size();
         }
-        const auto message=parsePluginMessage(line);
+        ++traffic_.received;
+        const auto message=parsePluginMessage(reply.line);
         if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return std::nullopt;}
         const bool ours=message->id==id&&(message->kind==PluginMessage::Kind::response||
             message->kind==PluginMessage::Kind::failure);
@@ -328,9 +343,13 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
                 message->id<searchIdBase){
                 fail(L"the plugin answered with an unexpected id",PluginError::protocol);return std::nullopt;
             }
-            handle(*message);continue;
+            handle(*message,reply.received);continue;
         }
+        // Starting up is not a response time: it is mostly Windows loading the program.
+        if(method!=L"initialize")traffic_.responses.add(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-asked).count()));
         if(message->kind==PluginMessage::Kind::failure){
+            if(refused){*refused=true;return std::nullopt;} // The caller can go on without this one.
             // The child controls message/data. Use only the numeric code in diagnostics.
             const auto code=static_cast<int>(message->body.GetNamedNumber(L"code"));
             fail(L"RPC request failed ("+std::to_wstring(code)+L")",PluginError::rpc);
@@ -348,17 +367,18 @@ void PluginProcess::drain() {
         waiting=incoming_.size();
     }
     for(;waiting;--waiting){ // Only what had arrived, so that a talkative plugin cannot keep the caller here.
-        std::string line;
+        Incoming reply;
         {
             std::lock_guard lock(mutex_);
             if(incoming_.empty())return;
-            line=std::move(incoming_.front());
+            reply=std::move(incoming_.front());
             incoming_.pop_front();
-            incomingBytes_-=line.size();
+            incomingBytes_-=reply.line.size();
         }
-        const auto message=parsePluginMessage(line);
+        ++traffic_.received;
+        const auto message=parsePluginMessage(reply.line);
         if(!message){fail(L"the plugin sent an invalid message",PluginError::protocol);return;}
-        handle(*message);
+        handle(*message,reply.received);
     }
 }
 
@@ -388,6 +408,26 @@ bool PluginProcess::sendAction(std::wstring_view buttonId) {
     JsonObject params;
     params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(buttonId)));
     return send(pluginNotification(L"action",params));
+}
+std::optional<PluginActionResult> PluginProcess::runQuickAction(std::wstring_view id) {
+    if(std::none_of(manifest_.quickActions.begin(),manifest_.quickActions.end(),
+        [&](const PluginQuickActionDeclaration& action){return action.id==id;}))return std::nullopt;
+    drain();
+    JsonObject params;
+    params.SetNamedValue(L"id",JsonValue::CreateStringValue(winrt::hstring(id)));
+    bool refused=false;
+    const auto answer=request(L"quickAction",params,limits_.actionMs,&refused);
+    if(refused)return PluginActionResult{};
+    if(!answer)return std::nullopt;
+    PluginActionResult result{true};
+    if(answer->HasKey(L"ok")&&answer->GetNamedValue(L"ok").ValueType()==JsonValueType::Boolean)
+        result.done=answer->GetNamedBoolean(L"ok");
+    if(answer->HasKey(L"message")&&answer->GetNamedValue(L"message").ValueType()==JsonValueType::String){
+        result.message=std::wstring(answer->GetNamedString(L"message")).substr(0,pluginActionMessageUnits);
+        if(!result.message.empty()&&result.message.back()>=0xD800&&result.message.back()<0xDC00)result.message.pop_back();
+        for(auto& c:result.message)if(c<32||c==127)c=L' ';
+    }
+    return result;
 }
 std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
     if(!manifest_.offers(L"panel"))return std::nullopt;
@@ -454,6 +494,7 @@ bool PluginProcess::sendSearch(std::wstring_view query,uint64_t generation) {
     params.SetNamedValue(L"limit",JsonValue::CreateNumberValue(static_cast<double>(luardex::wire::searchResults)));
     nextSearchId_=nextSearchId_==INT_MAX?searchIdBase:nextSearchId_+1;
     searchAnswer_.reset();
+    searchDeadline_=GetTickCount64()+limits_.requestMs;
     if(!send(pluginRequest(nextSearchId_,L"search",params)))return false;
     searchId_=nextSearchId_;
     return true;
@@ -488,6 +529,31 @@ bool PluginProcess::takeInvalidated() {
 std::vector<std::wstring> PluginProcess::takeLog() {
     drain();
     return std::exchange(log_,{});
+}
+
+std::optional<PluginResources> PluginProcess::resources() const {
+    if(!job_||!running())return std::nullopt;
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION times{};
+    if(!QueryInformationJobObject(job_,JobObjectBasicAccountingInformation,&times,sizeof(times),nullptr))
+        return std::nullopt;
+    PluginResources result;
+    result.cpuTime=static_cast<uint64_t>(times.TotalUserTime.QuadPart)+static_cast<uint64_t>(times.TotalKernelTime.QuadPart);
+    // Room for more than the process limit, so that a process that is just leaving does not fail the call.
+    struct { JOBOBJECT_BASIC_PROCESS_ID_LIST list; ULONG_PTR more[31]; } ids{};
+    if(!QueryInformationJobObject(job_,JobObjectBasicProcessIdList,&ids,sizeof(ids),nullptr)&&
+        GetLastError()!=ERROR_MORE_DATA)return result;
+    for(DWORD i=0;i<ids.list.NumberOfProcessIdsInList&&i<32;++i){
+        const HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,
+            static_cast<DWORD>(ids.list.ProcessIdList[i]));
+        if(!process)continue; // It has just left.
+        PROCESS_MEMORY_COUNTERS_EX memory{sizeof(memory)};
+        if(GetProcessMemoryInfo(process,reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory),sizeof(memory))){
+            result.memory+=memory.PrivateUsage;
+            ++result.processes;
+        }
+        CloseHandle(process);
+    }
+    return result;
 }
 
 void PluginProcess::stop() {

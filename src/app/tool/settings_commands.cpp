@@ -18,6 +18,7 @@ std::vector<std::wstring> recommendedFaces() {
 void App::settingsCommand(int id,int event) {
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
+        // At once, but only once for keys that arrive together. The end of a composition starts it as well.
         else if(!toolClosing&&!composingLauncherText(find))SetTimer(bar,searchTimer,1,nullptr);
         return;
     }
@@ -32,7 +33,6 @@ void App::settingsCommand(int id,int event) {
     }
     if(id==91&&toolType!=Tool::settings){
         if(event==LBN_SELCHANGE)searchSelectionExplicit=true;
-        if(event==LBN_DBLCLK)openResult();
         return;
     }
     if(toolType!=Tool::settings)return;
@@ -45,6 +45,19 @@ void App::settingsCommand(int id,int event) {
     if((id>=90&&id<=93)||!buttonPressed(event))return;
     // A toggle's page is rebuilt after it changes, so its knob slides from the state it had here.
     const int wasToggle=settingToggleState(id);
+    if(page==aboutPage&&id>=updateFirstSetting&&id<=updateLastSetting){updateCommand(id,wasToggle);return;}
+    if(page==launcherPage&&id>=launcherDensitySetting&&id<=launcherPositionSetting){
+        std::vector<SettingOption> options;
+        const auto offer=[&](const auto& names){
+            for(const auto name:names)options.push_back({name,static_cast<int>(options.size())});
+        };
+        if(id==launcherDensitySetting)offer(launcher::densityNames);
+        else if(id==launcherOrderSetting)offer(launcher::orderNames);
+        else offer(launcher::positionNames);
+        openSettingChoices(id,std::move(options),id==launcherDensitySetting?cfg.launcherDensity:
+            id==launcherOrderSetting?cfg.launcherOrder:cfg.launcherPosition);
+        return;
+    }
     if(page==launcherPage&&id>=launcherListSetting&&id<=launcherForgetSetting){
         if(id==launcherForgetSetting){forgetLauncherUses();return;}
         if(id==launcherFavoritesSetting){
@@ -290,8 +303,12 @@ void App::selectSettingChoice(int optionIndex) {
     if(!changed)return;
     switch(id){
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
+    case launcherDensitySetting:cfg.launcherDensity=value.value;break;
+    case launcherOrderSetting:cfg.launcherOrder=value.value;break;
+    case launcherPositionSetting:cfg.launcherPosition=value.value;break;
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
+    case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
     default:return;
     }
     SettingsChange change;
@@ -386,7 +403,7 @@ bool App::handleDockSettings(int id,SettingsChange& change) {
 bool App::handleWallpaperSettings(int id,SettingsChange& change) {
     switch(id){
     case 18:addWallpaper(tool);return true;
-    case 19:cfg.video.clear();startVideo({});refreshWallpaperTint();change.changed=true;break;
+    case 19:stopVideo();change.changed=true;break;
     case 20:cfg.saver=!cfg.saver;change.changed=true;break;
     case 21:cfg.game=filename(windowText(gameEdit));cfg.keepPlaying=filename(windowText(ruleEdit));change.changed=true;break;
     case 53:case 54:galleryPage+=id==53?-1:1;galleryChoice=-1;buildTool();return true;

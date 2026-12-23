@@ -13,7 +13,7 @@
 namespace dx {
 enum class Panel { closed, media, notice, control, monitor, calendar, wallpaper, weather, fresh, tray, plugin };
 enum class Tool { settings, search, apps };
-enum class ControlPage {overview,output,mixer,network,radio};
+enum class ControlPage {overview,output,mixer,network,radio,plugins};
 
 struct AsyncFileSearch {
     FileQueryResult result;
@@ -25,6 +25,8 @@ struct AsyncSurface {
     std::mutex mutex;
     HWND owner{};
     RadioStatus radio;
+    ReadTurns radioReads;
+    HMONITOR radioMonitor{}; // Of the newest request, for the brightness.
     AsyncFileSearch exactFiles,substringFiles;
     unsigned long long generation{};
 };

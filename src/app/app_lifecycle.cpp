@@ -68,6 +68,7 @@ void App::init() {
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }
     SetTimer(bar,tickTimer,1000,nullptr);
@@ -76,6 +77,9 @@ void App::init() {
     if(showSettings)showTool(Tool::settings);
     if(!initialRoute.empty())openRoute(routeNumber(initialRoute));
     initialized=true;
+    // Posted, so that the signal also shows that the message loop runs.
+    if(!healthToken.empty())PostMessageW(bar,healthDue,0,0);
+    scheduleUpdateCheck();
     if(closeRequested)PostMessageW(bar,WM_CLOSE,0,0);
 }
 
@@ -89,31 +93,51 @@ void App::shutdown() {
     exiting=true;
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
+    removeUpdateNotice();
+    if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
-    indexWorker.request_stop();
+    indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);
-    services.reset();weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
+    // Destroying it waits without a limit for the history write, so that is left until the taskbar is back.
+    auto retiring=std::move(services);
+    weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
     spectrum.setEnabled(false);
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
-    audio.clear();
+    closeMixer();
+    outputs.close();
+    wifi.close();
+    bluetooth.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    retiring.reset();
+    watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
+    // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
+    // can take seconds; from here on, these four workers and the catalog further below wait 2.5 seconds at most.
+    // The four were asked to end above and end side by side, so one deadline holds for all of them: a wait of
+    // its own for each would add up.
+    const auto due=GetTickCount64()+2000;
+    const auto left=[due]{const auto now=GetTickCount64();return now<due?static_cast<DWORD>(due-now):0ul;};
+    // A worker must not run into the end of the program.
+    if(!mixer.finish(left()))log(L"Audio mixer did not end in time");
+    if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
+    if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
+    if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
@@ -128,12 +152,11 @@ void App::shutdown() {
     if(dockIndicator)DestroyWindow(dockIndicator);
     if(reservedWindow)DestroyWindow(reservedWindow);
     if(dockReservedWindow)DestroyWindow(dockReservedWindow);
-    if(indexWorker.joinable())indexWorker.join();
-    index.images.clear();
+    if(!indexWorker.finish(500))log(L"Catalog still completing a shell call; notification target disconnected");
     if(baseBrush)DeleteObject(baseBrush);
     if(cardBrush)DeleteObject(cardBrush);
     if(clearBrush)DeleteObject(clearBrush);
-    for(auto handle:{font,bold,heading,smallFont,hero,mono}) if(handle)DeleteObject(handle);
+    for(auto handle:{font,bold,heading,plainHeading,batteryFont,smallFont,hero,mono}) if(handle)DeleteObject(handle);
     icons.clear();
     dockImages.clear();
     ui::releaseResources();
@@ -284,7 +307,6 @@ bool App::handleSearchKey(const MSG& msg) {
         SendMessageW(toolList,LB_SETCURSEL,next,0);
     }
     return true;
-    return false;
 }
 
 bool App::handleInput(const MSG& msg) {
@@ -314,7 +336,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);

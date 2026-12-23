@@ -2,6 +2,7 @@
 #include "plugins/plugin_host.h"
 #include <atomic>
 #include <functional>
+#include <map>
 
 // The coordinator discovers enabled IDs. Each running generation has its own process owner.
 namespace dx {
@@ -9,7 +10,22 @@ inline constexpr size_t pluginMaxRunning=8;
 
 inline constexpr size_t pluginWidgetsShown=8; // Across all plugins.
 
-enum class PluginState { starting, running, failed };
+// The phase of a plugin that the user stopped: it is not running, and that is not a failure.
+inline constexpr wchar_t pluginStoppedPhase[]=L"stopped";
+
+enum class PluginState { starting, running, failed, idle }; // idle: started when a quick action is used.
+// A quick action of an enabled plugin, for whatever offers it to the user.
+enum class PluginQuickActionState { ready, running, failed };
+struct PluginQuickAction {
+    std::wstring plugin,pluginName,id,label,description;
+    wchar_t glyph{};
+    bool enabled{true}; // False while the plugin cannot be started: it failed, was stopped or is one too many.
+    PluginQuickActionState state{};
+    // One line about the last use; empty before the first and while running. Kept until the next use of the
+    // same action, or until the plugin is turned off or restarted.
+    std::wstring message;
+    bool operator==(const PluginQuickAction&) const=default;
+};
 // A widget on screen, as the app asks for it.
 struct PluginWidgetRequest {
     std::wstring plugin,widget;
@@ -49,6 +65,7 @@ struct PluginStatus {
     std::wstring name; // From its manifest, once it has started.
     std::vector<PluginWidgetState> widgets; // The requested ones it declares, in the order requested.
     std::optional<PluginSearchState> search; // Its answer to the query now in the launcher, once there.
+    std::vector<PluginQuickAction> actions;  // What it declares, once its manifest was approved.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -79,9 +96,32 @@ public:
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
     void setTheme(PluginTheme theme);
+    // The media now playing, for running plugins that declare events:media. Only the newest is kept.
+    void setMedia(PluginMedia media);
+    // The program now in front, for running plugins that declare events:window. Only the newest is kept, and
+    // nothing while none of them runs.
+    void setForeground(std::wstring app);
+    bool wantsForeground() const; // A running plugin declares events:window.
+    // For running plugins that declare events:power and events:display. Only the newest is kept.
+    void setPower(PluginPower power);
+    void setDisplay(PluginDisplay display);
+    // For running plugins that declare events:network and events:apps. Only the newest is kept, and nothing
+    // while none of them runs.
+    void setNetwork(PluginNetwork network);
+    void setApps(std::vector<std::wstring> paths);
+    bool wantsNetwork() const;
+    bool wantsApps() const;
+    // Asked for, and no value held yet: the only time a change of the plugins themselves needs a reading.
+    bool needsNetwork() const;
+    bool needsApps() const;
     void settingsChanged(std::wstring id);
     void retry();   // Starts the failed ones once more.
     void restart(std::wstring id); // Replaces only an enabled generation.
+    // Stops an enabled plugin without turning it off. It stays stopped until restart() or retry().
+    void stop(std::wstring id);
+    // While on, each running plugin is measured once a second. While off, nothing is read and nothing wakes for it.
+    void setMonitoring(bool on);
+    std::vector<PluginUsage> usage() const; // One for each enabled id, in their order.
     void press(std::wstring id,std::wstring button,uint64_t generation=0); // Tells a running plugin that its button was pressed.
     void quit();    // Begins stopping and returns at once; changed is not called afterwards.
     // One panel is open at a time; opening another closes it. The request stays across a restart of the
@@ -104,6 +144,11 @@ public:
     // current query.
     bool activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation);
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
+    // In the order of the enabled ids and, within a plugin, of its manifest.
+    std::vector<PluginQuickAction> quickActions() const;
+    // Returns at once; the outcome shows in quickActions(). Starts the plugin if it waits for this. Ignored while
+    // the same action runs and for an action that is not listed or not enabled.
+    void runQuickAction(const std::wstring& plugin,const std::wstring& action);
 
 private:
     void run();
@@ -122,14 +167,18 @@ private:
     std::vector<PluginStatus> status_;
     struct Press { uint64_t generation; std::wstring button; };
     std::vector<Press> pressed_;
-    std::vector<std::wstring> restart_;
+    std::vector<std::wstring> restart_,stop_;
+    // What is counted for an id across its restarts, and the newest measurement of it.
+    struct Record { PluginUsage usage; uint64_t messagesBefore{}; ULONGLONG startedAt{}; };
+    std::map<std::wstring,Record> records_;
+    bool monitoring_{},monitoringDirty_{};
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
     struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };
     std::optional<PanelRequest> panel_;
     std::vector<PanelInput> inputs_; // For panel_, oldest first.
     uint64_t sequence_{};
-    bool panelDirty_{}; // Something about the panel or the widgets changed.
+    bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
     std::vector<WidgetInput> widgetInputs_; // Oldest first.
     std::wstring searchQuery_;
@@ -137,6 +186,19 @@ private:
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
     std::vector<Chosen> chosen_;
     std::optional<PluginTheme> theme_;
+    std::optional<PluginMedia> media_;
+    std::optional<std::wstring> foreground_;
+    std::optional<PluginPower> power_;
+    std::optional<PluginDisplay> display_;
+    std::optional<PluginNetwork> network_;
+    std::optional<std::vector<std::wstring>> apps_;
+    unsigned networkListeners_{},appListeners_{};
+    unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
+    unsigned systemListeners_{}; // Those that receive power or display events.
+    bool eventsDirty_{};
+    struct ActionRun { PluginQuickActionState state{}; std::wstring message; bool queued{}; };
+    std::map<std::pair<std::wstring,std::wstring>,ActionRun> actions_; // By plugin and action id.
+    bool actionQueued(const std::wstring& plugin) const; // With mutex_ held.
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
     std::atomic<bool> quit_{};

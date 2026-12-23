@@ -22,11 +22,47 @@ LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR 
 }
 }
 
+// The part of the primary work area that the bar and the Dock leave free: they lie over it unless they reserve
+// it. Nothing where the launcher would not fit between the two.
+std::optional<RECT> App::launcherRoom() const {
+    RECT room=screen.rcWork,edge{};
+    if(bar&&GetWindowRect(bar,&edge))room.top=std::max(room.top,edge.bottom);
+    if(dock&&!IsRectEmpty(&dockRect))room.bottom=std::min(room.bottom,dockRect.top);
+    if(height(room)<p(300)+p(24))return std::nullopt; // Too low for a useful list.
+    return room;
+}
+
+RECT App::toolPlacement(Tool type,const RECT& work) const {
+    const bool settings=type==Tool::settings;
+    const int wide=settings?p(settingsSize.cx?settingsSize.cx:805):lp(type==Tool::search?668:cfg.launcherWidth);
+    const int tall=settings?p(settingsSize.cy?settingsSize.cy:687):lp(type==Tool::search?450:cfg.launcherHeight);
+    const int margin=settings?p(24):lp(24);
+    const int w=std::max(1,std::min(wide,width(work)-margin));
+    int h=std::max(1,std::min(tall,height(work)-margin));
+    const int x=work.left+(width(work)-w)/2;
+    int y=work.top+(height(work)-h)/(type==Tool::search?3:2);
+    if(type==Tool::apps&&cfg.launcherPosition!=1){
+        if(const auto room=launcherRoom()){
+            h=std::min(h,height(*room)-lp(24));
+            y=cfg.launcherPosition==0?room->top+lp(12):room->bottom-lp(12)-h;
+        } // Otherwise it stays in the middle.
+    }
+    return {x,y,x+w,y+h};
+}
+
+// Where the bar and the Dock are is known only after the display change. The Dock coming and going does not
+// move an open launcher.
+void App::fitLauncher() {
+    if(!tool||toolType!=Tool::apps||toolClosing)return;
+    const auto wanted=toolPlacement(toolType,screen.rcWork);
+    if(!EqualRect(&wanted,appSearch?&browserBounds:&toolFinal))buildTool();
+}
+
 void App::showTool(Tool type) {
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
-        fillResults();
+        fillResults(); // Closing gave up the files and the plugins, so they are asked again.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -39,12 +75,11 @@ void App::showTool(Tool type) {
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
-    endPluginSearch();
+    endSearchSources();
     toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
-    appSearch=false;browserBounds={};filePending=fileUnavailable=false;
+    appSearch=false;browserBounds={};
     searchReveal.reset();searchRevealAmount=1.;
-    requestFiles({});
-    gridFilter=launcher::Filter::all;gridOrder=launcher::Order::name;gridFolders.clear();
+    gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧");
@@ -55,19 +90,19 @@ void App::showTool(Tool type) {
     const auto corners=DWMWCP_DONOTROUND;
     DwmSetWindowAttribute(tool,DWMWA_WINDOW_CORNER_PREFERENCE,&corners,sizeof(corners));
     RECT work=screen.rcWork;
-    if(type!=Tool::settings){
+    launcherDpi=type==Tool::settings?0:dpi;
+    if(type==Tool::search){
+        // The search opens where the user works, at the scale of that display.
         MONITORINFO chosen{sizeof(chosen)};
-        const auto reference=type==Tool::search&&foreground?foreground:dock?dock:bar;
-        if(GetMonitorInfoW(MonitorFromWindow(reference,MONITOR_DEFAULTTOPRIMARY),&chosen))work=chosen.rcWork;
-        launcherDpi=GetDpiForWindow(reference);
+        const auto shown=MonitorFromWindow(fresh&&foreground?foreground:tool,MONITOR_DEFAULTTOPRIMARY);
+        if(GetMonitorInfoW(shown,&chosen))work=chosen.rcWork;
+        // Asked of our own window: one of a program that is not aware of the scale would always say 96.
+        if(fresh)SetWindowPos(tool,nullptr,work.left,work.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        if(const auto scale=GetDpiForWindow(tool))launcherDpi=scale;
     }
-    const int w=std::max(1,std::min(type==Tool::settings?p(settingsSize.cx?settingsSize.cx:805):
-        lp(type==Tool::search?668:cfg.launcherWidth),width(work)-p(24)));
-    const int h=std::max(1,std::min(type==Tool::settings?p(settingsSize.cy?settingsSize.cy:687):
-        lp(type==Tool::search?450:cfg.launcherHeight),height(work)-p(24)));
-    const int x=work.left+(width(work)-w)/2;
-    const int y=work.top+(height(work)-h)/(type==Tool::search?3:2);
-    toolFinal={x,y,x+w,y+h}; crop(tool,w,h,type==Tool::settings?p(23):lp(ui::panelRadius));
+    toolFinal=toolPlacement(type,work);
+    const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
+    crop(tool,w,h,type==Tool::settings?p(23):lp(ui::panelRadius));
     BOOL animations=TRUE; SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
@@ -106,10 +141,9 @@ void App::showTool(Tool type) {
 void App::closeTool() {
     if(!tool||toolClosing)return;
     KillTimer(bar,searchTimer);
-    searchReveal.reset();searchRevealAmount=1.;
-    endPluginSearch();
-    if(toolType!=Tool::settings)requestFiles({});
+    endSearchSources();
     endToolFade();
+    endGridFade();
     if(toolType==Tool::settings||!gridMotionEnabled()){DestroyWindow(tool);return;}
     toolClosing=true;
     startLauncherMotion();
@@ -140,7 +174,7 @@ void App::startLauncherMotion() {
 void App::animateLauncher() {
     if(!launcherStarted)return;
     const std::chrono::duration<double,std::milli> age=std::chrono::steady_clock::now()-*launcherStarted;
-    const double duration=(toolClosing?140.:190.)*100./cfg.launcherSpeed;
+    const double duration=(toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
     const double progress=age.count()*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
     launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
@@ -168,14 +202,13 @@ void App::presentLauncher() {
 // Keeps the current look of the settings window above it while it changes underneath. A duration of
 // 0 removes the image as soon as the new look is painted, so it appears in one frame, not in parts.
 void App::beginToolFade(int duration) {
-    if(!tool||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
-    if(toolType!=Tool::settings&&(!gridMotionEnabled()||launcherStarted))return;
+    if(!tool||toolType!=Tool::settings||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(!animations||cfg.reduceMotion)duration=0;
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
-    if(!toolFade.capture(tool,p(toolType==Tool::settings?23:ui::panelRadius))||!toolFade.show(1)){
+    if(!toolFade.capture(tool,p(23))||!toolFade.show(1)){
         static bool reported;
-        if(!std::exchange(reported,true))log(L"Tool transition image unavailable; drawing directly");
+        if(!std::exchange(reported,true))log(L"Settings transition image unavailable; drawing directly");
         endToolFade();
         return;
     }
@@ -230,10 +263,25 @@ void App::buildTool() {
     gridButtons.clear();gridHeadings.fill(nullptr);
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
-    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;
+    stopLauncherFades();
+    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     if(toolType==Tool::settings)releaseLauncherFonts();
-    else updateLauncherFonts();
+    else{
+        if(toolType==Tool::apps)launcherDpi=dpi; // It opens beside the bar and the Dock.
+        updateLauncherFonts();
+    }
     galleryButtons.clear();
+    // The scale or the display may have changed while the launcher stayed open: the window follows.
+    if(toolType==Tool::apps&&!toolClosing){
+        const auto wanted=toolPlacement(toolType,screen.rcWork);
+        if(appSearch)browserBounds=wanted; // The results take their place from it once they are listed.
+        else if(!EqualRect(&wanted,&toolFinal)){
+            toolFinal=wanted;
+            crop(tool,width(wanted),height(wanted),lp(ui::panelRadius));
+            SetWindowPos(tool,nullptr,wanted.left,wanted.top,width(wanted),height(wanted),SWP_NOZORDER|SWP_NOACTIVATE);
+            syncSurface(tool);
+        }
+    }
     RECT area{};GetClientRect(tool,&area);
     const int w=layoutUnits(width(area),dpi,cfg.uiScale);
     // The launcher has no close button: Esc and a click elsewhere close it.
@@ -354,7 +402,10 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
         if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
-        if(isHover||pressed||focused)ui::card(dc,cardBox,lp(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
+        const auto under=id==gridClearId?c.card:launcherBackground();
+        if(level>0||focused)ui::card(dc,cardBox,lp(9),level>0?launcherFace(under,level):CLR_INVALID,
+            focused?c.focus:CLR_INVALID);
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
             cfg.launcherList?Glyph::grid:Glyph::list;
         // The accent says that the list is narrowed or reordered.
@@ -362,8 +413,9 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
         paint.centered(glyph,lp(id==gridClearId?14:17),active?c.accent:tint);return true;
     }
     if(id==setting+98){
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-        paint.centered(Glyph::close,p(17),tint);return true;
+        const auto size=[&](int value){return toolType==Tool::settings?p(value):lp(value);};
+        if(isHover||pressed||focused)ui::card(dc,cardBox,size(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        paint.centered(Glyph::close,size(17),tint);return true;
     }
     return false;
 }

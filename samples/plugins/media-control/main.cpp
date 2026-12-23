@@ -105,7 +105,8 @@ private:
         std::unique_lock lock(signal_->mutex);
         const bool reached = signal_->wake.wait(lock, stop, [&] { return signal_->visible == visible; });
         signal_->changed = true;
-        return reached;
+        // wait() also reports a condition that already holds after a stop; that is the end all the same.
+        return reached && !stop.stop_requested();
     }
     void listen(std::stop_token stop) {
         const auto request = Manager::RequestAsync();
@@ -222,5 +223,9 @@ int main() {
             luardex::log(L"The player did not accept the command");
         }
     };
-    return luardex::run(plugin);
+    const int code = luardex::run(plugin);
+    // The first call to the media session starts it and cannot be interrupted, and it can take longer than the
+    // host waits for a plugin to end. There is nothing to save, so the process ends without waiting for it.
+    TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+    return code;
 }

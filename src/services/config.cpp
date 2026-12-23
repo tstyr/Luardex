@@ -1,5 +1,6 @@
 #include "services/config.h"
 #include "core/storage.h"
+#include "services/wallpaper_library.h"
 #include <fstream>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -125,6 +126,9 @@ Config interpret(const JsonObject& json) {
     c.city = json.GetNamedString(L"city", L"");
     c.gallery = readStrings(json, L"gallery", 80);
     c.favorites = readStrings(json,L"favorites",80);
+    if (json.HasKey(L"wallpaperHistory")) c.wallpaperHistory = readStrings(json, L"wallpaperHistory", wallpaperHistoryMost);
+    else c.wallpaperHistory.assign(c.gallery.begin(), c.gallery.begin() + std::min<size_t>(c.gallery.size(), 12)); // Earlier versions kept both in one list.
+    for (auto* list : {&c.gallery, &c.favorites, &c.wallpaperHistory}) dropRepeats(*list);
     if (json.HasKey(L"pins")) c.pins = readStrings(json, L"pins", 24);
     c.launcherList=json.GetNamedBoolean(L"launcherList",c.launcherList);
     c.launcherRecent=json.GetNamedBoolean(L"launcherRecent",c.launcherRecent);
@@ -138,6 +142,9 @@ Config interpret(const JsonObject& json) {
     c.launcherWidth=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherWidth",c.launcherWidth),460.0,1300.0));
     c.launcherHeight=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherHeight",c.launcherHeight),365.0,900.0));
     c.launcherSpeed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherSpeed",c.launcherSpeed),60.0,160.0));
+    c.launcherDensity=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherDensity",c.launcherDensity),0.0,2.0));
+    c.launcherOrder=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherOrder",c.launcherOrder),0.0,3.0));
+    c.launcherPosition=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherPosition",c.launcherPosition),0.0,2.0));
     c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
     c.plugins = readStrings(json, L"enabledPlugins", 32);
     c.pluginWidgets = readPlacements(json);
@@ -181,6 +188,7 @@ std::string serialize(const Config& c) {
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video); text(L"image", c.image); text(L"city", c.city);
     json.SetNamedValue(L"gallery", strings(c.gallery));
+    json.SetNamedValue(L"wallpaperHistory", strings(c.wallpaperHistory));
     json.SetNamedValue(L"favorites",strings(c.favorites)); json.SetNamedValue(L"pins", strings(c.pins));
     JsonArray modules;
     for (auto item : c.modules) modules.Append(JsonValue::CreateNumberValue(item));
@@ -193,6 +201,9 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"launcherWidth",JsonValue::CreateNumberValue(c.launcherWidth));
     json.SetNamedValue(L"launcherHeight",JsonValue::CreateNumberValue(c.launcherHeight));
     json.SetNamedValue(L"launcherSpeed",JsonValue::CreateNumberValue(c.launcherSpeed));
+    json.SetNamedValue(L"launcherDensity",JsonValue::CreateNumberValue(c.launcherDensity));
+    json.SetNamedValue(L"launcherOrder",JsonValue::CreateNumberValue(c.launcherOrder));
+    json.SetNamedValue(L"launcherPosition",JsonValue::CreateNumberValue(c.launcherPosition));
     json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
     json.SetNamedValue(L"pluginWidgets", placements(c.pluginWidgets));
@@ -232,15 +243,16 @@ bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
         return true;
     } catch (...) { return false; }
 }
-Config Config::load(bool safe) {
+Config Config::load(bool safe,std::wstring_view* problem) {
     if (safe || dataPath().empty()) {
         Config config;
         config.hideTaskbar = false; config.reserveTop = false; config.glass = false;
         return config;
     }
-    std::wstring_view problem;
-    auto config = loadFrom(dataPath(), &problem);
-    if (!problem.empty()) log(problem);
+    std::wstring_view found;
+    auto config = loadFrom(dataPath(), &found);
+    if (!found.empty()) log(found);
+    if (problem) *problem = found;
     return config;
 }
 Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem) {

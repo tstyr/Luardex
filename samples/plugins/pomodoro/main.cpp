@@ -80,6 +80,23 @@ int main() {
         schedule();
         luardex::invalidate();
     };
+    // Run by the host without opening the panel. A host without quick actions never calls this.
+    plugin.quickAction = [&](std::wstring_view id) {
+        settle();
+        const auto now = Pomodoro::Clock::now();
+        std::wstring done;
+        if (id == L"toggle") {
+            const bool was = timer.running();
+            was ? timer.pause(now) : timer.start(now);
+            done = was ? L"一時停止しました" : L"開始しました";
+        } else if (id == L"reset") {
+            timer.reset();
+            done = L"最初に戻しました";
+        } else return luardex::ActionResult{false, L"この操作はありません"};
+        schedule();
+        luardex::invalidate();
+        return luardex::ActionResult{true, done};
+    };
     // The settings the user saved for this plugin, sent before the first render and after each change.
     plugin.event = [&](std::wstring_view name, const luardex::JsonObject& data) {
         if (name != luardex::settingsChanged || !data.HasKey(L"values")) return;
