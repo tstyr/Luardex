@@ -34,7 +34,7 @@ RECT App::toolPlacement(Tool type) const {
         if(bar&&GetWindowRect(bar,&edge))top=std::max(top,static_cast<int>(edge.bottom));
         if(dock&&!IsRectEmpty(&dockRect))bottom=std::min(bottom,static_cast<int>(dockRect.top));
         // Too low between the two for a useful list: it stays in the middle.
-        if(const int room=bottom-top-p(24);room>=std::min(h,p(365))){
+        if(const int room=bottom-top-p(24);room>=std::min(h,p(300))){
             h=std::min(h,room);
             y=cfg.launcherPosition==0?top+p(12):bottom-p(12)-h;
         }
