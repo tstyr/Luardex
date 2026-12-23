@@ -3,6 +3,7 @@ project(DesktopExtension VERSION 0.1.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
 include(cmake/LuardexVersion.cmake)
+include(cmake/LuardexPrecompiled.cmake)
 add_executable(DesktopExtension WIN32
   src/app/accessibility.cpp
   src/app/app_accessibility.cpp
@@ -57,15 +58,7 @@ target_link_libraries(DesktopExtension PRIVATE
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
-# Parsing these headers takes most of the compile time. List only headers from outside the project, so
-# editing src/ never rebuilds the precompiled header. Leave out <initguid.h> and headers that define GUIDs.
-# Sources still include what they use: configure with -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON to check.
-target_precompile_headers(DesktopExtension PRIVATE
-  <windows.h> <windowsx.h> <shellapi.h> <shlobj.h> <shobjidl.h> <shlwapi.h> <commctrl.h> <dwmapi.h> <gdiplus.h>
-  <wrl/client.h>
-  <algorithm> <array> <chrono> <filesystem> <fstream> <functional> <memory> <mutex> <optional> <string>
-  <string_view> <thread> <unordered_map> <vector>
-  <winrt/Windows.Foundation.h> <winrt/Windows.Foundation.Collections.h> <winrt/Windows.Data.Json.h>)
+luardex_use_precompiled(DesktopExtension)
 
 
 option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
@@ -79,6 +72,7 @@ if(LUARDEX_BUILD_PLUGIN_TOOL)
   set_property(TARGET LuardexPluginTool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   # The plugin package is the update package's archive format.
   target_link_libraries(LuardexPluginTool PRIVATE LuardexUpdateCore windowsapp user32 shell32 ole32 uuid bcrypt)
+  luardex_use_precompiled(LuardexPluginTool)
 endif()
 
 include(CTest)
@@ -485,15 +479,14 @@ if(BUILD_TESTING)
   add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
   set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
 
-  # Share the app's precompiled header. It only fits targets built with the same definitions and options.
-  # The sample plugins stay out: they are built the way a plugin author builds them.
-  foreach(shared_target SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
-      SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
-      GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-      PluginScenario PluginViewScenario)
-    target_compile_options(${shared_target} PRIVATE /permissive- /EHsc)
-    target_precompile_headers(${shared_target} REUSE_FROM DesktopExtension)
-  endforeach()
+  # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
+  # a plugin author builds them.
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
+    SurfacePlateScenario TypographyScenario IconImageScenario NoticeViewScenario RecoveryJournalScenario
+    GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
+    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
+    PluginSampleShutdownScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
+    AccessibilityScenario)
 endif()
 
 
