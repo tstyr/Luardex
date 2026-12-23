@@ -36,12 +36,13 @@ struct CatalogMessages {
 // The body of the catalog worker. Image loaders start before the listing, so that what is already requested,
 // the Dock icons, does not wait for a listing that is slow or fails. The calling thread joins them after it,
 // which makes `loaders` threads in all.
+// prepare() runs alone before any of them: what they would otherwise all set up at once.
 // Data: mutex, work, pending, cachedOrder, images, arrived, imagesPosted, ready.
 // list(stop) fills the rest of Data and may queue more images. makeLoader() makes the loader of one thread:
 // load(target,stop) gives the image, and anything at all once a stop is requested.
-template<class Data,class List,class MakeLoader,class Report>
+template<class Data,class Prepare,class List,class MakeLoader,class Report>
 void serveCatalog(Data& data,CatalogTarget& owner,std::stop_token stop,CatalogMessages messages,int loaders,
-    List list,MakeLoader makeLoader,Report report) {
+    Prepare prepare,List list,MakeLoader makeLoader,Report report) {
     // Loading one icon takes tens of milliseconds, so a few threads share the queue.
     const auto loadImages=[&data,&owner,&makeLoader,&report,stop,messages] {
         try{
@@ -55,23 +56,30 @@ void serveCatalog(Data& data,CatalogTarget& owner,std::stop_token stop,CatalogMe
                     data.pending.pop_front();
                     if(data.images.contains(target))continue;
                 }
-                auto image=load(target,stop);
-                std::lock_guard lock(data.mutex);
-                if(stop.stop_requested())break;
-                if(data.images.contains(target))continue; // Another thread finished it first.
-                if(data.cachedOrder.size()>=192){
-                    data.images.erase(data.cachedOrder.front());
-                    data.cachedOrder.pop_front();
+                try{
+                    auto image=load(target,stop);
+                    std::lock_guard lock(data.mutex);
+                    if(stop.stop_requested())break;
+                    if(data.images.contains(target))continue; // Another thread finished it first.
+                    if(data.cachedOrder.size()>=192){
+                        data.images.erase(data.cachedOrder.front());
+                        data.cachedOrder.pop_front();
+                    }
+                    data.images.emplace(target,std::move(image));
+                    data.cachedOrder.push_back(target);
+                    data.arrived.push_back(target);
+                    if(!data.imagesPosted)data.imagesPosted=owner.post(messages.images);
+                }catch(...){
+                    // Not kept, so it can be asked for again. The thread goes on with the others.
+                    owner.whileConnected([&report]{report(L"Icon loading failed");});
                 }
-                data.images.emplace(target,std::move(image));
-                data.cachedOrder.push_back(target);
-                data.arrived.push_back(target);
-                if(!data.imagesPosted)data.imagesPosted=owner.post(messages.images);
             }
         }catch(...){
             owner.whileConnected([&report]{report(L"Icon loading failed");});
         }
     };
+    try{if(!stop.stop_requested())prepare();}
+    catch(...){owner.whileConnected([&report]{report(L"Icon preparation failed");});}
     std::vector<std::jthread> helpers;
     for(int i=1;i<loaders&&!stop.stop_requested();++i){
         try{helpers.emplace_back(loadImages);}catch(...){break;}

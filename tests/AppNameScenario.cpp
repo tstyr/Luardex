@@ -76,11 +76,13 @@ struct FakeCatalog {
         HANDLE loading=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         HANDLE finishLoading=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         HANDLE done=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        std::atomic<int> listFailures{},otherFailures{};
+        std::atomic<int> listFailures{},imageFailures{},otherFailures{},prepares{},early{};
         ~Events(){for(const auto event:{listing,finishListing,loading,finishLoading,done})CloseHandle(event);}
     };
     std::shared_ptr<Events> events=std::make_shared<Events>();
     bool listFails{};
+    int loaders{3};
+    std::atomic<bool> prepared{};
     std::mutex mutex;
     std::condition_variable_any work;
     std::deque<std::wstring> pending,cachedOrder;
@@ -90,8 +92,14 @@ struct FakeCatalog {
     ~FakeCatalog(){SetEvent(events->done);}
 };
 void serveFake(FakeCatalog& data,dx::CatalogTarget& owner,std::stop_token stop) {
-    dx::serveCatalog(data,owner,stop,{listReady,imagesArrived},3,
+    dx::serveCatalog(data,owner,stop,{listReady,imagesArrived},data.loaders,
+        [&data]{
+            Sleep(50); // Long enough for a thread started too early to load something.
+            data.prepared=true;
+            ++data.events->prepares;
+        },
         [&data](std::stop_token){
+            if(!data.prepared)++data.events->early;
             SetEvent(data.events->listing);
             if(data.listFails)throw std::runtime_error("synthetic listing failure");
             WaitForSingleObject(data.events->finishListing,4*patience);
@@ -100,6 +108,8 @@ void serveFake(FakeCatalog& data,dx::CatalogTarget& owner,std::stop_token stop) 
         },
         [&data]{
             return [&data](const std::wstring& target,std::stop_token){
+                if(!data.prepared)++data.events->early;
+                if(target.starts_with(L"bad"))throw std::runtime_error("synthetic image failure");
                 if(target.starts_with(L"slow")){
                     SetEvent(data.events->loading);
                     WaitForSingleObject(data.events->finishLoading,4*patience);
@@ -108,7 +118,9 @@ void serveFake(FakeCatalog& data,dx::CatalogTarget& owner,std::stop_token stop) 
             };
         },
         [&data](const wchar_t* message){
-            if(std::wstring_view(message)==L"App catalog loading failed")++data.events->listFailures;
+            const std::wstring_view said=message;
+            if(said==L"App catalog loading failed")++data.events->listFailures;
+            else if(said==L"Icon loading failed")++data.events->imageFailures;
             else ++data.events->otherFailures;
         });
 }
@@ -170,7 +182,30 @@ void checkImagesBesideListing(bool listFails) {
             check(events->listFailures==0,"no failure reported");
         }
         check(worker.finish(patience),"idle loaders end with the stop request");
-        check(events->otherFailures==0,"no loader failed");
+        check(events->prepares==1&&events->early==0,"nothing is loaded or listed before the one preparation");
+        check(events->otherFailures==0&&events->imageFailures==0,"no loader failed");
+    }
+    DestroyWindow(window);
+}
+
+void checkFailedImage() {
+    const HWND window=CreateWindowW(L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    check(window!=nullptr,"message target");
+    {
+        dx::CatalogWorker<FakeCatalog> worker;
+        auto& data=worker.data();
+        const auto events=data.events;
+        data.loaders=1; // One thread has to get past both failures itself.
+        data.pending={L"bad one",L"dock one",L"bad two",L"dock two"};
+        SetEvent(events->finishListing);
+        worker.start(window,serveFake);
+        check(awaitImages(window,data,{L"dock one",L"dock two",L"listed"}),"loading goes on after a failed image");
+        {
+            std::lock_guard lock(data.mutex);
+            check(!data.images.contains(L"bad one")&&!data.images.contains(L"bad two"),"a failed image is not kept");
+        }
+        check(events->imageFailures==2&&events->otherFailures==0,"each failed image is reported");
+        check(worker.finish(patience),"the loader ends with the stop request");
     }
     DestroyWindow(window);
 }
@@ -196,7 +231,7 @@ void checkStopDuringImage() {
     check(WaitForSingleObject(events->done,patience)==WAIT_OBJECT_0,"released after the image returns");
     MSG message{};
     check(!PeekMessageW(&message,window,imagesArrived,imagesArrived,PM_REMOVE),"no image posted after disconnect");
-    check(events->listFailures==0&&events->otherFailures==0,"nothing reported");
+    check(events->listFailures==0&&events->imageFailures==0&&events->otherFailures==0,"nothing reported");
     DestroyWindow(window);
 }
 }
@@ -205,6 +240,7 @@ int main() {
     checkCatalogStop();
     checkImagesBesideListing(false);
     checkImagesBesideListing(true);
+    checkFailedImage();
     checkStopDuringImage();
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
     check(dx::appName(L"").empty(), "no ID gives no name");

@@ -9,14 +9,19 @@ struct ComApartment {
     ComApartment(const ComApartment&)=delete;
     ~ComApartment(){if(SUCCEEDED(result))CoUninitialize();}
 };
+// The first icon query of a process sets up the shell's image lists. Queries that other threads make meanwhile
+// fail, or answer with a generic icon, so one query is made alone before the loaders start.
+void prepareShellIcons() {
+    SHFILEINFOW details{};
+    SHGetFileInfoW(L"file",FILE_ATTRIBUTE_NORMAL,&details,sizeof(details),SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX);
+}
 // The image loader of one thread.
 struct ShellImageLoader {
     ComApartment apartment; // First, so that it ends after what the loader holds.
     DockImages images;
     std::shared_ptr<const DockImages::Image> operator()(const std::wstring& target,std::stop_token stop) {
         auto image=std::make_shared<DockImages::Image>(images.load(target));
-        // A thread's first load can fail while the shell is still setting up its icon lists
-        // for other threads. The same load then succeeds, and a failure would be kept as a blank.
+        // A failure would be kept as a blank, and the same load can succeed the second time.
         if(stop.stop_requested())return image;
         if(!image->pixels)*image=images.load(target);
         if(!image->pixels&&!stop.stop_requested()){
@@ -62,7 +67,7 @@ void listCatalog(Index& index,CatalogTarget& owner,std::stop_token stop) {
 }
 void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
     const ComApartment apartment;
-    serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,
+    serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,prepareShellIcons,
         [&](std::stop_token token){if(SUCCEEDED(apartment.result))listCatalog(index,owner,token);},
         []{return ShellImageLoader{};},
         [](const wchar_t* message){log(message);});
