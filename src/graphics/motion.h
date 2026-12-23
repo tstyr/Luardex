@@ -31,26 +31,30 @@ constexpr double settle(double progress) {
     return 1.0 - left * left * left * left;
 }
 
-// The most that one frame moves things on, in milliseconds: a frame of a 30 Hz display. Where the program was
-// busy for longer, as with painting the first picture of what arrives, the movement waits for it. It would
-// otherwise begin with a jump over the part in which it is fastest.
-inline constexpr double longestStep = 34;
-constexpr double step(double elapsedMs) { return std::clamp(elapsedMs, 0.0, longestStep); }
+// How long a movement has been seen for, in milliseconds. One frame moves it on by a frame of a 30 Hz display at
+// the most: where the program was busy for longer, as with painting the first picture of what arrives, the
+// movement waits. It would otherwise begin with a jump over the part in which it is fastest. All waiting
+// together has an end as well, so that a slow computer does not draw the movement out.
+inline constexpr double longestStep = 34, longestWait = 150;
 
-// How long a movement has been seen for. Asked once a frame.
 class Clock {
 public:
     using Time = std::chrono::steady_clock::time_point;
-    void start(Time now) { last_ = now; seen_ = 0; }
-    double age(Time now) {
-        seen_ += step(std::chrono::duration<double, std::milli>(now - last_).count());
+    void start(Time now) { last_ = now; seen_ = waited_ = 0; }
+    // What this frame adds. Asked once a frame, here or through age().
+    double step(Time now) {
+        const double passed = std::max(0.0, std::chrono::duration<double, std::milli>(now - last_).count());
+        const double wait = std::clamp(passed - longestStep, 0.0, longestWait - waited_);
         last_ = now;
-        return seen_;
+        waited_ += wait;
+        seen_ += passed - wait;
+        return passed - wait;
     }
+    double age(Time now) { step(now); return seen_; }
 
 private:
     Time last_{};
-    double seen_{};
+    double seen_{}, waited_{};
 };
 
 // Moves a value like a critically damped spring: it never passes the target. The target can change on the way

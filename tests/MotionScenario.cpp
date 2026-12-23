@@ -36,7 +36,13 @@ void clocks() {
     require(std::abs(held.age(begin + milliseconds{100}) - motion::longestStep - 16) < .01, "time does not run backwards");
     held.start(begin);
     require(held.age(begin) == 0, "started again");
-    require(motion::step(-3) == 0 && motion::step(8) == 8 && motion::step(500) == motion::longestStep, "one step");
+    // Every frame late: the movement takes longer by the longest wait and no more.
+    motion::Clock slow;
+    slow.start(begin);
+    double age = 0;
+    for (int frame = 1; frame <= 6; ++frame) age = slow.age(begin + milliseconds{100 * frame});
+    require(std::abs(age - (600 - motion::longestWait)) < .01, "a slow computer does not draw a movement out");
+    require(std::abs(slow.step(begin + milliseconds{700}) - 100) < .01, "the time counts in full from then on");
 }
 
 void springs() {

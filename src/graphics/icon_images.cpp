@@ -33,7 +33,7 @@ public:
         if(!alone&&(!wait||!alone.try_lock_for(std::chrono::milliseconds(50)))){
             if(wait){
                 std::lock_guard lock(mutex_);
-                waitAt_=spent_.size()*2;
+                waitAt_=std::max(waitFirst,spent_.size()*2); // Another thread may have emptied it just now.
             }
             return;
         }

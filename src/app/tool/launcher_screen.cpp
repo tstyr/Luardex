@@ -960,7 +960,7 @@ bool App::slideGridPages(int sheet) {
     auto& slide=pageSlide;
     if(!slide.active){
         slide.strip.rest(gridOffset);
-        slide.last=std::chrono::steady_clock::now();
+        slide.clock.start(std::chrono::steady_clock::now());
         slide.active=true;
     }
     slide.strip.aim(sheet);
@@ -1032,7 +1032,7 @@ void App::releaseGridPages(int moved,double speed) {
     slide.strip.target=std::max(0,slide.strip.slotOf(target));
     slide.strip.at.release(slide.strip.at.position,launcher::releaseSpeed(slide.strip.at.position,slide.strip.target,
         -speed/std::max(1.,pitch),ui::motion::pageRate));
-    slide.last=std::chrono::steady_clock::now();
+    slide.clock.start(std::chrono::steady_clock::now());
     showGridPage(target);
     RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
     scheduleFrame();
@@ -1132,8 +1132,7 @@ void App::animateScreenMotion() {
     }
     if(pageSlide.active&&!screenPress.dragging){
         auto& slide=pageSlide;
-        const std::chrono::duration<double,std::milli> elapsed=now-std::exchange(slide.last,now);
-        slide.strip.at.advance(slide.strip.target,ui::motion::step(elapsed.count())*speed,ui::motion::pageRate,slideWithin);
+        slide.strip.at.advance(slide.strip.target,slide.clock.step(now)*speed,ui::motion::pageRate,slideWithin);
         if(!slide.strip.moving()||!placePageSlide()||!screenStage.commit())endPageSlide();
     }
 }

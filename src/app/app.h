@@ -836,7 +836,7 @@ private:
     struct PageSlide {
         launcher::PageStrip strip;
         std::vector<std::pair<int,int>> layers; // A page and the number of its picture.
-        std::chrono::steady_clock::time_point last;
+        ui::motion::Clock clock;
         bool active{};
     } pageSlide;
     bool gridBlank{}; // The tiles show nothing: pictures of the pages move above them.
