@@ -23,6 +23,7 @@
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
+#include "app/dock/dock_images.h"
 #include "services/config_effects.h"
 #include "services/weather.h"
 #include "desktop/widget.h"
@@ -538,7 +539,7 @@ private:
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<unsigned> noticeIds;
     IconCache icons;
-    DockImages dockImages;
+    DockPictures<DockImages::Image> dockImages;
     RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;

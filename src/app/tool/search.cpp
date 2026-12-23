@@ -25,7 +25,7 @@ void App::indexApps() {
                     std::lock_guard lock(index.mutex);
                     index.apps=std::move(apps);
                     index.menu=std::move(menu);
-                    if(index.pending.empty()){
+                    if(index.pending.size()<gridMaxItems){
                         // What the launcher shows first: the top level in name order, with the icons inside folders.
                         const auto folderIcons=folderIconTargets(index.menu);
                         const auto queue=[&](const std::wstring& target){
@@ -63,6 +63,10 @@ void App::indexApps() {
                             // A thread's first load can fail while the shell is still setting up its icon lists
                             // for other threads. The same load then succeeds, and a failure would be kept as a blank.
                             if(!image->pixels)*image=loader.load(target);
+                            if(!image->pixels&&!stop.stop_requested()){
+                                IconCache fallback(1);
+                                if(auto handle=fallback.get(target,targetIcon))*image=loader.decode(handle);
+                            }
                             {
                                 std::lock_guard lock(index.mutex);
                                 if(index.images.contains(target))continue; // Another thread finished it first.

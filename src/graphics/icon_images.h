@@ -19,8 +19,8 @@ private:
     std::unordered_map<std::wstring,Image> images_;
     unsigned long long use_{};
     Image decode(IWICBitmapSource* source);
-    Image decode(HICON icon);
 public:
+    Image decode(HICON icon);
     bool draw(HDC dc,RECT area,const std::wstring& target);
     void clear(){images_.clear();factory_.Reset();}
 };

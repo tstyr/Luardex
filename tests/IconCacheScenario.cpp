@@ -1,4 +1,7 @@
 #include "graphics/icon_cache.h"
+#include "app/dock/dock_images.h"
+#include <deque>
+#include <vector>
 
 #include <cstdio>
 #include <cstdlib>
@@ -19,6 +22,34 @@ HICON icon(const std::wstring& path) {
 }
 
 int main() {
+    {
+        struct Item {std::wstring exe;};
+        std::vector<Item> items;
+        for(int i=0;i<14;++i)items.push_back({std::to_wstring(i)});
+        dx::DockPictures<int> dock;
+        std::deque<std::wstring> pending;
+        std::unordered_map<std::wstring,std::shared_ptr<const int>> images;
+        dock.prioritize(pending,items);
+        dock.prioritize(pending,items);
+        require(pending.size()==14&&!dock.find(L"0"),"cold draw never loads synchronously");
+        std::swap(items[0],items[13]);
+        items[2].exe=L"replacement";
+        for(int i=0;i<14;++i)images.emplace(std::to_wstring(i),std::make_shared<int>(i));
+        int painted=0;
+        dock.sync(items,images,[&](size_t slot){
+            ++painted;
+            require(slot!=2&&*dock.find(items[slot].exe)==std::stoi(items[slot].exe),"late icon matched by path");
+        });
+        require(painted==13&&!dock.find(L"2"),"obsolete icon ignored after reorder");
+        pending.clear();
+        dock.prioritize(pending,items);
+        require(pending.size()==1&&pending.front()==L"replacement","grid changes preserve outstanding Dock requests");
+        images.clear();
+        dock.sync(items,images,[&](size_t){++painted;});
+        require(painted==13&&*dock.find(L"0")==0,"cached redraw survives grid eviction");
+        dock.clear();
+        require(!dock.find(L"0"),"release on shutdown");
+    }
     {
         IconCache cache(3);
         const HICON first = cache.get(L"a", icon);
