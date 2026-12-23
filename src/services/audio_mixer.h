@@ -56,8 +56,7 @@ public:
     // Posts message to owner whenever there is a new snapshot. Never waits for the worker.
     void open(HWND owner,UINT message,Sources sources={});
     void close();
-    // Closes and waits until everything that was read is let go, the icons too, which need GDI+. False when a
-    // driver or the shell did not answer in time.
+    // A driver or shell call may outlive this wait. The worker must not own UI or GDI+ resources.
     bool finish(DWORD milliseconds);
     bool isOpen() const {return state_!=nullptr;}
     std::shared_ptr<const AudioSnapshot> snapshot() const;
