@@ -258,7 +258,8 @@ struct App::SettingsPageBuilder {
         group(L"標準タスクバー");
         add(49,SettingsColumns::equal,true,{action(L"一時表示",26),action(L"隠す",27)});
         toggle(L"起動時に標準タスクバーを隠す",28,app.cfg.hideTaskbar);
-        if(app.trayRestore.pending){
+        app.restoreNote=app.trayRestore.status();
+        if(app.restoreNote!=TaskbarRestore::Status::none){
             note(app.trayRestore.waitingForSpace?L"タスクバー表示済み。作業領域の復旧を確認できません。":
                 L"タスクバーの表示を確認できません。",50);
             note(app.trayRestore.remaining?L"復旧を再試行しています。":L"「一時表示」で復旧を再試行してください。");

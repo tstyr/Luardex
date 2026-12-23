@@ -201,12 +201,20 @@ void App::unreserveDock() {
 }
 
 void App::retryTaskbarRestore() {
-    if (!trayRestore.remaining||sessionEnding||exiting) return;
+    // Showing goes on while a session end is pending; only hiding waits for its outcome.
+    if (!trayRestore.remaining||exiting) return;
     const bool initial=trayRestore.remaining==TaskbarRestore::limit;
     const bool space=trayRestore.waitingForSpace;
     trayRestore.attempt(shellHidden,tryRestoreTaskbar);
+    // Explorer handles the show within milliseconds, so the next tick would be a late second look.
+    if (initial&&trayRestore.pending) trayRestoreSoon=SetTimer(bar,trayRestoreTimer,60,nullptr)!=0;
     if (!trayRestore.pending||(!space&&trayRestore.waitingForSpace)) {
-        layoutDock();
+        if (!trayRestore.pending&&trayRestore.takeHide()) taskbar(true);
+        if (!shellHidden) {
+            // Work-area messages that arrived before the confirmation still measured from the monitor edge.
+            if (dockRegistered) reserveDock();
+            layoutDock();
+        }
         if (trayStarted) trayApps.refresh();
     }
     if (!trayRestore.pending&&peekAfterRestore) {
@@ -218,17 +226,45 @@ void App::retryTaskbarRestore() {
         log(trayRestore.waitingForSpace?L"Taskbar work area still pending; retry with Ctrl+Alt+Shift+F12":
             L"Taskbar visibility unconfirmed; retry with Ctrl+Alt+Shift+F12");
     }
-    if (tool&&toolType==Tool::settings&&page==12&&
-        (initial||space!=trayRestore.waitingForSpace||!trayRestore.remaining)) buildTool();
+}
+
+// For the paths that wait for the result. A success also ends a restore that is still being retried.
+bool App::restoreTaskbarNow() {
+    const bool restored=restoreTaskbar(trayRestore.pending&&trayRestore.explicitShow);
+    if (restored) trayRestore.finish();
+    return restored;
+}
+
+// Called from timers only. A rebuild replaces every control, so a pressed one or a search being typed comes
+// first. A search that is only left in the box is carried over.
+void App::refreshRestoreNote() {
+    if (!tool||toolType!=Tool::settings||page!=12||restoreNote==trayRestore.status()) return;
+    const int length=find?GetWindowTextLengthW(find):0;
+    if (GetCapture()||(length>0&&GetFocus()==find)) return;
+    std::wstring typed(static_cast<size_t>(length)+1,L'\0');
+    if (find) GetWindowTextW(find,typed.data(),length+1);
+    buildTool();
+    if (find&&length>0) SetWindowTextW(find,typed.c_str());
 }
 
 void App::taskbar(bool hide,bool explicitlyRequested) {
-    if (hide&&(trayRestore.pending||sessionEnding)) return;
+    if (hide&&(safe||noTaskbar)&&(trayRestore.pending||sessionEnding)) return;
     peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
+    if (hide&&(trayRestore.pending||sessionEnding)) {
+        // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
+        temporaryTray=false;
+        if (sessionEnding) sessionRehide=true;
+        else if (trayRestore.deferHide()) {
+            ++hideFailures; // Bounds the periodic check, which can end up here too.
+            retryTaskbarRestore();
+        } else if (!hideFailures) hideFailures=1; // Lets the periodic check resume if the attempts run out.
+        return;
+    }
     if (!hide) {
         temporaryTray=true; hideFailures=0;
+        trayRestore.hideAfter=false;
         trayRestore.begin(explicitlyRequested);
         retryTaskbarRestore();
         return;
@@ -274,8 +310,7 @@ void App::reconnect() {
     } else reserve();
     // An exited guard is left to the periodic check, which shows the tray instead of replacing the guard.
     if (cfg.hideTaskbar&&!temporaryTray&&!sessionEnding&&(!guard||recovery.healthy())) {
-        if (trayRestore.pending) hideFailures=1; // Retry hiding only after both restores are confirmed.
-        else taskbar(true);
+        taskbar(true); // Waits for both restores to be confirmed.
     }
     refreshDockVisibility();
     if (wallpaper&&!video.empty()&&(!wallpaper->active()||!wallpaper->reconnect(screen.rcMonitor))) {
