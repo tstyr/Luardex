@@ -20,6 +20,7 @@ struct ListRow {
     bool locked{};
     bool away{};            // Its button leads to Windows instead of doing it here.
     bool below{};           // A note on the row above it.
+    bool checked{};         // A small check after the name.
     bool operator==(const ListRow&) const=default;
 };
 struct ListSizes { int heading{32},item{42},note{30}; };

@@ -4,5 +4,4 @@
 
 namespace dx {
 HRESULT defaultVolume(float& volume, bool& muted, const float* setVolume = nullptr, const bool* setMute = nullptr);
-std::wstring outputDevices();
 }

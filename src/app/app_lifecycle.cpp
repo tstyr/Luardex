@@ -114,6 +114,7 @@ void App::shutdown() {
     art.reset();artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
+    outputs.close();
     wifi.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
@@ -123,6 +124,7 @@ void App::shutdown() {
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
+    if(!outputs.finish(1000))log(L"Audio outputs did not end in time"); // A worker must not run into the end of the program.
     if(!wifi.finish(1000))log(L"Wi-Fi did not end in time"); // A worker must not run into the end of the program.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}

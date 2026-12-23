@@ -27,7 +27,6 @@ int App::listItemHeight(int id) const {
     if(id==detail+40)return 76;
     if(id==setting+93)return 56;
     if(id==setting+91)return 52;
-    if(id==detail+42)return 43;
     return 34;
 }
 
@@ -79,7 +78,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
             SendMessageW(item.hwndItem,LB_GETTEXT,item.itemID,reinterpret_cast<LPARAM>(name.data()));
             name.resize(static_cast<size_t>(length));
         }
-        glyph=id==detail+42?Glyph::sound:Glyph::controls;
+        glyph=Glyph::controls;
     }
     InflateRect(&r,-p(3),-p(3));
     const bool cardRow=selected||notification||wall||search;
@@ -223,6 +222,7 @@ void App::panelWidgets(bool refresh) {
     dropdownVisual.contentOffset=0;
     if(!mixerPage())closeMixer();
     if(!networkPage())wifi.close();
+    if(!outputPage())outputs.close();
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -295,15 +295,10 @@ void App::panelWidgets(bool refresh) {
         if(home){
             controlCenterWidgets();
         }else if(controlPage==ControlPage::output){
-            selection(42,20,100,387,171,L"出力デバイス");
-            auto names=outputDevices();size_t first=0;
-            while(first<names.size()){
-                auto end=names.find(L"\r\n",first);
-                row(names.substr(first,end-first));
-                if(end==std::wstring::npos)break;
-                first=end+2;
-            }
-            add(L"Windows サウンド設定を開く",19,21,293,232);
+            outputWidgets();
+            const auto* link=L"Windows のサウンド設定を開く";
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            outputsChanged();
         }else if(controlPage==ControlPage::mixer){
             mixerWidgets();
             const auto* link=L"Windows の音量ミキサーを開く";
