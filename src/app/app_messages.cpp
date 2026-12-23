@@ -696,7 +696,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_HOTKEY:
         if(w==1)taskbar(false,true);
         else if(w==2)showTool(Tool::search);
-        else if(w==3&&!sessionEnding)taskbar(true);
+        else if(w==3)taskbar(true);
         return 0;
     case ui::WM_SURFACE_OBJECT:{
         const auto* query=ui::surfaceObjectQuery();
