@@ -181,7 +181,7 @@ void App::drawWeather(HDC dc,RECT area) {
         const auto current=weatherIcon(forecast.observation.code,forecast.observation.daylight);
         const bool sunny=current==WeatherIcon::clear||current==WeatherIcon::partlyCloudy;
         const auto wash=ui::mix(ui::mix(c.base,c.card,.60),ui::mix(sunny?warm:cool,c.accent,.22),light?.10:.13);
-        if(!contrast)ui::card(dc,{left,y(13),right,y(121)},p(23),wash);
+        if(!contrast)ui::card(dc,{left,y(13),right,y(121)},p(cardCorner()),wash);
         const int artSize=std::min(p(96),std::max(p(28),(right-left)/3));
         const int artLeft=right-artSize-p(18);
         const int textLeft=left+p(15),textRight=artLeft-p(9);
@@ -224,7 +224,7 @@ void App::drawWeather(HDC dc,RECT area) {
     };
 
     const auto strip=ui::mix(c.base,c.card,.62);
-    const int stripRadius=p(19);
+    const int stripRadius=p(cardCorner());
     if(!contrast)ui::card(dc,row,stripRadius,strip);
     const int count=weatherHourCount(area);
     const int inset=p(7),tileGap=p(1),hourWidth=width(row)-2*inset;
@@ -246,7 +246,7 @@ void App::drawWeather(HDC dc,RECT area) {
         if(!hour){
             const int tileRight=r-(count==1?tileInset-inset:tileGap);
             const RECT tile{x+tileInset-inset,row.top+tileInset,tileRight,row.bottom-tileInset};
-            ui::card(dc,tile,stripRadius-tileInset,
+            ui::card(dc,tile,std::max(p(4),stripRadius-tileInset),
                 contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
         }
         label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,165,183,smallFont,hour?c.quiet:c.text,DT_CENTER);
@@ -302,7 +302,7 @@ void App::drawWeatherButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const auto disabled=paint.disabled;
     if(isHover||pressed||focused)
-        ui::card(dc,cardBox,p(9),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        ui::card(dc,cardBox,p(ui::controlRadius),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
     const bool arrow=id==detail+weatherEarlier||id==detail+weatherLater;
     const auto text=arrow?(id==detail+weatherEarlier?L"‹":L"›"):caption.c_str();
     ui::label(dc,text,r,arrow?heading:smallFont,disabled?ui::mix(c.quiet,c.base,.55):c.text,

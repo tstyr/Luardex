@@ -179,7 +179,7 @@ void App::pluginPanelCommand(int id,int event) {
 
 void App::drawPluginPanel(HDC dc,RECT area) {
     const auto& c=palette();
-    drawPanelTitle(dc,pluginPanel.name,area.right-p(20));
+    drawPanelTitle(dc,pluginPanel.name,area.right-p(ui::panelInset));
     if(pluginPanel.view)return;
     const auto line=DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS;
     if(pluginPanel.error.empty()){

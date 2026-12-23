@@ -87,10 +87,10 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
         }
         glyph=Glyph::controls;
     }
-    InflateRect(&r,-p(3),-p(3));
+    InflateRect(&r,notification?0:-p(3),-p(3));
     const bool cardRow=selected||notification||wall;
-    if(cardRow)ui::card(item.hDC,r,p(11),selected?c.hover:c.card,
-       selected?c.focus:notification?c.line:CLR_INVALID);
+    if(cardRow)ui::card(item.hDC,r,p(ui::groupRadius),selected?c.hover:notification&&!lightTheme()?c.raised:c.card,
+       selected?c.focus:notification?chipEdge():CLR_INVALID);
     const int ix=r.left+p(12),iy=r.top+(height(r)-p(22))/2;
     bool thumb=false;
     if(wall&&thumbs&&at<cfg.gallery.size()){
@@ -134,8 +134,37 @@ void App::audioChanged(HWND ctrl) {
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
 }
 
-void App::drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain) const {
-    surfaceText(dc,title,{p(20),p(12),right,p(43)},plain?plainHeading:heading,palette().text);
+void App::drawPanelTitle(HDC dc,std::wstring_view title,int right,bool below) const {
+    surfaceText(dc,title,{p(below?54:ui::panelInset),p(12),right,p(43)},plainHeading,palette().text);
+}
+
+void App::drawPanelLink(HDC dc,const RECT& box,std::wstring_view caption,bool hot,bool focused) const {
+    const auto c=palette();
+    if(hot||focused)ui::card(dc,box,p(ui::rowRadius),hot?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+    surfaceText(dc,caption,{box.left+p(6),box.top,box.right-p(20),box.bottom},smallFont,c.quiet);
+    ui::icon(dc,Glyph::chevron,symbolAt(box.right-p(18),(box.top+box.bottom-p(12))/2,p(12)),c.quiet);
+}
+
+int App::panelLinkWidth(std::wstring_view caption) const {return ui::textWidth(caption,smallFont)+p(36);}
+
+std::array<RECT,4> App::monitorCards(int width) const {
+    const int left=p(ui::panelInset),room=width-2*left,gap=p(ui::space::s);
+    std::array<RECT,4> cards{};
+    for(int i=0;i<3;++i)cards[static_cast<size_t>(i)]=
+        dropdownContent({left+i*(room+gap)/3,p(80),left+(i+1)*(room+gap)/3-gap,p(144)});
+    cards[3]=dropdownContent({left,p(152),left+room,p(226)});
+    return cards;
+}
+
+std::vector<ui::Plate> App::monitorPlates() const {
+    std::vector<ui::Plate> plates;
+    if(highContrast())return plates;
+    for(const auto& card:monitorCards(static_cast<int>(width(dropdownVisual.bounds)))){
+        auto plate=controlPlate({0,0,1,1},cardCorner(),ControlVeil::group);
+        plate.area=card;
+        plates.push_back(plate);
+    }
+    return plates;
 }
 
 void App::drawPanelContent(HDC dc,RECT area) {
@@ -149,31 +178,34 @@ void App::drawPanelContent(HDC dc,RECT area) {
         }else{
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::plugins?L"プラグインの操作":controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
-            drawPanelTitle(dc,caption,area.right-p(64),true);
+            drawPanelTitle(dc,caption,area.right-p(ui::panelInset),true);
         }
     }
     if(panel==Panel::media){
         const auto& m=snapshot.media;
-        text(m.length>0?mediaLength(mediaPosition()):L"—",19,mediaTimelineTop+5,46,24,mono,c.quiet);
-        text(m.length>0?mediaLength(m.length):L"—",345,mediaTimelineTop+5,49,24,mono,c.quiet);
+        // The times end at the edges of the panel, so that the bar lies in its middle. Three digits of minutes fit.
+        const auto total=m.length>0?mediaLength(m.length):std::wstring(L"—");
+        const int edge=406-ui::panelInset,wide=std::min(52,MulDiv(ui::textWidth(total,mono),1000,std::max(1,p(1000)))+1);
+        text(m.length>0?mediaLength(mediaPosition()):L"—",ui::panelInset,mediaTimelineTop+5,50,24,mono,c.quiet);
+        text(total,edge-wide,mediaTimelineTop+5,wide+2,24,mono,c.quiet);
         if(!slider)
-            ui::progress(dc,dropdownContent({p(69),p(mediaTimelineTop+14),p(332),p(mediaTimelineTop+19)}),
+            ui::progress(dc,dropdownContent({p(76),p(mediaTimelineTop+14),p(330),p(mediaTimelineTop+19)}),
                 mediaSliderValue(mediaPosition(),m.length)/10,c,false);
     }
     if(panel==Panel::notice){
         drawPanelTitle(dc,L"通知センター",area.right-p(20));
         text(snapshot.notificationEnabled&&snapshot.access==1?
             std::to_wstring(history?snapshot.recent.size():snapshot.notices.size())+L" 件":L"通知の表示はオンにしたときに始まります。",
-            22,72,390,25,smallFont,c.quiet);
-        if(!snapshot.notificationEnabled)text(L"許可した Windows 通知をこのデバイスで表示します。",22,112,410,28,font,c.text);
-        else if(snapshot.access!=1)text(L"Windows の通知アクセスを確認してください。",22,112,410,28,font,c.text);
-        else if(visibleNotices.empty())text(L"ここに表示する通知はありません。",22,129,420,30,font,c.quiet);
+            ui::panelInset,70,426,24,smallFont,c.quiet);
+        if(!snapshot.notificationEnabled)text(L"許可した Windows 通知をこのデバイスで表示します。",ui::panelInset,104,426,28,font,c.text);
+        else if(snapshot.access!=1)text(L"Windows の通知アクセスを確認してください。",ui::panelInset,104,426,28,font,c.text);
+        else if(visibleNotices.empty())text(L"ここに表示する通知はありません。",ui::panelInset,129,426,30,font,c.quiet);
     }
     if(panel==Panel::wallpaper){
         drawWallpaperPanel(dc,area);
     }
     if(panel==Panel::fresh){
-        ui::card(dc,{p(12),p(12),p(45),p(45)},p(10),c.card,c.line);
+        ui::card(dc,{p(12),p(12),p(45),p(45)},p(ui::rowRadius),chipColor(),chipEdge());
         ui::icon(dc,Glyph::bell,symbolAt(p(20),p(20),p(17)),c.accent);
         text(newest.app,55,9,255,20,smallFont,c.accent);
         text(newest.title,55,29,255,24,bold,c.text);
@@ -258,10 +290,10 @@ void App::panelWidgets(bool refresh) {
         add(L"前の曲",1,126,111,38,38);
         add(L"再生",2,179,106,48,48);
         add(L"次の曲",3,242,111,38,38);
-        auto position=range(30,L"再生位置",59,mediaTimelineTop,283,mediaSliderMax,0);
+        auto position=range(30,L"再生位置",67,mediaTimelineTop,272,mediaSliderMax,0);
         SendMessageW(position,TBM_SETLINESIZE,0,mediaSliderMax/100);
         SendMessageW(position,TBM_SETPAGESIZE,0,mediaSliderMax/10);
-        add(L"再生元のアプリを選択",mediaSourceButton,344,111,38,38);
+        add(L"再生元のアプリを選択",mediaSourceButton,350,111,38,38);
         mediaSecond=-1;
         updateMediaControls();
         updateMediaProgress();
@@ -271,54 +303,56 @@ void App::panelWidgets(bool refresh) {
         visibleNotices.clear(); noticeIds.clear();
         shownNoticeMode=noticeMode(snapshot);
         if(shownNoticeMode!=NoticeMode::list){
-            add(snapshot.notificationEnabled?L"再接続":L"通知連携を有効にする",4,22,166,221);
-            add(L"Windows の通知設定",5,22,214,177);
-            add(L"通知アクセスの設定",18,208,214,177);
+            // The step that is needed takes the whole width; the two ways into Windows share the line below.
+            add(snapshot.notificationEnabled?L"再接続":L"通知連携を有効にする",4,18,144,430,36);
+            add(L"Windows の通知設定",5,18,184,213,36);
+            add(L"通知アクセスの設定",18,235,184,213,36);
             break;
         }
         visibleNotices=noticeRows(snapshot,history);
-        selection(40,18,105,423,214,L"通知の一覧");
+        selection(40,ui::panelInset,102,426,217,L"通知の一覧");
         for(const auto& notice:visibleNotices){row(notice.app+L" "+notice.title);noticeIds.push_back(notice.id);}
         const int at=noticeSelection(visibleNotices,refresh,refreshList,selected);
         SendMessageW(list,LB_SETCURSEL,at,0);
         // The saved scroll position wins, unless other rows pushed a selection that was in view out of it.
         SendMessageW(list,LB_SETTOPINDEX,std::min(top,static_cast<int>(visibleNotices.size())-1),0);
         if(at>=0&&selectedRow>=0&&!rowShown(at))SendMessageW(list,LB_SETTOPINDEX,std::max(0,at-selectedRow),0);
-        add(history?L"現在の通知":L"履歴",6,21,329,102);
-        EnableWindow(add(history?L"履歴から除く":L"通知を閉じる",7,132,329,138),at>=0);
-        EnableWindow(add(history?L"履歴を消去":L"表示分を閉じる",24,278,329,147),!visibleNotices.empty());
+        // 2 wider than the visible buttons on both sides, which leaves 8 between them.
+        add(history?L"現在の通知":L"履歴",6,18,329,141,36);
+        EnableWindow(add(history?L"履歴から除く":L"通知を閉じる",7,163,329,140,36),at>=0);
+        EnableWindow(add(history?L"履歴を消去":L"表示分を閉じる",24,307,329,141,36),!visibleNotices.empty());
         break;
     }
     case Panel::control:{
         auto home=controlPage==ControlPage::overview;
-        if(!home)add(L"戻る",25,372,38,37,32);
+        if(!home)add(L"戻る",25,14,38,32,32);
         if(home){
             controlCenterWidgets();
         }else if(controlPage==ControlPage::output){
             outputWidgets();
             const auto* link=L"Windows のサウンド設定を開く";
-            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+36,32);
             outputsChanged();
         }else if(controlPage==ControlPage::mixer){
             mixerWidgets();
             const auto* link=L"Windows の音量ミキサーを開く";
-            add(link,mixerLink,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            add(link,mixerLink,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+36,32);
         }else if(quickActionPage()){
             listWidgets(L"プラグインの操作");
             const auto* link=L"プラグインの設定を開く";
-            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+42,32);
+            add(link,19,12,298,MulDiv(ui::textWidth(link,smallFont),1000,p(1000))+36,32);
             quickActionsChanged();
         }else if(networkPage()){
             networkWidgets();
             const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
-            add(networkSettingsLabel(),19,12,298,wide(L"Windows イーサネット設定を開く",42),32); // The kind of network may turn out later.
-            add(L"再検索",listRefresh,320,298,wide(L"検索しています…",36),32);
+            add(networkSettingsLabel(),19,12,298,wide(L"Windows イーサネット設定を開く",36),32); // The kind of network may turn out later.
+            add(L"再検索",listRefresh,320,298,wide(L"検索しています…",20),32);
             networkChanged();
         }else{
             bluetoothWidgets();
             const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
-            add(L"Windows Bluetooth 設定を開く",19,12,298,wide(L"Windows Bluetooth 設定を開く",42),32);
-            add(L"機器を追加",listRefresh,320,298,wide(L"探すのをやめる",36),32);
+            add(L"Windows Bluetooth 設定を開く",19,12,298,wide(L"Windows Bluetooth 設定を開く",36),32);
+            add(L"機器を追加",listRefresh,320,298,wide(L"探すのをやめる",20),32);
             bluetoothChanged();
         }
         break;
@@ -327,12 +361,13 @@ void App::panelWidgets(bool refresh) {
         add(L"前の時間帯",weatherEarlier,0,0,28,25);add(L"次の時間帯",weatherLater,0,0,28,25);
         add(L"Open-Meteo",21,0,0,89,26);add(L"天気の設定",20,0,0,106,26);break;
     case Panel::calendar:
-        add(L"前の月",calendarPrevious,225,14,34,30);
-        add(L"次の月",calendarNext,263,14,34,30);
-        add(L"今日",calendarToday,217,253,80,30);
+        // The last ones end 20 before the edge, without the 2 around what is drawn.
+        add(L"前の月",calendarPrevious,232,12,32,32);
+        add(L"次の月",calendarNext,266,12,32,32);
+        add(L"今日",calendarToday,218,251,80,34);
         break;
     case Panel::wallpaper:
-        add(L"戻る",25,372,38,37,32);
+        add(L"戻る",25,14,38,32,32);
         wallpaperWidgets();
         break;
     default:break;
@@ -460,15 +495,18 @@ void App::drawDropdownContent(HDC dc,RECT area) {
         drawPanelTitle(dc,L"システム監視",area.right-p(20));
         const std::array<std::pair<std::wstring,std::wstring>,3> values{{{L"CPU",pct(metrics.cpu)},
             {L"メモリ",pct(metrics.ram)},{L"GPU 3D",pct(telemetry.gpu)}}};
-        for(int i=0;i<3;++i){
-            const int x=p(21+i*125);
-            ui::card(dc,dropdownContent({x,p(89),x+p(115),p(150)}),p(12),c.card,c.line);
-            surfaceText(dc,values[i].first,dropdownContent({x+p(12),p(96),x+p(112),p(114)}),smallFont,c.quiet);
-            surfaceText(dc,values[i].second,dropdownContent({x+p(12),p(115),x+p(112),p(141)}),heading,c.text);
+        const auto cards=monitorCards(static_cast<int>(width(area)));
+        // On glass they are plates in the material (monitorPlates).
+        if(!dropdownGlass||highContrast())
+            for(const auto& card:cards)ui::card(dc,card,p(cardCorner()),c.card,c.line);
+        for(size_t i=0;i<3;++i){
+            const auto& card=cards[i];
+            const int x=card.left+p(ui::space::m),end=card.right-p(ui::space::s);
+            surfaceText(dc,values[i].first,{x,card.top+p(8),end,card.top+p(26)},smallFont,c.quiet);
+            surfaceText(dc,values[i].second,{x,card.top+p(27),end,card.top+p(55)},heading,c.text);
         }
-        RECT graph=dropdownContent({p(22),p(163),p(396),p(230)});
-        ui::card(dc,graph,p(12),c.card,c.line);
-        InflateRect(&graph,-p(9),-p(9));
+        RECT graph=cards[3];
+        InflateRect(&graph,-p(ui::space::m),-p(ui::space::m));
         if(metrics.history.size()>1){
             auto pen=CreatePen(PS_SOLID,p(2),c.accent);auto old=SelectObject(dc,pen);
             int i=0;
@@ -481,7 +519,7 @@ void App::drawDropdownContent(HDC dc,RECT area) {
         }
         auto net=telemetry.networkAvailable?L"受信 "+std::to_wstring(static_cast<int>(telemetry.received/1024))+L" / 送信 "+
             std::to_wstring(static_cast<int>(telemetry.sent/1024))+L" KiB/s":L"通信速度  —";
-        surfaceText(dc,net,dropdownContent({p(22),p(238),area.right-p(20),p(263)}),smallFont,c.quiet);
+        surfaceText(dc,net,dropdownContent({p(ui::panelInset),p(236),area.right-p(ui::panelInset),p(260)}),smallFont,c.quiet);
     }
 }
 
@@ -497,7 +535,7 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
     const auto disabled=paint.disabled;
     const int choice=id-detail;
     if(panel==Panel::calendar&&(choice==calendarPrevious||choice==calendarNext)){
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        if(isHover||pressed||focused)ui::card(dc,cardBox,static_cast<int>(height(cardBox))/2,isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
         paint.centered(choice==calendarPrevious?Glyph::back:Glyph::chevron,p(15),tint);
         return true;
     }
@@ -512,21 +550,25 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
     }
     if(drawWallpaperButton(paint))return true;
     if(choice==25){
-        ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:c.card,focused?c.focus:c.line);
-        paint.centered(Glyph::back,p(19),tint);return true;
+        ui::card(dc,cardBox,static_cast<int>(height(cardBox))/2,chipColor(isHover||pressed),
+            focused?c.focus:chipEdge());
+        paint.centered(Glyph::back,p(16),tint);return true;
     }
-    if(listPage()&&(choice==19||choice==listRefresh)){
-        const bool link=choice==19;
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-        ui::label(dc,paint.caption,{cardBox.left+p(12),cardBox.top,cardBox.right-p(link?24:12),cardBox.bottom},smallFont,
-            link||disabled?c.quiet:c.accent,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|(link?0:DT_RIGHT));
-        if(link)ui::icon(dc,Glyph::chevron,symbolAt(cardBox.right-p(22),(cardBox.top+cardBox.bottom-p(12))/2,p(12)),c.quiet);
+    if(panel==Panel::notice&&choice==4){
+        // The one thing to do on this page.
+        const auto ink=lightTheme()?c.card:c.base;
+        ui::card(dc,cardBox,p(ui::rowRadius),disabled?c.card:isHover||pressed?ui::mix(c.accent,c.text,.14):c.accent,focused?c.focus:CLR_INVALID);
+        ui::label(dc,paint.caption,cardBox,font,disabled?c.quiet:ink,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
         return true;
     }
-    if(mixerPage()&&choice==mixerLink){
-        if(isHover||pressed||focused)ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-        surfaceText(dc,paint.caption,{cardBox.left+p(12),cardBox.top,cardBox.right-p(24),cardBox.bottom},smallFont,c.quiet);
-        ui::icon(dc,Glyph::chevron,symbolAt(cardBox.right-p(22),(cardBox.top+cardBox.bottom-p(12))/2,p(12)),c.quiet);
+    if((listPage()&&choice==19)||(mixerPage()&&choice==mixerLink)){
+        drawPanelLink(dc,cardBox,paint.caption,isHover||pressed,focused);
+        return true;
+    }
+    if(listPage()&&choice==listRefresh){
+        if(isHover||pressed||focused)ui::card(dc,cardBox,p(ui::rowRadius),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        ui::label(dc,paint.caption,{cardBox.left+p(6),cardBox.top,cardBox.right-p(6),cardBox.bottom},smallFont,
+            disabled?c.quiet:c.accent,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_RIGHT);
         return true;
     }
     return false;

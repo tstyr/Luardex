@@ -11,8 +11,9 @@ namespace dx::ui {
 // graphics device nor the pictures. The stage lets the pointer through and lies just above its owner, which
 // takes its final look underneath while the pictures move.
 //
-// Every call can fail, for instance where the compositor cannot be reached. The caller then shows the final
-// look at once, as it does when motion is off.
+// Every call can fail, for instance where the compositor cannot be reached. The caller then closes the stage and
+// shows the final look at once, as it does when motion is off. It also closes the stage when the display or its
+// scale changes, since the pictures keep their size. A stage belongs to the thread that opened it.
 class MotionStage {
 public:
     // Where a layer is. x and y are pixels from the top left of the stage to that of the layer at scale 1;
@@ -37,7 +38,8 @@ public:
     bool clip(int layer, const std::optional<RECT>& area);
     bool place(int layer, const Pose& pose);
     bool remove(int layer);
-    // Shows all changes since the last commit in one frame.
+    // Shows all changes since the last commit in one frame. When it fails, also because a place() before it did
+    // or the owner is gone, the stage is closed.
     bool commit();
     bool active() const;
     RECT bounds() const;

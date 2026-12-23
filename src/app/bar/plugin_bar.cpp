@@ -101,7 +101,7 @@ void App::drawPluginButton(const ButtonPaint& paint) {
     const UINT centered=DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS;
     if(shown.item.type==PluginItemType::button){
         const bool expanded=pluginPanel.open&&shown.plugin==pluginPanel.plugin&&shown.item.panel==pluginPanel.panel;
-        ui::card(paint.dc,box,p(12),paint.pressed||expanded?c.hover:c.raised,paint.focused?c.focus:CLR_INVALID);
+        ui::card(paint.dc,box,p(ui::groupRadius),paint.pressed||expanded?c.hover:c.raised,paint.focused?c.focus:CLR_INVALID);
         ui::label(paint.dc,shown.item.text,box,font,color,centered);
     }else if(shown.item.type==PluginItemType::icon){
         ui::label(paint.dc,shown.item.text,paint.rect,pluginIconFont,color,centered);

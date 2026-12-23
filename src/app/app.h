@@ -86,7 +86,7 @@ inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=40;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
-inline constexpr int weatherPanelInset=18,weatherPanelHeight=463,weatherFooterOffset=36;
+inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=463,weatherFooterOffset=38;
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
@@ -954,7 +954,10 @@ private:
     HWND brightnessDrag{};
     int brightnessDragStart{};
     RECT dropdownContent(RECT area) const {OffsetRect(&area,0,-dropdownInset());return area;}
-    void drawPanelTitle(HDC dc,std::wstring_view title,int right,bool plain=false) const; // plain: not bold.
+    void drawPanelTitle(HDC dc,std::wstring_view title,int right,bool below=false) const; // below: after the way back.
+    // The way from the bottom of a panel to the settings. Its text begins at the edge of the panel, its plate before it.
+    void drawPanelLink(HDC dc,const RECT& box,std::wstring_view caption,bool hot,bool focused) const;
+    int panelLinkWidth(std::wstring_view caption) const; // Pixels, with the 2 DIP around the plate.
     void panelWidgets(bool refresh=false);
     void mainCommand(int id);
     void panelCommand(int id,int event);
@@ -1047,6 +1050,12 @@ private:
     void updateListHover();
     void showListName();
     std::vector<ui::Plate> listPlates() const;
+    std::array<RECT,4> monitorCards(int width) const; // The three values and the graph.
+    std::vector<ui::Plate> monitorPlates() const;
+    // A button on the glass of a panel. The card colour is too close to the dark glass for something this small.
+    COLORREF chipColor(bool hot=false) const {const auto& c=palette();return lightTheme()?hot?c.hover:c.card:hot?c.track:c.hover;}
+    // The line around it. On glass the difference of the surfaces is enough.
+    COLORREF chipEdge() const {return dropdownGlass&&!highContrast()?CLR_INVALID:palette().line;}
     void drawListRow(HDC dc,RECT r,size_t at) const;
     void paintList(HDC dc);
     static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
@@ -1098,7 +1107,7 @@ private:
     std::vector<ui::Plate> mixerPlates() const;
     std::vector<ui::Plate> dropdownPlates() const {
         return controlOverview()?controlCenterPlates():panel==Panel::media?mediaPlates():mixerPage()?mixerPlates():
-            listPage()?listPlates():std::vector<ui::Plate>{};
+            listPage()?listPlates():panel==Panel::monitor?monitorPlates():std::vector<ui::Plate>{};
     }
     void drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const;
     void paintMixer(HDC dc);

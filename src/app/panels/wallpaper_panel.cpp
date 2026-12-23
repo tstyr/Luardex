@@ -7,8 +7,9 @@ constexpr wchar_t paneClass[]=L"DesktopExtension.WallpaperPane";
 constexpr wchar_t paneProp[]=L"DesktopExtension.WallpaperPaneState";
 constexpr UINT_PTR settleTimer=1;
 // DIPs. From the top: the title, the current wallpaper, the tabs, the pictures and the line with the link.
-constexpr int panelWidth=430,side=12,previewTop=52,previewWide=208,previewHigh=117,tabTop=179,tabHigh=30,
-    gridTop=217,gridBottom=50,barRoom=12,gap=8,emptyHeight=92,corner=9;
+// The pictures keep to the edges of the title; the scroll bar lies beside them, in the margin.
+constexpr int panelWidth=430,side=ui::panelInset,previewTop=54,previewWide=208,previewHigh=117,tabTop=183,tabHigh=32,
+    gridTop=225,gridBottom=50,barRoom=12,gap=8,emptyHeight=92,corner=ui::controlRadius;
 constexpr std::array<const wchar_t*,3> tabNames{L"履歴",L"ギャラリー",L"お気に入り"};
 constexpr COLORREF onPicture=RGB(255,255,255),badge=RGB(24,26,31);
 constexpr BYTE veil=138;
@@ -111,19 +112,19 @@ void App::wallpaperWidgets() {
         panelChildren.push_back(control);
         return control;
     };
-    add(L"動画を停止",16,side+previewWide+14,previewTop+previewHigh-31,wide(L"動画を停止",smallFont,30),30);
+    add(L"動画を停止",16,side+previewWide+14,previewTop+previewHigh-30,wide(L"動画を停止",smallFont,30),32);
     int x=side;
     for(size_t i=0;i<tabNames.size();++i){
         const int room=wide(tabNames[i],font,24);
         add(tabNames[i],wallpaperTabFirst+static_cast<int>(i),x,tabTop,room,tabHigh);
         x+=room+2;
     }
-    const int plus=wide(L"追加",font,44);
-    add(L"追加",14,panelWidth-side-plus,tabTop,plus,tabHigh);
+    const int plus=wide(L"追加",font,39);
+    add(L"追加",14,panelWidth-side+ui::rowInset-plus,tabTop,plus,tabHigh); // Its text ends at the edge, not its plate.
     auto& pane=wallPane;
     pane={};
     pane.window=CreateWindowExW(WS_EX_CONTROLPARENT,paneClass,L"壁紙の一覧",WS_CHILD|WS_VISIBLE,
-        p(side),p(gridTop),p(panelWidth-2*side),wallpaperPaneHeight(),dropdown,nullptr,instance(),this);
+        p(side),p(gridTop),p(panelWidth-2*side+barRoom),wallpaperPaneHeight(),dropdown,nullptr,instance(),this);
     if(!pane.window){log(L"Wallpaper list could not be created");return;}
     SetPropW(pane.window,paneProp,&pane);
     // The backing window behind the clear pixels looks for the control under the pointer in here.
@@ -140,7 +141,7 @@ void App::wallpaperWidgets() {
     pane.star=inner(L"BUTTON",BS_OWNERDRAW|BS_NOTIFY);
     pane.remove=inner(L"BUTTON",BS_OWNERDRAW|BS_NOTIFY);
     if(pane.bar)SetWindowTextW(pane.bar,L"スクロール");
-    add(L"壁紙の設定",15,side,0,wide(L"壁紙の設定",smallFont,42),32);
+    add(L"壁紙の設定",15,side-ui::rowInset,0,wide(L"壁紙の設定",smallFont,36),32);
     if(thumbs){
         thumbs->setTile({wallpaperGrid().tileWidth(),wallpaperGrid().tileHeight()});
         thumbs->retry();
@@ -219,14 +220,14 @@ void App::showWallpaper() {
 
 void App::layoutWallpaperPanel(int w,int h) {
     if(!wallPane.window)return;
-    SetWindowPos(wallPane.window,nullptr,p(side),p(gridTop),w-2*p(side),std::max(p(40),h-p(gridTop+gridBottom)),
+    SetWindowPos(wallPane.window,nullptr,p(side),p(gridTop),w-2*p(side)+p(barRoom),std::max(p(40),h-p(gridTop+gridBottom)),
         SWP_NOACTIVATE|SWP_NOZORDER);
     if(const auto link=GetDlgItem(dropdown,detail+15))
-        SetWindowPos(link,nullptr,p(side),h-p(42),0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
+        SetWindowPos(link,nullptr,p(side-ui::rowInset),h-p(42),0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER);
 }
 
 TileGrid App::wallpaperGrid() const {
-    return {p(panelWidth-2*side-barRoom),3,p(gap)};
+    return {p(panelWidth-2*side),3,p(gap)};
 }
 
 RECT App::wallpaperTile(size_t at) const {
@@ -448,17 +449,17 @@ bool App::wallpaperKey(const MSG& msg) {
 
 void App::drawWallpaperPanel(HDC dc,RECT area) {
     const auto& c=palette();
-    drawPanelTitle(dc,L"壁紙",area.right-p(64),true);
+    drawPanelTitle(dc,L"壁紙",area.right-p(ui::panelInset),true);
     const auto& shown=wallpaperShown();
     const RECT at{p(side),p(previewTop),p(side+previewWide),p(previewTop+previewHigh)};
     const auto look=shown.empty()||!thumbs?Thumbnails::Look::none:thumbs->look(shown,true);
     if(look==Thumbnails::Look::waiting)thumbs->request(shown,true);
     paintOnDropdown(dc,at,at,[&](HDC out,RECT r){
-        if(look==Thumbnails::Look::ready&&thumbs->drawRound(out,r,shown,p(12),0,true))return;
-        ui::card(out,r,p(12),c.card,CLR_INVALID);
+        if(look==Thumbnails::Look::ready&&thumbs->drawRound(out,r,shown,p(ui::groupRadius),0,true))return;
+        ui::card(out,r,p(ui::groupRadius),c.card,CLR_INVALID);
         ui::icon(out,isVideo(shown)?Glyph::play:Glyph::wallpaper,symbolAt((width(r)-p(24))/2,(height(r)-p(24))/2,p(24)),c.quiet);
     });
-    const int left=p(side+previewWide+14),right=area.right-p(side+4);
+    const int left=p(side+previewWide+14),right=area.right-p(side);
     const auto line=[&](std::wstring_view text,int top,int high,HFONT face,COLORREF tint,UINT flags){
         const RECT box{left,p(top),right,p(top+high)};
         paintOnDropdown(dc,box,box,[&](HDC out,RECT r){ui::label(out,text,r,face,tint,flags);});
@@ -477,9 +478,9 @@ bool App::drawWallpaperButton(const ButtonPaint& paint) {
     const auto& box=paint.cardBox;
     const int choice=paint.id-detail;
     const bool hot=paint.hover||paint.pressed;
-    const auto chip=lightTheme()?c.card:c.hover; // The card colour is too close to the dark glass for something this small.
+    const auto chip=chipColor();
     const auto shape=[&](COLORREF rest){
-        if(hot||paint.focused||rest!=CLR_INVALID)ui::card(paint.dc,box,p(10),!hot?rest:rest==c.hover?c.raised:c.hover,paint.focused?c.focus:CLR_INVALID);
+        if(hot||paint.focused||rest!=CLR_INVALID)ui::card(paint.dc,box,p(ui::rowRadius),!hot?rest:rest==c.hover?c.raised:c.hover,paint.focused?c.focus:CLR_INVALID);
     };
     constexpr UINT line=DT_SINGLELINE|DT_VCENTER|DT_NOCLIP;
     if(choice>=wallpaperTabFirst&&choice<wallpaperTabFirst+static_cast<int>(tabNames.size())){
@@ -495,9 +496,7 @@ bool App::drawWallpaperButton(const ButtonPaint& paint) {
         return true;
     }
     if(choice==15){
-        shape(CLR_INVALID);
-        ui::label(paint.dc,paint.caption,{box.left+p(12),box.top,box.right-p(24),box.bottom},smallFont,c.quiet,line|DT_END_ELLIPSIS);
-        ui::icon(paint.dc,Glyph::chevron,symbolAt(box.right-p(22),(box.top+box.bottom-p(12))/2,p(12)),c.quiet);
+        drawPanelLink(paint.dc,box,paint.caption,hot,paint.focused);
         return true;
     }
     if(choice==16){
@@ -583,7 +582,7 @@ void App::paintWallpapers(HDC dc) {
     if(pane.items.empty())draw(client,[&](HDC out,RECT r){
         const auto* words=wallTab==WallpaperTab::history?L"使った壁紙がここに並びます":wallTab==WallpaperTab::gallery?
             L"「追加」から画像や動画を登録できます":L"壁紙の ☆ を押すと、ここに並びます";
-        ui::label(out,words,r,font,palette().quiet,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
+        ui::label(out,words,{r.left,r.top,r.right-p(barRoom),r.bottom},font,palette().quiet,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
     });
     ui::fill(dc,client,dropdownGlass?paintKey:palette().base);
     RestoreDC(dc,saved);

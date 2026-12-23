@@ -17,8 +17,13 @@ inline constexpr int hitTarget=28,controlHeight=28;
 inline constexpr int panelRadius=26;
 inline constexpr int cardRadius=14;     // Of a card that lies 12 inside a panel.
 inline constexpr int groupRadius=12;    // Of a group of settings.
+inline constexpr int rowRadius=10;      // Of a row, or a button about 32 high.
 inline constexpr int controlRadius=8;
 inline constexpr int dockRadius=22;
+inline constexpr int widgetRadius=18;
+// The edges of a panel below the bar: its title and texts begin here, and so do its symbols. A row may be wider
+// by `rowInset` on both sides, for the plate under the pointer.
+inline constexpr int panelInset=space::xl,rowInset=space::s;
 // The corner of something that lies inside a rounded surface, at that distance from its edge: both curves
 // then have the same centre and the gap between them stays even.
 constexpr int innerRadius(int outer,int inset,int least=4) {return std::max(outer-inset,least);}

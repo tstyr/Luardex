@@ -31,7 +31,8 @@ constexpr double settle(double progress) {
 }
 
 // Moves a value like a critically damped spring: it never passes the target. The target can change on the way
-// without a jump in place or in speed, so that a movement can be taken over at any time.
+// without a jump in place, so that a movement can be taken over at any time. The speed goes on as well, unless
+// it is so high that the value would pass the target: then it is cut to what just arrives there.
 struct Spring {
     double position{}, velocity{}; // In units, and units per millisecond.
     bool active{};
@@ -39,10 +40,15 @@ struct Spring {
     void rest(double at) { *this = {at}; }
     // Lets go of something that was held at `from` and moved at `speed`.
     void release(double from, double speed) { *this = {from, speed, true}; }
-    // rate is per millisecond: about 7 / rate milliseconds until the value is still. within: how near is there.
+    // rate is per millisecond: after 7 / rate milliseconds 99% of the way is done. within: how near is there.
+    // A value that is not a number (a speed over no time) ends the movement at the target.
     double advance(double target, double elapsedMs, double rate, double within = .5) {
-        const double time = std::max(0.0, elapsedMs), left = std::exp(-rate * time);
-        const double distance = position - target, pull = (velocity + rate * distance) * time;
+        if (!std::isfinite(target)) { rest(std::isfinite(position) ? position : 0); return position; }
+        if (!std::isfinite(position) || !std::isfinite(velocity)) { rest(target); return position; }
+        const double time = std::min(std::max(0.0, elapsedMs), 10'000.), left = std::exp(-rate * time);
+        const double distance = position - target;
+        if (distance * (velocity + rate * distance) <= 0) velocity = -rate * distance;
+        const double pull = (velocity + rate * distance) * time;
         position = target + (distance + pull) * left;
         velocity = (velocity - rate * pull) * left;
         if (std::abs(position - target) < within && std::abs(velocity) < within * rate) rest(target);
@@ -50,7 +56,7 @@ struct Spring {
         return position;
     }
 };
-inline constexpr double pageRate = .022; // A page of the launcher is still after about 0.3 seconds.
+inline constexpr double pageRate = .022; // A page of the launcher looks still after about 0.3 seconds and is after 0.5.
 
 // The way beyond an end, for a page that is dragged past it: it follows less and less, up to half of `extent`.
 inline double beyond(double distance, double extent) {
