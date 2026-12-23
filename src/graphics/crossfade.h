@@ -16,6 +16,8 @@ public:
     // Shows the image above the window at the given opacity (0..1), at the window's current position.
     bool show(double opacity);
     bool active() const { return pixels_ != nullptr; }
+    // Removes everything outside `area` (in the window) from the image, so that only that part fades.
+    void limit(const RECT& area);
     // Removes the image and frees its memory.
     void reset();
 
