@@ -261,6 +261,27 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
     return true;
 }
 
+std::vector<std::wstring> restorePluginPackages(const fs::path& plugins,const fs::path& staging) {
+    std::vector<fs::path> interrupted;
+    std::error_code error;
+    for(fs::directory_iterator at(staging,error),end;!error&&at!=end;at.increment(error)){
+        if(at->path().filename().wstring().find_first_not_of(L"0123456789-")==std::wstring::npos&&
+            present(at->path()/L"previous"))interrupted.push_back(at->path());
+    }
+    std::vector<std::wstring> restored;
+    for(const auto& work:interrupted){
+        const auto names=written(work/L"previous");
+        // Where the id is installed again, the copy is left: which one the user wants is not known.
+        if(!names||!validPluginId(names->first)||!installedAs(plugins,names->first).empty())continue;
+        const auto target=plugins/names->first;
+        fs::create_directories(plugins,error);
+        if(present(target)||!move(work/L"previous",target))continue;
+        removeAll(work);
+        restored.push_back(names->first);
+    }
+    return restored;
+}
+
 bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::path& profile,
     std::wstring_view id,std::wstring& error) {
     const auto installed=installedAs(plugins,id);

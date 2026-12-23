@@ -455,6 +455,7 @@ struct App::SettingsPageBuilder {
                 for(const auto& plugin:running){
                     if(plugin.id!=id)continue;
                     if(plugin.state==PluginState::running)state=L"実行中";
+                    if(plugin.state==PluginState::idle)state=L"待機中（操作すると起動します）";
                     stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
                     if(plugin.state==PluginState::failed)
                         state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;

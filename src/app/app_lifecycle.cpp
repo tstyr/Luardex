@@ -68,6 +68,7 @@ void App::init() {
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }
     SetTimer(bar,tickTimer,1000,nullptr);
@@ -118,6 +119,7 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     if(!mixer.finish(1000))log(L"Audio mixer did not end in time"); // It may still load icons, which need GDI+.
     dockTip.surface.reset();
@@ -321,8 +323,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg))return true;
-        if(mixerKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();

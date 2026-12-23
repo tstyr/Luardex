@@ -15,6 +15,13 @@ void App::closePluginEditor(const std::wstring& id) {
     pluginEditId.clear();
     pluginEditWidget.clear();
 }
+void App::restorePlugins() {
+    const auto profile=dataPath(),folder=pluginFolder();
+    if(safe||exercise||!reviewAssets.empty()||folder.empty())return;
+    for(const auto& id:restorePluginPackages(folder,profile/L"plugin-staging"))
+        log(L"Plugin folder put back after an interrupted update: "+id);
+}
+
 void App::addPluginPackage() {
     const auto profile=dataPath(),folder=pluginFolder();
     if(safe||exercise||!reviewAssets.empty()||folder.empty())return;

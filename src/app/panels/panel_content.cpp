@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "services/audio_endpoint.h"
+#include "services/media_source.h"
 
 namespace dx {
 namespace {
@@ -24,7 +25,7 @@ void App::requestRadios() {
 
 int App::listItemHeight(int id) const {
     if(id==detail+40)return 76;
-    if(id==detail+41||id==setting+93)return 56;
+    if(id==setting+93)return 56;
     if(id==setting+91)return 52;
     if(id==detail+42)return 43;
     return 34;
@@ -35,7 +36,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     RECT r=item.rcItem;
     const bool selected=(item.itemState&ODS_SELECTED)!=0;
     const auto id=static_cast<int>(item.CtlID);
-    const bool search=id==setting+91,notification=id==detail+40,wall=id==detail+41||id==setting+93;
+    const bool search=id==setting+91,notification=id==detail+40,wall=id==setting+93;
     ui::fill(item.hDC,r,parent==dropdown?(dropdownGlass?paintKey:c.base):
         parent==tool&&toolType==Tool::settings?c.card:c.base);
     if(item.itemID==static_cast<UINT>(-1))return;
@@ -176,8 +177,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
         else if(visibleNotices.empty())text(L"ここに表示する通知はありません。",22,129,420,30,font,c.quiet);
     }
     if(panel==Panel::wallpaper){
-        drawPanelTitle(dc,L"壁紙",area.right-p(64));
-        text(status.empty()?L"最近使った壁紙":status,22,72,390,25,smallFont,c.quiet);
+        drawWallpaperPanel(dc,area);
     }
     if(panel==Panel::fresh){
         ui::card(dc,{p(12),p(12),p(45),p(45)},p(10),c.card,c.line);
@@ -253,6 +253,7 @@ void App::panelWidgets(bool refresh) {
         add(L"次のページ",trayNext,0,0,1);
         break;
     case Panel::media:{
+        add(L"",mediaOpenSource,12,12,382,94);
         add(L"前の曲",1,126,111,38,38);
         add(L"再生",2,179,106,48,48);
         add(L"次の曲",3,242,111,38,38);
@@ -318,10 +319,8 @@ void App::panelWidgets(bool refresh) {
         add(L"今日",calendarToday,217,253,80,30);
         break;
     case Panel::wallpaper:
-        add(L"戻る",25,423,38,37,32);
-        add(L"追加",14,20,110,113);add(L"ギャラリー",15,143,110,136);add(L"動画停止",16,289,110,142);
-        selection(41,18,154,437,140,L"最近使った壁紙");
-        for(const auto& path:cfg.gallery)row(filename(path));
+        add(L"戻る",25,372,38,37,32);
+        wallpaperWidgets();
         break;
     default:break;
     }
@@ -334,6 +333,7 @@ void App::panelCommand(int id,int event) {
     if(panel==Panel::plugin){pluginPanelCommand(id,event);return;}
     if(panel==Panel::control&&id==controlWallpaper){setPanel(Panel::wallpaper);return;}
     if(panel==Panel::wallpaper&&id==25){setPanel(Panel::control);return;}
+    if((id<40||buttonPressed(event))&&wallpaperCommand(id))return; // From 40 on every notice of a control arrives here.
     if(panel==Panel::weather&&(id==weatherEarlier||id==weatherLater)){
         scrollWeatherHours(id==weatherEarlier?-1:1);
         return;
@@ -389,11 +389,11 @@ void App::panelCommand(int id,int event) {
         (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
-    if(id==16){cfg.video.clear();startVideo({});refreshWallpaperTint();dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
     if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}
     if(id==21)launchTarget(L"https://open-meteo.com/");
+    if(id==mediaOpenSource&&showMediaSource(snapshot.media.app,snapshot.media.title)){setPanel(Panel::closed);return;}
     if(id==mediaSourceButton&&services){
         const auto menu=CreatePopupMenu();
         AppendMenuW(menu,MF_STRING,1,L"自動（Windows が選ぶアプリ）");
@@ -408,10 +408,6 @@ void App::panelCommand(int id,int event) {
         DestroyMenu(menu);
         if(item==1)services->selectMedia({});
         else if(item>=2&&static_cast<size_t>(item-2)<sources.size())services->selectMedia(sources[item-2]);
-    }
-    if(id==41&&event==LBN_DBLCLK&&list){
-        auto at=SendMessageW(list,LB_GETCURSEL,0,0);
-        if(at>=0&&static_cast<size_t>(at)<cfg.gallery.size())applyWallpaper(std::wstring(cfg.gallery[at]),dropdown);
     }
     if(id==mixerLink)launchTarget(L"ms-settings:apps-volume");
     if(id==40&&event==LBN_SELCHANGE&&list)
@@ -438,7 +434,6 @@ void App::drawDropdownContent(HDC dc,RECT area) {
     if(panel==Panel::tray){drawTrayPanel(dc,area);return;}
     if(panel==Panel::plugin){drawPluginPanel(dc,area);if(!dropdownGlass)ui::card(dc,area,p(panelCorner()),CLR_INVALID,palette().line);return;}
 
-    if(panel==Panel::media)drawMediaDetails(dc,area);
     drawPanelContent(dc,area);
     if(panel==Panel::monitor){
         drawPanelTitle(dc,L"システム監視",area.right-p(20));
@@ -485,6 +480,7 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
         paint.centered(choice==calendarPrevious?Glyph::back:Glyph::chevron,p(15),tint);
         return true;
     }
+    if(panel==Panel::media&&choice==mediaOpenSource){drawMediaDetails(dc,paint.rect,focused);return true;}
     if(panel==Panel::media&&(choice<=3||choice==mediaSourceButton)){
         if(choice==2||pressed||focused||isHover)
             ui::card(dc,cardBox,p(choice==2?24:20),choice==2?(disabled?c.card:pressed?ui::mix(c.accent,c.text,.14):c.accent):
@@ -493,6 +489,7 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
             snapshot.media.playing?Glyph::pause:Glyph::play,p(22),
             choice==2&&!disabled?(lightTheme()?c.card:c.base):tint);return true;
     }
+    if(drawWallpaperButton(paint))return true;
     if(choice==25){
         ui::card(dc,cardBox,p(10),isHover||pressed?c.hover:c.card,focused?c.focus:c.line);
         paint.centered(Glyph::back,p(19),tint);return true;

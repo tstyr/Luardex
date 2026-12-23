@@ -25,6 +25,8 @@ const char* pluginErrorName(PluginError code);
 inline constexpr size_t pluginIncomingBytes=256*1024,pluginOutgoingBytes=128*1024;
 struct PluginLimits {
     DWORD startMs{3000},requestMs{500},stopMs{500};
+    DWORD actionMs{3000};  // To answer a quick action.
+    DWORD idleMs{30000};   // A plugin that only has quick actions is ended this long after the last one.
     size_t queuedLines{256};                 // More unread messages than this ends the plugin.
     size_t memoryBytes{256ull*1024*1024};    // Per process.
     DWORD processes{4};                      // The plugin and what it starts.
@@ -32,6 +34,13 @@ struct PluginLimits {
     // leaves the rest of the computer usable. 0 leaves it free.
     DWORD cpuPercent{25};
 };
+
+// How a quick action ended. message is one line from the plugin, or empty.
+struct PluginActionResult {
+    bool done{};
+    std::wstring message;
+};
+inline constexpr size_t pluginActionMessageUnits=200;
 
 class PluginProcess {
 public:
@@ -47,6 +56,9 @@ public:
     // Refused without the matching permission: "theme.changed" needs "events:theme".
     bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
     bool sendAction(std::wstring_view buttonId);
+    // Asks for one of the declared quick actions and waits for the outcome. An error answer is an action that
+    // was not done; no answer in actionMs ends the plugin, as for any request, and gives nothing.
+    std::optional<PluginActionResult> runQuickAction(std::wstring_view id);
     // The panel calls are refused, without ending the plugin, unless its manifest offers "panel".
     std::optional<ViewNode> renderPanel(std::wstring_view panel);
     bool sendPanelInput(std::wstring_view panel,const PluginPanelInput& input);
@@ -87,7 +99,7 @@ private:
     std::optional<ViewNode> renderView(const winrt::Windows::Data::Json::JsonObject& params,const wchar_t* what);
     bool sendInput(const wchar_t* target,std::wstring_view name,const PluginPanelInput& input);
     std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
-        const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout);
+        const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout,bool* refused=nullptr);
     bool send(std::string line);
     void handle(const PluginMessage& message);
     void drain();

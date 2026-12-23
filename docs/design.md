@@ -26,4 +26,4 @@ WallpaperEngine は Media Engine のフレームサーバーを DXGI デバイ�
 
 ## 設定スキーマ
 
-%LOCALAPPDATA%\DesktopExtension\settings.json に schemaVersion 1 を保存する。ブールの表示・再生設定、モジュールの ID と順序、実行ファイル名のルール、ピン留め、壁紙参照先、天気の市区町村、ウィジェット設定を持つ。値の検証・範囲制限後に読み込み、一時ファイルから原子的に置換する。旧設定は既定値と統合する。バックアップは .bak、破損ファイルは .invalid-* で保持する。
+%LOCALAPPDATA%\DesktopExtension\settings.json に schemaVersion 1 を保存する。ブールの表示・再生設定、モジュールの ID と順序、実行ファイル名のルール、ピン留め、壁紙参照先と使った壁紙の履歴、天気の市区町村、ウィジェット設定を持つ。値の検証・範囲制限後に読み込み、一時ファイルから原子的に置換する。旧設定は既定値と統合する。バックアップは .bak、破損ファイルは .invalid-* で保持する。
