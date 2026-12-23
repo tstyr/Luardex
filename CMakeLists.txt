@@ -14,7 +14,7 @@ add_executable(DesktopExtension WIN32
   src/app/bar/bar.cpp
   src/app/main.cpp
   src/app/panels/media.cpp src/app/panels/media_wave.cpp src/app/panels/control_center.cpp src/app/panels/wallpaper_panel.cpp
-  src/app/panels/panel_content.cpp
+  src/app/panels/panel_content.cpp src/app/panels/mixer_panel.cpp
   src/app/panels/plugin_panel.cpp
   src/app/tool/search.cpp
   src/app/tool/settings_commands.cpp
@@ -30,10 +30,11 @@ add_executable(DesktopExtension WIN32
   src/app/tool/settings_pane.cpp
   src/app/tool/update_settings.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
-  src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp
+  src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp src/services/audio_mixer.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
+  src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
@@ -52,7 +53,7 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
 # Parsing these headers takes most of the compile time. List only headers from outside the project, so
@@ -268,12 +269,24 @@ if(BUILD_TESTING)
   add_test(NAME recovery-session-end COMMAND GuardScenario --session-end)
   set_tests_properties(recovery-guard-restart recovery-session-end PROPERTIES TIMEOUT 30)
 
-  add_executable(DataScenario tests/DataScenario.cpp src/services/system_data.cpp)
+  add_executable(DataScenario tests/DataScenario.cpp src/services/system_data.cpp src/services/audio_mixer.cpp
+    src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
   target_compile_features(DataScenario PRIVATE cxx_std_20)
   target_compile_definitions(DataScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(DataScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET DataScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(DataScenario PRIVATE user32 shell32 shlwapi ole32 oleaut32 uuid windowsapp runtimeobject iphlpapi pdh dxva2)
+  target_link_libraries(DataScenario PRIVATE user32 shell32 shlwapi ole32 oleaut32 uuid windowsapp runtimeobject iphlpapi pdh dxva2 propsys gdi32 advapi32 version)
+
+  add_executable(AudioMixerScenario tests/AudioMixerScenario.cpp src/services/audio_mixer.cpp
+    src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+  target_include_directories(AudioMixerScenario PRIVATE src)
+  target_compile_features(AudioMixerScenario PRIVATE cxx_std_20)
+  target_compile_definitions(AudioMixerScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(AudioMixerScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET AudioMixerScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(AudioMixerScenario PRIVATE user32 shell32 shlwapi ole32 uuid propsys gdi32 advapi32 version)
+  add_test(NAME audio-mixer COMMAND AudioMixerScenario)
+  set_tests_properties(audio-mixer PROPERTIES TIMEOUT 60)
 
   add_executable(ConfigScenario tests/ConfigScenario.cpp src/core/data_profile.cpp src/core/storage.cpp
     src/services/config.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
@@ -332,6 +345,16 @@ if(BUILD_TESTING)
   target_link_libraries(AccessibilityScenario PRIVATE user32 comctl32 oleacc uiautomationcore ole32 oleaut32 uuid)
   add_test(NAME accessibility COMMAND AccessibilityScenario)
   set_tests_properties(accessibility PROPERTIES TIMEOUT 30)
+
+  add_executable(WifiScenario tests/WifiScenario.cpp src/services/wifi.cpp)
+  target_include_directories(WifiScenario PRIVATE src)
+  target_compile_features(WifiScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WifiScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WifiScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WifiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WifiScenario PRIVATE user32 ole32)
+  add_test(NAME wifi COMMAND WifiScenario)
+  set_tests_properties(wifi PROPERTIES TIMEOUT 60)
 
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)

@@ -351,6 +351,15 @@ public:
         if (id == UIA_ControlTypePropertyId) {
             value->vt = VT_I4;
             value->lVal = controlType;
+        } else if (!gone()) {
+            const auto flag = [&](bool on) {
+                value->vt = VT_BOOL;
+                value->boolVal = on ? VARIANT_TRUE : VARIANT_FALSE;
+            };
+            const bool stop = IsWindowEnabled(window_) && (GetWindowLongPtrW(window_, GWL_STYLE) & WS_TABSTOP);
+            if (id == UIA_IsOffscreenPropertyId && outsideParent(window_)) flag(true);
+            if (id == UIA_IsKeyboardFocusablePropertyId) flag(stop);
+            if (id == UIA_HasKeyboardFocusPropertyId) flag(GetFocus() == window_);
         }
         return S_OK;
     }

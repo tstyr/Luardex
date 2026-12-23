@@ -90,7 +90,7 @@ void serve(HANDLE ready) {
     host.plain = make(L"BUTTON", L"ボタン", plainId, {10, 90, 100, 120}, BS_OWNERDRAW);
     host.pane = make(hostClass, L"一覧", listId, {110, 10, 190, 110}, 0);
     for (const auto control : {host.toggle, host.choice, host.hidden, host.plain}) SetWindowSubclass(control, controlProc, 1, 0);
-    host.slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE, 0, 60, 80, 30, host.pane,
+    host.slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 60, 80, 30, host.pane,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(sliderId)), type.hInstance, nullptr);
     SendMessageW(host.slider, TBM_SETRANGE, FALSE, MAKELPARAM(8, 40));
     SendMessageW(host.slider, TBM_SETPOS, FALSE, 20);
@@ -179,7 +179,12 @@ void automation(IUIAutomation* client) {
     check(range && FAILED(range->SetValue(41)) && SUCCEEDED(range->get_CurrentValue(&level)) && level == 32,
         "a value out of range is refused");
 
-    BOOL away{};
+    BOOL away{}, stop{};
+    check(slider && SUCCEEDED(slider->get_CurrentIsKeyboardFocusable(&stop)) && stop &&
+        SUCCEEDED(slider->get_CurrentIsOffscreen(&away)) && !away, "a slider can take the focus and is in sight");
+    SetWindowPos(host.slider, nullptr, 0, 200, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    check(slider && SUCCEEDED(slider->get_CurrentIsOffscreen(&away)) && away, "a slider scrolled away is off screen");
+
     check(SUCCEEDED(hidden->get_CurrentIsOffscreen(&away)) && away, "a control scrolled out of its parent is off screen");
     check(SUCCEEDED(plain->get_CurrentIsOffscreen(&away)) && !away, "a control in sight is not");
 

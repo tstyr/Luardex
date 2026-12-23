@@ -16,7 +16,10 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/wifi.h"
 #include "app/panels/control_center.h"
+#include "app/panels/list_pane.h"
+#include "app/panels/mixer_panel.h"
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -256,7 +259,6 @@ private:
     ControlPage requestedControlPage{ControlPage::overview};
     std::shared_ptr<AsyncSurface> async;
     RadioStatus radio;
-    std::vector<AudioStream> audio;
     std::vector<Notice> visibleNotices;
     NoticeMode shownNoticeMode{};
     std::optional<std::uint64_t> noticeDismissedAt;
@@ -947,6 +949,70 @@ private:
     void hoverDock(int at);
     void reorderDock(int from,int to);
     void audioChanged(HWND control);
+    // The pages of the control panel that are a list (panels/list_pane.cpp).
+    ListPane listPane;
+    bool listPage() const {return networkPage();}
+    int listPaneHeight() const;
+    SIZE listPanelSize() const;
+    void listWidgets(const wchar_t* title);
+    void showList(std::vector<ListRow> rows,std::wstring empty);
+    void layoutListPanel(int w,int h);
+    void layoutList();
+    void scrollList(int to);
+    RECT listRowArea(size_t row) const;
+    RECT listActionArea(size_t row) const;
+    RECT listNameArea(size_t row) const;
+    void pressList(HWND button);
+    void listAction(const ListRow& pressed);
+    bool listKey(const MSG& msg);
+    void updateListHover();
+    void showListName();
+    std::vector<ui::Plate> listPlates() const;
+    void drawListRow(HDC dc,RECT r,size_t at) const;
+    void paintList(HDC dc);
+    static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    // The network page (panels/network_page.cpp).
+    Wifi wifi; // Open only while its page is shown.
+    bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
+    void networkWidgets();
+    void networkChanged();
+    // The mixer of the control panel (panels/mixer_panel.cpp).
+    AudioMixer mixer; // Open only while its page is shown.
+    MixerPane mixerPane;
+    bool mixerPage() const {return panel==Panel::control&&controlPage==ControlPage::mixer;}
+    int mixerListHeight() const;
+    SIZE mixerPanelSize() const;
+    void mixerWidgets();
+    void closeMixer();
+    bool mixerHeld() const;
+    void mixerChanged();
+    void showMixer(std::shared_ptr<const AudioSnapshot> audio,bool rebuild);
+    void arrangeMixer(std::vector<MixerRow> rows);
+    void readMixerItem(MixerItem& item,const std::vector<std::wstring>& names);
+    void layoutMixerPanel(int w,int h);
+    void layoutMixer(bool all=true);
+    void scrollMixer(int to);
+    RECT mixerRowArea(const MixerItem& item) const;
+    RECT mixerNameArea(const MixerItem& item) const;
+    MixerItem* mixerItemOf(HWND control);
+    void redrawMixerRow(HWND control);
+    void moveMixerSlider(MixerItem& item,int value);
+    void pressMixer(HWND control);
+    void wheelMixer(int delta,POINT at);
+    bool mixerKey(const MSG& msg);
+    void updateMixerHover();
+    void showMixerName();
+    std::wstring mixerOutputNote(const MixerItem& item) const;
+    std::vector<ui::Plate> mixerPlates() const;
+    std::vector<ui::Plate> dropdownPlates() const {
+        return controlOverview()?controlCenterPlates():panel==Panel::media?mediaPlates():mixerPage()?mixerPlates():
+            listPage()?listPlates():std::vector<ui::Plate>{};
+    }
+    void drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const;
+    void paintMixer(HDC dc);
+    static LRESULT CALLBACK mixerProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK mixerSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void openRoute(unsigned route);
     // The debug menu exists in the development profile once the key sequence has unlocked it.
     bool debugMenuShown() const { return dataProfile()==DataProfile::development&&cfg.debugMenu; }

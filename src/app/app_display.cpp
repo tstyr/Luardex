@@ -21,7 +21,7 @@ void App::syncSurface(HWND target) {
             log(L"Capsule backing unavailable; clipped opaque fallback");
         }
     }else if(target==dropdown&&dropdownGlass&&IsWindowVisible(dropdown)){
-        dropdownSurface.setPlates(controlOverview()?controlCenterPlates():panel==Panel::media?mediaPlates():std::vector<ui::Plate>{});
+        dropdownSurface.setPlates(dropdownPlates());
         if(waveShown())dropdownSurface.setOverlay([this](const ui::OverlayPixels& pixels){paintWave(pixels);});
         else dropdownSurface.setOverlay({});
         if(!dropdownSurface.sync(dropdown,p(panelCorner()),p(9),materialFor(false,panel==Panel::media,panel==Panel::weather?.90f:1.f),ui::SurfaceInput::behindContent,dropdownAlpha())){

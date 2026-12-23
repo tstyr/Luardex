@@ -30,8 +30,8 @@ HICON App::icon(const std::wstring& path) {
 bool App::tracksButtonHover(HWND target) const {
     const auto parent=GetParent(target);
     if(parent==bar)return false;
-    // The control centre and the media panel show hover as a plate (updateControlHover).
-    if(parent==dropdown)return panel!=Panel::media&&panel!=Panel::control;
+    // The control centre overview and the media panel show hover as a plate (updateControlHover).
+    if(parent==dropdown)return panel!=Panel::media&&(panel!=Panel::control||mixerPage()||listPage());
     return toolType!=Tool::settings||
         (parent!=tool&&parent!=settingsBody.window&&parent!=settingsNav.window);
 }

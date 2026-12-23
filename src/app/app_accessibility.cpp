@@ -61,6 +61,8 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     if(!memory)return {};
     ui::LabelLog log;
     if(window==dropdown)drawDropdown(memory,area,0);
+    else if(window==listPane.window)paintList(memory);
+    else if(window==mixerPane.window)paintMixer(memory);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -91,8 +93,24 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
                 return {gridOffset,gridLayout.height,gridLayout.height+gridLayout.maximum(),std::max(1,gridLayout.height/4)};
             },
             [this](HWND,int position){scrollGrid(position,false);}});
+    // The scroll bars of the lists on a panel are trackbars without a range of their own.
+    if(window==listPane.bar&&window)
+        return answerScroll(window,w,l,{
+            [this](HWND)->AccessibleScroll{
+                RECT area{};GetClientRect(listPane.window,&area);
+                return {listPane.scroll,height(area),listPane.content,p(63)};
+            },
+            [this](HWND,int position){scrollList(position);}});
+    if(window==mixerPane.bar&&window)
+        return answerScroll(window,w,l,{
+            [this](HWND)->AccessibleScroll{
+                RECT area{};GetClientRect(mixerPane.window,&area);
+                return {mixerPane.scroll,height(area),mixerPane.content,p(60)};
+            },
+            [this](HWND,int position){scrollMixer(position);}});
+    if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
-    if(window==dropdown||window==tool)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx
