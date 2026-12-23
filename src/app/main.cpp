@@ -2,6 +2,7 @@
 #include "app/lifetime.h"
 #include "services/audio_endpoint.h"
 #include "update/shared.h"
+#include "update/layout.h"
 #include <oleacc.h>
 
 namespace dx {
@@ -66,6 +67,16 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         startup.single=CreateMutexW(nullptr,TRUE,instanceMutex);
         if(!startup.single||GetLastError()==ERROR_ALREADY_EXISTS)return 4;
         if(!restoreTaskbar(false,10000,false)){log(L"Recovery journal unavailable; startup halted");return 3;}
+        // An older root launcher can still try the fallback executable after recovery failed.
+        std::wstring executable(32768,L'\0');
+        executable.resize(GetModuleFileNameW(nullptr,executable.data(),static_cast<DWORD>(executable.size())));
+        if(const auto root=update::installRootOf(executable)){
+            const bool probe=args.size()==2&&args[0]==update::healthOption&&update::healthToken(args[1])&&updaterRunning();
+            if(update::settingsRestorePending(update::Layout{*root},probe)){
+                log(L"Startup deferred until settings recovery finishes");
+                return 3;
+            }
+        }
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_STANDARD_CLASSES|ICC_BAR_CLASSES|ICC_LISTVIEW_CLASSES};
         InitCommonControlsEx(&controls);
         Gdiplus::GdiplusStartupInput gdiplus{};

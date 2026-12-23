@@ -149,10 +149,13 @@ struct Run {
         if (!writeInstallation(layout, installation)) return refuse(L"現在の版を記録できません");
         // The settings are back: repeating this must not put the copy over what changes from now on.
         transaction.ran = false;
-        writeDurably(layout, transaction);
+        if (!writeDurably(layout, transaction))
+            return refuse(L"設定の復元を記録できません。ファイルを閉じてから起動し直してください");
+        reach(environment.fault, "rollback-final");
         if (discard) removeTree(layout.version(transaction.to));
         transaction.step = Step::failed;
-        writeDurably(layout, transaction);
+        if (!writeDurably(layout, transaction))
+            return refuse(L"復旧の完了を記録できません。起動し直してください");
         if (launch) platform.launch(program(layout, transaction.from));
         return finish(State::failed, reason);
     }
