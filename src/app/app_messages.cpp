@@ -101,10 +101,11 @@ void App::timer(UINT_PTR id) {
             if(!recovery.healthy()){
                 recovery.stop();guard=false;
                 guardExited(shellHidden,sessionRehide,[]{return restoreTaskbar();},[this]{taskbar(false);});
-                log(L"Guard exited; safe taskbar restored");
+                log(L"Guard exited; taskbar restoration requested");
             }
         }
-        if(shellHidden)recovery.hideTuckedTaskbar();
+        if(trayRestore.pending)retryTaskbarRestore();
+        else if(shellHidden)recovery.hideTuckedTaskbar();
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
@@ -782,6 +783,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 std::lock_guard lock(index.mutex);
                 index.imagesPosted=false;
                 arrived=std::exchange(index.arrived,{});
+                dockImages.sync(dockItems,index.images,[&](size_t slot){
+                    if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
+                });
             }
             if(tool&&toolType==Tool::apps)showGridImages(arrived);
         }
@@ -791,6 +795,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_QUERYENDSESSION:
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
+            peekAfterRestore=false;
             trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
             sessionEnding=true;
             querySessionEnd(shellHidden,sessionRehide,[]{return restoreTaskbar();});

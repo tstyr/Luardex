@@ -26,6 +26,7 @@
 #include "app/panels/notice_view.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
+#include "app/dock/dock_images.h"
 #include "services/config_effects.h"
 #include "services/weather.h"
 #include "desktop/widget.h"
@@ -256,6 +257,8 @@ private:
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
+    TaskbarRestore trayRestore;
+    bool peekAfterRestore{};
     WindowTracker tracker;
     Metrics metrics;
     SystemTelemetry telemetry;
@@ -542,7 +545,7 @@ private:
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<unsigned> noticeIds;
     IconCache icons;
-    DockImages dockImages;
+    DockPictures<DockImages::Image> dockImages;
     RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
@@ -825,6 +828,7 @@ private:
     void reserve();
     void unreserve();
     void taskbar(bool hide,bool explicitlyRequested=false);
+    void retryTaskbarRestore();
     void reconnect();
     void measureBar();
     // Moves the capsule towards a width; measureBar() calls it when the content changes.
