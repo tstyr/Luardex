@@ -31,8 +31,7 @@ inline constexpr UINT gridImagesReady=WM_APP+28, dismissApps=WM_APP+29, trayApps
 inline constexpr UINT pluginsReady=WM_APP+33;
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
-inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36;
-inline constexpr UINT outputsReady=WM_APP+39; // 38 is taken by the Bluetooth page.
+inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
 inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
 inline constexpr UINT wallpaperFound=WM_APP+37;

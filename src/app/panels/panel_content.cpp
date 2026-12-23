@@ -149,11 +149,6 @@ void App::drawPanelContent(HDC dc,RECT area) {
             const auto caption=controlPage==ControlPage::mixer?L"アプリ別の音量":controlPage==ControlPage::output?L"オーディオ出力":
                 controlPage==ControlPage::network?radio.networkName():L"Bluetooth";
             drawPanelTitle(dc,caption,area.right-p(64));
-            if(controlPage==ControlPage::radio){
-                ui::card(dc,dropdownContent({p(21),p(105),p(403),p(186)}),p(14),c.card,c.line);
-                ui::icon(dc,Glyph::bluetooth,dropdownContent(symbolAt(p(42),p(128),p(28))),c.accent);
-                text(radio.bluetooth,86,123,280,39,heading,c.text);
-            }
         }
     }
     if(panel==Panel::media){
@@ -223,6 +218,7 @@ void App::panelWidgets(bool refresh) {
     if(!mixerPage())closeMixer();
     if(!networkPage())wifi.close();
     if(!outputPage())outputs.close();
+    if(!bluetoothPage())bluetooth.close();
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -309,7 +305,13 @@ void App::panelWidgets(bool refresh) {
             add(networkSettingsLabel(),19,12,298,wide(L"Windows イーサネット設定を開く",42),32); // The kind of network may turn out later.
             add(L"再検索",listRefresh,320,298,wide(L"検索しています…",36),32);
             networkChanged();
-        }else add(L"Windows Bluetooth 設定を開く",19,21,221,243);
+        }else{
+            bluetoothWidgets();
+            const auto wide=[&](const wchar_t* text,int room){return MulDiv(ui::textWidth(text,smallFont),1000,p(1000))+room;};
+            add(L"Windows Bluetooth 設定を開く",19,12,298,wide(L"Windows Bluetooth 設定を開く",42),32);
+            add(L"機器を追加",listRefresh,320,298,wide(L"探すのをやめる",36),32);
+            bluetoothChanged();
+        }
         break;
     }
     case Panel::weather:
@@ -391,7 +393,11 @@ void App::panelCommand(int id,int event) {
         (id==controlDisplay&&launchTarget(L"ms-settings:display")))setPanel(Panel::closed);
     if(id==14)addWallpaper(dropdown);
     if(id==15){page=4;showTool(Tool::settings);}
-    if(id==listRefresh&&buttonPressed(event))wifi.scan(); // From 40 on every notice of a control arrives here.
+    if(id==listRefresh&&buttonPressed(event)){
+        // From 40 on every notice of a control arrives here.
+        if(networkPage())wifi.scan();
+        else if(bluetoothPage())bluetooth.search(!bluetooth.snapshot()->searching);
+    }
     if(id==19)launchTarget(controlPage==ControlPage::network?(radio.usesEthernet()?L"ms-settings:network-ethernet":L"ms-settings:network-wifi"):controlPage==ControlPage::radio?
         L"ms-settings:bluetooth":L"ms-settings:sound");
     if(id==20){page=8;showTool(Tool::settings);}

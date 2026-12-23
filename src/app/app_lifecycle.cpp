@@ -116,6 +116,7 @@ void App::shutdown() {
     closeMixer();
     outputs.close();
     wifi.close();
+    bluetooth.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -126,6 +127,7 @@ void App::shutdown() {
     if(!mixer.finish(1000))log(L"Audio mixer did not end in time");
     if(!outputs.finish(1000))log(L"Audio outputs did not end in time"); // A worker must not run into the end of the program.
     if(!wifi.finish(1000))log(L"Wi-Fi did not end in time"); // A worker must not run into the end of the program.
+    if(!bluetooth.finish(1000))log(L"Bluetooth did not end in time"); // A worker must not run into the end of the program.
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();

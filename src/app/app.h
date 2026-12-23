@@ -16,6 +16,7 @@
 #include "core/data_profile.h"
 #include "services/services.h"
 #include "services/notice_timing.h"
+#include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
 #include "app/panels/list_pane.h"
@@ -951,7 +952,7 @@ private:
     void audioChanged(HWND control);
     // The pages of the control panel that are a list (panels/list_pane.cpp).
     ListPane listPane;
-    bool listPage() const {return networkPage()||outputPage();}
+    bool listPage() const {return networkPage()||outputPage()||bluetoothPage();}
     int listPaneHeight() const;
     SIZE listPanelSize() const;
     void listWidgets(const wchar_t* title);
@@ -983,6 +984,12 @@ private:
     void outputWidgets();
     void outputsChanged();
     void outputAction(const ListRow& pressed);
+    // The Bluetooth page (panels/bluetooth_page.cpp).
+    Bluetooth bluetooth; // As above.
+    bool bluetoothPage() const {return panel==Panel::control&&controlPage==ControlPage::radio;}
+    void bluetoothWidgets();
+    void bluetoothChanged();
+    void bluetoothAction(const ListRow& pressed);
     // The mixer of the control panel (panels/mixer_panel.cpp).
     AudioMixer mixer; // Open only while its page is shown.
     MixerPane mixerPane;
