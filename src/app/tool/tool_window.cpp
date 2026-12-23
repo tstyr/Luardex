@@ -79,7 +79,14 @@ void App::showTool(Tool type) {
         return;
     }
     const bool fresh=tool==nullptr;
+    // The settings asked for again while they leave come back from where they are.
+    const bool returning=tool&&toolClosing&&toolStart&&toolType==Tool::settings&&type==Tool::settings&&settingsMotion();
     endToolFade(); // Its image belongs to what the window showed until now.
+    if(toolType!=type){
+        // What the settings remember of their page is about a window that showed them.
+        KillTimer(bar,settingsPlateTimer);
+        settingsPlate={};settingsBuiltPage=-1;
+    }
     toolType=type;
     const auto foreground=GetForegroundWindow();
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
@@ -110,7 +117,7 @@ void App::showTool(Tool type) {
         if(fresh)SetWindowPos(tool,nullptr,work.left,work.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         if(const auto scale=GetDpiForWindow(tool))launcherDpi=scale;
     }
-    toolFinal=toolPlacement(type,work);
+    if(!returning||!GetWindowRect(tool,&toolFinal))toolFinal=toolPlacement(type,work);
     const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
     crop(tool,w,h,type==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius));
     launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
@@ -121,13 +128,17 @@ void App::showTool(Tool type) {
         toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y+lp(launcherRise),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
-    }else if(fresh&&settingsMotion()){
+    }else if((fresh&&settingsMotion())||returning){
         // The settings only fade in. Their content does not move: every control would be painted again for each step.
-        toolStart=ticks();toolAlphaFrom=255;
-        SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
+        toolStart=ticks();toolAlphaFrom=returning?toolAlpha():BYTE{0};
+        SetLayeredWindowAttributes(tool,0,toolAlphaFrom,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
-        toolSurface.present(toolFinal,0);
-        if(!SetTimer(bar,toolTimer,10,nullptr)){toolStart=0;SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);}
+        toolSurface.present(toolFinal,toolAlphaFrom);
+        if(!SetTimer(bar,toolTimer,10,nullptr)){
+            toolStart=0;
+            SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
+            toolSurface.present(toolFinal,255);
+        }
     }else{
         toolStart=0;
         SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
@@ -164,10 +175,7 @@ void App::closeTool() {
     if(toolType==Tool::settings){
         closeSettingChoices();
         if(!IsWindowVisible(tool)||!settingsMotion()||exiting){DestroyWindow(tool);return;}
-        // A window that is still arriving leaves from where it is.
-        BYTE alpha=255;DWORD flags=0;
-        toolAlphaFrom=GetLayeredWindowAttributes(tool,nullptr,&alpha,&flags)&&(flags&LWA_ALPHA)?alpha:255;
-        endToolFade();
+        toolAlphaFrom=toolAlpha(); // A window that is still arriving leaves from where it is.
         toolClosing=true;toolStart=ticks();
         if(!SetTimer(bar,toolTimer,10,nullptr))DestroyWindow(tool);
         return;
@@ -177,6 +185,11 @@ void App::closeTool() {
     startLauncherMotion();
 }
 
+BYTE App::toolAlpha() const {
+    BYTE alpha=255;DWORD flags=0;
+    return GetLayeredWindowAttributes(tool,nullptr,&alpha,&flags)&&(flags&LWA_ALPHA)?alpha:BYTE{255};
+}
+
 // The settings window arriving or leaving. The material behind it follows, or it would be an empty panel.
 void App::animateTool() {
     const FrameScope probe{*this};
@@ -184,9 +197,10 @@ void App::animateTool() {
     const int duration=toolClosing?ui::motion::close:ui::motion::open;
     const double progress=std::min(1.0,motionSince(toolStart)/static_cast<double>(duration));
     const double amount=ui::ease(progress);
-    const auto alpha=static_cast<BYTE>(std::lround(toolAlphaFrom*(toolClosing?1-amount:amount)));
+    const auto alpha=static_cast<BYTE>(std::lround(std::lerp(toolAlphaFrom,toolClosing?0.:255.,amount)));
     SetLayeredWindowAttributes(tool,0,alpha,LWA_ALPHA);
-    toolSurface.present(toolFinal,alpha);
+    // The window may have been dragged since it was placed.
+    if(RECT bounds{};GetWindowRect(tool,&bounds))toolSurface.present(bounds,alpha);
     if(progress>=1){
         toolStart=0;KillTimer(bar,toolTimer);
         if(toolClosing)DestroyWindow(tool);
@@ -239,6 +253,7 @@ void App::beginToolFade(int duration) {
     if(!tool||toolType!=Tool::settings||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
     BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
     if(!animations||cfg.reduceMotion)duration=0;
+    toolFadeArea={}; // Whoever changes only a part says so afterwards.
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
     if(!toolFade.capture(tool,p(ui::panelRadius))||!toolFade.show(1)){
         static bool reported;
@@ -279,7 +294,7 @@ void App::endToolFade() {
 }
 
 void App::buildTool() {
-    if(!tool)return;
+    if(!tool||(toolClosing&&toolType==Tool::settings))return; // The settings leave with what they show.
     closeSettingChoices(true);
     const auto focused=GetFocus();
     const int focusId=IsChild(tool,focused)?GetDlgCtrlID(focused):0;

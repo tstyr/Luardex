@@ -593,7 +593,7 @@ void App::buildSettings() {
     // The search field is above the list of pages, so it also comes first for the keyboard.
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     toolChildren.push_back(find);
-    SendMessageW(find,EM_SETCUEBANNER,FALSE,reinterpret_cast<LPARAM>(settingsSearchCue));
+    SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(settingsSearchCue)); // Also with the focus, like the launcher.
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
@@ -817,6 +817,8 @@ void App::startSettingsPlate() {
     plate.waiting=false;
     if(SetTimer(bar,settingsPlateTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
         plate.start=ticks();
+    else if(settingsNav.window)
+        RedrawWindow(settingsNav.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
 }
 
 void App::animateSettingsPlate() {
@@ -829,7 +831,7 @@ void App::animateSettingsPlate() {
 void App::drawSettingsPlate(HDC dc,RECT row) const {
     if(settingsPlate.page<0||settingsPlate.to<0)return;
     const auto c=palette();
-    ui::card(dc,row,p(ui::controlRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(c.hover,c.accent,.14));
+    ui::card(dc,row,p(ui::rowRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(c.hover,c.accent,.14));
 }
 
 RECT App::settingsEditFrame(HWND edit) const {
@@ -1019,7 +1021,7 @@ void App::revealSettingChoices() {
         KillTimer(popup.window,choiceRevealTimer);
         popup.started=0;
     }
-    if(const auto outline=ui::SurfaceShape{w,h,p(9)}.region()){
+    if(const auto outline=ui::SurfaceShape{w,h,p(ui::groupRadius)}.region()){
         auto clip=popup.viewportClip;
         if(popup.started){
             const auto visible=std::max(1,static_cast<int>(std::lround(h*ui::segmentPosition(0,1,elapsed))));
@@ -1095,7 +1097,7 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
         RECT rect{};GetClientRect(hwnd,&rect);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
             ui::fill(out,rect,c.card);
-            ui::card(out,rect,app.p(9),c.card,c.line);
+            ui::card(out,rect,app.p(ui::groupRadius),c.card,c.line);
         });
         EndPaint(hwnd,&ps);
         return 0;
@@ -1118,7 +1120,7 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
         InflateRect(&row,0,-app.p(1));
         if(checked||active||index==popup.hovered){
             const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
-            ui::card(item.hDC,row,app.p(6),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
+            ui::card(item.hDC,row,app.p(ui::innerRadius(ui::groupRadius,choicePadding)),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
         }
         const int size=app.p(13);
         // The load row is an action, so it reads like one instead of like a face.
@@ -1400,7 +1402,7 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     auto dc=paint.dc;
     const int at=paint.id-nav;
     const bool system=highContrast();
-    const int radius=p(ui::controlRadius);
+    const int radius=p(ui::rowRadius);
     // Where this row is in the list, to draw its part of the plate, also while the plate is on its way.
     int plate=height(r);
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap)))
@@ -1413,9 +1415,14 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
         if(GetParent(paint.window)==settingsNav.window)drawSettingsPlate(dc,shown);
         else ui::card(dc,shown,radius,ui::mix(c.hover,c.accent,.14));
     }
-    if(paint.focused)ui::card(dc,r,radius,CLR_INVALID,c.focus);
-    const auto tintOf=ui::settingsTints[static_cast<size_t>(ui::settingsNavGroup(at))];
     const bool inverted=system&&selected;
+    if(paint.focused){
+        // On the highlight of the system the ring has the colour of its text, inside the plate.
+        RECT ring=r;
+        if(inverted)InflateRect(&ring,-p(2),-p(2));
+        ui::card(dc,ring,inverted?ui::innerRadius(radius,p(2)):radius,CLR_INVALID,inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.focus);
+    }
+    const auto tintOf=ui::settingsTints[static_cast<size_t>(ui::settingsNavGroup(at))];
     const COLORREF tile=system?(inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text):RGB(tintOf.red,tintOf.green,tintOf.blue);
     const COLORREF sign=system?(inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar):RGB(255,255,255);
     const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(8),y=(height(r)-size)/2;

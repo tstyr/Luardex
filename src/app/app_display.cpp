@@ -132,7 +132,9 @@ void App::display() {
     for(const auto& item:trayButtons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     hoverTray(nullptr);
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-    if (tool) buildTool();
+    // The settings on their way out would keep the fonts that are deleted below.
+    if (tool&&toolClosing&&toolType==Tool::settings) DestroyWindow(tool);
+    else if (tool) buildTool();
     if (panel!=Panel::closed) panelWidgets(true);
     refreshDebugFonts();
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);

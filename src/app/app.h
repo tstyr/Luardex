@@ -313,7 +313,8 @@ private:
     bool searchSelectionExplicit{};
     bool filePending{},fileUnavailable{},indexReady{},toolClosing{};
     ULONGLONG toolStart{};
-    BYTE toolAlphaFrom{255}; // Of the settings window when it began to close.
+    BYTE toolAlphaFrom{}; // Of the settings window when it began to open or to close.
+    BYTE toolAlpha() const;
     RECT toolFinal{};
     struct DockUiState {
         // Rising and sinking run on the frame clock of App::animate(); nothing here means that it is at rest.

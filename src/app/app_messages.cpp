@@ -343,6 +343,7 @@ std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
 
 std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
     int id=LOWORD(w),event=HIWORD(w);
+    if(hwnd==tool&&toolType==Tool::settings&&toolClosing)return 0; // Only its picture is still there.
     if(hwnd==tool&&toolType==Tool::settings&&(event==EN_SETFOCUS||event==EN_KILLFOCUS)&&l){
         const auto edit=reinterpret_cast<HWND>(l);
         const auto frame=settingsEditFrame(edit);
