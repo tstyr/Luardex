@@ -24,6 +24,7 @@ struct Transaction {
     std::wstring earlier; // The previous version before this transaction.
     bool development{};   // The data profile it works on; recovery has to use the same one.
     std::wstring error;
+    bool indexed{};      // The snapshot must contain an inventory. Absent in older transactions.
 };
 std::optional<Transaction> readTransaction(const Layout& layout);
 // A transaction was started and did not reach its end.
