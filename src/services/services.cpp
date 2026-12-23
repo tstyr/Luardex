@@ -21,7 +21,7 @@ Services::Services(HWND owner) : state_(std::make_shared<State>(owner)) {
     if(!mta&&FAILED(CoIncrementMTAUsage(&mta)))log(L"MTA could not be kept alive");
 }
 Services::~Services() {
-    service_detail::flushHistory(*state_);
+    state_->writer.finish();
     std::lock_guard guard(state_->lock);
     state_->owner = nullptr;
     try {
