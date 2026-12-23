@@ -216,7 +216,7 @@ RECT App::listNameArea(size_t row) const {
     area.left+=p(46);
     area.right=what.action.empty()?area.right-p(barRoom+8):listActionArea(row).left-p(6);
     if(!what.detail.empty())area.right-=ui::textWidth(what.detail,smallFont)+p(12);
-    if(what.locked)area.right-=p(20);
+    if(what.locked||what.checked)area.right-=p(20);
     return area;
 }
 
@@ -264,14 +264,18 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     }
     const auto tint=row.current?c.accent:c.quiet;
     if(row.bars>=0)ui::signal(dc,symbolAt(p(14),middle-p(10),p(20)),row.bars,tint,ui::mix(c.quiet,c.base,.65));
-    else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
+    else if(row.symbol){
+        const wchar_t text[]{row.symbol,0};
+        ui::label(dc,text,symbolAt(p(13),middle-p(10),p(20)),pluginIconFont,row.quiet?c.quiet:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    }else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
     const auto shift=[&](RECT box){OffsetRect(&box,0,-listRowArea(at).top);return box;};
     const auto name=shift(listNameArea(at));
-    ui::label(dc,row.name,name,row.current?bold:font,row.quiet?c.quiet:c.text,line);
-    int x=std::min(static_cast<int>(name.right),static_cast<int>(name.left)+ui::textWidth(row.name,row.current?bold:font))+p(6);
+    ui::label(dc,row.name,name,font,row.quiet?c.quiet:c.text,line);
+    int x=std::min(static_cast<int>(name.right),static_cast<int>(name.left)+ui::textWidth(row.name,font))+p(6);
     if(row.locked)ui::icon(dc,Glyph::lock,symbolAt(x,middle-p(6),p(12)),c.quiet);
+    else if(row.checked)ui::icon(dc,Glyph::check,symbolAt(x,middle-p(7),p(14)),c.accent);
     const auto action=row.action.empty()?RECT{r.right-p(barRoom+8),0,r.right-p(barRoom+8),0}:shift(listActionArea(at));
-    // In use is told by the weight and a word as well, not by the colour alone.
+    // In use is told by a word or a check as well, not by the colour alone.
     const int end=action.left-p(6);
     ui::label(dc,row.detail,{name.right,r.top,end,r.bottom},smallFont,row.current?c.text:c.quiet,line|DT_RIGHT);
     if(row.action.empty())return;
@@ -282,7 +286,7 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     const bool hot=static_cast<int>(at)==listPane.hover&&PtInRect(&area,pointer);
     const bool focused=GetFocus()==button&&!(SendMessageW(button,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     if(hot||focused)ui::card(dc,action,p(9),hot?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
-    ui::label(dc,row.action,action,font,row.current?c.quiet:row.away?c.text:c.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    ui::label(dc,row.action,action,font,row.current&&!row.checked?c.quiet:row.away?c.text:c.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
 }
 
 void App::paintList(HDC dc) {

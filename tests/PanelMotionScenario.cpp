@@ -91,6 +91,13 @@ void checkCurve() {
     require(pose.opacity == 1 && pose.offset == 0 && pose.contentOffset == 0, "ends exactly on the target");
     pose = samplePanel(open, away, 40);
     require(pose.opacity == 0 && pose.offset == -4, "a late frame ends on the target");
+    // Another page of a panel: only the content comes in, and the panel takes input all the time.
+    for (const double t : {0.0, .3, .7, 1.0}) {
+        const auto page = samplePanel(pageEntrance(), panelTarget(true, false), t);
+        require(page.opacity == 1 && page.offset == 0 && page.content >= 0 && page.content <= 1, "the material stays");
+    }
+    require(samplePanel(pageEntrance(), panelTarget(true, false), .5).content > .5, "a page arrives quickly");
+    require(samplePanel(pageEntrance(), panelTarget(true, false), 1).content == 1, "and wholly");
     require(samplePanel(start, open, 0).opacity == 1.0 / 255, "not hidden before the end");
     require(samplePanel(open, away, 0).opacity == 254.0 / 255, "no input before the end");
     require(samplePanel(start, open, -3).offset == -6, "time before the start stays at the start");

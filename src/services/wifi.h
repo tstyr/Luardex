@@ -54,12 +54,14 @@ struct WifiNetwork {
     bool saved() const {return !profile.empty();}
 };
 enum class WifiState { loading,noService,noAdapter,off,ready,failed };
+enum class WifiSearch { now,later }; // later: only watch what Windows knows until scan() is asked.
 struct WifiSnapshot {
     WifiState state{WifiState::loading};
     DWORD error{};          // Of failed.
     bool denied{};          // Windows keeps the networks around to itself; the saved ones are known all the same.
     bool scanning{};
-    std::wstring failed;    // The key of the network that could not be joined or left, and why.
+    bool unsearched{};      // No search has been asked of this opening: too early to tell that there is nothing.
+    std::wstring failed;   // The key of the network that could not be joined or left, and why.
     std::wstring failure;
     std::vector<WifiNetwork> networks; // The joined one, those in range, saved ones first and strong before weak, then the rest.
 };
@@ -71,8 +73,9 @@ public:
     Wifi(const Wifi&)=delete;
     Wifi& operator=(const Wifi&)=delete;
     ~Wifi(){close();for(auto& worker:workers_)worker.detach();}
-    // Starts a search for networks as well. message goes to owner whenever snapshot() is a new one.
-    void open(HWND owner,UINT message,Maker maker=windowsWifi);
+    // Starts a search for networks as well, unless it is left for later. message goes to owner whenever snapshot()
+    // is a new one.
+    void open(HWND owner,UINT message,Maker maker=windowsWifi,WifiSearch search=WifiSearch::now);
     void close();           // Does not wait: the worker leaves by itself.
     // Closes and waits for every worker to be gone. For the end of the program, which they must not outlive. False
     // when Windows did not answer in time.

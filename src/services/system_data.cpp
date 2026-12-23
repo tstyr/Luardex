@@ -57,10 +57,11 @@ RadioStatus readRadioStatus() {
         }
     } catch (...) {}
     if(interfacesKnown&&!hasWifi)result.ethernet=ethernetConnected?L"接続済み":L"未接続";
-    SYSTEM_POWER_STATUS power{};
-    if(GetSystemPowerStatus(&power)&&power.BatteryFlag!=255&&!(power.BatteryFlag&128)&&power.BatteryLifePercent!=255)
-        result.battery=std::to_wstring(power.BatteryLifePercent)+L"%"+(power.ACLineStatus==1?L" · 電源接続中":L"");
     return result;
+}
+BatteryStatus readBattery() {
+    SYSTEM_POWER_STATUS power{};
+    return GetSystemPowerStatus(&power)?batteryStatus(power):BatteryStatus{};
 }
 int monitorBrightness(HMONITOR monitor,int requested) {
     DWORD count{};

@@ -95,20 +95,6 @@ DockImages::Image DockImages::load(const std::wstring& target) {
     }
     return best;
 }
-bool DockImages::draw(HDC dc,RECT area,const std::wstring& target) {
-    auto found=images_.find(target);
-    if(found==images_.end()){
-        if(images_.size()>=22){
-            const auto oldest=std::min_element(images_.begin(),images_.end(),
-                [](const auto& a,const auto& b){return a.second.used<b.second.used;});
-            images_.erase(oldest);
-        }
-        found=images_.emplace(target,load(target)).first;
-    }
-    auto& image=found->second;
-    image.used=++use_;
-    return draw(dc,area,image);
-}
 bool DockImages::draw(HDC dc,RECT area,const Image& image) {
     if(!image.pixels||IsRectEmpty(&area))return false;
     const auto& a=image.visible;

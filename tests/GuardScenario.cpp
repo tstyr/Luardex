@@ -47,6 +47,83 @@ void checkGuardRestart() {
     CloseHandle(launches);
 }
 
+void checkRestoreRetries() {
+    dx::TaskbarRestore state;
+    bool hidden = true;
+    int calls = 0;
+    const auto delayed = [&](bool requested) {
+        require(requested, "explicit recovery was lost");
+        ++calls;
+        if (calls == 1) return dx::TaskbarResult{}; // lock busy
+        if (calls == 2) return dx::TaskbarResult{false, true}; // asynchronous show still queued
+        return dx::TaskbarResult{true, calls >= 4};
+    };
+    state.begin(true);
+    state.attempt(hidden, delayed);
+    require(hidden && state.pending && !state.waitingForSpace, "a busy lock counted as a show");
+    state.begin(false); // Explorer reconnected
+    state.attempt(hidden, delayed);
+    require(hidden && state.pending && !state.waitingForSpace, "a delayed show counted as visible");
+    state.attempt(hidden, delayed);
+    require(!hidden && state.pending && state.waitingForSpace, "partial restore allowed a new hide");
+    state.attempt(hidden, delayed);
+    require(!hidden && !state.pending && !state.waitingForSpace, "successful retry did not finish");
+    state.attempt(hidden, delayed);
+    require(calls == 4, "a completed restore was repeated");
+
+    hidden = true;
+    calls = 0;
+    state.begin(false);
+    for (unsigned i = 0; i < 20; ++i) state.attempt(hidden, [&](bool requested) {
+        require(!requested, "a past explicit request carried over");
+        ++calls;
+        return dx::TaskbarResult{};
+    });
+    require(calls == dx::TaskbarRestore::limit && state.pending && hidden && !state.remaining, "unbounded retry or lost failure");
+    state.begin(true);
+    state.attempt(hidden, [](bool requested) { return dx::TaskbarResult{requested, true}; });
+    require(!state.pending && !hidden, "manual retry did not resume recovery");
+}
+
+void checkDeferredHide() {
+    using Status = dx::TaskbarRestore::Status;
+    const auto unseen = [](bool) { return dx::TaskbarResult{false, true}; };
+    const auto partial = [](bool) { return dx::TaskbarResult{true, false}; };
+    const auto complete = [](bool) { return dx::TaskbarResult{true, true}; };
+
+    // A hide during the restore waits for the confirmation and then runs once.
+    dx::TaskbarRestore state;
+    bool hidden = true;
+    state.begin(true);
+    state.attempt(hidden, unseen);
+    require(state.status() == Status::none, "the first asynchronous show was reported as a failure");
+    require(!state.deferHide() && state.pending, "a deferred hide restarted a running restore");
+    state.attempt(hidden, partial);
+    require(state.pending && state.hideAfter && state.status() == Status::space, "a partial restore ended the wait");
+    state.begin(false); // Explorer reconnected
+    require(state.hideAfter, "a reconnect dropped the deferred hide");
+    state.attempt(hidden, complete);
+    require(!state.pending && state.takeHide() && !state.takeHide(), "the deferred hide did not run exactly once");
+
+    // After the last attempt a hide starts the restore again instead of being ignored.
+    hidden = true;
+    state.begin(false);
+    while (state.remaining) state.attempt(hidden, unseen);
+    require(state.status() == Status::visibilityStopped, "a stopped restore was not reported");
+    require(state.deferHide() && state.remaining == dx::TaskbarRestore::limit, "a hide after the limit was lost");
+
+    // A restore confirmed elsewhere no longer blocks hiding.
+    while (state.remaining) state.attempt(hidden, partial);
+    require(state.status() == Status::spaceStopped, "a missing work area was not reported");
+    state.finish();
+    require(!state.pending && !state.remaining && state.status() == Status::none, "a confirmed restore stayed pending");
+
+    require(dx::hideAfterPeek(true, false, false), "a peek during an automatic restore kept the taskbar");
+    require(dx::hideAfterPeek(false, false, true), "a peek dropped a deferred hide");
+    require(!dx::hideAfterPeek(true, true, false), "a peek hid a taskbar the user asked for");
+    require(!dx::hideAfterPeek(false, false, false), "a peek hid a taskbar that was visible anyway");
+}
+
 void checkSessionEnd() {
     // Fakes for restoreTaskbar() and taskbar(true): a failed restore leaves the journal, which refuses a hide.
     bool journal = false, restoreFails = false;
@@ -117,6 +194,8 @@ int wmain(int argc, wchar_t** argv) {
         if (profile == dx::DataProfile::development && args.size() == 3 && args[0] == L"--guard")
             return standInGuard(args[1], args[2]);
         if (args.size() == 1 && args[0] == L"--session-end") {
+            checkRestoreRetries();
+            checkDeferredHide();
             checkSessionEnd();
             return 0;
         }

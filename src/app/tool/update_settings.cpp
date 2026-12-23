@@ -38,14 +38,15 @@ bool updaterRunning(){
 }
 
 // The updater keeps a new version only when this arrives: started, the settings read, and the taskbar
-// recoverable where this version hides it.
+// recoverable where this version hides it. Not while a restore of the taskbar is still unconfirmed.
 void App::reportHealth(){
     if(!update::healthToken(healthToken))return;
-    if(settingsDamaged||(cfg.hideTaskbar&&!safe&&!noTaskbar&&!guard)){
+    if(settingsDamaged||trayRestore.pending||(cfg.hideTaskbar&&!safe&&!noTaskbar&&!guard)){
         log(L"Update health withheld");
         return;
     }
     const HANDLE healthy=OpenEventW(EVENT_MODIFY_STATE,FALSE,update::healthEventName(healthToken).c_str());
+    healthToken.clear(); // Asked once: from here on it is reported, or nobody waits for it any more.
     if(!healthy){log(L"Update health event unavailable");return;}
     if(!SetEvent(healthy))log(L"Update health not reported");
     CloseHandle(healthy);

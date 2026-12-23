@@ -795,7 +795,8 @@ void App::queueGridImages() {
     const auto first=gridFirst>static_cast<size_t>(gridLayout.columns)?gridFirst-gridLayout.columns:0;
     const auto last=std::min(gridMatches.size(),gridFirst+results.size()+gridLayout.columns);
     for(auto at=first;at<last;++at)add(gridMatches[at]);
-    index.work.notify_one();
+    dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
+    index.work.notify_all();
 }
 
 // Icons arrive one after another. Repainting every tile for each of them kept this thread busy for

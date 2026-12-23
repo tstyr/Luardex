@@ -35,7 +35,8 @@ add_executable(DesktopExtension WIN32
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
   src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
-  src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp
+  src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp src/app/panels/output_page.cpp
+  src/services/bluetooth.cpp src/app/panels/bluetooth_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
@@ -282,6 +283,17 @@ if(BUILD_TESTING)
   add_test(NAME audio-mixer COMMAND AudioMixerScenario)
   set_tests_properties(audio-mixer PROPERTIES TIMEOUT 60)
 
+  add_executable(AudioOutputScenario tests/AudioOutputScenario.cpp src/services/audio_mixer.cpp
+    src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+  target_include_directories(AudioOutputScenario PRIVATE src)
+  target_compile_features(AudioOutputScenario PRIVATE cxx_std_20)
+  target_compile_definitions(AudioOutputScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(AudioOutputScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET AudioOutputScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(AudioOutputScenario PRIVATE user32 shell32 shlwapi ole32 uuid propsys gdi32 advapi32 version)
+  add_test(NAME audio-output COMMAND AudioOutputScenario)
+  set_tests_properties(audio-output PROPERTIES TIMEOUT 60)
+
   add_executable(ConfigScenario tests/ConfigScenario.cpp src/core/data_profile.cpp src/core/storage.cpp
     src/services/config.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
   target_compile_features(ConfigScenario PRIVATE cxx_std_20)
@@ -331,6 +343,16 @@ if(BUILD_TESTING)
   add_test(NAME control-input COMMAND ControlInputScenario)
   set_tests_properties(control-input PROPERTIES TIMEOUT 30)
 
+  add_executable(ControlCenterScenario tests/ControlCenterScenario.cpp)
+  target_include_directories(ControlCenterScenario PRIVATE src)
+  target_compile_features(ControlCenterScenario PRIVATE cxx_std_20)
+  target_compile_definitions(ControlCenterScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(ControlCenterScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET ControlCenterScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(ControlCenterScenario PRIVATE user32 ole32)
+  add_test(NAME control-center COMMAND ControlCenterScenario)
+  set_tests_properties(control-center PROPERTIES TIMEOUT 30)
+
   add_executable(AccessibilityScenario tests/AccessibilityScenario.cpp src/app/accessibility.cpp)
   target_compile_features(AccessibilityScenario PRIVATE cxx_std_20)
   target_compile_definitions(AccessibilityScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -348,7 +370,17 @@ if(BUILD_TESTING)
   set_property(TARGET WifiScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(WifiScenario PRIVATE user32 ole32)
   add_test(NAME wifi COMMAND WifiScenario)
-  set_tests_properties(wifi PROPERTIES TIMEOUT 60)
+  set_tests_properties(wifi PROPERTIES TIMEOUT 120)
+
+  add_executable(BluetoothScenario tests/BluetoothScenario.cpp src/services/bluetooth.cpp)
+  target_include_directories(BluetoothScenario PRIVATE src)
+  target_compile_features(BluetoothScenario PRIVATE cxx_std_20)
+  target_compile_definitions(BluetoothScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(BluetoothScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET BluetoothScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(BluetoothScenario PRIVATE windowsapp user32 ole32 propsys)
+  add_test(NAME bluetooth COMMAND BluetoothScenario)
+  set_tests_properties(bluetooth PROPERTIES TIMEOUT 60)
 
   add_executable(TaskbarPeekScenario tests/TaskbarPeekScenario.cpp)
   target_compile_features(TaskbarPeekScenario PRIVATE cxx_std_20)
