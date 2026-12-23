@@ -168,7 +168,8 @@ void states() {
         Page page(air);
         check(page.until([](const auto& s){return s.scanning;}),"a search shows");
         air->change([](fake::Air&){},dx::WifiNews::scanned);
-        check(page.until([](const auto& s){return !s.scanning;}),"and ends");
+        // Less than the eight seconds after which a search ends by itself: here the word from the driver has to end it.
+        check(page.until([](const auto& s){return !s.scanning;},7000),"and ends");
         page.wifi.scan();
         check(page.until([](const auto& s){return s.scanning;})&&air->scans==2,"and starts again when asked");
         check(page.until([](const auto& s){return !s.scanning;}),"and ends without word from the driver");
@@ -209,6 +210,7 @@ void names() {
 }
 
 int wmain(int argc,wchar_t** argv) {
+    setvbuf(stdout,nullptr,_IONBF,0);   // What failed is still told when CTest ends a run that takes too long.
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     if(argc>1&&!wcscmp(argv[1],L"--devices")){
         const auto window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
