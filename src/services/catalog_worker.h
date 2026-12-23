@@ -15,6 +15,12 @@ public:
         std::lock_guard lock(mutex_);
         return window_&&PostMessageW(window_,message,0,0);
     }
+    // For log(), which uses statics that end with the program. Once disconnect() has returned, a worker
+    // that was left behind runs nothing here.
+    template<class Action> void whileConnected(Action action) {
+        std::lock_guard lock(mutex_);
+        if(window_)action();
+    }
     void disconnect() {
         std::lock_guard lock(mutex_);
         window_=nullptr;

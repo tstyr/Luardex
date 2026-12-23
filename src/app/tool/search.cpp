@@ -10,9 +10,10 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
             const auto scanCatalog=[&]{
                 // The two catalogs are independent, so the AppsFolder listing runs while the Start menu is read.
                 std::vector<AppItem> apps;
-                std::jthread listing([&apps,stop]{
+                std::jthread listing([&apps,&owner,stop]{
                     const auto listingApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{apps=installedApps(stop);}catch(...){log(L"Installed app listing failed");}
+                    try{apps=installedApps(stop);}
+                    catch(...){owner.whileConnected([]{log(L"Installed app listing failed");});}
                     if(SUCCEEDED(listingApartment))CoUninitialize();
                 });
                 auto scan=scanStartMenu(stop);
@@ -45,8 +46,6 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
                 }
                 owner.post(appsReady);
                 if(stop.stop_requested())return;
-                Gdiplus::GdiplusStartupInput input;
-                if(Gdiplus::GdiplusStartup(&index.graphics.token,&input,nullptr)!=Gdiplus::Ok)return;
                 // Loading one icon takes tens of milliseconds, so a few threads share the queue.
                 const auto loadImages=[&index,&owner,stop] {
                     const auto loaderApartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -81,7 +80,7 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
                             }
                         }
                     }catch(...){
-                        log(L"Icon loading failed");
+                        owner.whileConnected([]{log(L"Icon loading failed");});
                     }
                     if(SUCCEEDED(loaderApartment))CoUninitialize();
                 };
@@ -94,7 +93,7 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
             scanCatalog();
         }
     }catch(...){
-        log(L"App catalog or icon loading failed");
+        owner.whileConnected([]{log(L"App catalog or icon loading failed");});
     }
     if(SUCCEEDED(apartment))CoUninitialize();
     {

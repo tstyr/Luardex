@@ -14,7 +14,7 @@ struct SlowCall {
         HANDLE started=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         HANDLE resume=CreateEventW(nullptr,TRUE,FALSE,nullptr);
         HANDLE done=CreateEventW(nullptr,TRUE,FALSE,nullptr);
-        bool posted{},stopped{};
+        bool posted{},stopped{},reported{};
         ~Events(){CloseHandle(started);CloseHandle(resume);CloseHandle(done);}
     };
     std::shared_ptr<Events> events=std::make_shared<Events>();
@@ -38,6 +38,7 @@ void checkCatalogStop() {
             WaitForSingleObject(data.events->resume,5000);
             data.events->stopped=stop.stop_requested();
             data.events->posted=target.post(WM_APP+17);
+            target.whileConnected([&]{data.events->reported=true;});
         });
         check(WaitForSingleObject(events->started,3000)==WAIT_OBJECT_0,"slow call started");
         check(!worker.finish(20),"a slow shell call must not block shutdown");
@@ -48,6 +49,14 @@ void checkCatalogStop() {
     MSG message{};
     check(events->stopped&&!events->posted&&!PeekMessageW(&message,window,WM_APP+17,WM_APP+17,PM_REMOVE),
         "nothing posted after disconnect");
+    check(!events->reported,"nothing logged after disconnect");
+    dx::CatalogTarget connected(window);
+    int ran=0;
+    connected.whileConnected([&]{++ran;});
+    check(ran==1,"a connected worker may log");
+    connected.disconnect();
+    connected.whileConnected([&]{++ran;});
+    check(ran==1,"a disconnected worker may not");
     DestroyWindow(window);
 }
 }
