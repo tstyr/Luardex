@@ -34,8 +34,8 @@ SIZE App::controlCenterSize() const {
 // Child creation order is the keyboard order, so it follows the panel from the top.
 void App::controlCenterWidgets() {
     shownQuickActions=quickActionsSeen;
-    // The page of the networks goes on with what is known here.
-    if(!wifi.isOpen()&&!radio.usesEthernet())wifi.open(bar,wifiReady);
+    // The page of the networks goes on with what is known here. A search is left to that page.
+    if(!wifi.isOpen()&&!radio.usesEthernet())wifi.open(bar,wifiReady,windowsWifi,WifiSearch::later);
     const auto rows=controlLayout(radio.brightness>=0,!radio.battery.empty(),shownQuickActions.size());
     const auto add=[&](const std::wstring& name,int id,const ControlBox& box){
         const auto handle=button(dropdown,name.c_str(),detail+id,box.x,box.y,box.w,box.h);
@@ -173,6 +173,7 @@ void App::turnControlPage(ControlPage next) {
     const bool fade=dropdownGlass&&!full&&motionFrequency&&animationsEnabled()&&!dropdownVisual.motion.started&&
         dropdownVisual.pose.opacity==1&&IsWindowVisible(dropdown);
     if(fade)presentDropdown(ui::pageEntrance());
+    if(next==ControlPage::network)wifi.scan(); // The overview only watched. Where none is open, the page searches as it opens.
     panelWidgets();
     layoutDropdown();
     // The keyboard goes on from the way back, and from the tile that led here.

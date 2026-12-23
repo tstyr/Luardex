@@ -200,6 +200,34 @@ void names() {
     const auto thumb=dx::listThumb(300,400,100,20);
     check(thumb.top+thumb.height==100&&dx::listScrollAtThumb(thumb.top,400,100,20)==300,"the thumb and back");
 }
+// The overview only watches: no search until the page of the networks asks for one. Waits long, for a busy computer.
+void watches() {
+    auto air=street();
+    const auto window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    {
+        dx::Wifi wifi;
+        wifi.open(window,WM_APP,fake::over(air),dx::WifiSearch::later);
+        const auto until=[&](const auto& what){
+            for(const auto end=GetTickCount64()+30000;GetTickCount64()<end;Sleep(5))if(what(*wifi.snapshot()))return true;
+            return false;
+        };
+        check(until([](const auto& s){return s.state==dx::WifiState::ready;}),"the networks are read without a search");
+        const auto first=wifi.snapshot();
+        check(air->scans==0&&!first->scanning&&first->unsearched,"and none is asked for");
+        check(!first->networks.empty()&&first->networks[0].connected,"the joined network is known all the same");
+        const int reads=air->reads;
+        air->change([](fake::Air&){});
+        check(until([&](const auto&){return air->reads>reads;})&&air->scans==0,"a change does not start a search either");
+        wifi.scan();
+        check(until([&](const auto& s){return air->scans==1&&!s.scanning&&!s.unsearched;}),"one is made when asked");
+        check(wifi.finish(30000),"the worker leaves");
+    }
+    DestroyWindow(window);
+    dx::WifiSnapshot early;
+    early.state=dx::WifiState::ready;early.unsearched=true;
+    const auto page=dx::networkRows(early);
+    check(!page.rows.empty()&&page.rows.back().name==L"ネットワークを探しています…","nothing is not said to be missing before a search");
+}
 }
 
 int wmain(int argc,wchar_t** argv) {
@@ -217,6 +245,7 @@ int wmain(int argc,wchar_t** argv) {
         return 0;
     }
     names();
+    watches();
     std::thread first(lists),second(joins),third(states);
     closing();
     first.join();second.join();third.join();

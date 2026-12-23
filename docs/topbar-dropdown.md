@@ -27,7 +27,7 @@
 
 Windows 11 では、位置情報を許可していないと近くのネットワークを取得できない。この場合は「ネットワークがない」とは表示せず、位置情報の設定への入口と保存済みのネットワークを出す。Wi-Fi のアダプターがなく有線で接続している PC では、イーサネットの状態を表示する。
 
-[wifi.cpp](../src/services/wifi.cpp) のワーカースレッドが WLAN API を呼び、変化は Windows の通知で受け取る。検索は画面を開いたときと「再検索」を押したときだけ行い、画面を閉じると監視を止める。アプリの終了時は、音量ミキサー、オーディオ出力、Wi-Fi、Bluetooth のスレッドが終わるまで、4つを合わせて最大2秒待つ。ネットワーク名はログに書かない。 [位置情報と Wi-Fi の API](https://learn.microsoft.com/windows/win32/nativewifi/wi-fi-access-location-changes)
+[wifi.cpp](../src/services/wifi.cpp) のワーカースレッドが WLAN API を呼び、変化は Windows の通知で受け取る。検索はネットワークの画面に入ったときと「再検索」を押したときだけ行う。コントロールセンターの最初の画面では検索せず、Windows が持っている内容を読んで変化を追う。監視は最初の画面とネットワークの画面の間だけで、ほかの画面へ移るかパネルを閉じると止める。アプリの終了時は、音量ミキサー、オーディオ出力、Wi-Fi、Bluetooth のスレッドが終わるまで、4つを合わせて最大2秒待つ。ネットワーク名はログに書かない。 [位置情報と Wi-Fi の API](https://learn.microsoft.com/windows/win32/nativewifi/wi-fi-access-location-changes)
 
 ### Bluetooth
 
