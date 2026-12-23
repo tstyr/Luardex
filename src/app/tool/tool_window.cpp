@@ -279,7 +279,12 @@ void App::buildTool() {
     // The scale or the display may have changed while the launcher stayed open: the window follows.
     if(toolType==Tool::apps&&!toolClosing){
         const auto wanted=toolPlacement(toolType,screen.rcWork);
-        if(appSearch)browserBounds=wanted; // The results take their place from it once they are listed.
+        if(appSearch){
+            browserBounds=wanted; // The results take their place from it once they are listed.
+            // On the display of the window, so it goes there first when the displays have changed.
+            if(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST)!=MonitorFromRect(&wanted,MONITOR_DEFAULTTONEAREST))
+                SetWindowPos(tool,nullptr,wanted.left,wanted.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        }
         else if(!EqualRect(&wanted,&toolFinal)){
             toolFinal=wanted;
             crop(tool,width(wanted),height(wanted),lp(ui::panelRadius));

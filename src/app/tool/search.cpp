@@ -216,8 +216,7 @@ void App::resizeLauncher(RECT bounds) {
 void App::positionSearchResults() {
     const RECT anchor=appSearch?browserBounds:toolFinal;
     MONITORINFO monitorInfo{sizeof(monitorInfo)};
-    // Where the launcher belongs. The window may still be on another display when the displays have changed.
-    const auto display=MonitorFromRect(&anchor,MONITOR_DEFAULTTONEAREST);
+    const auto display=MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST);
     RECT work=GetMonitorInfoW(display,&monitorInfo)?monitorInfo.rcWork:screen.rcWork;
     // Beside the Dock and never under it. The top stays where the launcher has its search field.
     if(appSearch&&display==monitor)if(const auto room=launcherRoom())work.bottom=room->bottom;
@@ -467,9 +466,16 @@ void App::fillResults() {
         SendMessageW(toolList,LB_RESETCONTENT,0,0);
         for(const auto& item:results)SendMessageW(toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(item.name.c_str()));
         if(!results.empty())SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);
-        // After the selection, which scrolls to its row.
-        if(refill&&top>0)if(const auto kept=keptRow(before,top,results,true);kept>=0)
-            SendMessageW(toolList,LB_SETTOPINDEX,static_cast<WPARAM>(kept),0);
+        // After the selection, which scrolls to its row. A chosen row that was in view stays in view.
+        if(refill&&top>0)if(const auto kept=keptRow(before,top,results,true);kept>=0){
+            RECT room{};
+            GetClientRect(toolList,&room);
+            const auto shows=[&,rows=std::max(1,height(room)/lp(launcher::searchRowHeight))](LRESULT from,LRESULT at){
+                return at>=from&&at<from+rows;
+            };
+            if(!searchSelectionExplicit||!shows(top,selected)||shows(kept,row))
+                SendMessageW(toolList,LB_SETTOPINDEX,static_cast<WPARAM>(kept),0);
+        }
         if(shown)SendMessageW(toolList,WM_SETREDRAW,TRUE,0);
     }
     positionSearchResults();
