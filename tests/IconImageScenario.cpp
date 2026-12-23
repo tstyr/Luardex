@@ -120,6 +120,11 @@ int main() {
             shelf.bytes()!=2*one+20*20*4||dx::width(shelf.find(L"c")->visible)!=20)++failures;
         shelf.put(L"c",large,72,size_t{1}<<24); // Its folder is opened: the icon comes back at the size of a tile.
         if(shelf.side(L"c")!=72||dx::width(shelf.find(L"c")->visible)!=72)++failures;
+        // One that could not be loaded does not stay at rest, also on the first page: it is asked for again.
+        shelf.put(L"none",blank,72,size_t{1}<<24);
+        const auto before=shelf.bytes();
+        shelf.keep({{L"a",72},{L"none",72}});
+        if(shelf.count()!=1||shelf.side(L"none")||shelf.find(L"none")||!shelf.side(L"a")||shelf.bytes()>=before)++failures;
 
         // What is asked for when the loaders have room: every missing icon once, however many times it is tried.
         std::vector<std::wstring> wanted;

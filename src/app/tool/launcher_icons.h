@@ -49,6 +49,7 @@ public:
         return found == entries_.end() ? 0 : found->second.side;
     }
     // Only these stay, each no larger than it is wanted now. A target that is named twice keeps the larger size.
+    // One that could not be loaded goes as well: the next time the launcher opens, it is asked for once more.
     void keep(const std::vector<Want>& wanted) {
         std::unordered_map<std::wstring, int> sides;
         for (const auto& want : wanted) {
@@ -57,7 +58,7 @@ public:
         }
         for (auto entry = entries_.begin(); entry != entries_.end();) {
             const auto want = sides.find(entry->first);
-            if (want == sides.end() || want->second < 1 || !entry->second.picture) {
+            if (want == sides.end() || want->second < 1 || !entry->second.picture || !entry->second.picture->pixels) {
                 bytes_ -= entry->second.bytes;
                 entry = entries_.erase(entry);
                 continue;

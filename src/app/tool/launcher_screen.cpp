@@ -7,7 +7,8 @@
 namespace dx {
 namespace {
 constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
-constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are let go.
+constexpr UINT launcherRestDelay=6000;
+constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way. // Milliseconds after closing until the icons of the pages are let go.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
 constexpr int screenWarmPause=16;
@@ -709,12 +710,18 @@ std::vector<launcher::IconShelf::Want> App::shelfWants(size_t first,size_t last)
 // leave that store: the Dock has taken what it shows before this.
 void App::shelveLauncherIcons(const std::vector<std::wstring>& targets) {
     std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> taken;
+    // The Dock takes its pictures from the same store, when the message of their arrival is handled. One that
+    // it still waits for stays there too, or a pinned app that is also on this page would stay without its icon.
+    const auto dockWaits=[&](const std::wstring& target){
+        return std::any_of(dockItems.begin(),dockItems.end(),[&](const auto& item){return equal(item.exe,target)&&!dockImages.find(item.exe);});
+    };
     {
         std::lock_guard lock(index.mutex);
         for(const auto& target:targets){
             const auto found=index.images.find(target);
             if(found==index.images.end())continue;
             taken.emplace_back(target,found->second);
+            if(dockWaits(target))continue;
             index.images.erase(found);
             std::erase(index.cachedOrder,target);
         }
@@ -754,11 +761,16 @@ void App::restLauncherIcons() {
         if(!tool||toolType!=Tool::apps){launcherShelf.clear();shelfRest.clear();}
         return;
     }
+    // Not while a window draws them. Its closing asks again (closeLauncherScreen).
+    if(tool)return;
     std::unique_lock lock(index.mutex);
-    // Not while a window draws them, and not between the arrival of an icon and the Dock taking it.
-    if(tool||index.imagesPosted||!index.arrived.empty()||!index.pending.empty()){
+    // Not between the arrival of an icon and the Dock taking it, and not while more are on their way.
+    if(index.imagesPosted||!index.arrived.empty()||!index.pending.empty()){
+        // Loaders that never answer must not keep a timer running for good: the icons stay then, as they
+        // always did, until the launcher has been closed once more.
+        const bool again=++launcherRestTries<=launcherRestMost;
         lock.unlock();
-        SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
+        if(again)SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
         return;
     }
     index.images.clear();
@@ -1201,6 +1213,7 @@ void App::closeLauncherScreen() {
     screenPressDropped=screenMenuDropped=false;
     gridImagesAsked.clear();
     // A launcher that is opened again soon finds everything as it was.
+    launcherRestTries=0;
     if(launcherFull||launcherShelf.count())SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
     gridWheel.reset();
     screenKeep=SIZE_MAX;

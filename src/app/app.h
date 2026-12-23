@@ -885,6 +885,7 @@ private:
     launcher::IconShelf launcherShelf;
     std::vector<launcher::IconShelf::Want> shelfRest;    // What the first page showed last.
     std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
+    int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
     int shelfTileSide() const;
     int shelfSmallSide() const;
     size_t shelfBudget() const;
