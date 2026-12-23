@@ -18,10 +18,10 @@ template<class Scale> static Columns mixerColumns(Scale&& p,RECT row) {
     const int middle=(row.top+row.bottom)/2,right=row.right-p(barRoom);
     const auto box=[&](int left,int wide,int high){return RECT{left,middle-high/2,left+wide,middle-high/2+high};};
     Columns c{};
-    c.icon=box(row.left+p(10),p(20),p(20));
+    c.icon=box(row.left+p(ui::rowInset-1),p(20),p(20));
     c.mute=box(right-p(34),p(32),p(32));
     c.value={c.mute.left-p(46),row.top,c.mute.left-p(6),row.bottom};
-    c.name={c.icon.right+p(10),row.top,c.icon.right+p(128),row.bottom};
+    c.name={row.left+p(42),row.top,row.left+p(158),row.bottom}; // Below the title, which stands after the way back.
     // The line begins and ends half a knob inside the control.
     c.slider={c.name.right,middle-p(15),c.value.left-p(2),middle-p(15)+p(30)};
     return c;
@@ -384,7 +384,7 @@ RECT App::mixerNameArea(const MixerItem& item) const {
     const auto row=mixerRowArea(item);
     const auto c=mixerColumns(scale,row);
     if(item.row.kind!=MixerRow::Kind::output)return c.name;
-    return {row.left+p(56),row.top,row.right-p(barRoom+8)-ui::textWidth(mixerOutputNote(item),smallFont)-p(10),row.bottom};
+    return {row.left+p(50),row.top,row.right-p(barRoom+8)-ui::textWidth(mixerOutputNote(item),smallFont)-p(10),row.bottom};
 }
 
 // The whole name of a row that has no room for it.
@@ -418,7 +418,7 @@ std::vector<ui::Plate> App::mixerPlates() const {
     InflateRect(&area,0,-p(1));
     if(!IntersectRect(&area,&area,&client))return plates;
     MapWindowPoints(pane.window,dropdown,reinterpret_cast<POINT*>(&area),2);
-    auto plate=controlPlate({0,0,1,1},10,ControlVeil::hover);
+    auto plate=controlPlate({0,0,1,1},ui::rowRadius,ControlVeil::hover);
     plate.area=area;
     plates.push_back(plate);
     return plates;
@@ -442,15 +442,15 @@ void App::drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const {
     if(item.row.kind==MixerRow::Kind::output){
         const int middle=height(r)/2;
         ui::icon(dc,mixerPane.collapsed.contains(device.id)?Glyph::chevron:Glyph::chevronDown,
-            symbolAt(p(12),middle-p(6),p(12)),c.quiet);
+            symbolAt(p(ui::rowInset),middle-p(6),p(12)),c.quiet);
         ui::icon(dc,device.kind==AudioDeviceKind::display?Glyph::monitor:
             device.kind==AudioDeviceKind::headphones||device.kind==AudioDeviceKind::headset?Glyph::headphones:Glyph::sound,
-            symbolAt(p(31),middle-p(9),p(18)),device.isDefault?c.accent:c.quiet);
+            symbolAt(p(26),middle-p(9),p(18)),device.isDefault?c.accent:c.quiet);
         const auto note=mixerOutputNote(item);
         const auto name=mixerNameArea(item);
         ui::label(dc,item.name,{name.left,r.top,name.right,r.bottom},font,c.text,line);
         ui::label(dc,note,{name.right,r.top,r.right-p(barRoom+8),r.bottom},smallFont,c.quiet,line|DT_RIGHT);
-        if(focused(item.toggle))ui::card(dc,{0,p(1),r.right-p(barRoom),r.bottom-p(1)},p(10),CLR_INVALID,c.focus);
+        if(focused(item.toggle))ui::card(dc,{0,p(1),r.right-p(barRoom),r.bottom-p(1)},p(ui::rowRadius),CLR_INVALID,c.focus);
         return;
     }
     const bool silent=item.muted||!item.adjustable;
@@ -482,7 +482,7 @@ void App::drawMixerRow(HDC dc,RECT r,const MixerItem& item,bool hover) const {
         DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_NOCLIP);
     ui::icon(dc,item.muted?Glyph::muted:Glyph::sound,symbolAt(parts.mute.left+p(7),parts.mute.top+p(7),p(18)),
         item.muted?c.text:c.quiet);
-    if(focused(item.mute))ui::card(dc,parts.mute,p(10),CLR_INVALID,c.focus);
+    if(focused(item.mute))ui::card(dc,parts.mute,p(ui::rowRadius),CLR_INVALID,c.focus);
 }
 
 void App::paintMixer(HDC dc) {

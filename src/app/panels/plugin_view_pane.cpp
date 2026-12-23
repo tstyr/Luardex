@@ -139,7 +139,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     }
     case ViewType::button: {
         const COLORREF face=state.pressed||state.hover?c.hover:c.raised;
-        ui::card(dc,r,p(10),enabled?face:ui::mix(c.base,c.raised,.5),highContrast()?c.line:CLR_INVALID);
+        ui::card(dc,r,p(ui::rowRadius),enabled?face:ui::mix(c.base,c.raised,.5),highContrast()?c.line:CLR_INVALID);
         RECT text=r;
         InflateRect(&text,-p(10),0);
         if(node.glyph){

@@ -213,7 +213,7 @@ void App::updateListHover() {
 RECT App::listNameArea(size_t row) const {
     const auto& what=listPane.rows[row];
     auto area=listRowArea(row);
-    area.left+=p(46);
+    area.left+=p(42); // Below the title, which stands after the way back.
     area.right=what.action.empty()?area.right-p(barRoom+8):listActionArea(row).left-p(6);
     if(!what.detail.empty())area.right-=ui::textWidth(what.detail,smallFont)+p(12);
     if(what.locked||what.checked)area.right-=p(20);
@@ -242,7 +242,7 @@ std::vector<ui::Plate> App::listPlates() const {
     InflateRect(&area,0,-p(1));
     if(!IntersectRect(&area,&area,&client))return plates;
     MapWindowPoints(pane.window,dropdown,reinterpret_cast<POINT*>(&area),2);
-    auto plate=controlPlate({0,0,1,1},10,ControlVeil::hover);
+    auto plate=controlPlate({0,0,1,1},ui::rowRadius,ControlVeil::hover);
     plate.area=area;
     plates.push_back(plate);
     return plates;
@@ -255,19 +255,19 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     const UINT line=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
     const int middle=static_cast<int>(height(r))/2;
     if(row.kind==ListRow::Kind::heading){
-        ui::label(dc,row.name,{p(12),r.top+p(6),r.right-p(barRoom),r.bottom},smallFont,c.quiet,line);
+        ui::label(dc,row.name,{p(ui::rowInset),r.top+p(6),r.right-p(barRoom),r.bottom},smallFont,c.quiet,line);
         return;
     }
     if(row.kind==ListRow::Kind::note){
-        ui::label(dc,row.name,{p(row.below?46:12),r.top,r.right-p(barRoom),r.bottom},smallFont,c.quiet,line);
+        ui::label(dc,row.name,{p(row.below?42:ui::rowInset),r.top,r.right-p(barRoom),r.bottom},smallFont,c.quiet,line);
         return;
     }
     const auto tint=row.current?c.accent:c.quiet;
-    if(row.bars>=0)ui::signal(dc,symbolAt(p(14),middle-p(10),p(20)),row.bars,tint,ui::mix(c.quiet,c.base,.65));
+    if(row.bars>=0)ui::signal(dc,symbolAt(p(7),middle-p(10),p(20)),row.bars,tint,ui::mix(c.quiet,c.base,.65));
     else if(row.symbol){
         const wchar_t text[]{row.symbol,0};
-        ui::label(dc,text,symbolAt(p(13),middle-p(10),p(20)),pluginIconFont,row.quiet?c.quiet:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
-    }else ui::icon(dc,row.glyph,symbolAt(p(14),middle-p(9),p(18)),tint);
+        ui::label(dc,text,symbolAt(p(7),middle-p(10),p(20)),pluginIconFont,row.quiet?c.quiet:c.text,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+    }else ui::icon(dc,row.glyph,symbolAt(p(ui::rowInset),middle-p(9),p(18)),tint);
     const auto shift=[&](RECT box){OffsetRect(&box,0,-listRowArea(at).top);return box;};
     const auto name=shift(listNameArea(at));
     ui::label(dc,row.name,name,font,row.quiet?c.quiet:c.text,line);
@@ -285,7 +285,7 @@ void App::drawListRow(HDC dc,RECT r,size_t at) const {
     const auto area=listActionArea(at);
     const bool hot=static_cast<int>(at)==listPane.hover&&PtInRect(&area,pointer);
     const bool focused=GetFocus()==button&&!(SendMessageW(button,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-    if(hot||focused)ui::card(dc,action,p(9),hot?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+    if(hot||focused)ui::card(dc,action,p(ui::controlRadius),hot?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
     ui::label(dc,row.action,action,font,row.current&&!row.checked?c.quiet:row.away?c.text:c.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
 }
 
