@@ -254,7 +254,8 @@ private:
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
     TaskbarRestore trayRestore;
-    bool peekAfterRestore{};
+    bool peekAfterRestore{},trayRestoreSoon{};
+    TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;
     Metrics metrics;
     SystemTelemetry telemetry;
@@ -825,6 +826,8 @@ private:
     void unreserve();
     void taskbar(bool hide,bool explicitlyRequested=false);
     void retryTaskbarRestore();
+    bool restoreTaskbarNow();
+    void refreshRestoreNote();
     void reconnect();
     void measureBar();
     // Moves the capsule towards a width; measureBar() calls it when the content changes.
