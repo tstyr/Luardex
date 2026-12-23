@@ -786,6 +786,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 std::lock_guard lock(index.mutex);
                 index.imagesPosted=false;
                 arrived=std::exchange(index.arrived,{});
+                dockImages.sync(dockItems,index.images,[&](size_t slot){
+                    if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
+                });
             }
             if(tool&&toolType==Tool::apps)showGridImages(arrived);
         }
