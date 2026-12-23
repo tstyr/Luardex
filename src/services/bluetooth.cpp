@@ -13,6 +13,12 @@
 #include <winrt/Windows.Foundation.Collections.h>
 
 namespace dx {
+int bluetoothNumber(const winrt::Windows::Foundation::IInspectable& property) {
+    const auto value=property?property.try_as<winrt::Windows::Foundation::IPropertyValue>():nullptr;
+    if(!value)return -1;
+    // Not IsNumericScalar(): Windows answers false for plain numbers too.
+    try{return value.GetInt32();}catch(const winrt::hresult_error&){return -1;}
+}
 namespace {
 namespace wf=winrt::Windows::Foundation;
 namespace wb=winrt::Windows::Devices::Bluetooth;
@@ -29,9 +35,7 @@ wf::IPropertyValue valueOf(const wf::Collections::IMapView<winrt::hstring,wf::II
     return found?found.try_as<wf::IPropertyValue>():nullptr;
 }
 int numberOf(const wf::Collections::IMapView<winrt::hstring,wf::IInspectable>& all,const wchar_t* name) {
-    const auto value=valueOf(all,name);
-    if(!value||!value.IsNumericScalar())return -1;
-    try{return value.GetInt32();}catch(const winrt::hresult_error&){return -1;}
+    return bluetoothNumber(all.TryLookup(name));
 }
 bool flagOf(const wf::Collections::IMapView<winrt::hstring,wf::IInspectable>& all,const wchar_t* name) {
     const auto value=valueOf(all,name);

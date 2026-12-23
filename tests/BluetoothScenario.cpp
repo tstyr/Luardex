@@ -5,6 +5,7 @@
 #include <propsys.h>
 #include <cstdio>
 #include <thread>
+#include <winrt/Windows.Foundation.h>
 
 namespace dx { void log(std::wstring_view text) {std::printf("log: %ls\n",std::wstring(text).c_str());} }
 
@@ -178,6 +179,16 @@ void kinds() {
     }
 }
 
+// As Windows gives them: the class of a device is a UInt16, its battery a UInt8.
+void numbers() {
+    using winrt::Windows::Foundation::PropertyValue;
+    check(dx::bluetoothNumber(PropertyValue::CreateUInt8(80))==80,"a battery is read");
+    check(dx::bluetoothNumber(PropertyValue::CreateUInt16(4))==4,"the class of a device is read");
+    check(dx::bluetoothNumber(PropertyValue::CreateInt32(37))==37,"and a wider number");
+    check(dx::bluetoothNumber(nullptr)==-1,"a missing property is no number");
+    check(dx::bluetoothNumber(PropertyValue::CreateString(L"none"))==-1&&
+        dx::bluetoothNumber(PropertyValue::CreateGuid({}))==-1,"nor is a text or an identifier");
+}
 void real() {
     // Without an adapter the real source must say so, and neither fail nor hang.
     HWND window=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
@@ -200,7 +211,7 @@ void real() {
 int wmain(int argc,wchar_t** argv) {
     if(argc>1&&std::wstring_view(argv[1])==L"--devices"){real();return 0;}
     CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    kinds();lists();pairs();ends();
+    kinds();numbers();lists();pairs();ends();
     std::printf("%d failures\n",failures);
     return failures?1:0;
 }
