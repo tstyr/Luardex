@@ -135,6 +135,14 @@ if(BUILD_TESTING)
   add_test(NAME dock-space COMMAND DockSpaceScenario)
   set_tests_properties(dock-space PROPERTIES TIMEOUT 30)
 
+  add_executable(WeatherScenario tests/WeatherScenario.cpp)
+  target_compile_features(WeatherScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WeatherScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WeatherScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WeatherScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WeatherScenario PRIVATE user32)
+  add_test(NAME weather-values COMMAND WeatherScenario)
+  set_tests_properties(weather-values PROPERTIES TIMEOUT 30)
   add_executable(SearchLogicScenario tests/SearchLogicScenario.cpp)
   target_compile_features(SearchLogicScenario PRIVATE cxx_std_20)
   target_compile_definitions(SearchLogicScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -528,7 +536,7 @@ if(BUILD_TESTING)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
-  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
