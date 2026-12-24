@@ -91,7 +91,7 @@ inline constexpr int galleryPageSize=6;
 inline constexpr int gridMaxItems=40;
 inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
     Panel::notice,Panel::control,Panel::closed,Panel::weather};
-inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=463,weatherFooterOffset=38;
+inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=471,weatherFooterOffset=38;
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
