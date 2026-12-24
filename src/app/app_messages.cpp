@@ -64,6 +64,7 @@ void App::timer(UINT_PTR id) {
     case animationTimer:animate();break;
     case screenWarmTimer:warmScreenTiles();break;
     case launcherRestTimer:restLauncherIcons();break;
+    case launcherAheadTimer:loadLauncherAhead();break;
     case gridBarTimer:
         KillTimer(bar,gridBarTimer);
         fadeGridBar(0);
@@ -893,7 +894,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(w==ABN_POSCHANGED&&hwnd==reservedWindow)reserve();
         if(w==ABN_POSCHANGED&&hwnd==dockReservedWindow&&dockRegistered&&!exiting){reserveDock();layoutDock();}
         return 0;
-    case appsReady:if(tool&&toolType!=Tool::settings)fillResults();return 0;
+    case appsReady:
+        if(tool&&toolType!=Tool::settings)fillResults();
+        loadLauncherAhead();
+        return 0;
     case gridImagesReady:
         {
             std::vector<std::wstring> arrived;
@@ -964,6 +968,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 async->exactFiles.pendingQuery.clear();
                 async->substringFiles.pendingQuery.clear();
             }
+            if(toolType==Tool::settings)launcherAhead.again(); // Ends at once where nothing else is shown first now.
+            // Not before the icons have been packed: opened again soon, the launcher finds everything as it was.
+            if(!launcherAhead.over()&&!exiting)SetTimer(bar,launcherAheadTimer,launcherAheadPause,nullptr);
         }
         return 0;
     }

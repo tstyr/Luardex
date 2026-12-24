@@ -929,6 +929,12 @@ private:
         int side{};                                   // The size of its icons and the room for them.
         size_t budget{};
     } shelfRest;
+    // Until the launcher has all that it shows first, also where it has not been opened yet.
+    launcher::IconsAhead launcherAhead;
+    bool launcherOpened{}; // It has covered the screen since the start.
+    void loadLauncherAhead();
+    std::vector<launcher::IconShelf::Want> firstScreenWants();
+    launcher::Pages measureRootPages(const RECT& content) const;
     std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
     int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
     int shelfTileSide() const;

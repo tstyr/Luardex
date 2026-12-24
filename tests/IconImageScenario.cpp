@@ -261,6 +261,52 @@ int main() {
         if(dx::launcher::iconsToAsk(wanted,asked,96,[&](const std::wstring& target){return held.contains(target);}).size()!=96)++failures;
         if(dx::launcher::SharpIcons::sideFor(300)!=256||dx::launcher::SharpIcons::sideFor(144)!=144)++failures;
     }
+    {
+        // Before the launcher opens for the first time: its first pages are asked for a few icons at a time.
+        const auto check=[&](bool holds,const char* what){if(!holds){++failures;std::fprintf(stderr,"ahead: %s\n",what);}};
+        using dx::launcher::IconsAhead;
+        using Want=dx::launcher::IconShelf::Want;
+        std::unordered_map<std::wstring,int> held{{L"first",72},{L"small",20}};
+        const auto has=[&](const Want& want){const auto found=held.find(want.target);return found!=held.end()&&found->second>=want.side;};
+        const std::vector<Want> pages{{L"first",72},{L"small",72},{L"twice",20},{L"twice",72},{L"a",72},{L"b",72},{L"c",72},{L"beyond",72}};
+        IconsAhead ahead;
+        ahead.look(5,2); // The catalog still brings its own.
+        check(!ahead.over()&&!ahead.planned()&&ahead.next(2,has).empty(),"nothing is asked for before there is a plan");
+        ahead.plan(pages,6);
+        check(ahead.next(3,has)==std::vector<std::wstring>{L"small",L"twice",L"a"},"in the order of the pages, and only what is not there as large as it is needed");
+        ahead.look(3,2);
+        check(!ahead.over(),"what was asked for is waited for");
+        held[L"small"]=held[L"twice"]=72;
+        check(ahead.next(1,has)==std::vector<std::wstring>{L"b"}&&ahead.next(3,has)==std::vector<std::wstring>{L"c"},"no more than there is room for, each once, and no more in all than the shelf holds");
+        ahead.look(1,6);
+        check(!ahead.over()&&ahead.asked()==5,"the last one is waited for");
+        ahead.look(0,6); // It could not be read, or has been packed already.
+        check(ahead.over()&&ahead.next(3,has).empty(),"it ends when the loaders have nothing left");
+
+        IconsAhead stuck;
+        stuck.plan({{L"gone",72},{L"never",72}},160);
+        stuck.next(1,has);
+        for(int look=0;look<IconsAhead::stillMost;++look)stuck.look(1,7);
+        check(!stuck.over(),"a slow drive has time");
+        stuck.look(1,8); // Something else has come: the loaders are at work.
+        for(int look=0;look<IconsAhead::stillMost-1;++look)stuck.look(1,8);
+        check(!stuck.over(),"an icon that came starts the wait anew");
+        stuck.look(1,8);
+        check(stuck.over(),"loaders that bring nothing any more end it");
+
+        IconsAhead changed;
+        changed.plan(pages,160);
+        changed.next(3,has);
+        changed.forget();
+        check(!changed.planned()&&!changed.over(),"a window that opens ends the plan, not the loading ahead");
+        changed.plan({{L"first",72}},160);
+        check(changed.next(3,has).empty(),"what is there is not asked for");
+        changed.look(0,7);
+        check(changed.over(),"nothing more to load ends it at once");
+        changed.again();
+        changed.plan({{L"first",108}},160); // Larger tiles have been chosen.
+        check(!changed.over()&&changed.next(3,has)==std::vector<std::wstring>{L"first"}&&changed.asked()==1,"the settings start it anew");
+    }
     if(loaded.empty()){std::puts("no icon could be loaded");return 1;}
 
     ULONG_PTR token{};

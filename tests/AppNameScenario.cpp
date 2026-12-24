@@ -87,7 +87,7 @@ struct FakeCatalog {
     std::condition_variable_any work;
     std::deque<std::wstring> pending,cachedOrder;
     std::unordered_map<std::wstring,std::shared_ptr<const int>> images;
-    std::vector<std::wstring> arrived;
+    std::vector<std::wstring> arrived,loading;
     bool ready{},imagesPosted{};
     ~FakeCatalog(){SetEvent(events->done);}
 };
@@ -205,7 +205,34 @@ void checkFailedImage() {
             check(!data.images.contains(L"bad one")&&!data.images.contains(L"bad two"),"a failed image is not kept");
         }
         check(events->imageFailures==2&&events->otherFailures==0,"each failed image is reported");
+        request(data,L"bad one");
+        request(data,L"dock three");
+        check(awaitImages(window,data,{L"dock three"})&&events->imageFailures==3,"a failed image can be asked for again");
         check(worker.finish(patience),"the loader ends with the stop request");
+    }
+    DestroyWindow(window);
+}
+
+// An image that does not answer keeps one loader, however often it is asked for.
+void checkSameImageTwice() {
+    const HWND window=CreateWindowW(L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    check(window!=nullptr,"message target");
+    {
+        dx::CatalogWorker<FakeCatalog> worker;
+        auto& data=worker.data();
+        const auto events=data.events;
+        data.pending={L"slow one",L"slow one",L"slow one",L"slow one"};
+        SetEvent(events->finishListing);
+        worker.start(window,serveFake);
+        check(awaitImages(window,data,{L"listed"}),"the other loaders go on");
+        {
+            std::lock_guard lock(data.mutex);
+            check(std::ranges::count(data.loading,L"slow one")==1&&data.pending.empty(),"it is read once");
+        }
+        SetEvent(events->finishLoading);
+        check(awaitImages(window,data,{L"slow one"}),"and arrives");
+        check(worker.finish(patience),"the loaders end with the stop request");
+        check(data.loading.empty(),"nothing is left as being read");
     }
     DestroyWindow(window);
 }
@@ -241,6 +268,7 @@ int main() {
     checkImagesBesideListing(false);
     checkImagesBesideListing(true);
     checkFailedImage();
+    checkSameImageTwice();
     checkStopDuringImage();
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 2;
     check(dx::appName(L"").empty(), "no ID gives no name");

@@ -2,6 +2,8 @@
 #include "core/common.h"
 #include "graphics/icon_images.h"
 #include <compressapi.h>
+#include <array>
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -236,6 +238,68 @@ template <class Has> std::vector<std::wstring> iconsToAsk(const std::vector<std:
     }
     return next;
 }
+
+// What the launcher will ask for when it opens for the first time, loaded before that: a few icons at a time, in
+// the order of the pages and each asked for once. It ends when all have been read, or when nothing has moved for so
+// long that the loaders must be waiting for a drive that is gone.
+class IconsAhead {
+public:
+    static constexpr int stillMost = 200; // Looks in a row that find nothing changed.
+    bool planned() const { return planned_; }
+    bool over() const { return over_; }
+    size_t asked() const { return asked_; }
+    // wants: the first page first. No more than `most` of them, which is what the shelf holds.
+    void plan(const std::vector<IconShelf::Want>& wants, size_t most) {
+        forget();
+        planned_ = true;
+        std::unordered_set<std::wstring> known;
+        for (const auto& want : wants) {
+            if (left_.size() >= most) break;
+            if (known.insert(want.target).second) left_.push_back(want);
+        }
+    }
+    // A window has opened. What it shows it asks for itself, and what comes first may be something else after it.
+    void forget() {
+        left_.clear();
+        planned_ = false;
+        still_ = 0;
+        seen_ = {};
+    }
+    // The settings may have changed what the launcher shows first, or how large.
+    void again() {
+        forget();
+        over_ = false;
+        asked_ = 0;
+    }
+    // One look at how things stand. underway and there: how many icons the loaders have before them or are reading,
+    // and how many they have brought, whoever asked for them.
+    void look(size_t underway, size_t there) {
+        const std::array<size_t, 3> now{left_.size() + 1, underway, there};
+        still_ = now == seen_ ? still_ + 1 : 0;
+        seen_ = now;
+        if ((planned_ && left_.empty() && !underway) || still_ >= stillMost) {
+            forget();
+            over_ = true;
+        }
+    }
+    // The next `part` of those that has(want) does not know, to be asked for now.
+    template <class Has> std::vector<std::wstring> next(size_t part, Has has) {
+        std::vector<std::wstring> now;
+        while (!left_.empty() && now.size() < part) {
+            if (!has(left_.front())) now.push_back(left_.front().target);
+            left_.pop_front();
+        }
+        asked_ += now.size();
+        return now;
+    }
+
+private:
+    std::deque<IconShelf::Want> left_;
+    std::array<size_t, 3> seen_{};
+    size_t asked_{};
+    int still_{};
+    bool planned_{}, over_{};
+};
 
 // Icons for tiles that are larger than the icons that the app keeps (DockImages::keptSide): at 200 %, or with a
 // large size chosen. They are loaded on a thread of their own at the size at which they are drawn and handed
