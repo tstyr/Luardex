@@ -1,6 +1,6 @@
 # The one place the version is written. The executables, their version resources and the update
 # manifest all follow it. A prerelease ends in a number, which becomes the fourth file version field.
-set(LUARDEX_VERSION "0.1.0-alpha.6" CACHE STRING "SemVer of this build")
+set(LUARDEX_VERSION "0.1.0-alpha.7" CACHE STRING "SemVer of this build")
 
 if(NOT LUARDEX_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)(-[0-9A-Za-z.-]*)?$")
   message(FATAL_ERROR "LUARDEX_VERSION is not X.Y.Z or X.Y.Z-prerelease: ${LUARDEX_VERSION}")

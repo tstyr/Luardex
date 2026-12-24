@@ -1,19 +1,28 @@
-Luardex v0.1.0-alpha.6 — Windows 11 x64
-候補ビルドは通常利用している配布版と別のフォルダーへ展開してください。
+Luardex v0.1.0-alpha.7 (プレリリース) — Windows 11 x64
+English guide: https://github.com/tstyr/Luardex/blob/main/README.en.md
 
-起動前に稼働中の Luardex（Luardex.exe）を通常終了してください。
-開発用データと標準タスクバーの表示を保った状態で確認できます。
+■ はじめる前に
+・この ZIP は、新しい空のフォルダーに展開してください。
+・ほかの版の Luardex が動いているときは、先に終了してください。同時には起動できません。
 
+■ まず試す (設定を分け、標準タスクバーを表示したまま)
   Luardex.exe --dev-profile --keep-taskbar --settings
+  終了: Luardex.exe --dev-profile --exit
 
-開発版を終了するコマンド
+■ 普段使いにする
+  Luardex.exe
+  終了: トップバーを右クリックして「終了」、または Luardex.exe --exit
 
-  Luardex.exe --dev-profile --exit
+■ 標準タスクバーを戻す
+  起動中: Ctrl+Alt+Shift+F12
+  画面を操作できないとき: Luardex.exe --restore-windows
 
-標準タスクバーを復旧するコマンド
+■ データの場所
+  普段使い: %LOCALAPPDATA%\DesktopExtension
+  試すとき: %LOCALAPPDATA%\DesktopExtension.Dev
 
-  Luardex.exe --restore-windows
-
-起動中は Ctrl+Alt+Shift+F12 でも標準タスクバーを一時表示できます。
-開発版のデータは %LOCALAPPDATA%\DesktopExtension.Dev に保存します。
-通常版・開発版は同じ Windows セッションで同時起動できません。
+■ この版について
+・配布物に署名がないため、Windows が警告を表示することがあります。
+  入手したファイルは、リリースページの SHA-256 で確かめてください。
+・新しい版は自動では確認しません。
+・分かっている制約: https://github.com/tstyr/Luardex/blob/main/docs/known-issues.md
