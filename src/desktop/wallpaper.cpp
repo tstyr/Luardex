@@ -90,15 +90,19 @@ static HRESULT createDevice(ComPtr<ID3D11Device>& device) {
         D3D11_SDK_VERSION, &device, nullptr, nullptr);
 }
 bool Wallpaper::prepare(UINT message) {
+    std::promise<ComPtr<ID3D11Device>> made;
+    auto prepared = made.get_future();
     try {
-        prepared_ = std::async(std::launch::async, [owner = owner_, message] {
+        // Not std::async: it does not say that there is no thread, and then neither device nor message comes.
+        preparing_ = std::jthread([owner = owner_, message, made = std::move(made)]() mutable {
             ComPtr<ID3D11Device> device;
-            createDevice(device);
-            PostMessageW(owner, message, 0, 0);
-            return device;
+            if (const HRESULT hr = createDevice(device); FAILED(hr)) log(L"Wallpaper device not prepared " + errorHex(hr));
+            made.set_value(std::move(device));
+            if (!PostMessageW(owner, message, 0, 0)) log(L"Wallpaper device ready; message failed");
         });
-        return true;
     } catch (const std::system_error&) { return false; }
+    prepared_ = std::move(prepared);
+    return true;
 }
 bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     auto prepared = std::exchange(prepared_, {}); // Let go of at the end, whatever happens.
@@ -186,6 +190,7 @@ void Wallpaper::close() {
         log(result);
     }
     prepared_ = {};
+    if (preparing_.joinable()) preparing_.join();
     if (engine_) { engine_->Shutdown(); engine_.Reset(); }
     swap_.Reset(); manager_.Reset(); device_.Reset();
     if (child_ && IsWindow(child_)) DestroyWindow(child_);

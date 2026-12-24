@@ -38,10 +38,11 @@ bool updaterRunning(){
 }
 
 // The updater keeps a new version only when this arrives: started, the settings read, and the taskbar
-// recoverable where this version hides it. Not while a restore of the taskbar is still unconfirmed.
+// recoverable where this version hides it. Not while a restore of the taskbar is still unconfirmed, nor before
+// the video wallpaper of the start was opened.
 void App::reportHealth(){
     if(!update::healthToken(healthToken))return;
-    if(settingsDamaged||trayRestore.pending||(cfg.hideTaskbar&&!safe&&!noTaskbar&&!guard)){
+    if(settingsDamaged||trayRestore.pending||!firstVideo.empty()||(cfg.hideTaskbar&&!safe&&!noTaskbar&&!guard)){
         log(L"Update health withheld");
         return;
     }

@@ -1497,6 +1497,7 @@ private:
     void closePreview();
     HICON icon(const std::wstring& path);
     void startVideo(const std::wstring& path);
+    void openFirstVideo();
     void addWallpaper(HWND owner);
     void applyWallpaper(const std::wstring& path,HWND owner,bool adding=false);
     void stopVideo();

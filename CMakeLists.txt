@@ -158,6 +158,14 @@ if(BUILD_TESTING)
   target_link_libraries(WindowEventsScenario PRIVATE user32 shell32 ole32 uuid dwmapi)
   add_test(NAME window-events COMMAND WindowEventsScenario)
   set_tests_properties(window-events PROPERTIES TIMEOUT 60)
+  add_executable(VideoDeviceScenario tests/VideoDeviceScenario.cpp src/desktop/wallpaper.cpp)
+  target_compile_features(VideoDeviceScenario PRIVATE cxx_std_20)
+  target_compile_definitions(VideoDeviceScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(VideoDeviceScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET VideoDeviceScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(VideoDeviceScenario PRIVATE user32 shell32 shlwapi ole32 oleaut32 uuid dwmapi d3d11 dxgi dxguid mfplat mfuuid mf)
+  add_test(NAME video-device COMMAND VideoDeviceScenario)
+  set_tests_properties(video-device PROPERTIES TIMEOUT 90)
   add_executable(SearchLogicScenario tests/SearchLogicScenario.cpp)
   target_compile_features(SearchLogicScenario PRIVATE cxx_std_20)
   target_compile_definitions(SearchLogicScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -551,7 +559,7 @@ if(BUILD_TESTING)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
-  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario WindowScenario
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario

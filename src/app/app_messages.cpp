@@ -132,6 +132,7 @@ void App::timer(UINT_PTR id) {
         if(trayRestore.pending){if(!trayRestoreSoon)retryTaskbarRestore();}
         else if(shellHidden)recovery.hideTuckedTaskbar();
         refreshRestoreNote();
+        if(!firstVideo.empty()&&wallpaper&&wallpaper->prepared())openFirstVideo(); // Its message did not come.
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         if(desktopMoved)settleDesktop();
@@ -811,7 +812,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
     case videoDeviceReady:
-        if(hwnd==bar&&!exiting&&!firstVideo.empty())startVideo(std::wstring(firstVideo));
+        if(hwnd==bar&&!exiting&&!firstVideo.empty())openFirstVideo();
         return 0;
     case startedDue:
         // From before the program loaded to the first message after init(): only now does it answer.
