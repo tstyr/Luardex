@@ -617,6 +617,86 @@ void checkHistoryWait(const dx::fs::path& directory) {
     }
 }
 
+// Turned off while another program has the file open: it goes later, and what was in it never comes back.
+void checkHistoryLeft(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::remove_all(directory);
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    const auto open = [&] {
+        const auto handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(handle != INVALID_HANDLE_VALUE, "could not hold the history");
+        return handle;
+    };
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    const auto turn = [&](dx::HistoryWriter& writer, bool on) {
+        std::lock_guard lock(mutex);
+        writer.enable(on);
+    };
+    const auto anyCopy = [&] { return !filesContaining(directory, L".unreadable").empty() || !filesContaining(directory, L".tmp-").empty(); };
+    require(!dx::NoticeHistory::stored(file), "an empty folder has no history");
+    {
+        dx::HistoryWriter writer(mutex, history, [] {}, file);
+        writer.eraseRetry = 10ms;
+        history.entries.push_back(recentNotice(1));
+        turn(writer, true);
+        require(writer.wait(5s) && dx::NoticeHistory::stored(file), "the history was not saved");
+        writeFixture(directory / "test.dat.unreadable", "set aside");
+        writeFixture(directory / "test.dat.tmp-1-2", "broken off");
+        auto held = open();
+        turn(writer, false);
+        require(!writer.wait(5s) && dx::fs::exists(file), "a history that is still there was reported as erased");
+        require(!anyCopy(), "one file in use kept the other copies");
+        CloseHandle(held);
+        const auto until = std::chrono::steady_clock::now() + 10s;
+        while (dx::fs::exists(file) && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(5ms);
+        require(!dx::fs::exists(file) && writer.wait(5s), "the erase was not tried again");
+
+        // Turned on again before that: the old notices are replaced, not kept and not set aside.
+        history.entries.push_back(recentNotice(2));
+        turn(writer, true);
+        require(writer.wait(5s), "the history was not saved again");
+        {
+            std::lock_guard lock(mutex);
+            history.unreadable = true; // As after a failed read.
+        }
+        held = open();
+        turn(writer, false);
+        require(!writer.wait(5s), "a history that is still there was reported as erased");
+        turn(writer, true);
+        require(!writer.wait(5s), "a file in use was reported as replaced");
+        CloseHandle(held);
+        require(writer.wait(5s) && !anyCopy(), "the old history was not replaced");
+        dx::NoticeHistory read;
+        require(read.load(file) && read.entries.empty(), "a removed notice came back");
+    }
+    // The end of the program does not wait for the next try; the next start with it turned off erases the file.
+    writeFixture(file, "left");
+    const auto held = open();
+    {
+        dx::HistoryWriter writer(mutex, history, [] {}, file);
+        writer.eraseRetry = 1h;
+        {
+            std::lock_guard lock(mutex);
+            writer.eraseLeft();
+        }
+        require(!writer.wait(5s), "a history that is still there was reported as erased");
+        const auto from = std::chrono::steady_clock::now();
+        writer.finish();
+        require(std::chrono::steady_clock::now() - from < 5s && dx::fs::exists(file), "the end waited for the next try");
+    }
+    CloseHandle(held);
+    dx::HistoryWriter next(mutex, history, [] {}, file);
+    {
+        std::lock_guard lock(mutex);
+        next.enable(false); // What a start does with it turned off: nothing by itself.
+        next.eraseLeft();
+    }
+    require(next.wait(5s) && !dx::NoticeHistory::stored(file), "the next start did not erase the history");
+}
+
 // Arrivals and removals while the stored history is still being read.
 void checkHistoryLoadOverlap(const dx::fs::path& directory) {
     using namespace std::chrono_literals;
@@ -773,6 +853,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkHistory(directory / "history");
     checkHistoryWriter(directory / "writer");
     checkHistoryWait(directory / "wait");
+    checkHistoryLeft(directory / "left");
     checkHistoryLoadOverlap(directory / "overlap");
 }
 

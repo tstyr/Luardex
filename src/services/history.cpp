@@ -27,22 +27,33 @@ bool setAside(const fs::path& file){
     return false;
 }
 // A file that stays behind can bring removed notices back, so a failure is logged. No path, no content.
-void eraseStored(const fs::path& file){
-    if(DeleteFileW(file.c_str()))return;
+bool eraseStored(const fs::path& file,bool quiet=false){
+    if(DeleteFileW(file.c_str()))return true;
     const auto error=GetLastError();
-    if(error!=ERROR_FILE_NOT_FOUND&&error!=ERROR_PATH_NOT_FOUND)
-        log(L"Notification history erase failed: "+std::to_wstring(error));
+    if(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND)return true;
+    if(!quiet)log(L"Notification history erase failed: "+std::to_wstring(error));
+    return false;
+}
+// The copies set aside, and what atomicWrite() leaves when the program ends in the middle of it. Only the
+// writer's thread writes the history, so none of the latter is in use when it looks here.
+std::vector<WIN32_FIND_DATAW> copiesOf(const fs::path& file){
+    std::vector<WIN32_FIND_DATAW> copies;
+    for(const auto kind:{L".unreadable*",L".tmp-*"}){
+        auto pattern=file;pattern+=kind;
+        WIN32_FIND_DATAW found{};
+        const auto search=FindFirstFileW(pattern.c_str(),&found);
+        if(search==INVALID_HANDLE_VALUE)continue;
+        do copies.push_back(found);while(FindNextFileW(search,&found));
+        FindClose(search);
+    }
+    return copies;
 }
 // Deletes the copies last written before the cutoff. Each expires with the seven days of history in it.
-void erasePreserved(const fs::path& file,long long cutoff){
-    auto pattern=preserved(file);pattern+=L"*";
-    WIN32_FIND_DATAW found{};
-    const auto search=FindFirstFileW(pattern.c_str(),&found);
-    if(search==INVALID_HANDLE_VALUE)return;
-    do{
-        if(stamp(found.ftLastWriteTime)<cutoff)eraseStored(file.parent_path()/found.cFileName);
-    }while(FindNextFileW(search,&found));
-    FindClose(search);
+bool eraseCopies(const fs::path& file,long long cutoff,bool quiet=false){
+    bool gone=true;
+    for(const auto& copy:copiesOf(file))
+        if(stamp(copy.ftLastWriteTime)<cutoff)gone=eraseStored(file.parent_path()/copy.cFileName,quiet)&&gone;
+    return gone;
 }
 }
 fs::path NoticeHistory::location(){auto folder=dataPath();return folder.empty()?fs::path{}:folder/L"notification-history.dat";}
@@ -66,7 +77,7 @@ void NoticeHistory::prune() {
 }
 bool NoticeHistory::load(const fs::path& file) {
     if(file.empty())return false;
-    erasePreserved(file,oldest());
+    eraseCopies(file,oldest());
     std::error_code error;const auto size=fs::file_size(file,error);
     // Anything but a missing or empty file must survive the next save unless it loads below.
     unreadable=error?error!=std::errc::no_such_file_or_directory:size!=0;
@@ -129,31 +140,44 @@ bool NoticeHistory::save(const fs::path& file) {
             if(!setAside(file))return false;
             unreadable=false;
         }
-        erasePreserved(file,oldest());
+        eraseCopies(file,oldest());
         return atomicWrite(file,payload);
     }catch(...){return false;}
+}
+bool HistoryWriter::startThread() {
+    try{
+        thread_=std::jthread([this](std::stop_token stop){
+            const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+            try{run(stop);}catch(...){log(L"Notification history writer failed");}
+            if(SUCCEEDED(apartment))CoUninitialize();
+        });
+    }catch(const std::system_error&){log(L"Notification history writer unavailable");return false;}
+    return true;
 }
 void HistoryWriter::enable(bool enabled) {
     if(closed_||enabled==enabled_)return;
     if(enabled){
         if(!thread_.joinable()){
-            try{
-                thread_=std::jthread([this](std::stop_token stop){
-                    const auto apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-                    try{run(stop);}catch(...){log(L"Notification history writer failed");}
-                    if(SUCCEEDED(apartment))CoUninitialize();
-                });
-            }catch(const std::system_error&){log(L"Notification history writer unavailable");return;}
+            if(!startThread())return;
             load_=history_.entries.empty();
         }
-        // Never reload after disabling, even if the old file could not be deleted.
-        dirty_=!history_.entries.empty();
+        // Never reload after disabling. An old file that could not be deleted is replaced instead.
+        dirty_=!history_.entries.empty()||left_;
+        left_=false;
     }else{
         load_=dirty_=false;
         erase_=true;
+        eraseTries_=0;
         history_.entries.clear();
+        history_.unreadable=false; // Nothing is worth setting aside any more.
     }
     enabled_=enabled;
+    wake_.notify_one();
+}
+void HistoryWriter::eraseLeft() {
+    if(closed_||enabled_||(!thread_.joinable()&&!startThread()))return;
+    erase_=true;
+    eraseTries_=0;
     wake_.notify_one();
 }
 void HistoryWriter::changed() {
@@ -176,12 +200,12 @@ bool HistoryWriter::wait(std::chrono::milliseconds limit) {
     std::unique_lock lock(mutex_);
     const auto idle=[&]{return !erase_&&!load_&&!dirty_&&!busy_;};
     if(!idle_.wait_until(lock,deadline,idle))return false;
-    if(retry_){
-        dirty_=true;
+    if(retry_||left_){
+        (left_?erase_:dirty_)=true;
         wake_.notify_one();
         if(!idle_.wait_until(lock,deadline,idle))return false;
     }
-    return !retry_;
+    return !retry_&&!left_;
 }
 void HistoryWriter::run(std::stop_token stop) {
     const auto file=file_.empty()?NoticeHistory::location():file_;
@@ -189,13 +213,24 @@ void HistoryWriter::run(std::stop_token stop) {
     for(;;){
         busy_=false;
         idle_.notify_all();
-        wake_.wait(lock,stop,[&]{return erase_||load_||dirty_;});
+        const auto asked=[&]{return erase_||load_||dirty_;};
+        if(left_){
+            const auto pause=std::min(eraseRetry*(1ll<<std::min(eraseTries_-1,20u)),eraseRetryLimit);
+            // Also at the end of the program, which does not wait for the next try.
+            if(!wake_.wait_for(lock,stop,pause,asked)&&left_)erase_=true;
+        }else wake_.wait(lock,stop,asked);
         busy_=true;
         if(erase_){
-            erase_=retry_=false;
+            erase_=retry_=left_=false;
+            const bool last=stop.stop_requested(),again=eraseTries_>0;
             lock.unlock();
-            NoticeHistory::eraseFile(file);
+            const bool gone=NoticeHistory::eraseFile(file,again);
+            if(gone&&again)log(L"Notification history erased on a later try");
+            if(!gone&&last)log(L"Notification history is still there; the next start tries again");
             lock.lock();
+            if(gone)eraseTries_=0;
+            else if(enabled_)dirty_=true; // Turned on again meanwhile: the next save replaces it.
+            else if(!last){left_=true;++eraseTries_;}
             continue;
         }
         if(load_){
@@ -232,12 +267,16 @@ void HistoryWriter::run(std::stop_token stop) {
         const bool saved=save_?save_(copy,file):copy.save(file);
         if(!saved)log(L"Notification history save failed");
         lock.lock();
-        history_.unreadable=copy.unreadable;
+        if(!erase_)history_.unreadable=copy.unreadable;
         retry_=!saved&&!last;
     }
 }
-void NoticeHistory::eraseFile(const fs::path& file){
-    if(file.empty())return;
-    eraseStored(file);erasePreserved(file,MAXLONGLONG);
+bool NoticeHistory::eraseFile(const fs::path& file,bool quiet){
+    if(file.empty())return true;
+    const bool gone=eraseStored(file,quiet);
+    return eraseCopies(file,MAXLONGLONG,quiet)&&gone;
+}
+bool NoticeHistory::stored(const fs::path& file){
+    return !file.empty()&&(GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES||!copiesOf(file).empty());
 }
 }
