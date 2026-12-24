@@ -300,6 +300,11 @@ void App::drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed)
         screenLabelFont(),palette().text,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
 }
 
+bool App::paintScreenIcons(DWORD* pixels,int wide,int tall,const std::function<void(HDC,COLORREF)>& draw) {
+    const launcher::HeldIcons::Hold hold(heldIcons);
+    return ui::paintTransparent(pixels,wide,tall,draw);
+}
+
 // One tile: the plate under the pointer or the focus, then the icon and the name in one line.
 void App::drawScreenTile(HDC dc,const AppItem& entry,RECT bounds,COLORREF under,double level,bool focus) {
     const auto colors=palette();
@@ -633,7 +638,7 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
     info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
     void* bits{};
     const auto bitmap=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&bits,nullptr,0);
-    const bool painted=bitmap&&bits&&ui::paintTransparent(static_cast<DWORD*>(bits),stamp.width,stamp.height,[&](HDC canvas,COLORREF){
+    const bool painted=bitmap&&bits&&paintScreenIcons(static_cast<DWORD*>(bits),stamp.width,stamp.height,[&](HDC canvas,COLORREF){
         drawScreenContent(canvas,entry,{0,0,stamp.width,stamp.height},0);
     });
     if(!painted){
@@ -867,7 +872,7 @@ ui::MotionStage::Paint App::screenPagePaint(int sheet) {
     return [this,sheet](HDC,DWORD* pixels,int wide,int tall){
         std::fill_n(pixels,static_cast<size_t>(wide)*tall,DWORD{0});
         if(paintScreenTiles(pixels,wide,tall,sheet,{0,0},false))return true;
-        return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){
+        return paintScreenIcons(pixels,wide,tall,[&](HDC dc,COLORREF){
             for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item)
                 drawScreenContent(dc,gridMatches[item],gridPages.bounds(item),0);
         });
@@ -886,7 +891,7 @@ std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
         const auto card=screenFolder.card;
         const POINT origin{gridPages.grid.left-card.left,gridPages.grid.top-card.top};
         const auto paint=[&](bool tiles){
-            return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){
+            return paintScreenIcons(pixels,wide,tall,[&](HDC dc,COLORREF){
                 const auto colors=palette();
                 const auto moved=[&](RECT box){OffsetRect(&box,-card.left,-card.top);return box;};
                 ui::card(dc,{0,0,wide,tall},lp(ui::panelRadius),launcherBackground(),launcherEdge());
@@ -1064,7 +1069,7 @@ int App::addScreenRow(int row,const RECT& area) {
     return screenStage.add(width(area),height(area),[this,sheet,row,up](HDC,DWORD* pixels,int wide,int high){
         std::fill_n(pixels,static_cast<size_t>(wide)*high,DWORD{0});
         if(paintScreenTiles(pixels,wide,high,sheet,{0,-up},false))return true;
-        return ui::paintTransparent(pixels,wide,high,[&](HDC dc,COLORREF){
+        return paintScreenIcons(pixels,wide,high,[&](HDC dc,COLORREF){
             const auto [first,end]=screenRowItems(row);
             for(auto item=first;item<end;++item){
                 auto bounds=gridPages.bounds(item);

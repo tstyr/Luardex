@@ -106,6 +106,36 @@ private:
     unsigned long long use_{};
 };
 
+// The icons of one picture with transparency. It is drawn twice, on black and on white, and what the two have
+// in common is what stays (ui::paintTransparent). The loaders bring icons at any time: one that came between
+// the two drawings was the sign for a missing icon in the first and the icon in the second, and all that
+// differed turned black. While a Hold lives, what was found first for a target is what is found again, also
+// that there was nothing. The icon that came late is painted when its arrival is told.
+// Used by one thread.
+class HeldIcons {
+public:
+    using Picture = std::shared_ptr<const DockImages::Image>;
+    class Hold {
+    public:
+        explicit Hold(HeldIcons& icons) : icons_(icons) { ++icons_.holds_; }
+        ~Hold() { if (!--icons_.holds_) icons_.found_.clear(); }
+        Hold(const Hold&) = delete;
+        Hold& operator=(const Hold&) = delete;
+    private:
+        HeldIcons& icons_;
+    };
+    // look() asks the store of the app. Without a Hold it is asked every time.
+    template <class Look> Picture find(const std::wstring& target, Look look) {
+        if (!holds_) return look();
+        if (const auto known = found_.find(target); known != found_.end()) return known->second;
+        return found_.emplace(target, look()).first->second;
+    }
+
+private:
+    std::unordered_map<std::wstring, Picture> found_;
+    int holds_{};
+};
+
 // What is asked for when the queue of the loaders has room again: the icons of the page on screen that are not
 // there, each once for one showing of a page. A page whose icons are more than can be kept would otherwise ask
 // for the ones that made way for the others, without end.

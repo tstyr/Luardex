@@ -1133,15 +1133,16 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
         std::shared_ptr<const DockImages::Image> image;
         // On the whole screen the icons of the pages come first: the store of the app has given them up.
         const auto* shelved=launcherScreen()?launcherShelf.find(target):nullptr;
-        if(!shelved){
+        if(!shelved)image=heldIcons.find(target,[&]()->std::shared_ptr<const DockImages::Image>{
             std::lock_guard lock(index.mutex);
-            if(const auto found=index.images.find(target);found!=index.images.end())image=found->second;
-            else if(searchVisible()&&index.pending.size()<96&&
+            if(const auto found=index.images.find(target);found!=index.images.end())return found->second;
+            if(searchVisible()&&index.pending.size()<96&&
                 std::find(index.pending.begin(),index.pending.end(),target)==index.pending.end()){
                 index.pending.push_back(target);
                 index.work.notify_one();
             }
-        }
+            return nullptr;
+        });
         if(sharpImage&&target==sharpTarget&&DockImages::draw(dc,area,*sharpImage))return;
         // An icon that was asked for and could not be loaded is there without pixels, and is not asked for again.
         const auto* picture=shelved?shelved:image.get();

@@ -904,6 +904,9 @@ private:
     void clearScreenTiles();
     void forgetScreenTiles(const std::vector<std::wstring>& targets);
     void drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed);
+    // ui::paintTransparent for whatever shows icons: both of its drawings get the same ones.
+    bool paintScreenIcons(DWORD* pixels,int wide,int tall,const std::function<void(HDC,COLORREF)>& draw);
+    launcher::HeldIcons heldIcons;
     bool paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over);
     ui::MotionStage::Paint screenPagePaint(int sheet);
     // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
