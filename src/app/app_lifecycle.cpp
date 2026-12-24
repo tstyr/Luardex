@@ -91,7 +91,7 @@ void App::init() {
 
 void App::saveDirtyConfig() {
     if(safe||exercise||!reviewAssets.empty()||!dirtyConfig)return;
-    if(cfg.save())dirtyConfig=false; else log(L"Settings save failed");
+    if(cfg.save(settingsUnread))dirtyConfig=false; else log(L"Settings save failed");
 }
 
 void App::shutdown() {

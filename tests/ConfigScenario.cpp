@@ -422,6 +422,69 @@ void checkMissingSettings(const dx::fs::path& directory) {
         "the unreadable backup was changed");
 }
 
+// Another program, such as a virus scanner or a backup, has the file open and lets nobody read it.
+void checkHeldSettings(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto path = directory / "settings.json";
+    const auto backup = directory / "settings.json.bak";
+    const std::string newest = R"({"light":true,"uiScale":120})", older = R"({"light":true,"uiScale":90})";
+    writeFixture(path, newest);
+    writeFixture(backup, older);
+    const auto holdFile = [](const dx::fs::path& target) {
+        const HANDLE file = CreateFileW(target.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(file != INVALID_HANDLE_VALUE, "could not hold the settings file");
+        return file;
+    };
+    const auto hold = [&] { return holdFile(path); };
+
+    std::wstring_view problem;
+    dx::Config::Unread unread;
+    {
+        const HANDLE file = hold();
+        std::jthread release([file] { Sleep(200); CloseHandle(file); });
+        const auto config = dx::Config::loadFrom(directory, &problem, &unread);
+        require(config.uiScale == 120 && problem.empty() && !unread, "settings held for a moment were not waited for");
+    }
+    require(readFixture(path) == newest && readFixture(backup) == older && filesContaining(directory, L".invalid-").empty(),
+        "settings held for a moment were changed");
+
+    const HANDLE file = hold();
+    auto config = dx::Config::loadFrom(directory, &problem, &unread);
+    require(config.uiScale == 90 && !problem.empty() && unread, "held settings did not fall back to the backup");
+    config.uiScale = 100;
+    require(!config.saveTo(directory, unread) && unread, "held settings were replaced unseen");
+    CloseHandle(file);
+    require(readFixture(path) == newest && readFixture(backup) == older, "held settings or their backup were changed");
+
+    require(config.saveTo(directory, unread) && !unread, "released settings could not be saved");
+    const auto kept = filesContaining(directory, L".invalid-");
+    require(kept.size() == 1 && readFixture(kept.front()) == newest, "settings that were never read were lost");
+    dx::Config saved;
+    require(dx::Config::importFrom(path, saved) && saved.uiScale == 100, "the new settings were not written");
+    require(config.saveTo(directory, unread) && filesContaining(directory, L".invalid-").size() == 1,
+        "a later save set the settings aside again");
+
+    // The backup is the only one with the settings, and it is the one that is held.
+    for (const bool damaged : {false, true}) {
+        const auto folder = directory / (damaged ? "damaged" : "missing");
+        dx::fs::create_directories(folder);
+        const auto spare = folder / "settings.json.bak";
+        writeFixture(spare, older);
+        if (damaged) writeFixture(folder / "settings.json", "{");
+        const HANDLE kept = holdFile(spare);
+        auto defaults = dx::Config::loadFrom(folder, &problem, &unread);
+        require(!defaults.light && !defaults.hideTaskbar && !problem.empty() && unread, "a held backup went unnoticed");
+        require(damaged == dx::fs::exists(folder / "settings.json") && filesContaining(folder, L".invalid-").empty(),
+            "defaults were written while the backup was held");
+        require(!defaults.saveTo(folder, unread) && unread, "a held backup was given up");
+        CloseHandle(kept);
+        require(defaults.saveTo(folder, unread) && !unread && defaults.saveTo(folder, unread), "defaults could not be saved");
+        const auto aside = filesContaining(folder, L".bak.invalid-");
+        require(aside.size() == 1 && readFixture(aside.front()) == older, "two saves pushed the only settings out");
+        require(filesContaining(folder, L".invalid-").size() == (damaged ? 2u : 1u), "the damaged settings were not kept");
+    }
+}
+
 dx::Notice recentNotice(unsigned id) {
     FILETIME now{};
     GetSystemTimeAsFileTime(&now);
@@ -706,6 +769,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     dx::fs::remove_all(directory); // Leftovers from an earlier run would satisfy the checks.
     checkPartialReplace(directory / "replace");
     checkMissingSettings(directory / "settings");
+    checkHeldSettings(directory / "held");
     checkHistory(directory / "history");
     checkHistoryWriter(directory / "writer");
     checkHistoryWait(directory / "wait");

@@ -209,6 +209,7 @@ public:
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;
     bool settingsDamaged{};
+    Config::Unread settingsUnread; // From the start; see Config::save().
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);

@@ -46,11 +46,19 @@ struct Config {
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};
+    // Files that are still there although nothing of them is in this Config: another program held them all the
+    // time, or the damaged file could not be set aside. They may hold settings that are nowhere else.
+    struct Unread {
+        bool settings{},backup{};
+        explicit operator bool() const { return settings||backup; }
+    };
     // problem: set when a settings file exists but could not be used as it is.
-    static Config load(bool safe,std::wstring_view* problem=nullptr);
+    static Config load(bool safe,std::wstring_view* problem=nullptr,Unread* unread=nullptr);
     // Reads settings.json or its backup from directory; load() logs the reported problem.
-    static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr);
-    bool save() const;
+    static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr, Unread* unread = nullptr);
+    // An unread file is set aside instead of being replaced; unread is cleared when that is done.
+    bool save(Unread& unread) const;
+    bool saveTo(const fs::path& directory, Unread& unread) const;
     // backup keeps the file being replaced as path + .bak; a file the user exports to gets none.
     bool exportTo(const fs::path& path,bool backup=true) const;
     // userFile: a file picked by the user must contain at least one settings key.
