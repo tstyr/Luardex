@@ -195,6 +195,18 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         buildTool();
         return true;
     }
+    if(const int at=id-pluginValue;at>=0&&pluginEditDefinition&&at<static_cast<int>(pluginEditDefinition->fields.size())){
+        const auto& field=pluginEditDefinition->fields[static_cast<size_t>(at)];
+        const auto shown=windowText(GetDlgItem(settingsBody.window,setting+id));
+        std::vector<SettingOption> options;
+        if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({name});
+        else if(field.type==PluginField::Type::choice)for(const auto& name:field.choices)options.push_back({name});
+        else return true; // A text box, which has nothing to open.
+        const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==shown;});
+        const int selected=current==options.end()?-1:static_cast<int>(current-options.begin());
+        openSettingChoices(id,std::move(options),selected);
+        return true;
+    }
     if(id==pluginSave){
         const auto manifest=find(pluginEditId);
         const auto* widget=manifest&&!pluginEditWidget.empty()?manifest->widget(pluginEditWidget):nullptr;
@@ -208,7 +220,9 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         for(const auto& field:(*definition)->fields){
             const int controlId=setting+pluginValue+static_cast<int>(values.size());
             const auto control=GetDlgItem(settingsBody.window,controlId);
-            const auto value=control?readPluginValue(field,windowText(control)):std::nullopt;
+            auto typed=windowText(control);
+            if(field.type==PluginField::Type::boolean)typed=typed==switchChoices[1]?L"true":L"false";
+            const auto value=control?readPluginValue(field,typed):std::nullopt;
             if(!value){
                 MessageBoxW(tool,field.label.c_str(),L"プラグイン設定の値を確認してください",MB_OK|MB_ICONWARNING);
                 if(control)SetFocus(control);

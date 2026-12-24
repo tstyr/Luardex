@@ -26,6 +26,7 @@ struct Config {
     int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
+    bool remoteMotion{}; // Animate in a Remote Desktop session too, where Windows turns animations off.
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;

@@ -11,6 +11,8 @@ namespace dx {
 inline constexpr wchar_t settingChoice[] = L"DesktopExtension.SettingChoice";
 inline constexpr int appearanceScaleChoice=47,appearanceAccentChoice=51,appearanceFontChoice=52;
 inline constexpr std::array accentChoices{L"ミント",L"青磁",L"アンバー",L"アイリス"};
+// How a yes or no of a plugin's own settings is shown: off, then on.
+inline constexpr std::array switchChoices{L"オフ",L"オン"};
 inline constexpr std::array scaleChoices{80,90,100,110,120,130};
 inline constexpr std::array fontChoices{L"Segoe UI",L"Yu Gothic UI",L"Meiryo UI",ui::robotoNoto.name};
 

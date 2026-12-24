@@ -39,6 +39,11 @@ void checkPages() {
                     "field, grid and dots follow one another between bar and Dock");
                 require(screen.chrome.options.right<=content.right&&screen.chrome.field.left>=content.left,"the header stays on the screen");
                 require(std::abs((screen.chrome.field.left+screen.chrome.field.right)-(content.left+content.right))<=1,"the field is in the middle");
+                const auto& chrome=screen.chrome;
+                require(chrome.options.left>=chrome.editRight&&chrome.options.right<chrome.field.right&&
+                    chrome.options.top>chrome.field.top&&chrome.options.bottom<chrome.field.bottom&&EqualRect(&chrome.options,&chrome.clear),
+                    "the order and the button that clears the text share the end of the field");
+                require(chrome.editLeft>=chrome.icon.right&&chrome.editRight>chrome.editLeft,"the text has its own room in the field");
                 require(screen.results.left>=content.left&&screen.results.right<=content.right&&
                     screen.results.top>screen.chrome.field.bottom&&screen.results.bottom<=content.bottom,"the results stay below the field");
                 for(size_t item=0;item<count;item+=std::max<size_t>(1,count/37)){
@@ -60,9 +65,8 @@ void checkPages() {
     // The sizes of the design: 2560 × 1600 at 100 %.
     const auto content=contentOf(2560,1600,96);
     const auto screen=measureScreen(content,96,false,3);
-    require(dx::width(screen.chrome.field)==420&&dx::height(screen.chrome.field)==40&&screen.chrome.field.top==content.top+28,
-        "the search field is 420 by 40, 28 below the bar");
-    require(screen.chrome.options.left>screen.chrome.field.right,"the order button stands to the right of the field");
+    require(dx::width(screen.chrome.field)==360&&dx::height(screen.chrome.field)==36&&screen.chrome.field.top==content.top+28,
+        "the search field is 360 by 36, 28 below the bar");
     require(screen.area.left-content.left>=64&&content.right-screen.area.right>=64,"at least 64 stay free beside the grid");
     const auto pages=measurePages(screen.area,96,screenIcon(40),100);
     require(pages.columns==7&&pages.rows==5&&pages.icon==72&&pages.pages()==3,"a large screen shows seven by five icons of 72");

@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
 #include "app/tool/launcher_layout.h"
@@ -554,12 +555,14 @@ private:
     // The plate behind the selected page of the sidebar, and its way there from the one before.
     struct SettingsPlate {int page{-1}; double from{}; int to{}; ULONGLONG start{}; bool waiting{};} settingsPlate;
     double settingsPlateTop() const;
+    int settingsNavWidth() const;
     void moveSettingsPlate(int top);
     void startSettingsPlate(); // Once the new page can be seen.
     void animateSettingsPlate();
     void drawSettingsPlate(HDC dc,RECT row) const;
     void updateSettingsHeaderRule();
     void layoutSettings();
+    void themeSettingsList(HWND list) const;
     void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
     void closeSettingChoices(bool restoreFocus=false);
     void layoutSettingChoices();
@@ -577,7 +580,7 @@ private:
     bool focusSettingsEditAt(HWND parent,POINT point) const;
     LRESULT settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM l);
     static LRESULT CALLBACK settingLabelSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
-    static LRESULT CALLBACK settingsSearchSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    static LRESULT CALLBACK settingsCueSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     std::vector<DockItem> dockItems;
     std::vector<AppItem> results;
     // Candidates from plugins, at the end of results as AppKind::plugin items whose target is their key.
@@ -764,7 +767,11 @@ private:
     bool contextLauncher(HWND item,POINT position);
     bool contextFile(HWND item,POINT position,AppItem file);
     bool gridMotionEnabled() const;
+    COLORREF launcherPictureTone() const;
+    COLORREF launcherFolderFace() const;
     COLORREF launcherBackground() const;
+    COLORREF launcherEdge() const;
+    COLORREF launcherQuiet() const;
     COLORREF launcherFace(COLORREF under,double level) const;
     void drawLauncher(HDC dc,RECT area);
     void drawGridItem(const DRAWITEMSTRUCT& item,double level);
@@ -800,6 +807,8 @@ private:
     void drawGridDot(const DRAWITEMSTRUCT& item);
     bool onLauncherCard(HWND control) const;
     COLORREF launcherUnderColor(HWND control) const;
+    COLORREF launcherFieldColor() const;
+    void drawLauncherField(HDC dc,POINT origin);
     void paintLauncherUnder(HDC dc,HWND control,const RECT& area) const;
     bool handleScreenKey(const MSG& msg,size_t item);
     bool handleScreenMouse(const MSG& msg);
@@ -848,6 +857,12 @@ private:
     void dragGridPages(int moved);
     void releaseGridPages(int moved,double speed);
     struct ScreenSwap {
+        // The launcher that opens has a picture for every row of its page, the one that closes a single one.
+        // lift: how far below its place it is; shown: how much of it can be seen. from: where it turned round.
+        struct Row { int layer; RECT area; double lift{},shown{},liftFrom{},shownFrom{}; };
+        std::vector<Row> rows;
+        int lift{}; // How far below its place the content starts, or ends when it leaves.
+        bool leaving{},turned{},whole{}; // turned: it comes back from where it was. whole: one picture.
         bool prepared{},active{};
         int out{-1},in{-1};
         RECT outArea{},inArea{};
@@ -857,6 +872,10 @@ private:
         ui::motion::Clock clock;
     } screenSwap;
     bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
+    std::pair<size_t,size_t> screenRowItems(int row) const;
+    int addScreenRow(int row,const RECT& area);
+    bool addScreenRows();
+    void recolorScreenRows();
     bool leaveScreenContent(bool picture=true);
     void enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive=true);
     bool placeScreenSwap(double progress);
@@ -868,7 +887,8 @@ private:
     // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
     // while the launcher covers the screen, and for no more than the pages around the one on screen.
     // used: when it was last asked for, by screenTileUse.
-    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; unsigned long long used{}; };
+    // face: what a folder was painted with, which follows the picture behind the launcher.
+    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; unsigned long long used{}; COLORREF face{CLR_INVALID}; };
     unsigned long long screenTileUse{};
     size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
     void trimScreenTiles(size_t keep);
@@ -1046,6 +1066,8 @@ private:
         if(!keyed||!dropdownAlpha())return dropdownAlpha();
         return static_cast<BYTE>(std::max(1L,std::lround(dropdownVisual.pose.content*255)));
     }
+    bool windowsMotion() const;
+    bool remoteStill() const;
     bool animationsEnabled() const;
     bool overDropdown(POINT position) const;
     int dropdownInset() const {
@@ -1135,6 +1157,13 @@ private:
     void drawSettingToggle(const ButtonPaint& paint);
     void drawSettingsNavButton(const ButtonPaint& paint,bool selected);
     void drawSettingsBodyButton(const ButtonPaint& paint);
+    // The surfaces of the settings window: the ground under the page, the panel of the sidebar, and what is set
+    // into a surface, as a field or a button.
+    COLORREF settingsGround() const;
+    COLORREF settingsPanel() const;
+    COLORREF settingsInset(COLORREF under,double strength=1) const;
+    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph) const;
+    void drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const;
     bool drawToolChromeButton(const ButtonPaint& paint);
     // app_accessibility.cpp: what WM_GETOBJECT is answered with.
     std::optional<LRESULT> answerAutomation(HWND window,WPARAM w,LPARAM l);
@@ -1490,6 +1519,8 @@ private:
     void timer(UINT_PTR id);
     LRESULT handle(HWND window,UINT msg,WPARAM w,LPARAM l);
     LRESULT handlePaint(HWND hwnd);
+    void measureMenuItem(MEASUREITEMSTRUCT& item,bool launcher) const;
+    void drawMenuItem(const DRAWITEMSTRUCT& item,bool launcher) const;
     std::optional<LRESULT> handleDrawItem(HWND hwnd, LPARAM l);
     std::optional<LRESULT> handleCommand(HWND hwnd, WPARAM w, LPARAM l);
     std::optional<LRESULT> handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l);
