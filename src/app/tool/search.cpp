@@ -257,9 +257,12 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
     const bool focus=(item.itemState&ODS_FOCUS)!=0;
     const bool hover=static_cast<int>(item.itemID)==searchHover;
     InflateRect(&row,-lp(1),-lp(2));
-    const auto highlight=highContrast()?colors.hover:ui::mix(colors.raised,colors.accent,.16);
-    const auto face=selected?highlight:hover?colors.raised:CLR_INVALID;
-    const auto fade=[&](COLORREF color){return ui::mix(launcherBackground(),color,.72+.28*searchRevealAmount);};
+    // The plates belong to the surface, which has a part of the wallpaper in it on the whole screen.
+    const auto under=launcherBackground(),raised=highContrast()?colors.raised:launcherFace(under,launcher::hoverLevel);
+    const auto highlight=highContrast()?colors.hover:ui::mix(raised,colors.accent,.16);
+    const auto face=selected?highlight:hover?raised:CLR_INVALID;
+    const auto quiet=ui::readable(colors.quiet,colors.text,face==CLR_INVALID?under:face);
+    const auto fade=[&](COLORREF color){return ui::mix(under,color,.72+.28*searchRevealAmount);};
     if(selected||hover||focus)ui::card(dc,row,lp(10),face==CLR_INVALID?CLR_INVALID:fade(face),
         focus||highContrast()?colors.focus:CLR_INVALID);
     OffsetRect(&row,0,static_cast<int>((1.-searchRevealAmount)*lp(4)));
@@ -278,11 +281,11 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
         break;
     }
     const auto icon=symbolAt(row.left+lp(12),row.top+(height(row)-lp(23))/2,lp(23));
-    if(entry.kind==AppKind::settings)ui::icon(dc,Glyph::settings,icon,colors.quiet);
+    if(entry.kind==AppKind::settings)ui::icon(dc,Glyph::settings,icon,quiet);
     else if(provided&&provided->glyph){
         const wchar_t glyph[]{provided->glyph,0};
         ui::label(dc,glyph,icon,launcherFont(pluginIconFont),colors.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
-    }else if(entry.kind==AppKind::plugin)ui::icon(dc,Glyph::apps,icon,colors.quiet);
+    }else if(entry.kind==AppKind::plugin)ui::icon(dc,Glyph::apps,icon,quiet);
     else drawLauncherIcon(dc,entry,icon);
 
     const int right=row.right-lp(selected?32:13);
@@ -293,9 +296,9 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
     if(!secondary.empty())name.bottom=row.top+lp(23);
     surfaceText(dc,entry.name,name,launcherFont(font),fade(colors.text));
     if(!secondary.empty())
-        ui::label(dc,secondary,{name.left,name.bottom-lp(2),name.right,row.bottom},launcherFont(smallFont),fade(colors.quiet),
+        ui::label(dc,secondary,{name.left,name.bottom-lp(2),name.right,row.bottom},launcherFont(smallFont),fade(quiet),
             DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|(entry.kind==AppKind::file?DT_PATH_ELLIPSIS:DT_END_ELLIPSIS));
-    surfaceText(dc,kind,{right-tagWidth,row.top,right,row.bottom},launcherFont(smallFont),highContrast()&&selected?colors.text:fade(colors.quiet));
+    surfaceText(dc,kind,{right-tagWidth,row.top,right,row.bottom},launcherFont(smallFont),highContrast()&&selected?colors.text:fade(quiet));
     if(selected)ui::icon(dc,Glyph::chevron,symbolAt(row.right-lp(22),row.top+(height(row)-lp(13))/2,lp(13)),colors.accent);
 }
 

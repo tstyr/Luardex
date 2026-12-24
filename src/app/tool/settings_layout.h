@@ -12,11 +12,16 @@ namespace dx::ui {
 
 // The frame of the settings window, in DIPs. The grid of a page is SettingsGrid.
 namespace settingsFrame {
-inline constexpr int width = 860, height = 640, minWidth = 640, minHeight = 480, screenMargin = 24;
-inline constexpr int sidebar = 220, header = 86, margin = 24, contentWidest = 680;
-inline constexpr int searchTop = 16, searchHeight = 32, fieldHeight = 28;
-inline constexpr int navTop = 56, navRow = 32, navEdge = 10, navGroupGap = 12, navTile = 22, navGlyph = 14;
+inline constexpr int width = 880, height = 660, minWidth = 640, minHeight = 480, screenMargin = 24;
+inline constexpr int sidebar = 224, header = 92, margin = 24, contentWidest = 680;
+// The sidebar is a panel of its own that floats at this distance from the edges of the window. Its end is the
+// start of the page, less half the margin.
+inline constexpr int panelInset = 8, panelWidth = 212;
+inline constexpr int searchTop = 18, searchHeight = 32, fieldHeight = 28;
+inline constexpr int navTop = 62, navRow = 34, navEdge = 16, navGroupGap = 10, navTile = 24, navGlyph = 15;
 inline constexpr int close = 28;
+inline constexpr int cardRadius = 16;                   // Of a group of rows.
+inline constexpr int titleTile = 44, titleGlyph = 26;   // The sign of the page beside its title.
 }
 
 // The sidebar lists the pages by meaning, in groups. The numbers are the pages; they never change with the order.
@@ -31,10 +36,14 @@ struct SettingsNavPlace { int page, group, top; };
 // Where each of the first `pages` pages is listed, from `top` down, in the order of the sidebar.
 std::vector<SettingsNavPlace> settingsNavPlaces(int pages, int top, int row, int groupGap);
 
-// The tile behind the sign of a page: one calm colour for each group. The sign on it is white.
+// The tile behind the sign of a page, by the number of the page. Neighbours in the sidebar differ. The sign on
+// it is white; the tile is a little lighter at its top (settingsTileTop).
 struct SettingsTint { unsigned char red, green, blue; };
-inline constexpr std::array<SettingsTint, 4> settingsTints{{{104, 112, 125}, {35, 122, 99}, {63, 108, 166}, {118, 100, 160}}};
-int settingsNavGroup(int page);
+inline constexpr std::array<SettingsTint, 17> settingsTints{{
+    {104, 112, 125}, {92, 88, 200}, {38, 112, 208}, {16, 126, 134}, {30, 122, 178}, {36, 134, 88}, {204, 62, 106},
+    {204, 70, 58}, {38, 122, 200}, {26, 128, 104}, {92, 102, 122}, {184, 96, 20}, {40, 132, 72}, {78, 104, 148},
+    {124, 86, 188}, {140, 80, 200}, {134, 98, 60}}};
+inline constexpr double settingsTileTop = .14;          // How much white the top of the tile has.
 
 // What a row of a settings page is made of, in the order of its controls.
 enum class SettingsColumns {
@@ -83,6 +92,7 @@ struct SettingsGrid {
     int lineGap;                        // Between a name and the line under it.
     int labelMin, labelMax, sliderMin, sliderValue;
     int toggle, toggleRing;             // The width of the switch's window, and the room around the switch in it.
+    int listReach;                      // How far a list goes beyond the text of the rows: its plates have room there.
     int groupGap, titleGap, noteGap, cardGap, top, bottom;
     int gutter, galleryPad, galleryCard, galleryThree, cardsMin, cardsHeight;
 };

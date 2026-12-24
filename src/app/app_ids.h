@@ -83,7 +83,7 @@ inline constexpr int pluginWidgetArrange=956;
 // Stopping one plugin, and the text of what each uses; pluginListLimit rows each.
 inline constexpr int pluginStop=960, pluginUsageText=992;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
-inline constexpr int dockIndicatorSetting=66;
+inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
 inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.

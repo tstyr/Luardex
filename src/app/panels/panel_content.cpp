@@ -54,7 +54,7 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     RECT r=item.rcItem;
     const bool selected=(item.itemState&ODS_SELECTED)!=0;
     const auto id=static_cast<int>(item.CtlID);
-    const bool notification=id==detail+40,wall=id==setting+93;
+    const bool notification=id==detail+40,wall=id==setting+93,order=id==setting+92;
     ui::fill(item.hDC,r,parent==dropdown?(dropdownGlass?paintKey:c.base):
         parent==tool&&toolType==Tool::settings?c.card:c.base);
     if(item.itemID==static_cast<UINT>(-1))return;
@@ -85,11 +85,15 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
             SendMessageW(item.hwndItem,LB_GETTEXT,item.itemID,reinterpret_cast<LPARAM>(name.data()));
             name.resize(static_cast<size_t>(length));
         }
-        glyph=Glyph::controls;
+        // The list of the modules of the top bar shows each with the sign that it has there.
+        const auto module=std::find(modules.begin(),modules.end(),name);
+        glyph=module==modules.end()?Glyph::controls:moduleGlyphs[static_cast<size_t>(module-modules.begin())];
     }
     InflateRect(&r,notification?0:-p(3),-p(3));
     const bool cardRow=selected||notification||wall;
-    if(cardRow)ui::card(item.hDC,r,p(ui::groupRadius),selected?c.hover:notification&&!lightTheme()?c.raised:c.card,
+    if(cardRow&&order)ui::card(item.hDC,r,p(ui::rowRadius),highContrast()?c.hover:settingsInset(c.card,1.3),
+        highContrast()||(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
+    else if(cardRow)ui::card(item.hDC,r,p(ui::groupRadius),selected?c.hover:notification&&!lightTheme()?c.raised:c.card,
        selected?c.focus:notification?chipEdge():CLR_INVALID);
     const int ix=r.left+p(12),iy=r.top+(height(r)-p(22))/2;
     bool thumb=false;
@@ -98,8 +102,9 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     }
     if(thumb){}
     else if(iconValue)DrawIconEx(item.hDC,ix,iy,iconValue,p(22),p(22),0,nullptr,DI_NORMAL);
+    else if(order)ui::icon(item.hDC,glyph,symbolAt(r.left+p(10),iy+p(2),p(18)),c.text);
     else ui::icon(item.hDC,glyph,symbolAt(ix,iy,p(22)),c.accent);
-    RECT headingBox{r.left+p(thumb?93:45),r.top,r.right-p(15),r.bottom};
+    RECT headingBox{r.left+p(thumb?93:order?38:45),r.top,r.right-p(15),r.bottom};
     if(secondary.empty())surfaceText(item.hDC,name,headingBox,font,c.text);
     else {
         headingBox.top+=p(notification?3:4);headingBox.bottom=headingBox.top+p(23);

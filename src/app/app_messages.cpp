@@ -304,18 +304,47 @@ LRESULT App::handlePaint(HWND hwnd) {
     EndPaint(hwnd,&drawing);return 0;
 }
 
+// The rows of a SurfaceMenu. launcher: in the sizes of the launcher, which may stand on another display.
+void App::measureMenuItem(MEASUREITEMSTRUCT& item,bool launcher) const {
+    const auto& entry=*reinterpret_cast<const SurfaceMenu::Entry*>(item.itemData);
+    const auto size=[&](int value){return launcher?lp(value):p(value);};
+    using Kind=SurfaceMenu::Entry::Kind;
+    if(entry.kind==Kind::rule){item.itemWidth=0;item.itemHeight=size(9);return;}
+    const auto face=launcher?launcherFont(entry.kind==Kind::heading?smallFont:font):entry.kind==Kind::heading?smallFont:font;
+    item.itemWidth=std::clamp(ui::textWidth(entry.title,face)+size(56),size(150),size(330));
+    item.itemHeight=size(entry.kind==Kind::heading?26:32);
+}
+
+void App::drawMenuItem(const DRAWITEMSTRUCT& item,bool launcher) const {
+    const auto& entry=*reinterpret_cast<const SurfaceMenu::Entry*>(item.itemData);
+    const auto size=[&](int value){return launcher?lp(value):p(value);};
+    const auto& c=palette();
+    auto area=item.rcItem;
+    ui::fill(item.hDC,area,c.card);
+    using Kind=SurfaceMenu::Entry::Kind;
+    if(entry.kind==Kind::rule){
+        const int middle=(area.top+area.bottom)/2;
+        ui::fill(item.hDC,{area.left+size(14),middle,area.right-size(14),middle+1},c.line);
+    }else{
+        const bool caption=entry.kind==Kind::heading,disabled=(item.itemState&(ODS_DISABLED|ODS_GRAYED))!=0;
+        InflateRect(&area,-size(4),-size(1));
+        if(!caption&&(item.itemState&ODS_SELECTED))ui::card(item.hDC,area,size(ui::controlRadius),c.hover,highContrast()?c.focus:CLR_INVALID);
+        const int mark=size(13);
+        if(entry.chosen)ui::icon(item.hDC,Glyph::check,symbolAt(area.right-size(10)-mark,area.top+(height(area)-mark)/2,mark),c.accent);
+        area.left+=size(10);area.right-=size(10)+(entry.chosen?mark+size(6):0);
+        const auto face=caption?smallFont:font;
+        surfaceText(item.hDC,entry.title,area,launcher?launcherFont(face):face,disabled?c.quiet:c.text);
+    }
+    // Windows would draw the arrow of a submenu or its own mark over this otherwise.
+    ExcludeClipRect(item.hDC,item.rcItem.left,item.rcItem.top,item.rcItem.right,item.rcItem.bottom);
+}
+
 std::optional<LRESULT> App::handleDrawItem(HWND hwnd, LPARAM l) {
     if(l){
         const auto& item=*reinterpret_cast<DRAWITEMSTRUCT*>(l);
         if(item.CtlType==ODT_MENU){
-            if(hwnd!=dock||!item.itemData)return std::nullopt;
-            const auto& c=palette();
-            auto area=item.rcItem;
-            ui::fill(item.hDC,area,c.card);
-            InflateRect(&area,-p(3),-p(2));
-            if(item.itemState&ODS_SELECTED)ui::card(item.hDC,area,p(6),c.hover);
-            area.left+=p(11);area.right-=p(8);
-            surfaceText(item.hDC,reinterpret_cast<const wchar_t*>(item.itemData),area,font,c.text);
+            if((hwnd!=dock&&hwnd!=tool)||!item.itemData)return std::nullopt;
+            drawMenuItem(item,hwnd==tool);
         }else if(item.CtlType==ODT_LISTBOX){
             if(hwnd==tool&&toolType!=Tool::settings&&item.hwndItem==toolList){
                 bufferedPaint(item.hDC,item.rcItem,[&](HDC output){
@@ -535,11 +564,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(l) {
             auto item=reinterpret_cast<MEASUREITEMSTRUCT*>(l);
             if(item->CtlType==ODT_LISTBOX){item->itemHeight=p(listItemHeight(static_cast<int>(item->CtlID)));return TRUE;}
-            if(item->CtlType==ODT_MENU&&hwnd==dock&&item->itemData){
-                const auto title=reinterpret_cast<const wchar_t*>(item->itemData);
-                item->itemWidth=std::clamp(ui::textWidth(title,font)+p(30),p(130),p(330));
-                item->itemHeight=p(33);return TRUE;
-            }
+            if(item->CtlType==ODT_MENU&&(hwnd==dock||hwnd==tool)&&item->itemData){measureMenuItem(*item,hwnd==tool);return TRUE;}
         }
         break;
     case WM_VSCROLL:
@@ -573,6 +598,17 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if((hwnd==bar&&barGlass)||(hwnd==dropdown&&dropdownGlass)||(hwnd==dock&&dockGlass)){
             SetBkColor(dc,paintKey);
             return reinterpret_cast<LRESULT>(clearBrush);
+        }
+        if(msg==WM_CTLCOLOREDIT&&hwnd==tool){
+            const auto face=toolType!=Tool::settings?launcherFieldColor():
+                settingsInset(reinterpret_cast<HWND>(l)==find?settingsPanel():palette().card);
+            SetBkColor(dc,face);SetDCBrushColor(dc,face);
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+        }
+        if(searchList){
+            const auto face=launcherBackground();
+            SetBkColor(dc,face);SetDCBrushColor(dc,face);
+            return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
         }
         SetBkColor(dc,field?palette().card:palette().base);
         return reinterpret_cast<LRESULT>(field?cardBrush:baseBrush);

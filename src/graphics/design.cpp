@@ -242,6 +242,12 @@ double contrast(COLORREF a,COLORREF b) {
     const double first=light(a),second=light(b);
     return (std::max(first,second)+.05)/(std::min(first,second)+.05);
 }
+COLORREF readable(COLORREF color,COLORREF towards,COLORREF under,double least) {
+    constexpr int steps=16;
+    for(int step=0;step<steps;++step)
+        if(const auto tried=mix(color,towards,static_cast<double>(step)/steps);contrast(tried,under)>=least)return tried;
+    return towards;
+}
 void fill(HDC dc,RECT area,COLORREF color) {
     HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&area,brush);DeleteObject(brush);
 }
@@ -342,6 +348,45 @@ void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke) {
     Gdiplus::GraphicsPath geometry;path(geometry,area,static_cast<float>(radius));
     if(background!=CLR_INVALID){Gdiplus::SolidBrush fill(color(background));graphics.FillPath(&fill,&geometry);}
     if(stroke!=CLR_INVALID){Gdiplus::Pen pen(color(stroke),1.0f);graphics.DrawPath(&pen,&geometry);}
+}
+void shadedCard(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom) {
+    if(width(area)<=1||height(area)<=1)return;
+    --area.right;--area.bottom;
+    Gdiplus::Graphics graphics(dc);graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::GraphicsPath geometry;path(geometry,area,static_cast<float>(radius));
+    // A pixel larger than the card: the brush repeats, and its first row would show at the last one.
+    const Gdiplus::LinearGradientBrush brush(Gdiplus::PointF(0,static_cast<float>(area.top)-1),
+        Gdiplus::PointF(0,static_cast<float>(area.bottom)+1),color(top),color(bottom));
+    graphics.FillPath(&brush,&geometry);
+}
+void knob(HDC dc,RECT area,COLORREF under) {
+    const int radius=height(area)/2;
+    RECT shade=area;OffsetRect(&shade,0,std::max(1,height(area)/14));
+    card(dc,shade,radius,mix(under,RGB(0,0,0),.28));
+    card(dc,area,radius,RGB(255,255,255));
+}
+COLORREF strong(COLORREF accent,COLORREF under) {
+    double h=0,s=0,l=0;
+    const double r=GetRValue(accent)/255.,g=GetGValue(accent)/255.,b=GetBValue(accent)/255.;
+    const double high=std::max({r,g,b}),low=std::min({r,g,b}),spread=high-low;
+    if(spread>0){
+        l=(high+low)/2;
+        s=spread/(1-std::abs(2*l-1));
+        h=high==r?std::fmod((g-b)/spread+6,6):high==g?(b-r)/spread+2:(r-g)/spread+4;
+    }
+    s=spread>0?std::clamp(s,.35,.7):0;
+    const auto at=[&](double light){
+        const double part=(1-std::abs(2*light-1))*s,middle=part*(1-std::abs(std::fmod(h,2)-1)),base=light-part/2;
+        const std::array<std::array<double,3>,6> sides{{{part,middle,0},{middle,part,0},{0,part,middle},{0,middle,part},{middle,0,part},{part,0,middle}}};
+        const auto& side=sides[static_cast<size_t>(std::clamp(static_cast<int>(h),0,5))];
+        const auto channel=[&](double value){return static_cast<int>(std::lround(std::clamp(value+base,0.,1.)*255));};
+        return RGB(channel(side[0]),channel(side[1]),channel(side[2]));
+    };
+    // From the middle towards what stands out from the ground: lighter on a dark one, darker on a light one.
+    const double step=contrast(RGB(255,255,255),under)>contrast(RGB(0,0,0),under)?.02:-.02;
+    double light=.42;
+    while(contrast(at(light),under)<3.2&&light>.08&&light<.92)light+=step;
+    return at(light);
 }
 void cardPart(HDC dc,RECT area,int radius,int wide,COLORREF value) {
     if(width(area)<=1||height(area)<=1||wide<=0)return;

@@ -340,34 +340,6 @@ void App::applyDockSpace() {
     dockSpaceFailed=false;
     refreshDockVisibility();
 }
-namespace {
-class DockMenu {
-    HMENU handle_{CreatePopupMenu()};
-    HBRUSH background_{};
-    std::deque<std::wstring> labels_;
-public:
-    explicit DockMenu(COLORREF color):background_(CreateSolidBrush(color)) {
-        if(!handle_||!background_)return;
-        MENUINFO style{sizeof(style)};
-        style.fMask=MIM_BACKGROUND;style.hbrBack=background_;
-        SetMenuInfo(handle_,&style);
-    }
-    ~DockMenu(){if(handle_)DestroyMenu(handle_);if(background_)DeleteObject(background_);}
-    DockMenu(const DockMenu&)=delete;
-    DockMenu& operator=(const DockMenu&)=delete;
-    HMENU get() const{return handle_;}
-    void add(UINT id,std::wstring title) {
-        if(!handle_)return;
-        const auto at=static_cast<UINT>(labels_.size());
-        auto& value=labels_.emplace_back(std::move(title));
-        MENUITEMINFOW item{sizeof(item)};
-        item.fMask=MIIM_FTYPE|MIIM_ID|MIIM_DATA|MIIM_STRING;
-        item.fType=MFT_OWNERDRAW;item.wID=id;
-        item.dwItemData=reinterpret_cast<ULONG_PTR>(value.c_str());item.dwTypeData=value.data();
-        InsertMenuItemW(handle_,at,TRUE,&item);
-    }
-};
-}
 void App::selectDock(int at) {
     closePreview();
     if(at==0){
@@ -380,7 +352,7 @@ void App::selectDock(int at) {
     auto item=dockItems[at];
     if(item.windows.empty()){launchTarget(item.exe);return;}
     if(item.windows.size()==1){activate(item.windows.front());return;}
-    DockMenu menu(palette().card);
+    SurfaceMenu menu(palette().card);
     for(size_t i=0;i<item.windows.size();++i)
         menu.add(static_cast<UINT>(1+i),windowText(item.windows[i]));
     POINT point{};GetCursorPos(&point);
@@ -399,7 +371,7 @@ void App::contextDock(int at) {
     if(--at<0||static_cast<size_t>(at)>=dockItems.size())return;
     auto item=dockItems[at];
     auto pin=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](auto& value){return equal(value,item.exe);});
-    DockMenu menu(palette().card);
+    SurfaceMenu menu(palette().card);
     menu.add(1,pin==cfg.pins.end()?L"Dock にピン留め":L"ピン留めを外す");
     menu.add(2,L"アプリを起動");
     if(item.windows.size()==1)menu.add(3,L"ウィンドウを閉じる");
@@ -625,11 +597,7 @@ void App::drawDock(HDC dc,RECT rect) {
     fill(dc,rect,dockGlass?paintKey:palette().base);
     if(!dockGlass)rounded(dc,rect,p(24),palette().line,true);
 }
-bool App::dockMotionEnabled() const {
-    BOOL animation=TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animation,0);
-    return animation&&!cfg.reduceMotion;
-}
+bool App::dockMotionEnabled() const { return animationsEnabled(); }
 void App::updateDockHover() {
     int at=-1;
     POINT point{};

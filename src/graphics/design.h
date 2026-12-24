@@ -75,8 +75,17 @@ std::vector<std::wstring> installedFaces(std::span<const wchar_t* const> preferr
 COLORREF mix(COLORREF a,COLORREF b,double amount);
 // How far apart two opaque colours are, from 1 to 21, as WCAG measures it. Text needs 4.5.
 double contrast(COLORREF a,COLORREF b);
+// The colour moved towards another one, no further than text in it needs to be read on `under`.
+COLORREF readable(COLORREF color,COLORREF towards,COLORREF under,double least=4.5);
 void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
+// A card whose colour runs from the top to the bottom.
+void shadedCard(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom);
+// The part of a slider or a switch that the hand moves: a white disc that lies a little above what is under it.
+void knob(HDC dc,RECT area,COLORREF under);
+// The colour that fills what is turned on. The accent of a dark theme is pale, for text and signs; as a surface
+// under a white knob the same hue is stronger. It keeps 3:1 with `under`.
+COLORREF strong(COLORREF accent,COLORREF under);
 void icon(HDC dc,Glyph glyph,RECT area,COLORREF color);
 // The left part, wide pixels, of a rounded surface that covers area to its edges, as a plate does.
 void cardPart(HDC dc,RECT area,int radius,int wide,COLORREF color);

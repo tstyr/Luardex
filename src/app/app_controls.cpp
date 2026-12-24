@@ -209,7 +209,8 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
                 ui::segmentPosition(motion.from,motion.to,app.motionSince(motion.start)):static_cast<double>(position());
             const auto value=static_cast<int>(std::lround(100*(at-min)/std::max<LRESULT>(1,max-min)));
             const auto track=sliderTrack(area,app.p(10),app.p(mediaTrack?5:7));
-            ui::progress(output,track,value,c,IsWindowEnabled(hwnd));
+            if(settings)app.drawSettingsSlider(output,area,track,(at-min)/std::max<LRESULT>(1,max-min),IsWindowEnabled(hwnd)!=FALSE);
+            else ui::progress(output,track,value,c,IsWindowEnabled(hwnd));
             if(GetFocus()==hwnd&&!(SendMessageW(hwnd,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS))
                 ui::card(output,{2,2,area.right-2,area.bottom-2},app.p(8),CLR_INVALID,c.focus);
         });
@@ -359,7 +360,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const auto tint=disabled?c.quiet:c.text;
     const bool sample=onSettingsBody&&page==1&&(id==setting+6||id==setting+7);
     const auto background=onSettingsBody&&!sample?c.card:
-        (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
+        (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?settingsPanel():
+        onTool&&toolType==Tool::settings?settingsGround():c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
     if(onTool&&toolType!=Tool::settings)paintLauncherUnder(dc,item.hwndItem,r);

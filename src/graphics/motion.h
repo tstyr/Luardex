@@ -17,18 +17,29 @@ inline constexpr int change = 160;  // A switch, the choice in a row, another pa
 inline constexpr int morph = 220;   // A surface that changes its size.
 inline constexpr int open = 240;    // A surface arrives.
 inline constexpr int close = 170;   // And leaves.
-inline constexpr int stage = 320;   // The whole screen changes: the full screen launcher, a folder in it.
+inline constexpr int show = 480;    // The full screen launcher arrives, row by row.
+inline constexpr int showRow = 28;  // Each row of it starts that much after the one above.
+inline constexpr int stage = 320;   // Something on the whole screen changes: a folder in the launcher.
 inline constexpr int stageOut = 200;
 
 // How far a surface travels while it arrives, in DIP, and the scale it starts from. Small, so that the eye
 // follows the content and not the frame.
 inline constexpr int rise = 8;
-inline constexpr double windowScale = .97, stageScale = 1.08, folderScale = .86;
+inline constexpr double windowScale = .97, folderScale = .86;
+// The icons of the full screen launcher come up from this far below, and sink back by less.
+inline constexpr int showRise = 144, showSink = 56;
 
 // Decelerates for longer than ease(), for movements that cover the screen.
 constexpr double settle(double progress) {
     const double left = 1.0 - std::clamp(progress, 0.0, 1.0);
     return 1.0 - left * left * left * left;
+}
+
+// How far one of `count` rows is on its way when the whole movement is at `progress`. The rows start one after
+// the other, `delay` apart as a share of the whole, take the same time and end with the movement.
+constexpr double rowProgress(double progress, int row, int count, double delay) {
+    const double waits = delay * std::max(0, count - 1), own = std::max(.05, 1.0 - waits);
+    return std::clamp((progress - delay * row) / own, 0.0, 1.0);
 }
 
 // How long a movement has been seen for, in milliseconds. One frame moves it on by a frame of a 30 Hz display at

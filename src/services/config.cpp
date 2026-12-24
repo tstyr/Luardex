@@ -101,6 +101,7 @@ Config interpret(const JsonObject& json) {
     c.saver = json.GetNamedBoolean(L"powerSaver", c.saver);
     c.reserveTop = json.GetNamedBoolean(L"reserveTop", c.reserveTop);
     c.reduceMotion = json.GetNamedBoolean(L"reduceMotion", c.reduceMotion);
+    c.remoteMotion = json.GetNamedBoolean(L"remoteMotion", c.remoteMotion);
     c.weatherBar = json.GetNamedBoolean(L"weatherBar", c.weatherBar);
     c.clockWidget = json.GetNamedBoolean(L"clockWidget", c.clockWidget);
     c.statsWidget = json.GetNamedBoolean(L"statsWidget", c.statsWidget);
@@ -183,7 +184,8 @@ std::string serialize(const Config& c) {
     text(L"face",c.face);
     json.SetNamedValue(L"widgetCorner", JsonValue::CreateNumberValue(c.widgetCorner));
     json.SetNamedValue(L"widgetOpacity", JsonValue::CreateNumberValue(c.widgetOpacity));
-    flag(L"reduceMotion", c.reduceMotion); flag(L"showMetrics", c.showMetrics); flag(L"showMedia", c.showMedia);
+    flag(L"reduceMotion", c.reduceMotion); flag(L"remoteMotion", c.remoteMotion);
+    flag(L"showMetrics", c.showMetrics); flag(L"showMedia", c.showMedia);
     flag(L"showNotifications", c.showNotifications);
     flag(L"showAdditionalClocks", c.showAdditionalClocks); flag(L"showTrayApps", c.showTrayApps);
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);

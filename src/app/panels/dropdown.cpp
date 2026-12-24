@@ -1,11 +1,20 @@
 #include "app/app.h"
 
 namespace dx {
-bool App::animationsEnabled() const {
+// Whether Windows lets programs animate what they show. Remote Desktop turns that setting of Windows off for
+// its session, whatever the user has chosen on the computer. The app then goes by a choice of its own
+// (Config::remoteMotion), which is off until the user turns it on.
+bool App::windowsMotion() const {
+    if(cfg.remoteMotion&&GetSystemMetrics(SM_REMOTESESSION))return true;
     BOOL enabled=TRUE;
     SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&enabled,0);
-    return enabled&&!cfg.reduceMotion;
+    return enabled!=FALSE;
 }
+
+// Movements of whole pages stay away from a remote session, also one that lets programs animate.
+bool App::remoteStill() const { return !cfg.remoteMotion&&GetSystemMetrics(SM_REMOTESESSION)!=0; }
+
+bool App::animationsEnabled() const { return windowsMotion()&&!cfg.reduceMotion; }
 
 RECT App::placeDropdown(int w,int h) const {
     RECT barBounds{},anchor{};

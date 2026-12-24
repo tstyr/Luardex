@@ -242,12 +242,8 @@ void App::drawLauncherScreen(HDC dc,RECT area) {
     const auto colors=palette();
     paintLauncherUnder(dc,tool,area);
     const auto chrome=launcherChrome();
-    const auto edge=highContrast()?colors.line:ui::mix(colors.base,colors.line,.65);
-    const bool focused=GetFocus()==find;
-    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
-    ui::card(dc,chrome.field,lp(ui::cardRadius+1),colors.card,highContrast()?focused?colors.focus:colors.line:
-        glow>0?ui::mix(colors.card,colors.accent,.38*glow):CLR_INVALID);
-    ui::icon(dc,Glyph::search,chrome.icon,ui::mix(colors.quiet,colors.text,glow));
+    drawLauncherField(dc,{});
+    ui::icon(dc,Glyph::search,chrome.icon,ui::readable(colors.quiet,colors.text,launcherFieldColor()));
     if(const auto caption=screenCaption();!caption.empty())
         ui::label(dc,caption,{screenContent.left+lp(16),chrome.captionTop,screenContent.right-lp(16),chrome.captionBottom},
             launcherFont(bold),colors.text,DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
@@ -255,7 +251,7 @@ void App::drawLauncherScreen(HDC dc,RECT area) {
         const auto* told=searchStatus();
         const int pad=lp(8),note=told?lp(launcher::searchStatusHeight):0;
         const auto card=screenResults(note);
-        ui::card(dc,card,lp(ui::cardRadius+4),launcherBackground(),edge);
+        ui::card(dc,card,lp(ui::cardRadius+4),launcherBackground(),launcherEdge());
         if(results.empty()){
             const auto message=!indexReady||searchWaiting()?L"検索しています…":latestSearch.empty()?L"表示できるアプリがありません":
                 L"一致する項目がありません";
@@ -263,9 +259,9 @@ void App::drawLauncherScreen(HDC dc,RECT area) {
                 launcherFont(font),colors.text);
         }
         if(told)surfaceText(dc,told,{card.left+pad+lp(13),card.bottom-pad-note,card.right-pad,card.bottom-pad},
-            launcherFont(smallFont),colors.quiet);
+            launcherFont(smallFont),launcherQuiet());
     }else if(!gridFolders.empty()&&!screenVeil){
-        ui::card(dc,screenFolder.card,lp(ui::panelRadius),launcherBackground(),edge);
+        ui::card(dc,screenFolder.card,lp(ui::panelRadius),launcherBackground(),launcherEdge());
         ui::label(dc,gridFolders.back().item.name,screenFolder.title,launcherFont(bold),colors.text,
             DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
     }
@@ -531,7 +527,7 @@ void App::releaseBackdrop() {
 // Asks for the picture in the colours of the theme as it is now. Until it is there, and where there is none,
 // the launcher has the plain colour of the theme.
 void App::requestBackdrop() {
-    const launcher::BackdropTone tone{launcherBackground(),palette().text};
+    const launcher::BackdropTone tone{palette().base,palette().text};
     // Where even the plain colour would not carry the text, a picture toned towards it would not either.
     if(!tool||!backdropWanted()||launcher::backdropContrastOn(tone,tone.base)<launcher::backdropContrast){
         const bool shown=backdropPicture.bitmap!=nullptr;
@@ -586,6 +582,7 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     backdropPicture=picture;
     backdropDc=dc;
     backdropOld=SelectObject(dc,picture.bitmap);
+    if(find)InvalidateRect(find,nullptr,TRUE); // The field takes its colour from the picture.
     RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|(fade?RDW_UPDATENOW:0));
     if(!fade)return;
     GdiFlush();
@@ -607,7 +604,8 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
     if(!(stamp==screenTileStamp)){clearScreenTiles();screenTileStamp=stamp;}
     screenTileReach=std::max(screenTileReach,gridPages.perPage());
     auto found=screenTiles.find(entry.target);
-    if(found!=screenTiles.end()&&(found->second.item.name!=entry.name||found->second.item.kind!=entry.kind)){
+    const auto face=entry.kind==AppKind::folder?launcherFolderFace():CLR_INVALID;
+    if(found!=screenTiles.end()&&(found->second.item.name!=entry.name||found->second.item.kind!=entry.kind||found->second.face!=face)){
         DeleteObject(found->second.bitmap);
         screenTiles.erase(found);
         found=screenTiles.end();
@@ -631,7 +629,7 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
         return nullptr;
     }
     const bool sharp=sharpImage&&entry.target==sharpTarget;
-    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp,++screenTileUse}).first;
+    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp,++screenTileUse,face}).first;
     // The icons that are kept are too small for this size: a larger one replaces the picture when it is there.
     if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&sharpAsked.insert(entry.target).second){
         sharpIcons.attach(bar,sharpIconsReady);
@@ -879,7 +877,7 @@ std::optional<App::ScreenPicture> App::screenPicture(int sheet) {
             return ui::paintTransparent(pixels,wide,tall,[&](HDC dc,COLORREF){
                 const auto colors=palette();
                 const auto moved=[&](RECT box){OffsetRect(&box,-card.left,-card.top);return box;};
-                ui::card(dc,{0,0,wide,tall},lp(ui::panelRadius),launcherBackground(),highContrast()?colors.line:ui::mix(colors.base,colors.line,.65));
+                ui::card(dc,{0,0,wide,tall},lp(ui::panelRadius),launcherBackground(),launcherEdge());
                 ui::label(dc,gridFolders.back().item.name,moved(screenFolder.title),launcherFont(bold),colors.text,
                     DT_CENTER|DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
                 auto back=moved(screenFolder.back);
@@ -1041,6 +1039,32 @@ void App::releaseGridPages(int moved,double speed) {
 
 // ---- One content that makes way for another: a folder that opens or closes, the launcher that arrives ----
 
+// The page that is about to arrive, a picture for each row. False where one of them cannot be made.
+bool App::addScreenRows() {
+    auto& swap=screenSwap;
+    const int sheet=gridOffset,tall=gridPages.cellHeight;
+    const auto held=static_cast<int>(gridPages.last(sheet)-gridPages.first(sheet));
+    for(int row=0;row*gridPages.columns<held;++row){
+        RECT area=gridPages.grid;
+        area.top+=row*tall;area.bottom=area.top+tall;
+        const int layer=screenStage.add(width(area),height(area),[this,sheet,row,tall](HDC,DWORD* pixels,int wide,int high){
+            std::fill_n(pixels,static_cast<size_t>(wide)*high,DWORD{0});
+            if(paintScreenTiles(pixels,wide,high,sheet,{0,-row*tall},false))return true;
+            return ui::paintTransparent(pixels,wide,high,[&](HDC dc,COLORREF){
+                const auto first=gridPages.first(sheet)+static_cast<size_t>(row)*gridPages.columns;
+                for(auto item=first;item<std::min(gridPages.last(sheet),first+gridPages.columns)&&item<gridMatches.size();++item){
+                    auto bounds=gridPages.bounds(item);
+                    OffsetRect(&bounds,0,-row*tall);
+                    drawScreenContent(dc,gridMatches[item],bounds,0);
+                }
+            });
+        },{static_cast<double>(area.left),static_cast<double>(area.top+swap.lift),1,1,0});
+        if(layer<0)return false;
+        swap.rows.push_back({layer,area});
+    }
+    return !swap.rows.empty();
+}
+
 // Before the change: keeps a picture of what is there, and hides the real content until the movement ends.
 bool App::leaveScreenContent(bool keep) {
     if(!launcherScreen())return false;
@@ -1065,13 +1089,16 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     if(!screenSwap.prepared)return;
     auto& swap=screenSwap;
     swap.prepared=false;
-    if(const auto picture=arrive?screenPicture(gridOffset):std::nullopt){
+    // What comes up from below does so row by row.
+    if(arrive&&swap.lift&&!appSearch&&gridFolders.empty()&&!gridMatches.empty()){
+        if(!addScreenRows()){endScreenSwap(true);return;}
+    }else if(const auto picture=arrive?screenPicture(gridOffset):std::nullopt){
         swap.inArea=picture->area;
         ui::MotionStage::Pose start{static_cast<double>(picture->area.left),static_cast<double>(picture->area.top)};
         start.opacity=0;
         swap.in=screenStage.add(width(picture->area),height(picture->area),picture->paint,start);
     }
-    if(swap.in<0&&swap.out<0){endScreenSwap(true);return;}
+    if(swap.in<0&&swap.out<0&&swap.rows.empty()){endScreenSwap(true);return;}
     swap.outScale=outScale;swap.inScale=inScale;
     RECT whole{};GetClientRect(tool,&whole);
     swap.focus=focus.value_or(POINT{width(whole)/2,height(whole)/2});
@@ -1095,8 +1122,21 @@ bool App::placeScreenSwap(double progress) {
         pose.anchorY=std::clamp(static_cast<double>(swap.focus.y-area.top)/std::max(1,static_cast<int>(height(area))),0.,1.);
         return pose;
     };
-    if(swap.out>=0&&!screenStage.place(swap.out,pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown)))return false;
+    if(swap.out>=0){
+        auto leaving=pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown);
+        // Down as it came up: slowly at first, and it is gone before it has gone far.
+        leaving.y+=swap.lift*progress*progress;
+        if(!screenStage.place(swap.out,leaving))return false;
+    }
     if(swap.in>=0&&!screenStage.place(swap.in,pose(swap.inArea,std::lerp(swap.inScale,1.,moved),shown)))return false;
+    const int count=static_cast<int>(swap.rows.size());
+    for(int row=0;row<count;++row){
+        const auto& [layer,area]=swap.rows[static_cast<size_t>(row)];
+        const double own=ui::motion::rowProgress(progress,row,count,static_cast<double>(ui::motion::showRow)/swap.duration);
+        ui::MotionStage::Pose at{static_cast<double>(area.left),area.top+swap.lift*(1-ui::ease(own)),1,1,
+            ui::ease(std::min(1.,own*1.8))};
+        if(!screenStage.place(layer,at))return false;
+    }
     return true;
 }
 
@@ -1151,13 +1191,14 @@ void App::stopScreenMotion(bool repaint) {
     screenStage.close();
 }
 
-// The launcher arrives: its page comes closer while the window lets the picture behind it through. When it
-// leaves, the page goes on towards the eye and nothing takes its place.
+// The launcher arrives: the rows of its page come up from below, one after the other, while the window fades in
+// around them. When it leaves, the page sinks and nothing takes its place.
 void App::startScreenShow() {
     stopScreenMotion(false);
     if(!leaveScreenContent(toolClosing))return;
-    if(toolClosing)enterScreenContent(ui::motion::stageScale,1,std::nullopt,ui::motion::stageOut,false);
-    else enterScreenContent(1,ui::motion::stageScale,std::nullopt,ui::motion::stage);
+    screenSwap.lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
+    if(toolClosing)enterScreenContent(1,1,std::nullopt,ui::motion::stageOut,false);
+    else enterScreenContent(1,1,std::nullopt,ui::motion::show);
 }
 
 // ---- Input ----

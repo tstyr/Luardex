@@ -73,8 +73,50 @@ LRESULT CALLBACK App::gridScrollSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
+// One colour for the whole picture behind the launcher, or that of the theme where there is none.
+COLORREF App::launcherPictureTone() const {
+    if(!launcherScreen()||!backdropPicture.pixels)return palette().base;
+    constexpr int across=8,down=5;
+    int r=0,g=0,b=0;
+    for(int row=0;row<down;++row)for(int column=0;column<across;++column){
+        const auto x=static_cast<size_t>(backdropPicture.size.cx)*(2*column+1)/(2*across);
+        const auto y=static_cast<size_t>(backdropPicture.size.cy)*(2*row+1)/(2*down);
+        const auto pixel=backdropPicture.pixels[y*static_cast<size_t>(backdropPicture.size.cx)+x];
+        r+=pixel>>16&255;g+=pixel>>8&255;b+=pixel&255;
+    }
+    constexpr int count=across*down;
+    return RGB(r/count,g/count,b/count);
+}
+
+// What the content lies on where it does not lie on the picture itself: the window, or a card on the picture.
 COLORREF App::launcherBackground() const {
-    return palette().base;
+    const auto colors=palette();
+    if(highContrast()||!launcherScreen()||!backdropPicture.pixels)return colors.base;
+    const auto under=launcherPictureTone();
+    return launcher::backdropReadable(backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::cardBaseLight):
+        ui::mix(ui::mix(under,colors.base,launcher::cardBase),colors.text,launcher::cardTint));
+}
+
+// The tile that holds the small icons of a folder.
+COLORREF App::launcherFolderFace() const {
+    const auto colors=palette();
+    if(highContrast())return colors.card;
+    const bool onPicture=launcherScreen()&&gridFolders.empty()&&!searchVisible()&&backdropPicture.pixels;
+    if(!onPicture)return ui::mix(launcherBackground(),colors.text,.07);
+    const auto under=launcherPictureTone();
+    return lightTheme()?ui::mix(under,RGB(255,255,255),.6):ui::mix(under,colors.text,.12);
+}
+
+// The edge of such a card or window, which only helps where the two sides are alike.
+COLORREF App::launcherEdge() const {
+    const auto colors=palette();
+    return highContrast()?colors.line:ui::mix(launcherBackground(),colors.text,.08);
+}
+
+// Secondary text and signs on it.
+COLORREF App::launcherQuiet() const {
+    const auto colors=palette();
+    return ui::readable(colors.quiet,colors.text,launcherBackground());
 }
 
 // The plate under the pointer (level 1) or under a press (level 2), on top of what lies beneath it. The
@@ -87,9 +129,7 @@ COLORREF App::launcherFace(COLORREF under,double level) const {
 }
 
 bool App::gridMotionEnabled() const {
-    BOOL animations=TRUE;
-    SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
-    return animations&&cfg.launcherMotion&&!cfg.reduceMotion&&!safe&&!cfg.saver&&!GetSystemMetrics(SM_REMOTESESSION);
+    return animationsEnabled()&&cfg.launcherMotion&&!safe&&!cfg.saver&&!remoteStill();
 }
 
 // The level of a control on the way to target. Without motion it is the target itself.
@@ -350,9 +390,10 @@ void App::positionLauncherHeader() {
     const auto scope=!gridFolders.empty()?gridFolders.back().item.name:
         gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
     const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
+    const bool plain=!searchVisible()&&(!launcherScreen()||latestSearch.empty()); // There both buttons share a place.
     SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
-    placeIn(gridOptionsId,chrome.options,!searchVisible());
+    placeIn(gridOptionsId,chrome.options,plain);
     placeIn(gridModeId,chrome.mode,!searchVisible());
     placeIn(setting+98,chrome.mode);
     const auto mode=cfg.launcherList?gridTip:listTip;
@@ -971,27 +1012,24 @@ void App::launcherCommand(int id) {
         gridOffset=0;filterGrid();return;
     }
     if(id!=gridOptionsId)return;
-    const auto menu=CreatePopupMenu();
+    SurfaceMenu menu(palette().card);
     if(!menu)return;
     // One menu holds the order and what to show. The second does not apply inside a folder.
     constexpr UINT orderId=1,filterId=11;
-    AppendMenuW(menu,MF_STRING|MF_DISABLED,0,L"並び順");
-    for(size_t i=0;i<orders.size();++i)AppendMenuW(menu,MF_STRING,orderId+i,orders[i]);
-    CheckMenuRadioItem(menu,orderId,orderId+static_cast<UINT>(orders.size())-1,
-        orderId+static_cast<UINT>(gridOrder),MF_BYCOMMAND);
+    menu.heading(L"並び順");
+    for(size_t i=0;i<orders.size();++i)
+        menu.option(orderId+static_cast<UINT>(i),orders[i],i==static_cast<size_t>(gridOrder));
     if(gridFolders.empty()){
-        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(menu,MF_STRING|MF_DISABLED,0,L"表示する項目");
-        for(size_t i=0;i<filters.size();++i)AppendMenuW(menu,MF_STRING,filterId+i,filters[i]);
-        CheckMenuRadioItem(menu,filterId,filterId+static_cast<UINT>(filters.size())-1,
-            filterId+static_cast<UINT>(gridFilter),MF_BYCOMMAND);
+        menu.rule();
+        menu.heading(L"表示する項目");
+        for(size_t i=0;i<filters.size();++i)
+            menu.option(filterId+static_cast<UINT>(i),filters[i],i==static_cast<size_t>(gridFilter));
     }
     RECT anchor{};GetWindowRect(GetDlgItem(tool,id),&anchor);
     gridMenuOpen=true;
-    const auto command=static_cast<UINT>(TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,
-        anchor.right,anchor.bottom,0,tool,nullptr));
+    const auto command=static_cast<UINT>(TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTALIGN,
+        anchor.right,anchor.bottom+lp(6),0,tool,nullptr));
     gridMenuOpen=false;
-    DestroyMenu(menu);
     if(!command||!tool||toolType!=Tool::apps)return;
     if(command>=filterId)gridFilter=static_cast<launcher::Filter>(command-filterId);
     else gridOrder=static_cast<launcher::Order>(command-orderId);
@@ -1073,7 +1111,7 @@ void App::drawGridItem(const DRAWITEMSTRUCT& item,double level) {
         }
         if(date[0])title.bottom=bounds.top+height(bounds)/2+lp(3);
         surfaceText(dc,entry.name,title,launcherFont(font),colors.text);
-        if(date[0])surfaceText(dc,date,{title.left,title.bottom-lp(2),title.right,bounds.bottom-lp(4)},launcherFont(smallFont),colors.quiet);
+        if(date[0])surfaceText(dc,date,{title.left,title.bottom-lp(2),title.right,bounds.bottom-lp(4)},launcherFont(smallFont),launcherQuiet());
     }else{
         const int labelTop=iconArea.bottom+lp(6);
         ui::label(dc,entry.name,{lp(6),labelTop,bounds.right-lp(6),std::min(bounds.bottom-lp(2),static_cast<LONG>(labelTop+lp(36)))},
@@ -1109,7 +1147,7 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
         // In the window four small icons; on the whole screen up to nine on a rounded tile of the size of an icon.
         const bool wide=launcherScreen();
         const int across=wide?3:2;
-        ui::card(dc,iconArea,wide?size*2/9:lp(10),colors.card);
+        ui::card(dc,iconArea,wide?size*2/9:lp(10),launcherFolderFace());
         const auto children=gridFolderIcons.find(entry.target);
         if(children==gridFolderIcons.end()||children->second.empty()){
             auto glyph=iconArea;InflateRect(&glyph,-size/5,-size/5);
@@ -1125,18 +1163,50 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
     }else paintIcon(entry.target,iconArea);
 }
 
+// The colour of the search field and of everything in it. It is one tone of what lies behind the field, so that
+// the text box in it, which can only have a plain colour, has no edges of its own.
+COLORREF App::launcherFieldColor() const {
+    const auto colors=palette();
+    if(highContrast())return colors.card;
+    const auto plain=ui::mix(colors.base,colors.text,launcher::fieldTint);
+    if(!launcherScreen()||!backdropPicture.pixels)return plain;
+    const auto field=launcherChrome().field;
+    constexpr int across=7,down=3;
+    int r=0,g=0,b=0;
+    for(int row=0;row<down;++row)for(int column=0;column<across;++column){
+        const int x=field.left+width(field)*(2*column+1)/(2*across),y=field.top+height(field)*(2*row+1)/(2*down);
+        if(x<0||y<0||x>=backdropPicture.size.cx||y>=backdropPicture.size.cy)return plain;
+        const auto pixel=backdropPicture.pixels[static_cast<size_t>(y)*backdropPicture.size.cx+x];
+        r+=pixel>>16&255;g+=pixel>>8&255;b+=pixel&255;
+    }
+    constexpr int count=across*down;
+    const COLORREF under=RGB(r/count,g/count,b/count);
+    return launcher::backdropReadable(backdropTone,lightTheme()?ui::mix(under,RGB(255,255,255),launcher::fieldTintLight):
+        ui::mix(under,colors.text,launcher::fieldTint));
+}
+
+// The field is a part of the surface behind it, a little brighter, and has no frame. origin: where the drawing
+// starts in the window, for the buttons that stand in the field and draw the piece of it that they cover.
+void App::drawLauncherField(HDC dc,POINT origin) {
+    const auto colors=palette();
+    auto field=launcherChrome().field;
+    OffsetRect(&field,-origin.x,-origin.y);
+    const bool focused=GetFocus()==find;
+    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
+    const auto face=launcherFieldColor();
+    // High contrast always has a frame. Elsewhere the caret shows where the text goes, and the edge only helps.
+    ui::card(dc,field,height(field)/2,face,highContrast()?focused?colors.focus:colors.line:
+        ui::mix(face,colors.text,.05+.09*glow));
+}
+
 void App::drawLauncher(HDC dc,RECT area) {
     if(launcherScreen()){drawLauncherScreen(dc,area);return;}
     const auto colors=palette();
     ui::fill(dc,area,launcherBackground());
     const auto chrome=launcherChrome();
     const int left=lp(launcher::inset),right=area.right-left;
-    const bool focused=GetFocus()==find;
-    // The field is a surface, not a box: only the focus gives it an edge. High contrast always does.
-    const double glow=find?launcherLevel(find,focused?launcher::hoverLevel:launcher::restLevel):0;
-    ui::card(dc,chrome.field,lp(ui::cardRadius+1),colors.card,highContrast()?focused?colors.focus:colors.line:
-        glow>0?ui::mix(colors.card,colors.accent,.38*glow):CLR_INVALID);
-    ui::icon(dc,Glyph::search,chrome.icon,ui::mix(colors.quiet,colors.text,glow));
+    drawLauncherField(dc,{});
+    ui::icon(dc,Glyph::search,chrome.icon,ui::readable(colors.quiet,colors.text,launcherFieldColor()));
     if(const auto caption=launcherCaption();toolType==Tool::apps&&!caption.empty())
         surfaceText(dc,caption,{left+lp(4),chrome.captionTop,right,chrome.captionBottom},launcherFont(bold),colors.text);
     if(searchVisible()){
@@ -1146,8 +1216,8 @@ void App::drawLauncher(HDC dc,RECT area) {
                 L"一致する項目がありません";
             surfaceText(dc,message,{left+lp(13),chrome.listTop,right,chrome.listTop+lp(launcher::searchRowHeight)},launcherFont(font),colors.text);
         }
-        if(const auto* told=searchStatus())surfaceText(dc,told,line,launcherFont(smallFont),colors.quiet);
+        if(const auto* told=searchStatus())surfaceText(dc,told,line,launcherFont(smallFont),launcherQuiet());
     }
-    ui::card(dc,area,lp(ui::panelRadius),CLR_INVALID,highContrast()?colors.line:ui::mix(colors.base,colors.line,.65));
+    ui::card(dc,area,lp(ui::panelRadius),CLR_INVALID,launcherEdge());
 }
 }

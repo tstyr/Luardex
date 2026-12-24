@@ -119,8 +119,20 @@ void ends() {
     }
     require(motion::settle(0) == 0 && motion::settle(1) == 1 && motion::settle(.5) > ease(.5), "settles longer");
     require(motion::press < motion::hover && motion::hover < motion::change && motion::change < motion::open &&
-        motion::open < motion::stage && motion::close < motion::open && motion::stageOut < motion::stage,
+        motion::open < motion::stage && motion::close < motion::open && motion::stageOut < motion::stage &&
+        motion::stageOut < motion::show,
         "often is short, leaving is quicker");
+    // The rows of the launcher: one after the other, all of them there at the end.
+    constexpr double delay = static_cast<double>(motion::showRow) / motion::show;
+    for (const int count : {1, 2, 5}) {
+        for (int row = 0; row < count; ++row) {
+            require(motion::rowProgress(0, row, count, delay) == 0 && motion::rowProgress(1, row, count, delay) > .999,
+                "a row starts below and ends in its place");
+            require(row == 0 || motion::rowProgress(.4, row, count, delay) < motion::rowProgress(.4, row - 1, count, delay),
+                "a row follows the one above");
+        }
+    }
+    require(motion::rowProgress(.5, 9, 10, .2) >= 0 && motion::rowProgress(1, 9, 10, .2) <= 1, "too many rows stay within bounds");
 }
 
 void pixels() {
@@ -147,6 +159,15 @@ void colours() {
         }
     }
     require(std::abs(contrast(RGB(0, 0, 0), RGB(255, 255, 255)) - 21) < .01, "black on white");
+    // What is turned on is told from its card, and a white knob from it, in every accent.
+    for (const auto accent : {night.accent, RGB(143, 201, 199), RGB(238, 200, 137), RGB(196, 188, 246), RGB(200, 200, 200), RGB(20, 20, 90)}) {
+        const auto fill = strong(accent, night.card);
+        require(contrast(fill, night.card) >= 3 && contrast(RGB(255, 255, 255), fill) >= 3, "a switch that is on, in a dark theme");
+        require(contrast(strong(accent, day.card), day.card) >= 3, "a switch that is on, in a light theme");
+    }
+    require(readable(night.quiet, night.text, night.card) == night.quiet, "a colour that can be read stays as it is");
+    const auto under = mix(night.card, night.text, .3);
+    require(contrast(readable(night.quiet, night.text, under), under) >= 4.5, "and moves only as far as it has to otherwise");
     require(innerRadius(panelRadius, space::m) == cardRadius && innerRadius(8, 20) == 4, "nested corners share a centre");
     for (const int gap : {space::xs, space::s, space::m, space::l, space::xl, space::xxl, space::huge})
         require(gap % 4 == 0, "distances are steps of four");

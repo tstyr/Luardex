@@ -241,6 +241,7 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         change.rebuild=updateSettingsSelection({{8,!cfg.systemTheme&&cfg.light},{9,!cfg.systemTheme&&!cfg.light},{57,cfg.systemTheme}});
         break;
     case 10:cfg.reduceMotion=!cfg.reduceMotion;change.changed=true;break;
+    case remoteMotionSetting:cfg.remoteMotion=!cfg.remoteMotion;change.changed=true;break;
     case appearanceScaleChoice:{
         std::vector<int> values(scaleChoices.begin(),scaleChoices.end());
         const auto current=std::lower_bound(values.begin(),values.end(),cfg.uiScale);
@@ -300,8 +301,15 @@ void App::selectSettingChoice(int optionIndex) {
     }
     const bool changed=optionIndex!=popup.selected;
     auto value=std::move(popup.options[optionIndex]);
+    const auto field=popup.anchor;
     closeSettingChoices(true);
     if(!changed)return;
+    if(id>=pluginValue&&pluginEditDefinition&&id-pluginValue<static_cast<int>(pluginEditDefinition->fields.size())){
+        // One of a plugin's own settings. It is read from here and saved with the others of the plugin.
+        SetWindowTextW(field,value.label.c_str());
+        InvalidateRect(field,nullptr,FALSE);
+        return;
+    }
     switch(id){
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
@@ -363,14 +371,13 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
     case 15:{
         const auto orderList=toolList;
         if(!orderList)return true;
-        HMENU menu=CreatePopupMenu();
+        SurfaceMenu menu(palette().card);
         if(!menu){log(L"Could not create the module menu");return true;}
         for(int i=1;i<=9;++i)
             if(i!=retiredWallpaperModule&&std::find(cfg.modules.begin(),cfg.modules.end(),i)==cfg.modules.end())
-                AppendMenuW(menu,MF_STRING,i,modules[i-1]);
+                menu.add(static_cast<UINT>(i),modules[i-1]);
         POINT cursor{};GetCursorPos(&cursor);
-        int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,tool,nullptr);
-        DestroyMenu(menu);
+        int choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,cursor.x,cursor.y,0,tool,nullptr);
         if(choice&&toolList==orderList){
             const auto row=SendMessageW(orderList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[choice-1]));
             if(row<0){log(L"Could not add the row to the module list");return true;}

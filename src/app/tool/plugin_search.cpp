@@ -74,11 +74,12 @@ LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,U
         const auto dc=message==WM_PAINT?BeginPaint(hwnd,&ps):reinterpret_cast<HDC>(w);
         const auto colors=app.palette();
         const auto paint=[&](HDC output){
-            ui::fill(output,area,colors.card);
+            const auto face=app.launcherFieldColor();
+            ui::fill(output,area,face);
             // Keep space for the EDIT caret when the field has the keyboard focus.
             RECT text=area;
             text.left+=app.lp(2);
-            surfaceText(output,cue,text,app.launcherFont(app.font),colors.quiet);
+            surfaceText(output,cue,text,app.launcherFont(app.font),ui::readable(colors.quiet,colors.text,face));
         };
         if(message==WM_PAINT){bufferedPaint(dc,ps.rcPaint,paint);EndPaint(hwnd,&ps);}
         else paint(dc);

@@ -228,9 +228,10 @@ void App::animateTool() {
     }
 }
 
-// Motion of the whole window or page. Over Remote Desktop and in safe mode every change is immediate.
+// Motion of the whole window or page. In safe mode, and over Remote Desktop unless the user has asked for it,
+// every change is immediate.
 bool App::settingsMotion() const {
-    return animationsEnabled()&&!safe&&!GetSystemMetrics(SM_REMOTESESSION);
+    return animationsEnabled()&&!safe&&!remoteStill();
 }
 
 void App::startLauncherMotion() {
@@ -249,7 +250,7 @@ void App::animateLauncher() {
     if(!launcherStarted)return;
     const double age=launcherStarted->age(std::chrono::steady_clock::now());
     // What covers the screen gets more time than a window (graphics/motion.h).
-    const double duration=(launcherScreen()?toolClosing?ui::motion::stageOut:ui::motion::stage:
+    const double duration=(launcherScreen()?toolClosing?ui::motion::stageOut:ui::motion::show:
         toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
     const double progress=age*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
@@ -285,8 +286,7 @@ void App::presentLauncher() {
 // 0 removes the image as soon as the new look is painted, so it appears in one frame, not in parts.
 void App::beginToolFade(int duration) {
     if(!tool||toolType!=Tool::settings||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
-    BOOL animations=TRUE;SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION,0,&animations,0);
-    if(!animations||cfg.reduceMotion)duration=0;
+    if(!animationsEnabled())duration=0;
     toolFadeArea={}; // Whoever changes only a part says so afterwards.
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
     if(!toolFade.capture(tool,p(ui::panelRadius))||!toolFade.show(1)){
@@ -442,16 +442,20 @@ void App::buildTool() {
 void App::drawTool(HDC dc,RECT rect) {
     const auto& c=palette();
     if(toolType!=Tool::settings){drawLauncher(dc,rect);return;}
-    ui::fill(dc,rect,c.base);
+    const auto ground=settingsGround(),panelFace=settingsPanel();
+    ui::fill(dc,rect,ground);
     namespace frame=ui::settingsFrame;
-    const int sidebar=p(frame::sidebar),header=p(frame::header);
-    ui::fill(dc,{0,0,sidebar,rect.bottom},c.sidebar);
-    ui::fill(dc,{sidebar,p(1),sidebar+1,rect.bottom-p(1)},c.line);
+    const int sidebar=p(frame::sidebar),header=p(frame::header),inset=p(frame::panelInset);
+    // The list of pages lies on a panel of its own, whose corners follow those of the window.
+    ui::card(dc,{inset,inset,inset+p(frame::panelWidth),rect.bottom-inset},ui::innerRadius(p(ui::panelRadius),inset),
+        panelFace,highContrast()?c.line:ui::mix(panelFace,c.text,lightTheme()?.05:.06));
     drawSettingsEdit(dc,find,c);
-    // The title stands over the names in the cards below it.
+    // The title and its sign stand in the column of the cards below them.
     const auto column=ui::settingsColumn(sidebar,rect.right,p(frame::margin),p(frame::contentWidest));
-    const int left=column.left+p(ui::space::l),right=column.left+column.width;
-    surfaceText(dc,pages[page],{left,p(20),std::min(right,static_cast<int>(rect.right)-p(48)),p(54)},hero,c.text);
+    const int tile=p(frame::titleTile),right=column.left+column.width;
+    drawSettingsTile(dc,symbolAt(column.left,p(24),tile),page,p(12),p(frame::titleGlyph));
+    const int left=column.left+tile+p(ui::space::m);
+    surfaceText(dc,pages[page],{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
     constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{
         L"設定を保存、復元、初期化します。",L"表面の素材と表示の密度を調整します。",L"カプセルに表示する情報を整理します。",
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
@@ -460,9 +464,9 @@ void App::drawTool(HDC dc,RECT rect) {
         L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。",
         L"動き、部品、見た目を確かめる開発用の機能です。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
-    surfaceText(dc,descriptions[page],{left,p(56),right,p(76)},smallFont,c.quiet);
-    if(settingsBody.scroll>0)ui::fill(dc,{sidebar+1,header-1,rect.right,header},c.line);
-    ui::card(dc,rect,p(ui::panelRadius),CLR_INVALID,c.line);
+    surfaceText(dc,descriptions[page],{left,p(53),right,p(73)},smallFont,c.quiet);
+    if(settingsBody.scroll>0)ui::fill(dc,{sidebar+1,header-1,rect.right,header},highContrast()?c.line:ui::mix(ground,c.text,.1));
+    ui::card(dc,rect,p(ui::panelRadius),CLR_INVALID,highContrast()?c.line:ui::mix(ground,c.text,.12));
 }
 
 HFONT App::launcherFont(HFONT normal) const {
@@ -531,23 +535,27 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
         // The card of a folder that opens or closes is a picture above the window, with this button on it.
         if(id==gridBackId&&launcherScreen()&&screenVeil)return true;
-        if(id==gridClearId)ui::fill(dc,paint.rect,c.card); // It lies on the search field.
+        // On the search field: the button that clears it, and on the whole screen the order as well.
+        const bool inField=id==gridClearId||(launcherScreen()&&id==gridOptionsId);
+        if(inField){
+            POINT origin{};
+            MapWindowPoints(paint.window,tool,&origin,1);
+            drawLauncherField(dc,origin);
+        }
         const double level=launcherLevel(paint.window,isHover||pressed?launcher::hoverLevel:launcher::restLevel);
-        // On the picture of the wallpaper the button beside the field is a surface like the field.
-        const bool plate=launcherScreen()&&id==gridOptionsId;
-        if(plate)ui::card(dc,cardBox,lp(9),c.card,highContrast()?c.line:CLR_INVALID);
-        const auto under=id==gridClearId||plate?c.card:launcherUnderColor(paint.window);
-        if(level>0||focused)ui::card(dc,cardBox,lp(9),level>0?launcherFace(under,level):CLR_INVALID,
+        const auto under=inField?launcherFieldColor():launcherUnderColor(paint.window);
+        if(level>0||focused)ui::card(dc,cardBox,inField?height(cardBox)/2:lp(9),level>0?launcherFace(under,level):CLR_INVALID,
             focused?c.focus:CLR_INVALID);
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
             cfg.launcherList?Glyph::grid:Glyph::list;
         // The accent says that the list is narrowed or reordered.
         const bool active=id==gridOptionsId&&(gridFilter!=launcher::Filter::all||gridOrder!=launcher::Order::name);
-        paint.centered(glyph,lp(id==gridClearId?14:17),active?c.accent:tint);return true;
+        paint.centered(glyph,lp(id==gridClearId?12:inField?16:17),active?ui::readable(c.accent,c.text,under,3):
+            inField&&level<=0?ui::readable(c.quiet,c.text,under):tint);return true;
     }
     if(id==setting+98){
         const auto size=[&](int value){return toolType==Tool::settings?p(value):lp(value);};
-        if(isHover||pressed||focused)ui::card(dc,cardBox,size(8),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        if(isHover||pressed||focused)ui::card(dc,cardBox,height(cardBox)/2,isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
         paint.centered(Glyph::close,size(17),tint);return true;
     }
     return false;
