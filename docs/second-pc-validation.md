@@ -1,5 +1,7 @@
 # 別の Windows 11 PC での確認
 
+ソースからビルドして、別の PC でも同じ結果になるかを確かめる手順です。ビルド済みの版で画面と操作を確かめるときは、[Windows 11 での確認手順](windows11-check.md) を使います。
+
 共同開発者は検証対象のコミットと手元の `git rev-parse HEAD` を揃えます。OS ビルド、GPU、表示倍率、解像度、Hz、画面数、接続方式を PR に記録します。 [Issue #1](https://github.com/tstyr/DesktopExtension/issues/1) · [開発ガイド](../CONTRIBUTING.md)
 
 1. [開発ガイド](../CONTRIBUTING.md#環境と初回ビルド) のツールを用意します。PowerShell で、クローンしたリポジトリのルートから以下を実行します。

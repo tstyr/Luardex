@@ -13,7 +13,7 @@
 
 ## 実機での確認
 
-コードを変えずに進められます。1 台の Windows 11 で、上から順に行うと準備が無駄になりません。
+コードを変えずに進められます。操作と合格の目安は、同じ番号で [Windows 11 での確認手順](windows11-check.md) にまとめています。1 台の Windows 11 で、上から順に行うと準備が無駄になりません。
 
 | 順 | 確かめること | Issue |
 | --- | --- | --- |
@@ -27,7 +27,7 @@
 | 8 | プラグインのパネル、ウィジェット、検索の候補 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#271](https://github.com/tstyr/Luardex/issues/271) |
 | 9 | 待機時の PWS と CPU、カプセルのフレーム間隔。サインイン直後の起動の時間（診断ログの `Input answered`） | [#2](https://github.com/tstyr/Luardex/issues/2) |
 
-結果には、Windows のビルド番号、表示倍率、リフレッシュ レート、画面の数、使った版（配布 ZIP かコミット）を添えます。 [実機検証の例](alpha4-validation.md)
+結果には、Windows のビルド番号、表示倍率、リフレッシュ レート、画面の数、使った版（配布 ZIP かコミット）を添えます。 [結果の用紙](windows11-check.md#結果の用紙) · [実機検証の例](alpha4-validation.md)
 
 ## ベータまでに直すもの
 
