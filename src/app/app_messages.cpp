@@ -823,7 +823,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case startedDue:
         // From before the program loaded to the first message after init(): only now does it answer.
         if(hwnd!=bar)return 0;
-        if(startPriority&&!startPriority->end())log(L"Start-up priority could not be lowered: "+std::to_wstring(GetLastError()));
+        endStartPriority();
         if(const auto age=processAge())log(L"Input answered "+std::to_wstring(age->first)+L" ms after the process started; processor time "+
             std::to_wstring(age->second)+L" ms");
         return 0;

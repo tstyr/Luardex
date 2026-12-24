@@ -82,7 +82,10 @@ void App::init() {
     if(showSettings)showTool(Tool::settings);
     if(!initialRoute.empty())openRoute(routeNumber(initialRoute));
     initialized=true;
-    PostMessageW(bar,startedDue,0,0);
+    if(!PostMessageW(bar,startedDue,0,0)){
+        log(L"End of the start not announced: "+std::to_wstring(GetLastError()));
+        endStartPriority();
+    }
     // Posted, so that the signal also shows that the message loop runs.
     if(!healthToken.empty())PostMessageW(bar,healthDue,0,0);
     scheduleUpdateCheck();
@@ -94,9 +97,14 @@ void App::saveDirtyConfig() {
     if(cfg.save(settingsUnread))dirtyConfig=false; else log(L"Settings save failed");
 }
 
+void App::endStartPriority() {
+    if(startPriority&&!startPriority->end())log(L"Start-up priority could not be lowered: "+std::to_wstring(GetLastError()));
+}
+
 void App::shutdown() {
     if(exiting)return;
     exiting=true;
+    endStartPriority(); // Asked to end during the start.
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
     removeUpdateNotice();

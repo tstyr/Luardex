@@ -58,7 +58,7 @@
 
 ## リソース監査で確認した箇所
 
-- **起動リソースの解放順**　`wWinMain` は `lifetime.h` の `StartupResources` を `try` の外、`App` より前に置く。早期 return と起動時の例外を含め、`App`、GDI+、単一インスタンスの mutex、apartment の順に、取得できたものだけを解放する。例外時も `App` のデストラクターが `shutdown` を通す。`startup-release` の試験が確認するのは `StartupResources` の解放順だけ（`App` は試験内の代役）。`wWinMain` の宣言順は試験ではなくコードレビューで確認した。`--exit` の終了待ちは `exit-wait` の試験で確認する。実アプリの起動失敗と COM／GDI+ の解放は実機で未確認。
+- **起動リソースの解放順**　`wWinMain` は `lifetime.h` の `StartupResources` を `try` の外、`App` より前に置く。早期 return と起動時の例外を含め、`App`、GDI+、単一インスタンスの mutex、apartment の順に、取得できたものだけを解放する。例外時も `App` のデストラクターが `shutdown` を通す。`startup-release` の試験が確認するのは `StartupResources` の解放順だけ（`App` は試験内の代役）。`wWinMain` の宣言順は試験ではなくコードレビューで確認した。同じファイルの `StartPriority`（起動の間だけ優先度を上げる）は、`try` の中で `App` より前に置き、`App` が参照する。`start-priority` の試験は、上げて戻すことと、子プロセスが通常の優先度で始まることを確認する。`--exit` の終了待ちは `exit-wait` の試験で確認する。実アプリの起動失敗と COM／GDI+ の解放は実機で未確認。
 - **復旧ジャーナルの読み取り**　解析と保持・削除・退避の判定は、ウィンドウを操作しない [recovery_journal.cpp](../src/recovery/recovery_journal.cpp) にまとめ、[合成データの試験](../tests/RecoveryJournalScenario.cpp) で切断・不正行・読み取り失敗を確認する。扱いは [復旧手順](recovery.md) に記載する。実タスクバーを使う確認と #6 の Explorer 再起動試験は別に行う。
 - **所有権の確認を続ける箇所**　サムネイル、天気、検索のスレッドが短時間で終了するケースと、終了中に COM/WinRT や Shell 呼び出しが待つケースを区別する。共有ポインターで保持する状態と HWND の無効化を追跡する。実機の終了・再起動を反復し、ハンドル数と GDI オブジェクト数を測る。
 - **容量と負荷の確認を続ける箇所**　素材 DIB は確保画素数を制限し、DirectWrite とサムネイルは上限を持つ。Dock のアイコンや App のアイコン表は対象アプリの変化と終了を含めて測り、静的な確認と長時間の保持量を分ける。D3D/MF は初期化失敗、再接続、ロック・スリープからの復帰と GPU 側の解放を実機で追う。

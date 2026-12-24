@@ -25,7 +25,7 @@
 | 6 | 音量、出力、Wi-Fi、Bluetooth の実際の機器 | [#278](https://github.com/tstyr/Luardex/issues/278) · [#281](https://github.com/tstyr/Luardex/issues/281) · [#295](https://github.com/tstyr/Luardex/issues/295) · [#311](https://github.com/tstyr/Luardex/issues/311) |
 | 7 | 実際のゲーム、スリープからの復帰、実際の通知 | [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) |
 | 8 | プラグインのパネル、ウィジェット、検索の候補 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#271](https://github.com/tstyr/Luardex/issues/271) |
-| 9 | 待機時の PWS と CPU、カプセルのフレーム間隔 | [#2](https://github.com/tstyr/Luardex/issues/2) |
+| 9 | 待機時の PWS と CPU、カプセルのフレーム間隔。サインイン直後の起動の時間（診断ログの `Input answered`） | [#2](https://github.com/tstyr/Luardex/issues/2) |
 
 結果には、Windows のビルド番号、表示倍率、リフレッシュ レート、画面の数、使った版（配布 ZIP かコミット）を添えます。 [実機検証の例](alpha4-validation.md)
 

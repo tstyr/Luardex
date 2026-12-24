@@ -149,6 +149,22 @@ void exitWait() {
 }
 
 namespace {
+// The priority a program started by this one begins with.
+DWORD childPriority() {
+    wchar_t self[32768]{};
+    GetModuleFileNameW(nullptr,self,32768);
+    auto command=L"\""+std::wstring(self)+L"\" own-priority";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    require(CreateProcessW(self,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)!=FALSE,
+        "the child did not start");
+    DWORD priority{};
+    require(WaitForSingleObject(child.hProcess,10000)==WAIT_OBJECT_0&&GetExitCodeProcess(child.hProcess,&priority),
+        "the child did not end");
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return priority;
+}
 void startPriority() {
     const auto process=GetCurrentProcess();
     const auto is=[process](DWORD priority){return GetPriorityClass(process)==priority;};
@@ -156,6 +172,7 @@ void startPriority() {
     {
         dx::StartPriority start;
         require(is(ABOVE_NORMAL_PRIORITY_CLASS),"the start did not raise its priority");
+        require(childPriority()==NORMAL_PRIORITY_CLASS,"a child process began with the raised priority");
         require(start.end()&&is(NORMAL_PRIORITY_CLASS),"the priority stayed raised after the start");
         require(start.end()&&is(NORMAL_PRIORITY_CLASS),"a second end changed the priority");
     }
@@ -179,6 +196,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     if(command==L"release")releaseOrder();
     else if(command==L"exit")exitWait();
     else if(command==L"priority")startPriority();
+    else if(command==L"own-priority")return static_cast<int>(GetPriorityClass(GetCurrentProcess()));
     else return 2;
     return 0;
 }
