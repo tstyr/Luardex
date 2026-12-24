@@ -35,8 +35,13 @@ if(BUILD_TESTING)
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Testing/PlantedLibrary/$<CONFIG>"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Testing/PlantedLibrary/$<CONFIG>")
   add_dependencies(PlantedLibrary LuardexSetup)
-  add_test(NAME setup-planted-library COMMAND ${CMAKE_COMMAND} -DSETUP=$<TARGET_FILE:LuardexSetup>
-    -DLIBRARY=$<TARGET_FILE:PlantedLibrary> -DWORK=${CMAKE_BINARY_DIR}/Testing/Update/Planted/$<CONFIG>
+  add_test(NAME setup-planted-library COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:LuardexSetup>
+    -DARGUMENTS=--not-an-option -DLIBRARY=$<TARGET_FILE:PlantedLibrary>
+    -DWORK=${CMAKE_BINARY_DIR}/Testing/Update/Planted/$<CONFIG>
     -P ${CMAKE_SOURCE_DIR}/tests/update/PlantedLibrary.cmake)
-  set_tests_properties(setup-planted-library PROPERTIES TIMEOUT 60)
+  add_test(NAME app-planted-library COMMAND ${CMAKE_COMMAND} -DPROGRAM=$<TARGET_FILE:DesktopExtension>
+    "-DARGUMENTS=--dev-profile;--open;no-such-page" -DLIBRARY=$<TARGET_FILE:PlantedLibrary>
+    -DWORK=${CMAKE_BINARY_DIR}/Testing/Update/PlantedApp/$<CONFIG>
+    -P ${CMAKE_SOURCE_DIR}/tests/update/PlantedLibrary.cmake)
+  set_tests_properties(setup-planted-library app-planted-library PROPERTIES TIMEOUT 60)
 endif()

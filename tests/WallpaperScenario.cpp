@@ -1,4 +1,5 @@
 // The lists of the wallpaper page and the pictures behind them. Works in a folder of its own.
+#include "desktop/video_losses.h"
 #include "graphics/thumbnails.h"
 #include "services/wallpaper_library.h"
 #include <cstdio>
@@ -140,11 +141,24 @@ void pictures(const std::filesystem::path& folder) {
 }
 }
 
+// A video that loses the GPU device each time it plays must not be opened again for ever.
+void losses() {
+    dx::VideoLosses often;
+    int opened=0;
+    for(ULONGLONG now=0;now<=3600000;now+=5000)opened+=often.reopen(now);
+    check(opened==dx::VideoLosses::limit,"a device lost every 5 seconds is not opened again without end");
+    dx::VideoLosses rare;
+    bool all=true;
+    for(int i=0;i<20;++i)all=all&&rare.reopen(1000+i*dx::VideoLosses::calm);
+    check(all,"a video that played for long after each loss is opened again");
+}
+
 int wmain(int argc,wchar_t** argv) {
     if(argc<2){std::printf("Usage: WallpaperScenario <folder>\n");return 2;}
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     lists();
     grid();
+    losses();
     pictures(argv[1]);
     std::printf("%d failures\n",failures);
     return failures?1:0;

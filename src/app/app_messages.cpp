@@ -214,16 +214,22 @@ void App::timer(UINT_PTR id) {
     case updateNoticeTimer:removeUpdateNotice();break;
     case saveTimer:
         KillTimer(bar,saveTimer);
-        if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
+        if(!safe&&!exercise&&reviewAssets.empty()){
+            if(cfg.save()){dirtyConfig=false;saveFailures=0;}
+            else{
+                log(L"Settings save failed");
+                // Another program, such as a backup or a virus scanner, may hold the file for a moment.
+                dirtyConfig=true;
+                if(++saveFailures<=3)SetTimer(bar,saveTimer,2000u*saveFailures,nullptr);
+                else saveFailures=0; // The next change, or the end of the program, tries again.
+            }
+        }
         break;
     case frameTimer:
         if(wallpaper){
             wallpaper->render();
             // Rendering closes the player when the GPU device is lost; no video event follows.
-            if(!wallpaper->active()){
-                KillTimer(bar,frameTimer);status=wallpaper->status();
-                showWallpaper();
-            }
+            if(!wallpaper->active()){status=wallpaper->status();videoClosed();showWallpaper();}
         }
         break;
     case searchTimer:{
@@ -861,7 +867,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_VIDEO:
         if(!exiting&&wallpaper&&wallpaper->matches(reinterpret_cast<HWND>(w))){
             wallpaper->event(LOWORD(l),0);status=wallpaper->status();policy();
-            if(!wallpaper->active())KillTimer(bar,frameTimer);
+            if(!wallpaper->active())videoClosed();
             if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
         }
         return 0;
@@ -953,6 +959,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
                 log(L"Notification history was not written before the session ended");
+            if(leaveAfterSessionEnd(true,l)){log(L"Closing for the Restart Manager");PostMessageW(bar,WM_CLOSE,0,0);}
         }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[this]{return restoreTaskbarNow();},[this]{taskbar(true);});
         return 0;
     case WM_CLOSE:

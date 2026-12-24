@@ -353,13 +353,42 @@ void checkLeftovers(const fs::path& work) {
     put(at.staging/L"1-2-3"/L"new"/L"old.txt","left by a crash");
     put(at.staging/L"4-5-6"/L"previous"/L"plugin.json","the only copy of a plugin");
     put(at.staging/L"7-8-9"/L"removed"/L"plugin.json","another only copy");
+    put(at.staging/L"7-8-10"/L"removed"/L"plugin.json","left of a plugin that was removed");
+    put(at.staging/L"7-8-10"/L"done","");
     put(at.staging/L"notes"/L"keep.txt","not made by the installer");
     const auto package=open(at,packed(source(at.root,"1.0.0","one")));
     CHECK(!fs::exists(at.staging/L"1-2-3"));
     CHECK(fs::exists(at.staging/L"4-5-6"/L"previous"/L"plugin.json"));
     CHECK(fs::exists(at.staging/L"7-8-9"/L"removed"/L"plugin.json"));
+    CHECK(!fs::exists(at.staging/L"7-8-10"));
     CHECK(fs::exists(at.staging/L"notes"/L"keep.txt"));
     discardPluginPackage(package);
+}
+// A program that is only reading a file keeps it from being deleted, and its folder from being renamed.
+HANDLE keepOpen(const fs::path& file) {
+    const auto handle=CreateFileW(file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    CHECK(handle!=INVALID_HANDLE_VALUE);
+    return handle;
+}
+void checkUndeletable(const fs::path& work) {
+    const auto at=fresh(work,L"undeletable");
+    std::wstring error;
+    auto package=open(at,packed(source(at.root,"1.0.0","one")));
+    CHECK(installPluginPackage(package,at.profile,error));
+    // Another program opens a file of the old version just after it was moved aside.
+    package=open(at,packed(source(at.root,"2.0.0","two")));
+    const auto old=package.work/L"previous"/L"plugin.json";
+    HANDLE held{};
+    CHECK(installPluginPackage(package,at.profile,error,[&](const char*){held=keepOpen(old);}));
+    CHECK(installed(at).version==L"2.0.0"&&fs::exists(old));
+    // Neither the next package nor the removal of the plugin brings the old version back.
+    discardPluginPackage(open(at,packed(source(at.root,"2.0.0","two"))));
+    CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+    CHECK(restorePluginPackages(at.plugins,at.staging).empty()&&!fs::exists(at.plugins/L"test.package.sample"));
+    CHECK(fs::exists(old));
+    CloseHandle(held);
+    discardPluginPackage(open(at,packed(source(at.root,"2.0.0","two"))));
+    CHECK(!fs::exists(package.work));
 }
 }
 
@@ -373,6 +402,7 @@ int wmain(int argc,wchar_t** argv) {
     checkBroken(work);
     checkWhereItGoes(work);
     checkRefusals(work);
+    checkUndeletable(work);
     checkHostileId(work);
     checkPacking(work);
     checkLeftovers(work);

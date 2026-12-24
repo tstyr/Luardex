@@ -1,11 +1,16 @@
 #include "services/audio_spectrum.h"
+#include "core/storage.h"
 #include <audioclient.h>
 #include <endpointvolume.h>
 #include <mmdeviceapi.h>
 #include <ks.h>
 #include <ksmedia.h>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
+#include <system_error>
+#include <thread>
 
 namespace dx {
 namespace {
@@ -133,62 +138,93 @@ private:
 };
 }
 
-AudioSpectrum::~AudioSpectrum() {
-    if(worker_.joinable()){
-        worker_.request_stop();
-        SetEvent(wake_);
-        worker_.join();
+struct AudioSpectrum::State {
+    HANDLE wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    HANDLE ended=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    std::atomic<bool> stop{},enabled{},wanted{};
+    std::atomic<unsigned> levels{};
+    std::mutex mutex;
+    WaveSample wave{};
+    State()=default;
+    State(const State&)=delete;
+    State& operator=(const State&)=delete;
+    ~State() {
+        if(wake)CloseHandle(wake);
+        if(ended)CloseHandle(ended);
     }
-    if(wake_)CloseHandle(wake_);
+    void read();
+};
+
+// One capture serves both the bars and the wave.
+bool AudioSpectrum::start() {
+    auto state=std::make_shared<State>();
+    if(!state->wake||!state->ended){log(L"Audio spectrum could not start");return false;}
+    try{
+        // On its own from here: a driver that does not answer must not hold the window, not even on closing.
+        std::thread([state]{
+            state->read();
+            SetEvent(state->ended);
+        }).detach();
+    }catch(const std::system_error&){log(L"Audio spectrum could not start");return false;}
+    state_=std::move(state);
+    return true;
+}
+
+void AudioSpectrum::close() {
+    if(!state_)return;
+    state_->stop=true;
+    SetEvent(state_->wake);
+}
+
+bool AudioSpectrum::finish(DWORD milliseconds) {
+    if(!state_)return true;
+    close();
+    const bool ended=WaitForSingleObject(state_->ended,milliseconds)==WAIT_OBJECT_0;
+    state_.reset();
+    return ended;
 }
 
 void AudioSpectrum::setEnabled(bool enabled) {
-    if(enabled_.exchange(enabled)==enabled)return;
-    if(!enabled)levels_=0;
-    wake(enabled);
+    if(!state_&&(!enabled||!start()))return;
+    if(state_->enabled.exchange(enabled)==enabled)return;
+    if(!enabled)state_->levels=0;
+    SetEvent(state_->wake);
 }
 
 void AudioSpectrum::setWave(bool enabled) {
-    if(wanted_.exchange(enabled)==enabled)return;
-    if(!enabled){std::lock_guard guard(lock_);wave_={};}
-    wake(enabled);
+    if(!state_&&(!enabled||!start()))return;
+    if(state_->wanted.exchange(enabled)==enabled)return;
+    if(!enabled){std::lock_guard guard(state_->mutex);state_->wave={};}
+    SetEvent(state_->wake);
 }
 
 WaveSample AudioSpectrum::wave() const {
-    std::lock_guard guard(lock_);
-    return wave_;
-}
-
-// One capture serves both the bars and the wave.
-void AudioSpectrum::wake(bool start) {
-    if(start&&!worker_.joinable()){
-        if(!wake_)wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-        if(wake_)worker_=std::jthread([this](std::stop_token stop){read(stop);});
-    }
-    if(wake_)SetEvent(wake_);
+    if(!state_)return {};
+    std::lock_guard guard(state_->mutex);
+    return state_->wave;
 }
 
 SpectrumLevels AudioSpectrum::levels() const {
-    auto packed=levels_.load();
+    auto packed=state_?state_->levels.load():0u;
     SpectrumLevels result{};
     for(auto& bar:result){bar=packed&15;packed>>=4;}
     return result;
 }
 
-void AudioSpectrum::read(std::stop_token stop) {
+void AudioSpectrum::State::read() {
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
     {
         ComPtr<IMMDeviceEnumerator> devices;
         Capture capture;
         ULONGLONG nextDeviceCheck{};
         std::array<float,3> smoothed{};
-        while(!stop.stop_requested()){
-            if(!enabled_&&!wanted_){
+        while(!stop){
+            if(!enabled&&!wanted){
                 capture.close();
                 smoothed={};
-                levels_=0;
+                levels=0;
                 nextDeviceCheck=0;
-                WaitForSingleObject(wake_,INFINITE);
+                WaitForSingleObject(wake,INFINITE);
                 continue;
             }
             const auto now=ticks();
@@ -207,13 +243,13 @@ void AudioSpectrum::read(std::stop_token stop) {
             }
             bool hasSamples=false;
             if(capture.audio&&!capture.read(hasSamples)){capture.close();hasSamples=false;}
-            if(wanted_){
+            if(wanted){
                 const bool muted=capture.waveMuted();
-                const auto levels=hasSamples&&!muted?capture.analyzer.wave(capture.rate):WaveLevels{};
-                std::lock_guard guard(lock_);
-                if(wanted_)wave_={levels,muted};
+                const auto heard=hasSamples&&!muted?capture.analyzer.wave(capture.rate):WaveLevels{};
+                std::lock_guard guard(mutex);
+                if(wanted)wave={heard,muted};
             }
-            if(enabled_){
+            if(enabled){
                 const auto bands=hasSamples?capture.analyzer.bands(capture.rate):std::array<float,3>{};
                 const std::array<float,3> target{.47f*bands[2],.73f*std::max(bands[0],bands[1]),
                     *std::max_element(bands.begin(),bands.end())};
@@ -221,9 +257,9 @@ void AudioSpectrum::read(std::stop_token stop) {
                     smoothed[i]=std::lerp(smoothed[i],target[i],target[i]>smoothed[i]?.65f:.26f);
                 const auto level=[&](size_t i){return static_cast<unsigned>(std::lround(15*smoothed[i]));};
                 const auto middle=level(2),inner=std::min(middle,level(1)),outer=std::min(inner,level(0));
-                levels_=outer|(inner<<4)|(middle<<8)|(inner<<12)|(outer<<16);
+                levels=outer|(inner<<4)|(middle<<8)|(inner<<12)|(outer<<16);
             }else smoothed={};
-            WaitForSingleObject(wake_,sampleInterval);
+            WaitForSingleObject(wake,sampleInterval);
         }
     }
     CoUninitialize();

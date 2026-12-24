@@ -127,13 +127,39 @@ void App::audioChanged(HWND ctrl) {
         if(FAILED(defaultVolume(actual,muted,&level)))return;
     }
     if(GetDlgCtrlID(ctrl)==detail+33&&async){
-        std::thread([state=async,display=monitor,target=static_cast<int>(value)]{
-            auto verified=monitorBrightness(display,target);
-            if(verified<0)verified=monitorBrightness(display);
-            std::lock_guard lock(state->mutex);
-            if(verified>=0)state->radio.brightness=verified;
-            if(state->owner)PostMessageW(state->owner,radiosReady,1,0);
-        }).detach();
+        // A display takes a moment for each value, and the wheel asks for many: one thread writes them in order.
+        bool start{};
+        {
+            std::lock_guard lock(async->mutex);
+            async->brightnessMonitor=monitor;
+            start=async->brightnessWrites.ask(static_cast<int>(value));
+        }
+        const auto failed=[](AsyncSurface& state){
+            {std::lock_guard lock(state.mutex);state.brightnessWrites.fail();}
+            log(L"Brightness could not be set");
+        };
+        try {
+            if(start)std::thread([state=async,failed]{
+                try {
+                    for(;;){
+                        HMONITOR display{};
+                        std::optional<int> target;
+                        {
+                            std::lock_guard lock(state->mutex);
+                            target=state->brightnessWrites.take();
+                            display=state->brightnessMonitor;
+                        }
+                        if(!target)return;
+                        auto verified=monitorBrightness(display,*target);
+                        if(verified<0)verified=monitorBrightness(display);
+                        std::lock_guard lock(state->mutex);
+                        if(state->brightnessWrites.waiting())continue; // An older value would pull the slider back.
+                        if(verified>=0)state->radio.brightness=verified;
+                        if(state->owner)PostMessageW(state->owner,radiosReady,1,0);
+                    }
+                } catch (...) {failed(*state);}
+            }).detach();
+        } catch (const std::system_error&) {failed(*async);}
     }
     // The overview shows each value inside its slider, which repaints itself.
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);
