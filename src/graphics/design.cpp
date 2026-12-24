@@ -14,6 +14,7 @@ ComPtr<IDWriteFactory2> typography;
 ComPtr<IDWriteFontFallback> japaneseFallback;
 const wchar_t* japaneseFace{}; // The chosen pair's Japanese face; null keeps the default order.
 constexpr wchar_t defaultFace[]=L"Segoe UI";
+constexpr std::array japaneseFallbackFaces{L"Yu Gothic UI",L"Meiryo UI"}; // In the order they are tried.
 constexpr wchar_t typographyLocale[]=L"ja-JP";
 constexpr int unboundedTextExtent=32000;
 struct TextLayout {
@@ -88,7 +89,7 @@ HRESULT createJapaneseFallback() {
         {0x31f0,0x31ff}, {0xff01,0xff9f}, {0x1aff0,0x1b16f}, // Additional kana and full-width forms
         {0x3400,0x4dbf}, {0x4e00,0x9fff}, {0xf900,0xfaff}, {0x20000,0x2fa1f}
     };
-    std::vector<const wchar_t*> families{L"Yu Gothic UI",L"Meiryo UI"};
+    std::vector<const wchar_t*> families(japaneseFallbackFaces.begin(),japaneseFallbackFaces.end());
     if(japaneseFace)families.insert(families.begin(),japaneseFace);
     ComPtr<IDWriteFontFallbackBuilder> builder;
     ComPtr<IDWriteFontFallback> systemFallback;
@@ -269,6 +270,54 @@ void useJapaneseFace(std::wstring_view name) {
     japaneseFallback.Reset();
     // Otherwise typographyReady() makes it with the factory.
     if(typography)loadJapaneseFallback();
+}
+namespace {
+HFONT inputFont(const std::wstring& name,int size,int weight,DWORD quality) {
+    return CreateFontW(-size,0,0,0,weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,
+        quality,DEFAULT_PITCH,name.c_str());
+}
+struct InputTraits {bool japanese{},smooth{true};};
+// Whether the face has Japanese of its own, and whether it lets GDI smooth it in grey at that size.
+InputTraits inputTraits(const std::wstring& name,int size) {
+    InputTraits result;
+    const auto dc=CreateCompatibleDC(nullptr);
+    if(!dc)return result;
+    if(const auto font=inputFont(name,size,FW_NORMAL,ANTIALIASED_QUALITY)){
+        const auto previous=SelectObject(dc,font);
+        constexpr wchar_t sample[]{0x3042,0x30a2,0x8a2d}; // Hiragana, katakana and a kanji.
+        std::array<WORD,std::size(sample)> glyphs{};
+        result.japanese=GetGlyphIndicesW(dc,sample,static_cast<int>(std::size(sample)),glyphs.data(),
+            GGI_MARK_NONEXISTING_GLYPHS)!=GDI_ERROR&&std::ranges::find(glyphs,WORD{0xffff})==glyphs.end();
+        // The gasp table: a version and a count, then the largest size and the flags of each range, big-endian.
+        constexpr DWORD gasp=0x70736167;
+        constexpr int greyFlag=2;
+        const DWORD bytes=GetFontData(dc,gasp,0,nullptr,0);
+        if(bytes!=GDI_ERROR&&bytes>=8){
+            std::vector<BYTE> table(bytes);
+            if(GetFontData(dc,gasp,0,table.data(),bytes)==bytes)
+                for(size_t at=4;at+4<=table.size();at+=4)
+                    if(size<=(table[at]<<8|table[at+1])){result.smooth=(table[at+3]&greyFlag)!=0;break;}
+        }
+        SelectObject(dc,previous);
+        DeleteObject(font);
+    }
+    DeleteDC(dc);
+    return result;
+}
+}
+HFONT createInputFont(const std::wstring& name,int size,int weight) {
+    const auto pair=installedPair(name);
+    std::wstring chosen=pair?pair->japanese:installedFace(name);
+    auto traits=inputTraits(chosen,size);
+    if(!traits.japanese)
+        for(const auto fallback:japaneseFallbackFaces)
+            if(drawable(fallback)){
+                chosen=fallback;
+                traits=inputTraits(chosen,size);
+                break;
+            }
+    // ClearType smooths at the sizes for which a face, such as Meiryo UI, turns grey smoothing off.
+    return inputFont(chosen,size,weight,traits.smooth?ANTIALIASED_QUALITY:CLEARTYPE_QUALITY);
 }
 std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred) {
     std::sort(found.begin(),found.end());

@@ -259,6 +259,7 @@ private:
     MONITORINFO screen{sizeof(screen)};
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
+    HFONT editFont{}; // font for the text of EDIT controls, which GDI draws (ui::createInputFont).
     HFONT batteryFont{}; // The number on the battery mark of the control centre.
     HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HFONT headline{}; // Over a group of settings or a section of a list.
@@ -285,7 +286,7 @@ private:
     // are the rows of the search, visibleGrid the items that the tiles of the list show.
     bool appSearch{};
     UINT launcherDpi{}; // Of the display with the launcher or the search window, which may not be the bar's.
-    std::array<HFONT,4> launcherFonts{};
+    std::array<HFONT,5> launcherFonts{};
     UINT launcherScale() const { return scaledDpi(launcherDpi?launcherDpi:dpi,cfg.uiScale); }
     int lp(int value) const { return dip(value,launcherScale()); }
     HFONT launcherFont(HFONT normal) const;

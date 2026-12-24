@@ -176,6 +176,8 @@ void App::refreshDebugFonts() {
             return TRUE;
         },reinterpret_cast<LPARAM>(font));
     }
+    if(debugAppearance)for(int i=0;i<static_cast<int>(colorNames.size());++i)
+        SendDlgItemMessageW(debugAppearance,hexBase+i,WM_SETFONT,reinterpret_cast<WPARAM>(editFont),FALSE);
 }
 
 // The values in the form they are written in design.h and the settings, ready to be pasted.

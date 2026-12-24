@@ -278,7 +278,7 @@ void App::buildSearchField() {
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     if(find){
         toolChildren.push_back(find);
-        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(editFont)),FALSE);
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         SetWindowTextW(find,latestSearch.c_str());
@@ -379,7 +379,7 @@ void App::positionLauncherHeader() {
     placeIn(gridBackId,chrome.back,!gridFolders.empty());
     TEXTMETRICW text{};
     if(const auto dc=GetDC(find)){
-        const auto old=SelectObject(dc,launcherFont(font));
+        const auto old=SelectObject(dc,launcherFont(editFont));
         GetTextMetricsW(dc,&text);
         SelectObject(dc,old);
         ReleaseDC(find,dc);

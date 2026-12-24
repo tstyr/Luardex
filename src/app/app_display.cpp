@@ -117,11 +117,12 @@ void App::display() {
     ui::useJapaneseFace(chosen);
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
-    auto oldFonts=std::array{font,bold,smallFont,heading,plainHeading,batteryFont,headline,hero,mono,weatherTemperatureFont,pluginIconFont};
+    auto oldFonts=std::array{font,editFont,bold,smallFont,heading,plainHeading,batteryFont,headline,hero,mono,weatherTemperatureFont,pluginIconFont};
     // Plugins name icons by their code in the Windows icon font.
     pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
     font=make(typeStyle(1));bold=make(typeStyle(2));smallFont=make(typeStyle(0));
+    editFont=ui::createInputFont(chosen,p(typeStyle(1).size),typeStyle(1).weight);
     heading=make(typeStyle(3));hero=make(typeStyle(4));
     plainHeading=make({typeStyle(3).size,FW_NORMAL});
     headline=make(ui::type::headline);

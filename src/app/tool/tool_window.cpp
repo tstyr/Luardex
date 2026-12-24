@@ -471,7 +471,7 @@ void App::drawTool(HDC dc,RECT rect) {
 }
 
 HFONT App::launcherFont(HFONT normal) const {
-    const std::array faces{font,bold,smallFont,pluginIconFont};
+    const std::array faces{font,bold,smallFont,pluginIconFont,editFont};
     const auto at=std::find(faces.begin(),faces.end(),normal);
     const auto replacement=at==faces.end()?nullptr:launcherFonts[at-faces.begin()];
     return replacement?replacement:normal;
@@ -484,16 +484,18 @@ void App::releaseLauncherFonts() {
 void App::updateLauncherFonts() {
     auto previous=std::exchange(launcherFonts,{});
     if(launcherDpi&&launcherDpi!=dpi){
-        const std::array faces{font,bold,smallFont,pluginIconFont};
+        const std::array faces{font,bold,smallFont,pluginIconFont,editFont};
         for(size_t i=0;i<faces.size();++i){
             LOGFONTW description{};
             if(GetObjectW(faces[i],sizeof(description),&description)){
                 description.lfHeight=MulDiv(description.lfHeight,launcherDpi,dpi);
-                launcherFonts[i]=CreateFontIndirectW(&description);
+                // Another size can need another way of smoothing.
+                launcherFonts[i]=faces[i]==editFont?ui::createInputFont(description.lfFaceName,-description.lfHeight,description.lfWeight):
+                    CreateFontIndirectW(&description);
             }
         }
     }
-    if(find)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+    if(find)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(editFont)),FALSE);
     for(const auto tile:gridButtons)
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
     for(const auto face:previous)if(face)DeleteObject(face);
