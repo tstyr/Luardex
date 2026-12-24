@@ -424,11 +424,8 @@ void Services::removeNotification(unsigned id) {
     syncNotices(state_);
 }
 void Services::persistHistory(bool enabled) {
-    // Also at a start with it turned off: the file may have been in use when it was to be erased.
-    const bool left=!enabled&&NoticeHistory::stored();
     std::lock_guard lock(state_->lock);
     state_->writer.enable(enabled);
-    if(left)state_->writer.eraseLeft();
     if(!enabled){state_->values.recent.clear();state_->changed(2);}
     else if(state_->values.access==1)state_->values.recent=state_->history.entries;
 }

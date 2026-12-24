@@ -34,6 +34,15 @@ bool eraseStored(const fs::path& file,bool quiet=false){
     if(!quiet)log(L"Notification history erase failed: "+std::to_wstring(error));
     return false;
 }
+// Beside a history that was to be erased and could not be. Empty: only its being there counts.
+fs::path eraseMark(fs::path file){file+=L".erase";return file;}
+bool marked(const fs::path& file){return !file.empty()&&GetFileAttributesW(eraseMark(file).c_str())!=INVALID_FILE_ATTRIBUTES;}
+void mark(const fs::path& file){
+    const auto made=CreateFileW(eraseMark(file).c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,
+        CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(made!=INVALID_HANDLE_VALUE)CloseHandle(made);
+    else log(L"Notification history: the next start cannot be told to erase it: "+std::to_wstring(GetLastError()));
+}
 // The copies set aside, and what atomicWrite() leaves when the program ends in the middle of it. Only the
 // writer's thread writes the history, so none of the latter is in use when it looks here.
 std::vector<WIN32_FIND_DATAW> copiesOf(const fs::path& file){
@@ -155,14 +164,23 @@ bool HistoryWriter::startThread() {
     return true;
 }
 void HistoryWriter::enable(bool enabled) {
-    if(closed_||enabled==enabled_)return;
+    if(closed_)return;
+    if(enabled==enabled_){
+        // The first call of a start with it turned off: an earlier one may not have been able to erase the file.
+        if(!enabled&&!thread_.joinable()&&marked(file_.empty()?NoticeHistory::location():file_)&&startThread()){
+            erase_=true;
+            wake_.notify_one();
+        }
+        return;
+    }
     if(enabled){
         if(!thread_.joinable()){
             if(!startThread())return;
             load_=history_.entries.empty();
         }
         // Never reload after disabling. An old file that could not be deleted is replaced instead.
-        dirty_=!history_.entries.empty()||left_;
+        replace_=replace_||left_;
+        dirty_=!history_.entries.empty()||replace_;
         left_=false;
     }else{
         load_=dirty_=false;
@@ -172,12 +190,6 @@ void HistoryWriter::enable(bool enabled) {
         history_.unreadable=false; // Nothing is worth setting aside any more.
     }
     enabled_=enabled;
-    wake_.notify_one();
-}
-void HistoryWriter::eraseLeft() {
-    if(closed_||enabled_||(!thread_.joinable()&&!startThread()))return;
-    erase_=true;
-    eraseTries_=0;
     wake_.notify_one();
 }
 void HistoryWriter::changed() {
@@ -221,20 +233,27 @@ void HistoryWriter::run(std::stop_token stop) {
         }else wake_.wait(lock,stop,asked);
         busy_=true;
         if(erase_){
-            erase_=retry_=left_=false;
+            erase_=retry_=left_=replace_=false;
             const bool last=stop.stop_requested(),again=eraseTries_>0;
             lock.unlock();
             const bool gone=NoticeHistory::eraseFile(file,again);
-            if(gone&&again)log(L"Notification history erased on a later try");
-            if(!gone&&last)log(L"Notification history is still there; the next start tries again");
+            if(gone){
+                eraseStored(eraseMark(file));
+                if(again)log(L"Notification history erased on a later try");
+            }else if(!again)mark(file);
             lock.lock();
             if(gone)eraseTries_=0;
-            else if(enabled_)dirty_=true; // Turned on again meanwhile: the next save replaces it.
+            else if(enabled_)dirty_=replace_=true; // Turned on again meanwhile.
             else if(!last){left_=true;++eraseTries_;}
+            else log(L"Notification history is still there; the next start tries again");
             continue;
         }
         if(load_){
             load_=false;
+            if(marked(file)){
+                dirty_=replace_=true;
+                continue;
+            }
             lock.unlock();
             NoticeHistory disk;
             const bool read=loader_?loader_(disk,file):disk.load(file);
@@ -260,13 +279,17 @@ void HistoryWriter::run(std::stop_token stop) {
             idle_.notify_all();
             return;
         }
-        const bool last=stop.stop_requested();
+        const bool last=stop.stop_requested(),replacing=replace_;
         dirty_=false;
         auto copy=history_;
         lock.unlock();
         const bool saved=save_?save_(copy,file):copy.save(file);
         if(!saved)log(L"Notification history save failed");
+        if(saved&&marked(file))eraseStored(eraseMark(file)); // What is there now is to stay.
+        // The copies were to go as well. One that is still in use goes with a later save, or when it expires.
+        const bool replaced=saved&&replacing&&eraseCopies(file,MAXLONGLONG,true);
         lock.lock();
+        if(replaced&&!erase_)replace_=false;
         if(!erase_)history_.unreadable=copy.unreadable;
         retry_=!saved&&!last;
     }
@@ -275,8 +298,5 @@ bool NoticeHistory::eraseFile(const fs::path& file,bool quiet){
     if(file.empty())return true;
     const bool gone=eraseStored(file,quiet);
     return eraseCopies(file,MAXLONGLONG,quiet)&&gone;
-}
-bool NoticeHistory::stored(const fs::path& file){
-    return !file.empty()&&(GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES||!copiesOf(file).empty());
 }
 }

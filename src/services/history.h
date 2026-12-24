@@ -15,10 +15,9 @@ struct NoticeHistory {
     bool accept(const Notice& notice) const;
     void remove(const std::vector<NoticeKey>& keys);
     void prune();
-    // The history and every copy of it. False: something is still there, because another program has it open.
-    // quiet: without a line in the log, for a later try.
+    // The history and every copy of it. False: something is still there, usually because another program has it
+    // open. quiet: without a line in the log, for a later try.
     static bool eraseFile(const fs::path& file=location(),bool quiet=false);
-    static bool stored(const fs::path& file=location()); // Whether eraseFile() would find anything.
 };
 
 // Requests and the in-memory history are protected by the caller's mutex. No file operation takes it.
@@ -32,9 +31,9 @@ public:
         save_(std::move(save)),loader_(std::move(load)) {}
     ~HistoryWriter(){finish();}
     // With the caller's mutex held. Turning it off erases the file; one that cannot be erased is tried again,
-    // less and less often, and once more in finish().
+    // less and less often, and once more in finish(). A mark beside the file then tells the next start that it
+    // was to go. Off without that mark erases nothing: the settings may only have been unreadable.
     void enable(bool enabled);
-    void eraseLeft();          // With the caller's mutex held, while it is off: what an earlier start left behind.
     void changed();            // With the caller's mutex held.
     void finish();             // Without that mutex. Drains the last change.
     // Without that mutex. Waits, at most for the limit, until no erase or save is left, and tries a failed
@@ -53,8 +52,9 @@ private:
     Save save_;
     Load loader_;
     // busy_: a request was taken and its file operation is not over. retry_: the last save failed.
-    // left_: the last erase failed, eraseTries_ times by now.
-    bool enabled_{},load_{},dirty_{},erase_{},closed_{},busy_{},retry_{},left_{};
+    // left_: the last erase failed, eraseTries_ times by now. replace_: a file that was to be erased is still
+    // there, so it is not read, and the next save takes its place.
+    bool enabled_{},load_{},dirty_{},erase_{},closed_{},busy_{},retry_{},left_{},replace_{};
     unsigned eraseTries_{};
     std::condition_variable_any wake_,idle_;
     std::jthread thread_;
