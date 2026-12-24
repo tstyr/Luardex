@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -37,12 +38,21 @@ struct CatalogMessages {
 // the Dock icons, does not wait for a listing that is slow or fails. The calling thread joins them after it,
 // which makes `loaders` threads in all.
 // prepare() runs alone before any of them: what they would otherwise all set up at once.
-// Data: mutex, work, pending, cachedOrder, images, arrived, imagesPosted, ready.
+// Data: mutex, work, pending, loading, cachedOrder, images, arrived, imagesPosted, ready.
 // list(stop) fills the rest of Data and may queue more images. makeLoader() makes the loader of one thread:
 // load(target,stop) gives the image, and anything at all once a stop is requested.
 template<class Data,class Prepare,class List,class MakeLoader,class Report>
 void serveCatalog(Data& data,CatalogTarget& owner,std::stop_token stop,CatalogMessages messages,int loaders,
     Prepare prepare,List list,MakeLoader makeLoader,Report report) {
+    // What a thread is reading, so that nobody else reads it too: an icon that does not answer keeps one thread.
+    struct Reading {
+        Data& data;
+        const std::wstring& target;
+        ~Reading() {
+            std::lock_guard lock(data.mutex);
+            std::erase(data.loading,target);
+        }
+    };
     // Loading one icon takes tens of milliseconds, so a few threads share the queue.
     const auto loadImages=[&data,&owner,&makeLoader,&report,stop,messages] {
         try{
@@ -54,9 +64,12 @@ void serveCatalog(Data& data,CatalogTarget& owner,std::stop_token stop,CatalogMe
                     if(!data.work.wait(lock,stop,[&data]{return !data.pending.empty();})||stop.stop_requested())break;
                     target=std::move(data.pending.front());
                     data.pending.pop_front();
-                    if(data.images.contains(target))continue;
+                    if(data.images.contains(target)||
+                        std::find(data.loading.begin(),data.loading.end(),target)!=data.loading.end())continue;
+                    data.loading.push_back(target);
                 }
                 try{
+                    const Reading reading{data,target}; // Ends after the lock below has been given back.
                     auto image=load(target,stop);
                     std::lock_guard lock(data.mutex);
                     if(stop.stop_requested())break;

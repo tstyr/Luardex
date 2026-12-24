@@ -100,6 +100,7 @@ void App::showTool(Tool type) {
     }
     toolType=type;
     launcherFull=type==Tool::apps&&cfg.launcherStyle==launcher::styleScreen;
+    launcherOpened|=launcherFull;
     const auto foreground=GetForegroundWindow();
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));

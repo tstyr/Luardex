@@ -12,7 +12,7 @@ constexpr size_t launcherRestPart=24;
 constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are packed.
 constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way.
 constexpr UINT launcherAheadStep=150; // Milliseconds between two looks while icons are loaded ahead,
-constexpr size_t launcherAheadPart=3; // and how many are asked for at once: one for each loader (iconLoaders).
+constexpr size_t launcherAheadMost=2; // and how many loaders read them: one stays free for the Dock (iconLoaders).
 constexpr size_t shelfRoom=160;       // Icons at the size of a tile that the shelf has room for.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
@@ -815,23 +815,26 @@ void App::restLauncherIcons() {
         if(again)SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
         return;
     }
-    {
-        // What a search has shown besides the apps is let go, as it always was.
-        std::unordered_set<std::wstring_view> own;
-        for(const auto& item:index.menu)own.insert(item.target);
-        const auto known=[&](const std::wstring& target){return own.contains(target);};
+    std::unordered_set<std::wstring_view> own;
+    for(const auto& item:index.menu)own.insert(item.target);
+    const auto known=[&](const std::wstring& target){return own.contains(target);};
+    // What a search and the Dock have shown besides the apps of the menu is let go, as it always was after the
+    // launcher. While that has not been opened, only its own icons are here (loadLauncherAhead), and the others stay.
+    if(launcherOpened){
         std::erase_if(index.images,[&](const auto& image){return !known(image.first);});
         std::erase_if(index.cachedOrder,[&](const auto& target){return !known(target);});
-        launcherShelf.retain(known,shelfRest.first);
     }
+    launcherShelf.retain(known,shelfRest.first);
     std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> late;
-    while(shelfRest.side&&!index.images.empty()&&late.size()<launcherRestPart){
-        auto image=index.images.extract(index.images.begin());
+    auto next=index.images.begin();
+    while(shelfRest.side&&next!=index.images.end()&&late.size()<launcherRestPart){
+        if(!known(next->first)){++next;continue;}
+        auto image=index.images.extract(next++);
         std::erase(index.cachedOrder,image.key());
         late.emplace_back(std::move(image.key()),std::move(image.mapped()));
     }
-    bool more=shelfRest.side&&!index.images.empty();
-    if(!more){
+    bool more=shelfRest.side&&std::any_of(next,index.images.end(),[&](const auto& image){return known(image.first);});
+    if(!more&&launcherOpened){
         index.images.clear();
         index.cachedOrder.clear();
     }
@@ -868,29 +871,33 @@ void App::loadLauncherAhead() {
     // The launcher in a window draws from the store of the app, which stays as it is.
     if(launcherAhead.over()||safe||exiting||cfg.launcherStyle!=launcher::styleScreen)return;
     if(tool){launcherAhead.forget();return;} // Its closing goes on with this.
-    const auto has=[&](const launcher::IconShelf::Want& want){
-        return launcherShelf.side(want.target)>=want.side||index.images.contains(want.target);
-    };
-    bool busy;
-    size_t kept;
+    bool arriving;
+    size_t waiting,reading,there;
     {
         std::lock_guard lock(index.mutex);
         if(!index.ready)return; // appsReady goes on with this.
-        busy=index.imagesPosted||!index.arrived.empty()||!index.pending.empty();
-        kept=index.images.size();
-        launcherAhead.look(has,index.pending.size(),kept);
+        arriving=index.imagesPosted||!index.arrived.empty();
+        waiting=index.pending.size();
+        reading=index.loading.size();
+        there=index.images.size();
     }
+    launcherAhead.look(waiting+reading+(arriving?1:0),there);
     if(launcherAhead.over()){
         if(dataProfile()==DataProfile::development)
             log(L"Launcher icons ahead: "+std::to_wstring(launcherAhead.asked())+L" asked for after those of the start");
         if(shelfRest.side){launcherRestTries=0;restLauncherIcons();}
         return;
     }
-    if(!busy){
+    if(!waiting){
         if(!launcherAhead.planned())launcherAhead.plan(firstScreenWants(),shelfRoom);
-        if(kept>=launcherRestPart){launcherRestTries=0;restLauncherIcons();}
+        if(!arriving&&there>=launcherRestPart){launcherRestTries=0;restLauncherIcons();}
         std::lock_guard lock(index.mutex);
-        for(auto& target:launcherAhead.next(launcherAheadPart,has))index.pending.push_back(std::move(target));
+        const auto has=[&](const launcher::IconShelf::Want& want){
+            return launcherShelf.side(want.target)>=want.side||index.images.contains(want.target)||
+                std::find(index.loading.begin(),index.loading.end(),want.target)!=index.loading.end();
+        };
+        if(reading<launcherAheadMost)
+            for(auto& target:launcherAhead.next(launcherAheadMost-reading,has))index.pending.push_back(std::move(target));
         index.work.notify_all();
     }
     SetTimer(bar,launcherAheadTimer,launcherAheadStep,nullptr);

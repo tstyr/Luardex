@@ -931,6 +931,7 @@ private:
     } shelfRest;
     // Until the launcher has all that it shows first, also where it has not been opened yet.
     launcher::IconsAhead launcherAhead;
+    bool launcherOpened{}; // It has covered the screen since the start.
     void loadLauncherAhead();
     std::vector<launcher::IconShelf::Want> firstScreenWants();
     launcher::Pages measureRootPages(const RECT& content) const;

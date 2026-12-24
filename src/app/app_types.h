@@ -36,6 +36,7 @@ struct Index {
     std::condition_variable_any work;
     std::vector<AppItem> apps, menu;
     std::deque<std::wstring> pending, cachedOrder;
+    std::vector<std::wstring> loading; // Taken from pending, and not there yet.
     std::unordered_map<std::wstring,std::shared_ptr<const DockImages::Image>> images;
     std::vector<std::wstring> arrived; // Icons loaded since the last gridImagesReady was handled.
     bool ready{}, imagesPosted{};

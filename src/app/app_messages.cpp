@@ -968,6 +968,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
                 async->exactFiles.pendingQuery.clear();
                 async->substringFiles.pendingQuery.clear();
             }
+            if(toolType==Tool::settings)launcherAhead.again(); // Ends at once where nothing else is shown first now.
             // Not before the icons have been packed: opened again soon, the launcher finds everything as it was.
             if(!launcherAhead.over()&&!exiting)SetTimer(bar,launcherAheadTimer,launcherAheadPause,nullptr);
         }

@@ -240,8 +240,8 @@ template <class Has> std::vector<std::wstring> iconsToAsk(const std::vector<std:
 }
 
 // What the launcher will ask for when it opens for the first time, loaded before that: a few icons at a time, in
-// the order of the pages and each asked for once. It ends when all have come, or when nothing has moved for so long
-// that the loaders must be waiting for a drive that is gone.
+// the order of the pages and each asked for once. It ends when all have been read, or when nothing has moved for so
+// long that the loaders must be waiting for a drive that is gone.
 class IconsAhead {
 public:
     static constexpr int stillMost = 200; // Looks in a row that find nothing changed.
@@ -261,41 +261,40 @@ public:
     // A window has opened. What it shows it asks for itself, and what comes first may be something else after it.
     void forget() {
         left_.clear();
-        coming_.clear();
         planned_ = false;
         still_ = 0;
         seen_ = {};
     }
-    // One look at how things stand. has(want): the icon is there. waiting and there: how many the loaders have before
-    // them and how many they have brought, whoever asked for them.
-    template <class Has> void look(Has has, size_t waiting, size_t there) {
-        std::erase_if(coming_, has);
-        const std::array<size_t, 3> now{coming_.size() + 1, waiting, there};
+    // The settings may have changed what the launcher shows first, or how large.
+    void again() {
+        forget();
+        over_ = false;
+        asked_ = 0;
+    }
+    // One look at how things stand. underway and there: how many icons the loaders have before them or are reading,
+    // and how many they have brought, whoever asked for them.
+    void look(size_t underway, size_t there) {
+        const std::array<size_t, 3> now{left_.size() + 1, underway, there};
         still_ = now == seen_ ? still_ + 1 : 0;
         seen_ = now;
-        if ((planned_ && left_.empty() && coming_.empty()) || still_ >= stillMost) end();
+        if ((planned_ && left_.empty() && !underway) || still_ >= stillMost) {
+            forget();
+            over_ = true;
+        }
     }
-    // The next `part` that are not there, to be asked for now.
+    // The next `part` of those that has(want) does not know, to be asked for now.
     template <class Has> std::vector<std::wstring> next(size_t part, Has has) {
         std::vector<std::wstring> now;
         while (!left_.empty() && now.size() < part) {
-            auto want = std::move(left_.front());
+            if (!has(left_.front())) now.push_back(left_.front().target);
             left_.pop_front();
-            if (has(want)) continue;
-            now.push_back(want.target);
-            coming_.push_back(std::move(want));
         }
         asked_ += now.size();
         return now;
     }
 
 private:
-    void end() {
-        forget();
-        over_ = true;
-    }
     std::deque<IconShelf::Want> left_;
-    std::vector<IconShelf::Want> coming_;
     std::array<size_t, 3> seen_{};
     size_t asked_{};
     int still_{};
