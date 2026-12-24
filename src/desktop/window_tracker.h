@@ -15,6 +15,8 @@ public:
     void start(HWND target);
     void stop();
     void refresh();
+    // Whether an event of another program's window can change the list, or what covers the screen.
+    bool concerns(DWORD event, HWND window) const;
     // ignoreFollowing: such a window moves out of the way once its work area shrinks.
     bool overlaps(RECT area, bool ignoreFollowing = false) const;
     bool fullscreen(HWND foreground) const;

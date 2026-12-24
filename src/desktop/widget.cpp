@@ -4,6 +4,11 @@
 
 namespace dx {
 namespace {
+std::wstring localTime() {
+    wchar_t text[64]{};
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,nullptr,L"HH':'mm",text,static_cast<int>(std::size(text)));
+    return text;
+}
 std::wstring localDate() {
     wchar_t text[128]{};
     GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_LONGDATE,nullptr,nullptr,text,static_cast<int>(std::size(text)),nullptr);
@@ -17,7 +22,11 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
     const bool layout=!window_||!IsWindow(window_)||state.corner!=state_.corner||state.time!=state_.time||
         state.stats!=state_.stats||state.weather!=state_.weather||dpi!=dpi_||!EqualRect(&display,&display_);
     const bool style=layout||state.transparent!=state_.transparent||state.opacity!=state_.opacity;
-    const bool repaint=style||state.forecast!=state_.forecast||state.currentStats!=state_.currentStats;
+    auto clock=state.time?localTime():std::wstring{},date=state.time?localDate():std::wstring{};
+    // Called each second; a clock without seconds has something new once a minute.
+    const bool repaint=style||clock!=clock_||date!=date_||state.forecast!=state_.forecast||
+        state.currentStats!=state_.currentStats;
+    clock_=std::move(clock);date_=std::move(date);
     state_=state; dpi_=dpi; display_=display;
     if (!window_||!IsWindow(window_)){
         WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance();cls.lpszClassName=L"DesktopExtension.Widget";
@@ -42,7 +51,7 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
     }
     if(style)SetLayeredWindowAttributes(window_,RGB(0,0,0),static_cast<BYTE>(std::clamp(state.opacity,35,100)*255/100),
         LWA_ALPHA|(state.transparent?LWA_COLORKEY:0));
-    if(repaint||state.time)InvalidateRect(window_,nullptr,FALSE);
+    if(repaint)InvalidateRect(window_,nullptr,FALSE);
     ShowWindow(window_,SW_SHOWNOACTIVATE);
     return true;
 }
@@ -84,10 +93,8 @@ void WidgetHost::paint(HWND hwnd) {
     };
     int y=9;
     if(state_.time){
-        wchar_t clock[64]{};
-        GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,nullptr,L"HH':'mm",clock,64);
-        text(clock,17,y,220,47,37,true);
-        text(localDate(),18,y+50,220,24,15,false);
+        text(clock_,17,y,220,47,37,true);
+        text(date_,18,y+50,220,24,15,false);
         SYSTEMTIME today{};GetLocalTime(&today);
         SYSTEMTIME month=today;month.wDay=1;
         FILETIME stamp{};SystemTimeToFileTime(&month,&stamp);FileTimeToSystemTime(&stamp,&month);

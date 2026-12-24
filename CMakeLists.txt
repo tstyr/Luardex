@@ -149,6 +149,15 @@ if(BUILD_TESTING)
   target_link_libraries(WeatherScenario PRIVATE user32)
   add_test(NAME weather-values COMMAND WeatherScenario)
   set_tests_properties(weather-values PROPERTIES TIMEOUT 30)
+
+  add_executable(WindowEventsScenario tests/WindowEventsScenario.cpp src/desktop/window_tracker.cpp)
+  target_compile_features(WindowEventsScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WindowEventsScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WindowEventsScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WindowEventsScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WindowEventsScenario PRIVATE user32 shell32 ole32 uuid dwmapi)
+  add_test(NAME window-events COMMAND WindowEventsScenario)
+  set_tests_properties(window-events PROPERTIES TIMEOUT 60)
   add_executable(SearchLogicScenario tests/SearchLogicScenario.cpp)
   target_compile_features(SearchLogicScenario PRIVATE cxx_std_20)
   target_compile_definitions(SearchLogicScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -542,7 +551,7 @@ if(BUILD_TESTING)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
-  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowScenario
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario

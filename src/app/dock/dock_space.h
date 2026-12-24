@@ -17,6 +17,15 @@ constexpr bool dockVisible(DockState state) { return state==DockState::peek||sta
 // stays as it is, so that a full-screen app never sees the work area change underneath it.
 std::optional<bool> dockSpaceWanted(DockState state);
 inline constexpr ULONGLONG dockDismissDelay=150;
+// How long the pointer stays at the edge before the Dock comes back.
+inline constexpr ULONGLONG dockEdgeHold=120;
+// How often the pointer is looked at, for the edge that brings the Dock back and for a click outside a panel.
+// While nobody moves it, a slower look is enough. A quick movement to the edge may be over before the next one;
+// the time that the pointer has rested there since then counts, so that the Dock comes at most this much later.
+inline constexpr UINT dockEdgePace = 60, dockEdgeRestPace = 250;
+constexpr UINT dockEdgeInterval(bool watching,ULONGLONG idle) {
+    return watching||idle<1000?dockEdgePace:dockEdgeRestPace;
+}
 constexpr bool dockPeekExpired(ULONGLONG now,ULONGLONG lastInteraction,ULONGLONG holdUntil) {
     return now>=holdUntil&&now-lastInteraction>=dockDismissDelay;
 }

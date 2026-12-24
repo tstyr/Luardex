@@ -35,6 +35,8 @@ inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the lau
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
+// startedDue: posted at the end of start-up, for the log.
+inline constexpr UINT startedDue=WM_APP+51;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
 inline constexpr UINT healthDue=WM_APP+45, updateNoticeMessage=WM_APP+46;
 inline constexpr UINT wallpaperFound=WM_APP+37;
