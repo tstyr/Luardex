@@ -24,6 +24,8 @@ Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` �
 
 各ソースには、使うヘッダーの `#include` をこれまでどおり書きます。書き漏れは、別のビルド先で `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` を指定してビルドすると確認できます。
 
+CI は CTest を並列に実行します。手元でも `ctest --preset win-x64-release --parallel 4` で同じように実行できます。新しいテストのフォルダー、ウィンドウクラス、ミューテックスなどの名前は、ほかのテストと重ならないようにします（プロセス ID を含めるなど）。共有を避けられないテストには `RESOURCE_LOCK`、計測のように単独で動かす必要があるテストには `RUN_SERIAL` を指定します。
+
 開発版を起動する前に稼働中の Luardex を終了してください。同じ Windows セッションでは単一インスタンスを共有します。設定を隔離する場合は下の開発プロファイルを使います。ソース構造と担当範囲は [アーキテクチャ](docs/architecture.md) を参照してください。
 
 ## 開発プロファイル
