@@ -177,6 +177,32 @@ int main() {
     useJapaneseFace(L"Segoe UI");
     check(drawn(kana, font) == usualKana && textWidth(kana, font) == usualWidth, "another choice restores the default order");
 
+    // GDI draws the text of an EDIT control. Without grey levels between ink and paper its edges are jagged.
+    if (japaneseFace) {
+        const auto smooth = [&](const wchar_t* text, HFONT with) {
+            fill(canvas.dc, {0, 0, Canvas::width, Canvas::height}, RGB(0, 0, 0));
+            const auto previous = SelectObject(canvas.dc, with);
+            SetTextColor(canvas.dc, RGB(255, 255, 255));
+            SetBkMode(canvas.dc, TRANSPARENT);
+            TextOutW(canvas.dc, 4, 4, text, static_cast<int>(wcslen(text)));
+            GdiFlush();
+            SelectObject(canvas.dc, previous);
+            auto levels = canvas.columns(Canvas::width);
+            std::ranges::sort(levels);
+            levels.erase(std::unique(levels.begin(), levels.end()), levels.end());
+            return levels.size() > 4;
+        };
+        for (const auto name : {L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI", robotoNoto.name, robotoNoto.latin, L"No Such Face 4821"})
+            for (const UINT dpi : {96, 120, 144, 192}) {
+                const int size = dx::dip(14, dpi);
+                const HFONT input = createInputFont(name, size, FW_NORMAL);
+                const bool japanese = smooth(kana, input), latin = smooth(L"Ag 0123", input);
+                if (!japanese || !latin) std::fprintf(stderr, "Jagged input text: %ls at %d px\n", name, size);
+                check(japanese && latin, "text in an input field is smoothed");
+                DeleteObject(input);
+            }
+    }
+
     const HFONT missing = make(21, L"No Such Face 4821");
     canvas.draw(lines.back(), {0, 0, 300, 60}, missing, single);
     const auto missingFaceInk = canvas.columns(300);

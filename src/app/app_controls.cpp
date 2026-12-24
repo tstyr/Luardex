@@ -9,7 +9,7 @@ HWND App::child(HWND parent,const wchar_t* cls,const wchar_t* value,int id,int x
     if(!lstrcmpiW(cls,TRACKBAR_CLASSW))style=sliderStyle(style);
     auto control=CreateWindowExW(0,cls,value,WS_CHILD|(visible?WS_VISIBLE:0)|style,p(x),p(y),p(w),p(h),parent,
         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),instance(),nullptr);
-    if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+    if (control) SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(lstrcmpiW(cls,L"EDIT")?font:editFont),TRUE);
     return control;
 }
 

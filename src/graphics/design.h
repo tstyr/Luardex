@@ -66,6 +66,10 @@ const FacePair* installedPair(std::wstring_view name);
 std::wstring installedFace(const std::wstring& face);
 // Draws and measures Japanese with the pair's face from now on, or with the default order for any other name.
 void useJapaneseFace(std::wstring_view name);
+// The font of an EDIT control for that face or pair, `size` pixels high. GDI draws the text there, and takes
+// Japanese that the face lacks from a font of its own choice, which it may leave jagged. This font has the
+// Japanese itself, so for a pair, or for a face without Japanese, Latin text in the control is drawn with it too.
+HFONT createInputFont(const std::wstring& name,int size,int weight);
 // Each name once: the preferred ones that are present first, then the rest in the user's sort order.
 std::vector<std::wstring> orderFaces(std::vector<std::wstring> found,std::span<const wchar_t* const> preferred);
 // Families a setting can name and installedFace() keeps, ordered by orderFaces(). Vertical (@) faces,

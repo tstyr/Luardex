@@ -674,7 +674,7 @@ void App::layoutSettings() {
     // Keep the native EDIT one line tall and draw its padded frame in the parent.
     int lineHeight=p(20);
     if(const auto dc=GetDC(tool)){
-        const auto previous=SelectObject(dc,font);
+        const auto previous=SelectObject(dc,editFont);
         TEXTMETRICW text{};
         if(GetTextMetricsW(dc,&text)&&text.tmHeight)lineHeight=text.tmHeight;
         SelectObject(dc,previous);
