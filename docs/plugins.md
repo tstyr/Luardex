@@ -11,7 +11,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 - 描画データ（テキスト、アイコン、数値、ボタン）の受け取りと検証
 - 権限に応じたイベントの送信、ボタン操作の通知
 - 有効にしたプラグインだけを作業スレッドで動かすこと、有効の一覧の保存
-- C++ 用 SDK（`sdk/cpp`、`sdk/cmake`）、[雛形 4 つ](plugin-development.md#新しいプラグインを作る)、公式サンプル 6 つ（`samples/plugins`、SDK では `sdk/samples`）。どれも CLI で起動して確かめます
+- C++ 用 SDK（`sdk/cpp`、`sdk/cmake`）、[雛形 4 つ](plugin-development.md#新しいプラグインを作る)、公式サンプル（`samples/plugins`、SDK では `sdk/samples`）。どれも CLI で起動して確かめます
 
 アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)、[クイックアクション](plugin-protocol.md#クイックアクション)、[メディア・前面のアプリ・電源・画面・ネットワーク・開いているアプリのイベント](plugin-protocol.md)を組み込んでいます。まだ実装していないもの:
 
