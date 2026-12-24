@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"作業\" opens timer"},
+    {"do": "panel", "id": "timer", "contains": ["text \"25:00\" title", "badge \"停止中\""]},
+    {"do": "settings", "values": {"work": 50, "rest": 10}},
+    {"do": "panel", "id": "timer", "contains": "text \"50:00\" title"},
+    {"do": "quick-action", "id": "toggle", "contains": "開始しました", "redraw": true},
+    {"do": "topbar", "contains": "\"作業 50分\""},
+    {"do": "wait", "redraw": true, "within": 3000},
+    {"do": "panel", "id": "timer", "contains": "badge \"実行中\" accent", "changes": true},
+    {"do": "close-panel", "id": "timer"},
+    {"do": "widget", "id": "timer", "contains": "badge \"実行中\" accent"},
+    {"do": "use", "widget": "timer", "id": "skip", "redraw": true},
+    {"do": "widget", "id": "timer", "contains": "text \"休憩\" strong"},
+    {"do": "quick-action", "id": "reset", "contains": "最初に戻しました", "redraw": true},
+    {"do": "topbar", "contains": "button open \"休憩\" opens timer"}
+  ]
+}

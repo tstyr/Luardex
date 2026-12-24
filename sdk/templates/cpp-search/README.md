@@ -9,12 +9,15 @@
 ```powershell
 cmake -S . -B build -A x64 -DLUARDEX_SDK=<SDK のフォルダー>
 cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix sample-search
 LuardexPluginTool validate --plugin-dir sample-search
 LuardexPluginTool smoke --plugin-dir sample-search --search "12*3"
 ```
 
-`smoke` は指定した語（省略時は `1+1`）で 1 回検索し、件数を表示します。
+`smoke` は指定した語（省略時は `1+1`）で 1 回検索し、件数を表示します。`--show` を付けると候補も表示します。`test.json` には候補を選ぶ操作を入れていません。選ぶとクリップボードの内容が置き換わるためです。
+
+`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `LuardexPluginTool smoke --plugin-dir sample-search --show` を実行します。新しいプラグインを作るときは、このフォルダーを写す代わりに `LuardexPluginTool new --template cpp-search --id <ID> --out <フォルダー>` を使うと、ID、表示名、プログラム名が入れ替わります。
 
 ## 使う
 

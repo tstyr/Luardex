@@ -1,13 +1,49 @@
 # 外部プラグインの開発
 
-[C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) を別フォルダーへコピーし、同じ版の SDK と CLI を使用します。SDK は `cpp/` と `schemas/` を含むフォルダーです。Visual Studio 2022、C++ x64、Windows SDK と CMake でビルドします。
+必要なものは Visual Studio 2022（または Build Tools）の C++ x64、Windows SDK、CMake と、展開した SDK です。SDK の `sdk` フォルダーには `cpp`、`cmake`、`schemas`、`templates`、`samples` が、`bin` フォルダーには CLI があります。
+
+## 新しいプラグインを作る
+
+```powershell
+$tool = 'C:\用意した SDK\bin\LuardexPluginTool.exe'
+& $tool new --template cpp-widgets --id io.github.someone.my-clock --name "わたしの時計" --out .\my-clock
+```
+
+雛形を写し、ID、表示名、プログラム名（この例では `MyClock`）を自分のものに変えます。続けて実行するビルドのコマンドも表示します。`--out` のフォルダーに中身がある場合は、何も書かずに終わります。
+
+| 雛形 | 内容 |
+| --- | --- |
+| [`cpp-topbar`](../sdk/templates/cpp-topbar/README.md) | トップバーの文字とボタン、個別設定、テーマ |
+| [`cpp-panel`](../sdk/templates/cpp-panel/README.md) | ボタンから開くパネル。すべての部品の例 |
+| [`cpp-widgets`](../sdk/templates/cpp-widgets/README.md) | デスクトップウィジェット 3 個 |
+| [`cpp-search`](../sdk/templates/cpp-search/README.md) | ランチャー検索の候補 |
+
+表示されたコマンドで、ビルド、確認、配置用フォルダーの作成まで進みます。
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 "-DLUARDEX_SDK=C:\用意した SDK\sdk"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --config Release --prefix dist
+```
+
+`CMakeLists.txt` で書くのは、プログラム名と、必要ならソースとライブラリだけです。コンパイルの設定、`plugin.json` のコピー、`entry` とプログラム名の照合、`ctest` への登録は [`LuardexPlugin.cmake`](../sdk/cmake/LuardexPlugin.cmake) が行います。
+
+```cmake
+include("${LUARDEX_SDK}/cmake/LuardexPlugin.cmake")
+luardex_add_plugin(MyClock SOURCES main.cpp clock.cpp LIBRARIES pdh SCRIPT test.json)
+```
+
+`ctest` は、SDK に付いている CLI で `smoke` と `test.json` を実行します。別の CLI を使うときは `-DLUARDEX_TOOL=<パス>`、テストを登録しないときは `-DLUARDEX_TOOL=OFF` を指定します。0.8.0 までの雛形の `CMakeLists.txt` も、そのまま使えます。
 
 ## CLI
 
 ```powershell
+LuardexPluginTool.exe new --template cpp-topbar --id io.github.someone.hello --out .\hello
 LuardexPluginTool.exe validate --plugin-dir .\dist --json
-LuardexPluginTool.exe smoke --plugin-dir .\dist --json
+LuardexPluginTool.exe smoke --plugin-dir .\dist --show
 LuardexPluginTool.exe smoke --plugin-dir .\dist --action greet --expect-change --json
+LuardexPluginTool.exe test --plugin-dir .\dist --script .\test.json --show
 LuardexPluginTool.exe pack --plugin-dir .\dist --out .\sample.luardex-plugin --json
 LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 ```
@@ -18,12 +54,55 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
 | 2 | 引数が不正 |
-| 3 | manifest、entry、API またはアプリの表示先が不適合。`pack` と `inspect` ではパッケージの拒否 |
-| 4 | 実行検証に失敗 |
+| 3 | manifest、entry、API またはアプリの表示先が不適合。`new` では作成できない、`test` ではスクリプトの誤り、`pack` と `inspect` ではパッケージの拒否 |
+| 4 | 実行検証に失敗（`test` では、書いた内容と合わなかった場合を含む） |
 
-`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render（`topbar` がある場合）、宣言したウィジェットの描画、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。
+`validate` は実行せず、manifest・entry・アプリで提供する表示先を検査します。`smoke` は通常のユーザー権限で起動し、initialize、topbar render（`topbar` がある場合）、宣言したウィジェットの描画、shutdown、終了状態を検査します。`--action ID` は描画に存在するボタンだけを 1 回通知します。`--expect-change` はその通知の後に invalidate と描画の変化を確認します。`--json` の標準出力は 1 個の JSON オブジェクトで、`steps` に各工程の `phase`、`ok`、`code`、`message` が入ります。`--show` を付けると、描いた内容とプラグインの `log()` も表示します（JSON では `drawn`）。画面に置かなくても、何が描かれるかを文字で確かめられます。
 
-`validate` と `smoke` はアプリの承認の記録を使いません。アプリで有効にした後に実行ファイルを作り直すと、承認した内容（SHA-256）と一致しないため起動しません。設定の「プラグイン」で一度オフにしてからオンにし、確認して有効にします。
+```text
+widget ok Widget "counter" drawn with 6 parts.
+    column
+      row
+        button minus "減らす" disabled
+        number 0 "回"
+        button plus "増やす"
+      button reset "0 に戻す" disabled
+```
+
+### スクリプトで確かめる
+
+`test` は、JSON に書いた順にプラグインを操作し、描いた内容を照合します。`contains` と `lacks` は、`--show` が表示する文字の中を探します。
+
+```json
+{
+  "steps": [
+    {"do": "widget", "id": "counter", "contains": ["number 0 \"回\"", "button minus \"減らす\" disabled"]},
+    {"do": "use", "widget": "counter", "id": "plus", "redraw": true},
+    {"do": "widget", "id": "counter", "contains": "number 1 \"回\"", "lacks": "disabled", "changes": true}
+  ]
+}
+```
+
+| `do` | すること | 項目 |
+| --- | --- | --- |
+| `topbar` | トップバーを描く | `contains`、`lacks`、`changes` |
+| `press` | トップバーのボタンを押す | `id`、`redraw` |
+| `panel`、`close-panel` | パネルを開いて描く、閉じる | `id`。描くときは `contains`、`lacks`、`changes` も |
+| `widget`、`hide-widget` | ウィジェットを画面に出して描く、外す | `id`。描くときは `settings`（その個体の設定）、`contains`、`lacks`、`changes` も |
+| `use` | パネルかウィジェットの部品を操作する | `panel` か `widget`、`id`、`value`（スライダーは数、切り替えは `true`・`false`）か `item`（一覧の行）、`redraw` |
+| `settings` | 個別設定を送る | `values`、`redraw` |
+| `event` | イベントを送る | `name`、`data`（省略時は見本の値）、`redraw` |
+| `search`、`activate` | 検索する、候補を選ぶ | `query`、`contains`、`lacks`。選ぶときは `id`、`redraw` |
+| `quick-action` | クイックアクションを実行する | `id`、`ok`（省略時は `true`）、`contains`（返した文）、`redraw` |
+| `wait` | 待つ | `ms`、または `redraw` |
+
+- `changes` は、同じ場所を前に描いたときから変わったことを確かめます。
+- `redraw` は、`within` ミリ秒（省略時は 500、最大 10000）以内に `invalidate()` が呼ばれることを確かめます。個別設定とテーマの後は本体が自動で描き直すため、`invalidate()` は必要ありません。
+- `widget` と `panel` は、出したままになります。`hide-widget` と `close-panel` までは、定期処理も動きます。
+- 知らない項目、宣言していないウィジェット・設定・クイックアクション、権限のないイベントは、プラグインを起動する前に「Step 3: ...」の形で断ります（終了コード 3）。
+- 構造は [`script.schema.json`](../sdk/schemas/script.schema.json) です。雛形とサンプルの `test.json` が例になります。
+
+`validate`、`smoke`、`test` はアプリの承認の記録を使いません。アプリで有効にした後に実行ファイルを作り直すと、承認した内容（SHA-256）と一致しないため起動しません。設定の「プラグイン」で一度オフにしてからオンにし、確認して有効にします。
 
 ## SDK の callback
 
@@ -32,6 +111,45 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 ```cpp
 plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme"); };
 ```
+
+### 設定とイベントを受け取る
+
+`luardex_data.h` は、個別設定とイベントの JSON を C++ の値に変えます。欠けている値や型の違う値は既定値になり、callback は失敗しません。
+
+```cpp
+#include "luardex_data.h"
+
+plugin.event = luardex::onEvents({
+    .settings = [&](const luardex::Settings& values) { goal = values.whole(L"goal", 8); },
+    .theme = [&](const luardex::Theme& now) { light = now.light; },
+    .power = [&](const luardex::Power& now) {
+        saving = now.source == luardex::Power::Source::battery;
+        luardex::invalidate();
+    },
+});
+plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
+    const luardex::Settings chosen(settings); // このウィジェットの設定
+    luardex::View view;
+    if (chosen.flag(L"date", true)) view.label(today());
+    return view;
+};
+```
+
+| 関数 | 型 | 権限 |
+| --- | --- | --- |
+| `settings` | `Settings`（`flag`、`text`、`number`、`whole`、`has`） | 不要（`settings` の宣言） |
+| `theme` | `Theme{light, highContrast, accent}` | `events:theme` |
+| `media` | `Media{state, title, artist}` | `events:media` |
+| `foreground` | `Foreground{app}` | `events:window` |
+| `power` | `Power{source, percent, resumes}` | `events:power` |
+| `display` | `Display{count, width, height, scale}` | `events:display` |
+| `network` | `Network{reach, metered}` | `events:network` |
+| `apps` | `Apps{names}` | `events:apps` |
+| `other` | 名前と JSON | この SDK が知らないイベント |
+
+CTest の `plugin-authoring` が、本体の作るイベントをこの型で読み、権限の一覧、schema、仕様の表と一致することを確かめます。
+
+### スレッドと描画
 
 `run()` を呼んだスレッドが render、action、event を順に実行します。文字列 view は callback の呼び出し中だけ有効です。保存する場合は `std::wstring` にコピーし、JSON データの独立した写しが必要な場合は Stringify/Parse します。render は現在の状態を読み、短時間で返すようにします。
 

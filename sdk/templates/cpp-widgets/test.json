@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"do": "widget", "id": "clock", "contains": ["title", "label"]},
+    {"do": "widget", "id": "clock", "settings": {"date": false, "seconds": true}, "lacks": "label", "changes": true},
+    {"do": "wait", "redraw": true, "within": 3000},
+    {"do": "hide-widget", "id": "clock"},
+    {"do": "widget", "id": "system", "contains": ["progress", "起動してから"]},
+    {"do": "hide-widget", "id": "system"},
+    {"do": "widget", "id": "counter", "contains": ["number 0 \"回\"", "button reset \"0 に戻す\" disabled"]},
+    {"do": "use", "widget": "counter", "id": "plus", "redraw": true},
+    {"do": "widget", "id": "counter", "contains": "number 1 \"回\"", "lacks": "disabled"},
+    {"do": "use", "widget": "counter", "id": "reset", "redraw": true},
+    {"do": "widget", "id": "counter", "contains": "number 0 \"回\""}
+  ]
+}

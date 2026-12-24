@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"do": "widget", "id": "water", "contains": ["\"0 / 8 杯\"", "button minus \"戻す\" disabled"]},
+    {"do": "use", "widget": "water", "id": "plus", "redraw": true},
+    {"do": "widget", "id": "water", "contains": "\"1 / 8 杯\"", "lacks": ["disabled", "達成"]},
+    {"do": "use", "widget": "water", "id": "goal", "value": 4, "redraw": true},
+    {"do": "use", "widget": "water", "id": "plus", "redraw": true},
+    {"do": "use", "widget": "water", "id": "plus", "redraw": true},
+    {"do": "use", "widget": "water", "id": "plus", "redraw": true},
+    {"do": "widget", "id": "water", "contains": ["\"4 / 4 杯\"", "badge \"達成\" accent"]}
+  ]
+}

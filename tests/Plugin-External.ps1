@@ -32,9 +32,12 @@ function Test-Plugin([int]$Expected, [string[]]$Arguments) {
 try {
     New-Item -ItemType Directory -Path $scratch | Out-Null
     Copy-Item -LiteralPath $Template -Destination $source -Recurse
-    & cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 "-DLUARDEX_SDK=$Sdk"
+    & cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 "-DLUARDEX_SDK=$Sdk" "-DLUARDEX_TOOL=$Tool"
     Assert-Exit 0 $LASTEXITCODE
     & cmake --build $build --config Release
+    Assert-Exit 0 $LASTEXITCODE
+    # What an author runs: the smoke run and test.json, both through the CMake helper of the SDK.
+    & ctest --test-dir $build -C Release --no-tests=error --output-on-failure
     Assert-Exit 0 $LASTEXITCODE
     & cmake --install $build --config Release --prefix $dist
     Assert-Exit 0 $LASTEXITCODE
@@ -52,6 +55,36 @@ try {
     $staticOnly = Test-Plugin 0 @('validate', '--plugin-dir', $invalid)
     $invalidExecutable = Test-Plugin 4 @('smoke', '--plugin-dir', $invalid)
     if ($invalidExecutable.code -ne 'launch') { throw 'Invalid executable was not diagnosed at launch.' }
+
+    # A new plugin from each template, with an id, a name and a program of its own. One of them is built and run.
+    $created = [ordered]@{}
+    foreach ($kind in 'cpp-topbar', 'cpp-panel', 'cpp-widgets', 'cpp-search') {
+        $made = Join-Path $scratch "新規 $kind"
+        $created[$kind] = Test-Plugin 0 @('new', '--template', $kind, '--out', $made, '--id', 'io.github.example.my-clock',
+            '--name', 'わたしの時計', '--sdk', $Sdk)
+        $manifest = Get-Content -LiteralPath (Join-Path $made 'plugin.json') -Raw -Encoding utf8 | ConvertFrom-Json
+        if ($manifest.id -ne 'io.github.example.my-clock' -or $manifest.entry -ne 'MyClock.exe') {
+            throw 'The new plugin kept the names of its template.'
+        }
+    }
+    $taken = Test-Plugin 3 @('new', '--template', 'cpp-topbar', '--out', (Join-Path $scratch '新規 cpp-panel'), '--id', 'a.b', '--sdk', $Sdk)
+    $newBuild = Join-Path $scratch '新規のビルド 例'
+    & cmake -S (Join-Path $scratch '新規 cpp-widgets') -B $newBuild -G 'Visual Studio 17 2022' -A x64 "-DLUARDEX_SDK=$Sdk" "-DLUARDEX_TOOL=$Tool"
+    Assert-Exit 0 $LASTEXITCODE
+    & cmake --build $newBuild --config Release
+    Assert-Exit 0 $LASTEXITCODE
+    & ctest --test-dir $newBuild -C Release --no-tests=error --output-on-failure
+    Assert-Exit 0 $LASTEXITCODE
+
+    $newPackage = Test-Plugin 0 @('pack', '--plugin-dir', (Join-Path $newBuild 'MyClock/Release'), '--out', (Join-Path $scratch '新規 例.luardex-plugin'))
+
+    # A script that does not hold ends with 4 and shows what was drawn; one that cannot be read ends with 3.
+    $script = Join-Path $scratch 'スクリプト 例.json'
+    '{"steps":[{"do":"topbar","contains":"Good bye"}]}' | Set-Content -LiteralPath $script -Encoding utf8
+    $mismatch = Test-Plugin 4 @('test', '--plugin-dir', $dist, '--script', $script)
+    if ($mismatch.code -ne 'mismatch' -or $mismatch.steps[-1].drawn -notmatch 'Hello') { throw 'The mismatch did not show the drawing.' }
+    '{"steps":[{"do":"look"}]}' | Set-Content -LiteralPath $script -Encoding utf8
+    $unreadable = Test-Plugin 3 @('test', '--plugin-dir', $dist, '--script', $script)
 
     # The author's package: made from the installed folder and read back.
     $package = Join-Path $scratch 'パッケージ 例.luardex-plugin'
@@ -90,6 +123,9 @@ try {
         smoke = $smoke
         staticOnly = $staticOnly
         invalidExecutable = $invalidExecutable
+        created = $created
+        createdPackage = $newPackage
+        scripts = @($taken, $mismatch, $unreadable)
         samples = $sampleResults
         package = @($packed, $inspected, $refused)
     } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Report -Encoding utf8

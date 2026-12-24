@@ -66,7 +66,8 @@ luardex_use_precompiled(DesktopExtension)
 
 option(LUARDEX_BUILD_PLUGIN_TOOL "Build the standalone plugin validation CLI" ON)
 if(LUARDEX_BUILD_PLUGIN_TOOL)
-  add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/plugins/plugin_manifest.cpp
+  add_executable(LuardexPluginTool src/tools/plugin_tool.cpp src/tools/plugin_run.cpp src/tools/plugin_script.cpp
+    src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp src/plugins/plugin_manifest.cpp
     src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_values.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_package.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_compile_features(LuardexPluginTool PRIVATE cxx_std_20)
@@ -438,46 +439,45 @@ if(BUILD_TESTING)
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
   add_test(NAME plugin-view COMMAND PluginViewScenario)
-  # The panel template of the SDK, built here and run by the plugin tool as its author would.
-  add_executable(LuardexPanelPlugin sdk/templates/cpp-panel/main.cpp)
-  set_target_properties(LuardexPanelPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>")
-  add_custom_command(TARGET LuardexPanelPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-panel/plugin.json" "$<TARGET_FILE_DIR:LuardexPanelPlugin>")
-  add_test(NAME plugin-panel-sample COMMAND LuardexPluginTool smoke --plugin-dir
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>")
-  set_tests_properties(plugin-panel-sample PROPERTIES TIMEOUT 60)
   set_tests_properties(plugin-view PROPERTIES TIMEOUT 60)
-  # The widget template, checked the same way.
-  add_executable(LuardexWidgetPlugin sdk/templates/cpp-widgets/main.cpp)
-  set_target_properties(LuardexWidgetPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/WidgetSample/$<CONFIG>")
-  add_custom_command(TARGET LuardexWidgetPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-widgets/plugin.json" "$<TARGET_FILE_DIR:LuardexWidgetPlugin>")
-  add_test(NAME plugin-widget-sample COMMAND LuardexPluginTool smoke --plugin-dir
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/WidgetSample/$<CONFIG>")
-  set_tests_properties(plugin-widget-sample PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
-  # The search template; its smoke run asks "1+1".
-  add_executable(LuardexSearchPlugin sdk/templates/cpp-search/main.cpp)
-  set_target_properties(LuardexSearchPlugin PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
-  add_custom_command(TARGET LuardexSearchPlugin POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/sdk/templates/cpp-search/plugin.json" "$<TARGET_FILE_DIR:LuardexSearchPlugin>")
-  add_test(NAME plugin-search-sample COMMAND LuardexPluginTool smoke --plugin-dir
-    "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>")
-  set_tests_properties(plugin-search-sample PROPERTIES TIMEOUT 60)
-  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin
-      LuardexPanelPlugin LuardexWidgetPlugin LuardexSearchPlugin)
+  # The templates of the SDK, built with its CMake helper and run by the plugin tool as their authors would do it:
+  # once with the smoke run, and once with the script that comes with each. They are not part of the application.
+  set(LUARDEX_TOOL OFF)
+  if(TARGET LuardexPluginTool)
+    set(LUARDEX_TOOL LuardexPluginTool)
+  endif()
+  include(sdk/cmake/LuardexPlugin.cmake)
+  luardex_add_plugin(LuardexTopbarPlugin DIRECTORY sdk/templates/cpp-topbar SCRIPT test.json DESTINATION OFF
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Testing/TopbarSample/$<CONFIG>" TEST_NAME plugin-topbar-sample)
+  luardex_add_plugin(LuardexPanelPlugin DIRECTORY sdk/templates/cpp-panel SCRIPT test.json DESTINATION OFF
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Testing/PanelSample/$<CONFIG>" TEST_NAME plugin-panel-sample)
+  luardex_add_plugin(LuardexWidgetPlugin DIRECTORY sdk/templates/cpp-widgets SCRIPT test.json DESTINATION OFF
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Testing/WidgetSample/$<CONFIG>" TEST_NAME plugin-widget-sample)
+  luardex_add_plugin(LuardexSearchPlugin DIRECTORY sdk/templates/cpp-search SCRIPT test.json DESTINATION OFF
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/Testing/SearchSample/$<CONFIG>" TEST_NAME plugin-search-sample)
+  # What authors build on: the values of the SDK against what the application sends, the event names in the
+  # schema and the documents, scripts that fit and scripts that do not, and new plugins from the templates.
+  add_executable(PluginAuthoringScenario tests/PluginAuthoringScenario.cpp src/tools/plugin_run.cpp
+    src/tools/plugin_script.cpp src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
+    src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginAuthoringScenario LuardexWidgetPluginManifest LuardexTopbarPluginManifest PluginTestProcess)
+  add_test(NAME plugin-authoring COMMAND PluginAuthoringScenario "${CMAKE_CURRENT_SOURCE_DIR}"
+    $<TARGET_FILE_DIR:LuardexTopbarPlugin> $<TARGET_FILE_DIR:LuardexWidgetPlugin> $<TARGET_FILE:PluginTestProcess>
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthoring/$<CONFIG>")
+  set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90)
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginAuthoringScenario
+      PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
     set_property(TARGET ${plugin_target} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     target_link_libraries(${plugin_target} PRIVATE windowsapp user32)
   endforeach()
-  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin LuardexPanelPlugin
-      LuardexWidgetPlugin LuardexSearchPlugin)
+  foreach(plugin_program PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_include_directories(${plugin_program} PRIVATE sdk/cpp)
   endforeach()
   # Built against the SDK headers from before capability negotiation, to show old plugins still run.
@@ -529,7 +529,7 @@ if(BUILD_TESTING)
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
-    PluginSampleShutdownScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
+    PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
     AccessibilityScenario)
 endif()
 

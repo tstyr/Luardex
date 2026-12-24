@@ -1,35 +1,10 @@
 // A panel that uses every part a view can have. It reads only the memory in use and keeps a counter.
 #include "luardex_plugin.h"
+#include "luardex_refresher.h"
 #include <windows.h>
-#include <chrono>
 #include <cmath>
-#include <condition_variable>
-#include <mutex>
-#include <thread>
 
 namespace {
-// Asks for a redraw now and then. It runs only while the panel is open, so a closed panel costs nothing.
-class Refresher {
-public:
-    void start(std::chrono::seconds every) {
-        thread_ = std::jthread([every](std::stop_token stop) {
-            winrt::init_apartment();
-            std::mutex mutex;
-            std::condition_variable_any wake;
-            std::unique_lock lock(mutex);
-            for (;;) {
-                wake.wait_for(lock, stop, every, [] { return false; });
-                if (stop.stop_requested()) return;
-                luardex::invalidate();
-            }
-        });
-    }
-    void stop() { thread_ = {}; } // Asks the thread to end and waits for it.
-
-private:
-    std::jthread thread_;
-};
-
 double rounded(double bytes, double unit) { return std::round(bytes / unit * 10) / 10; }
 }
 
@@ -37,9 +12,9 @@ int main() {
     bool open = false, automatic = true;
     int count = 0, seconds = 2;
     std::wstring unit = L"gb";
-    Refresher refresher;
+    luardex::Refresher refresher; // Asks for a redraw now and then, and only while the panel is open.
     const auto schedule = [&] {
-        if (open && automatic) refresher.start(std::chrono::seconds(seconds));
+        if (open && automatic) refresher.every(std::chrono::seconds(seconds));
         else refresher.stop();
     };
 

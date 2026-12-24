@@ -5,44 +5,34 @@
 cmake_minimum_required(VERSION 3.21)
 project(LuardexSamplePlugins LANGUAGES CXX)
 
-set(LUARDEX_SDK "" CACHE PATH "Path to the Luardex SDK directory containing cpp/")
+set(LUARDEX_SDK "" CACHE PATH "Path to the Luardex SDK directory containing cpp/ and cmake/")
 set(sample_sdk "${LUARDEX_SDK}")
 if(NOT sample_sdk)
   # In the SDK archive the samples sit inside sdk/; in the repository sdk/ is two folders up.
   foreach(candidate "${CMAKE_CURRENT_SOURCE_DIR}/.." "${CMAKE_CURRENT_SOURCE_DIR}/../../sdk")
-    if(EXISTS "${candidate}/cpp/luardex_plugin.h")
+    if(EXISTS "${candidate}/cmake/LuardexPlugin.cmake")
       set(sample_sdk "${candidate}")
       break()
     endif()
   endforeach()
 endif()
-if(NOT EXISTS "${sample_sdk}/cpp/luardex_plugin.h")
-  message(FATAL_ERROR "Set LUARDEX_SDK to an extracted, versioned Luardex SDK.")
+if(NOT EXISTS "${sample_sdk}/cmake/LuardexPlugin.cmake")
+  message(FATAL_ERROR "Set LUARDEX_SDK to an extracted Luardex SDK, 0.9.0-preview.1 or later.")
 endif()
+include("${sample_sdk}/cmake/LuardexPlugin.cmake")
 
-# luardex_sample(<folder> <program> [libraries...]): one plugin in its own folder beside its plugin.json.
+# luardex_sample(<folder> <program> [libraries...]): one plugin in its own folder beside its plugin.json. Where the
+# tool is there, each is run the way its author would check it, and with test.json if the folder has one.
 function(luardex_sample folder program)
-  add_executable(${program} ${folder}/main.cpp)
-  target_compile_features(${program} PRIVATE cxx_std_20)
-  target_include_directories(${program} PRIVATE "${sample_sdk}/cpp")
-  target_compile_definitions(${program} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
-  target_compile_options(${program} PRIVATE /W4 /permissive- /utf-8 /EHsc)
-  set_property(TARGET ${program} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(${program} PRIVATE windowsapp user32 ${ARGN})
-  set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY
-    "${CMAKE_CURRENT_BINARY_DIR}/${folder}/$<CONFIG>")
-  # Every build, not only when the program is relinked: an edit to plugin.json alone must arrive too.
-  add_custom_target(${program}Manifest ALL COMMAND ${CMAKE_COMMAND} -E copy_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/plugin.json" "$<TARGET_FILE_DIR:${program}>")
-  add_dependencies(${program}Manifest ${program})
-  install(TARGETS ${program} RUNTIME DESTINATION ${folder})
-  install(FILES ${folder}/plugin.json DESTINATION ${folder})
-  # Inside the application's build each sample is also run the way its author would check it.
-  if(BUILD_TESTING AND TARGET LuardexPluginTool)
-    add_test(NAME plugin-sample-${folder} COMMAND LuardexPluginTool smoke --plugin-dir
-      "${CMAKE_CURRENT_BINARY_DIR}/${folder}/$<CONFIG>")
-    set_tests_properties(plugin-sample-${folder} PROPERTIES TIMEOUT 60)
+  set(more)
+  if(ARGN)
+    list(APPEND more LIBRARIES ${ARGN})
   endif()
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${folder}/test.json")
+    list(APPEND more SCRIPT test.json)
+  endif()
+  luardex_add_plugin(${program} DIRECTORY ${folder} OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${folder}/$<CONFIG>"
+    DESTINATION ${folder} TEST_NAME plugin-sample-${folder} ${more})
 endfunction()
 
 luardex_sample(clock LuardexClockPlugin)

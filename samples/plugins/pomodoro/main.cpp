@@ -1,6 +1,7 @@
 // A Pomodoro timer on the top bar, in a panel and as a desktop widget, with its own settings. Nothing runs
 // while the timer is stopped. While it runs, the top bar is redrawn once a minute, and once a second only
 // while the panel or the widget is on screen.
+#include "luardex_data.h"
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include "pomodoro.h"
@@ -98,11 +99,8 @@ int main() {
         return luardex::ActionResult{true, done};
     };
     // The settings the user saved for this plugin, sent before the first render and after each change.
-    plugin.event = [&](std::wstring_view name, const luardex::JsonObject& data) {
-        if (name != luardex::settingsChanged || !data.HasKey(L"values")) return;
-        const auto values = data.GetNamedObject(L"values");
-        timer.lengths(std::chrono::minutes(static_cast<int>(values.GetNamedNumber(L"work", 25))),
-            std::chrono::minutes(static_cast<int>(values.GetNamedNumber(L"rest", 5))));
-    };
+    plugin.event = luardex::onEvents({.settings = [&](const luardex::Settings& values) {
+        timer.lengths(std::chrono::minutes(values.whole(L"work", 25)), std::chrono::minutes(values.whole(L"rest", 5)));
+    }});
     return luardex::run(plugin);
 }

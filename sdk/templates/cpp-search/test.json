@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"do": "search", "query": "1+1", "contains": "result sum \"2\""},
+    {"do": "search", "query": "（２＋３）×４", "contains": "result sum \"20\""},
+    {"do": "search", "query": "10 km", "contains": "result unit \"6.21371192 mi\""},
+    {"do": "search", "query": "uuid", "contains": "result uuid", "lacks": "result sum"},
+    {"do": "search", "query": "メモ帳", "lacks": "result"}
+  ]
+}

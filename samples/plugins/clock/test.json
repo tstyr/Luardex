@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"do": "widget", "id": "clock", "contains": ["title", "label"], "lacks": ["午前", "午後"]},
+    {"do": "widget", "id": "clock", "settings": {"date": false}, "lacks": "label", "changes": true},
+    {"do": "widget", "id": "clock", "settings": {"date": false, "hour24": false, "seconds": true}, "contains": "label \"午", "changes": true},
+    {"do": "wait", "redraw": true, "within": 3000},
+    {"do": "hide-widget", "id": "clock"}
+  ]
+}

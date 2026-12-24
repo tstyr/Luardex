@@ -1,0 +1,337 @@
+// What the authors of plugins build on: the values and event names of the SDK against what the application
+// sends, the schemas and the documents, scripts that fit and scripts that do not, and new plugins from the
+// templates.
+//   PluginAuthoringScenario <repository> <built top bar template> <built widget template> <PluginTestProcess.exe> <work folder>
+#include "../sdk/cpp/luardex_data.h"
+#include "tools/plugin_drawing.h"
+#include "tools/plugin_run.h"
+#include "tools/plugin_scaffold.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+
+#define CHECK(condition) check((condition),#condition,__LINE__)
+
+namespace {
+using namespace dx;
+using winrt::Windows::Data::Json::JsonObject;
+
+void check(bool ok,const char* text,int line) {
+    if(ok)return;
+    std::fprintf(stderr,"line %d: %s\n",line,text);
+    std::exit(1);
+}
+std::string get(const fs::path& file) {
+    std::ifstream in(file,std::ios::binary);
+    CHECK(in.good());
+    return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+}
+void put(const fs::path& file,const std::string& bytes) {
+    fs::create_directories(file.parent_path());
+    std::ofstream out(file,std::ios::binary|std::ios::trunc);
+    out<<bytes;
+    CHECK(out.good());
+}
+JsonObject json(const std::string& text) { return JsonObject::Parse(winrt::to_hstring(text)); }
+
+// What arrives in a plugin: the event as the application writes it, through onEvents().
+struct Heard {
+    std::optional<luardex::Settings> settings;
+    std::optional<luardex::Theme> theme;
+    std::optional<luardex::Media> media;
+    std::optional<luardex::Foreground> foreground;
+    std::optional<luardex::Power> power;
+    std::optional<luardex::Display> display;
+    std::optional<luardex::Network> network;
+    std::optional<luardex::Apps> apps;
+    std::wstring other;
+};
+Heard hear(std::wstring_view name,const JsonObject& data) {
+    Heard heard;
+    const auto handler=luardex::onEvents({
+        .settings=[&](const luardex::Settings& now){heard.settings=now;},
+        .theme=[&](const luardex::Theme& now){heard.theme=now;},
+        .media=[&](const luardex::Media& now){heard.media=now;},
+        .foreground=[&](const luardex::Foreground& now){heard.foreground=now;},
+        .power=[&](const luardex::Power& now){heard.power=now;},
+        .display=[&](const luardex::Display& now){heard.display=now;},
+        .network=[&](const luardex::Network& now){heard.network=now;},
+        .apps=[&](const luardex::Apps& now){heard.apps=now;},
+        .other=[&](std::wstring_view unknown,const JsonObject&){heard.other=unknown;},
+    });
+    // As text and back, the way it travels.
+    handler(name,JsonObject::Parse(data.Stringify()));
+    return heard;
+}
+void values() {
+    const auto theme=hear(L"theme.changed",pluginThemeEvent({true,true,RGB(1,103,192)})).theme;
+    CHECK(theme&&theme->light&&theme->highContrast&&theme->accent==RGB(1,103,192));
+    CHECK(!hear(L"theme.changed",pluginThemeEvent({false,false,0})).theme->light);
+
+    const auto playing=hear(L"media.changed",pluginMediaEvent({true,L"曲",L"演者"})).media;
+    CHECK(playing&&playing->state==luardex::Media::State::playing&&playing->title==L"曲"&&playing->artist==L"演者");
+    CHECK(hear(L"media.changed",pluginMediaEvent({false,L"曲",L""})).media->state==luardex::Media::State::paused);
+    CHECK(hear(L"media.changed",pluginMediaEvent({})).media->state==luardex::Media::State::none);
+
+    CHECK(hear(L"window.foreground",pluginForegroundEvent(L"notepad.exe")).foreground->app==L"notepad.exe");
+
+    const auto battery=hear(L"power.changed",pluginPowerEvent({L"battery",80,3})).power;
+    CHECK(battery&&battery->source==luardex::Power::Source::battery&&battery->percent==80&&battery->resumes==3);
+    const auto mains=hear(L"power.changed",pluginPowerEvent({L"ac",-1,0})).power;
+    CHECK(mains->source==luardex::Power::Source::ac&&!mains->percent);
+
+    const auto display=hear(L"display.changed",pluginDisplayEvent({2,2560,1600,150})).display;
+    CHECK(display&&display->count==2&&display->width==2560&&display->height==1600&&display->scale==150);
+
+    using Reach=luardex::Network::Reach;
+    for(const auto& [name,reach]:std::initializer_list<std::pair<const wchar_t*,Reach>>{{L"none",Reach::none},{L"local",Reach::local},
+        {L"constrained",Reach::constrained},{L"internet",Reach::internet},{L"unknown",Reach::unknown}}){
+        const auto network=hear(L"network.changed",pluginNetworkEvent({name,true})).network;
+        CHECK(network&&network->reach==reach&&network->metered);
+    }
+    const auto apps=hear(L"apps.changed",pluginAppsEvent({L"explorer.exe",L"notepad.exe"})).apps;
+    CHECK(apps&&apps->names==(std::vector<std::wstring>{L"explorer.exe",L"notepad.exe"}));
+
+    // The settings, as the host sends them for a plugin and for a widget.
+    const auto definition=parsePluginSettings(json(R"({"schemaVersion":1,"fields":[
+        {"key":"on","label":"a","type":"boolean","default":true},{"key":"name","label":"b","type":"string","default":"x"},
+        {"key":"share","label":"c","type":"number","default":0.5},{"key":"count","label":"d","type":"integer","default":3}]})"));
+    CHECK(definition.has_value());
+    const auto sent=hear(L"settings.changed",pluginSettingsData(*definition,pluginValuesFrom(*definition,json(R"({"count":7,"name":"日本"})")))).settings;
+    CHECK(sent&&sent->flag(L"on")&&sent->text(L"name")==L"日本"&&sent->number(L"share")==.5&&sent->whole(L"count")==7);
+    // What is not there, or is something else, is the default that the plugin names.
+    CHECK(!sent->has(L"later")&&sent->whole(L"later",4)==4&&sent->flag(L"name",true)&&sent->text(L"on",L"-")==L"-");
+    CHECK(luardex::Settings(JsonObject{}).text(L"name",L"y")==L"y"&&luardex::Settings{}.whole(L"count",2)==2);
+    CHECK(luardex::Settings(json(R"({"values":5})")).number(L"count",1.5)==1.5);
+    CHECK(luardex::Settings(json(R"({"values":{"big":1e300}})")).whole(L"big",9)==9);
+
+    // An event that is not complete, and one of a newer host.
+    CHECK(hear(L"power.changed",JsonObject{}).power->source==luardex::Power::Source::unknown);
+    CHECK(hear(L"theme.changed",json(R"({"light":"yes","accent":"blue"})")).theme->accent==0);
+    CHECK(hear(L"apps.changed",json(R"({"apps":["a.exe",5]})")).apps->names.size()==1);
+    CHECK(hear(L"clock.changed",JsonObject{}).other==L"clock.changed");
+    luardex::onEvents({})(L"theme.changed",JsonObject{}); // Nothing wanted, nothing called.
+}
+
+// One list of events: the manifest, the example of the tool, the SDK, the schema and the document agree.
+void names(const fs::path& repository) {
+    const auto schema=json(get(repository/L"sdk/schemas/manifest.schema.json"));
+    std::vector<std::wstring> listed;
+    for(const auto& value:schema.GetNamedObject(L"properties").GetNamedObject(L"permissions").GetNamedObject(L"items").GetNamedArray(L"enum"))
+        listed.emplace_back(value.GetString());
+    std::vector<std::wstring> known;
+    std::istringstream lines(get(repository/L"docs/plugin-protocol.md"));
+    std::vector<std::string> document;
+    for(std::string line;std::getline(lines,line);)document.push_back(line);
+    for(const auto& kind:pluginEventKinds()){
+        known.emplace_back(kind.permission);
+        CHECK(kind.permission.starts_with(L"events:")&&!kind.told.empty());
+        const auto sample=tools::samplePluginEvent(kind.event);
+        CHECK(sample!=nullptr);
+        CHECK(hear(kind.event,sample).other.empty()); // The SDK has a function for it.
+        CHECK(std::any_of(document.begin(),document.end(),[&](const std::string& line){
+            return line.starts_with("|")&&line.find(winrt::to_string(kind.permission))!=std::string::npos&&
+                line.find(winrt::to_string(kind.event))!=std::string::npos;}));
+        const auto manifest="{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.events\",\"name\":\"n\",\"version\":\"1.0.0\","
+            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\"],\"permissions\":[\""+winrt::to_string(kind.permission)+"\"]}";
+        const auto folder=fs::temp_directory_path()/(L"luardex-authoring-"+std::to_wstring(GetCurrentProcessId()));
+        put(folder/L"plugin.exe","x");
+        const auto parsed=parsePluginManifest(manifest,folder);
+        CHECK(parsed.manifest&&describePluginDeclaration(*parsed.manifest).find(kind.told)!=std::wstring::npos);
+        fs::remove(folder/L"plugin.exe");
+        fs::remove(folder);
+    }
+    known.emplace_back(L"launcher:query");
+    CHECK(std::is_permutation(known.begin(),known.end(),listed.begin(),listed.end()));
+    CHECK(!tools::samplePluginEvent(L"clock.changed"));
+
+    const auto script=json(get(repository/L"sdk/schemas/script.schema.json"));
+    std::vector<std::wstring> steps;
+    for(const auto& value:script.GetNamedObject(L"properties").GetNamedObject(L"steps").GetNamedObject(L"items")
+        .GetNamedObject(L"properties").GetNamedObject(L"do").GetNamedArray(L"enum"))steps.emplace_back(value.GetString());
+    const auto wanted=tools::scriptStepNames();
+    CHECK(std::equal(wanted.begin(),wanted.end(),steps.begin(),steps.end()));
+}
+
+void drawings() {
+    std::vector<PluginItem> items(2);
+    items[0].type=PluginItemType::number;items[0].value=12.5;items[0].text=L"%";items[0].color=RGB(1,2,255);
+    items[1].type=PluginItemType::button;items[1].id=L"open";items[1].text=L"開く";items[1].panel=L"main";
+    CHECK(tools::describeDrawing(items)==L"number 12.5 \"%\" #0102FF\nbutton open \"開く\" opens main\n");
+    // Every part of a view, through the builder of the SDK and the reader of the host.
+    luardex::View view;
+    auto row=view.group(L"組").row();
+    row.icon(L'\uE950',{},L"絵").text(L"題",L"title").spacer().badge(L"新",L"warning");
+    view.toggle(L"auto",L"自動",true).slider(L"size",L"大きさ",2,1,10,1,true)
+        .list(L"unit",L"単位",{{L"gb",L"ギガ",L"GB"},{L"mb",L"メガ"}},L"mb").separator().progress(.25,L"残り").label(L"終");
+    std::wstring error;
+    const auto read=parsePluginView(view.result(),error);
+    CHECK(read.has_value());
+    const std::wstring text=tools::describeDrawing(*read);
+    for(const wchar_t* line:{L"  group \"組\"\n    row\n      icon U+E950 \"絵\"\n      text \"題\" title\n      spacer\n      badge \"新\" warning\n",
+        L"  toggle auto \"自動\" on\n",L"  slider size \"大きさ\" 2 (1 to 10) disabled\n",
+        L"  list unit \"単位\"\n    entry gb \"ギガ\" \"GB\"\n    entry mb \"メガ\" chosen\n",L"  separator\n",
+        L"  progress 0.25 \"残り\"\n",L"  label \"終\"\n"})CHECK(text.find(line)!=std::wstring::npos);
+}
+
+struct Outcome {
+    int code{};
+    std::wstring last,message,drawn; // Of the last step.
+    std::wstring text;
+};
+Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=false) {
+    std::wstring error;
+    const auto script=tools::parsePluginScript("{\"steps\":["+steps+"]}",manifest,error);
+    if(!script)std::fprintf(stderr,"%s\n",winrt::to_string(error).c_str());
+    CHECK(script.has_value());
+    tools::Report report;
+    Outcome outcome;
+    outcome.code=tools::runPluginScript(manifest,*script,show,report);
+    const auto all=report.result(outcome.code);
+    CHECK(all.GetNamedBoolean(L"ok")==(outcome.code==0));
+    const auto list=all.GetNamedArray(L"steps");
+    const auto last=list.GetObjectAt(list.Size()-1);
+    outcome.last=last.GetNamedString(L"code");
+    outcome.message=last.GetNamedString(L"message");
+    outcome.drawn=last.GetNamedString(L"drawn",L"");
+    outcome.text=report.text();
+    return outcome;
+}
+// Why the reader refuses a script; empty where it does not.
+std::wstring refused(const PluginManifest& manifest,const std::string& script) {
+    std::wstring error;
+    return tools::parsePluginScript(script,manifest,error)?std::wstring{}:error;
+}
+void scripts(const fs::path& topbar,const fs::path& widgets) {
+    const auto bar=loadPluginManifest(topbar),desk=loadPluginManifest(widgets);
+    CHECK(bar.manifest&&desk.manifest);
+
+    // Scripts that hold.
+    const auto held=play(*bar.manifest,R"x({"do":"topbar","contains":["text \"Hello\"","(light)"],"lacks":"dark"},
+        {"do":"press","id":"greet","redraw":true},{"do":"topbar","changes":true})x",true);
+    CHECK(held.code==0&&held.last==L"ok");
+    CHECK(held.text.find(L"    text \"Hello\"\n")!=std::wstring::npos); // --show has the drawings.
+    CHECK(play(*bar.manifest,R"({"do":"topbar"})").text.find(L"Hello")==std::wstring::npos);
+
+    // Each way not to hold has its own code, exit code 4, and says what was drawn.
+    const auto missing=play(*bar.manifest,R"({"do":"topbar","contains":"Good bye"})");
+    CHECK(missing.code==4&&missing.last==L"mismatch"&&missing.message.find(L"Good bye")!=std::wstring::npos);
+    CHECK(missing.drawn.find(L"text \"Hello\"")!=std::wstring::npos);
+    CHECK(play(*bar.manifest,R"({"do":"topbar","lacks":"Hello"})").last==L"mismatch");
+    CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"topbar","changes":true})").last==L"unchanged");
+    CHECK(play(*bar.manifest,R"({"do":"topbar","changes":true})").last==L"mismatch"); // Nothing to compare with.
+    CHECK(play(*bar.manifest,R"({"do":"press","id":"gone"})").last==L"button_missing");
+    // The template does not ask to be drawn after its settings change: the host does that by itself.
+    const auto quiet=play(*bar.manifest,R"({"do":"topbar"},{"do":"settings","values":{"greeting":"Hi"},"redraw":true,"within":200})");
+    CHECK(quiet.code==4&&quiet.last==L"no_redraw");
+    CHECK(play(*bar.manifest,R"({"do":"wait","redraw":true,"within":100})").last==L"no_redraw");
+
+    CHECK(play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"minus"})").last==L"part_disabled");
+    CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"other"})").last==L"part_missing");
+    CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus","value":true})").last==L"value");
+    CHECK(play(*desk.manifest,R"({"do":"hide-widget","id":"clock"})").last==L"not_shown");
+
+    // What a script may not say is refused before the plugin is started, with the number of the step.
+    CHECK(refused(*bar.manifest,"steps").size());
+    CHECK(refused(*bar.manifest,R"({"steps":[]})").size());
+    CHECK(refused(*bar.manifest,R"({"steps":[{"do":"topbar"}],"note":1})").size());
+    for(const char* step:{R"({"do":"look"})",R"({"contains":"x"})",R"({"do":"topbar","contain":"x"})",R"({"do":"topbar","contains":[]})",
+        R"({"do":"topbar","contains":""})",R"({"do":"press"})",R"({"do":"press","id":"No Id"})",R"({"do":"panel","id":"p"})",
+        R"({"do":"widget","id":"clock"})",R"({"do":"search","query":"x"})",R"({"do":"quick-action","id":"x"})",
+        R"({"do":"event","name":"media.changed"})",R"({"do":"event","name":"clock.changed"})",R"({"do":"settings"})",
+        R"({"do":"settings","values":{"greting":"x"}})",R"({"do":"settings","values":{"greeting":5}})",
+        R"({"do":"press","id":"greet","within":100})",R"({"do":"wait"})",R"({"do":"wait","ms":100000})",R"({"do":"wait","ms":5,"redraw":true})"}){
+        const auto why=refused(*bar.manifest,R"({"steps":[{"do":"topbar"},)"+std::string(step)+"]}");
+        if(!why.starts_with(L"Step 2: "))std::fprintf(stderr,"%s: %s\n",step,winrt::to_string(why).c_str());
+        CHECK(why.starts_with(L"Step 2: "));
+    }
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"use","widget":"clock","panel":"p","id":"x"}]})").size());
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"counter","settings":{"a":1}}]})").size());
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"clock","settings":{"seconds":true}}]})").empty());
+}
+
+// A plugin that stops answering, ends or talks nonsense: each is told apart from a drawing that does not fit.
+void broken(const fs::path& program,const fs::path& work) {
+    for(const auto& [mode,code]:std::initializer_list<std::pair<const char*,const wchar_t*>>{
+        {"hang",L"timeout"},{"exit-mid",L"exited"},{"garbage",L"protocol"}}){
+        const auto folder=work/L"broken"/mode;
+        fs::create_directories(folder);
+        fs::copy_file(program,folder/L"plugin.exe");
+        put(folder/L"mode.txt",mode);
+        put(folder/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.broken\",\"name\":\"n\",\"version\":\"1.0.0\","
+            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\"]}");
+        const auto loaded=loadPluginManifest(folder);
+        CHECK(loaded.manifest.has_value());
+        const auto outcome=play(*loaded.manifest,R"({"do":"topbar","contains":"x"})");
+        if(outcome.last!=code)std::fprintf(stderr,"%s: %s\n",mode,winrt::to_string(outcome.last+L" "+outcome.message).c_str());
+        CHECK(outcome.code==4&&outcome.last==code);
+    }
+}
+
+void scaffolds(const fs::path& repository,const fs::path& work) {
+    CHECK(tools::programName(L"io.github.someone.my-clock")==L"MyClock");
+    CHECK(tools::programName(L"someone.3d-view")==L"Plugin3dView");
+    const auto templates=repository/L"sdk/templates";
+    const auto kinds=tools::pluginTemplates(templates);
+    CHECK(kinds==(std::vector<std::wstring>{L"cpp-panel",L"cpp-search",L"cpp-topbar",L"cpp-widgets"}));
+    std::wstring error;
+    for(const auto& kind:kinds){
+        const auto out=work/L"新しい プラグイン"/kind;
+        const auto made=tools::createPlugin({templates,kind,out,L"io.github.someone.my-clock",L"時計 \"新\""},error);
+        CHECK(made&&made->program==L"MyClock"&&made->files>=5);
+        // Everything that names the template names the plugin instead, and the manifest fits its program.
+        const auto manifest=json(get(out/L"plugin.json"));
+        CHECK(manifest.GetNamedString(L"id")==L"io.github.someone.my-clock"&&manifest.GetNamedString(L"name")==L"時計 \"新\"");
+        CHECK(manifest.GetNamedString(L"entry")==L"MyClock.exe");
+        const auto build=get(out/L"CMakeLists.txt");
+        CHECK(build.find("luardex_add_plugin(MyClock ")!=std::string::npos&&build.find("project(MyClock ")!=std::string::npos);
+        const auto before=json(get(templates/kind/L"plugin.json"));
+        const auto oldId=winrt::to_string(before.GetNamedString(L"id")),oldEntry=winrt::to_string(before.GetNamedString(L"entry"));
+        for(const auto& file:fs::recursive_directory_iterator(out)){
+            if(!file.is_regular_file())continue;
+            const auto bytes=get(file.path());
+            CHECK(bytes.find(oldId)==std::string::npos&&bytes.find(oldEntry.substr(0,oldEntry.size()-4))==std::string::npos);
+        }
+        put(out/L"MyClock.exe","x");
+        const auto loaded=loadPluginManifest(out);
+        CHECK(loaded.manifest&&pluginRunnable(*loaded.manifest));
+        // Its script fits its manifest.
+        CHECK(refused(*loaded.manifest,get(out/L"test.json")).empty());
+    }
+    // Nothing is written over, and nothing half made stays.
+    const auto taken=work/L"新しい プラグイン"/L"cpp-topbar";
+    const auto kept=get(taken/L"main.cpp");
+    const auto count=[&]{return std::distance(fs::directory_iterator(work),fs::directory_iterator{});};
+    const auto entries=count();
+    CHECK(!tools::createPlugin({templates,L"cpp-panel",taken,L"a.b",L""},error)&&error.size()&&get(taken/L"main.cpp")==kept);
+    for(const auto& bad:std::initializer_list<tools::ScaffoldRequest>{{templates,L"cpp-none",work/L"n",L"a.b",L""},
+        {templates,L"..",work/L"n",L"a.b",L""},{templates,L"cpp-topbar",work/L"n",L"single",L""},
+        {templates,L"cpp-topbar",work/L"n",L"A.b",L""},{templates,L"cpp-topbar",work/L"n",L"a.b",std::wstring(65,L'x')},
+        {work/L"none",L"cpp-topbar",work/L"n",L"a.b",L""}}){
+        error.clear();
+        CHECK(!tools::createPlugin(bad,error)&&!error.empty());
+    }
+    CHECK(count()==entries&&!fs::exists(work/L"n"));
+    // An empty folder is used, and the name comes from the id where none is given.
+    fs::create_directories(work/L"empty");
+    const auto plain=tools::createPlugin({templates,L"cpp-topbar",work/L"empty",L"a.my-bar",L""},error);
+    CHECK(plain&&plain->name==L"my-bar"&&fs::exists(work/L"empty/main.cpp"));
+}
+}
+
+int wmain(int argc,wchar_t** argv) {
+    if(argc!=6)return 2;
+    winrt::init_apartment();
+    const fs::path repository=argv[1],work=argv[5];
+    CHECK(work.filename()!=L"."&&work.parent_path().filename()==L"PluginAuthoring"); // It is emptied below.
+    fs::remove_all(work);
+    fs::create_directories(work);
+    values();
+    names(repository);
+    drawings();
+    scripts(argv[2],argv[3]);
+    broken(argv[4],work);
+    scaffolds(repository,work);
+    std::puts("Plugin authoring: SDK values, event names, drawings, scripts and new plugins hold.");
+}
