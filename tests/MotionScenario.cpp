@@ -1,4 +1,5 @@
 // The shared movements, the pictures that move, and the colours that text has to stand out from.
+#include "app/tool/launcher_icons.h"
 #include "graphics/design.h"
 #include "graphics/motion.h"
 #include "graphics/motion_stage.h"
@@ -149,6 +150,44 @@ void pixels() {
     require(drawn && picture[0] == 0 && picture[10 * 40 + 20] == 0xff0ac81e, "what GDI draws keeps its colour and nothing else");
 }
 
+// An icon that a loader brings between the two drawings of a picture must not reach only the second of them.
+void lateIcons() {
+    using dx::launcher::HeldIcons;
+    const auto icon = std::make_shared<const dx::DockImages::Image>();
+    HeldIcons held;
+    HeldIcons::Picture store;
+    int asked = 0;
+    const auto look = [&] { ++asked; return store; };
+    // The sign for a missing icon is grey and small, the icon red and large. `other` comes or goes after the first drawing.
+    const auto paint = [&](bool hold, HeldIcons::Picture other) {
+        std::vector<DWORD> picture(40 * 20);
+        std::optional<HeldIcons::Hold> holding;
+        if (hold) holding.emplace(held);
+        require(paintTransparent(picture.data(), 40, 20, [&](HDC dc, COLORREF) {
+            if (held.find(L"app", look)) fill(dc, {5, 2, 35, 18}, RGB(200, 30, 30));
+            else fill(dc, {15, 8, 25, 12}, RGB(128, 128, 128));
+            store = other;
+        }), "a picture with an icon is painted");
+        return picture;
+    };
+    const auto at = [](const std::vector<DWORD>& picture, int x, int y) { return picture[static_cast<size_t>(y) * 40 + x]; };
+    store = nullptr;
+    require(at(paint(false, icon), 8, 4) >> 24 == 255 - 30, "without a hold a late icon leaves a dark shape");
+    store = nullptr; asked = 0;
+    const auto missing = paint(true, icon);
+    require(asked == 1 && at(missing, 8, 4) == 0 && at(missing, 20, 10) == 0xff808080, "a late icon waits for the next picture");
+    const auto there = paint(true, nullptr);
+    require(asked == 2 && at(there, 8, 4) == 0xffc81e1e, "the next picture has it, also where the store lets go of it meanwhile");
+    require(!held.find(L"app", look), "nothing is held afterwards");
+    store = icon;
+    {
+        const HeldIcons::Hold outer(held);
+        { const HeldIcons::Hold inner(held); held.find(L"app", look); }
+        store = nullptr;
+        require(held.find(L"app", look) == icon && !held.find(L"other", look), "the outer hold keeps each target for itself");
+    }
+}
+
 void colours() {
     for (const auto* theme : {&night, &day}) {
         const std::string name = theme == &night ? "dark " : "light ";
@@ -273,6 +312,7 @@ int main() {
         clocks();
         ends();
         pixels();
+        lateIcons();
         colours();
         stage();
         releaseResources();
