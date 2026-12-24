@@ -274,7 +274,7 @@ Loaded readPatiently(const fs::path& path, Config& config) {
 bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
     return read(path, config, userFile) == Loaded::yes;
 }
-Config Config::load(bool safe,std::wstring_view* problem,bool* unread) {
+Config Config::load(bool safe,std::wstring_view* problem,Unread* unread) {
     if (safe || dataPath().empty()) {
         Config config;
         config.hideTaskbar = false; config.reserveTop = false; config.glass = false;
@@ -286,28 +286,32 @@ Config Config::load(bool safe,std::wstring_view* problem,bool* unread) {
     if (problem) *problem = found;
     return config;
 }
-Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, bool* unread) {
+Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, Unread* unread) {
     Config config;
     auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         // An interrupted replace can leave only the backup; the next save keeps it.
-        if (importFrom(backup, config)) {
+        if (const auto result = readPatiently(backup, config); result == Loaded::yes) {
             if (problem) *problem = L"Configuration missing; loaded backup";
         } else if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES) {
             if (problem) *problem = L"Configuration missing; backup unreadable";
             config.hideTaskbar = false; config.reserveTop = false;
+            if (unread) unread->backup = result == Loaded::held;
         }
     } else if (const auto result = readPatiently(path, config); result != Loaded::yes) {
         const bool held = result == Loaded::held;
         if (problem) *problem = held ? L"Configuration held by another program; attempting backup" :
             L"Invalid configuration; attempting backup";
-        if (!importFrom(backup, config)) {
+        const auto spare = readPatiently(backup, config);
+        if (spare != Loaded::yes) {
             config.hideTaskbar = false; config.reserveTop = false;
         }
-        // The content of a held file is not known to be damaged, so nothing takes its place now.
-        if (unread) *unread = held;
-        if (!held && moveAside(path)) config.exportTo(path);
+        // The content of a held file is not known to be damaged, so nothing takes its place now. Nor do defaults
+        // while the backup may hold the settings: the save after them would push it out.
+        const bool wait = held || spare == Loaded::held;
+        const bool replaced = !wait && moveAside(path) && config.exportTo(path);
+        if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES, spare == Loaded::held};
     }
     return config;
 }
@@ -324,13 +328,17 @@ bool Config::replaceFile(const fs::path& path) const {
         return false;
     return exportTo(path);
 }
-bool Config::save(bool& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
-bool Config::saveTo(const fs::path& directory, bool& unread) const {
+bool Config::save(Unread& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
+bool Config::saveTo(const fs::path& directory, Unread& unread) const {
     const auto path = directory / L"settings.json";
-    // It may hold newer settings than these. Two saves would push them out of the backup as well.
-    if (unread && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !moveAside(path)) return false;
-    unread = false;
-    return exportTo(path);
+    auto backup = path; backup += L".bak";
+    // They may hold newer settings than these, and two saves would push both out.
+    const auto keep = [](const fs::path& file, bool& pending) {
+        if (pending && GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES && !moveAside(file)) return false;
+        pending = false;
+        return true;
+    };
+    return keep(backup, unread.backup) && keep(path, unread.settings) && exportTo(path);
 }
 bool Config::exportTo(const fs::path& path, bool backup) const {
     try { return atomicWrite(path, serialize(*this), backup); } catch (...) { return false; }
