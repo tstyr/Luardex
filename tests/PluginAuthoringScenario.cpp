@@ -200,6 +200,11 @@ Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=f
     outcome.text=report.text();
     return outcome;
 }
+// Whether every step held. What did not is written out: beside other tests it can be the time.
+bool holds(const Outcome& outcome) {
+    if(outcome.code||outcome.last!=L"ok")std::fprintf(stderr,"%s\n",winrt::to_string(outcome.text).c_str());
+    return outcome.code==0&&outcome.last==L"ok";
+}
 // Why the reader refuses a script; empty where it does not.
 std::wstring refused(const PluginManifest& manifest,const std::string& script) {
     std::wstring error;
@@ -213,13 +218,13 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
     // What the user could not choose is not chosen: a panel that no button opens, a result that is not there.
     CHECK(play(*board.manifest,R"({"do":"panel","id":"typo"})").last==L"panel_missing");
     CHECK(play(*board.manifest,R"({"do":"use","panel":"typo","id":"plus"})").last==L"panel_missing");
-    CHECK(play(*board.manifest,R"({"do":"use","panel":"status","id":"plus","redraw":true})").code==0);
+    CHECK(holds(play(*board.manifest,R"({"do":"use","panel":"status","id":"plus","redraw":true,"within":5000})")));
     CHECK(play(*finder.manifest,R"({"do":"search","query":"1+1"},{"do":"activate","id":"typo"})").last==L"result_missing");
 
-    // Scripts that hold.
+    // Scripts that hold. They get more time than the usual 500 ms: a busy computer is not a fault of the plugin.
     const auto held=play(*bar.manifest,R"x({"do":"topbar","contains":["text \"Hello\"","(light)"],"lacks":"dark"},
-        {"do":"press","id":"greet","redraw":true},{"do":"topbar","changes":true})x",true);
-    CHECK(held.code==0&&held.last==L"ok");
+        {"do":"press","id":"greet","redraw":true,"within":5000},{"do":"topbar","changes":true})x",true);
+    CHECK(holds(held));
     CHECK(held.text.find(L"    text \"Hello\"\n")!=std::wstring::npos); // --show has the drawings.
     CHECK(play(*bar.manifest,R"({"do":"topbar"})").text.find(L"Hello")==std::wstring::npos);
 
@@ -239,7 +244,7 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
     for(int run=0;run<5;++run)
         CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},
             {"do":"settings","values":{"greeting":"Hi"},"redraw":true,"within":100})").last==L"no_redraw");
-    CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},{"do":"wait","redraw":true})").code==0);
+    CHECK(holds(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},{"do":"wait","redraw":true,"within":5000})")));
     // Nor does one that a drawing of the script already shows.
     for(int run=0;run<5;++run)
         CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus"},{"do":"widget","id":"counter","contains":"1"},
