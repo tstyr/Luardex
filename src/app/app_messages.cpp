@@ -136,6 +136,10 @@ void App::timer(UINT_PTR id) {
         if(!firstVideo.empty()&&wallpaper&&wallpaper->prepared())openFirstVideo(); // Its message did not come.
         if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
+        // Its message did not come, or another question was open. Not from here: a question would hold up the
+        // rest of the tick, and the program can end while it is open.
+        if(packageWork.answered())PostMessageW(bar,pluginPackageReady,0,0);
+        refreshPluginPage();
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
         if(launcherMoved&&!GetCapture()&&!composingLauncherText(find)){launcherMoved=false;fitLauncher();}
@@ -803,6 +807,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
+    case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;

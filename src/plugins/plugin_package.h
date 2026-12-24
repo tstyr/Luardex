@@ -1,6 +1,7 @@
 #pragma once
 #include "plugins/plugin_manifest.h"
 #include <functional>
+#include <stop_token>
 
 // A plugin as one file, and putting it into or taking it out of the plugin folder. Nothing here starts a
 // plugin or turns one on.
@@ -23,9 +24,10 @@ struct PluginPackage {
 };
 // Unpacks archive into a new folder under staging. plugins is the plugin folder, or empty to only look at
 // the package. staging has to be outside plugins and on the same volume. The folders an earlier call left
-// there are removed, so only one package is open at a time.
+// there are removed, so only one package is open at a time. A stop request is seen before each file.
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
-    const fs::path& staging,std::wstring& error,const PluginHostInfo& host=luardexPluginHost());
+    const fs::path& staging,std::wstring& error,const PluginHostInfo& host=luardexPluginHost(),
+    std::stop_token stop={});
 void discardPluginPackage(const PluginPackage& package);
 // What the user is asked before the package is installed.
 std::wstring describePluginPackage(const PluginPackage& package);

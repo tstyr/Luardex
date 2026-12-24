@@ -258,12 +258,17 @@ bool App::restoreTaskbarNow() {
 // first. A search that is only left in the box is carried over.
 void App::refreshRestoreNote() {
     if (!tool||toolType!=Tool::settings||page!=12||restoreNote==trayRestore.status()) return;
+    rebuildSettingsPage();
+}
+// For a change that comes by itself. False: something is being pressed or searched for, so try again later.
+bool App::rebuildSettingsPage() {
     const int length=find?GetWindowTextLengthW(find):0;
-    if (GetCapture()||(length>0&&GetFocus()==find)) return;
+    if (GetCapture()||(length>0&&GetFocus()==find)) return false;
     std::wstring typed(static_cast<size_t>(length)+1,L'\0');
     if (find) GetWindowTextW(find,typed.data(),length+1);
     buildTool();
     if (find&&length>0) SetWindowTextW(find,typed.c_str());
+    return true;
 }
 
 void App::taskbar(bool hide,bool explicitlyRequested) {

@@ -1,12 +1,21 @@
 // Adding a plugin from a package file and removing one, from the plugin page. Neither turns a plugin on:
-// that stays the toggle and its question.
+// that stays the toggle and its question. The files are handled by packageWork, away from this thread.
 #include "app/app.h"
-#include "plugins/plugin_package.h"
 
 namespace dx {
 namespace {
+constexpr wchar_t idleNote[]=L"パッケージ（.luardex-plugin）";
+constexpr wchar_t brokenOff[]=L"処理を続けられませんでした。空き容量を確かめて、もう一度実行してください。";
+
 void say(HWND owner,const std::wstring& text,UINT icon) {
     MessageBoxW(owner,text.c_str(),L"プラグイン",MB_OK|icon);
+}
+// The unpacked copy goes with its last holder.
+std::shared_ptr<PluginPackage> held(PluginPackage package) {
+    return {new PluginPackage(std::move(package)),[](PluginPackage* each){
+        discardPluginPackage(*each);
+        delete each;
+    }};
 }
 }
 // An editor left open for a plugin that is gone or replaced would keep the page from being refreshed.
@@ -22,55 +31,141 @@ void App::restorePlugins() {
         log(L"Plugin folder put back after an interrupted update: "+id);
 }
 
-void App::addPluginPackage() {
-    const auto profile=dataPath(),folder=pluginFolder();
-    if(safe||exercise||!reviewAssets.empty()||folder.empty())return;
-    const auto path=selectFile(tool,L"Luardex プラグイン (*.luardex-plugin)\0*.luardex-plugin\0");
-    if(path.empty()||exiting)return;
-    std::wstring error;
-    // Beside the plugin folder, so that putting it in place is a rename.
-    const auto package=openPluginPackage(path,folder,profile/L"plugin-staging",error);
-    if(!package){
-        say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
+bool App::settingsOpen() const {
+    return tool&&toolType==Tool::settings&&!toolClosing&&IsWindowVisible(tool);
+}
+std::wstring App::packageNote() const {
+    return packageWorkNote.empty()?idleNote:packageWorkNote;
+}
+// In place: rebuilding the page would drop what is being typed on it.
+void App::notePackageWork(std::wstring note) {
+    packageWorkNote=std::move(note);
+    if(!settingsOpen()||page!=pluginsPage)return;
+    if(const auto text=GetDlgItem(settingsBody.window,setting+pluginAddNote)){
+        SetWindowTextW(text,packageNote().c_str());
+        InvalidateRect(text,nullptr,TRUE);
+    }
+}
+void App::startPackageWork(std::wstring note,PluginPackageWork::Work work) {
+    const auto failed=[this]{
+        log(L"Plugin package work broke off");
+        say(settingsOpen()?tool:nullptr,brokenOff,MB_ICONWARNING);
+        pluginFilesChanged();
+    };
+    notePackageWork(std::move(note));
+    if(packageWork.start(bar,pluginPackageReady,std::move(work),failed))return;
+    notePackageWork({});
+    packageChanging.clear();
+    failed();
+}
+// From the message of the work, which the regular tick sends again if it was lost or came too early.
+void App::packageWorkAnswered() {
+    if(exiting||!packageWork.answered())return;
+    // Another question of the settings is open: that one first.
+    if(settingsOpen()&&!IsWindowEnabled(tool))return;
+    const auto answer=packageWork.take();
+    notePackageWork({});
+    packageChanging.clear();
+    if(answer)answer();
+}
+bool App::packageWorkBusy() {
+    if(!packageWork.busy())return false;
+    say(tool,L"ほかのプラグインの追加か削除が終わってから、もう一度実行してください。",MB_ICONINFORMATION);
+    return true;
+}
+void App::pluginFilesChanged() {
+    deskPlugins.reset();
+    syncDeskWidgets();
+    pluginPageStale=true;
+    refreshPluginPage();
+}
+// The page stayed in use while the files changed, so the new list waits for an open editor and for a filter
+// that is being typed: both would be lost.
+void App::refreshPluginPage() {
+    if(!pluginPageStale||exiting)return;
+    if(!settingsOpen()||page!=pluginsPage){ // Built afresh when it is opened.
+        pluginPageStale=false;
         return;
     }
-    const auto& id=package->manifest.id;
+    if(!pluginEditId.empty())return;
+    if(pluginFilterEdit&&GetFocus()==pluginFilterEdit&&windowText(pluginFilterEdit)!=pluginFilter)return;
+    if(rebuildSettingsPage())pluginPageStale=false;
+}
+
+void App::addPluginPackage() {
+    const auto profile=dataPath(),folder=pluginFolder();
+    if(safe||exercise||!reviewAssets.empty()||folder.empty()||packageWorkBusy())return;
+    const auto path=selectFile(tool,L"Luardex プラグイン (*.luardex-plugin)\0*.luardex-plugin\0");
+    if(path.empty()||exiting)return;
+    startPackageWork(L"パッケージを確認しています…",[this,path,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
+        std::wstring error;
+        // Beside the plugin folder, so that putting it in place is a rename.
+        auto opened=openPluginPackage(path,folder,profile/L"plugin-staging",error,luardexPluginHost(),stop);
+        if(!opened)return [this,error]{
+            if(!settingsOpen())log(L"Plugin package not accepted after the settings were closed");
+            else say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
+        };
+        return [this,package=held(std::move(*opened))]() mutable {askForPackage(std::move(package));};
+    });
+}
+void App::askForPackage(std::shared_ptr<PluginPackage> package) {
+    const auto id=package->manifest.id;
+    const auto drop=[&]{
+        if(!exiting)startPackageWork(L"パッケージを片付けています…",
+            [package=std::move(package)](std::stop_token) mutable {package.reset();return PluginPackageWork::Answer{};});
+    };
+    if(!settingsOpen()){ // Closed meanwhile: there is nobody to ask.
+        drop();
+        return;
+    }
     if(std::find(cfg.plugins.begin(),cfg.plugins.end(),id)!=cfg.plugins.end()){
         say(tool,id+L"\n\n有効なプラグインは入れ替えられません。無効にしてから、もう一度追加してください。",MB_ICONINFORMATION);
-        discardPluginPackage(*package);
+        drop();
         return;
     }
     const UINT icon=package->change==PluginChange::downgrade?MB_ICONWARNING:MB_ICONQUESTION;
     if(MessageBoxW(tool,describePluginPackage(*package).c_str(),L"プラグイン",MB_OKCANCEL|MB_DEFBUTTON2|icon)!=IDOK||
         exiting){
-        discardPluginPackage(*package);
+        drop();
         return;
     }
-    const bool added=installPluginPackage(*package,profile,error);
-    discardPluginPackage(*package);
-    if(!added){
-        say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
-        return;
-    }
-    closePluginEditor(id);
-    pluginFilter.clear(); // The new one is listed even if it does not match.
-    deskPlugins.reset();
-    syncDeskWidgets();
-    if(tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    packageChanging=id;
+    startPackageWork(L"プラグインを追加しています…",[this,id,profile=dataPath(),package=std::move(package)](std::stop_token) mutable
+        ->PluginPackageWork::Answer{
+        std::wstring error;
+        const bool added=installPluginPackage(*package,profile,error);
+        package.reset();
+        return [this,id,added,error]{
+            if(!added){
+                log(L"Plugin package not installed: "+id);
+                say(settingsOpen()?tool:nullptr,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
+            }else{
+                closePluginEditor(id);
+                pluginFilter.clear(); // The new one is listed even if it does not match.
+            }
+            pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
+        };
+    });
 }
 void App::removePlugin(const std::wstring& id) {
     const auto profile=dataPath(),folder=pluginFolder();
-    if(safe||exercise||!reviewAssets.empty()||folder.empty())return;
+    if(safe||exercise||!reviewAssets.empty()||folder.empty()||packageWorkBusy())return;
     if(std::find(cfg.plugins.begin(),cfg.plugins.end(),id)!=cfg.plugins.end())return;
     const auto question=id+L"\n\nこのプラグインのフォルダーと中のファイルを削除します。元に戻せません。\n"
         L"プラグインの設定とウィジェットの配置は残ります。\n\n削除しますか？";
     if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK||exiting)return;
-    std::wstring error;
-    if(!uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error))
-        say(tool,L"削除できませんでした。\n\n"+error,MB_ICONWARNING);
-    else closePluginEditor(id);
-    deskPlugins.reset();
-    syncDeskWidgets();
-    if(tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    packageChanging=id;
+    startPackageWork(L"プラグインを削除しています…",[this,id,folder,profile](std::stop_token)->PluginPackageWork::Answer{
+        std::wstring error;
+        const bool removed=uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error);
+        return [this,id,removed,error]{
+            if(removed)closePluginEditor(id);
+            else{
+                log(L"Plugin not removed: "+id);
+                say(settingsOpen()?tool:nullptr,L"削除できませんでした。\n\n"+error,MB_ICONWARNING);
+            }
+            pluginFilesChanged();
+        };
+    });
 }
 }
