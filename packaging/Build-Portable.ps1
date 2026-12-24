@@ -10,6 +10,15 @@ $executable = Get-Item -LiteralPath $Binary
 $archive = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 if ($executable.PSIsContainer -or $executable.Extension -ne '.exe') { throw 'Specify a built executable.' }
 if ([IO.Path]::GetExtension($archive) -ne '.zip') { throw 'Specify a .zip output path.' }
+# A program can carry the paths of the PC that built it, with the name of the user.
+$bytes = [IO.File]::ReadAllBytes($executable.FullName)
+$sourceRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+foreach ($text in [Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes),
+    [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)) {
+    if ($text -match '(?i)[a-z]:[\\/]+users[\\/]' -or $text.IndexOf($sourceRoot, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+        throw 'The program contains a path of the PC that built it.'
+    }
+}
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($archive))
 if (Test-Path -LiteralPath $archive) { throw 'The output archive already exists. Choose a new path.' }
 

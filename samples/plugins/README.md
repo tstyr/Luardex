@@ -10,6 +10,7 @@
 | [media-control](media-control/main.cpp) | 再生中の曲と、前へ・再生・次へ | 同上 | なし。表示中だけ Windows のイベントを受け取る |
 | [pomodoro](pomodoro/main.cpp) | 25 分と 5 分のタイマー。長さは個別設定 | 同上 | 停止中はなし。実行中は 1 分ごと、パネルかウィジェットの表示中は 1 秒ごと |
 | [hydration](hydration/main.cpp) | 飲んだ水の数。slider、button、progress の例 | ウィジェット | なし |
+| [pc-status](pc-status/main.cpp) | ディスクの空き、電源、ネットワーク。本体の通知（`events:power`、`events:network`）を受け取る例 | ウィジェット | ディスクだけ。表示中だけ 30 秒ごと |
 
 `hello` と `counter` は、通信層の確認に使う最小の例です。
 
@@ -44,3 +45,4 @@ cmake --install build --config Release --prefix dist
 - トップバーの項目は、画面に出ているかを本体が知らせません。値を出し続けるサンプルは常に動くことになるため、`system-monitor` と `gpu-monitor` はボタンだけを置き、値はパネルに出します。
 - `system-monitor` の CPU は Windows の `GetSystemTimes` の値です。論理プロセッサが 64 を超える PC では、一部のプロセッサグループだけが対象になります。
 - `pomodoro` と `hydration` の状態は、プラグインを終了すると消えます。
+- `pc-status` が表示するのは、ドライブ文字のある固定ディスクのうち、Windows のあるドライブと、残りの割合が最も少ないほかの 1 台です。それ以外は台数だけを出します（残り 10% 未満の警告があるときは警告を優先します）。充電中かどうかは本体が通知しないため表示しません。

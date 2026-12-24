@@ -287,7 +287,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ### 公式サンプル
 
-時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給の 6 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給、PC の状態の 7 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
 
 ## 配布物
 

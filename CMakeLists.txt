@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 4.2)
 project(DesktopExtension VERSION 0.1.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
+# C++/WinRT writes the full path of the source file next to every error it throws, so a program built on
+# someone's PC would carry the name of their user folder. For all targets: its headers must agree on it.
+add_compile_definitions(WINRT_NO_SOURCE_LOCATION)
 include(cmake/LuardexVersion.cmake)
 include(cmake/LuardexPrecompiled.cmake)
 add_executable(DesktopExtension WIN32
@@ -61,6 +64,9 @@ target_link_libraries(DesktopExtension PRIVATE
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version cabinet)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
+# The portable program may be started in a download folder. The libraries it is linked to come from System32
+# only, never from beside it, as for LuardexSetup.exe. Those that Windows loads later are not affected.
+target_link_options(DesktopExtension PRIVATE /DEPENDENTLOADFLAG:0x800)
 luardex_use_precompiled(DesktopExtension)
 
 
@@ -519,7 +525,7 @@ if(BUILD_TESTING)
   target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
-      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin)
+      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin)
     list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
     add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()

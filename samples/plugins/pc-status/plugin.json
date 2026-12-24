@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.pc-status",
+  "name": "PC の状態",
+  "version": "1.0.0",
+  "entry": "LuardexPcStatusPlugin.exe",
+  "contributes": ["widget"],
+  "requires": ["widget", "native-ui", "power-events", "network-events"],
+  "permissions": ["events:power", "events:network"],
+  "widgets": [{"id": "status", "name": "PC の状態", "width": 300, "height": 208}]
+}
