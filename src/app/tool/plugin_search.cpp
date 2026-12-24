@@ -65,7 +65,7 @@ void App::refreshPluginSearch() {
 // The end of an input method composition may leave the text as it was, with no change to search for.
 LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
-    if((message==WM_PAINT||message==WM_PRINTCLIENT)&&!GetWindowTextLengthW(hwnd)&&!composingLauncherText(hwnd)){
+    if((message==WM_PAINT||message==WM_PRINTCLIENT)&&!GetWindowTextLengthW(hwnd)){
         wchar_t cue[256]{};
         SendMessageW(hwnd,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(cue),std::size(cue));
         RECT area{};
@@ -76,6 +76,7 @@ LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,U
         const auto paint=[&](HDC output){
             const auto face=app.launcherFieldColor();
             ui::fill(output,area,face);
+            if(composingLauncherText(hwnd))return;
             // Keep space for the EDIT caret when the field has the keyboard focus.
             RECT text=area;
             text.left+=app.lp(2);
@@ -85,10 +86,9 @@ LRESULT CALLBACK App::searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,U
         else paint(dc);
         return 0;
     }
-    if(message==WM_IME_STARTCOMPOSITION)SetPropW(hwnd,launcherImeActive,reinterpret_cast<HANDLE>(1));
+    if(message==WM_IME_STARTCOMPOSITION)return composeOverCue(hwnd,message,w,l);
     if(message==WM_IME_ENDCOMPOSITION){
-        const auto result=DefSubclassProc(hwnd,message,w,l);
-        RemovePropW(hwnd,launcherImeActive);
+        const auto result=composeOverCue(hwnd,message,w,l);
         SetTimer(app.bar,searchTimer,1,nullptr);
         return result;
     }

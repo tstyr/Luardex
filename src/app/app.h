@@ -183,6 +183,9 @@ inline RECT sliderTrack(RECT area,int pad,int line) {
 }
 inline Glyph networkGlyph(const RadioStatus& radio) {return radio.usesEthernet()?Glyph::ethernet:Glyph::wifi;}
 bool composingLauncherText(HWND edit); // Whether an input method is still composing in it.
+// Passes the start or the end of a composition on to a field that draws its own cue, and draws the empty field
+// again: the input method shows its text in a window over the field, and the cue must not stand out beside it.
+LRESULT composeOverCue(HWND edit,UINT message,WPARAM w,LPARAM l);
 inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
     ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
 }

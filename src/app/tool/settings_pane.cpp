@@ -1359,7 +1359,7 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
 
 // The native cue of an empty field is too faint on a dark one.
 LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
-    if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetWindowTextLengthW(hwnd)==0&&!composingLauncherText(hwnd)){
+    if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetWindowTextLengthW(hwnd)==0){
         const auto& app=*reinterpret_cast<App*>(context);
         const auto c=app.palette();
         std::array<wchar_t,64> cue{};
@@ -1371,6 +1371,7 @@ LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_
         const auto paint=[&](HDC output){
             const auto face=app.settingsInset(hwnd==app.find?app.settingsPanel():c.card);
             ui::fill(output,area,face);
+            if(composingLauncherText(hwnd))return;
             area.left+=LOWORD(SendMessageW(hwnd,EM_GETMARGINS,0,0))+app.p(2); // The caret stands before it.
             surfaceText(output,cue.data(),area,app.font,ui::readable(c.quiet,c.text,face));
         };
@@ -1379,7 +1380,8 @@ LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_
         else paint(dc);
         return 0;
     }
-    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsCueSkin,key);}
+    if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION)return composeOverCue(hwnd,msg,w,l);
+    if(msg==WM_NCDESTROY){RemovePropW(hwnd,launcherImeActive);nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsCueSkin,key);}
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
