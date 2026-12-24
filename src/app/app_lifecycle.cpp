@@ -222,6 +222,15 @@ bool composingLauncherText(HWND edit){
     return composing;
 }
 
+LRESULT composeOverCue(HWND edit,UINT message,WPARAM w,LPARAM l){
+    const bool starts=message==WM_IME_STARTCOMPOSITION;
+    if(starts)SetPropW(edit,launcherImeActive,reinterpret_cast<HANDLE>(1));
+    const auto result=DefSubclassProc(edit,message,w,l);
+    if(!starts)RemovePropW(edit,launcherImeActive);
+    if(!GetWindowTextLengthW(edit))InvalidateRect(edit,nullptr,FALSE);
+    return result;
+}
+
 bool App::handleGridKey(const MSG& msg) {
     const auto key=msg.wParam;
     if(msg.hwnd==find&&composingLauncherText(find))return false;
