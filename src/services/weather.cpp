@@ -55,8 +55,11 @@ JsonObject get(const wchar_t* server, const std::wstring& path) {
     for (;;) {
         // The time limits above hold for each part. A server that sends a little at a time would never end.
         if(ticks()-started>30000)throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
-        DWORD read{};
-        if (!WinHttpReadData(request.value, chunk, sizeof(chunk), &read)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
+        // Asked first how much has come: a read waits until all that it asked for is there.
+        DWORD ready{},read{};
+        if (!WinHttpQueryDataAvailable(request.value, &ready)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
+        if (!ready) break;
+        if (!WinHttpReadData(request.value, chunk, std::min<DWORD>(ready,sizeof(chunk)), &read)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
         if (!read) break;
         if (bytes.size()+read>1024*1024) throw winrt::hresult_error(E_OUTOFMEMORY);
         bytes.append(chunk,read);
