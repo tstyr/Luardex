@@ -271,6 +271,8 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(safe)return true;
     const auto target=pluginRows[static_cast<size_t>(row)]; // The page can be rebuilt while asking.
     if(!std::erase(cfg.plugins,target)){
+        // Its files are on their way: what is approved now might not be what stays.
+        if(target==packageChanging&&packageWorkBusy())return true;
         if(cfg.plugins.size()>=pluginMaxRunning){
             MessageBoxW(tool,(L"同時に有効にできるプラグインは "+std::to_wstring(pluginMaxRunning)+L" 個までです。").c_str(),
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);
