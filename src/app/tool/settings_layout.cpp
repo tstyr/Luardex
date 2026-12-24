@@ -56,20 +56,14 @@ std::vector<SettingsNavPlace> settingsNavPlaces(int pages, int top, int row, int
     return places;
 }
 
-int settingsNavGroup(int page) {
-    for (const auto& entry : settingsNavOrder)
-        if (entry.page == page) return entry.group;
-    return 0;
-}
-
 SettingsGrid settingsGrid(const std::function<int(int)>& scale) {
     SettingsGrid g{};
-    g.row = scale(44); g.control = scale(28);
+    g.row = scale(48); g.control = scale(28);
     g.padX = scale(16); g.padY = scale(10); g.gap = scale(12); g.buttonGap = scale(8);
     g.lineGap = scale(2);
     g.labelMin = scale(120); g.labelMax = scale(200); g.sliderMin = scale(120); g.sliderValue = scale(68);
-    g.toggle = scale(52); g.toggleRing = scale(4);
-    g.groupGap = scale(24); g.titleGap = scale(8); g.noteGap = scale(8); g.cardGap = scale(12);
+    g.toggle = scale(52); g.toggleRing = scale(4); g.listReach = scale(10);
+    g.groupGap = scale(28); g.titleGap = scale(8); g.noteGap = scale(8); g.cardGap = scale(12);
     g.top = scale(4); g.bottom = scale(24);
     g.gutter = scale(8); g.galleryPad = scale(16); g.galleryCard = scale(104); g.galleryThree = scale(420);
     g.cardsMin = scale(160); g.cardsHeight = scale(100);
@@ -158,9 +152,12 @@ SettingsRowPlan planSettingsRow(const SettingsRowInput& row, int width, const Se
     case SettingsColumns::choice:
     case SettingsColumns::value: {
         const int trailing = std::min(row.wants[1], room);
+        // The sign of a choice stands inside its field, which is seen under the pointer only: the field reaches
+        // over the edge, so that the sign ends where the other controls do.
+        const int over = row.kind == SettingsColumns::choice ? g.toggleRing : 0;
         if (besides(trailing)) {
             name(0, left, room - trailing - g.gap);
-            middle(1, right - trailing, trailing);
+            middle(1, right + over - trailing, trailing);
             if (row.kind == SettingsColumns::value) {
                 const int high = textHeight(1, trailing);
                 cells[1].y = (plan.height - high) / 2;
@@ -172,7 +169,7 @@ SettingsRowPlan planSettingsRow(const SettingsRowInput& row, int width, const Se
             const int top = settle(first + g.lineGap * 3 + second);
             cells[0] = {left, top, room, first};
             const int w = row.kind == SettingsColumns::value ? room : trailing;
-            cells[1] = {right - w, top + first + g.lineGap * 3, w, second};
+            cells[1] = {right + over - w, top + first + g.lineGap * 3, w, second};
         }
         break;
     }
@@ -264,7 +261,7 @@ SettingsRowPlan planSettingsRow(const SettingsRowInput& row, int width, const Se
     case SettingsColumns::single: {
         const int high = std::max(g.control, row.height - 2 * g.padY);
         const int top = settle(high);
-        if (count) cells[0] = {left, top, room, high};
+        if (count) cells[0] = {left - g.listReach, top, room + 2 * g.listReach, high};
         break;
     }
     case SettingsColumns::gallery: {

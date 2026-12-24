@@ -52,8 +52,14 @@ void sidebar() {
     for (const auto& entry : settingsNavOrder) {
         require(entry.page >= 0 && entry.page < static_cast<int>(seen.size()), "a sidebar entry names a page");
         ++seen[static_cast<std::size_t>(entry.page)];
-        require(entry.group >= 0 && entry.group < static_cast<int>(settingsTints.size()), "every group has a colour");
-        require(settingsNavGroup(entry.page) == entry.group, "the group of a page is the one it is listed in");
+        require(entry.group >= 0 && entry.group < 4, "every page is in one of the four groups");
+    }
+    static_assert(settingsTints.size() == settingsNavOrder.size(), "every page has a colour");
+    for (std::size_t i = 1; i < settingsNavOrder.size(); ++i) {
+        const auto& above = settingsTints[static_cast<std::size_t>(settingsNavOrder[i - 1].page)];
+        const auto& below = settingsTints[static_cast<std::size_t>(settingsNavOrder[i].page)];
+        const int apart = std::abs(above.red - below.red) + std::abs(above.green - below.green) + std::abs(above.blue - below.blue);
+        require(apart >= 40, "neighbours in the sidebar have colours of their own");
     }
     for (const int times : seen) require(times == 1, "every page is listed exactly once");
     const std::array<int, 17> order{0, 1, 2, 3, 15, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 13, 16};
@@ -67,14 +73,18 @@ void sidebar() {
             require(step == (places[i].group == places[i - 1].group ? 32 : 44), "rows touch; groups stand apart");
         }
     }
+    const auto lighter = [](unsigned char channel) {
+        return static_cast<unsigned char>(std::lround(channel + (255 - channel) * settingsTileTop));
+    };
     for (const auto& tint : settingsTints)
-        require(1.05 / (luminance(tint) + .05) >= 3.0, "a white sign keeps 3:1 on its tile");
+        for (const auto& part : {tint, SettingsTint{lighter(tint.red), lighter(tint.green), lighter(tint.blue)}})
+            require(1.05 / (luminance(part) + .05) >= 3.0, "a white sign keeps 3:1 on its tile, also at its lighter top");
 }
 
 void window() {
     const auto one = scaled(100), two = scaled(200);
     auto size = settingsWindowSize({}, {1920, 1040}, one);
-    require(size.width == 860 && size.height == 640, "the usual size");
+    require(size.width == 880 && size.height == 660, "the usual size");
     size = settingsWindowSize({900, 700}, {1920, 1040}, one);
     require(size.width == 900 && size.height == 700, "a size chosen by the user is kept");
     size = settingsWindowSize({300, 200}, {1920, 1040}, one);
@@ -136,7 +146,7 @@ void grids() {
                 const auto check = [&](bool condition, const char* message) {
                     require(condition, (std::string(message) + ": " + where).c_str());
                 };
-                if (each.kind != SettingsColumns::cards) check(row.height >= grid.row, "a row is at least 44 high");
+                if (each.kind != SettingsColumns::cards) check(row.height >= grid.row, "a row is at least 48 high");
                 for (std::size_t i = 0; i < row.cells.size(); ++i) {
                     const auto& cell = row.cells[i];
                     check(cell.x >= 0 && cell.y >= 0 && cell.width > 0 && cell.x + cell.width <= width &&
@@ -146,9 +156,11 @@ void grids() {
                     if (i >= each.first && !read) check(cell.height >= p(28), "what is pressed is at least 28 high");
                     for (std::size_t j = 0; j < i; ++j) check(!overlap(cell, row.cells[j]), "controls do not overlap");
                 }
-                // One trailing edge for everything a row ends with. The switch keeps a ring of room for its focus.
+                // One trailing edge for everything a row ends with. The switch keeps a ring of room for its focus,
+                // and a choice stands inside a field that is as much larger.
                 const auto& last = row.cells.back();
-                const int end = each.kind == SettingsColumns::toggle ? width - edge + grid.toggleRing : width - edge;
+                const bool ring = each.kind == SettingsColumns::toggle || each.kind == SettingsColumns::choice;
+                const int end = ring ? width - edge + grid.toggleRing : width - edge;
                 switch (each.kind) {
                 case SettingsColumns::command: case SettingsColumns::choice: case SettingsColumns::slider:
                 case SettingsColumns::segmented: case SettingsColumns::stacked:
@@ -159,6 +171,10 @@ void grids() {
                     break;
                 case SettingsColumns::buttons: case SettingsColumns::named: case SettingsColumns::field:
                     check(last.x + last.width == end, "the trailing edge");
+                    break;
+                case SettingsColumns::single:
+                    check(last.x + last.width == end + grid.listReach && last.x == edge - grid.listReach && last.x > 0,
+                        "a list reaches as far beyond the text on both sides, inside the card");
                     break;
                 default: break;
                 }
@@ -205,7 +221,7 @@ void rows() {
         "sliders begin together whatever their names are");
 
     row = plan(SettingsColumns::toggle, 592, grid, {700, 90, 700}, 20);
-    require(row.height > 44 && row.cells[2].y >= row.cells[0].y + row.cells[0].height,
+    require(row.height > 48 && row.cells[2].y >= row.cells[0].y + row.cells[0].height,
         "a long line under a name makes the row higher");
     row = plan(SettingsColumns::footnote, 592, grid, {900}, 16);
     require(row.height == 32 && row.cells[0].x == 16 && row.cells[0].width == 560, "a footnote is only as high as its text");
@@ -214,11 +230,11 @@ void rows() {
         {SettingsColumns::toggle, true, 60}, {SettingsColumns::footnote, false, 16}, {SettingsColumns::title, false, 20},
         {SettingsColumns::command, true, 48}, {SettingsColumns::gap, false, 12}, {SettingsColumns::command, true, 48}}, grid);
     require(stack.tops[0] == 4 && stack.tops[1] == 32 && stack.tops[2] == 76, "title, gap, card");
-    require(stack.tops[3] == 144 && stack.tops[4] == 184 && stack.tops[5] == 212, "footnote, group gap, next card");
+    require(stack.tops[3] == 144 && stack.tops[4] == 188 && stack.tops[5] == 216, "footnote, group gap, next card");
     require(stack.cards.size() == 3 && stack.cards[0].from == 32 && stack.cards[0].to == 136 &&
-        stack.cards[2].from == 272, "a gap ends a card");
+        stack.cards[2].from == 276, "a gap ends a card");
     require(stack.rules.size() == 1 && stack.rules[0] == 76, "a line between two rows of one card");
-    require(stack.extent == 320 + 24, "room below the last card");
+    require(stack.extent == 324 + 24, "room below the last card");
 }
 }
 

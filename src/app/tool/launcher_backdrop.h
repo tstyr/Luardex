@@ -18,6 +18,11 @@ inline constexpr double backdropContrast = 4.5;
 inline constexpr double dotContrast = 3.;
 // How much of the text colour that plate adds (App::launcherFace at its strongest).
 inline constexpr double backdropPlate = .11;
+// How much of the text colour, and in a light theme of white, the search field lays over what is behind it.
+inline constexpr double fieldTint = .085, fieldTintLight = .5;
+// A card on the picture (a folder, the results of a search) has the colour of the picture, this far on its way
+// to that of the theme. In a dark theme it is then a little brighter, by a part of the text colour.
+inline constexpr double cardBase = .5, cardTint = .05, cardBaseLight = .72;
 
 struct BackdropTone {
     COLORREF base{}, text{};

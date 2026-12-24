@@ -12,7 +12,7 @@
 namespace dx::launcher {
 
 // Sizes in DIP (docs/design/hig-refresh.md).
-inline constexpr int screenFieldWidth = 420, screenFieldHeight = 40, screenFieldTop = 28;
+inline constexpr int screenFieldWidth = 360, screenFieldHeight = 36, screenFieldTop = 28;
 inline constexpr int screenSide = 64;                  // The least room beside the grid.
 inline constexpr int screenColumns = 7, screenRows = 5;
 inline constexpr int folderColumns = 5, folderRows = 3;
@@ -174,17 +174,17 @@ inline Screen measureScreen(RECT content, int dpi, bool caption, int pages) {
     const int centre = content.left + wide / 2;
     // A low screen gives the grid the room that the field would otherwise keep above itself.
     const int top = content.top + p(tall < p(520) ? 12 : screenFieldTop);
-    const int action = p(36), gap = p(8), compact = p(28), glyph = p(18);
-    const int field = std::max(p(120), std::min(p(screenFieldWidth), wide - 2 * (p(16) + action + gap)));
+    const int compact = p(28), glyph = p(16), end = p(5);
+    const int field = std::min(wide, std::max(p(120), std::min(p(screenFieldWidth), wide - 2 * p(16))));
     Screen screen;
     auto& c = screen.chrome;
     c.field = {centre - field / 2, top, centre - field / 2 + field, top + p(screenFieldHeight)};
-    const int actionTop = top + (p(screenFieldHeight) - action) / 2;
-    c.options = {c.field.right + gap, actionTop, c.field.right + gap + action, actionTop + action};
     c.icon = {c.field.left + p(13), top + (p(screenFieldHeight) - glyph) / 2, c.field.left + p(13) + glyph,
         top + (p(screenFieldHeight) - glyph) / 2 + glyph};
-    const int clearTop = top + (p(screenFieldHeight) - compact) / 2;
-    c.clear = {c.field.right - p(6) - compact, clearTop, c.field.right - p(6), clearTop + compact};
+    // Everything is inside the field. Its end belongs to the order while nothing is typed, and then to the
+    // button that clears the text.
+    const int actionTop = top + (p(screenFieldHeight) - compact) / 2;
+    c.clear = c.options = {c.field.right - end - compact, actionTop, c.field.right - end, actionTop + compact};
     c.editLeft = c.icon.right + p(9);
     c.editRight = std::max(c.editLeft + 1, static_cast<int>(c.clear.left) - p(4));
     int next = c.field.bottom;

@@ -201,15 +201,17 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         const auto& c=app.palette();
         const auto parent=GetParent(hwnd);
+        const bool onCard=settings||(parent&&parent==app.debugComponents); // The samples show the slider of the settings.
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
-            ui::fill(output,area,parent==app.settingsBody.window?c.card:
+            ui::fill(output,area,onCard?c.card:
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);
             const auto min=SendMessageW(hwnd,TBM_GETRANGEMIN,0,0),max=SendMessageW(hwnd,TBM_GETRANGEMAX,0,0);
             const auto at=motion.window==hwnd&&motion.start?
                 ui::segmentPosition(motion.from,motion.to,app.motionSince(motion.start)):static_cast<double>(position());
             const auto value=static_cast<int>(std::lround(100*(at-min)/std::max<LRESULT>(1,max-min)));
             const auto track=sliderTrack(area,app.p(10),app.p(mediaTrack?5:7));
-            ui::progress(output,track,value,c,IsWindowEnabled(hwnd));
+            if(onCard)app.drawSettingsSlider(output,area,track,(at-min)/std::max<LRESULT>(1,max-min),IsWindowEnabled(hwnd)!=FALSE);
+            else ui::progress(output,track,value,c,IsWindowEnabled(hwnd));
             if(GetFocus()==hwnd&&!(SendMessageW(hwnd,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS))
                 ui::card(output,{2,2,area.right-2,area.bottom-2},app.p(8),CLR_INVALID,c.focus);
         });
@@ -359,7 +361,8 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     const auto tint=disabled?c.quiet:c.text;
     const bool sample=onSettingsBody&&page==1&&(id==setting+6||id==setting+7);
     const auto background=onSettingsBody&&!sample?c.card:
-        (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?c.sidebar:c.base;
+        (onBar&&barGlass)||(onDropdown&&dropdownGlass)||(onDock&&dockGlass)?paintKey:isNav?settingsPanel():
+        onTool&&toolType==Tool::settings?settingsGround():c.base;
     const auto caption=windowText(item.hwndItem);
     if(drawTrayButton(item,parent,background,focused,pressed,isHover))return;
     if(onTool&&toolType!=Tool::settings)paintLauncherUnder(dc,item.hwndItem,r);

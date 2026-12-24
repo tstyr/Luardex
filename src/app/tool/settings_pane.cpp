@@ -7,12 +7,14 @@ namespace {
 namespace frame=ui::settingsFrame;
 constexpr int settingsScrollRail = 14;
 constexpr int settingsFieldPadding = 10;
-constexpr int settingsSearchPadding = 30;
+constexpr int settingsSearchPadding = 34;
 constexpr wchar_t settingsSearchCue[] = L"設定を検索";
 constexpr UINT_PTR choiceRevealTimer=1;
 constexpr int choiceRevealMs=ui::segmentSlideMs;
 constexpr int choiceRowHeight=30;
 constexpr int choicePadding=5;
+// The list of pages starts and ends this far inside the panel, clear of its corners.
+constexpr int settingsNavInset=3;
 // How a piece of text on a page is set: in a row, as an explanation, as the name of a group, or as
 // what a name stands at.
 enum class SettingsText {body,note,heading,value};
@@ -213,6 +215,8 @@ struct App::SettingsPageBuilder {
         sliderRow(L"素材の不透明度",62,75,100,app.cfg.surfaceOpacity,L"%");
         group(L"アニメーション");
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
+        toggle(L"リモート接続でも動かす",remoteMotionSetting,app.cfg.remoteMotion,
+            L"リモート デスクトップでは、Windows が動きを止めます。接続が遅いと、動きが途切れることがあります。");
     }
 
     void bar() {
@@ -225,6 +229,7 @@ struct App::SettingsPageBuilder {
         app.toolList=app.child(body,L"LISTBOX",L"モジュール順",setting+92,0,0,1,1,
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         for(auto id:app.cfg.modules)SendMessageW(app.toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[id-1]));
+        app.themeSettingsList(app.toolList);
         add(Kind::single,{app.toolList},true,180); // layoutSettings() makes it as tall as the page has room for.
         add(Kind::buttons,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
     }
@@ -458,15 +463,11 @@ struct App::SettingsPageBuilder {
                 field.type==PluginField::Type::number?L"（数値）":L"");
             const auto caption=label(title);
             HWND input{};
-            if(std::holds_alternative<bool>(value)||field.type==PluginField::Type::choice){
-                const bool boolean=std::holds_alternative<bool>(value);
-                const auto options=boolean?std::vector<std::wstring>{L"false",L"true"}:field.choices;
-                const auto selected=boolean?(std::get<bool>(value)?L"true":L"false"):std::get<std::wstring>(value);
-                input=app.child(body,L"COMBOBOX",L"",setting+id,0,0,1,1,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST);
-                for(const auto& option:options){
-                    const auto index=SendMessageW(input,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.c_str()));
-                    if(index>=0&&option==selected)SendMessageW(input,CB_SETCURSEL,index,0);
-                }
+            const auto* on=std::get_if<bool>(&value);
+            const bool listed=on||field.type==PluginField::Type::choice;
+            if(listed){
+                input=action(on?std::wstring_view(switchChoices[*on]):std::wstring_view(std::get<std::wstring>(value)),id);
+                SetPropW(input,settingChoice,reinterpret_cast<HANDLE>(1));
             }else if(const auto valueText=std::get_if<std::wstring>(&value)){
                 input=edit(*valueText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,field.maxLength,0);
@@ -476,7 +477,7 @@ struct App::SettingsPageBuilder {
                 input=edit(numberText,id);
                 SendMessageW(input,EM_SETLIMITTEXT,48,0);
             }
-            add(Kind::choice,{caption,input});
+            add(listed?Kind::choice:Kind::command,{caption,input});
         }
         add(Kind::buttons,{action(L"保存",pluginSave),action(L"戻る",pluginCloseEditor)});
     }
@@ -524,6 +525,7 @@ struct App::SettingsPageBuilder {
         if(!found.empty()||!app.pluginFilter.empty()){
             const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
+            if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
             add(Kind::field,{field,action(L"絞り込む",pluginFilterApply)});
         }
         // Each plugin has a card of its own, with everything that concerns it.
@@ -606,7 +608,7 @@ void App::buildSettings() {
     SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(settingsSearchCue)); // Also with the focus, like the launcher.
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
-    if(find)SetWindowSubclass(find,settingsSearchSkin,0,reinterpret_cast<DWORD_PTR>(this));
+    if(find)SetWindowSubclass(find,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(this));
     nameControl(find,settingsSearchCue);
     settingsNav.window=makePane(L"カテゴリー");
     settingsBody.window=makePane(L"設定ページ");
@@ -656,6 +658,7 @@ void App::layoutSettings() {
     const auto grid=ui::settingsGrid(scale);
     // Leave the window's native resize grips outside both clipped viewports.
     const int sidebar=p(frame::sidebar), header=p(frame::header), grip=p(7), foot=p(10);
+    const int navLeft=p(frame::panelInset+settingsNavInset), navRight=p(frame::panelInset+frame::panelWidth-settingsNavInset);
     // While buildTool() replaces the page nothing may paint early: a list would draw its frame at once.
     const UINT redraw=settingsBuilding?SWP_NOREDRAW:0;
     auto move=[redraw](HWND control,int x,int y,int w,int h) {
@@ -681,9 +684,9 @@ void App::layoutSettings() {
         move(control,face.left+leftPadding,face.top+(height(face)-lineHeight)/2,
             width(face)-leftPadding-p(settingsFieldPadding),lineHeight);
     };
-    placeEdit(find,{p(frame::navEdge),p(frame::searchTop),sidebar-p(frame::navEdge),
+    placeEdit(find,{p(frame::navEdge),p(frame::searchTop),p(frame::navEdge)+settingsNavWidth(),
         p(frame::searchTop+frame::searchHeight)},p(settingsSearchPadding));
-    move(settingsNav.window,grip,p(frame::navTop),sidebar-grip,toolArea.bottom-p(frame::navTop)-foot);
+    move(settingsNav.window,navLeft,p(frame::navTop),navRight-navLeft,toolArea.bottom-p(frame::navTop)-p(frame::panelInset)-foot);
     move(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-foot);
     RECT navArea{},mainArea{};
     GetClientRect(settingsNav.window,&navArea);GetClientRect(settingsBody.window,&mainArea);
@@ -706,9 +709,9 @@ void App::layoutSettings() {
     }
     clampScroll(navigation,height(navArea));
     // The rows give the scroll bar its room only when there is one.
-    const int navWidth=sidebar-2*p(frame::navEdge)-(navigation.extent>height(navArea)?p(8):0);
+    const int navWidth=settingsNavWidth()-(navigation.extent>height(navArea)?p(6):0);
     for(size_t i=0;i<places.size()&&i<settingsLinks.size();++i)
-        move(settingsLinks[i],p(frame::navEdge)-grip,places[i].top-navigation.scroll,navWidth,p(frame::navRow));
+        move(settingsLinks[i],p(frame::navEdge)-navLeft,places[i].top-navigation.scroll,navWidth,p(frame::navRow));
     moveSettingsPlate(selectedTop);
 
     const auto column=ui::settingsColumn(sidebar,toolArea.right,p(frame::margin),p(frame::contentWidest));
@@ -728,7 +731,7 @@ void App::layoutSettings() {
             else if(isClass(control,L"BUTTON")){
                 wants.push_back(GetPropW(control,settingChoice)?p(settingFieldWidth):
                     std::max(p(64),static_cast<int>(ui::textSize(windowText(control),font,0).cx)+p(24)));
-            }else wants.push_back(p(settingFieldWidth)); // A box or list of a plugin's own settings.
+            }else wants.push_back(p(settingFieldWidth)); // A box of a plugin's own settings.
         }
         return wants;
     };
@@ -772,10 +775,6 @@ void App::layoutSettings() {
             const RECT box{left+cell.x,y+cell.y,left+cell.x+cell.width,y+cell.y+cell.height};
             if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsFieldPadding));
             else move(control,box.left,box.top,width(box),height(box));
-            // Sizing a combo box puts its field back to the default height. With the border Windows adds,
-            // 3 px on each side, it is then as high as the other controls.
-            if(isClass(control,L"COMBOBOX"))
-                SendMessageW(control,CB_SETITEMHEIGHT,static_cast<WPARAM>(-1),p(frame::fieldHeight)-6);
         }
     }
     settingsLayout=false;
@@ -789,6 +788,19 @@ void App::layoutSettings() {
     // The list is a sibling of the viewport. Repaint its frame and list after the rows move.
     if(settingsChoicePopup.window)
         RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+}
+
+// The width of a row of the sidebar, which has the same room on both sides within its panel.
+int App::settingsNavWidth() const { return p(frame::panelWidth)-2*p(frame::navEdge-frame::panelInset); }
+
+COLORREF App::settingsGround() const { return highContrast()?palette().base:palette().sidebar; }
+COLORREF App::settingsPanel() const {
+    const auto c=palette();
+    return highContrast()?c.sidebar:ui::mix(c.base,c.card,.35);
+}
+COLORREF App::settingsInset(COLORREF under,double strength) const {
+    const auto c=palette();
+    return highContrast()?c.base:ui::mix(under,c.text,(lightTheme()?.055:.08)*strength);
 }
 
 // The line under the header is there only while something of the page is above it.
@@ -841,7 +853,7 @@ void App::animateSettingsPlate() {
 void App::drawSettingsPlate(HDC dc,RECT row) const {
     if(settingsPlate.page<0||settingsPlate.to<0)return;
     const auto c=palette();
-    ui::card(dc,row,p(ui::rowRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(c.hover,c.accent,.14));
+    ui::card(dc,row,p(ui::rowRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(settingsPanel(),c.accent,lightTheme()?.14:.2));
 }
 
 RECT App::settingsEditFrame(HWND edit) const {
@@ -859,9 +871,14 @@ RECT App::settingsEditFrame(HWND edit) const {
 void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
     if(!edit)return;
     const auto frame=settingsEditFrame(edit);
-    ui::card(dc,frame,p(ui::controlRadius),c.base,GetFocus()==edit?c.focus:c.line);
-    if(edit==find)
-        ui::icon(dc,Glyph::search,symbolAt(frame.left+p(9),frame.top+(height(frame)-p(15))/2,p(15)),c.quiet);
+    const bool search=edit==find,focused=GetFocus()==edit;
+    const auto face=settingsInset(search?settingsPanel():c.card);
+    // A field is set into its surface and has no frame. The search has the focus whenever the window opens, so
+    // that its edge says so quietly; a field of a page shows the colour of the focus.
+    const auto edge=highContrast()?focused?c.focus:c.line:!focused?CLR_INVALID:search?ui::mix(face,c.text,.13):c.focus;
+    ui::card(dc,frame,search?height(frame)/2:p(ui::controlRadius),face,edge);
+    if(search)ui::icon(dc,Glyph::search,symbolAt(frame.left+p(12),frame.top+(height(frame)-p(15))/2,p(15)),
+        ui::readable(c.quiet,c.text,face));
 }
 
 bool App::focusSettingsEditAt(HWND parent,POINT point) const {
@@ -922,6 +939,11 @@ void App::scrollSettings(SettingsPane& pane,int scroll) {
         RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
 }
 
+// The scroll bar of a list is that of Windows, which is white unless it is asked to be dark.
+void App::themeSettingsList(HWND list) const {
+    if(list&&!lightTheme()&&!highContrast())SetWindowTheme(list,L"DarkMode_Explorer",nullptr);
+}
+
 void App::openSettingChoices(int id,std::vector<SettingOption> options,int selected) {
     if(toolType!=Tool::settings||!settingsBody.window||options.empty())return;
     const auto anchor=GetDlgItem(settingsBody.window,setting+id);
@@ -948,6 +970,7 @@ void App::openSettingChoices(int id,std::vector<SettingOption> options,int selec
         closeSettingChoices();
         return;
     }
+    themeSettingsList(popup.list);
     SendMessageW(popup.list,LB_SETITEMHEIGHT,0,p(choiceRowHeight));
     for(const auto& option:popup.options){
         if(SendMessageW(popup.list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(option.label.c_str()))<0){
@@ -1099,6 +1122,8 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
     auto& app=*reinterpret_cast<App*>(context);
     auto& popup=app.settingsChoicePopup;
     const auto c=app.palette();
+    // It lies on a card, from which it has to stand out.
+    const auto face=app.highContrast()||app.lightTheme()?c.card:ui::mix(c.card,c.text,.05);
     switch(msg){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
@@ -1106,8 +1131,8 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
         const auto dc=BeginPaint(hwnd,&ps);
         RECT rect{};GetClientRect(hwnd,&rect);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            ui::fill(out,rect,c.card);
-            ui::card(out,rect,app.p(ui::groupRadius),c.card,c.line);
+            ui::fill(out,rect,face);
+            ui::card(out,rect,app.p(ui::groupRadius),face,app.highContrast()?c.line:ui::mix(face,c.text,.12));
         });
         EndPaint(hwnd,&ps);
         return 0;
@@ -1116,9 +1141,9 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
         if(w==choiceRevealTimer&&popup.window==hwnd){app.revealSettingChoices();return 0;}
         break;
     case WM_CTLCOLORLISTBOX:
-        SetBkColor(reinterpret_cast<HDC>(w),c.card);
+        SetBkColor(reinterpret_cast<HDC>(w),face);SetDCBrushColor(reinterpret_cast<HDC>(w),face);
         SetTextColor(reinterpret_cast<HDC>(w),c.text);
-        return reinterpret_cast<LRESULT>(app.cardBrush);
+        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     case WM_DRAWITEM:{
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
         if(item.hwndItem!=popup.list||item.itemID>=popup.options.size())break;
@@ -1126,7 +1151,7 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
         const bool checked=index==popup.selected;
         const bool active=(item.itemState&ODS_SELECTED)!=0;
         auto row=item.rcItem;
-        ui::fill(item.hDC,row,c.card);
+        ui::fill(item.hDC,row,face);
         InflateRect(&row,0,-app.p(1));
         if(checked||active||index==popup.hovered){
             const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
@@ -1217,28 +1242,30 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
         PAINTSTRUCT ps{};auto dc=BeginPaint(window,&ps);
         RECT client{};GetClientRect(window,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
-            const auto background=window==settingsNav.window?c.sidebar:c.base;
+            const auto background=window==settingsNav.window?settingsPanel():settingsGround();
             const auto navTrack=settingsScrollTrack(pane);
             ui::fill(output,client,background);
             if(window==settingsNav.window&&settingsPlate.page>=0){
                 const int top=static_cast<int>(std::lround(settingsPlateTop()))-pane.scroll;
-                const int left=p(frame::navEdge)-p(7);
-                const int wide=p(frame::sidebar)-2*p(frame::navEdge)-(IsRectEmpty(&navTrack)?0:p(8));
+                const int left=p(frame::navEdge)-p(frame::panelInset+settingsNavInset);
+                const int wide=settingsNavWidth()-(IsRectEmpty(&navTrack)?0:p(6));
                 drawSettingsPlate(output,{left,top,left+wide,top+p(frame::navRow)});
             }
-            for(const auto& section:pane.sections)if(RectVisible(output,&section))ui::card(output,section,p(ui::groupRadius),c.card);
-            for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,c.line);
+            for(const auto& section:pane.sections)if(RectVisible(output,&section))
+                ui::card(output,section,p(frame::cardRadius),c.card,highContrast()?c.line:CLR_INVALID);
+            const auto rule=highContrast()?c.line:ui::mix(c.card,c.line,.75);
+            for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,rule);
             if(window==settingsBody.window)
                 for(auto edit=GetWindow(window,GW_CHILD);edit;edit=GetWindow(edit,GW_HWNDNEXT))
                     if(isClass(edit,L"EDIT"))drawSettingsEdit(output,edit,c);
             auto track=settingsScrollTrack(pane);
             if(!IsRectEmpty(&track)){
-                InflateRect(&track,-p(4),0);
+                // Only the thumb shows. It gets wider, on its track, for the hand that comes to take it.
+                const bool dragging=pane.dragOffset>=0,taken=pane.scrollHover||dragging;
+                InflateRect(&track,-p(taken?3:4),0);
                 const auto thumb=settingsThumb(pane,track);
-                const bool dragging=pane.dragOffset>=0;
-                ui::card(output,track,width(track)/2,ui::mix(background,c.line,.75));
-                ui::card(output,thumb,width(thumb)/2,dragging?c.accent:
-                    ui::mix(background,c.quiet,pane.scrollHover?.82:.62));
+                if(taken)ui::card(output,track,width(track)/2,settingsInset(background));
+                ui::card(output,thumb,width(thumb)/2,highContrast()?c.text:ui::mix(background,c.quiet,dragging?1:taken?.82:.5));
             }
         });
         EndPaint(window,&ps);
@@ -1305,7 +1332,7 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
         POINT origin{};MapWindowPoints(hwnd,pane.window,&origin,1);
         const bool grouped=std::any_of(pane.sections.begin(),pane.sections.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;});
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
-            ui::fill(output,client,grouped?c.card:c.base);
+            ui::fill(output,client,grouped?c.card:app.settingsGround());
             const auto style=textStyle(hwnd);
             const auto text=windowText(hwnd);
             const HFONT font=style==SettingsText::note?app.smallFont:style==SettingsText::heading?app.headline:app.font;
@@ -1330,24 +1357,29 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
-LRESULT CALLBACK App::settingsSearchSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
-    if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetFocus()!=hwnd&&GetWindowTextLengthW(hwnd)==0){
+// The native cue of an empty field is too faint on a dark one.
+LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetWindowTextLengthW(hwnd)==0&&!composingLauncherText(hwnd)){
         const auto& app=*reinterpret_cast<App*>(context);
         const auto c=app.palette();
+        std::array<wchar_t,64> cue{};
+        SendMessageW(hwnd,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(cue.data()),static_cast<LPARAM>(cue.size()));
         PAINTSTRUCT ps{};
         const auto dc=msg==WM_PAINT?BeginPaint(hwnd,&ps):reinterpret_cast<HDC>(w);
         RECT area{};
         GetClientRect(hwnd,&area);
         const auto paint=[&](HDC output){
-            ui::fill(output,area,c.base);
-            surfaceText(output,settingsSearchCue,area,app.font,c.quiet);
+            const auto face=app.settingsInset(hwnd==app.find?app.settingsPanel():c.card);
+            ui::fill(output,area,face);
+            area.left+=LOWORD(SendMessageW(hwnd,EM_GETMARGINS,0,0))+app.p(2); // The caret stands before it.
+            surfaceText(output,cue.data(),area,app.font,ui::readable(c.quiet,c.text,face));
         };
         // WM_PRINTCLIENT has no paint rectangle, so it draws straight into the given DC.
         if(msg==WM_PAINT){bufferedPaint(dc,ps.rcPaint,paint);EndPaint(hwnd,&ps);}
         else paint(dc);
         return 0;
     }
-    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsSearchSkin,key);}
+    if(msg==WM_NCDESTROY){nameControl(hwnd,{});RemoveWindowSubclass(hwnd,settingsCueSkin,key);}
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
@@ -1392,18 +1424,57 @@ void App::drawSettingToggle(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     const bool enabled=GetPropW(paint.window,L"DesktopExtension.SettingOn")!=nullptr;
     // The window is larger than the switch: the ring of the focus stands around it.
-    const int y=(height(r)-p(20))/2,x=r.right-p(40);
-    const RECT toggleSpace{x-p(4),y-p(4),x+p(40),y+p(24)};
-    if(pressed||focused)ui::card(dc,toggleSpace,p(12),pressed?c.raised:CLR_INVALID,focused?c.focus:CLR_INVALID);
+    const int wide=p(42),tall=p(24),y=(height(r)-tall)/2,x=r.right-p(4)-wide;
+    if(focused)ui::card(dc,{x-p(2),y-p(2),x+wide+p(2),y+tall+p(2)},tall/2+p(2),CLR_INVALID,c.focus);
     // 0 is off and 1 is on; it is in between while the knob slides.
     const double at=toggleSlide.start&&paint.id==setting+toggleSlide.id?
         ui::segmentPosition(toggleSlide.from,toggleSlide.to,motionSince(toggleSlide.start)):enabled?1.0:0.0;
-    const auto onKnob=lightTheme()?c.card:c.base;
-    ui::card(dc,{x,y,x+p(36),y+p(20)},p(10),ui::mix(c.track,c.accent,at));
-    // Each end is rounded on its own, so a still switch is the same at any scale.
-    const int knobOff=x+p(2),knobOn=x+p(18);
-    const int knob=knobOff+static_cast<int>(std::lround(at*(knobOn-knobOff)));
-    ui::card(dc,symbolAt(knob,y+p(2),p(16)),p(8),ui::mix(c.card,onKnob,at));
+    const RECT track{x,y,x+wide,y+tall};
+    // A press makes the knob wider, towards the side it will move to.
+    const int round=tall-2*p(2),reach=pressed?p(4):0;
+    const int knobOff=x+p(2),knobOn=x+wide-p(2)-round-reach;
+    const int left=knobOff+static_cast<int>(std::lround(at*(knobOn-knobOff)));
+    const RECT knob{left,y+p(2),left+round+reach,y+p(2)+round};
+    if(highContrast()){
+        ui::card(dc,track,tall/2,at>.5?c.accent:c.base,c.text);
+        ui::card(dc,knob,round/2,at>.5?c.base:c.text);
+        return;
+    }
+    const auto face=ui::mix(settingsInset(c.card,lightTheme()?2.6:2.4),lightTheme()?c.accent:ui::strong(c.accent,c.card),at);
+    ui::card(dc,track,tall/2,face);
+    ui::knob(dc,knob,face);
+}
+
+void App::drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const {
+    const auto c=palette();
+    share=std::clamp(share,0.,1.);
+    const int middle=(track.top+track.bottom)/2,line=p(5);
+    track.top=middle-line/2;track.bottom=track.top+line;
+    const int x=track.left+static_cast<int>(std::lround(width(track)*share));
+    const auto rest=highContrast()?c.track:settingsInset(c.card,2),filled=highContrast()||lightTheme()?c.accent:ui::strong(c.accent,c.card);
+    // It starts and ends with the way of the knob, and is as round there.
+    ui::card(dc,track,line/2,rest);
+    if(x>track.left)ui::card(dc,{track.left,track.top,x+1,track.bottom},line/2,enabled?filled:ui::mix(rest,filled,.4));
+    if(!enabled)return;
+    const int size=std::min(p(18),static_cast<int>(height(area)));
+    const RECT knob{x-size/2,middle-size/2,x-size/2+size,middle-size/2+size};
+    if(highContrast())ui::card(dc,knob,size/2,c.text);
+    else{
+        ui::knob(dc,knob,c.card);
+        if(lightTheme())ui::card(dc,knob,size/2,CLR_INVALID,ui::mix(c.card,c.text,.16));
+    }
+}
+
+// The sign of a page: white on a tile in the colour of the page, a little lighter where the light falls.
+void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph) const {
+    const auto c=palette();
+    const auto place=static_cast<size_t>(std::clamp(at,0,static_cast<int>(ui::settingsTints.size())-1));
+    const auto tint=ui::settingsTints[place];
+    const COLORREF face=RGB(tint.red,tint.green,tint.blue);
+    const auto sign=symbolAt(area.left+(width(area)-glyph)/2,area.top+(height(area)-glyph)/2,glyph);
+    if(highContrast())ui::card(dc,area,radius,c.text);
+    else ui::shadedCard(dc,area,radius,ui::mix(face,RGB(255,255,255),ui::settingsTileTop),face);
+    ui::icon(dc,pageGlyphs[place],sign,highContrast()?c.base:RGB(255,255,255));
 }
 
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
@@ -1419,11 +1490,12 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
         if(place.page==at&&GetParent(paint.window)==settingsNav.window)
             plate=static_cast<int>(std::lround(settingsPlateTop()))-place.top;
     if(GetParent(paint.window)!=settingsNav.window&&selected)plate=0; // The sample of the components window.
-    if(!selected&&(paint.hover||paint.pressed))ui::card(dc,r,radius,paint.pressed?c.raised:c.hover);
+    if(!selected&&(paint.hover||paint.pressed))
+        ui::card(dc,r,radius,system?c.hover:settingsInset(settingsPanel(),paint.pressed?1.3:.8));
     if(std::abs(plate)<height(r)){
         const RECT shown{r.left,plate,r.right,plate+height(r)};
         if(GetParent(paint.window)==settingsNav.window)drawSettingsPlate(dc,shown);
-        else ui::card(dc,shown,radius,ui::mix(c.hover,c.accent,.14));
+        else ui::card(dc,shown,radius,ui::mix(settingsPanel(),c.accent,lightTheme()?.14:.2));
     }
     const bool inverted=system&&selected;
     if(paint.focused){
@@ -1432,12 +1504,12 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
         if(inverted)InflateRect(&ring,-p(2),-p(2));
         ui::card(dc,ring,inverted?ui::innerRadius(radius,p(2)):radius,CLR_INVALID,inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.focus);
     }
-    const auto tintOf=ui::settingsTints[static_cast<size_t>(ui::settingsNavGroup(at))];
-    const COLORREF tile=system?(inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text):RGB(tintOf.red,tintOf.green,tintOf.blue);
-    const COLORREF sign=system?(inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar):RGB(255,255,255);
-    const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(8),y=(height(r)-size)/2;
-    ui::card(dc,symbolAt(x,y,size),p(6),tile);
-    ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(size-glyph)/2,y+(size-glyph)/2,glyph),sign);
+    const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(7),y=(height(r)-size)/2;
+    if(system){
+        ui::card(dc,symbolAt(x,y,size),p(7),inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text);
+        ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(size-glyph)/2,y+(size-glyph)/2,glyph),
+            inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar);
+    }else drawSettingsTile(dc,symbolAt(x,y,size),at,p(7),glyph);
     surfaceText(dc,paint.caption,{x+size+p(10),0,r.right-p(6),r.bottom},font,
         inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):paint.tint);
 }
@@ -1454,17 +1526,29 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
     const bool chosen=GetPropW(paint.window,L"DesktopExtension.SettingSelected")!=nullptr;
     const bool choice=GetPropW(paint.window,settingChoice)!=nullptr;
     if(const auto row=static_cast<HWND>(GetPropW(paint.window,segmentRow))){drawSettingSegment(paint,row);return;}
-    const bool open=choice&&paint.window==settingsChoicePopup.anchor;
-    const auto face=chosen?ui::mix(c.raised,c.accent,.10):isHover||pressed||open?c.hover:c.raised;
-    ui::card(dc,r,p(ui::controlRadius),face,focused||open?c.focus:highContrast()?c.line:ui::mix(face,c.line,.7));
+    const bool open=choice&&paint.window==settingsChoicePopup.anchor,system=highContrast();
     if(choice){
-        surfaceText(dc,caption,{r.left+p(10),r.top,r.right-p(26),r.bottom},font,tint);
-        const int size=p(14);
-        ui::icon(dc,open?Glyph::chevronUp:Glyph::chevronDown,
-            symbolAt(r.right-p(22),r.top+(height(r)-size)/2,size),c.quiet);
+        // The value stands at the end of the row, as plain text does, with the sign for a list beside it. Only
+        // the pointer, the focus and the open list show how far the field goes.
+        const bool plate=isHover||pressed||open;
+        if(plate||focused||system)ui::card(dc,r,p(ui::controlRadius),plate?system?c.hover:settingsInset(c.card,pressed?1.5:1):CLR_INVALID,
+            focused?c.focus:system?c.line:CLR_INVALID);
+        const int sign=p(18),mark=p(9);
+        const RECT box=symbolAt(r.right-p(4)-sign,r.top+(height(r)-sign)/2,sign);
+        const auto ground=system?c.base:settingsInset(c.card,plate?2.4:1.4);
+        ui::card(dc,box,p(5),ground);
+        const int middle=(box.top+box.bottom)/2,at=box.left+(sign-mark)/2;
+        const auto ink=ui::readable(c.quiet,c.text,ground);
+        ui::icon(dc,Glyph::chevronUp,symbolAt(at,middle-mark+p(1),mark),ink);
+        ui::icon(dc,Glyph::chevronDown,symbolAt(at,middle-p(1),mark),ink);
+        ui::label(dc,caption,{r.left+p(8),r.top,box.left-p(8),r.bottom},font,tint,
+            DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_END_ELLIPSIS|DT_NOPREFIX);
         return;
     }
-    r.left+=p(6);r.right-=p(6);
+    const auto rest=system?c.card:settingsInset(c.card,1.25);
+    const auto face=chosen?ui::mix(rest,c.accent,.16):isHover||pressed?system?c.hover:settingsInset(c.card,pressed?2.4:1.9):rest;
+    ui::card(dc,r,height(r)/2,face,focused?c.focus:system?c.line:CLR_INVALID);
+    r.left+=p(8);r.right-=p(8);
     ui::label(dc,caption,r,font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 // Each segment draws its part of one track, and the part of the selection that is over it.
@@ -1478,18 +1562,28 @@ void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
     const double at=segmentSlide.start&&segmentSlide.row==row?
         ui::segmentPosition(segmentSlide.from,segmentSlide.to,motionSince(segmentSlide.start)):chosen;
     const int edge=std::max(0,(height(r)-p(ui::controlHeight))/2);
-    const int outer=p(ui::controlRadius),ring=p(2),round=ui::innerRadius(outer,ring);
     const RECT track{-index*w,edge,(count-index)*w,r.bottom-edge};
-    ui::card(dc,track,outer,c.base,c.line);
+    const int outer=height(track)/2,ring=p(2),round=ui::innerRadius(outer,ring);
+    const bool system=highContrast();
+    const auto ground=system?c.base:settingsInset(c.card,1.1);
+    ui::card(dc,track,outer,ground,system?c.line:CLR_INVALID);
     const RECT inner{ring,track.top+ring,w-ring,track.bottom-ring};
-    if(index!=chosen&&(paint.hover||paint.pressed))ui::card(dc,inner,round,paint.pressed?c.raised:c.hover);
+    if(index!=chosen&&(paint.hover||paint.pressed))
+        ui::card(dc,inner,round,system?c.hover:settingsInset(ground,paint.pressed?1.4:.8));
+    auto ink=index==chosen?c.accent:paint.tint;
     if(chosen>=0){
+        // The chosen one lies on the track as a card of its own.
         const int left=static_cast<int>(std::lround((at-index)*w));
-        ui::card(dc,{left+inner.left,inner.top,left+inner.right,inner.bottom},round,
-            lightTheme()?c.card:ui::mix(c.raised,c.accent,.14),ui::mix(c.line,c.accent,.55));
+        const RECT plate{left+inner.left,inner.top,left+inner.right,inner.bottom};
+        const auto face=system||lightTheme()?c.card:ui::mix(ground,c.text,.16);
+        if(index==chosen&&!system)ink=ui::readable(c.accent,c.text,face);
+        if(!system){
+            RECT shade=plate;OffsetRect(&shade,0,1);
+            ui::card(dc,shade,round,ui::mix(ground,RGB(0,0,0),lightTheme()?.14:.3));
+        }
+        ui::card(dc,plate,round,face,system?c.accent:CLR_INVALID);
     }
     if(paint.focused)ui::card(dc,inner,round,CLR_INVALID,c.focus);
-    ui::label(dc,paint.caption,inner,font,index==chosen?c.accent:paint.tint,
-        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+    ui::label(dc,paint.caption,inner,font,ink,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 } // namespace dx

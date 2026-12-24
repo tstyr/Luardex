@@ -23,19 +23,18 @@ std::wstring launcherDockPath(const AppItem& item) {
 
 bool App::contextFile(HWND button,POINT position,AppItem file) {
     const auto folder=fs::path(file.target).parent_path();
-    const auto menu=CreatePopupMenu();
+    SurfaceMenu menu(palette().card);
     if(!menu)return true;
-    AppendMenuW(menu,MF_STRING,1,L"開く");
-    if(folder.is_absolute())AppendMenuW(menu,MF_STRING,2,L"ファイルの場所を開く");
+    menu.add(1,L"開く");
+    if(folder.is_absolute())menu.add(2,L"ファイルの場所を開く");
     if(position.x==-1&&position.y==-1){
         RECT bounds{};
         GetWindowRect(button,&bounds);
         position={bounds.left,bounds.bottom};
     }
     gridMenuOpen=true;
-    const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
+    const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
     gridMenuOpen=false;
-    DestroyMenu(menu);
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(std::move(file));
     if(command==2&&launchTarget(folder.wstring()))closeTool();
@@ -83,18 +82,16 @@ bool App::contextLauncher(HWND button,POINT position) {
     std::error_code error;
     const auto parentPath=fs::path(app.target).parent_path();
     const bool canBrowse=parentPath.is_absolute()&&fs::is_directory(parentPath,error);
-    const auto menu=CreatePopupMenu();
+    SurfaceMenu menu(palette().card);
     if(!menu)return true;
-    AppendMenuW(menu,MF_STRING,1,L"開く");
-    AppendMenuW(menu,MF_STRING|(saved||cfg.launcherFavorites.size()<128?0:MF_GRAYED),2,
-        saved?L"お気に入りから削除":L"お気に入りに追加");
-    if(!dockPath.empty())AppendMenuW(menu,MF_STRING|(pinned||cfg.pins.size()<24?0:MF_GRAYED),3,
-        pinned?L"Dock から外す":L"Dock に追加");
-    if(canBrowse)AppendMenuW(menu,MF_STRING,4,L"ファイルの場所を開く");
+    menu.add(1,L"開く");
+    menu.add(2,saved?L"お気に入りから削除":L"お気に入りに追加",saved||cfg.launcherFavorites.size()<128);
+    if(!dockPath.empty())menu.add(3,pinned?L"Dock から外す":L"Dock に追加",pinned||cfg.pins.size()<24);
+    if(canBrowse)menu.add(4,L"ファイルの場所を開く");
     if(saved){
-        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(menu,MF_STRING|(favorite==cfg.launcherFavorites.begin()?MF_GRAYED:0),5,L"お気に入り順で前に移動");
-        AppendMenuW(menu,MF_STRING|(std::next(favorite)==cfg.launcherFavorites.end()?MF_GRAYED:0),6,L"お気に入り順で後に移動");
+        menu.rule();
+        menu.add(5,L"お気に入り順で前に移動",favorite!=cfg.launcherFavorites.begin());
+        menu.add(6,L"お気に入り順で後に移動",std::next(favorite)!=cfg.launcherFavorites.end());
     }
     if(position.x==-1&&position.y==-1){
         RECT bounds{};
@@ -102,9 +99,8 @@ bool App::contextLauncher(HWND button,POINT position) {
         position={bounds.left,bounds.bottom};
     }
     gridMenuOpen=true;
-    const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
+    const auto command=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,position.x,position.y,0,tool,nullptr);
     gridMenuOpen=false;
-    DestroyMenu(menu);
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(app);
     if(command==4&&canBrowse)launchTarget(parentPath.wstring());
