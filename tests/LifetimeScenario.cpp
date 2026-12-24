@@ -148,6 +148,28 @@ void exitWait() {
 }
 }
 
+namespace {
+void startPriority() {
+    const auto process=GetCurrentProcess();
+    const auto is=[process](DWORD priority){return GetPriorityClass(process)==priority;};
+    require(SetPriorityClass(process,NORMAL_PRIORITY_CLASS)!=FALSE,"could not begin with the normal priority");
+    {
+        dx::StartPriority start;
+        require(is(ABOVE_NORMAL_PRIORITY_CLASS),"the start did not raise its priority");
+        require(start.end()&&is(NORMAL_PRIORITY_CLASS),"the priority stayed raised after the start");
+        require(start.end()&&is(NORMAL_PRIORITY_CLASS),"a second end changed the priority");
+    }
+    {dx::StartPriority failed;}
+    require(is(NORMAL_PRIORITY_CLASS),"a start that broke off left its priority raised");
+    require(SetPriorityClass(process,BELOW_NORMAL_PRIORITY_CLASS)!=FALSE,"could not choose a lower priority");
+    {
+        dx::StartPriority start;
+        require(is(BELOW_NORMAL_PRIORITY_CLASS)&&start.end()&&is(BELOW_NORMAL_PRIORITY_CLASS),
+            "a priority that was chosen was changed");
+    }
+}
+}
+
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     int argc{};
     const auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);
@@ -156,6 +178,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     if(command==L"instance"&&argc==5)return runInstance(argv[2],argv[3],argv[4]);
     if(command==L"release")releaseOrder();
     else if(command==L"exit")exitWait();
+    else if(command==L"priority")startPriority();
     else return 2;
     return 0;
 }

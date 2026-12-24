@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <utility>
 
 namespace dx {
 // What wWinMain acquires before App. Declare it outside the try block and App inside, so App is destroyed
@@ -17,6 +18,23 @@ template<class Platform> struct StartupResources {
         if(single)Platform::closeHandle(single);
         if(apartment)Platform::leaveApartment();
     }
+};
+
+// The start waits many times, for the graphics driver, the Shell and its own threads. While other programs keep
+// every processor busy, as after signing in, each of these waits also queues behind them, which made a start of
+// 0.3 seconds last more than one. One step above normal until the first answer avoids that queue. A priority that
+// somebody else has chosen is left alone, and child processes begin with the normal one.
+class StartPriority {
+public:
+    StartPriority():raised_(GetPriorityClass(GetCurrentProcess())==NORMAL_PRIORITY_CLASS&&
+        SetPriorityClass(GetCurrentProcess(),ABOVE_NORMAL_PRIORITY_CLASS)){}
+    StartPriority(const StartPriority&)=delete;
+    StartPriority& operator=(const StartPriority&)=delete;
+    ~StartPriority(){end();}
+    // False: Windows refused, and the program keeps the higher priority.
+    bool end(){return !std::exchange(raised_,false)||SetPriorityClass(GetCurrentProcess(),NORMAL_PRIORITY_CLASS);}
+private:
+    bool raised_{};
 };
 
 // Asks the running instance to close and waits for it to finish, so that an immediate relaunch finds the

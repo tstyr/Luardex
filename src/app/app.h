@@ -3,6 +3,7 @@
 #include "app/app_ids.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/lifetime.h"
 #include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
@@ -208,6 +209,7 @@ public:
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;
+    StartPriority* startPriority{}; // Of wWinMain: raised until the first message after init().
     bool settingsDamaged{};
     Config::Unread settingsUnread; // From the start; see Config::save().
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;

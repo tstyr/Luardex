@@ -66,6 +66,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         }
         startup.single=CreateMutexW(nullptr,TRUE,instanceMutex);
         if(!startup.single||GetLastError()==ERROR_ALREADY_EXISTS)return 4;
+        StartPriority priority;
         if(!restoreTaskbar(false,10000,false)){log(L"Recovery journal unavailable; startup halted");return 3;}
         // An older root launcher can still try the fallback executable after recovery failed.
         std::wstring executable(32768,L'\0');
@@ -82,6 +83,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         Gdiplus::GdiplusStartupInput gdiplus{};
         Gdiplus::GdiplusStartup(&startup.graphics,&gdiplus,nullptr);
         App app;
+        app.startPriority=&priority;
         for(size_t i=0;i<args.size();++i){
             if(args[i]==L"--safe-mode")app.safe=true;
             else if(args[i]==L"--keep-taskbar")app.noTaskbar=true;

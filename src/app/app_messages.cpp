@@ -2,14 +2,15 @@
 
 namespace dx {
 namespace {
-// Milliseconds since Windows created this process. None if the clock was set back since.
-std::optional<ULONGLONG> processAge() {
+// Milliseconds since Windows created this process, and those a processor spent on it. A start with much of the
+// first and little of the second was waiting. None if the clock was set back since.
+std::optional<std::pair<ULONGLONG,ULONGLONG>> processAge() {
     FILETIME created{},exit{},kernel{},user{},now{};
     if(!GetProcessTimes(GetCurrentProcess(),&created,&exit,&kernel,&user))return {};
     GetSystemTimePreciseAsFileTime(&now);
     const auto value=[](const FILETIME& time){return (static_cast<ULONGLONG>(time.dwHighDateTime)<<32)|time.dwLowDateTime;};
     if(value(now)<=value(created))return {};
-    return (value(now)-value(created))/10000;
+    return std::pair{(value(now)-value(created))/10000,(value(kernel)+value(user))/10000};
 }
 // Milliseconds since the last key or movement of the pointer.
 ULONGLONG inputRest() {
@@ -816,7 +817,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     case startedDue:
         // From before the program loaded to the first message after init(): only now does it answer.
-        if(hwnd==bar)if(const auto age=processAge())log(L"Input answered "+std::to_wstring(*age)+L" ms after the process started");
+        if(hwnd!=bar)return 0;
+        if(startPriority&&!startPriority->end())log(L"Start-up priority could not be lowered: "+std::to_wstring(GetLastError()));
+        if(const auto age=processAge())log(L"Input answered "+std::to_wstring(age->first)+L" ms after the process started; processor time "+
+            std::to_wstring(age->second)+L" ms");
         return 0;
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
