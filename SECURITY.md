@@ -8,3 +8,9 @@
 - 認証情報を誤って共有した場合は、管理者に共有先と対象ファイルを伝え、該当する認証情報を失効・再発行します。報告文に値を貼り付けないでください。
 
 管理者は再現、影響範囲、暫定復旧、修正・開示時期を報告者と非公開で確認します。一般の不具合は [Issue フォーム](https://github.com/tstyr/Luardex/issues/new/choose) を利用できます。
+
+## In English
+
+Please report vulnerabilities, leaks of notifications or settings, and cases where the standard taskbar does not come back in private: use **Security → Report a vulnerability** on GitHub if it is offered. If it is not, open an issue that only asks for a private contact, without details.
+
+Include the version or commit, the Windows build, the impact, the smallest steps to reproduce and what you did to recover. Use made-up data, and leave out keys, tokens, passwords, the text of notifications, personal settings, local paths and locations. If the taskbar is missing, run `Luardex.exe --restore-windows` first ([recovery](docs/recovery.md), in Japanese).

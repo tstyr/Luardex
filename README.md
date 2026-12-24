@@ -1,153 +1,198 @@
 <p align="center">
-  <img src="docs/assets/luardex-logo.webp" alt="Luardex" width="600">
+  <img src="docs/assets/luardex-logo.webp" alt="Luardex" width="560">
 </p>
 
-<p align="center">Windows 11 の標準デスクトップに、トップバー、Dock、壁紙、ウィジェットを加えるネイティブアプリ</p>
+<p align="center">
+  <strong>Windows 11 を置き換えずに、美しくする。</strong><br>
+  トップバー、Dock、全画面ランチャー、動く壁紙、ウィジェットを加える、軽いネイティブアプリです。
+</p>
 
 <p align="center">
-  <a href="#対応環境"><img src="https://img.shields.io/badge/Windows%2011-x64-0078D4" alt="Windows 11 x64"></a>
-  <a href="#開発"><img src="https://img.shields.io/badge/C%2B%2B-20-00599C" alt="C++20"></a>
-  <a href="https://github.com/tstyr/Luardex/actions/workflows/windows-release.yml"><img src="https://github.com/tstyr/Luardex/actions/workflows/windows-release.yml/badge.svg?branch=main" alt="CI"></a>
+  <strong>日本語</strong> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/tstyr/Luardex/releases"><img src="https://img.shields.io/github/v/release/tstyr/Luardex?include_prereleases&label=release" alt="最新のリリース"></a>
+  <a href="https://github.com/tstyr/Luardex/actions/workflows/windows-release.yml"><img src="https://github.com/tstyr/Luardex/actions/workflows/windows-release.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="#動作環境"><img src="https://img.shields.io/badge/Windows%2011-x64-0078D4" alt="Windows 11 x64"></a>
+  <a href="#開発に参加する"><img src="https://img.shields.io/badge/C%2B%2B20-Win32-00599C" alt="C++20 / Win32"></a>
 </p>
 
 <p align="center">
-  <a href="#主な機能">主な機能</a> · <a href="#軽量性">軽量性</a> · <a href="#導入">導入</a> · <a href="#復旧">復旧</a> · <a href="#開発">開発</a>
+  <a href="#できること">できること</a> ·
+  <a href="#ほかと違うところ">ほかと違うところ</a> ·
+  <a href="#軽さの実測">軽さの実測</a> ·
+  <a href="#はじめる">はじめる</a> ·
+  <a href="#プラグイン">プラグイン</a> ·
+  <a href="#いまの状態とロードマップ">ロードマップ</a>
 </p>
 
-Luardex は Explorer を置き換えません。Snap、Alt+Tab、DWM など Windows 標準のウィンドウ管理はそのまま使い、その上にバーと Dock を重ねます。C++20 と Win32 で書いていて、Electron や WebView2 は使っていません。
+![Luardex のトップバー、Dock、全画面ランチャー](docs/assets/readme/hero.jpg)
 
-> [!IMPORTANT]
-> 公開中の版は [v0.1.0-alpha.6](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)（プレリリース、署名なし）です。
->
-> 以前の名称は DesktopExtension です。alpha.5 までの実行ファイルは `DesktopExtension.exe`、配布ファイルは `DesktopExtension-*.zip` でした。alpha.6 から `Luardex.exe` と `Luardex-*.zip` に改めています。設定の保存先（`%LOCALAPPDATA%\DesktopExtension`）は互換性のため変えていません。
+> [!NOTE]
+> 公開中の版は **v0.1.0-alpha.7**（プレリリース、署名なし）です。日常のメイン環境に入れる前に、[標準タスクバーを残したまま試す手順](#はじめる)から始めてください。画面の表示は日本語だけです。
 
-## 主な機能
+## ほかと違うところ
 
-| 機能&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; | できること |
-| --- | --- |
-| トップバー | 内容に合わせて幅が変わるカプセル。再生中の曲名とアートを表示し、再生の操作とシークができます。時計から月間カレンダー、CPU/RAM の表示からタスク マネージャーを開けます。 |
-| Dock | アプリの切り替え。ウィンドウとの重なりに応じて隠れます。 |
-| 操作パネル | システム音量とアプリ別の音量、対応する画面では明るさを調整します。出力デバイスの一覧と、Wi-Fi・Bluetooth・サウンドの Windows 設定への入口があります。 |
-| ランチャーと検索 | 壁紙をぼかした画面全体に、アプリを大きなアイコンで並べます。ホイール、矢印キー、ドラッグでページを送り、フォルダーはその場で開きます。Ctrl+Alt+Space で検索を開きます。ファイル検索は Windows Search の索引を使います。 |
-| 壁紙とウィジェット | 静止画と動画の壁紙ギャラリー、時計・システム監視・天気のウィジェット。ゲームと判断した全画面アプリがある間は動画を止めます。 |
-| 天気と通知 | 指定した地点の時間別予報と 7 日間の予報。通知は Windows がアクセスを許可した場合に表示します。 |
-| 外観と設定 | ライト・ダーク・システム連動と、壁紙に合わせたアクセント色。設定は、4 つのまとまりに分けたサイドバーから選ぶ 16 ページの日本語の画面です。リモート デスクトップで使うときは、動きを出すかどうかを選べます。 |
-| プラグイン | 別のプロセスで動く拡張を追加できます。トップバーの項目、ボタンから開くパネル、デスクトップウィジェット、ランチャー検索の候補に対応します。[概要](docs/plugins.md)と[開発手順](docs/plugin-development.md)。 |
+デスクトップの見た目を変えるソフトには、Explorer やウィンドウの管理を自分のものに置き換えるものもあります。Luardex は逆に、**Windows に任せられることはすべて任せます。**
 
-![ランチャーのダークとライト、フォルダー、設定の「ランチャー」のページ](docs/design/hig-refresh/overview.jpg)
+| | Luardex の選び方 | それで何が変わるか |
+| --- | --- | --- |
+| **Explorer** | 置き換えない。上に重ねるだけ | Snap、Alt+Tab、仮想デスクトップ、通知領域、ふだんのショートカットがそのまま使えます。 |
+| **画面の描画** | C++20 と Win32。Electron も WebView2 も使わない | ブラウザーが常駐しません。追加のランタイムも要りません。[実測値](#軽さの実測)を条件と一緒に公開しています。 |
+| **異常が起きたとき** | 本体とは別のプロセスが見張る | 本体が落ちても、隠していた標準タスクバーを自動で戻します。[ショートカットとコマンド](#困ったとき)でも戻せます。 |
+| **拡張機能** | 1 つずつ別のプロセスで動かす | プラグインが固まっても落ちても、止まるのはそのプラグインだけです。 |
+| **Windows の設定** | 恒久的な変更をしない | 終了すると標準タスクバーが戻ります。管理者権限も求めません。残るのは、自分で選んだ静止画の壁紙だけです。 |
 
-画像は開発中の版で、合成したアプリの一覧を使っています。動きは[ランチャー](docs/design/hig-refresh/launcher.mp4)と[設定](docs/design/hig-refresh/settings.mp4)の録画、余白と大きさの決め方は[設計](docs/design/hig-refresh.md)にあります。
+## できること
 
-詳しい動作は [トップバー](docs/topbar-dropdown.md) と [要求・検証台帳](docs/requirements.md) を参照してください。
+### トップバー
 
-### 通信と保存
+内容に合わせて幅が変わるカプセルです。再生中の曲、時計、CPU とメモリ、日本語入力の状態、通知領域のアプリを 1 本にまとめ、押すとその場でパネルに広がります。
 
-- 天気を有効にして市区町村を指定すると、地名と予報地点の座標を [Open-Meteo](https://open-meteo.com/) に送ります。予報データは CC BY 4.0、無料 API は非商用利用向けです。
-- 通知本文は診断ログに出力しません。通知の永続履歴は有効にした場合だけ保存し、同じ Windows ユーザーで復号できる形式にします。
-- 設定は `%LOCALAPPDATA%\DesktopExtension` に保存します。`--dev-profile` で起動した場合は `%LOCALAPPDATA%\DesktopExtension.Dev` です。
+![メディア、コントロールセンター、天気のパネル](docs/assets/readme/panels.jpg)
 
-## 軽量性
+- **メディア** — アートワーク、シーク、再生するアプリの切り替え、音に合わせて動く波形
+- **コントロールセンター** — 音量、アプリごとの音量、出力先、明るさ、Wi-Fi の接続と切断、Bluetooth
+- **天気とカレンダー** — 指定した地点の時間別と 7 日間の予報、月間カレンダー
+- **通知** — Windows が許可した場合に一覧を表示。本文を診断ログに残しません
 
-常駐時の目標は、本体と復旧ガードの合計でプライベートワーキングセット（PWS）30 MB 以下、平均 CPU 0.1% 以下、入力を受け付けるまで 1 秒以内です。配布 ZIP は v0.1.0-alpha.5 で 573,436 バイトです。
+### ランチャーと Dock
 
-以下は公開前の候補ビルドで測った値です。公開版の配布ファイルそのものは測っていません。
+壁紙をぼかした画面全体に、アプリを大きなアイコンで並べます。ホイール、矢印キー、ドラッグでページを送り、フォルダーはその場で開きます。`Ctrl` + `Alt` + `Space` で検索を開き、アプリ、設定、ファイルをまとめて探せます。Dock はウィンドウと重なると隠れ、必要なときに出てきます。
 
-### Windows 11 実機
+![ライトのランチャーと、ダークで開いたフォルダー](docs/assets/readme/launcher.jpg)
 
-alpha.5 の統合候補 `3dac270`（alpha.5 の不具合修正より前）。Windows 11 Pro Build 26300、Ryzen 5 PRO 6650H（12 論理 CPU）、Radeon Graphics、2560×1600・150% DPI・120 Hz・1 画面、x64 Release、開発プロファイル、各条件 1 回。CPU は全論理 CPU に対する割合です。
+### 壁紙とウィジェット
 
-| 条件 | 集計対象 | 時間 | PWS&nbsp;平均 | CPU&nbsp;平均 | GPU&nbsp;3D&nbsp;最大 |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 待機（動画・メディア表示・通知・天気はオフ） | 本体と復旧ガード | 90&nbsp;秒 | 22.98&nbsp;MiB | 0.0203% | 0% |
-| 設定画面を表示したまま（詳細トレース有効） | 本体 | 28&nbsp;秒 | 32.72&nbsp;MiB | 0.1122% | 0% |
-| H.264 1080p30 の壁紙を再生 | 本体 | 32&nbsp;秒 | 78.74&nbsp;MiB | 0.1181% | 19% |
+静止画と動画を 1 つのライブラリで切り替えます。ゲームと判断した全画面アプリがある間は動画を止めます。時計、監視、天気と、プラグインのウィジェットをデスクトップに置けます。
 
-復旧ガードありの待機条件では、起動から 563 ms で入力を受け付けました。設定画面の表示中と動画の再生中は、待機時の目標を超えます。
+### 見た目を自分で決める
 
-### Windows Server 2025
+ライト、ダーク、システム連動、壁紙に合わせたアクセント色、素材の透け方、角の丸み、書体、トップバーに並べる項目を、サイドバー型の設定から変えられます。
 
-公開版に近い候補 `6c99b21`。公開版 `d358fa2` との差は、文書と Dock・パネルの透けた部分のダブルクリックの扱いです。Windows Server 2025（10.0.26100）、RDP、2560×1600・150% DPI・32 Hz・1 画面、8 コア、x64 Release、開発プロファイル。本体と復旧ガードの合計で、待機は 30 秒の予熱後に 60 秒を 3 回測りました。
+![設定のライトとダーク](docs/assets/readme/settings.jpg)
 
-| 指標 | 値 |
-| --- | --- |
-| 起動して入力できるまで | 中央値 313 ms（9 回、297〜328 ms） |
-| 待機時の PWS 平均（3 回） | 20.05 / 20.25 / 20.11 MiB |
-| 待機時の CPU、全コア比（3 回） | 0.086 / 0.064 / 0.086% |
+余白、文字、色、動きの決め方は[デザインの記録](docs/design/hig-refresh.md)に、動いている様子は[ランチャー](docs/design/hig-refresh/launcher.mp4)と[設定](docs/design/hig-refresh/settings.mp4)の録画にあります。画像はどれも製品の描画をそのまま撮ったもので、アプリの一覧、曲、天気は合成したデータです。
 
-条件と生の値: [alpha.5 の計測](docs/alpha5-performance.md) · [alpha.4 の性能比較](docs/alpha4-performance.md) · [公開版に添付した性能メモ](https://github.com/tstyr/Luardex/releases/download/v0.1.0-alpha.5/DesktopExtension-alpha5-performance.md)
+## 軽さの実測
 
-## 対応環境
+常駐するソフトなので、目標を先に決めて測っています。**本体と復旧ガードの合計**で、メモリ（プライベート ワーキング セット）30 MB 以下、平均 CPU 0.1% 以下、起動から 1 秒以内に操作を受け付けることです。
 
-- Windows 11 x64。画面の表示は日本語です。
-- 公開版 alpha.6 の Windows 11 実機での確認範囲は、[リリースノート](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)に書いています。記載のない項目は未確認です。alpha.5 の実画面の確認は Windows Server 2025（RDP、1 画面、150% DPI）だけでした。
-- alpha.4 は Windows 11 Pro 26H2（Build 26300）、1 画面、150% DPI・120 Hz で確認しました。100%・125%・200% DPI は形状と入力領域の計算を検証しています。
+| 待機時（初期設定） | 目標 | alpha.6 | **alpha.7** |
+| --- | ---: | ---: | ---: |
+| メモリ | 30 MB 以下 | 17.4 MiB | **15.7 MiB** |
+| 平均 CPU | 0.1% 以下 | 0.050% | **0.027%** |
+| 起動から操作に応じるまで | 1 秒以内 | — | **0.43 秒** |
 
-[検証環境](docs/environment.md) · [alpha.4 の実機検証](docs/alpha4-validation.md)
+Windows Server 2025（build 26100）、Core i7-6700、2560×1600・150%・1 画面、リモート デスクトップでの中央値です。待機時は 2 つの版を交互に 5 回、起動は 7 回測りました。**Windows 11 の実機では、alpha.7 をまだ測っていません。**
 
-## 導入
+動画の壁紙を再生している間と、設定やランチャーを開いている間は、待機時の値を超えます。条件、測り方、生の値は[性能の記録](docs/alpha7-performance.md)にあり、過去の版は [alpha.5](docs/alpha5-performance.md)、[alpha.4](docs/alpha4-performance.md) に残しています。
 
-インストーラーはなく、ZIP を展開して使います。追加のランタイムは不要です。
+## はじめる
 
-1. [v0.1.0-alpha.6 のリリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.6)から `Luardex-0.1.0-alpha.6-win-x64.zip` を取得します。
-2. ファイルの SHA-256 を確認します。
+### 動作環境
 
-   ```powershell
-   (Get-FileHash .\Luardex-0.1.0-alpha.6-win-x64.zip).Hash
-   ```
+Windows 11 x64。追加のランタイムは要りません。
 
-   リリースページの本文と、添付の `Luardex-alpha6-SHA256.txt` に記載した値と一致すれば、配布したファイルと同じです。
-3. 旧版が動いている場合はバーを右クリックして「終了」を選び、ZIP を空のフォルダーに展開します。
-4. 最初は、設定を通常版と分け、標準タスクバーを表示したまま試します。
+### 入れる
+
+1. [リリースページ](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.7)から `Luardex-0.1.0-alpha.7-win-x64.zip` を取得し、空のフォルダーに展開します。
+2. 展開したフォルダーで PowerShell を開き、まず**標準タスクバーを表示したまま**、設定を通常版と分けて試します。
 
    ```powershell
    .\Luardex.exe --dev-profile --keep-taskbar --settings
    ```
 
-   終了するときは `.\Luardex.exe --dev-profile --exit` を実行します。
-5. 普段使いは `Luardex.exe` を起動します。既定の設定では、復旧ガードの準備ができてから標準タスクバーを隠します。
+   やめるときは次のコマンドです。
 
-署名していないため、起動時に Windows が警告を表示することがあります。
+   ```powershell
+   .\Luardex.exe --dev-profile --exit
+   ```
 
-### 使い方
+3. 気に入ったら `Luardex.exe` をそのまま起動します。復旧ガードの準備ができてから、標準タスクバーを隠します。
 
-- 設定はバーの右クリックか「操作」パネルから開きます。`--open settings-appearance` で外観、`--open settings-plugins` でプラグイン、`--open search` で検索を直接開けます。
-- Dock のアプリ一覧、または `--open apps` でランチャーを開けます。お気に入りを先頭に、すべてのアプリがページに並びます。文字を入力すると検索し、検索欄の右端のボタンで、よく使う順や最近使った順に並べ替えられます。空いた場所のクリックか Esc で閉じます。
-- 以前の小さなウィンドウで使うときは、設定の「ランチャー」で表示形式を「ウィンドウ」にします。お気に入りや最近使ったアプリの区分と、グリッドとリストの切り替えは、この形式で使えます。
-- ランチャーから開いた記録（アプリのパスと回数、日時）は設定フォルダーの `launcher-usage.txt` に保存します。設定の「ランチャー」から消去できます。
-- 設定画面の大きさは、端のドラッグか Alt+Space の「サイズ変更」で変えられます。
-- 壁紙はサムネイルを選んで「適用」を押します。動画を止めたいゲームは「全画面で停止する実行ファイル名」に .exe 名を指定できます。
+署名していないため、起動時に Windows が警告を表示することがあります。ダウンロードしたファイルは、次の値をリリースページの SHA-256 と比べて確かめられます。
 
-## 復旧
+```powershell
+(Get-FileHash .\Luardex-0.1.0-alpha.7-win-x64.zip).Hash
+```
 
-標準タスクバーは、次のいずれかで表示できます。
+### よく使う操作
+
+| したいこと | 操作 |
+| --- | --- |
+| 検索を開く | `Ctrl` + `Alt` + `Space` |
+| アプリ一覧を開く | Dock の左端のボタン |
+| 設定を開く | トップバーを右クリック |
+| 標準タスクバーを表示する | `Ctrl` + `Alt` + `Shift` + `F12` |
+| もう一度隠す | `Ctrl` + `Alt` + `Shift` + `F11` |
+| 終了する | トップバーを右クリックして「終了」 |
+
+### 困ったとき
 
 | 状況 | 操作 |
 | --- | --- |
-| すぐにタスクバーを表示したい | Ctrl+Alt+Shift+F12、バーの右クリック、または設定の「互換性・復旧」 |
-| 画面を操作できない | 下の `--restore-windows` を実行 |
-| 通常どおり終了したい | バーの右クリック「終了」、または `Luardex.exe --exit` |
-| 設定が壊れて起動に問題がある | `Luardex.exe --safe-mode --settings` |
+| 標準タスクバーをすぐに出したい | `Ctrl` + `Alt` + `Shift` + `F12` |
+| 画面を操作できない | `.\Luardex.exe --restore-windows` |
+| 設定が原因で起動できない | `.\Luardex.exe --safe-mode --settings` |
 
-展開先で PowerShell を開いて実行します。
+取り除くときは、終了し、標準タスクバーが出ていることを確かめてから、フォルダーを削除します。設定は `%LOCALAPPDATA%\DesktopExtension` に残ります（以前の名称 DesktopExtension から引き継いでいます）。[復旧手順の詳細](docs/recovery.md) · [既知の制約](docs/known-issues.md)
 
-```powershell
-Start-Process .\Luardex.exe -ArgumentList '--restore-windows' -Wait
+## プラグイン
+
+トップバーの項目、パネル、デスクトップウィジェット、ランチャー検索の候補を、自分で足せます。表示する内容を宣言すると、描画、明暗、表示倍率、読み上げは Luardex が受け持ちます。これで 1 つのプラグインです。
+
+```cpp
+#include "luardex_plugin.h"
+
+int main() {
+    bool greeted = false;
+    luardex::Plugin plugin;
+    plugin.render = [&](std::wstring_view) {
+        luardex::Items items;
+        items.icon(L'\uE76E').text(greeted ? L"こんにちは" : L"Hello").button(L"greet", L"Greet");
+        return items;
+    };
+    plugin.action = [&](std::wstring_view) { greeted = !greeted; luardex::invalidate(); };
+    return luardex::run(plugin);
+}
 ```
 
-取り除くときは、終了、`--restore-windows`、タスクバーの確認の順に行ってから、展開先を削除します。設定は `%LOCALAPPDATA%\DesktopExtension` に残ります（`--dev-profile` を使った場合は `DesktopExtension.Dev` にも残ります）。
+- 雛形が 4 種類、動く[公式サンプル](samples/plugins/README.md)が 9 個あります。
+- 通信は標準入出力の JSON-RPC なので、`.exe` を作れる言語なら C++ 以外でも書けます。
+- 置いただけでは動きません。表示先と受け取る情報を確認画面で見てから有効にします。実行ファイルが変わると、もう一度確認します。
 
-[復旧手順の詳細](docs/recovery.md) · [重大な障害の報告](SECURITY.md)
+プロセスを分けるのは、障害を広げないためです。プラグインは通常のプログラムと同じ権限で動くので、信頼できるものだけを有効にしてください。
 
-## 既知の制約
+[作り方](docs/plugin-development.md) · [しくみと制限](docs/plugins.md) · [通信の仕様](docs/plugin-protocol.md)
 
-公開版 alpha.6 には、次の項目の実際の操作での確認が残っています。サインアウトの取り消し後に標準タスクバーを隠し直す動作、通知パネルの一覧と「通知を閉じる」、`_` `%` `[` を含むファイル検索は、自動テストと模擬の入力でだけ確認しました。Dock の透けた部分からは、項目のドラッグを始められません（アイコンの上から始めます）。通知はポータブル版で最大約15秒遅れることがあります（[#156](https://github.com/tstyr/Luardex/issues/156)）。
+## 通信とプライバシー
 
-混在 DPI、複数モニター、HDR、実ゲーム、スリープ復帰、Explorer の再起動、署名済み MSIX は未検証です。[既知の制約](docs/known-issues.md)
+- 利用状況を集めて送る機能はありません。
+- 天気を有効にして地点を指定すると、地名と座標を [Open-Meteo](https://open-meteo.com/) に送ります。予報データは CC BY 4.0、無料 API は非商用利用向けです。
+- ポータブル版は、更新の確認のための通信をしません。
+- 通知の履歴は、有効にした場合だけ、同じ Windows ユーザーだけが復号できる形で保存します。
+- ランチャーから開いたアプリの記録（パス、回数、日時）は、設定フォルダーの `launcher-usage.txt` にだけ保存します。設定の「ランチャー」から消せます。
+- プラグインが行う通信は、それぞれのプラグインによります。
 
-## 開発
+## いまの状態とロードマップ
 
-Visual Studio 2022 または Build Tools 2022（MSVC v143）、Windows SDK `10.0.26100.0`、CMake 4.2 以上、Ninja が必要です。
+アルファ版です。上に挙げた機能はすべて動きますが、確かめた環境がまだ足りません。
+
+| 段階 | 内容 |
+| --- | --- |
+| **alpha.7（この版）** | 全画面ランチャー、設定とパネルの作り直し、プラグインのパネル・ウィジェット・検索。復旧、設定の保存、負荷の見直し |
+| **ベータまでに終えること** | Windows 11 実機での確認（倍率の違う複数画面、実際のゲーム、スリープ、Explorer の再起動、サインアウト）· 通知の遅れの解消 · 公開ライセンスの決定 · 配布物への署名 |
+| **その後の候補** | 英語の画面表示 · インストーラーと自動更新 · 背景の本物のぼかし · 複数画面ごとの設定 |
+
+alpha.7 の開発中の確認は、主に Windows Server 2025（1 画面、150%）で行いました。**Windows 11 の実機では、まだ全体を確認していません。** 何を確かめて何が残っているかは[要求・検証台帳](docs/requirements.md)と [Issues](https://github.com/tstyr/Luardex/issues) に書いています。
+
+## 開発に参加する
+
+いちばん助かるのは、**手元の Windows 11 で試した結果**です。表示倍率、リフレッシュ レート、画面の数、うまくいかなかった操作を [Issue](https://github.com/tstyr/Luardex/issues) に書いてください。英語でも構いません。
+
+ビルドには Visual Studio 2022 または Build Tools 2022（MSVC v143）、Windows SDK `10.0.26100.0`、CMake 4.2 以上、Ninja を使います。
 
 ```powershell
 git clone https://github.com/tstyr/Luardex.git
@@ -157,13 +202,10 @@ ctest --preset win-x64-release
 .\work\ninja\Release\Luardex.exe --dev-profile --keep-taskbar --settings
 ```
 
-Debug ビルドは `.\Build.ps1 -Configuration Debug` です。
+外部のライブラリは同梱していません。使っているのは Windows の API と SDK だけです。
 
-- [開発ガイド](CONTRIBUTING.md) · [引き継ぎガイド](docs/handoff.md) · [アーキテクチャ](docs/architecture.md)
-- [AI 共通ルール](AGENTS.md) · [バックログ](docs/backlog.md) · [Issues](https://github.com/tstyr/Luardex/issues)
+[開発ガイド](CONTRIBUTING.md) · [引き継ぎガイド](docs/handoff.md) · [アーキテクチャ](docs/architecture.md) · [バックログ](docs/backlog.md) · [AI で開発するときのルール](AGENTS.md) · [重大な障害と脆弱性の報告](SECURITY.md)
 
-Issue ごとに `main` から作業ブランチを作り、PR でレビューします。
+## ライセンス
 
-## ライセンスと素材
-
-公開ライセンスは未決定です。依存と素材は [docs/licenses.md](docs/licenses.md) にまとめています。
+**公開ライセンスはまだ決まっていません。** 決まるまでの間、ソースコードは公開していますが、再配布や改変版の配布を許可するものではありません。決定はベータまでに行います。依存と素材は [docs/licenses.md](docs/licenses.md) にまとめています。

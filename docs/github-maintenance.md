@@ -5,7 +5,7 @@
 - **Settings → Rules → Rulesets** または **Settings → Branches** で利用できる保護を選び、対象を `main` に限定します。PR 経由、もう一人の開発者の承認1件、force push とブランチ削除の制限を推奨します。
 - 通常の PR は履歴の単位に合わせてマージ方法を選びます。複数の作者・ブランチを統合する PR はマージコミットを使用します。共有中のブランチを整理する前に依存 PR を確認します。
 - Windows のチェック名は **Windows Release** のジョブ `release-x64` です。文書のみの PR ではパス除外によって起動しないため、このジョブは一律の必須チェックに設定せず、コード・ビルド構成の PR で成功をレビュー時に確認します。将来チェックを必須にする場合は、対象外でも結果を返す運用を先に検証します。
-- DesktopExtension は公開リポジトリです。2026年12月17日時点で `main` に適用されるルールセットは GitHub API から0件でした。双方で保護の設定を決めるまでは、PR の承認と該当する検証結果を確認してからマージします。
+- Luardex は公開リポジトリです。2026年12月17日時点で `main` に適用されるルールセットは GitHub API から0件でした。双方で保護の設定を決めるまでは、PR の承認と該当する検証結果を確認してからマージします。
 - 緊急修正も小さな PR を使い、使える復旧手順と試験状況を添えてレビューを依頼します。復旧操作自体は [復旧手順](recovery.md) に従います。
 
 ## Actions 利用枠
@@ -30,7 +30,7 @@
 
 ## GitHub Projects
 
-1. 所有者の **Projects → New project → Table** で作り、公開範囲を確認してから DesktopExtension をリンクします。二人に必要な権限を割り当てます。
+1. 所有者の **Projects → New project → Table** で作り、公開範囲を確認してから Luardex をリンクします。二人に必要な権限を割り当てます。
 2. **Status** の選択肢を `Backlog` → `Ready` → `In Progress` → `In Review` → `Windows Test` → `Done` に設定します。リポジトリのラベル、Milestone、Assignee を表に表示します。Priority・Area はラベルで管理し、Project 内の入力を増やさず運用できます。
 3. まず #1〜#6 と採用した次期 Issue を追加します。Ready は担当・範囲・完了条件が揃った状態、Windows Test は実機確認待ち、Done は Issue の完了条件を確認した状態です。
 4. Projects の作成・共有が使えない場合は Issue のラベル・担当・Milestone、PR のレビュー状態を利用します。 [GitHub Projects の作成](https://docs.github.com/issues/planning-and-tracking-with-projects/creating-projects/creating-a-project)
