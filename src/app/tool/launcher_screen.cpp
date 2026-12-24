@@ -11,6 +11,9 @@ constexpr UINT launcherRestStep=30; // Between the parts of what is then done, l
 constexpr size_t launcherRestPart=24;
 constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are packed.
 constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way.
+constexpr UINT launcherAheadStep=150; // Milliseconds between two looks while icons are loaded ahead,
+constexpr size_t launcherAheadPart=3; // and how many are asked for at once: one for each loader (iconLoaders).
+constexpr size_t shelfRoom=160;       // Icons at the size of a tile that the shelf has room for.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
 constexpr int screenWarmPause=16;
@@ -82,6 +85,13 @@ void App::placeScreenHeader() {
     updateGridDots();
 }
 
+// The pages of the apps and folders in gridMatches, between the bar and the Dock.
+launcher::Pages App::measureRootPages(const RECT& content) const {
+    const int scale=static_cast<int>(launcherScale());
+    return launcher::measurePages(launcher::measureScreen(content,scale,!screenCaption().empty(),1).area,scale,
+        launcher::screenIcon(cfg.launcherIcon),gridMatches.size());
+}
+
 void App::positionScreen() {
     if(!gridViewport||!find)return;
     const int scale=static_cast<int>(launcherScale()),icon=launcher::screenIcon(cfg.launcherIcon);
@@ -89,7 +99,7 @@ void App::positionScreen() {
     screenContent=content;
     const auto layout=launcher::measureScreen(content,scale,!screenCaption().empty(),1);
     if(gridFolders.empty()){
-        gridPages=launcher::measurePages(layout.area,scale,icon,gridMatches.size());
+        gridPages=measureRootPages(content);
         screenDots=launcher::measureScreen(content,scale,false,gridPages.pages()).dots;
         screenFolder={};
     }else{
@@ -723,7 +733,7 @@ int App::shelfTileSide() const { return std::clamp(gridPages.icon,16,DockImages:
 // A folder shows up to nine icons on a tile of the size of an icon (drawLauncherIcon).
 int App::shelfSmallSide() const { return std::clamp((gridPages.icon-2*(gridPages.icon/9)-2*(gridPages.icon/18))/3,8,DockImages::keptSide); }
 // Room for the icons of four to five pages at the size of a tile: 3 MB at 100 %, 10 MB from 180 % on.
-size_t App::shelfBudget() const { return static_cast<size_t>(160)*shelfTileSide()*shelfTileSide()*4; }
+size_t App::shelfBudget() const { return shelfRoom*shelfTileSide()*shelfTileSide()*4; }
 
 // What the items from `first` up to `last` show, and how large: their own icons, and those inside the folders.
 std::vector<launcher::IconShelf::Want> App::shelfWants(size_t first,size_t last) const {
@@ -829,6 +839,61 @@ void App::restLauncherIcons() {
     for(const auto& [target,picture]:late)launcherShelf.put(target,picture,shelfRest.side,shelfRest.budget);
     if(!more)more=!launcherShelf.rest(shelfRest.first,shelfRest.budget,launcherRestPart);
     if(more)SetTimer(bar,launcherRestTimer,launcherRestStep,nullptr);
+}
+
+// The icons of the first page and of the one beside it, which the launcher asks for as soon as it opens
+// (queueGridImages). They are found by the steps of an opening, in the members that it uses: no window is open that
+// could read them, and they are left as the closing of a launcher leaves them.
+std::vector<launcher::IconShelf::Want> App::firstScreenWants() {
+    const auto type=std::exchange(toolType,Tool::apps);
+    const bool covers=std::exchange(launcherFull,true);
+    gridFilter=launcher::Filter::all;
+    gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);
+    collectGridMatches({});
+    gridPages=measureRootPages(launcherContent());
+    shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
+    auto wants=shelfWants(0,2*gridPages.perPage());
+    gridMatches.clear();gridSections.clear();gridFolderIcons.clear();
+    gridPages={};
+    launcherFull=covers;
+    toolType=type;
+    return wants;
+}
+
+// Before the launcher has been opened. The catalog brings the first icons of the menu; those that the launcher asks
+// for beyond them follow here, behind everything else that the loaders have to do. They go where the icons of a closed
+// launcher are (restLauncherIcons), so the app at rest does not hold them at 128 pixels.
+void App::loadLauncherAhead() {
+    KillTimer(bar,launcherAheadTimer);
+    // The launcher in a window draws from the store of the app, which stays as it is.
+    if(launcherAhead.over()||safe||exiting||cfg.launcherStyle!=launcher::styleScreen)return;
+    if(tool){launcherAhead.forget();return;} // Its closing goes on with this.
+    const auto has=[&](const launcher::IconShelf::Want& want){
+        return launcherShelf.side(want.target)>=want.side||index.images.contains(want.target);
+    };
+    bool busy;
+    size_t kept;
+    {
+        std::lock_guard lock(index.mutex);
+        if(!index.ready)return; // appsReady goes on with this.
+        busy=index.imagesPosted||!index.arrived.empty()||!index.pending.empty();
+        kept=index.images.size();
+        launcherAhead.look(has,index.pending.size(),kept);
+    }
+    if(launcherAhead.over()){
+        if(dataProfile()==DataProfile::development)
+            log(L"Launcher icons ahead: "+std::to_wstring(launcherAhead.asked())+L" asked for after those of the start");
+        if(shelfRest.side){launcherRestTries=0;restLauncherIcons();}
+        return;
+    }
+    if(!busy){
+        if(!launcherAhead.planned())launcherAhead.plan(firstScreenWants(),shelfRoom);
+        if(kept>=launcherRestPart){launcherRestTries=0;restLauncherIcons();}
+        std::lock_guard lock(index.mutex);
+        for(auto& target:launcherAhead.next(launcherAheadPart,has))index.pending.push_back(std::move(target));
+        index.work.notify_all();
+    }
+    SetTimer(bar,launcherAheadTimer,launcherAheadStep,nullptr);
 }
 
 // Icons at the size of the pages have been loaded. Each takes the place of the smaller one on the shelf, and is

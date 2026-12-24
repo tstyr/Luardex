@@ -1134,8 +1134,9 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
     const int size=width(iconArea),iconX=iconArea.left,iconY=iconArea.top;
     const auto paintIcon=[&](const std::wstring& target,RECT area){
         std::shared_ptr<const DockImages::Image> image;
-        // On the whole screen the icons of the pages come first: the store of the app has given them up.
-        const auto* shelved=launcherScreen()?launcherShelf.find(target):nullptr;
+        // The icons of the pages come first where the launcher covers the screen, in the search window too: the
+        // store of the app has given them up.
+        const auto* shelved=cfg.launcherStyle==launcher::styleScreen?launcherShelf.find(target):nullptr;
         if(!shelved)image=heldIcons.find(target,[&]()->std::shared_ptr<const DockImages::Image>{
             std::lock_guard lock(index.mutex);
             if(const auto found=index.images.find(target);found!=index.images.end())return found->second;
