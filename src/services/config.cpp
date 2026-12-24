@@ -231,35 +231,62 @@ std::vector<std::wstring> defaultPins() {
     if (!GetWindowsDirectoryW(windows, MAX_PATH)) return {};
     return {(fs::path(windows) / L"explorer.exe").wstring(), (fs::path(windows) / L"system32" / L"notepad.exe").wstring()};
 }
-bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
-    std::error_code error;
-    const auto size = fs::file_size(path, error);
-    if (error || size == 0 || size > 4 * 1024 * 1024) return false;
+namespace {
+// held: the file is there, but another program keeps it from being read. It says nothing about the content.
+enum class Loaded { yes, held, unusable };
+Loaded read(const fs::path& path, Config& config, bool userFile) {
+    const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION ? Loaded::held : Loaded::unusable;
+    }
+    LARGE_INTEGER size{};
+    std::string value;
+    DWORD count{}, error{};
+    bool ok = GetFileSizeEx(file, &size) && size.QuadPart > 0 && size.QuadPart <= 4 * 1024 * 1024;
+    if (ok) {
+        value.resize(static_cast<size_t>(size.QuadPart));
+        ok = ReadFile(file, value.data(), static_cast<DWORD>(value.size()), &count, nullptr) != FALSE;
+        if (!ok) error = GetLastError();
+    }
+    CloseHandle(file);
+    if (error == ERROR_LOCK_VIOLATION) return Loaded::held;
+    if (!ok || count != value.size()) return Loaded::unusable;
     try {
-        std::ifstream stream(path, std::ios::binary);
-        if (!stream) return false;
-        std::string value(static_cast<size_t>(size), '\0');
-        if (!stream.read(value.data(), static_cast<std::streamsize>(size))) return false;
         if (value.starts_with("\xEF\xBB\xBF")) value.erase(0, 3);
         const auto json = JsonObject::Parse(to_hstring(value));
-        if (userFile && !hasSettingsKey(json)) return false;
+        if (userFile && !hasSettingsKey(json)) return Loaded::unusable;
         config = interpret(json);
-        return true;
-    } catch (...) { return false; }
+        return Loaded::yes;
+    } catch (...) { return Loaded::unusable; }
 }
-Config Config::load(bool safe,std::wstring_view* problem) {
+// A virus scanner or a backup lets go of a file within moments. The wait delays the start only in that case.
+Loaded readPatiently(const fs::path& path, Config& config) {
+    auto result = read(path, config, false);
+    for (int i = 0; i < 20 && result == Loaded::held; ++i) {
+        Sleep(50);
+        result = read(path, config, false);
+    }
+    return result;
+}
+}
+bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
+    return read(path, config, userFile) == Loaded::yes;
+}
+Config Config::load(bool safe,std::wstring_view* problem,bool* unread) {
     if (safe || dataPath().empty()) {
         Config config;
         config.hideTaskbar = false; config.reserveTop = false; config.glass = false;
         return config;
     }
     std::wstring_view found;
-    auto config = loadFrom(dataPath(), &found);
+    auto config = loadFrom(dataPath(), &found, unread);
     if (!found.empty()) log(found);
     if (problem) *problem = found;
     return config;
 }
-Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem) {
+Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, bool* unread) {
     Config config;
     auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
@@ -271,12 +298,16 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem) {
             if (problem) *problem = L"Configuration missing; backup unreadable";
             config.hideTaskbar = false; config.reserveTop = false;
         }
-    } else if (!importFrom(path, config)) {
-        if (problem) *problem = L"Invalid configuration; attempting backup";
+    } else if (const auto result = readPatiently(path, config); result != Loaded::yes) {
+        const bool held = result == Loaded::held;
+        if (problem) *problem = held ? L"Configuration held by another program; attempting backup" :
+            L"Invalid configuration; attempting backup";
         if (!importFrom(backup, config)) {
             config.hideTaskbar = false; config.reserveTop = false;
         }
-        if (moveAside(path)) config.exportTo(path);
+        // The content of a held file is not known to be damaged, so nothing takes its place now.
+        if (unread) *unread = held;
+        if (!held && moveAside(path)) config.exportTo(path);
     }
     return config;
 }
@@ -293,7 +324,14 @@ bool Config::replaceFile(const fs::path& path) const {
         return false;
     return exportTo(path);
 }
-bool Config::save() const { return !dataPath().empty() && exportTo(dataPath() / L"settings.json"); }
+bool Config::save(bool& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
+bool Config::saveTo(const fs::path& directory, bool& unread) const {
+    const auto path = directory / L"settings.json";
+    // It may hold newer settings than these. Two saves would push them out of the backup as well.
+    if (unread && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !moveAside(path)) return false;
+    unread = false;
+    return exportTo(path);
+}
 bool Config::exportTo(const fs::path& path, bool backup) const {
     try { return atomicWrite(path, serialize(*this), backup); } catch (...) { return false; }
 }

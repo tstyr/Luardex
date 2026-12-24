@@ -200,7 +200,7 @@ void App::timer(UINT_PTR id) {
     case updateNoticeTimer:removeUpdateNotice();break;
     case saveTimer:
         KillTimer(bar,saveTimer);
-        if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save()) dirtyConfig=false; else log(L"Settings save failed"); }
+        if(!safe&&!exercise&&reviewAssets.empty()){ if(cfg.save(settingsUnread)) dirtyConfig=false; else log(L"Settings save failed"); }
         break;
     case frameTimer:
         if(wallpaper){

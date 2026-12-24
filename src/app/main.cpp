@@ -99,7 +99,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
             else if(args[i]==L"--game-executable"&&i+1<args.size())app.gameRule=args[++i];
         }
         std::wstring_view settingsProblem;
-        app.cfg=Config::load(app.safe,&settingsProblem);
+        app.cfg=Config::load(app.safe,&settingsProblem,&app.settingsUnread);
         app.settingsDamaged=!settingsProblem.empty();
         if(!app.reviewAssets.empty()){
             app.cfg.gallery.clear();app.cfg.wallpaperHistory.clear();app.cfg.video.clear();app.cfg.image.clear();
