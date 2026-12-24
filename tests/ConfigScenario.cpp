@@ -633,12 +633,13 @@ void checkHistoryLeft(const dx::fs::path& directory) {
         return !state();
     };
     const auto gone = [&](const dx::fs::path& path) { return ends([&] { return there(path); }); };
-    const auto open = [&] {
-        const auto handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+    const auto openAt = [](const dx::fs::path& path) {
+        const auto handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         require(handle != INVALID_HANDLE_VALUE, "could not hold the history");
         return handle;
     };
+    const auto open = [&] { return openAt(file); };
     std::mutex mutex;
     dx::NoticeHistory history;
     const auto turn = [&](dx::HistoryWriter& writer, bool on) {
@@ -680,6 +681,21 @@ void checkHistoryLeft(const dx::fs::path& directory) {
         require(writer.wait(5s) && ends(anyCopy) && gone(mark), "the old history was not replaced");
         dx::NoticeHistory read;
         require(read.load(file) && read.entries.empty(), "a removed notice came back");
+
+        // Only a copy is in use: it goes with the first save after that.
+        const auto copy = directory / "test.dat.unreadable";
+        writeFixture(copy, "set aside");
+        held = openAt(copy);
+        turn(writer, false);
+        require(!writer.wait(5s) && gone(file) && there(copy) && there(mark), "a copy in use was reported as erased");
+        turn(writer, true);
+        require(writer.wait(5s) && there(file) && there(copy) && gone(mark), "a copy in use stopped the save");
+        CloseHandle(held);
+        {
+            std::lock_guard lock(mutex);
+            writer.changed();
+        }
+        require(writer.wait(5s) && ends(anyCopy), "the copy that was to be erased outlived the next save");
     }
     // A start with it turned off, for a reason the user may not know of: settings that could not be read, or a
     // start for pictures. The history stays, also the copies set aside.
@@ -730,6 +746,14 @@ void checkHistoryLeft(const dx::fs::path& directory) {
     save();
     starts(true);
     require(history.entries.size() == 1, "a later start did not read its history");
+    // A mark that was left behind does not reach a history written after it, by an older version for example.
+    for (const bool on : {false, true}) {
+        writeFixture(mark, "");
+        dx::fs::last_write_time(mark, dx::fs::file_time_type::clock::now() - 1h);
+        save();
+        starts(on);
+        require(there(file) && (!on || history.entries.size() == 1), "an old mark reached a newer history");
+    }
 }
 
 // Arrivals and removals while the stored history is still being read.

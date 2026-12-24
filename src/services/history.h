@@ -20,7 +20,7 @@ struct NoticeHistory {
     static bool eraseFile(const fs::path& file=location(),bool quiet=false);
 };
 
-// Requests and the in-memory history are protected by the caller's mutex. No file operation takes it.
+// Requests and the in-memory history are protected by the caller's mutex. No file operation holds it but a look at the mark.
 // Only this worker touches the file, so a save already in flight always precedes a later erase.
 class HistoryWriter {
 public:

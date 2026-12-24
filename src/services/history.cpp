@@ -36,12 +36,22 @@ bool eraseStored(const fs::path& file,bool quiet=false){
 }
 // Beside a history that was to be erased and could not be. Empty: only its being there counts.
 fs::path eraseMark(fs::path file){file+=L".erase";return file;}
-bool marked(const fs::path& file){return !file.empty()&&GetFileAttributesW(eraseMark(file).c_str())!=INVALID_FILE_ATTRIBUTES;}
-void mark(const fs::path& file){
+// A history written after the mark is not the one that was to go, so the mark no longer counts.
+bool marked(const fs::path& file){
+    WIN32_FILE_ATTRIBUTE_DATA mark{},history{};
+    if(file.empty()||!GetFileAttributesExW(eraseMark(file).c_str(),GetFileExInfoStandard,&mark))return false;
+    return !GetFileAttributesExW(file.c_str(),GetFileExInfoStandard,&history)||
+        stamp(history.ftLastWriteTime)<=stamp(mark.ftLastWriteTime);
+}
+bool mark(const fs::path& file,bool quiet){
     const auto made=CreateFileW(eraseMark(file).c_str(),GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,
         CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(made!=INVALID_HANDLE_VALUE)CloseHandle(made);
-    else log(L"Notification history: the next start cannot be told to erase it: "+std::to_wstring(GetLastError()));
+    if(made!=INVALID_HANDLE_VALUE){
+        CloseHandle(made);
+        return true;
+    }
+    if(!quiet)log(L"Notification history: the next start cannot be told to erase it: "+std::to_wstring(GetLastError()));
+    return false;
 }
 // The copies set aside, and what atomicWrite() leaves when the program ends in the middle of it. Only the
 // writer's thread writes the history, so none of the latter is in use when it looks here.
@@ -237,15 +247,16 @@ void HistoryWriter::run(std::stop_token stop) {
             const bool last=stop.stop_requested(),again=eraseTries_>0;
             lock.unlock();
             const bool gone=NoticeHistory::eraseFile(file,again);
+            const bool told=!gone&&(marked(file)||mark(file,again));
             if(gone){
                 eraseStored(eraseMark(file));
                 if(again)log(L"Notification history erased on a later try");
-            }else if(!again)mark(file);
+            }
             lock.lock();
             if(gone)eraseTries_=0;
             else if(enabled_)dirty_=replace_=true; // Turned on again meanwhile.
             else if(!last){left_=true;++eraseTries_;}
-            else log(L"Notification history is still there; the next start tries again");
+            else log(told?L"Notification history is still there; the next start tries again":L"Notification history is still there");
             continue;
         }
         if(load_){
@@ -285,7 +296,7 @@ void HistoryWriter::run(std::stop_token stop) {
         lock.unlock();
         const bool saved=save_?save_(copy,file):copy.save(file);
         if(!saved)log(L"Notification history save failed");
-        if(saved&&marked(file))eraseStored(eraseMark(file)); // What is there now is to stay.
+        if(saved)eraseStored(eraseMark(file)); // What is there now is to stay.
         // The copies were to go as well. One that is still in use goes with a later save, or when it expires.
         const bool replaced=saved&&replacing&&eraseCopies(file,MAXLONGLONG,true);
         lock.lock();
