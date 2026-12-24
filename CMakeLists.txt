@@ -493,7 +493,8 @@ if(BUILD_TESTING)
     $<TARGET_FILE:LuardexHelloPlugin> $<TARGET_FILE:LuardexCounterPlugin>
     "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins" "${CMAKE_CURRENT_BINARY_DIR}/Testing/Plugins/$<CONFIG>"
     "${CMAKE_CURRENT_SOURCE_DIR}/tests/plugins/fixtures/v0" $<TARGET_FILE:LuardexFrozenPlugin>)
-  set_tests_properties(plugin-host PROPERTIES TIMEOUT 120) # It waits on real timeouts and restarts.
+  # It waits on real timeouts and restarts. COST starts the longest tests first when they run in parallel.
+  set_tests_properties(plugin-host PROPERTIES TIMEOUT 120 COST 30)
 
   # The official sample plugins, each smoke-tested, and the logic inside them.
   add_subdirectory(samples/plugins samples)

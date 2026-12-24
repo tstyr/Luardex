@@ -57,7 +57,8 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
           try {
-            & $ctest --preset win-x64-release --output-junit "$PWD/work/test-report-release-x64.xml"
+            & $ctest --preset win-x64-release --parallel $env:NUMBER_OF_PROCESSORS `
+              --output-junit "$PWD/work/test-report-release-x64.xml"
           } finally {
             $report = 'work/ninja/geometry-Release.txt'
             if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report }
@@ -157,4 +158,4 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
-          & $ctest --test-dir work/ninja -C Debug --output-on-failure
+          & $ctest --test-dir work/ninja -C Debug --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
