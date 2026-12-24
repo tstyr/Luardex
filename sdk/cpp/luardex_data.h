@@ -98,7 +98,7 @@ inline Power readPower(const JsonObject& sent) {
     const auto source = data::text(sent, L"source");
     Power power;
     power.source = source == L"ac" ? Power::Source::ac : source == L"battery" ? Power::Source::battery : Power::Source::unknown;
-    if (data::holds(sent, L"percent", data::JsonValueType::Number)) power.percent = data::whole(sent, L"percent");
+    if (const int percent = data::whole(sent, L"percent", -1); percent >= 0) power.percent = percent;
     if (const double resumes = data::number(sent, L"resumes"); resumes > 0 && resumes < 9007199254740992.0)
         power.resumes = static_cast<std::uint64_t>(resumes);
     return power;
@@ -123,7 +123,7 @@ inline Apps readApps(const JsonObject& sent) {
 // One function for each event, in place of comparing names in Plugin::event:
 //   plugin.event = luardex::onEvents({.settings = [&](const luardex::Settings& values) { ... },
 //                                     .theme = [&](const luardex::Theme& now) { ... }});
-// What is left out is ignored. A function that needs a redraw calls invalidate() itself; the host draws again on
+// They are named in the order of Events, as C++ demands, and what is left out is ignored. A function that needs a redraw calls invalidate() itself; the host draws again on
 // its own after settings and theme.
 struct Events {
     std::function<void(const Settings& values)> settings;

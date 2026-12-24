@@ -85,14 +85,26 @@ std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring
     }
     if(status)return fail(L"The template could not be read.");
 
-    // Written beside the wanted place and moved there as a whole.
-    auto target=fs::absolute(request.out,status);
+    // Written to a folder of its own first, so that nothing half made stays. An empty folder that is already
+    // there is kept and filled: as "." it is in use and could not be replaced.
+    auto target=fs::absolute(request.out,status).lexically_normal();
     if(status)return fail(L"The folder to create has no valid path.");
     if(!target.has_filename())target=target.parent_path(); // "folder\"
-    const auto staging=target.parent_path()/(target.filename().wstring()+L".new-"+std::to_wstring(GetCurrentProcessId()));
+    const bool there=fs::exists(target,status);
+    const auto mark=L".new-"+std::to_wstring(GetCurrentProcessId());
+    const auto staging=there?target/mark:target.parent_path()/(target.filename().wstring()+mark);
+    std::vector<fs::path> parents; // That are created with it, the innermost first.
+    for(auto at=target.parent_path();!there&&!fs::exists(at,status)&&at.has_relative_path();at=at.parent_path())parents.push_back(at);
+    std::vector<fs::path> moved;
+    const auto undo=[&](std::wstring why){
+        std::error_code ignored;
+        for(const auto& each:moved)fs::remove_all(each,ignored);
+        fs::remove_all(staging,ignored);
+        for(const auto& each:parents)fs::remove(each,ignored); // Only where it is empty.
+        return fail(std::move(why));
+    };
     fs::create_directories(target.parent_path(),status);
-    if(status||!fs::create_directory(staging,status))return fail(L"The folder could not be created.");
-    const auto undo=[&](std::wstring why){std::error_code ignored;fs::remove_all(staging,ignored);return fail(std::move(why));};
+    if(status||!fs::create_directory(staging,status))return undo(L"The folder could not be created.");
     for(const auto& [name,bytes]:files){
         fs::create_directories((staging/name).parent_path(),status);
         std::ofstream output(staging/name,std::ios::binary);
@@ -100,9 +112,17 @@ std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring
         output.close();
         if(!output)return undo(L"A file could not be written: "+name.wstring());
     }
-    fs::remove(target,status); // Only ever an empty folder.
-    fs::rename(staging,target,status);
-    if(status)return undo(L"The folder could not be moved to its place.");
+    if(there){
+        std::vector<fs::path> entries;
+        for(fs::directory_iterator at(staging,status),end;!status&&at!=end;at.increment(status))entries.push_back(at->path().filename());
+        for(const auto& name:entries){
+            if(status)break;
+            fs::rename(staging/name,target/name,status);
+            if(!status)moved.push_back(target/name);
+        }
+        if(!status)fs::remove(staging,status);
+    }else fs::rename(staging,target,status);
+    if(status)return undo(L"The files could not be moved to their place. Another program may have one of them open.");
     made.files=files.size();
     return made;
 }

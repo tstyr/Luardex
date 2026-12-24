@@ -1,7 +1,7 @@
 // What the authors of plugins build on: the values and event names of the SDK against what the application
 // sends, the schemas and the documents, scripts that fit and scripts that do not, and new plugins from the
 // templates.
-//   PluginAuthoringScenario <repository> <built top bar template> <built widget template> <PluginTestProcess.exe> <work folder>
+//   PluginAuthoringScenario <repository> <built top bar, widget, panel and search template> <PluginTestProcess.exe> <work folder>
 #include "../sdk/cpp/luardex_data.h"
 #include "tools/plugin_drawing.h"
 #include "tools/plugin_run.h"
@@ -80,6 +80,7 @@ void values() {
     CHECK(battery&&battery->source==luardex::Power::Source::battery&&battery->percent==80&&battery->resumes==3);
     const auto mains=hear(L"power.changed",pluginPowerEvent({L"ac",-1,0})).power;
     CHECK(mains->source==luardex::Power::Source::ac&&!mains->percent);
+    CHECK(!hear(L"power.changed",json(R"({"percent":1e12})")).power->percent);
 
     const auto display=hear(L"display.changed",pluginDisplayEvent({2,2560,1600,150})).display;
     CHECK(display&&display->count==2&&display->width==2560&&display->height==1600&&display->scale==150);
@@ -177,7 +178,7 @@ void drawings() {
 
 struct Outcome {
     int code{};
-    std::wstring last,message,drawn; // Of the last step.
+    std::wstring last,message,drawn; // Of the last step, which is that of the result as a whole.
     std::wstring text;
 };
 Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=false) {
@@ -193,6 +194,7 @@ Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=f
     const auto list=all.GetNamedArray(L"steps");
     const auto last=list.GetObjectAt(list.Size()-1);
     outcome.last=last.GetNamedString(L"code");
+    CHECK(all.GetNamedString(L"code")==outcome.last&&(outcome.last==L"ok")==(outcome.code==0));
     outcome.message=last.GetNamedString(L"message");
     outcome.drawn=last.GetNamedString(L"drawn",L"");
     outcome.text=report.text();
@@ -203,9 +205,16 @@ std::wstring refused(const PluginManifest& manifest,const std::string& script) {
     std::wstring error;
     return tools::parsePluginScript(script,manifest,error)?std::wstring{}:error;
 }
-void scripts(const fs::path& topbar,const fs::path& widgets) {
+void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& panels,const fs::path& finders) {
     const auto bar=loadPluginManifest(topbar),desk=loadPluginManifest(widgets);
-    CHECK(bar.manifest&&desk.manifest);
+    const auto board=loadPluginManifest(panels),finder=loadPluginManifest(finders);
+    CHECK(bar.manifest&&desk.manifest&&board.manifest&&finder.manifest);
+
+    // What the user could not choose is not chosen: a panel that no button opens, a result that is not there.
+    CHECK(play(*board.manifest,R"({"do":"panel","id":"typo"})").last==L"panel_missing");
+    CHECK(play(*board.manifest,R"({"do":"use","panel":"typo","id":"plus"})").last==L"panel_missing");
+    CHECK(play(*board.manifest,R"({"do":"use","panel":"status","id":"plus","redraw":true})").code==0);
+    CHECK(play(*finder.manifest,R"({"do":"search","query":"1+1"},{"do":"activate","id":"typo"})").last==L"result_missing");
 
     // Scripts that hold.
     const auto held=play(*bar.manifest,R"x({"do":"topbar","contains":["text \"Hello\"","(light)"],"lacks":"dark"},
@@ -226,6 +235,16 @@ void scripts(const fs::path& topbar,const fs::path& widgets) {
     const auto quiet=play(*bar.manifest,R"({"do":"topbar"},{"do":"settings","values":{"greeting":"Hi"},"redraw":true,"within":200})");
     CHECK(quiet.code==4&&quiet.last==L"no_redraw");
     CHECK(play(*bar.manifest,R"({"do":"wait","redraw":true,"within":100})").last==L"no_redraw");
+    // A request of the step before does not count for it, however late it comes. Told apart by every run.
+    for(int run=0;run<5;++run)
+        CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},
+            {"do":"settings","values":{"greeting":"Hi"},"redraw":true,"within":100})").last==L"no_redraw");
+    CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},{"do":"wait","redraw":true})").code==0);
+    // Between two inputs the panel is as the application would show it: this button is enabled by the first.
+    const auto turns=play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"plus","redraw":true},
+        {"do":"use","widget":"counter","id":"minus","redraw":true},{"do":"use","widget":"counter","id":"minus"})");
+    CHECK(turns.code==4&&turns.last==L"part_disabled"&&turns.message.starts_with(L"use minus")&&
+        turns.text.find(L"step 3 ok")!=std::wstring::npos);
 
     CHECK(play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"minus"})").last==L"part_disabled");
     CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"other"})").last==L"part_missing");
@@ -252,20 +271,26 @@ void scripts(const fs::path& topbar,const fs::path& widgets) {
 }
 
 // A plugin that stops answering, ends or talks nonsense: each is told apart from a drawing that does not fit.
+// One that ends by itself, or whose last words are nonsense, fails too. What it logged does not hide that.
 void broken(const fs::path& program,const fs::path& work) {
-    for(const auto& [mode,code]:std::initializer_list<std::pair<const char*,const wchar_t*>>{
-        {"hang",L"timeout"},{"exit-mid",L"exited"},{"garbage",L"protocol"}}){
+    const char *draw=R"({"do":"topbar","contains":"nowhere"})",*idle=R"({"do":"wait","ms":300})";
+    // The one that behaves has its result chosen, which the template cannot show without writing to the clipboard.
+    const char* choose=R"({"do":"search","query":"abc","contains":"result length \"3\""},{"do":"activate","id":"length"})";
+    struct Case { const char* mode; const char* steps; const wchar_t* code; };
+    for(const auto& [mode,steps,code]:std::initializer_list<Case>{{"hang",draw,L"timeout"},{"exit-mid",draw,L"exited"},
+        {"garbage",draw,L"protocol"},{"logs",draw,L"mismatch"},{"orphan",idle,L"exited"},{"last-words",idle,L"protocol"},
+        {"search",choose,L"ok"}}){
         const auto folder=work/L"broken"/mode;
         fs::create_directories(folder);
         fs::copy_file(program,folder/L"plugin.exe");
         put(folder/L"mode.txt",mode);
         put(folder/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.broken\",\"name\":\"n\",\"version\":\"1.0.0\","
-            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\"]}");
+            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\",\"search\"],\"permissions\":[\"launcher:query\"]}");
         const auto loaded=loadPluginManifest(folder);
         CHECK(loaded.manifest.has_value());
-        const auto outcome=play(*loaded.manifest,R"({"do":"topbar","contains":"x"})");
+        const auto outcome=play(*loaded.manifest,steps);
         if(outcome.last!=code)std::fprintf(stderr,"%s: %s\n",mode,winrt::to_string(outcome.last+L" "+outcome.message).c_str());
-        CHECK(outcome.code==4&&outcome.last==code);
+        CHECK(outcome.code==(std::wstring_view(code)==L"ok"?0:4)&&outcome.last==code);
     }
 }
 
@@ -317,21 +342,34 @@ void scaffolds(const fs::path& repository,const fs::path& work) {
     fs::create_directories(work/L"empty");
     const auto plain=tools::createPlugin({templates,L"cpp-topbar",work/L"empty",L"a.my-bar",L""},error);
     CHECK(plain&&plain->name==L"my-bar"&&fs::exists(work/L"empty/main.cpp"));
+    // The folder one is in, which cannot be replaced, and one with a separator at the end.
+    fs::create_directories(work/L"here");
+    const auto before=fs::current_path();
+    fs::current_path(work/L"here");
+    const auto here=tools::createPlugin({templates,L"cpp-widgets",L".",L"a.my-bar",L""},error);
+    fs::current_path(before);
+    if(!here)std::fprintf(stderr,"%s\n",winrt::to_string(error).c_str());
+    const auto entriesOf=[](const fs::path& folder){return std::distance(fs::directory_iterator(folder),fs::directory_iterator{});};
+    CHECK(here&&fs::exists(work/L"here/main.cpp")&&entriesOf(work/L"here")==entriesOf(templates/L"cpp-widgets"));
+    CHECK(tools::createPlugin({templates,L"cpp-topbar",(work/L"deep/er/").wstring(),L"a.my-bar",L""},error)&&fs::exists(work/L"deep/er/main.cpp"));
+    // Where it cannot be written, the folders on the way go again.
+    put(work/L"file","x");
+    CHECK(!tools::createPlugin({templates,L"cpp-topbar",work/L"file/sub/dir",L"a.my-bar",L""},error)&&get(work/L"file")=="x");
 }
 }
 
 int wmain(int argc,wchar_t** argv) {
-    if(argc!=6)return 2;
+    if(argc!=8)return 2;
     winrt::init_apartment();
-    const fs::path repository=argv[1],work=argv[5];
+    const fs::path repository=argv[1],work=argv[7];
     CHECK(work.filename()!=L"."&&work.parent_path().filename()==L"PluginAuthoring"); // It is emptied below.
     fs::remove_all(work);
     fs::create_directories(work);
     values();
     names(repository);
     drawings();
-    scripts(argv[2],argv[3]);
-    broken(argv[4],work);
+    scripts(argv[2],argv[3],argv[4],argv[5]);
+    broken(argv[6],work);
     scaffolds(repository,work);
     std::puts("Plugin authoring: SDK values, event names, drawings, scripts and new plugins hold.");
 }

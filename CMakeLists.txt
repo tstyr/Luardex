@@ -464,9 +464,11 @@ if(BUILD_TESTING)
     src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
     src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
   target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
-  add_dependencies(PluginAuthoringScenario LuardexWidgetPluginManifest LuardexTopbarPluginManifest PluginTestProcess)
+  add_dependencies(PluginAuthoringScenario LuardexTopbarPluginManifest LuardexWidgetPluginManifest
+    LuardexPanelPluginManifest LuardexSearchPluginManifest PluginTestProcess)
   add_test(NAME plugin-authoring COMMAND PluginAuthoringScenario "${CMAKE_CURRENT_SOURCE_DIR}"
-    $<TARGET_FILE_DIR:LuardexTopbarPlugin> $<TARGET_FILE_DIR:LuardexWidgetPlugin> $<TARGET_FILE:PluginTestProcess>
+    $<TARGET_FILE_DIR:LuardexTopbarPlugin> $<TARGET_FILE_DIR:LuardexWidgetPlugin> $<TARGET_FILE_DIR:LuardexPanelPlugin>
+    $<TARGET_FILE_DIR:LuardexSearchPlugin> $<TARGET_FILE:PluginTestProcess>
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthoring/$<CONFIG>")
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginAuthoringScenario

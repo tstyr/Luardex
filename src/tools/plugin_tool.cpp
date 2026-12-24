@@ -51,7 +51,7 @@ constexpr const wchar_t* usage=
     L"Each takes --json.";
 bool takes(std::wstring_view list,std::wstring_view mode) {
     const auto word=std::wstring(mode)+L" ";
-    return !mode.empty()&&(list.starts_with(word)||list.find(L" "+word)!=std::wstring_view::npos);
+    return !mode.empty()&&mode.find(L' ')==std::wstring_view::npos&&(list.starts_with(word)||list.find(L" "+word)!=std::wstring_view::npos);
 }
 // Nothing where the arguments are not understood; `error` then says which.
 std::optional<Options> parse(int argc,wchar_t** argv,std::wstring& error) {

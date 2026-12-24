@@ -1,6 +1,7 @@
 #include "tools/plugin_run.h"
 #include "tools/plugin_drawing.h"
 #include <map>
+#include <set>
 
 namespace dx::tools {
 using winrt::Windows::Data::Json::JsonObject;
@@ -48,6 +49,10 @@ public:
     // Asks it to end, and looks at how it did.
     int finish() {
         logs();
+        if(ended()||!plugin.running()){
+            failed(L"shutdown",L"The plugin ended before it was asked to.");
+            return 4;
+        }
         plugin.requestStop();
         if(!plugin.waitForExit(limits.stopMs)){
             report_.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.");
@@ -58,15 +63,25 @@ public:
             report_.step(L"shutdown",L"exited",L"The child did not exit successfully.");
             return 4;
         }
+        // It answers in turn: what it had to say to the last step may have come only now. A process that it
+        // started can keep its output open, and is not waited for longer than the plugin itself.
+        until([]{return false;},limits.stopMs);
+        logs();
+        if(!plugin.error().empty()){
+            failed(L"shutdown");
+            return 4;
+        }
         plugin.stop();
+        if(unseen_)report_.step(L"log",L"ok",L"The plugin logged "+std::to_wstring(unseen_)+(unseen_==1?L" line":L" lines")+L"; --show has them.");
         report_.step(L"shutdown",L"ok",L"Process exited and job was closed.");
         return 0;
     }
     // Why the plugin or the talk with it ended, with what the plugin itself logged about it.
-    bool failed(std::wstring_view phase) {
+    bool failed(std::wstring_view phase,std::wstring_view otherwise={}) {
         const auto code=plugin.errorCode();
         const auto name=winrt::to_hstring(pluginErrorName(code));
         auto message=plugin.error();
+        if(message.empty())message=otherwise;
         for(const auto& line:plugin.takeLog())message+=(message.empty()?L"":L"\n")+(L"log: "+line);
         report_.step(phase,code==PluginError::none?std::wstring_view(L"exited"):std::wstring_view(name),message);
         return false;
@@ -84,7 +99,10 @@ public:
     }
     bool ended() const { return !plugin.connected()||!plugin.error().empty(); }
     void logs() {
-        for(const auto& line:plugin.takeLog())if(show_)report_.step(L"log",L"ok",line);
+        for(const auto& line:plugin.takeLog()){
+            if(show_)report_.step(L"log",L"ok",line);
+            else ++unseen_;
+        }
     }
     std::wstring shown(std::wstring drawing) const { return show_?std::move(drawing):std::wstring{}; }
 
@@ -92,6 +110,7 @@ private:
     const PluginManifest& manifest_;
     Report& report_;
     bool show_{};
+    size_t unseen_{}; // Lines that the plugin logged and the report does not have.
     Arrival arrival_; // Outlives the process that signals it.
 public:
     PluginLimits limits;
@@ -202,24 +221,64 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
     std::map<std::wstring,ViewNode> views;                   // Of the open panels and the widgets on screen.
     std::map<std::wstring,std::vector<PluginValue>> settings; // Of the widgets, as the script gave them last.
     std::optional<std::vector<PluginItem>> bar;
+    std::vector<PluginSearchResult> found;                   // By the last search.
     uint64_t searches=0;
+    const std::wstring barName=L"topbar";
     const auto panelName=[](const std::wstring& id){return L"panel "+id;};
     const auto widgetName=[](const std::wstring& id){return L"widget "+id;};
-    // Draws a panel or widget, which comes on screen with its first drawing.
-    const auto draw=[&](bool widget,const std::wstring& id)->const ViewNode* {
-        const auto name=widget?widgetName(id):panelName(id);
-        if(!views.contains(name)&&!(widget?plugin.sendWidgetState(id,true):plugin.sendPanelState(id,true)))return nullptr;
-        auto view=widget?plugin.renderWidget(id,settings[id]):plugin.renderPanel(id);
-        if(!view)return nullptr;
-        return &(views[name]=std::move(*view));
+    // The application draws again what is on screen once the plugin has asked for it. Here a surface is drawn when
+    // the script wants it, so what it shows may be older: current has those that the application would still show.
+    std::set<std::wstring> current;
+    // Something was sent since the last answer. The plugin deals with one line after the other, so an answer says
+    // that it is done with all that came before, and that its requests to be drawn again have arrived.
+    bool busy=true;
+    const auto collect=[&]{if(plugin.takeInvalidated())current.clear();};
+    // Draws a surface and answers for what was sent before. A panel or widget is on screen after its first drawing.
+    // keep: what is on screen stays where the plugin has not asked to be drawn again since.
+    const auto render=[&](const std::wstring& name,bool keep) {
+        collect();
+        std::optional<std::vector<PluginItem>> items;
+        std::optional<ViewNode> view;
+        if(name==barName)items=plugin.render(L"topbar");
+        else{
+            const bool widget=name.starts_with(L"widget ");
+            const auto id=name.substr(name.find(L' ')+1);
+            if(!views.contains(name)&&!(widget?plugin.sendWidgetState(id,true):plugin.sendPanelState(id,true)))return false;
+            view=widget?plugin.renderWidget(id,settings[id]):plugin.renderPanel(id);
+        }
+        if(!items&&!view)return false;
+        busy=false;
+        if(keep){
+            collect(); // Asked for by what was sent before.
+            if(current.contains(name))return true;
+        }
+        if(items)bar=std::move(items);
+        else views[name]=std::move(*view);
+        current.insert(name);
+        return true;
+    };
+    // Before a surface is used: what the application would show by now.
+    const auto bring=[&](const std::wstring& name) {
+        collect();
+        return (!busy&&current.contains(name))||render(name,true);
+    };
+    // Before a request to be drawn again is waited for: those of earlier steps have arrived and do not count.
+    const auto settle=[&] {
+        if(busy){
+            const auto name=manifest.offers(L"topbar")?barName:views.empty()?std::wstring{}:views.begin()->first;
+            if(!name.empty()&&!render(name,true))return false;
+        }
+        collect();
+        return true;
     };
     size_t number=0;
     for(const auto& step:steps){
         const auto label=L"step "+std::to_wstring(++number);
         const auto title=step.name+(step.id.empty()?std::wstring{}:L" "+step.id);
         const auto refuse=[&](std::wstring_view code,const std::wstring& why,const std::wstring& drawn={}){
-            report.step(label,code,title+L": "+why,drawn);
+            // The failure comes last: the result as a whole is that of the last step.
             for(const auto& line:plugin.takeLog())report.step(L"log",L"ok",line);
+            report.step(label,code,title+L": "+why,drawn);
             return 4;
         };
         const auto broken=[&]{run.failed(label+L" "+title);return 4;};
@@ -237,56 +296,74 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             report.step(label,L"ok",title,run.shown(drawing));
             return 0;
         };
-        // Sent: the plugin may have to ask to be drawn again. Requests from before a drawing, an input or an event
-        // do not count: what was drawn or sent since then is newer.
+        // Sent: the plugin may have to ask to be drawn again.
         const auto sent=[&]{
-            if(step.redraw&&!run.until([&]{return plugin.takeInvalidated();},step.within)){
-                if(run.ended())return broken();
-                return refuse(L"no_redraw",L"invalidate() was not called within "+std::to_wstring(step.within)+L" ms.");
+            busy=true;
+            if(step.redraw){
+                if(!run.until([&]{return plugin.takeInvalidated();},step.within)){
+                    if(run.ended())return broken();
+                    return refuse(L"no_redraw",L"invalidate() was not called within "+std::to_wstring(step.within)+L" ms.");
+                }
+                current.clear();
             }
             report.step(label,L"ok",title);
             return 0;
         };
+        // A panel is opened by a button of the top bar, as the user would.
+        const auto opens=[&](const std::wstring& id) {
+            return views.contains(panelName(id))||
+                std::any_of(bar->begin(),bar->end(),[&](const PluginItem& item){return item.panel==id;});
+        };
+        const auto unopened=[&](const std::wstring& id) {
+            return refuse(L"panel_missing",L"no button of the top bar opens the panel \""+id+L"\".",describeDrawing(*bar));
+        };
         int code=0;
         switch(step.kind){
         case Kind::topbar:
-            plugin.takeInvalidated();
-            bar=plugin.render(L"topbar");
-            if(!bar)return broken();
-            code=compare(L"topbar",describeDrawing(*bar));
+            if(!render(barName,false))return broken();
+            code=compare(barName,describeDrawing(*bar));
             break;
         case Kind::press:{
-            if(!bar&&!(bar=plugin.render(L"topbar")))return broken();
+            if(!bring(barName))return broken();
             const auto button=std::find_if(bar->begin(),bar->end(),[&](const PluginItem& item){
                 return item.type==PluginItemType::button&&item.id==step.id;});
             if(button==bar->end())return refuse(L"button_missing",L"the top bar has no such button.",describeDrawing(*bar));
             if(!button->panel.empty())return refuse(L"opens_panel",L"this button opens the panel \""+button->panel+L"\"; use the step \"panel\".");
-            plugin.takeInvalidated();
+            if(!settle())return broken();
             if(!plugin.sendAction(step.id))return broken();
             code=sent();
             break;
         }
         case Kind::panel:case Kind::widget:{
             const bool widget=step.kind==Kind::widget;
+            const auto name=widget?widgetName(step.id):panelName(step.id);
             if(widget&&step.data)settings[step.id]=pluginValuesFrom(*manifest.widget(step.id)->settings,step.data);
-            plugin.takeInvalidated();
-            const auto* view=draw(widget,step.id);
-            if(!view)return broken();
-            code=compare(widget?widgetName(step.id):panelName(step.id),describeDrawing(*view));
+            if(!widget){
+                if(!bring(barName))return broken();
+                if(!opens(step.id))return unopened(step.id);
+            }
+            if(!render(name,false))return broken();
+            code=compare(name,describeDrawing(views.at(name)));
             break;
         }
         case Kind::closePanel:case Kind::hideWidget:{
             const bool widget=step.kind==Kind::hideWidget;
-            if(!views.erase(widget?widgetName(step.id):panelName(step.id)))return refuse(L"not_shown",L"it is not on screen.");
+            const auto name=widget?widgetName(step.id):panelName(step.id);
+            if(!views.contains(name))return refuse(L"not_shown",L"it is not on screen.");
+            views.erase(name);
+            current.erase(name);
             if(!(widget?plugin.sendWidgetState(step.id,false):plugin.sendPanelState(step.id,false)))return broken();
             code=sent();
             break;
         }
         case Kind::use:{
             const auto name=step.onWidget?widgetName(step.surface):panelName(step.surface);
-            const auto known=views.find(name);
-            const auto* view=known==views.end()?draw(step.onWidget,step.surface):&known->second;
-            if(!view)return broken();
+            if(!step.onWidget&&!views.contains(name)){
+                if(!bring(barName))return broken();
+                if(!opens(step.surface))return unopened(step.surface);
+            }
+            if(!bring(name)||!settle())return broken();
+            const auto* view=&views.at(name);
             const auto* part=viewPart(*view,step.id);
             if(!part)return refuse(L"part_missing",name+L" has no such part that takes input.",describeDrawing(*view));
             if(part->disabled)return refuse(L"part_disabled",L"the user could not use it now.",describeDrawing(*view));
@@ -310,22 +387,23 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             default:
                 if(step.number||step.on||!step.item.empty())return refuse(L"value",L"a button takes no value.");
             }
-            plugin.takeInvalidated();
             if(!(step.onWidget?plugin.sendWidgetInput(step.surface,input):plugin.sendPanelInput(step.surface,input)))return broken();
             code=sent();
             break;
         }
         case Kind::settings:
-            plugin.takeInvalidated();
+            if(step.redraw&&!settle())return broken();
             if(!plugin.sendEvent(L"settings.changed",pluginSettingsData(*manifest.settings,pluginValuesFrom(*manifest.settings,step.data))))
                 return broken();
             code=sent();
+            current.clear(); // The application draws again by itself.
             break;
         case Kind::event:{
-            plugin.takeInvalidated();
+            if(step.redraw&&!settle())return broken();
             const auto data=step.data?step.data:samplePluginEvent(step.id);
             if(!data||!plugin.sendEvent(step.id,data))return broken();
             code=sent();
+            if(step.id==L"theme.changed")current.clear(); // As above.
             break;
         }
         case Kind::search:{
@@ -335,17 +413,20 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
                 if(run.ended())return broken();
                 return refuse(L"timeout",L"no answer within "+std::to_wstring(run.limits.requestMs)+L" ms.");
             }
-            code=compare(L"search",describeDrawing(*answer));
+            found=std::move(*answer);
+            code=compare(L"search",describeDrawing(found));
             break;
         }
         case Kind::activate:
             if(!searches)return refuse(L"value",L"a result is chosen after a step \"search\".");
-            plugin.takeInvalidated();
+            if(std::none_of(found.begin(),found.end(),[&](const PluginSearchResult& each){return each.id==step.id;}))
+                return refuse(L"result_missing",L"the last search has no such result.",describeDrawing(found));
+            if(step.redraw&&!settle())return broken();
             if(!plugin.activateSearch(step.id,searches))return broken();
             code=sent();
             break;
         case Kind::quickAction:{
-            plugin.takeInvalidated();
+            if(step.redraw&&!settle())return broken();
             const auto outcome=plugin.runQuickAction(step.id);
             if(!outcome)return broken();
             if(outcome->done!=step.succeeds)

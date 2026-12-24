@@ -4,7 +4,7 @@
 #include "tools/plugin_script.h"
 
 // Runs a plugin the way the application does (PluginProcess), and reports each step. Both return the exit code
-// of the tool: 0, or 4 where something failed.
+// of the tool: 0, or 4 where something failed. smokePlugin() returns 2 for a quick action that is not declared.
 namespace dx::tools {
 struct SmokeOptions {
     std::wstring action,query,quickAction;

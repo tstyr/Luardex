@@ -17,7 +17,7 @@ cmake --install build --config Release --prefix "$PWD/dist"
 
 `smoke` は宣言したウィジェットを 1 回ずつ描画して部品数を表示します。
 
-`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `& $tool smoke --plugin-dir "$PWD/dist" --show` を実行します。新しいプラグインを作るときは、このフォルダーを写す代わりに `LuardexPluginTool new --template cpp-widgets --id <ID> --out <フォルダー>` を使うと、ID、表示名、プログラム名が入れ替わります。
+`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `& $tool smoke --plugin-dir "$PWD/dist" --show` を実行します。別のプラグインを作るときは `LuardexPluginTool new --template cpp-widgets --id <ID> --out <フォルダー>` を使います。ID、表示名、プログラム名が入れ替わります。
 
 ## 開発プロファイルに導入
 
