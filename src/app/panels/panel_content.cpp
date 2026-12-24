@@ -217,10 +217,10 @@ void App::drawPanelContent(HDC dc,RECT area) {
         // The times end at the edges of the panel, so that the bar lies in its middle. Three digits of minutes fit.
         const auto total=m.length>0?mediaLength(m.length):std::wstring(L"—");
         const int edge=406-ui::panelInset,wide=std::min(52,MulDiv(ui::textWidth(total,mono),1000,std::max(1,p(1000)))+1);
-        text(m.length>0?mediaLength(mediaPosition()):L"—",ui::panelInset,mediaTimelineTop+5,50,24,mono,c.quiet);
+        text(m.length>0?mediaLength(mediaPosition()):L"—",ui::panelInset,mediaTimelineTop+5,54,24,mono,c.quiet);
         text(total,edge-wide,mediaTimelineTop+5,wide+2,24,mono,c.quiet);
         if(!slider)
-            ui::progress(dc,dropdownContent({p(76),p(mediaTimelineTop+14),p(330),p(mediaTimelineTop+19)}),
+            ui::progress(dc,dropdownContent({p(80),p(mediaTimelineTop+14),p(330),p(mediaTimelineTop+19)}),
                 mediaSliderValue(mediaPosition(),m.length)/10,c,false);
     }
     if(panel==Panel::notice){
@@ -321,7 +321,7 @@ void App::panelWidgets(bool refresh) {
         add(L"前の曲",1,126,111,38,38);
         add(L"再生",2,179,106,48,48);
         add(L"次の曲",3,242,111,38,38);
-        auto position=range(30,L"再生位置",67,mediaTimelineTop,272,mediaSliderMax,0);
+        auto position=range(30,L"再生位置",71,mediaTimelineTop,268,mediaSliderMax,0);
         SendMessageW(position,TBM_SETLINESIZE,0,mediaSliderMax/100);
         SendMessageW(position,TBM_SETPAGESIZE,0,mediaSliderMax/10);
         add(L"再生元のアプリを選択",mediaSourceButton,350,111,38,38);
