@@ -257,6 +257,8 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
         error=L"新しいファイルを置けませんでした。";
         return putBack();
     }
+    // The new files are in place, so the old ones are not to come back when this plugin is removed later.
+    if(replacing)move(previous,package.work/L"discard");
     removeAll(package.work);
     return true;
 }
@@ -308,6 +310,7 @@ bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::p
         else removeAll(work);
         return false;
     }
+    move(work/L"removed",work/L"discard"); // It is no longer the only copy to keep: removeLeftovers may take it.
     removeAll(work);
     return true;
 }
