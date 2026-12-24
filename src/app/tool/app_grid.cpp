@@ -282,6 +282,9 @@ void App::buildSearchField() {
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         SetWindowTextW(find,latestSearch.c_str());
+        // Setting the text is told like typing. The list is filled right after this in any case, and would be
+        // filled and painted as a whole once more as soon as the window is there.
+        KillTimer(bar,searchTimer);
         SendMessageW(find,EM_SETSEL,latestSearch.size(),latestSearch.size());
         nameControl(find,L"検索");
     }
@@ -1143,7 +1146,6 @@ void App::drawLauncherIcon(HDC dc, const AppItem& entry, RECT iconArea) {
             }
             return nullptr;
         });
-        if(sharpImage&&target==sharpTarget&&DockImages::draw(dc,area,*sharpImage))return;
         // An icon that was asked for and could not be loaded is there without pixels, and is not asked for again.
         const auto* picture=shelved?shelved:image.get();
         if(!picture||!DockImages::draw(dc,area,*picture)){

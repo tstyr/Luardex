@@ -7,7 +7,9 @@
 namespace dx {
 namespace {
 constexpr double slideWithin=.0004; // Of a page: under a pixel on any screen.
-constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are let go.
+constexpr UINT launcherRestStep=30; // Between the parts of what is then done, launcherRestPart icons each.
+constexpr size_t launcherRestPart=24;
+constexpr UINT launcherRestDelay=6000; // Milliseconds after closing until the icons of the pages are packed.
 constexpr int launcherRestMost=10; // Tries, this far apart, while icons are still on their way.
 // Between two rounds of painting tiles ahead, in milliseconds. A page is ready about a third of a second
 // after the launcher has opened; a longer pause left the first turn waiting for its tiles.
@@ -170,8 +172,9 @@ void App::showGridPage(int sheet) {
         if(next)SendMessageW(next,WM_SETREDRAW,TRUE,0);
     }
     gridBindingsDirty=false;
-    // What the launcher shows first when it opens: this stays when it has closed (restLauncherIcons).
-    if(gridFolders.empty()&&!appSearch&&gridOffset==0)shelfRest=shelfWants(0,gridPages.perPage());
+    // What the launcher shows first when it opens is the last to go when it has closed (restLauncherIcons).
+    if(gridFolders.empty()&&!appSearch&&gridOffset==0)
+        shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
     queueGridImages();
     updateGridDots();
     SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
@@ -559,7 +562,9 @@ void App::requestBackdrop() {
     }
     backdropTone=tone;
     backdropLoader.attach(bar,backdropReady);
-    backdropAsked=backdropLoader.request({cfg.video,cfg.image,size,tone});
+    // Opening asks twice: before the window is built, so that the picture is there in time, and while it is built.
+    if(const auto before=std::exchange(backdropAsked,backdropLoader.request({cfg.video,cfg.image,size,tone}));backdropAsked!=before)
+        backdropAskedAt=std::chrono::steady_clock::now();
     static bool reported;
     if(!backdropAsked&&!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
 }
@@ -581,6 +586,7 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     if(!number||number!=backdropAsked)return; // Asked again since, or closed.
     auto picture=backdropLoader.take(number);
     if(!picture.bitmap)return;
+    backdropPatience.came(picture.took,picture.read);
     const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
     if(!dc){
@@ -606,6 +612,16 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     backdropFadeStarted=std::chrono::steady_clock::now();
     scheduleFrame();
     if(!frameArmed){backdropFade.reset();backdropFadeStarted.reset();}
+}
+
+// Before the launcher is painted for the first time. The message that tells of the picture is only read after
+// that: the launcher was painted on the plain colour, shown, and at once painted again as a whole, every time
+// that it opened. A picture that does not come in time fades in as before.
+void App::awaitBackdrop() {
+    if(!backdropAsked||backdropPicture.bitmap)return;
+    const auto passed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-backdropAskedAt);
+    if(const auto told=backdropLoader.wait(backdropAsked,backdropPatience.wait(passed)))showBackdrop(backdropAsked,*told);
+    else backdropPatience.missed();
 }
 
 // ---- Movement ----
@@ -645,7 +661,7 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
         if(bitmap)DeleteObject(bitmap);
         return nullptr;
     }
-    const bool sharp=sharpImage&&entry.target==sharpTarget;
+    const bool sharp=launcherShelf.side(entry.target)>=launcher::SharpIcons::sideFor(stamp.icon);
     found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp,++screenTileUse,face}).first;
     // The icons that are kept are too small for this size: a larger one replaces the picture when it is there.
     if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&sharpAsked.insert(entry.target).second){
@@ -767,15 +783,14 @@ void App::askGridImagesLeft() {
     index.work.notify_all();
 }
 
-// The launcher has been closed for a while. What its first page shows stays, the icons inside its folders as
-// small as they are drawn there; everything else is let go, here and in the store of the app, so that the app
-// at rest is no heavier for a launcher that shows three pages of icons at once. Opened again, the first page
-// is there at once and the pages beside it load as they did the first time.
+// The launcher has been closed for a while. Its icons are packed, and those that the app keeps at 128 pixels
+// join them, so that the app at rest is no heavier for a launcher that shows three pages of icons at once, and
+// opened again it has all of them at once. A part of them at a time: the bar and the Dock do not wait for it.
 void App::restLauncherIcons() {
     KillTimer(bar,launcherRestTimer);
     if(cfg.launcherStyle!=launcher::styleScreen){
         // The launcher in a window draws from the store of the app, as it always did.
-        if(!tool||toolType!=Tool::apps){launcherShelf.clear();shelfRest.clear();}
+        if(!tool||toolType!=Tool::apps){launcherShelf.clear();shelfRest={};}
         return;
     }
     // Not while a window draws them. Its closing asks again (closeLauncherScreen).
@@ -790,30 +805,36 @@ void App::restLauncherIcons() {
         if(again)SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
         return;
     }
-    index.images.clear();
-    index.cachedOrder.clear();
+    std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> late;
+    while(shelfRest.side&&!index.images.empty()&&late.size()<launcherRestPart){
+        auto image=index.images.extract(index.images.begin());
+        std::erase(index.cachedOrder,image.key());
+        late.emplace_back(std::move(image.key()),std::move(image.mapped()));
+    }
+    bool more=shelfRest.side&&!index.images.empty();
+    if(!more){
+        index.images.clear();
+        index.cachedOrder.clear();
+    }
     lock.unlock();
-    launcherShelf.keep(shelfRest);
+    for(const auto& [target,picture]:late)launcherShelf.put(target,picture,shelfRest.side,shelfRest.budget);
+    if(!more)more=!launcherShelf.rest(shelfRest.first,shelfRest.budget,launcherRestPart);
+    if(more)SetTimer(bar,launcherRestTimer,launcherRestStep,nullptr);
 }
 
-// Icons at the size of the pages have been loaded. Each replaces the picture of its tile and is then let go.
+// Icons at the size of the pages have been loaded. Each takes the place of the smaller one on the shelf, and is
+// there when the launcher opens again.
 void App::showSharpIcons() {
     auto loaded=sharpIcons.take();
     if(!launcherScreen()||!gridViewport)return;
-    for(const auto& icon:loaded){
+    std::vector<std::wstring> sharper;
+    for(auto& icon:loaded){
         // Compared with the size as the loader counts it: above its largest, an icon comes at the largest.
         if(!icon.image.pixels||icon.side!=launcher::SharpIcons::sideFor(gridPages.icon))continue;
-        const auto found=screenTiles.find(icon.target);
-        if(found==screenTiles.end()||found->second.sharp)continue; // Given up since; it is asked for again when it is needed.
-        const auto item=found->second.item;
-        DeleteObject(found->second.bitmap);
-        screenTiles.erase(found);
-        sharpImage=&icon.image;sharpTarget=icon.target;
-        screenTile(item);
-        sharpImage=nullptr;sharpTarget.clear();
-        for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size();++slot)
-            if(visibleGrid[slot].target==icon.target)InvalidateRect(gridButtons[slot],nullptr,FALSE);
+        launcherShelf.put(icon.target,std::make_shared<const DockImages::Image>(std::move(icon.image)),icon.side,shelfBudget());
+        sharper.push_back(icon.target);
     }
+    if(!sharper.empty())showGridImages(sharper);
 }
 
 // The pages beside the one on screen get the pictures of their tiles while nothing else happens, so that the

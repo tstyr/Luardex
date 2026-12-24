@@ -2,6 +2,7 @@
 
 #include "core/common.h"
 
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -57,6 +58,24 @@ void spreadBackdrop(const BackdropPixels& tiny, int smallWidth, int smallHeight,
 // Why a request ended without a picture. The owner writes it to the log; the thread writes nothing.
 enum class BackdropTrouble { none, noWallpaper, unreadable, noBitmap, failed };
 
+// How long the launcher waits for the picture before it is shown without. The picture is made while the window is
+// built and is mostly there by then. It must not hold up every opening on a slow computer, or where the wallpaper
+// cannot be reached: once a wait was in vain, or a picture took longer than a wait would have helped, there is no
+// more waiting until one has come that is fast enough.
+class BackdropPatience {
+public:
+    using Time = std::chrono::milliseconds;
+    static constexpr Time most{120};
+    // passed: since the picture was asked for.
+    Time wait(Time passed) const { return expected_ > passed + most ? Time::zero() : most; }
+    void missed() { expected_ = Time::max(); }
+    // read: the wallpaper itself had to be read, which the next picture does not need.
+    void came(Time took, bool read) { expected_ = read ? Time::zero() : took; }
+
+private:
+    Time expected_{};
+};
+
 // Makes the picture on a thread of its own and tells the owner when it is there. The tiny blurred picture of
 // the last wallpaper is kept (64 KB), the large one belongs to whoever takes it.
 class Backdrop {
@@ -71,6 +90,8 @@ public:
         HBITMAP bitmap{};    // Owned by the caller from here on.
         DWORD* pixels{};
         SIZE size{};
+        std::chrono::milliseconds took{}; // Since it was asked for.
+        bool read{};         // From the file of the wallpaper, and not from the tiny picture that is kept.
     };
     Backdrop();
     ~Backdrop();
@@ -79,8 +100,12 @@ public:
     // The owner gets `message` with the number of the request in wParam, also when there is no picture; lParam
     // is then a BackdropTrouble that says why.
     void attach(HWND owner, UINT message);
-    // Replaces a request that is still waiting. Returns its number, or 0 when no thread could be started.
+    // Replaces a request that is still waiting. Returns its number, or 0 when no thread could be started. Asked
+    // for the very picture that is being made, it returns the number of that one and does not begin again.
     unsigned request(Request request);
+    // Waits for the answer to that request, so that a picture that is almost there is used from the start.
+    // Nothing when it does not come in that time; the message comes in either case.
+    std::optional<BackdropTrouble> wait(unsigned number, std::chrono::milliseconds most);
     // The picture of that request, once; nothing if it failed or a later request has replaced it.
     Picture take(unsigned number);
     // Forgets what was asked for and frees a picture that nobody took.

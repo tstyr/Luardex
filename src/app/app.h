@@ -833,6 +833,9 @@ private:
     bool backdropWanted() const;
     void requestBackdrop();
     void showBackdrop(unsigned number,launcher::BackdropTrouble trouble);
+    void awaitBackdrop();
+    std::chrono::steady_clock::time_point backdropAskedAt;
+    launcher::BackdropPatience backdropPatience;
     void dropBackdropPicture();
     void releaseBackdrop();
     ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
@@ -913,14 +916,16 @@ private:
     // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
     launcher::SharpIcons sharpIcons;
     std::unordered_set<std::wstring> sharpAsked;
-    const DockImages::Image* sharpImage{}; // Stands in for the kept icon of sharpTarget while its tile is painted.
-    std::wstring sharpTarget;
     void showSharpIcons();
     void warmScreenTiles();
     // The icons of the launcher that covers the screen, at the size of its tiles. When it has been closed for a
-    // while, only what its first page shows stays, and the icons that the app keeps at 128 pixels are let go.
+    // while, they are packed, and the icons that the app keeps at 128 pixels are let go.
     launcher::IconShelf launcherShelf;
-    std::vector<launcher::IconShelf::Want> shelfRest;    // What the first page showed last.
+    struct ShelfRest {
+        std::vector<launcher::IconShelf::Want> first; // What the first page showed last.
+        int side{};                                   // The size of its icons and the room for them.
+        size_t budget{};
+    } shelfRest;
     std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
     int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
     int shelfTileSide() const;

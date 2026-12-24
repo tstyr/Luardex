@@ -1,18 +1,40 @@
 #pragma once
 #include "core/common.h"
 #include "graphics/icon_images.h"
+#include <compressapi.h>
 #include <unordered_map>
 #include <unordered_set>
 
-// Icons for the launcher that covers the screen where it draws them larger than the icons that are kept
-// (DockImages::keptSide): at 200 %, or with a large size chosen. They are loaded on a thread of their own at
-// the size at which they are drawn and handed over once; nothing of them stays here, and nothing at all is
-// loaded where the kept icons are large enough.
+// The icons of the launcher that covers the screen: what it keeps of them, packed while it is closed
+// (IconShelf), and how it gets those that it draws larger than the icons of the app (SharpIcons).
 namespace dx::launcher {
+// The pixels of icons in less memory, by a compression that is part of Windows (XPRESS with Huffman coding).
+// 78 icons of 108 pixels took 28 % of their size, 0.2 ms each to pack and 0.1 ms to unpack. Used by one thread.
+class IconPacker {
+public:
+    IconPacker() = default;
+    ~IconPacker() { release(); }
+    IconPacker(const IconPacker&) = delete;
+    IconPacker& operator=(const IconPacker&) = delete;
+    // Empty where there is nothing to pack, and where Windows cannot do it.
+    std::vector<BYTE> pack(const DockImages::Image& image);
+    // visible: that of the picture that was packed. Without pixels where it cannot be read.
+    DockImages::Image unpack(const std::vector<BYTE>& packed, const RECT& visible);
+    // Gives back the memory that this takes to work. The next use asks Windows for it again.
+    void release();
+
+private:
+    COMPRESSOR_HANDLE packer_{};
+    DECOMPRESSOR_HANDLE unpacker_{};
+    std::vector<BYTE> room_;
+};
+
 // The icons of the launcher that covers the screen, each at the size at which it is drawn. The icons that the
 // app keeps for everything else are 128 pixels: a page of them, the pages beside it and what its folders show
 // were 12 MB, and stayed after the launcher had closed. Here a tile of 72 pixels takes a third of that, and
-// once the launcher has gone only what its first page shows stays (keep()).
+// once the launcher has gone all of them are packed (rest()): opened again, it has every icon that it had, and
+// asks the shell for none. Kept as they are, only those of the first page had room, and the others were loaded
+// anew each time.
 // Used by one thread. `side` is the longest side that a picture was wanted at; no picture is larger than that.
 class IconShelf {
 public:
@@ -21,88 +43,141 @@ public:
         std::wstring target;
         int side{};
     };
+    // Packed, icons take 28 to 33 % of their size: what fits while the launcher is open fits when it is closed.
+    static constexpr size_t packedShare = 3;
     // Takes a picture in, made smaller where it is larger than `side`. One that is already there stays where it
-    // serves a larger size than the new one. Then the pictures used longest ago go until `budget` bytes hold.
+    // serves a larger size than the new one. Then the pictures used longest ago are packed until `budget` bytes
+    // hold the others, and packed ones go until a third of `budget` holds them.
     void put(const std::wstring& target, const Picture& picture, int side, size_t budget) {
         if (!picture || side < 1) return;
+        budget_ = budget;
         auto& entry = entries_[target];
-        if (entry.picture && entry.picture->pixels && entry.side >= side) { entry.used = ++use_; return; }
+        const bool there = entry.bytes || !entry.packed.empty();
+        // Nor does an icon that is there make way for one that could not be loaded.
+        if (there && (entry.side >= side || !picture->pixels)) { entry.used = ++use_; return; }
         // Made before anything is counted: there may be no memory for it.
         auto smaller = DockImages::reduced(*picture, side);
         auto kept = smaller.pixels ? std::make_shared<const DockImages::Image>(std::move(smaller)) : picture;
-        bytes_ -= entry.bytes;
-        entry.picture = std::move(kept);
+        dropPacked(entry);
+        hold(entry, std::move(kept));
         entry.side = side;
-        entry.bytes = DockImages::bytes(*entry.picture);
         entry.used = ++use_;
-        bytes_ += entry.bytes;
-        fit(budget, target);
+        fit(target);
     }
-    // The picture, also one without pixels: the icon was asked for and there is none.
+    // The picture, also one without pixels: the icon was asked for and there is none. It is unpacked where it was
+    // packed. What this gives is there until the next picture is put or found.
     const DockImages::Image* find(const std::wstring& target) {
         const auto found = entries_.find(target);
         if (found == entries_.end()) return nullptr;
-        found->second.used = ++use_;
-        return found->second.picture.get();
+        auto& entry = found->second;
+        entry.used = ++use_;
+        if (!entry.picture) {
+            auto image = packer_.unpack(entry.packed, entry.visible);
+            if (!image.pixels) { drop(found); return nullptr; } // It is asked for again.
+            hold(entry, std::make_shared<const DockImages::Image>(std::move(image)));
+            fit(target);
+        }
+        return entry.picture.get();
     }
     // The size that the picture serves; 0 where there is none.
     int side(const std::wstring& target) const {
         const auto found = entries_.find(target);
         return found == entries_.end() ? 0 : found->second.side;
     }
-    // Only these stay, each no larger than it is wanted now. A target that is named twice keeps the larger size.
-    // One that could not be loaded goes as well: the next time the launcher opens, it is asked for once more.
-    void keep(const std::vector<Want>& wanted) {
-        std::unordered_map<std::wstring, int> sides;
-        for (const auto& want : wanted) {
-            auto& most = sides[want.target];
-            most = std::max(most, want.side);
+    // The launcher has gone: everything is packed. first: what it shows first when it opens, which is the last to
+    // go where a third of `budget` is too little for all. One that could not be loaded goes: the next time the
+    // launcher opens, it is asked for once more. At most `most` pictures are packed; false where some are left.
+    bool rest(const std::vector<Want>& first, size_t budget, size_t most = SIZE_MAX) {
+        budget_ = budget;
+        bool able = true; // Windows can pack. Asked once more by the next call and not for every picture.
+        std::unordered_set<std::wstring> stays;
+        for (const auto& want : first) {
+            stays.insert(want.target);
+            if (const auto found = entries_.find(want.target); found != entries_.end()) found->second.used = ++use_;
         }
         for (auto entry = entries_.begin(); entry != entries_.end();) {
-            const auto want = sides.find(entry->first);
-            if (want == sides.end() || want->second < 1 || !entry->second.picture || !entry->second.picture->pixels) {
-                bytes_ -= entry->second.bytes;
-                entry = entries_.erase(entry);
-                continue;
-            }
             auto& held = entry->second;
-            if (held.side > want->second) {
-                if (auto smaller = DockImages::reduced(*held.picture, want->second); smaller.pixels) {
-                    auto kept = std::make_shared<const DockImages::Image>(std::move(smaller));
-                    bytes_ -= held.bytes;
-                    held.picture = std::move(kept);
-                    held.bytes = DockImages::bytes(*held.picture);
-                    bytes_ += held.bytes;
-                }
-                held.side = want->second;
-            }
-            ++entry;
+            if (!held.picture) { ++entry; continue; }
+            if (!held.bytes) { entry = drop(entry); continue; }
+            if (able && held.packed.empty() && !most--) return false;
+            const bool folded = (able || !held.packed.empty()) && fold(held);
+            able = able && folded;
+            // Where Windows cannot pack, the first page stays as it is and the rest goes, as it did before.
+            if (!folded && !stays.contains(entry->first)) entry = drop(entry);
+            else ++entry;
         }
+        fitPacked();
+        packer_.release();
+        return true;
     }
-    void clear() { entries_.clear(); bytes_ = 0; }
+    void clear() { entries_.clear(); bytes_ = packed_ = 0; packer_.release(); }
     size_t count() const { return entries_.size(); }
-    size_t bytes() const { return bytes_; }
+    size_t bytes() const { return bytes_ + packed_; }
+    size_t packedBytes() const { return packed_; }
 
 private:
     struct Entry {
-        Picture picture;
+        Picture picture;          // Nothing while it is only there packed.
+        std::vector<BYTE> packed; // Stays when the picture is unpacked, so that it is packed once.
+        RECT visible{};
         int side{};
-        size_t bytes{};
+        size_t bytes{};           // Of the picture.
         unsigned long long used{};
     };
-    // The one that was just put stays, also where it alone is more than the budget.
-    void fit(size_t budget, const std::wstring& newest) {
-        while (bytes_ > budget && entries_.size() > 1) {
-            auto oldest = entries_.end();
-            for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
-                if (entry->first != newest && (oldest == entries_.end() || entry->second.used < oldest->second.used)) oldest = entry;
-            if (oldest == entries_.end()) return;
-            bytes_ -= oldest->second.bytes;
-            entries_.erase(oldest);
+    using Entries = std::unordered_map<std::wstring, Entry>;
+    void hold(Entry& entry, Picture picture) {
+        bytes_ -= entry.bytes;
+        entry.picture = std::move(picture);
+        entry.bytes = DockImages::bytes(*entry.picture);
+        entry.visible = entry.picture->visible;
+        bytes_ += entry.bytes;
+    }
+    void dropPacked(Entry& entry) {
+        packed_ -= entry.packed.size();
+        entry.packed = {};
+    }
+    Entries::iterator drop(Entries::iterator entry) {
+        bytes_ -= entry->second.bytes;
+        packed_ -= entry->second.packed.size();
+        return entries_.erase(entry);
+    }
+    // Only the packed form stays. False where there is none; the picture is then still there.
+    bool fold(Entry& entry) {
+        if (entry.packed.empty()) {
+            entry.packed = packer_.pack(*entry.picture);
+            packed_ += entry.packed.size();
+        }
+        if (entry.packed.empty()) return false;
+        bytes_ -= std::exchange(entry.bytes, 0);
+        entry.picture.reset();
+        return true;
+    }
+    template <class Which> Entries::iterator oldest(Which which) {
+        auto found = entries_.end();
+        for (auto entry = entries_.begin(); entry != entries_.end(); ++entry)
+            if (which(*entry) && (found == entries_.end() || entry->second.used < found->second.used)) found = entry;
+        return found;
+    }
+    // The one that was just put or found stays, also where it alone is more than the budget.
+    void fit(const std::wstring& newest) {
+        while (bytes_ > budget_) {
+            const auto entry = oldest([&](const auto& item) { return item.second.bytes && item.first != newest; });
+            if (entry == entries_.end()) break;
+            if (!fold(entry->second)) drop(entry);
+        }
+        fitPacked();
+    }
+    void fitPacked() {
+        while (packed_ > budget_ / packedShare) {
+            const auto entry = oldest([](const auto& item) { return !item.second.packed.empty(); });
+            if (entry == entries_.end()) return;
+            if (entry->second.picture) dropPacked(entry->second);
+            else drop(entry);
         }
     }
-    std::unordered_map<std::wstring, Entry> entries_;
-    size_t bytes_{};
+    Entries entries_;
+    IconPacker packer_;
+    size_t bytes_{}, packed_{}, budget_{};
     unsigned long long use_{};
 };
 
@@ -150,7 +225,10 @@ template <class Has> std::vector<std::wstring> iconsToAsk(const std::vector<std:
     return next;
 }
 
-// The icons at more than the kept size, see above the namespace.
+// Icons for tiles that are larger than the icons that the app keeps (DockImages::keptSide): at 200 %, or with a
+// large size chosen. They are loaded on a thread of their own at the size at which they are drawn and handed
+// over once, to the shelf; nothing of them stays here, and nothing at all is loaded where the kept icons are
+// large enough.
 class SharpIcons {
 public:
     struct Icon {

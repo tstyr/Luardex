@@ -366,6 +366,7 @@ void checkWorker() {
         require(first!=0&&answered(first)&&told==BackdropTrouble::none,"the picture is announced");
         auto picture=backdrop.take(first);
         require(picture.bitmap&&picture.pixels&&picture.size.cx==320&&picture.size.cy==200,"the picture has the size of the screen");
+        require(picture.read,"the first picture is read from the wallpaper");
         if(picture.pixels){
             double least=100;
             for(int at=0;at<320*200;++at)
@@ -384,6 +385,30 @@ void checkWorker() {
         picture=backdrop.take(third);
         require(picture.bitmap&&picture.size.cx==240,"the later request gives its own picture");
         if(picture.bitmap)DeleteObject(picture.bitmap);
+        // Asked again for the picture that is being made: it is made once. Once it is there, it is made again.
+        const auto once=backdrop.request({path,{},{1600,1000},night});
+        require(once&&backdrop.request({path,{},{1600,1000},night})==once,"the same picture is not begun again");
+        require(answered(once)&&told==BackdropTrouble::none,"it is announced");
+        const auto anew=backdrop.request({path,{},{1600,1000},night});
+        require(anew!=once&&backdrop.request({path,{},{1600,1000},{RGB(250,250,250),RGB(20,20,20)}})!=anew,"after the answer, and in other colours, it is");
+        const auto dropped=backdrop.request({path,{},{1600,1000},night});
+        backdrop.cancel();
+        require(backdrop.request({path,{},{1600,1000},night})!=dropped,"what was cancelled is begun again");
+        // Waited for: the answer is there without a message having been read, and the picture can be taken at once.
+        const auto waited=backdrop.request({path,{},{320,200},night});
+        const auto answer=backdrop.wait(waited,std::chrono::seconds(15));
+        require(answer&&*answer==BackdropTrouble::none,"a picture can be waited for");
+        picture=backdrop.take(waited);
+        require(picture.bitmap&&picture.size.cx==320,"and is there after the wait");
+        require(!picture.read,"it was made from the tiny picture that is kept");
+        if(picture.bitmap)DeleteObject(picture.bitmap);
+        require(backdrop.wait(waited,std::chrono::milliseconds(0)).has_value(),"an answer that has come is not waited for");
+        require(!backdrop.wait(waited+1,std::chrono::milliseconds(20)),"a wait for what nobody asked for ends");
+        require(!backdrop.wait(0,std::chrono::milliseconds(20)),"no request, no answer");
+        require(answered(waited)&&!backdrop.take(waited).bitmap,"the message still comes, and finds nothing more to take");
+        const auto lost=backdrop.request({path+L".lost",{},{320,200},night});
+        const auto reason=backdrop.wait(lost,std::chrono::seconds(15));
+        require(reason&&*reason==BackdropTrouble::unreadable,"a wait ends as well when there is no picture");
         // Cancelled: whatever arrives is not handed out.
         const auto fourth=backdrop.request({path,{},{320,200},night});
         backdrop.cancel();
@@ -397,6 +422,23 @@ void checkWorker() {
     DeleteFileW(path.c_str());
     DeleteFileW(file);
 }
+// Waiting for the picture behind the launcher pays only where it comes in time.
+void checkPatience() {
+    using std::chrono::milliseconds;
+    constexpr auto most=BackdropPatience::most,none=milliseconds::zero();
+    BackdropPatience patience;
+    require(patience.wait(none)==most,"the first opening waits");
+    patience.missed();
+    require(patience.wait(milliseconds(80))==none,"after a wait in vain, the next opening does not wait");
+    patience.came(milliseconds(400),true); // The wallpaper was read, which takes its time once.
+    require(patience.wait(milliseconds(80))==most,"a picture that was slow only for reading the file is waited for");
+    patience.came(milliseconds(190),false);
+    require(patience.wait(milliseconds(80))==most,"one that a wait would have caught is waited for");
+    patience.came(milliseconds(210),false);
+    require(patience.wait(milliseconds(80))==none,"one that takes longer than the wait is not");
+    patience.came(milliseconds(60),false);
+    require(patience.wait(milliseconds(80))==most,"and once one is fast again, it is");
+}
 }
 
 int main() {
@@ -405,6 +447,7 @@ int main() {
     checkDrag();
     checkStrip();
     checkBackdrop();
+    checkPatience();
     checkWorker();
     if(failures)std::fprintf(stderr,"%d launcher page checks failed\n",failures);
     return failures?1:0;
