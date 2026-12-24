@@ -201,7 +201,7 @@ void App::timer(UINT_PTR id) {
     case saveTimer:
         KillTimer(bar,saveTimer);
         if(!safe&&!exercise&&reviewAssets.empty()){
-            if(cfg.save()){dirtyConfig=false;saveFailures=0;}
+            if(cfg.save(settingsUnread)){dirtyConfig=false;saveFailures=0;}
             else{
                 log(L"Settings save failed");
                 // Another program, such as a backup or a virus scanner, may hold the file for a moment.
