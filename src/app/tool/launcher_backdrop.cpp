@@ -4,6 +4,7 @@
 
 #include <shobjidl.h>
 #include <wincodec.h>
+#include <condition_variable>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -329,8 +330,16 @@ struct Backdrop::State {
     HWND owner{};
     UINT message{};
     std::optional<Request> pending;
+    // What was asked for last, and its number.
+    Request last;
+    unsigned lastNumber{};
+    std::chrono::steady_clock::time_point askedAt;
     unsigned latest{}, readyNumber{};
     Picture ready;
+    // The last request that was answered, with or without a picture.
+    std::condition_variable answered;
+    unsigned answeredNumber{};
+    BackdropTrouble trouble{};
     bool running{};
     // The last wallpaper, tiny and blurred, and what it was made from.
     std::wstring stamp;
@@ -355,6 +364,11 @@ void Backdrop::cancel() {
     if (state_->ready.bitmap) DeleteObject(state_->ready.bitmap);
     state_->ready = {};
 }
+std::optional<BackdropTrouble> Backdrop::wait(unsigned number, std::chrono::milliseconds most) {
+    std::unique_lock lock(state_->mutex);
+    if (!number || !state_->answered.wait_for(lock, most, [&] { return state_->answeredNumber == number; })) return std::nullopt;
+    return state_->trouble;
+}
 Backdrop::Picture Backdrop::take(unsigned number) {
     std::lock_guard lock(state_->mutex);
     if (number != state_->readyNumber || number != state_->latest) return {};
@@ -368,11 +382,21 @@ unsigned Backdrop::request(Request request) {
     {
         std::lock_guard lock(state_->mutex);
         if (!state_->owner) return 0;
+        const auto same = [](const Request& a, const Request& b) {
+            return a.video == b.video && a.chosen == b.chosen && a.size.cx == b.size.cx && a.size.cy == b.size.cy &&
+                a.tone.base == b.tone.base && a.tone.text == b.tone.text;
+        };
+        // Neither answered nor cancelled since.
+        if (state_->lastNumber && state_->lastNumber == state_->latest && state_->answeredNumber != state_->latest &&
+            same(request, state_->last)) return state_->latest;
         number = ++state_->latest;
         if (!number) number = ++state_->latest; // 0 means that nothing was asked for.
         if (state_->ready.bitmap) DeleteObject(state_->ready.bitmap);
         state_->ready = {};
+        state_->last = request;
+        state_->lastNumber = number;
         state_->pending = std::move(request);
+        state_->askedAt = std::chrono::steady_clock::now();
         if (state_->running) return number;
         state_->running = true;
     }
@@ -444,9 +468,14 @@ unsigned Backdrop::request(Request request) {
                         continue;
                     }
                     if (state->ready.bitmap) DeleteObject(state->ready.bitmap);
+                    picture.took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - state->askedAt);
+                    picture.read = fresh;
                     state->ready = picture;
                     state->readyNumber = number;
                     // Also without a picture: the owner then stays with its plain colour.
+                    state->answeredNumber = number;
+                    state->trouble = trouble;
+                    state->answered.notify_all();
                     PostMessageW(state->owner, state->message, number, static_cast<LPARAM>(trouble));
                 }
             } catch (...) {
@@ -454,6 +483,9 @@ unsigned Backdrop::request(Request request) {
                 try {
                     std::lock_guard lock(state->mutex);
                     state->pending.reset(); state->running = false;
+                    state->answeredNumber = state->latest;
+                    state->trouble = BackdropTrouble::failed;
+                    state->answered.notify_all();
                     if (state->owner) PostMessageW(state->owner, state->message, state->latest, static_cast<LPARAM>(BackdropTrouble::failed));
                 } catch (...) {
                     // The lock itself failed: there is nobody left who could be told.
@@ -464,6 +496,7 @@ unsigned Backdrop::request(Request request) {
     } catch (...) {
         std::lock_guard lock(state_->mutex);
         state_->pending.reset(); state_->running = false;
+        state_->lastNumber = 0;
         return 0;
     }
     return number;
