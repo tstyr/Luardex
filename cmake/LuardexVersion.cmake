@@ -1,6 +1,16 @@
 # The one place the version is written. The executables, their version resources and the update
 # manifest all follow it. A prerelease ends in a number, which becomes the fourth file version field.
-set(LUARDEX_VERSION "0.1.0-alpha.6" CACHE STRING "SemVer of this build")
+set(written "0.1.0-alpha.7")
+# A build folder keeps the version it was made with. One that nobody chose follows this file.
+if("$CACHE{LUARDEX_VERSION}" STREQUAL "$CACHE{LUARDEX_VERSION_WRITTEN}")
+  unset(LUARDEX_VERSION CACHE)
+endif()
+set(LUARDEX_VERSION "${written}" CACHE STRING "SemVer of this build")
+set(LUARDEX_VERSION_WRITTEN "${written}" CACHE INTERNAL "The version cmake/LuardexVersion.cmake had")
+if(NOT LUARDEX_VERSION STREQUAL written)
+  message(WARNING "Building ${LUARDEX_VERSION}, chosen for this build folder; cmake/LuardexVersion.cmake says ${written}. "
+    "Without a choice of yours, start afresh: Build.ps1 -Fresh")
+endif()
 
 if(NOT LUARDEX_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)(-[0-9A-Za-z.-]*)?$")
   message(FATAL_ERROR "LUARDEX_VERSION is not X.Y.Z or X.Y.Z-prerelease: ${LUARDEX_VERSION}")
