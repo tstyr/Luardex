@@ -88,20 +88,18 @@ void App::showTool(Tool type) {
         if(find)SetFocus(find);
         return;
     }
+    // Where the user works, for the search. Asked before the window that is there goes.
+    const auto foreground=GetForegroundWindow();
+    const auto display=MonitorFromWindow(!tool&&foreground?foreground:tool,MONITOR_DEFAULTTOPRIMARY);
+    if(tool&&toolType!=type)dropTool();
     const bool fresh=tool==nullptr;
     // The settings asked for again while they leave come back from where they are.
     const bool returning=tool&&toolClosing&&toolStart&&toolType==Tool::settings&&type==Tool::settings&&settingsMotion();
     endToolFade(); // Its image belongs to what the window showed until now.
     stopScreenMotion(false);
-    if(toolType!=type){
-        // What the settings remember of their page is about a window that showed them.
-        KillTimer(bar,settingsPlateTimer);
-        settingsPlate={};settingsBuiltPage=-1;
-    }
     toolType=type;
     launcherFull=type==Tool::apps&&cfg.launcherStyle==launcher::styleScreen;
     launcherOpened|=launcherFull;
-    const auto foreground=GetForegroundWindow();
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
@@ -124,8 +122,7 @@ void App::showTool(Tool type) {
     if(type==Tool::search){
         // The search opens where the user works, at the scale of that display.
         MONITORINFO chosen{sizeof(chosen)};
-        const auto shown=MonitorFromWindow(fresh&&foreground?foreground:tool,MONITOR_DEFAULTTOPRIMARY);
-        if(GetMonitorInfoW(shown,&chosen))work=chosen.rcWork;
+        if(GetMonitorInfoW(display,&chosen))work=chosen.rcWork;
         // Asked of our own window: one of a program that is not aware of the scale would always say 96.
         if(fresh)SetWindowPos(tool,nullptr,work.left,work.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
         if(const auto scale=GetDpiForWindow(tool))launcherDpi=scale;
@@ -148,11 +145,17 @@ void App::showTool(Tool type) {
     // Windows works out what is visible again for every control added to a window on screen, which took
     // over 100 ms for the launcher. It stays hidden until its controls are in place.
     const bool launcher=fresh&&type!=Tool::settings;
+    // Settings that do not fade in are there in one frame. Shown first, they were an empty window until then.
+    const bool atOnce=fresh&&type==Tool::settings&&!settingsMotion();
     if(launcher){
         toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y+(launcherFull?0:lp(launcherRise)),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
-    }else if((fresh&&settingsMotion())||returning){
+    }else if(atOnce){
+        toolStart=0;
+        SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
+        SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+    }else if(fresh||returning){
         // The settings only fade in. Their content does not move: every control would be painted again for each step.
         toolStart=ticks();toolAlphaFrom=returning?toolAlpha():BYTE{0};
         SetLayeredWindowAttributes(tool,0,toolAlphaFrom,LWA_ALPHA);
@@ -169,7 +172,7 @@ void App::showTool(Tool type) {
         SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
     }
     buildTool();
-    if(launcher)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
+    if(launcher||atOnce)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
     SetForegroundWindow(tool);
     if(find)SetFocus(find);
     if(type==Tool::apps)refreshDockVisibility();
@@ -179,6 +182,12 @@ void App::showTool(Tool type) {
         RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         GdiFlush();
         toolStart=ticks();
+    }
+    if(atOnce){
+        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
+        toolSurface.present(toolFinal,255);
     }
     if(launcher){
         awaitBackdrop();
@@ -197,6 +206,16 @@ void App::showTool(Tool type) {
         if(gridMotionEnabled())startLauncherMotion();
         else finishLauncherMotion();
     }
+}
+
+// The window goes at once, for one of another kind. The launcher, the search and the settings differ in size, in
+// shape and in what lies behind them. A window on screen that was turned from one into the other could be seen in
+// between, until its new content was built: the settings in the corner of a black screen, or a piece of the
+// launcher in the frame of the settings.
+void App::dropTool() {
+    // The app stays in front meanwhile. Windows would not let it bring the new window there otherwise.
+    if(GetForegroundWindow()==tool)SetForegroundWindow(bar);
+    DestroyWindow(tool);
 }
 
 void App::closeTool() {
