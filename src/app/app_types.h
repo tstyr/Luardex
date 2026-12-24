@@ -27,6 +27,8 @@ struct AsyncSurface {
     RadioStatus radio;
     ReadTurns radioReads;
     HMONITOR radioMonitor{}; // Of the newest request, for the brightness.
+    WriteTurns brightnessWrites;
+    HMONITOR brightnessMonitor{}; // Of the newest value.
     AsyncFileSearch exactFiles,substringFiles;
     unsigned long long generation{};
 };

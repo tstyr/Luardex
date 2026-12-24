@@ -174,7 +174,7 @@ void Wallpaper::close() {
     if (child_ && IsWindow(child_)) DestroyWindow(child_);
     child_ = nullptr; parent_ = nullptr;
     if (started_) MFShutdown();
-    started_ = loaded_ = false; paused_ = true; resumeAt_ = frames_ = 0;
+    started_ = loaded_ = failed_ = false; paused_ = true; resumeAt_ = frames_ = 0;
 }
 void Wallpaper::show(bool value) {
     if (child_ && IsWindow(child_)) ShowWindow(child_, value ? SW_SHOWNOACTIVATE : SW_HIDE);
@@ -218,9 +218,10 @@ void Wallpaper::updatePolicy(bool suspend, ULONGLONG now) {
 void Wallpaper::render() {
     if (!loaded_ || paused_ || !child_ || !IsWindow(child_)) return;
     LONGLONG pts{};
-    if (engine_->OnVideoStreamTick(&pts) != S_OK) return;
+    HRESULT hr = engine_->OnVideoStreamTick(&pts);
+    if (hr == S_FALSE) return; // No new frame yet.
     ComPtr<ID3D11Texture2D> frame;
-    HRESULT hr = swap_->GetBuffer(0, IID_PPV_ARGS(&frame));
+    if (SUCCEEDED(hr)) hr = swap_->GetBuffer(0, IID_PPV_ARGS(&frame));
     if (SUCCEEDED(hr)) {
         RECT area{}; GetClientRect(child_, &area);
         DWORD vw{}, vh{}; engine_->GetNativeVideoSize(&vw, &vh);
@@ -240,9 +241,13 @@ void Wallpaper::render() {
             show(true);
             log(L"Wallpaper first frame presented");
         }
-    } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+    } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+        FAILED(device_->GetDeviceRemovedReason())) { // The error may name the call that failed, not the loss.
         status_ = L"GPU デバイスが切断されました " + errorHex(hr);
         log(L"Wallpaper device lost " + errorHex(hr)); close();
+    } else if (!failed_) {
+        failed_ = true; // Once: the next frame may work, and there are many each second.
+        log(L"Wallpaper frame failed " + errorHex(hr));
     }
 }
 HRESULT Wallpaper::staticImage(const std::wstring& path, HMONITOR monitor) {

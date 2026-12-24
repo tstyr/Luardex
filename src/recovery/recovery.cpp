@@ -240,7 +240,7 @@ void Recovery::stop() {
     if (pulse_) { CloseHandle(pulse_); pulse_ = nullptr; }
 }
 Recovery::~Recovery() { stop(); }
-int runGuard(DWORD pid, ULONGLONG created) {
+int runGuard(DWORD pid, ULONGLONG created, const wchar_t* instanceMutex) {
     HANDLE owner = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!owner) return 2;
     if (createdAt(owner) != created) { CloseHandle(owner); return 2; }
@@ -269,8 +269,16 @@ int runGuard(DWORD pid, ULONGLONG created) {
             break;
         }
     }
+    const auto ended = GetTickCount64();
+    int failures = 0;
     bool ok = false;
-    for (int i = 0; i < 3 && !(ok = restoreTaskbar()); ++i) Sleep(250);
+    const auto successor = [&] {
+        const HANDLE instance = OpenMutexW(SYNCHRONIZE, FALSE, instanceMutex);
+        if (instance) CloseHandle(instance);
+        return instance != nullptr;
+    };
+    while (!(ok = restoreTaskbar()) && guardRetries(++failures, GetTickCount64() - ended, successor())) Sleep(250);
+    if (!ok) log(L"Guard could not confirm the taskbar; the record is kept for the next start");
     CloseHandle(pulse); CloseHandle(owner);
     return ok ? 0 : 3;
 }

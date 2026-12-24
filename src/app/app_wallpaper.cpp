@@ -42,8 +42,11 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
         if (wallpaper&&wallpaper->active()) {cfg.video=path;refreshWallpaperTint();}
         else {
             error=wallpaper?status:L"動画壁紙を開始できませんでした。";
-            video.clear();
-            if (!cfg.video.empty()) {
+            // The one that was playing goes on: a file that has gone must not cost it.
+            if (wallpaper&&!cfg.video.empty()&&cfg.video!=path) startVideo(cfg.video);
+            const bool back=wallpaper&&wallpaper->active();
+            if (!back) video.clear();
+            if (!back&&!cfg.video.empty()) {
                 cfg.video.clear();refreshWallpaperTint();
                 dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
             }

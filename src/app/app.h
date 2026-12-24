@@ -653,6 +653,7 @@ private:
     ShellSnapshot explorer;
     // Hides that failed since the last success, and video restarts left after an Explorer restart.
     int hideFailures{},videoRetries{};
+    int saveFailures{}; // Of the settings, since the last success. Bounds the retries.
     bool sessionEnding{};
     // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
     RECT desktopArea{};

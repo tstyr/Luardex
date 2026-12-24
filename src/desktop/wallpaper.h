@@ -33,7 +33,7 @@ public:
     static HRESULT staticImage(const std::wstring& path, HMONITOR monitor);
 private:
     HWND owner_{}, child_{}, parent_{};
-    bool started_{}, loaded_{}, paused_{true};
+    bool started_{}, loaded_{}, failed_{}, paused_{true};
     ULONGLONG resumeAt_{}, frames_{};
     std::wstring status_;
     ComPtr<ID3D11Device> device_;
