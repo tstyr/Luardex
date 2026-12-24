@@ -104,7 +104,20 @@ constexpr void guardExited(bool shellHidden, bool sessionRehide, auto&& restore,
     if (sessionRehide && !shellHidden) restore();
     else show();
 }
-int runGuard(DWORD pid, ULONGLONG created);
+// WM_ENDSESSION. With the session, Windows ends the process itself. The Restart Manager sends the same messages
+// for an installer that needs our files, and then waits for the process to leave on its own.
+constexpr bool leaveAfterSessionEnd(bool ending, LPARAM reason) {
+    return ending && (reason & ENDSESSION_CLOSEAPP) && !(reason & ENDSESSION_LOGOFF);
+}
+// How long the guard goes on after a restore that failed. Explorer may be starting again at that moment and
+// answers after several seconds. Once another Luardex runs, the restore is up to that one: it does so before
+// it hides anything, and a late restore from here would show a taskbar that it has hidden.
+constexpr ULONGLONG guardPatience = 15000;
+constexpr bool guardRetries(int failures, ULONGLONG waited, bool successor) {
+    return failures < 3 || (waited < guardPatience && !successor);
+}
+// instanceMutex: held by a running Luardex.
+int runGuard(DWORD pid, ULONGLONG created, const wchar_t* instanceMutex);
 bool taskbarVisible();
 ShellSnapshot shellSnapshot();
 }

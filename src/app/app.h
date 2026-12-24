@@ -14,6 +14,7 @@
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
+#include "desktop/video_losses.h"
 #include "desktop/wallpaper.h"
 #include "app/panels/wallpaper_pane.h"
 #include "desktop/window_tracker.h"
@@ -653,6 +654,9 @@ private:
     ShellSnapshot explorer;
     // Hides that failed since the last success, and video restarts left after an Explorer restart.
     int hideFailures{},videoRetries{};
+    VideoLosses videoLosses;
+    void videoClosed();
+    int saveFailures{}; // Of the settings, since the last success. Bounds the retries.
     bool sessionEnding{};
     // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
     RECT desktopArea{};

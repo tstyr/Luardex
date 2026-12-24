@@ -180,6 +180,17 @@ void checkSessionEnd() {
     temporaryTray = false;
     guardExited();
     require(temporaryTray, "an exited guard with nothing hidden did not record the shown tray");
+    // An installer that needs our files asks through the Restart Manager and waits for the process to leave.
+    require(dx::leaveAfterSessionEnd(true, ENDSESSION_CLOSEAPP), "a request to leave the files was ignored");
+    require(!dx::leaveAfterSessionEnd(false, ENDSESSION_CLOSEAPP), "a withdrawn request closed the app");
+    require(!dx::leaveAfterSessionEnd(true, 0), "a shutdown is ended by Windows");
+    require(!dx::leaveAfterSessionEnd(true, static_cast<LPARAM>(ENDSESSION_LOGOFF | ENDSESSION_CLOSEAPP)), "a sign-out is ended by Windows");
+
+    // The guard waits for an Explorer that starts again, but not beside the next Luardex.
+    require(dx::guardRetries(1, 0, true) && dx::guardRetries(2, 60000, true), "the first attempts depend on nothing");
+    require(dx::guardRetries(3, 800, false) && dx::guardRetries(40, dx::guardPatience - 1, false), "the guard gave up during an Explorer restart");
+    require(!dx::guardRetries(3, 800, true), "the guard went on beside the next instance");
+    require(!dx::guardRetries(40, dx::guardPatience, false), "the guard never gave up");
     // Hidden again while the query is still unanswered: nothing would guard that tray.
     hidden = true; pending = true; temporaryTray = false;
     guardExited();

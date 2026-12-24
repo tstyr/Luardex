@@ -1,5 +1,7 @@
-// The wave behind the media panel and the choice of the window that plays, without a window or a sound device.
+// The wave behind the media panel and the choice of the window that plays. None of it needs a window or a sound
+// device; the capture only has to start and end, with or without one.
 #include "graphics/wave.h"
+#include "services/audio_spectrum.h"
 #include "services/media_source.h"
 #include "services/spectrum_analyzer.h"
 
@@ -192,9 +194,28 @@ void checkSource() {
     require(mediaSourceRank(L"Chrome", L"ChromeOther", L"", L"other.exe") == 0, "a longer name is another app");
     require(mediaSourceRank(L"Spotify.exe", L"", L"", L"notepad.exe") == 0, "another program does not fit");
 }
+
+void checkCapture() {
+    AudioSpectrum capture;
+    require(capture.finish(0), "without a worker there is nothing to wait for");
+    capture.setWave(false);
+    capture.setEnabled(false);
+    require(capture.finish(0), "turning off should not start a worker");
+    for (int turn = 0; turn < 2; ++turn) {
+        capture.setEnabled(true);
+        capture.setWave(true);
+        Sleep(120);
+        capture.setEnabled(false);
+        capture.close();
+        require(capture.finish(5000), "the worker should end when it is asked to");
+        require(capture.levels() == SpectrumLevels{} && capture.wave().levels == WaveLevels{},
+            "nothing should be left of an ended capture");
+    }
+}
 }
 
 int main() {
+    checkCapture();
     checkSpectrum();
     checkShape();
     checkMotion();

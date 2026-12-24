@@ -266,7 +266,7 @@ if(BUILD_TESTING)
   set_tests_properties(app-name PROPERTIES TIMEOUT 60)
 
   add_executable(MediaPanelScenario tests/MediaPanelScenario.cpp src/graphics/wave.cpp src/graphics/glass.cpp
-    src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+    src/services/audio_spectrum.cpp src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
   target_include_directories(MediaPanelScenario PRIVATE src)
   target_compile_features(MediaPanelScenario PRIVATE cxx_std_20)
   target_compile_definitions(MediaPanelScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
