@@ -977,7 +977,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             saveDirtyConfig(); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
-                log(L"Notification history was not written before the session ended");
+                log(L"Notification history was not written or erased before the session ended");
             if(leaveAfterSessionEnd(true,l)){log(L"Closing for the Restart Manager");PostMessageW(bar,WM_CLOSE,0,0);}
         }else cancelSessionEnd(shellHidden,sessionRehide,temporaryTray,[this]{return restoreTaskbarNow();},[this]{taskbar(true);});
         return 0;
