@@ -227,6 +227,16 @@ int main() {
         check(shelf.rest({{names[2],72},{names[5],72}},room),"all at once where nothing limits it");
         std::printf("noise at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
         check(shelf.bytes()<=room/IconShelf::packedShare&&shelf.count()==3&&shelf.side(names[2])&&shelf.side(names[5]),"the limit at rest");
+        // A search has shown files, after the pages: closed, they go. The first page stays when more come after it.
+        shelf.clear();
+        for(unsigned at=0;at<20;++at)shelf.put(names[at],noise(at+1),72,plenty);
+        for(unsigned at=0;at<20;++at)shelf.put(L"file"+std::to_wstring(at),noise(at+30),72,plenty);
+        const std::vector<IconShelf::Want> page{{names[0],72},{names[1],72}};
+        shelf.retain([](const std::wstring& target){return target.starts_with(L"icon");},page);
+        check(shelf.count()==20&&shelf.bytes()==20*one&&!shelf.side(L"file0")&&shelf.side(names[19]),"what only a search has shown goes");
+        shelf.put(names[20],noise(21),72,room);
+        check(shelf.rest(page,room)&&shelf.count()==3&&shelf.side(names[0])&&shelf.side(names[1]),"the first page stays for what is put after it");
+        shelf.clear();
         for(unsigned at=0;at<40;++at){
             shelf.put(names[at],noise(at+1),72,budget);
             check(shelf.bytes()<=budget+budget/IconShelf::packedShare&&shelf.side(names[at])==72,"the limit while open");

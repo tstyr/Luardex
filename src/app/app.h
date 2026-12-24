@@ -892,7 +892,7 @@ private:
     // while the launcher covers the screen, and for no more than the pages around the one on screen.
     // used: when it was last asked for, by screenTileUse.
     // face: what a folder was painted with, which follows the picture behind the launcher.
-    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; bool sharp{}; unsigned long long used{}; COLORREF face{CLR_INVALID}; };
+    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; unsigned long long used{}; COLORREF face{CLR_INVALID}; };
     unsigned long long screenTileUse{};
     size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
     void trimScreenTiles(size_t keep);

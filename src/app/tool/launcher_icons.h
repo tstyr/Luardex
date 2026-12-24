@@ -84,6 +84,16 @@ public:
         const auto found = entries_.find(target);
         return found == entries_.end() ? 0 : found->second.side;
     }
+    // The launcher has gone, and with it all that own() does not know: a search shows icons of files and settings,
+    // which would stay for good and in the end push out those of the pages. first: as for rest(), so that a
+    // picture that is put after this does not push it out either.
+    template <class Own> void retain(Own own, const std::vector<Want>& first) {
+        for (auto entry = entries_.begin(); entry != entries_.end();) {
+            if (own(entry->first)) ++entry;
+            else entry = drop(entry);
+        }
+        use(first);
+    }
     // The launcher has gone: everything is packed. first: what it shows first when it opens, which is the last to
     // go where a third of `budget` is too little for all. One that could not be loaded goes: the next time the
     // launcher opens, it is asked for once more. At most `most` pictures are packed; false where some are left.
@@ -91,10 +101,8 @@ public:
         budget_ = budget;
         bool able = true; // Windows can pack. Asked once more by the next call and not for every picture.
         std::unordered_set<std::wstring> stays;
-        for (const auto& want : first) {
-            stays.insert(want.target);
-            if (const auto found = entries_.find(want.target); found != entries_.end()) found->second.used = ++use_;
-        }
+        for (const auto& want : first) stays.insert(want.target);
+        use(first);
         for (auto entry = entries_.begin(); entry != entries_.end();) {
             auto& held = entry->second;
             if (!held.picture) { ++entry; continue; }
@@ -125,6 +133,10 @@ private:
         unsigned long long used{};
     };
     using Entries = std::unordered_map<std::wstring, Entry>;
+    void use(const std::vector<Want>& wants) {
+        for (const auto& want : wants)
+            if (const auto found = entries_.find(want.target); found != entries_.end()) found->second.used = ++use_;
+    }
     void hold(Entry& entry, Picture picture) {
         bytes_ -= entry.bytes;
         entry.picture = std::move(picture);

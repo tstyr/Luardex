@@ -69,11 +69,16 @@ public:
     // passed: since the picture was asked for.
     Time wait(Time passed) const { return expected_ > passed + most ? Time::zero() : most; }
     void missed() { expected_ = Time::max(); }
-    // read: the wallpaper itself had to be read, which the next picture does not need.
-    void came(Time took, bool read) { expected_ = read ? Time::zero() : took; }
+    // read: the wallpaper itself had to be read, which the next picture does not need. One that is read twice
+    // in a row is read every time: a file that cannot be told from its next state, or that keeps changing.
+    void came(Time took, bool read) {
+        expected_ = read && !read_ ? Time::zero() : took;
+        read_ = read;
+    }
 
 private:
     Time expected_{};
+    bool read_{};
 };
 
 // Makes the picture on a thread of its own and tells the owner when it is there. The tiny blurred picture of

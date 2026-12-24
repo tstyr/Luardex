@@ -662,7 +662,7 @@ const App::ScreenTile* App::screenTile(const AppItem& entry) {
         return nullptr;
     }
     const bool sharp=launcherShelf.side(entry.target)>=launcher::SharpIcons::sideFor(stamp.icon);
-    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,sharp,++screenTileUse,face}).first;
+    found=screenTiles.emplace(entry.target,ScreenTile{bitmap,static_cast<DWORD*>(bits),entry,++screenTileUse,face}).first;
     // The icons that are kept are too small for this size: a larger one replaces the picture when it is there.
     if(!sharp&&stamp.icon>DockImages::keptSide&&entry.kind==AppKind::application&&sharpAsked.insert(entry.target).second){
         sharpIcons.attach(bar,sharpIconsReady);
@@ -804,6 +804,15 @@ void App::restLauncherIcons() {
         lock.unlock();
         if(again)SetTimer(bar,launcherRestTimer,launcherRestDelay,nullptr);
         return;
+    }
+    {
+        // What a search has shown besides the apps is let go, as it always was.
+        std::unordered_set<std::wstring_view> own;
+        for(const auto& item:index.menu)own.insert(item.target);
+        const auto known=[&](const std::wstring& target){return own.contains(target);};
+        std::erase_if(index.images,[&](const auto& image){return !known(image.first);});
+        std::erase_if(index.cachedOrder,[&](const auto& target){return !known(target);});
+        launcherShelf.retain(known,shelfRest.first);
     }
     std::vector<std::pair<std::wstring,launcher::IconShelf::Picture>> late;
     while(shelfRest.side&&!index.images.empty()&&late.size()<launcherRestPart){

@@ -438,6 +438,15 @@ void checkPatience() {
     require(patience.wait(milliseconds(80))==none,"one that takes longer than the wait is not");
     patience.came(milliseconds(60),false);
     require(patience.wait(milliseconds(80))==most,"and once one is fast again, it is");
+    // A wallpaper that has to be read for every picture is slow every time.
+    patience.missed();
+    patience.came(milliseconds(400),true);
+    require(patience.wait(milliseconds(80))==most,"read once: the next one is waited for");
+    patience.missed();
+    patience.came(milliseconds(400),true);
+    require(patience.wait(milliseconds(80))==none,"read twice in a row: no opening waits in vain again");
+    patience.came(milliseconds(90),true);
+    require(patience.wait(milliseconds(80))==most,"read fast enough, it is waited for");
 }
 }
 
