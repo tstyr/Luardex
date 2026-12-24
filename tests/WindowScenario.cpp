@@ -328,8 +328,9 @@ int checkDropdown(const std::wstring& path) {
         std::abs((playerBounds.left+playerBounds.right)-(playBounds.left+playBounds.right))<=2&&
         std::abs((previousTrack.left+nextTrack.right)-(playBounds.left+playBounds.right))<=2;
     result<<L"Media hover is quiet and transport buttons are centered: "<<(centered?L"PASS\n":L"FAIL\n");
-    const bool remaining=centered&&click(6)&&opened(6,104)&&click(8)&&opened(8,114);
-    result<<L"Media, notifications and wallpaper open under their own tabs: "<<(remaining?L"PASS\n":L"FAIL\n");
+    // The wallpapers have no button on the bar: their route opens them where Control Center opens.
+    const bool remaining=centered&&click(6)&&opened(6,104)&&PostMessageW(bar,WM_APP+27,7,0)&&opened(7,0,L"Luardex 壁紙");
+    result<<L"Notifications open under their own tab, and wallpapers under Control Center: "<<(remaining?L"PASS\n":L"FAIL\n");
     const bool escape=remaining&&PostMessageW(detail,WM_KEYDOWN,VK_ESCAPE,0)&&waitFor([&]{return !IsWindowVisible(detail);});
     result<<L"Close detail with Escape: "<<(escape?L"PASS\n":L"FAIL\n");
     const bool reopenClock=escape&&click(5)&&opened(5,134,L"Luardex カレンダー ");
@@ -352,11 +353,12 @@ int checkDropdown(const std::wstring& path) {
         return SendMessageTimeoutW(hit,WM_LBUTTONDOWN,MK_LBUTTON,position,SMTO_ABORTIFHUNG,1000,&handled)&&
             SendMessageTimeoutW(hit,WM_LBUTTONUP,0,position,SMTO_ABORTIFHUNG,1000,&handled);
     };
-    const auto& controlBounds=originalTabs[6];
-    const bool edgeClose=reopenControl&&clickControlAt({controlBounds.right-3,original.bottom-2})&&
+    // The button reaches into the round end of the bar, where clicks go through: stay in its middle.
+    const auto controlCenter=(originalTabs[6].left+originalTabs[6].right)/2;
+    const bool edgeClose=reopenControl&&clickControlAt({controlCenter,original.bottom-2})&&
         waitFor([&]{return !IsWindowVisible(detail);});
     result<<L"Close at the bottom edge: "<<(edgeClose?L"PASS\n":L"FAIL\n");
-    const bool edgeOpen=edgeClose&&clickControlAt({controlBounds.left+2,original.top+1})&&opened(7,113);
+    const bool edgeOpen=edgeClose&&clickControlAt({controlCenter,original.top+1})&&opened(7,113);
     result<<L"Reopen at the top edge: "<<(edgeOpen?L"PASS\n":L"FAIL\n");
     return edgeOpen?0:11;
 }
