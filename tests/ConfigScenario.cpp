@@ -617,6 +617,145 @@ void checkHistoryWait(const dx::fs::path& directory) {
     }
 }
 
+// Turned off while another program has the file open: it goes later, and what was in it never comes back.
+void checkHistoryLeft(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::remove_all(directory);
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    // A deleted file can stay for a moment, and refuse every question, while a scanner still has it open.
+    const auto there = [](const dx::fs::path& path) {
+        return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES || GetLastError() == ERROR_ACCESS_DENIED;
+    };
+    const auto ends = [](const auto& state) {
+        const auto until = std::chrono::steady_clock::now() + 10s;
+        while (state() && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(5ms);
+        return !state();
+    };
+    const auto gone = [&](const dx::fs::path& path) { return ends([&] { return there(path); }); };
+    const auto openAt = [](const dx::fs::path& path) {
+        const auto handle = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(handle != INVALID_HANDLE_VALUE, "could not hold the history");
+        return handle;
+    };
+    const auto open = [&] { return openAt(file); };
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    const auto turn = [&](dx::HistoryWriter& writer, bool on) {
+        std::lock_guard lock(mutex);
+        writer.enable(on);
+    };
+    const auto anyCopy = [&] { return !filesContaining(directory, L".unreadable").empty() || !filesContaining(directory, L".tmp-").empty(); };
+    const auto mark = directory / "test.dat.erase"; // Tells the next start that the file was to go.
+    {
+        dx::HistoryWriter writer(mutex, history, [] {}, file);
+        writer.eraseRetry = 10ms;
+        history.entries.push_back(recentNotice(1));
+        turn(writer, true);
+        require(writer.wait(5s) && there(file) && gone(mark), "the history was not saved");
+        writeFixture(directory / "test.dat.unreadable", "set aside");
+        writeFixture(directory / "test.dat.tmp-1-2", "broken off");
+        auto held = open();
+        turn(writer, false);
+        require(!writer.wait(5s) && there(file) && there(mark),
+            "a history that is still there was reported as erased");
+        require(ends(anyCopy), "one file in use kept the other copies");
+        CloseHandle(held);
+        require(gone(file) && writer.wait(5s) && gone(mark), "the erase was not tried again");
+
+        // Turned on again before that: the old notices are replaced, not kept and not set aside.
+        history.entries.push_back(recentNotice(2));
+        turn(writer, true);
+        require(writer.wait(5s), "the history was not saved again");
+        {
+            std::lock_guard lock(mutex);
+            history.unreadable = true; // As after a failed read.
+        }
+        held = open();
+        turn(writer, false);
+        require(!writer.wait(5s), "a history that is still there was reported as erased");
+        turn(writer, true);
+        require(!writer.wait(5s) && there(mark), "a file in use was reported as replaced");
+        CloseHandle(held);
+        require(writer.wait(5s) && ends(anyCopy) && gone(mark), "the old history was not replaced");
+        dx::NoticeHistory read;
+        require(read.load(file) && read.entries.empty(), "a removed notice came back");
+
+        // Only a copy is in use: it goes with the first save after that.
+        const auto copy = directory / "test.dat.unreadable";
+        writeFixture(copy, "set aside");
+        held = openAt(copy);
+        turn(writer, false);
+        require(!writer.wait(5s) && gone(file) && there(copy) && there(mark), "a copy in use was reported as erased");
+        turn(writer, true);
+        require(writer.wait(5s) && there(file) && there(copy) && gone(mark), "a copy in use stopped the save");
+        CloseHandle(held);
+        {
+            std::lock_guard lock(mutex);
+            writer.changed();
+        }
+        require(writer.wait(5s) && ends(anyCopy), "the copy that was to be erased outlived the next save");
+    }
+    // A start with it turned off, for a reason the user may not know of: settings that could not be read, or a
+    // start for pictures. The history stays, also the copies set aside.
+    const auto keep = recentNotice(3);
+    const auto save = [&] {
+        dx::NoticeHistory kept;
+        kept.entries.push_back(keep);
+        require(kept.save(file), "could not create the history");
+    };
+    const auto starts = [&](bool on) {
+        history = {};
+        dx::HistoryWriter writer(mutex, history, [] {}, file);
+        turn(writer, on);
+        require(writer.wait(5s), "the start did not finish with the history");
+        writer.finish();
+    };
+    save();
+    writeFixture(directory / "test.dat.unreadable", "set aside");
+    starts(false);
+    dx::NoticeHistory read;
+    require(read.load(file) && read.entries.size() == 1 && anyCopy(), "a start erased a history nobody had turned off");
+    // Turned off by the user, and in use until the program ends, which does not wait for the next try.
+    const auto leave = [&] {
+        save();
+        history = {};
+        dx::HistoryWriter writer(mutex, history, [] {}, file);
+        writer.eraseRetry = 1h;
+        turn(writer, true);
+        require(writer.wait(5s) && history.entries.size() == 1, "the history was not read");
+        const auto held = open();
+        turn(writer, false);
+        require(!writer.wait(5s), "a history that is still there was reported as erased");
+        const auto from = std::chrono::steady_clock::now();
+        writer.finish();
+        require(std::chrono::steady_clock::now() - from < 5s && there(file) && there(mark),
+            "the end waited for the next try, or left no mark");
+        CloseHandle(held);
+    };
+    leave();
+    starts(false);
+    require(gone(file) && ends(anyCopy) && gone(mark), "the next start did not erase the history");
+    // Turned on in the settings file before the next start: what was to be erased is not read.
+    leave();
+    starts(true);
+    require(history.entries.empty() && gone(mark), "the next start read a history that was to be erased");
+    dx::NoticeHistory replaced;
+    require(replaced.load(file) && replaced.entries.empty(), "the history that was to be erased is still stored");
+    save();
+    starts(true);
+    require(history.entries.size() == 1, "a later start did not read its history");
+    // A mark that was left behind does not reach a history written after it, by an older version for example.
+    for (const bool on : {false, true}) {
+        writeFixture(mark, "");
+        dx::fs::last_write_time(mark, dx::fs::file_time_type::clock::now() - 1h);
+        save();
+        starts(on);
+        require(there(file) && (!on || history.entries.size() == 1), "an old mark reached a newer history");
+    }
+}
+
 // Arrivals and removals while the stored history is still being read.
 void checkHistoryLoadOverlap(const dx::fs::path& directory) {
     using namespace std::chrono_literals;
@@ -773,6 +912,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkHistory(directory / "history");
     checkHistoryWriter(directory / "writer");
     checkHistoryWait(directory / "wait");
+    checkHistoryLeft(directory / "left");
     checkHistoryLoadOverlap(directory / "overlap");
 }
 
