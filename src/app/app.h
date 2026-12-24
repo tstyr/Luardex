@@ -803,6 +803,7 @@ private:
     void placeScreenHeader();
     void showGridPage(int page);
     void turnGridPage(int page,bool animate);
+    void paintGridPage();
     void updateGridDots();
     void orderScreenPages();
     void drawLauncherScreen(HDC dc,RECT area);
@@ -1412,6 +1413,7 @@ private:
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
+    void dropTool();
     // Where a window of this kind opens, for the present scale and work area.
     RECT toolPlacement(Tool type,const RECT& work) const;
     std::optional<RECT> launcherRoom() const;
