@@ -810,6 +810,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
+    case videoDeviceReady:
+        if(hwnd==bar&&!exiting&&!firstVideo.empty())startVideo(std::wstring(firstVideo));
+        return 0;
     case startedDue:
         // From before the program loaded to the first message after init(): only now does it answer.
         if(hwnd==bar)if(const auto age=processAge())log(L"Input answered "+std::to_wstring(*age)+L" ms after the process started");

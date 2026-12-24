@@ -29,6 +29,7 @@ void App::videoClosed() {
 void App::startVideo(const std::wstring& path) {
     if (!wallpaper) return;
     video=path;
+    firstVideo.clear();
     KillTimer(bar,frameTimer);
     if (path.empty()) {wallpaper->close();status=L"静止画を表示中";}
     else if (wallpaper->open(path,screen.rcMonitor)) status=L"動画を準備中";

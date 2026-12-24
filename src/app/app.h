@@ -652,6 +652,7 @@ private:
     ULONGLONG motionTickStarted{};
     Notice newest;
     std::wstring status,video,clock;
+    std::wstring firstVideo; // Of the start, until its device is ready or another wallpaper is chosen.
     ShellSnapshot explorer;
     // Hides that failed since the last success, and video restarts left after an Explorer restart.
     int hideFailures{},videoRetries{};

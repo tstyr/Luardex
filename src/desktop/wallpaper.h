@@ -4,6 +4,7 @@
 #include <dxgi1_2.h>
 #include <mfidl.h>
 #include <mfmediaengine.h>
+#include <future>
 
 namespace dx {
 class DesktopHost {
@@ -16,6 +17,10 @@ public:
 };
 class Wallpaper {
 public:
+    // Creates the GPU device on another thread, for the next open(), and posts message to the owner when that is
+    // done. Loading the driver takes 200 ms and more, in which the window thread would answer nothing. False if
+    // there is no such thread; a device that fails is tried again by open().
+    bool prepare(UINT message);
     explicit Wallpaper(HWND owner) : owner_(owner) {}
     ~Wallpaper() { close(); }
     bool open(const std::wstring& path, RECT monitor);
@@ -38,6 +43,7 @@ private:
     bool started_{}, loaded_{}, failed_{}, paused_{true}, deviceLost_{};
     ULONGLONG resumeAt_{}, frames_{};
     std::wstring status_;
+    std::future<ComPtr<ID3D11Device>> prepared_;
     ComPtr<ID3D11Device> device_;
     ComPtr<IDXGISwapChain1> swap_;
     ComPtr<IMFDXGIDeviceManager> manager_;

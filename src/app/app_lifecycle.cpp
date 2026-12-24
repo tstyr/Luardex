@@ -62,8 +62,11 @@ void App::init() {
     wallpaper=std::make_unique<Wallpaper>(bar);
     if(!safe){
         if(cfg.wallAccent)refreshWallpaperTint();
-        if(!testVideo.empty())startVideo(testVideo);
-        else if(!cfg.video.empty())startVideo(cfg.video);
+        firstVideo=testVideo.empty()?cfg.video:testVideo;
+        if(!firstVideo.empty()){
+            status=L"動画を準備中";
+            if(!wallpaper->prepare(videoDeviceReady))startVideo(firstVideo);
+        }
         services=std::make_unique<Services>(bar);
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
