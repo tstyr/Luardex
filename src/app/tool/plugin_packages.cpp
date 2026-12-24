@@ -50,6 +50,7 @@ void App::startPackageWork(std::wstring note,PluginPackageWork::Work work) {
     const auto failed=[this]{
         log(L"Plugin package work broke off");
         say(settingsOpen()?tool:nullptr,brokenOff,MB_ICONWARNING);
+        pluginFilesChanged();
     };
     notePackageWork(std::move(note));
     if(packageWork.start(bar,pluginPackageReady,std::move(work),failed))return;
@@ -57,7 +58,7 @@ void App::startPackageWork(std::wstring note,PluginPackageWork::Work work) {
     packageChanging.clear();
     failed();
 }
-// From the message of the work, and from the regular tick in case that message was lost or came too early.
+// From the message of the work, which the regular tick sends again if it was lost or came too early.
 void App::packageWorkAnswered() {
     if(exiting||!packageWork.answered())return;
     // Another question of the settings is open: that one first.
@@ -75,7 +76,20 @@ bool App::packageWorkBusy() {
 void App::pluginFilesChanged() {
     deskPlugins.reset();
     syncDeskWidgets();
-    if(settingsOpen()&&page==pluginsPage)buildTool();
+    pluginPageStale=true;
+    refreshPluginPage();
+}
+// The page stayed in use while the files changed, so the new list waits for an open editor and for a filter
+// that is being typed: both would be lost.
+void App::refreshPluginPage() {
+    if(!pluginPageStale||exiting)return;
+    if(!settingsOpen()||page!=pluginsPage){ // Built afresh when it is opened.
+        pluginPageStale=false;
+        return;
+    }
+    if(!pluginEditId.empty())return;
+    if(pluginFilterEdit&&GetFocus()==pluginFilterEdit&&windowText(pluginFilterEdit)!=pluginFilter)return;
+    if(rebuildSettingsPage())pluginPageStale=false;
 }
 
 void App::addPluginPackage() {
@@ -88,7 +102,8 @@ void App::addPluginPackage() {
         // Beside the plugin folder, so that putting it in place is a rename.
         auto opened=openPluginPackage(path,folder,profile/L"plugin-staging",error,luardexPluginHost(),stop);
         if(!opened)return [this,error]{
-            if(settingsOpen())say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
+            if(!settingsOpen())log(L"Plugin package not accepted after the settings were closed");
+            else say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
         };
         return [this,package=held(std::move(*opened))]() mutable {askForPackage(std::move(package));};
     });
@@ -124,11 +139,11 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package) {
             if(!added){
                 log(L"Plugin package not installed: "+id);
                 say(settingsOpen()?tool:nullptr,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
-                return;
+            }else{
+                closePluginEditor(id);
+                pluginFilter.clear(); // The new one is listed even if it does not match.
             }
-            closePluginEditor(id);
-            pluginFilter.clear(); // The new one is listed even if it does not match.
-            pluginFilesChanged();
+            pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
         };
     });
 }

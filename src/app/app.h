@@ -402,6 +402,8 @@ private:
     void packageWorkAnswered();
     bool packageWorkBusy(); // Tells the user, too.
     void pluginFilesChanged();
+    void refreshPluginPage();
+    bool pluginPageStale{}; // The plugin page still lists the files from before.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
     void syncPlugins();
@@ -1081,6 +1083,7 @@ private:
     void retryTaskbarRestore();
     bool restoreTaskbarNow();
     void refreshRestoreNote();
+    bool rebuildSettingsPage();
     void reconnect();
     void measureBar();
     // Moves the capsule towards a width; measureBar() calls it when the content changes.

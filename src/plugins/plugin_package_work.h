@@ -19,8 +19,9 @@ public:
     bool busy() const {return state_!=nullptr;} // From start() until take().
     bool answered() const;
     Answer take(); // Empty while there is no answer.
-    // At exit: asks the work to stop and waits. Its answer is dropped, on the worker. False: it goes on, and
-    // touches nothing but its own data and the files.
+    void stop(){worker_.request_stop();} // Asks the work to end; its answer is then empty.
+    // At exit: asks the work to stop and waits. Its answer is dropped. False: it goes on, and touches nothing
+    // but its own data and the files.
     bool finish(DWORD milliseconds);
 private:
     struct State {

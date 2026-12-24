@@ -621,6 +621,7 @@ void App::buildSettings() {
         pluginFilter.clear();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();
+    pluginPageStale=false;
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
     // A page left when the debug menu was hidden in another way falls back to the first.

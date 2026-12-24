@@ -102,6 +102,7 @@ void App::shutdown() {
     removeUpdateNotice();
     if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
+    packageWork.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
@@ -148,7 +149,7 @@ void App::shutdown() {
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
-    // Left behind while it replaces a folder, the next start puts that right, as after a power cut.
+    // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
