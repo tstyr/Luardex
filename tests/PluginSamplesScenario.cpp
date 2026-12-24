@@ -2,6 +2,7 @@
 #include "../samples/plugins/gpu-monitor/engines.h"
 #include "../samples/plugins/media-control/text.h"
 #include "../samples/plugins/media-control/wait.h"
+#include "../samples/plugins/pc-status/status.h"
 #include "../samples/plugins/pomodoro/pomodoro.h"
 #include "../samples/plugins/system-monitor/usage.h"
 #include "../sdk/cpp/luardex_refresher.h"
@@ -78,6 +79,44 @@ void checkPomodoro() {
     require(timer.resting() && timer.finished() == 1, "skipping does not count");
     timer.reset();
     require(!timer.running() && timer.left(start) == 2min, "reset");
+}
+
+void checkPcStatus() {
+    constexpr unsigned long long gigabyte = 1024ull * 1024 * 1024;
+    require(sizeText(0) == L"0 GB" && sizeText(gigabyte / 2) == L"0.5 GB" && sizeText(9 * gigabyte) == L"9 GB",
+        "small sizes keep a tenth");
+    require(sizeText(123 * gigabyte + gigabyte / 4) == L"123 GB", "larger sizes are whole");
+    require(sizeText(1000 * gigabyte) == L"1 TB" && sizeText(1863 * gigabyte) == L"1.8 TB", "terabytes");
+
+    const auto two = summarize({{L'C', 200 * gigabyte, 50 * gigabyte}, {L'D', 1000 * gigabyte, 900 * gigabyte}}, L'C');
+    require(two.rows.size() == 2 && !two.others && two.warning.empty() &&
+        two.rows[0] == DriveRow{L"C: \u7A7A\u304D 50 GB / 200 GB", 0.75} && two.rows[1].used == 0.1, "two drives");
+    // Only two rows fit: the system drive comes first, then the fullest of the others.
+    const auto four = summarize({{L'C', 100 * gigabyte, 50 * gigabyte}, {L'D', 100 * gigabyte, 90 * gigabyte},
+        {L'E', 100 * gigabyte, 5 * gigabyte}, {L'F', 100 * gigabyte, 60 * gigabyte}, {L'G', 0, 0}}, L'C');
+    require(four.rows.size() == 2 && four.others == 2 && four.rows[0].text.starts_with(L"C:") &&
+        four.rows[1].text.starts_with(L"E:") && four.warning.starts_with(L"E:"), "the drive that runs out is shown");
+    require(summarize({{L'D', 100 * gigabyte, 5 * gigabyte}, {L'C', 100 * gigabyte, 3 * gigabyte}}, L'C')
+        .warning.starts_with(L"C:"), "the warning names the fullest drive");
+    require(summarize({{L'C', 100 * gigabyte, 10 * gigabyte}}, L'C').warning.empty(), "a tenth free is no warning");
+    require(summarize({{L'C', 10, 20}}, L'C').rows[0].used == 0, "more free than there is reads as empty");
+    require(summarize({}, L'C') == DriveSummary{}, "no drives");
+
+    require(powerText({}) == L"\u78BA\u8A8D\u4E2D" && !powerLow({}), "nothing is claimed before the first event");
+    require(powerText({L"ac", {}}) == L"\u96FB\u6E90\u306B\u63A5\u7D9A", "a PC without a battery");
+    require(powerText({L"ac", 80}) == L"\u96FB\u6E90\u306B\u63A5\u7D9A\u30FB80%" && !powerLow({L"ac", 5}),
+        "plugged in");
+    require(powerText({L"battery", 80}) == L"\u30D0\u30C3\u30C6\u30EA\u30FC 80%" && !powerLow({L"battery", 21}) &&
+        powerLow({L"battery", 20}) && !powerLow({L"battery", {}}), "on battery");
+    require(powerText({L"unknown", {}}) == L"\u4E0D\u660E", "an unknown source");
+
+    require(networkText({}) == L"\u78BA\u8A8D\u4E2D", "no network event yet");
+    require(networkText({L"internet", false}) == L"\u63A5\u7D9A\u6E08\u307F" &&
+        networkText({L"internet", true}) == L"\u63A5\u7D9A\u6E08\u307F\u30FB\u5F93\u91CF\u5236", "metered is named");
+    require(networkText({L"none", true}) == L"\u672A\u63A5\u7D9A" && networkText({L"local", true}) ==
+        L"\u30A4\u30F3\u30BF\u30FC\u30CD\u30C3\u30C8\u306A\u3057", "metered is left out without the internet");
+    require(networkText({L"constrained", false}) == L"\u5236\u9650\u3042\u308A", "limited");
+    require(networkText({L"new-kind", false}) == L"\u4E0D\u660E", "a kind this version does not know");
 }
 
 void checkRefresher() {
@@ -170,6 +209,7 @@ int main() {
     checkGpu();
     checkText();
     checkPomodoro();
+    checkPcStatus();
     checkRefresher();
     checkWait();
     return 0;

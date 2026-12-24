@@ -51,6 +51,7 @@ luardex_sample(gpu-monitor LuardexGpuMonitorPlugin pdh)
 luardex_sample(media-control LuardexMediaControlPlugin)
 luardex_sample(pomodoro LuardexPomodoroPlugin)
 luardex_sample(hydration LuardexHydrationPlugin)
+luardex_sample(pc-status LuardexPcStatusPlugin)
 
 # A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
 if(BUILD_TESTING AND TARGET LuardexPluginTool)
