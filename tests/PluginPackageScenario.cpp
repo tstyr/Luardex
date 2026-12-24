@@ -1,9 +1,11 @@
 // Plugin packages: making one, installing, updating and removing it, and refusing what must not be installed.
 // Nothing here starts a plugin, so the "programs" are a few bytes of text.
 #include "plugins/plugin_package.h"
+#include "plugins/plugin_package_work.h"
 #include "plugins/plugin_values.h"
 #include "update/package.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -390,6 +392,83 @@ void checkUndeletable(const fs::path& work) {
     discardPluginPackage(open(at,packed(source(at.root,"2.0.0","two"))));
     CHECK(!fs::exists(package.work));
 }
+// Asked to stop, it leaves nothing behind.
+void checkStopped(const fs::path& work) {
+    const auto at=fresh(work,L"stopped");
+    const auto archive=packed(source(at.root,"1.0.0","one"));
+    std::stop_source stop;
+    stop.request_stop();
+    std::wstring error;
+    CHECK(!openPluginPackage(archive,at.plugins,at.staging,error,luardexPluginHost(),stop.get_token())&&!error.empty());
+    CHECK(entries(at.staging)==0&&entries(at.plugins)==0);
+}
+template<class Condition> bool soon(Condition condition) {
+    const auto until=GetTickCount64()+10000;
+    while(!condition()){
+        if(GetTickCount64()>until)return false;
+        Sleep(1);
+    }
+    return true;
+}
+void checkWork() {
+    constexpr UINT ready=WM_APP+1;
+    const HWND owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    CHECK(owner!=nullptr);
+    const auto here=GetCurrentThreadId();
+    const std::shared_ptr<void> go(CreateEventW(nullptr,TRUE,FALSE,nullptr),CloseHandle);
+    PluginPackageWork work;
+    CHECK(!work.busy()&&!work.answered()&&!work.take()&&work.finish(0));
+    // It does not hold up this thread, takes one piece at a time, and answers here.
+    std::atomic<DWORD> worked{},dropped{};
+    int answers=0,failures=0;
+    {
+        std::shared_ptr<int> files(new int{},[&](int* each){dropped=GetCurrentThreadId();delete each;});
+        CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
+            worked=GetCurrentThreadId();
+            WaitForSingleObject(go.get(),INFINITE);
+            return [&]{++answers;};
+        },[&]{++failures;}));
+    }
+    CHECK(work.busy()&&!work.answered()&&!work.take()&&work.busy());
+    CHECK(!work.start(owner,ready,[](std::stop_token){return PluginPackageWork::Answer{};},{}));
+    SetEvent(go.get());
+    MSG message{};
+    CHECK(soon([&]{return PeekMessageW(&message,owner,ready,ready,PM_REMOVE)!=FALSE;}));
+    CHECK(work.busy()&&work.answered()&&answers==0);
+    const auto answer=work.take();
+    CHECK(answer&&!work.busy()&&!work.answered());
+    answer();
+    CHECK(answers==1&&failures==0&&worked!=here);
+    CHECK(dropped==worked); // What the work held may be thousands of files to remove.
+    // Work that throws is answered by the other one.
+    CHECK(work.start(owner,ready,[](std::stop_token)->PluginPackageWork::Answer{throw std::bad_alloc();},[&]{++failures;}));
+    CHECK(soon([&]{return work.answered();}));
+    work.take()();
+    CHECK(failures==1&&answers==1);
+    // The end of the program: work that sees the request ends in time, and its answer is dropped.
+    CHECK(work.start(owner,ready,[&](std::stop_token stop)->PluginPackageWork::Answer{
+        while(!stop.stop_requested())Sleep(1);
+        return [&]{++answers;};
+    },{}));
+    CHECK(work.finish(10000)&&!work.busy()&&!work.take()&&answers==1);
+    // Work that does not is left behind and still gives back what it holds.
+    ResetEvent(go.get());
+    std::atomic_bool gone{};
+    {
+        std::shared_ptr<int> files(new int{},[&](int* each){delete each;gone=true;});
+        CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
+            WaitForSingleObject(go.get(),INFINITE);
+            return [&]{++answers;};
+        },{}));
+    }
+    while(PeekMessageW(&message,owner,ready,ready,PM_REMOVE)){}
+    CHECK(!work.finish(20)&&!work.busy()&&!gone);
+    SetEvent(go.get());
+    CHECK(soon([&]{return gone.load();}));
+    Sleep(20);
+    CHECK(!PeekMessageW(&message,owner,ready,ready,PM_REMOVE)&&answers==1);
+    DestroyWindow(owner);
+}
 }
 
 int wmain(int argc,wchar_t** argv) {
@@ -407,6 +486,8 @@ int wmain(int argc,wchar_t** argv) {
     checkPacking(work);
     checkLeftovers(work);
     checkInterrupted(work);
+    checkStopped(work);
+    checkWork();
     std::puts("plugin packages: all checks passed");
     return 0;
 }

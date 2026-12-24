@@ -158,7 +158,7 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
 }
 
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
-    const fs::path& staging,std::wstring& error,const PluginHostInfo& host) {
+    const fs::path& staging,std::wstring& error,const PluginHostInfo& host,std::stop_token stop) {
     removeLeftovers(staging);
     PluginPackage package;
     package.sha256=update::sha256File(archive);
@@ -178,7 +178,14 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         return std::nullopt;
     };
     const auto unpacked=package.work/L"new";
-    if(!update::extractPackage(archive,*files,unpacked,error))return refuse();
+    struct Stopped {};
+    try{
+        if(!update::extractPackage(archive,*files,unpacked,error,[&](const char*){if(stop.stop_requested())throw Stopped{};}))
+            return refuse();
+    }catch(const Stopped&){
+        error=L"中止しました。";
+        return refuse();
+    }
     // The hash shown to the user is of the bytes that were unpacked.
     if(package.sha256.empty()||update::sha256File(archive)!=package.sha256){
         error=L"パッケージが読み取りの途中で変わりました。";

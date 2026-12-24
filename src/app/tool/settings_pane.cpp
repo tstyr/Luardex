@@ -588,7 +588,8 @@ struct App::SettingsPageBuilder {
         if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
         group(L"追加と削除");
-        command(L"パッケージ（.luardex-plugin）",L"追加",pluginAdd);
+        const auto note=label(app.packageNote(),SettingsText::body,setting+pluginAddNote);
+        add(Kind::command,{note,commandButton(L"追加",pluginAdd)});
         footnote(L"削除と入れ替えは、そのプラグインを無効にしてから行います。");
         group(L"置き場所");
         command(L"プラグインのフォルダー",L"フォルダーを開く",pluginOpenFolder);

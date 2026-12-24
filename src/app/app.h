@@ -36,6 +36,8 @@
 #include "services/weather.h"
 #include "desktop/widget.h"
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_package.h"
+#include "plugins/plugin_package_work.h"
 #include "graphics/design.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
@@ -389,7 +391,18 @@ private:
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
+    void askForPackage(std::shared_ptr<PluginPackage> package);
     void removePlugin(const std::wstring& id);
+    PluginPackageWork packageWork;
+    std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
+    std::wstring packageChanging; // The plugin whose folder it is replacing or removing.
+    void startPackageWork(std::wstring note,PluginPackageWork::Work work);
+    void notePackageWork(std::wstring note);
+    std::wstring packageNote() const;
+    void packageWorkAnswered();
+    bool packageWorkBusy(); // Tells the user, too.
+    void pluginFilesChanged();
+    bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
     void syncPlugins();
     void sendPluginMedia();
