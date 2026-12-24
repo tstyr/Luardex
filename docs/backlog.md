@@ -35,7 +35,9 @@
 | --- | --- | --- |
 | 通知の遅れ | ポータブル版では 15 秒以上遅れることがある | [#156](https://github.com/tstyr/Luardex/issues/156) |
 | 更新とインストーラー | 仕組みはあるが、本番の署名鍵がなく、公開していない | [#253](https://github.com/tstyr/Luardex/issues/253) |
-| プラグインのパッケージの追加と更新を別スレッドで行う | 大きなパッケージでは、設定画面がその間止まる | [既知の制約](known-issues.md) |
+| プラグインのパッケージの追加と更新を別スレッドで行う | 大きなパッケージでは、設定画面がその間止まる | [#374](https://github.com/tstyr/Luardex/issues/374) |
+| まれに起動が 1 秒ほど遅れる | 36 回のうち 3 回で見た。原因が分かっていない | [#375](https://github.com/tstyr/Luardex/issues/375) |
+| 保存をやめた通知の履歴が残ることがある | ほかのプログラムがファイルを開いていると消せない | [#376](https://github.com/tstyr/Luardex/issues/376) |
 | 公開ライセンスの決定 | 決まるまで、再配布と改変版の配布を許可できない。権利者全員の同意が要る | [PR 294](https://github.com/tstyr/Luardex/pull/294) |
 
 ## その後の候補
