@@ -580,6 +580,7 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
     if(!dc){
         if(fits)report(launcher::BackdropTrouble::noBitmap);
+        else backdropAsked=0; // It came for a launcher that is closing, which asks again if it turns round.
         DeleteObject(picture.bitmap);
         return;
     }

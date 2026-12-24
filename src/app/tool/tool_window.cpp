@@ -81,6 +81,7 @@ void App::showTool(Tool type) {
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
         fillResults(); // Closing gave up the files and the plugins, so they are asked again.
+        if(launcherScreen()&&!backdropPicture.bitmap&&!backdropAsked)requestBackdrop(); // It came too late to be kept.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);

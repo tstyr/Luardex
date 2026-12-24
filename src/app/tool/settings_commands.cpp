@@ -16,6 +16,9 @@ std::vector<std::wstring> recommendedFaces() {
 }
 
 void App::settingsCommand(int id,int event) {
+    // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
+    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField?pluginFilterEdit:nullptr;
+        field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
