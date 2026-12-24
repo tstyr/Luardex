@@ -199,6 +199,40 @@ void App::turnGridPage(int sheet,bool animate) {
     showGridPage(sheet);
     // The empty tiles are there before the pictures above them move on.
     if(slid)RedrawWindow(gridViewport,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+    else paintGridPage();
+}
+
+// Paints the page on screen as one picture. Its tiles are windows, and Windows paints them one after the other:
+// a page that did not slide in was seen to fill up, over two or three frames. Where the picture cannot be made,
+// the tiles paint themselves as before.
+void App::paintGridPage() {
+    RECT area{};
+    if(!gridViewport||gridBlank||screenVeil||!IsWindowVisible(gridViewport)||!GetClientRect(gridViewport,&area)||IsRectEmpty(&area))return;
+    // Without the style of the window, whose own drawing leaves its tiles out.
+    const auto dc=GetDCEx(gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS);
+    if(!dc)return;
+    const auto memory=CreateCompatibleDC(dc);
+    const auto bitmap=memory?CreateCompatibleBitmap(dc,width(area),height(area)):nullptr;
+    bool painted=false;
+    if(bitmap){
+        const auto old=SelectObject(memory,bitmap);
+        paintLauncherUnder(memory,gridViewport,area);
+        const bool cues=!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
+        const auto focus=GetFocus();
+        for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size();++slot){
+            const auto tile=gridButtons[slot];
+            const auto target=SendMessageW(tile,BM_GETSTATE,0,0)&BST_PUSHED?launcher::pressLevel:
+                GetPropW(tile,buttonHover)?launcher::hoverLevel:launcher::restLevel;
+            drawScreenTile(memory,visibleGrid[slot],gridPages.bounds(gridFirst+slot),launcherUnderColor(tile),
+                launcherLevel(tile,target),cues&&tile==focus);
+        }
+        painted=BitBlt(dc,0,0,width(area),height(area),memory,0,0,SRCCOPY)!=FALSE;
+        SelectObject(memory,old);
+        DeleteObject(bitmap);
+    }
+    if(memory)DeleteDC(memory);
+    ReleaseDC(gridViewport,dc);
+    if(painted)RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
 // One button for each page, or a single one that names the page when there are too many for dots.

@@ -148,6 +148,20 @@ void radioReads() {
     reads.fail();
     check(reads.ask(),"a reading that failed does not block the next");
 }
+// The wheel asks for more values than a display can take.
+void brightnessWrites() {
+    dx::WriteTurns writes;
+    check(writes.ask(40),"the first value starts the writing");
+    check(!writes.ask(41),"none starts beside it");
+    check(writes.take()==41,"only the newest is written");
+    check(!writes.waiting(),"nothing waits then");
+    check(!writes.ask(50)&&!writes.ask(55)&&writes.waiting(),"values during a write wait for it");
+    check(writes.take()==55,"and the last one wins");
+    check(!writes.take(),"then the writing ends");
+    check(writes.ask(60),"the next value starts it anew");
+    writes.fail();
+    check(!writes.waiting()&&writes.ask(70)&&writes.take()==70,"a failed writing does not block the next");
+}
 void actions() {
     dx::PluginQuickAction a;
     a.plugin=L"one";a.pluginName=L"One";a.id=L"x";a.label=L"Start";a.description=L"What it does";
@@ -209,6 +223,7 @@ int main() {
     rooms();
     connections();
     radioReads();
+    brightnessWrites();
     actions();
     if(!failures)std::puts("ok");
     return failures?1:0;

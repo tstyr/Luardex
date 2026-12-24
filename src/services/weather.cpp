@@ -51,9 +51,15 @@ JsonObject get(const wchar_t* server, const std::wstring& path) {
         throw winrt::hresult_error(E_FAIL);
     std::string bytes;
     char chunk[8192];
+    const auto started=ticks();
     for (;;) {
-        DWORD read{};
-        if (!WinHttpReadData(request.value, chunk, sizeof(chunk), &read)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
+        // The time limits above hold for each part. A server that sends a little at a time would never end.
+        if(ticks()-started>30000)throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        // Asked first how much has come: a read waits until all that it asked for is there.
+        DWORD ready{},read{};
+        if (!WinHttpQueryDataAvailable(request.value, &ready)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
+        if (!ready) break;
+        if (!WinHttpReadData(request.value, chunk, std::min<DWORD>(ready,sizeof(chunk)), &read)) throw winrt::hresult_error(HRESULT_FROM_WIN32(GetLastError()));
         if (!read) break;
         if (bytes.size()+read>1024*1024) throw winrt::hresult_error(E_OUTOFMEMORY);
         bytes.append(chunk,read);
@@ -75,12 +81,12 @@ std::wstring weatherName(int code) {
 }
 std::optional<int> numberAt(const JsonArray& values,uint32_t index) {
     if(!values||index>=values.Size()||values.GetAt(index).ValueType()!=JsonValueType::Number)return {};
-    return static_cast<int>(std::lround(values.GetNumberAt(index)));
+    return weatherNumber(values.GetNumberAt(index));
 }
 std::optional<int> numberAt(const JsonObject& values,const wchar_t* key) {
     const auto value=values.TryLookup(key);
     if(!value||value.ValueType()!=JsonValueType::Number)return {};
-    return static_cast<int>(std::lround(value.GetNumber()));
+    return weatherNumber(value.GetNumber());
 }
 std::optional<bool> daylightAt(std::optional<int> value) {
     if(value==0)return false;
@@ -95,9 +101,9 @@ Forecast fetch(const std::wstring& city) {
     auto location=std::wstring(place.GetNamedString(L"name"));
     auto region=place.GetNamedString(L"admin1",L"");
     if(!region.empty() && region!=location) location+=L" · "+std::wstring(region);
-    wchar_t coordinates[128]{};
-    swprintf_s(coordinates,L"/v1/forecast?latitude=%.5f&longitude=%.5f",place.GetNamedNumber(L"latitude"),place.GetNamedNumber(L"longitude"));
-    auto json=get(L"api.open-meteo.com",std::wstring(coordinates)+
+    const auto coordinates=weatherQuery(place.GetNamedNumber(L"latitude"),place.GetNamedNumber(L"longitude"));
+    if(coordinates.empty())throw winrt::hresult_error(E_INVALIDARG);
+    auto json=get(L"api.open-meteo.com",L"/v1/forecast?"+coordinates+
         L"&timezone=auto&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7");
     auto now=json.GetNamedObject(L"current");
     Forecast result;

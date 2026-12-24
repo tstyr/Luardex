@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 4.2)
 project(DesktopExtension VERSION 0.1.0 LANGUAGES CXX RC)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include_directories(src)
+# C++/WinRT writes the full path of the source file next to every error it throws, so a program built on
+# someone's PC would carry the name of their user folder. For all targets: its headers must agree on it.
+add_compile_definitions(WINRT_NO_SOURCE_LOCATION)
 include(cmake/LuardexVersion.cmake)
 include(cmake/LuardexPrecompiled.cmake)
 add_executable(DesktopExtension WIN32
@@ -61,6 +64,9 @@ target_link_libraries(DesktopExtension PRIVATE
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version cabinet)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
+# The portable program may be started in a download folder. The libraries it is linked to come from System32
+# only, never from beside it, as for LuardexSetup.exe. Those that Windows loads later are not affected.
+target_link_options(DesktopExtension PRIVATE /DEPENDENTLOADFLAG:0x800)
 luardex_use_precompiled(DesktopExtension)
 
 
@@ -135,6 +141,14 @@ if(BUILD_TESTING)
   add_test(NAME dock-space COMMAND DockSpaceScenario)
   set_tests_properties(dock-space PROPERTIES TIMEOUT 30)
 
+  add_executable(WeatherScenario tests/WeatherScenario.cpp)
+  target_compile_features(WeatherScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WeatherScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WeatherScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WeatherScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WeatherScenario PRIVATE user32)
+  add_test(NAME weather-values COMMAND WeatherScenario)
+  set_tests_properties(weather-values PROPERTIES TIMEOUT 30)
   add_executable(SearchLogicScenario tests/SearchLogicScenario.cpp)
   target_compile_features(SearchLogicScenario PRIVATE cxx_std_20)
   target_compile_definitions(SearchLogicScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -260,7 +274,7 @@ if(BUILD_TESTING)
   set_tests_properties(app-name PROPERTIES TIMEOUT 60)
 
   add_executable(MediaPanelScenario tests/MediaPanelScenario.cpp src/graphics/wave.cpp src/graphics/glass.cpp
-    src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
+    src/services/audio_spectrum.cpp src/services/media_source.cpp src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
   target_include_directories(MediaPanelScenario PRIVATE src)
   target_compile_features(MediaPanelScenario PRIVATE cxx_std_20)
   target_compile_definitions(MediaPanelScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -528,7 +542,7 @@ if(BUILD_TESTING)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
-  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WindowScenario
+  luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario

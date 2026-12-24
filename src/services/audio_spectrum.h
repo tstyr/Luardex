@@ -1,9 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "services/spectrum_analyzer.h"
-#include <atomic>
-#include <mutex>
-#include <thread>
+#include <memory>
 
 namespace dx {
 using SpectrumLevels = std::array<unsigned,5>;
@@ -14,22 +12,21 @@ struct WaveSample {
 
 class AudioSpectrum {
 public:
-    ~AudioSpectrum();
+    ~AudioSpectrum() {finish(2000);}
     void setEnabled(bool enabled);
     SpectrumLevels levels() const;
     // Finer levels for the wave behind the media panel. Like levels(), they are of everything the default
     // output plays, not of the media app alone.
     void setWave(bool enabled);
     WaveSample wave() const;
+    // Asks the worker to end, without waiting.
+    void close();
+    // Closes, and waits at most this long. False: a sound driver does not answer; the worker is left to itself.
+    bool finish(DWORD milliseconds);
 
 private:
-    void read(std::stop_token stop);
-    void wake(bool start);
-    HANDLE wake_{};
-    std::atomic<bool> enabled_{},wanted_{};
-    std::atomic<unsigned> levels_{};
-    mutable std::mutex lock_;
-    WaveSample wave_{};
-    std::jthread worker_;
+    struct State;
+    bool start();
+    std::shared_ptr<State> state_; // Shared with the worker, which may outlive this object.
 };
 }

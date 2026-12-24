@@ -35,12 +35,10 @@ void App::syncSurface(HWND target) {
     }
     else if(target==tool && tool && launcherScreen())toolSurface.hide(); // Opaque, with its own picture behind.
     else if(target==tool && tool && (!toolClosing||toolType!=Tool::settings)){
-        // While the settings fade in, the backing keeps the step the window has reached; sync() would otherwise
+        // Until the settings are there, the backing keeps the step the window has reached; sync() would otherwise
         // show it whole for a frame.
-        BYTE arriving=255;DWORD flags=0;
-        if(toolType==Tool::settings&&toolStart&&!GetLayeredWindowAttributes(tool,nullptr,&arriving,&flags))arriving=255;
         toolSurface.sync(tool,toolType==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
-            materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():arriving);
+            materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():toolAlpha());
     }
 }
 

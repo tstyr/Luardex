@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include <cmath>
 #include <memory>
 #include <optional>
 
@@ -19,6 +20,19 @@ inline std::optional<WeatherCondition> weatherCondition(std::optional<int> code)
     case 95:case 96:case 99:return WeatherCondition::storm;
     default:return {};
     }
+}
+
+// The query for a place on the earth. Empty for anything else, which the service should not have sent.
+inline std::wstring weatherQuery(double latitude, double longitude) {
+    if(!(std::abs(latitude)<=90)||!(std::abs(longitude)<=180))return {}; // Also when one is not a number.
+    wchar_t query[64]{};
+    swprintf_s(query,L"latitude=%.5f&longitude=%.5f",latitude,longitude);
+    return query;
+}
+// A number of the forecast. Empty for one that no place on the earth can have.
+inline std::optional<int> weatherNumber(double value) {
+    if(!(std::abs(value)<100000))return {};
+    return static_cast<int>(std::lround(value));
 }
 
 struct WeatherReading {

@@ -210,6 +210,7 @@ void App::scheduleFrame() {
 }
 
 void App::animate() {
+    if(exiting)return; // The windows and surfaces are gone, but the frame clock may still have fired.
     const FrameScope probe{*this};
     frameArmed=false;
     KillTimer(bar,animationTimer);

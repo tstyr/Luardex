@@ -2,6 +2,7 @@
 #include "core/common.h"
 #include "services/search_logic.h"
 #include <memory>
+#include <optional>
 #include <pdh.h>
 #include <utility>
 
@@ -39,6 +40,22 @@ public:
     void fail() {running_=again_=false;}
 private:
     bool running_{},again_{};
+};
+// Values that another thread writes one after another. Of those asked for during a write only the newest is
+// written next, so the last one asked for is the one that stays. The owner guards it.
+class WriteTurns {
+public:
+    bool ask(int value) {next_=value;return !std::exchange(running_,true);} // True: the caller starts the writing.
+    std::optional<int> take() { // Empty: nothing is left, and the writing ends.
+        const auto value=std::exchange(next_,std::nullopt);
+        running_=value.has_value();
+        return value;
+    }
+    bool waiting() const {return next_.has_value();}
+    void fail() {running_=false;next_.reset();}
+private:
+    bool running_{};
+    std::optional<int> next_;
 };
 RadioStatus readRadioStatus();
 int monitorBrightness(HMONITOR monitor, int requested = -1);

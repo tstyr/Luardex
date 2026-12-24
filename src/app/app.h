@@ -14,6 +14,7 @@
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "core/common.h"
+#include "desktop/video_losses.h"
 #include "desktop/wallpaper.h"
 #include "app/panels/wallpaper_pane.h"
 #include "desktop/window_tracker.h"
@@ -654,6 +655,9 @@ private:
     ShellSnapshot explorer;
     // Hides that failed since the last success, and video restarts left after an Explorer restart.
     int hideFailures{},videoRetries{};
+    VideoLosses videoLosses;
+    void videoClosed();
+    int saveFailures{}; // Of the settings, since the last success. Bounds the retries.
     bool sessionEnding{};
     // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
     RECT desktopArea{};
@@ -804,6 +808,7 @@ private:
     void placeScreenHeader();
     void showGridPage(int page);
     void turnGridPage(int page,bool animate);
+    void paintGridPage();
     void updateGridDots();
     void orderScreenPages();
     void drawLauncherScreen(HDC dc,RECT area);
@@ -1413,6 +1418,7 @@ private:
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
     void showTool(Tool type);
+    void dropTool();
     // Where a window of this kind opens, for the present scale and work area.
     RECT toolPlacement(Tool type,const RECT& work) const;
     std::optional<RECT> launcherRoom() const;
