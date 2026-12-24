@@ -23,18 +23,27 @@ void removeAll(const fs::path& path) {
     std::error_code ignored; // What cannot be removed now is tried again when the next package is opened.
     fs::remove_all(path,ignored);
 }
+// Beside a moved-aside plugin that is no longer the only copy to keep. A mark, not a new name for the folder:
+// Windows does not rename a folder while another program, such as a virus scanner, has a file of it open.
+constexpr wchar_t done[]=L"done";
+// Removes a work folder whose plugin is in place or meant to be gone. What stays for now keeps its mark.
+void finish(const fs::path& work) {
+    std::ofstream(work/done).close();
+    for(const auto part:{L"previous",L"removed"})removeAll(work/part);
+    if(!present(work/L"previous")&&!present(work/L"removed"))removeAll(work);
+}
 // Removes what earlier calls left. Only folders named as newWorkFolder names them are touched, and one that
-// still holds a moved-aside plugin is kept: it may be the only copy.
+// still holds a moved-aside plugin without the mark is kept: it may be the only copy.
 void removeLeftovers(const fs::path& staging) {
     std::vector<fs::path> leftovers;
     std::error_code error;
     for(fs::directory_iterator at(staging,error),end;!error&&at!=end;at.increment(error)){
         const auto name=at->path().filename().wstring();
-        if(name.find_first_not_of(L"0123456789-")==std::wstring::npos&&!present(at->path()/L"previous")&&
-            !present(at->path()/L"removed"))
+        if(name.find_first_not_of(L"0123456789-")==std::wstring::npos&&(present(at->path()/done)||
+            !present(at->path()/L"previous")&&!present(at->path()/L"removed")))
             leftovers.push_back(at->path());
     }
-    for(const auto& folder:leftovers)removeAll(folder);
+    for(const auto& folder:leftovers)finish(folder);
 }
 fs::path newWorkFolder(const fs::path& staging) {
     static unsigned count;
@@ -258,8 +267,7 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
         return putBack();
     }
     // The new files are in place, so the old ones are not to come back when this plugin is removed later.
-    if(replacing)move(previous,package.work/L"discard");
-    removeAll(package.work);
+    finish(package.work);
     return true;
 }
 
@@ -268,7 +276,7 @@ std::vector<std::wstring> restorePluginPackages(const fs::path& plugins,const fs
     std::error_code error;
     for(fs::directory_iterator at(staging,error),end;!error&&at!=end;at.increment(error)){
         if(at->path().filename().wstring().find_first_not_of(L"0123456789-")==std::wstring::npos&&
-            present(at->path()/L"previous"))interrupted.push_back(at->path());
+            present(at->path()/L"previous")&&!present(at->path()/done))interrupted.push_back(at->path());
     }
     std::vector<std::wstring> restored;
     for(const auto& work:interrupted){
@@ -310,8 +318,7 @@ bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::p
         else removeAll(work);
         return false;
     }
-    move(work/L"removed",work/L"discard"); // It is no longer the only copy to keep: removeLeftovers may take it.
-    removeAll(work);
+    finish(work);
     return true;
 }
 }
