@@ -28,12 +28,22 @@ void App::videoClosed() {
 
 void App::startVideo(const std::wstring& path) {
     if (!wallpaper) return;
-    video=path;
+    video=path; // From here on not path: it may be firstVideo.
+    const bool first=!firstVideo.empty();
+    firstVideo.clear();
     KillTimer(bar,frameTimer);
-    if (path.empty()) {wallpaper->close();status=L"静止画を表示中";}
-    else if (wallpaper->open(path,screen.rcMonitor)) status=L"動画を準備中";
+    if (video.empty()) {wallpaper->close();status=L"静止画を表示中";}
+    else if (wallpaper->open(video,screen.rcMonitor)) status=L"動画を準備中";
     else status=wallpaper->status();
     if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
+    if(first&&initialized)reportHealth(); // Withheld until the video of the start was tried.
+}
+
+void App::openFirstVideo() {
+    const auto begun=ticks();
+    startVideo(firstVideo);
+    log(L"Video of the start opened in "+std::to_wstring(ticks()-begun)+L" ms");
+    videoRetries=wallpaper->active()?0:3; // The desktop may not be ready yet, right after a sign-in.
 }
 
 void App::addWallpaper(HWND owner) {

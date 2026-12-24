@@ -84,7 +84,28 @@ void DesktopHost::inspect() {
             std::to_wstring(width(rect)) + L"x" + std::to_wstring(height(rect)));
     }
 }
+static HRESULT createDevice(ComPtr<ID3D11Device>& device) {
+    constexpr UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+    return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
+        D3D11_SDK_VERSION, &device, nullptr, nullptr);
+}
+bool Wallpaper::prepare(UINT message) {
+    std::promise<ComPtr<ID3D11Device>> made;
+    auto prepared = made.get_future();
+    try {
+        // Not std::async: it does not say that there is no thread, and then neither device nor message comes.
+        preparing_ = std::jthread([owner = owner_, message, made = std::move(made)]() mutable {
+            ComPtr<ID3D11Device> device;
+            if (const HRESULT hr = createDevice(device); FAILED(hr)) log(L"Wallpaper device not prepared " + errorHex(hr));
+            made.set_value(std::move(device));
+            if (!PostMessageW(owner, message, 0, 0)) log(L"Wallpaper device ready; message failed");
+        });
+    } catch (const std::system_error&) { return false; }
+    prepared_ = std::move(prepared);
+    return true;
+}
 bool Wallpaper::open(const std::wstring& path, RECT monitor) {
+    auto prepared = std::exchange(prepared_, {}); // Let go of at the end, whatever happens.
     close(); deviceLost_ = false;
     auto fail = [&](const wchar_t* context, HRESULT result) {
         status_ = std::wstring(context) + L" " + errorHex(result);
@@ -105,9 +126,8 @@ bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     HRESULT hr = MFStartup(MF_VERSION, MFSTARTUP_FULL);
     if (FAILED(hr)) return fail(L"Media Foundation 起動失敗", hr);
     started_ = true;
-    UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-    hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
-        D3D11_SDK_VERSION, &device_, nullptr, nullptr);
+    if (prepared.valid()) device_ = prepared.get();
+    if (!device_) hr = createDevice(device_);
     if (FAILED(hr)) return fail(L"GPU 動画デバイス作成失敗", hr);
     ComPtr<ID3D10Multithread> threading;
     if (SUCCEEDED(device_.As(&threading))) threading->SetMultithreadProtected(TRUE);
@@ -169,6 +189,8 @@ void Wallpaper::close() {
         }
         log(result);
     }
+    prepared_ = {};
+    if (preparing_.joinable()) preparing_.join();
     if (engine_) { engine_->Shutdown(); engine_.Reset(); }
     swap_.Reset(); manager_.Reset(); device_.Reset();
     if (child_ && IsWindow(child_)) DestroyWindow(child_);

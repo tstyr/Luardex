@@ -62,8 +62,11 @@ void App::init() {
     wallpaper=std::make_unique<Wallpaper>(bar);
     if(!safe){
         if(cfg.wallAccent)refreshWallpaperTint();
-        if(!testVideo.empty())startVideo(testVideo);
-        else if(!cfg.video.empty())startVideo(cfg.video);
+        firstVideo=testVideo.empty()?cfg.video:testVideo;
+        if(!firstVideo.empty()){
+            status=L"動画を準備中";
+            if(!wallpaper->prepare(videoDeviceReady))openFirstVideo();
+        }
         services=std::make_unique<Services>(bar);
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
@@ -109,9 +112,11 @@ void App::shutdown() {
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);UnregisterHotKey(bar,3);
-    // Destroying it waits without a limit for the history write, so that is left until the taskbar is back.
+    // Destroying these waits without a limit, for the history write and for the graphics driver, so that is left
+    // until the taskbar is back.
     auto retiring=std::move(services);
-    weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();wallpaper.reset();
+    auto retiringVideo=std::move(wallpaper);
+    weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();
     weatherArt.reset();weatherChart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
@@ -127,6 +132,7 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    retiringVideo.reset();
     retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
