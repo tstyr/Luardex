@@ -271,6 +271,10 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
         collect();
         return true;
     };
+    // For the script to look at. What earlier steps have asked for is part of it, and not still to be drawn after it.
+    const auto draw=[&](const std::wstring& name) {
+        return (!busy||settle())&&render(name,false);
+    };
     size_t number=0;
     for(const auto& step:steps){
         const auto label=L"step "+std::to_wstring(++number);
@@ -320,7 +324,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
         int code=0;
         switch(step.kind){
         case Kind::topbar:
-            if(!render(barName,false))return broken();
+            if(!draw(barName))return broken();
             code=compare(barName,describeDrawing(*bar));
             break;
         case Kind::press:{
@@ -342,7 +346,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
                 if(!bring(barName))return broken();
                 if(!opens(step.id))return unopened(step.id);
             }
-            if(!render(name,false))return broken();
+            if(!draw(name))return broken();
             code=compare(name,describeDrawing(views.at(name)));
             break;
         }

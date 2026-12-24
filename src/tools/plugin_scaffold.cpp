@@ -96,15 +96,17 @@ std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring
     std::vector<fs::path> parents; // That are created with it, the innermost first.
     for(auto at=target.parent_path();!there&&!fs::exists(at,status)&&at.has_relative_path();at=at.parent_path())parents.push_back(at);
     std::vector<fs::path> moved;
+    bool staged=false; // A folder of that name that was there before is not touched.
     const auto undo=[&](std::wstring why){
         std::error_code ignored;
         for(const auto& each:moved)fs::remove_all(each,ignored);
-        fs::remove_all(staging,ignored);
+        if(staged)fs::remove_all(staging,ignored);
         for(const auto& each:parents)fs::remove(each,ignored); // Only where it is empty.
         return fail(std::move(why));
     };
     fs::create_directories(target.parent_path(),status);
-    if(status||!fs::create_directory(staging,status))return undo(L"The folder could not be created.");
+    if(!status)staged=fs::create_directory(staging,status);
+    if(!staged)return undo(L"The folder could not be created.");
     for(const auto& [name,bytes]:files){
         fs::create_directories((staging/name).parent_path(),status);
         std::ofstream output(staging/name,std::ios::binary);

@@ -240,6 +240,10 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
         CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},
             {"do":"settings","values":{"greeting":"Hi"},"redraw":true,"within":100})").last==L"no_redraw");
     CHECK(play(*bar.manifest,R"({"do":"topbar"},{"do":"press","id":"greet"},{"do":"wait","redraw":true})").code==0);
+    // Nor does one that a drawing of the script already shows.
+    for(int run=0;run<5;++run)
+        CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus"},{"do":"widget","id":"counter","contains":"1"},
+            {"do":"wait","redraw":true,"within":100})").last==L"no_redraw");
     // Between two inputs the panel is as the application would show it: this button is enabled by the first.
     const auto turns=play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"plus","redraw":true},
         {"do":"use","widget":"counter","id":"minus","redraw":true},{"do":"use","widget":"counter","id":"minus"})");
@@ -352,6 +356,10 @@ void scaffolds(const fs::path& repository,const fs::path& work) {
     const auto entriesOf=[](const fs::path& folder){return std::distance(fs::directory_iterator(folder),fs::directory_iterator{});};
     CHECK(here&&fs::exists(work/L"here/main.cpp")&&entriesOf(work/L"here")==entriesOf(templates/L"cpp-widgets"));
     CHECK(tools::createPlugin({templates,L"cpp-topbar",(work/L"deep/er/").wstring(),L"a.my-bar",L""},error)&&fs::exists(work/L"deep/er/main.cpp"));
+    // A folder that has the name of the one it works in, and is not its own, stays.
+    const auto other=work/(L"mine.new-"+std::to_wstring(GetCurrentProcessId()));
+    put(other/L"kept.txt","kept");
+    CHECK(!tools::createPlugin({templates,L"cpp-topbar",work/L"mine",L"a.my-bar",L""},error)&&get(other/L"kept.txt")=="kept");
     // Where it cannot be written, the folders on the way go again.
     put(work/L"file","x");
     CHECK(!tools::createPlugin({templates,L"cpp-topbar",work/L"file/sub/dir",L"a.my-bar",L""},error)&&get(work/L"file")=="x");
