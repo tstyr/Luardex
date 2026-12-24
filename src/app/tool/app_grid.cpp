@@ -391,7 +391,14 @@ void App::positionLauncherHeader() {
         gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
     const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
     const bool plain=!searchVisible()&&(!launcherScreen()||latestSearch.empty()); // There both buttons share a place.
-    SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
+    wchar_t shown[160]{};
+    if(!SendMessageW(find,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(shown),static_cast<LPARAM>(std::size(shown)))||cue!=shown){
+        // The field would clear itself at once and stay empty until everything else has changed.
+        SendMessageW(find,WM_SETREDRAW,FALSE,0);
+        SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
+        SendMessageW(find,WM_SETREDRAW,TRUE,0);
+        InvalidateRect(find,nullptr,TRUE);
+    }
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
     placeIn(gridOptionsId,chrome.options,plain);
     placeIn(gridModeId,chrome.mode,!searchVisible());

@@ -1570,11 +1570,13 @@ void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
     const RECT inner{ring,track.top+ring,w-ring,track.bottom-ring};
     if(index!=chosen&&(paint.hover||paint.pressed))
         ui::card(dc,inner,round,system?c.hover:settingsInset(ground,paint.pressed?1.4:.8));
+    auto ink=index==chosen?c.accent:paint.tint;
     if(chosen>=0){
         // The chosen one lies on the track as a card of its own.
         const int left=static_cast<int>(std::lround((at-index)*w));
         const RECT plate{left+inner.left,inner.top,left+inner.right,inner.bottom};
         const auto face=system||lightTheme()?c.card:ui::mix(ground,c.text,.16);
+        if(index==chosen&&!system)ink=ui::readable(c.accent,c.text,face);
         if(!system){
             RECT shade=plate;OffsetRect(&shade,0,1);
             ui::card(dc,shade,round,ui::mix(ground,RGB(0,0,0),lightTheme()?.14:.3));
@@ -1582,7 +1584,6 @@ void App::drawSettingSegment(const ButtonPaint& paint,HWND row) {
         ui::card(dc,plate,round,face,system?c.accent:CLR_INVALID);
     }
     if(paint.focused)ui::card(dc,inner,round,CLR_INVALID,c.focus);
-    ui::label(dc,paint.caption,inner,font,index==chosen?c.accent:paint.tint,
-        DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+    ui::label(dc,paint.caption,inner,font,ink,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
 }
 } // namespace dx

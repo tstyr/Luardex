@@ -463,7 +463,7 @@ void App::drawDebugCell(const DRAWITEMSTRUCT& item) {
         paintOnPlates(item.hDC,item.rcItem,item.rcItem,plates,[&](HDC dc,RECT r){drawControlTile(dc,r,tile);});
         return;
     }
-    const auto background=cell->kind==Kind::nav?colors.sidebar:cell->kind==Kind::bar||cell->kind==Kind::debug?colors.base:colors.card;
+    const auto background=cell->kind==Kind::nav?settingsPanel():cell->kind==Kind::bar||cell->kind==Kind::debug?colors.base:colors.card;
     ui::fill(item.hDC,item.rcItem,background);
     RECT cardBox=item.rcItem;
     InflateRect(&cardBox,-p(2),-p(2));

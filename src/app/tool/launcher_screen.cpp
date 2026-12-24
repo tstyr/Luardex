@@ -104,8 +104,10 @@ void App::positionScreen() {
     gridOffset=gridPages.page(gridOffset);
     gridLayout={}; // Of the window. Nothing here reads it.
     positionLauncherHeader();
+    // Windows would take along what the list and its tiles show, and that would be seen in the wrong places until
+    // the new content is painted. Without it the screen stays as it is until everything changes at once, below.
     SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
-        std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     while(gridButtons.size()<std::min<size_t>(gridPages.perPage(),gridMaxItems)){
         const auto tile=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|BS_OWNERDRAW|WS_TABSTOP,0,0,1,1,gridViewport,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(gridButtons.size()))),instance(),nullptr);
@@ -154,13 +156,19 @@ void App::showGridPage(int sheet) {
             }
         }else if(!(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE))continue;
         const auto bounds=show?gridPages.bounds(gridFirst+slot):RECT{0,0,1,1};
-        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
+        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOREDRAW|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
         if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
         else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
     }
     if(batch)EndDeferWindowPos(batch);
     // The focus stays on a tile that can be seen, or goes back to the field.
-    if(focus<gridButtons.size()&&focus>=visible)SetFocus(visible?gridButtons[visible-1]:find);
+    if(focus<gridButtons.size()&&focus>=visible){
+        // A button paints itself as soon as it gets the focus, here before the rest of its page.
+        const auto next=visible?gridButtons[visible-1]:nullptr;
+        if(next)SendMessageW(next,WM_SETREDRAW,FALSE,0);
+        SetFocus(next?next:find);
+        if(next)SendMessageW(next,WM_SETREDRAW,TRUE,0);
+    }
     gridBindingsDirty=false;
     // What the launcher shows first when it opens: this stays when it has closed (restLauncherIcons).
     if(gridFolders.empty()&&!appSearch&&gridOffset==0)shelfRest=shelfWants(0,gridPages.perPage());
@@ -203,7 +211,8 @@ void App::updateGridDots() {
         const auto next=sheet==gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
         if(next!=style)SetWindowLongPtrW(dot,GWL_STYLE,next);
         const auto box=screenDots.box(at);
-        SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
+            SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_SHOWWINDOW);
         InvalidateRect(dot,nullptr,FALSE);
     }
 }
@@ -327,7 +336,8 @@ void App::drawGridDot(const DRAWITEMSTRUCT& item) {
         const auto colors=palette();
         const auto bounds=item.rcItem;
         paintLauncherUnder(dc,item.hwndItem,bounds);
-        if(screenVeil)return;
+        // They stay while the pages come and go above them; those of a folder are in the picture of its card.
+        if(screenVeil&&!(screenSwap.lift&&gridFolders.empty()))return;
         const auto under=launcherUnderColor(item.hwndItem);
         const int at=static_cast<int>(item.CtlID)-gridDotId;
         const bool current=screenDots.text||at==gridOffset;
@@ -583,6 +593,7 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     backdropDc=dc;
     backdropOld=SelectObject(dc,picture.bitmap);
     if(find)InvalidateRect(find,nullptr,TRUE); // The field takes its colour from the picture.
+    recolorScreenRows();
     RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|(fade?RDW_UPDATENOW:0));
     if(!fade)return;
     GdiFlush();
@@ -1039,30 +1050,58 @@ void App::releaseGridPages(int moved,double speed) {
 
 // ---- One content that makes way for another: a folder that opens or closes, the launcher that arrives ----
 
+// The items of a row of the page that is shown, as places in gridMatches: the first, and the one after the last.
+std::pair<size_t,size_t> App::screenRowItems(int row) const {
+    const auto end=std::min(gridPages.last(gridOffset),gridMatches.size());
+    const auto first=gridPages.first(gridOffset)+static_cast<size_t>(row)*gridPages.columns;
+    return {std::min(first,end),std::min(first+gridPages.columns,end)};
+}
+
+// The picture of such a row, not to be seen until it is placed. -1 where it cannot be made.
+int App::addScreenRow(int row,const RECT& area) {
+    const int sheet=gridOffset,up=row*gridPages.cellHeight;
+    return screenStage.add(width(area),height(area),[this,sheet,row,up](HDC,DWORD* pixels,int wide,int high){
+        std::fill_n(pixels,static_cast<size_t>(wide)*high,DWORD{0});
+        if(paintScreenTiles(pixels,wide,high,sheet,{0,-up},false))return true;
+        return ui::paintTransparent(pixels,wide,high,[&](HDC dc,COLORREF){
+            const auto [first,end]=screenRowItems(row);
+            for(auto item=first;item<end;++item){
+                auto bounds=gridPages.bounds(item);
+                OffsetRect(&bounds,0,-up);
+                drawScreenContent(dc,gridMatches[item],bounds,0);
+            }
+        });
+    },{static_cast<double>(area.left),static_cast<double>(area.top+screenSwap.lift),1,1,0});
+}
+
 // The page that is about to arrive, a picture for each row. False where one of them cannot be made.
 bool App::addScreenRows() {
-    auto& swap=screenSwap;
-    const int sheet=gridOffset,tall=gridPages.cellHeight;
-    const auto held=static_cast<int>(gridPages.last(sheet)-gridPages.first(sheet));
-    for(int row=0;row*gridPages.columns<held;++row){
+    auto& rows=screenSwap.rows;
+    for(int row=0;;++row){
+        const auto [first,end]=screenRowItems(row);
+        if(first==end)return !rows.empty();
         RECT area=gridPages.grid;
-        area.top+=row*tall;area.bottom=area.top+tall;
-        const int layer=screenStage.add(width(area),height(area),[this,sheet,row,tall](HDC,DWORD* pixels,int wide,int high){
-            std::fill_n(pixels,static_cast<size_t>(wide)*high,DWORD{0});
-            if(paintScreenTiles(pixels,wide,high,sheet,{0,-row*tall},false))return true;
-            return ui::paintTransparent(pixels,wide,high,[&](HDC dc,COLORREF){
-                const auto first=gridPages.first(sheet)+static_cast<size_t>(row)*gridPages.columns;
-                for(auto item=first;item<std::min(gridPages.last(sheet),first+gridPages.columns)&&item<gridMatches.size();++item){
-                    auto bounds=gridPages.bounds(item);
-                    OffsetRect(&bounds,0,-row*tall);
-                    drawScreenContent(dc,gridMatches[item],bounds,0);
-                }
-            });
-        },{static_cast<double>(area.left),static_cast<double>(area.top+swap.lift),1,1,0});
+        area.top+=row*gridPages.cellHeight;area.bottom=area.top+gridPages.cellHeight;
+        const int layer=addScreenRow(row,area);
         if(layer<0)return false;
-        swap.rows.push_back({layer,area});
+        rows.push_back({layer,area});
     }
-    return !swap.rows.empty();
+}
+
+// The picture behind the launcher arrived while the rows are on their way. The tile of a folder takes its colour
+// from it, so the rows that have one are painted again; the next frame puts them where they were.
+void App::recolorScreenRows() {
+    auto& rows=screenSwap.rows;
+    if(!screenSwap.active||screenSwap.whole)return;
+    for(size_t row=0;row<rows.size();++row){
+        const auto [first,end]=screenRowItems(static_cast<int>(row));
+        const auto folder=[](const AppItem& item){return item.kind==AppKind::folder;};
+        if(std::none_of(gridMatches.begin()+static_cast<ptrdiff_t>(first),gridMatches.begin()+static_cast<ptrdiff_t>(end),folder))continue;
+        const int layer=addScreenRow(static_cast<int>(row),rows[row].area);
+        if(layer<0)continue; // It keeps the colour of the theme until it has arrived.
+        screenStage.remove(rows[row].layer);
+        rows[row].layer=layer;
+    }
 }
 
 // Before the change: keeps a picture of what is there, and hides the real content until the movement ends.
@@ -1088,7 +1127,6 @@ bool App::leaveScreenContent(bool keep) {
 void App::enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive) {
     if(!screenSwap.prepared)return;
     auto& swap=screenSwap;
-    swap.prepared=false;
     // What comes up from below does so row by row.
     if(arrive&&swap.lift&&!appSearch&&gridFolders.empty()&&!gridMatches.empty()){
         if(!addScreenRows()){endScreenSwap(true);return;}
@@ -1104,6 +1142,7 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     swap.focus=focus.value_or(POINT{width(whole)/2,height(whole)/2});
     swap.duration=std::max(1,duration);
     swap.clock.start(std::chrono::steady_clock::now());
+    swap.prepared=false;
     swap.active=true;
     screenVeil=true;
     if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
@@ -1114,7 +1153,7 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
 }
 
 bool App::placeScreenSwap(double progress) {
-    const auto& swap=screenSwap;
+    auto& swap=screenSwap;
     const double moved=ui::motion::settle(progress),shown=ui::ease(std::min(1.,progress*1.7));
     const auto pose=[&](const RECT& area,double scale,double opacity){
         ui::MotionStage::Pose pose{static_cast<double>(area.left),static_cast<double>(area.top),scale,scale,opacity};
@@ -1122,20 +1161,24 @@ bool App::placeScreenSwap(double progress) {
         pose.anchorY=std::clamp(static_cast<double>(swap.focus.y-area.top)/std::max(1,static_cast<int>(height(area))),0.,1.);
         return pose;
     };
-    if(swap.out>=0){
-        auto leaving=pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown);
-        // Down as it came up: slowly at first, and it is gone before it has gone far.
-        leaving.y+=swap.lift*progress*progress;
-        if(!screenStage.place(swap.out,leaving))return false;
-    }
+    if(swap.out>=0&&!screenStage.place(swap.out,pose(swap.outArea,std::lerp(1.,swap.outScale,moved),1-shown)))return false;
     if(swap.in>=0&&!screenStage.place(swap.in,pose(swap.inArea,std::lerp(swap.inScale,1.,moved),shown)))return false;
     const int count=static_cast<int>(swap.rows.size());
     for(int row=0;row<count;++row){
-        const auto& [layer,area]=swap.rows[static_cast<size_t>(row)];
-        const double own=ui::motion::rowProgress(progress,row,count,static_cast<double>(ui::motion::showRow)/swap.duration);
-        ui::MotionStage::Pose at{static_cast<double>(area.left),area.top+swap.lift*(1-ui::ease(own)),1,1,
-            ui::ease(std::min(1.,own*1.8))};
-        if(!screenStage.place(layer,at))return false;
+        auto& it=swap.rows[static_cast<size_t>(row)];
+        if(swap.leaving){
+            // Down as it came up: slowly at first, and it is gone before it has gone far.
+            it.lift=it.liftFrom+swap.lift*progress*progress;
+            it.shown=it.shownFrom*(1-shown);
+        }else if(swap.turned){
+            it.lift=it.liftFrom*(1-moved);
+            it.shown=std::lerp(it.shownFrom,1.,shown);
+        }else{
+            const double own=ui::motion::rowProgress(progress,row,count,static_cast<double>(ui::motion::showRow)/swap.duration);
+            it.lift=swap.lift*(1-ui::ease(own));
+            it.shown=ui::ease(std::min(1.,own*1.8));
+        }
+        if(!screenStage.place(it.layer,{static_cast<double>(it.area.left),it.area.top+it.lift,1,1,it.shown}))return false;
     }
     return true;
 }
@@ -1194,11 +1237,25 @@ void App::stopScreenMotion(bool repaint) {
 // The launcher arrives: the rows of its page come up from below, one after the other, while the window fades in
 // around them. When it leaves, the page sinks and nothing takes its place.
 void App::startScreenShow() {
+    auto& swap=screenSwap;
+    const int lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
+    const int duration=toolClosing?ui::motion::stageOut:ui::motion::show;
+    if(swap.active&&!swap.rows.empty()){
+        // Closed while it arrives, or asked for again while it leaves: it turns round where it is.
+        for(auto& row:swap.rows){row.liftFrom=row.lift;row.shownFrom=row.shown;}
+        swap.leaving=toolClosing;swap.turned=true;
+        swap.lift=lift;swap.duration=duration;
+        swap.clock.start(std::chrono::steady_clock::now());
+        return;
+    }
     stopScreenMotion(false);
     if(!leaveScreenContent(toolClosing))return;
-    screenSwap.lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
-    if(toolClosing)enterScreenContent(1,1,std::nullopt,ui::motion::stageOut,false);
-    else enterScreenContent(1,1,std::nullopt,ui::motion::show);
+    swap.lift=lift;swap.leaving=toolClosing;
+    if(swap.out>=0){
+        swap.rows.push_back({std::exchange(swap.out,-1),swap.outArea,0,1,0,1});
+        swap.whole=true;
+    }
+    enterScreenContent(1,1,std::nullopt,duration,!toolClosing);
 }
 
 // ---- Input ----

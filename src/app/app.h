@@ -857,10 +857,12 @@ private:
     void dragGridPages(int moved);
     void releaseGridPages(int moved,double speed);
     struct ScreenSwap {
-        // The launcher that opens: every row of its page has a picture of its own.
-        struct Row { int layer; RECT area; };
+        // The launcher that opens has a picture for every row of its page, the one that closes a single one.
+        // lift: how far below its place it is; shown: how much of it can be seen. from: where it turned round.
+        struct Row { int layer; RECT area; double lift{},shown{},liftFrom{},shownFrom{}; };
         std::vector<Row> rows;
         int lift{}; // How far below its place the content starts, or ends when it leaves.
+        bool leaving{},turned{},whole{}; // turned: it comes back from where it was. whole: one picture.
         bool prepared{},active{};
         int out{-1},in{-1};
         RECT outArea{},inArea{};
@@ -870,7 +872,10 @@ private:
         ui::motion::Clock clock;
     } screenSwap;
     bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
+    std::pair<size_t,size_t> screenRowItems(int row) const;
+    int addScreenRow(int row,const RECT& area);
     bool addScreenRows();
+    void recolorScreenRows();
     bool leaveScreenContent(bool picture=true);
     void enterScreenContent(double outScale,double inScale,std::optional<POINT> focus,int duration,bool arrive=true);
     bool placeScreenSwap(double progress);
