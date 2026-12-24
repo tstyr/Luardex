@@ -519,7 +519,7 @@ if(BUILD_TESTING)
   target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
-      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin)
+      LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin)
     list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
     add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()
