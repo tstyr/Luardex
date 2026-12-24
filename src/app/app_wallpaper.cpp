@@ -18,6 +18,14 @@ void App::refreshWallpaperTint() {
     if(tinted!=wallpaperTint){wallpaperTint=tinted;material();}
 }
 
+void App::videoClosed() {
+    KillTimer(bar,frameTimer);
+    if(!wallpaper->deviceLost())return;
+    // The periodic check opens it again on the device that comes back.
+    if(videoLosses.reopen(ticks()))videoRetries=3;
+    else log(L"Wallpaper stays closed; the GPU device was lost too often");
+}
+
 void App::startVideo(const std::wstring& path) {
     if (!wallpaper) return;
     video=path;

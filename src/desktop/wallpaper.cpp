@@ -85,7 +85,7 @@ void DesktopHost::inspect() {
     }
 }
 bool Wallpaper::open(const std::wstring& path, RECT monitor) {
-    close();
+    close(); deviceLost_ = false;
     auto fail = [&](const wchar_t* context, HRESULT result) {
         status_ = std::wstring(context) + L" " + errorHex(result);
         log(L"Wallpaper " + status_); close(); return false;
@@ -190,6 +190,7 @@ bool Wallpaper::event(UINT event, DWORD) {
     if (event == MF_MEDIA_ENGINE_EVENT_ERROR) {
         ComPtr<IMFMediaError> error; engine_->GetError(&error);
         const HRESULT hr = error ? error->GetExtendedErrorCode() : E_FAIL;
+        deviceLost_ = FAILED(device_->GetDeviceRemovedReason());
         status_ = L"動画を再生できません " + errorHex(hr);
         log(L"Wallpaper decode failure " + errorHex(hr));
         close(); return false;
@@ -244,7 +245,7 @@ void Wallpaper::render() {
     } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
         FAILED(device_->GetDeviceRemovedReason())) { // The error may name the call that failed, not the loss.
         status_ = L"GPU デバイスが切断されました " + errorHex(hr);
-        log(L"Wallpaper device lost " + errorHex(hr)); close();
+        log(L"Wallpaper device lost " + errorHex(hr)); close(); deviceLost_ = true;
     } else if (!failed_) {
         failed_ = true; // Once: the next frame may work, and there are many each second.
         log(L"Wallpaper frame failed " + errorHex(hr));

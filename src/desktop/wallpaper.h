@@ -27,13 +27,15 @@ public:
     bool event(UINT event, DWORD detail);
     bool matches(HWND child) const { return child_ && child_ == child; }
     bool active() const { return child_ != nullptr; }
+    // The player closed because the GPU device went away, not because of the file. Until the next open().
+    bool deviceLost() const { return deviceLost_; }
     bool paused() const { return paused_; }
     bool loaded() const { return loaded_; }
     std::wstring status() const { return status_; }
     static HRESULT staticImage(const std::wstring& path, HMONITOR monitor);
 private:
     HWND owner_{}, child_{}, parent_{};
-    bool started_{}, loaded_{}, failed_{}, paused_{true};
+    bool started_{}, loaded_{}, failed_{}, paused_{true}, deviceLost_{};
     ULONGLONG resumeAt_{}, frames_{};
     std::wstring status_;
     ComPtr<ID3D11Device> device_;
