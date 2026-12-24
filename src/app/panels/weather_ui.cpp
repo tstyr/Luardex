@@ -5,7 +5,7 @@
 
 namespace dx {
 namespace {
-constexpr int weatherHoursTop=151,weatherHoursBottom=249;
+constexpr int weatherHoursTop=151,weatherHoursBottom=257;
 
 std::wstring weatherValue(std::optional<int> value,const wchar_t* unit) {
     return value?std::to_wstring(*value)+unit:L"—";
@@ -36,7 +36,7 @@ std::wstring_view weatherMessage(const Forecast& forecast,const std::wstring& ci
 }
 
 int App::weatherY(int position,int panelHeight) const {
-    constexpr int top=130,bottom=411,span=bottom-top;
+    constexpr int top=130,bottom=419,span=bottom-top;
     if(position<=top)return p(position);
     const int available=std::clamp(panelHeight-p(weatherPanelHeight-span),1,p(span));
     return p(top)+MulDiv(position-top,available,span);
@@ -249,37 +249,37 @@ void App::drawWeather(HDC dc,RECT area) {
             ui::card(dc,tile,std::max(p(4),stripRadius-tileInset),
                 contrast?c.base:ui::mix(c.raised,c.accent,.13),contrast?c.text:CLR_INVALID);
         }
-        label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,165,183,smallFont,hour?c.quiet:c.text,DT_CENTER);
-        condition(reading.code,reading.daylight,(x+r)/2,181,25);
-        label(weatherValue(reading.temperature,L"°"),x,r,202,221,bold,c.text,DT_CENTER);
-        rainLabel(reading.rain,x,r,219,237);
+        label(hour?std::wstring_view(forecast.hours[hour-1].time):L"現在",x,r,163,181,smallFont,hour?c.quiet:c.text,DT_CENTER);
+        condition(reading.code,reading.daylight,(x+r)/2,182,25);
+        label(weatherValue(reading.temperature,L"°"),x,r,209,228,bold,c.text,DT_CENTER);
+        rainLabel(reading.rain,x,r,227,245);
     }
     if(clip)RestoreDC(dc,clip);
     if(hoursOnly)return;
 
     const int headingLeft=row.left+inset+tileGap;
-    label(L"週間",headingLeft,right,260,283,bold,c.text);
-    if(!dayCount)label(L"週間予報を取得できませんでした。",headingLeft,right,291,317,smallFont,c.quiet);
+    label(L"週間",headingLeft,right,268,291,bold,c.text);
+    if(!dayCount)label(L"週間予報を取得できませんでした。",headingLeft,right,299,325,smallFont,c.quiet);
     std::array<WeatherChartSample,7> samples{};
     const bool showDates=right-left>=p(380);
     for(int i=0;i<dayCount;++i){
         const auto& day=forecast.days[i];
         const int x=left+width(row)*i/dayCount,r=left+width(row)*(i+1)/dayCount,center=(x+r)/2;
-        label(weatherDayName(forecast,i),x,r,285,304,smallFont,i==0&&hasToday?c.accent:c.text,DT_CENTER);
+        label(weatherDayName(forecast,i),x,r,293,312,smallFont,i==0&&hasToday?c.accent:c.text,DT_CENTER);
         if(showDates){
             auto date=day.date.substr(5);
             date[2]=L'/';
-            label(date,x,r,303,317,smallFont,c.quiet,DT_CENTER);
+            label(date,x,r,311,325,smallFont,c.quiet,DT_CENTER);
         }
-        condition(day.code,true,center,318,24);
-        label(weatherValue(day.high,L"°"),x,r,342,362,bold,warm,DT_CENTER);
-        label(weatherValue(day.low,L"°"),x,r,386,405,bold,cool,DT_CENTER);
-        rainLabel(day.rain,x,r,405,422);
+        condition(day.code,true,center,326,24);
+        label(weatherValue(day.high,L"°"),x,r,350,370,bold,warm,DT_CENTER);
+        label(weatherValue(day.low,L"°"),x,r,394,413,bold,cool,DT_CENTER);
+        rainLabel(day.rain,x,r,413,430);
         samples[i]={center,day.high,day.low};
     }
     if(dayCount){
         if(!weatherChart)weatherChart=std::make_unique<WeatherChart>();
-        weatherChart->draw(dc,samples,y(363),y(386),p(10)/4.f,warm,cool,c.base,contrast);
+        weatherChart->draw(dc,samples,y(371),y(394),p(10)/4.f,warm,cool,c.base,contrast);
     }
 
     const auto updated=(forecast.stale?L"前回 ":L"更新 ")+forecast.updated;
@@ -287,7 +287,7 @@ void App::drawWeather(HDC dc,RECT area) {
     if(right-left>=p(375)){
         ui::label(dc,updated,{left+p(99),footer,right-p(110),footer+p(26)},smallFont,c.quiet,
             DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
-    }else label(updated,left+p(56),right-p(4),260,283,smallFont,c.quiet,DT_RIGHT);
+    }else label(updated,left+p(56),right-p(4),268,291,smallFont,c.quiet,DT_RIGHT);
 }
 
 void App::drawWeatherButton(const ButtonPaint& paint) {
