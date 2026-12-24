@@ -50,6 +50,8 @@ void checkKinds() {
     ShowWindow(top, SW_SHOWMINNOACTIVE);
     require(!tracker.concerns(EVENT_OBJECT_NAMECHANGE, top), "the title of a minimized window was used");
     require(!tracker.concerns(EVENT_OBJECT_LOCATIONCHANGE, hidden), "a window behind the front one moved");
+    if (const HWND front = GetForegroundWindow())
+        require(tracker.concerns(EVENT_OBJECT_LOCATIONCHANGE, front) || front != GetForegroundWindow(), "the front window moved");
     DestroyWindow(top);
     require(tracker.concerns(EVENT_OBJECT_HIDE, top), "the end of a window was missed");
     DestroyWindow(tip); DestroyWindow(hidden);

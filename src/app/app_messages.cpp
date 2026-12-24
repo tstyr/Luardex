@@ -2,13 +2,19 @@
 
 namespace dx {
 namespace {
-// Milliseconds since Windows created this process.
-ULONGLONG processAge() {
+// Milliseconds since Windows created this process. None if the clock was set back since.
+std::optional<ULONGLONG> processAge() {
     FILETIME created{},exit{},kernel{},user{},now{};
-    if(!GetProcessTimes(GetCurrentProcess(),&created,&exit,&kernel,&user))return 0;
+    if(!GetProcessTimes(GetCurrentProcess(),&created,&exit,&kernel,&user))return {};
     GetSystemTimePreciseAsFileTime(&now);
     const auto value=[](const FILETIME& time){return (static_cast<ULONGLONG>(time.dwHighDateTime)<<32)|time.dwLowDateTime;};
-    return value(now)>value(created)?(value(now)-value(created))/10000:0;
+    if(value(now)<=value(created))return {};
+    return (value(now)-value(created))/10000;
+}
+// Milliseconds since the last key or movement of the pointer.
+ULONGLONG inputRest() {
+    LASTINPUTINFO last{sizeof(last)};
+    return GetLastInputInfo(&last)?GetTickCount()-last.dwTime:0;
 }
 }
 void App::serviceChanged(WPARAM reason) {
@@ -147,7 +153,7 @@ void App::timer(UINT_PTR id) {
         }
         static unsigned counter{};
         if(++counter%5==0){
-            reconnect();refreshWindows();
+            reconnect();refreshWindows();sendPluginApps();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
             if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
@@ -179,8 +185,9 @@ void App::timer(UINT_PTR id) {
             pressingDockPreview();
         if(interacting)dockUi.insideAt=now;
         if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
-            if(!dockUi.edgeSince)dockUi.edgeSince=now;
-            if(now-dockUi.edgeSince>=120&&!dockUi.forced){dockUi.forced=true;dockUi.insideAt=now;refreshDockVisibility();}
+            // The pointer rests here since the last input, which the slower look may have missed.
+            if(!dockUi.edgeSince)dockUi.edgeSince=now-std::min(inputRest(),dockEdgeHold);
+            if(now-dockUi.edgeSince>=dockEdgeHold&&!dockUi.forced){dockUi.forced=true;dockUi.insideAt=now;refreshDockVisibility();}
         }else dockUi.edgeSince=0;
         if(dockUi.forced&&!interacting&&dockPeekExpired(now,dockUi.insideAt,dockUi.visibleUntil)){
             dockUi.forced=false;refreshDockVisibility();
@@ -203,9 +210,8 @@ void App::timer(UINT_PTR id) {
                     setPanel(Panel::closed);
             }
         }
-        LASTINPUTINFO last{sizeof(last)};
         const bool watching=panel!=Panel::closed||requestedPanel!=Panel::closed||dockUi.forced||dockUi.edgeSince;
-        const auto pace=dockEdgeInterval(watching,GetLastInputInfo(&last)?GetTickCount()-last.dwTime:0);
+        const auto pace=dockEdgeInterval(watching,inputRest());
         if(dockUi.edgePace&&pace!=dockUi.edgePace)SetTimer(bar,edgeTimer,dockUi.edgePace=pace,nullptr);
         break;
     }
@@ -805,8 +811,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
     case startedDue:
-        // From before the program loaded to the first message that it handles: only now does it answer.
-        if(hwnd==bar)log(L"Input answered "+std::to_wstring(processAge())+L" ms after the process started");
+        // From before the program loaded to the first message after init(): only now does it answer.
+        if(hwnd==bar)if(const auto age=processAge())log(L"Input answered "+std::to_wstring(*age)+L" ms after the process started");
         return 0;
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
