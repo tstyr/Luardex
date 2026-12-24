@@ -353,6 +353,7 @@ private:
         POINT dragOrigin{};
         bool dragActive{};
         ULONGLONG edgeSince{},insideAt{},visibleUntil{};
+        UINT edgePace{}; // Of edgeTimer; 0 while it does not run.
         bool shown{},overlap{},forced{},menuOpen{};
     } dockUi;
     HWND dockForeground{};

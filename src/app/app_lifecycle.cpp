@@ -79,6 +79,7 @@ void App::init() {
     if(showSettings)showTool(Tool::settings);
     if(!initialRoute.empty())openRoute(routeNumber(initialRoute));
     initialized=true;
+    PostMessageW(bar,startedDue,0,0);
     // Posted, so that the signal also shows that the message loop runs.
     if(!healthToken.empty())PostMessageW(bar,healthDue,0,0);
     scheduleUpdateCheck();

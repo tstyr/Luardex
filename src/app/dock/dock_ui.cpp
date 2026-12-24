@@ -277,8 +277,8 @@ void App::refreshDockVisibility() {
         log(show?L"Dock shown":L"Dock hidden");
     }
     if(!full&&((dockUi.overlap&&!cfg.dockAlways)||panel!=Panel::closed))
-        SetTimer(bar,edgeTimer,60,nullptr);
-    else {KillTimer(bar,edgeTimer);dockUi.edgeSince=0;dockUi.forced=false;}
+        SetTimer(bar,edgeTimer,dockUi.edgePace=dockEdgePace,nullptr);
+    else {KillTimer(bar,edgeTimer);dockUi.edgePace=0;dockUi.edgeSince=0;dockUi.forced=false;}
     updateDockSpace();
     layoutDockIndicator();
 }

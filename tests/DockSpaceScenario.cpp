@@ -169,6 +169,9 @@ void checkGeometry() {
 }
 
 void checkDismissal() {
+    require(dockEdgeInterval(false,999) == dockEdgePace && dockEdgeInterval(true,3600000) == dockEdgePace,
+        "a hand on the pointer or something open needs the full pace");
+    require(dockEdgeInterval(false,1000) == dockEdgeRestPace, "a pointer at rest should be looked at less often");
     require(!dockPeekExpired(1149,1000,0), "brief pointer movement must not dismiss the Dock");
     require(dockPeekExpired(1150,1000,0), "an ordinary peek should dismiss after 150 ms");
     require(!dockPeekExpired(5199,1000,5200), "an explicitly opened Dock keeps its available hold time");

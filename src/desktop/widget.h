@@ -23,6 +23,7 @@ private:
     UINT dpi_{96};
     RECT display_{};
     WidgetState state_;
+    std::wstring clock_, date_; // As shown.
     static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     void paint(HWND hwnd);
 };

@@ -3,10 +3,20 @@
 namespace dx {
 namespace {
 HWND eventTarget{};
+const WindowTracker* eventTracker{};
 void CALLBACK trackEvent(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG object, LONG child, DWORD, DWORD) {
     if (!eventTarget || !hwnd || child != CHILDID_SELF || object != OBJID_WINDOW) return;
-    if (event == EVENT_OBJECT_LOCATIONCHANGE && hwnd != GetForegroundWindow()) return;
-    PostMessageW(eventTarget, WM_TRACK, 0, 0);
+    if (eventTracker->concerns(event, hwnd)) PostMessageW(eventTarget, WM_TRACK, 0, 0);
+}
+// A window a person could switch to, whatever its title. Asks nothing of the program that owns it.
+bool switchable(HWND window) {
+    const auto styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    return !(styles & WS_EX_TOOLWINDOW) && (!GetWindow(window, GW_OWNER) || (styles & WS_EX_APPWINDOW));
+}
+bool cloaked(HWND window) {
+    DWORD state{};
+    DwmGetWindowAttribute(window, DWMWA_CLOAKED, &state, sizeof(state));
+    return state != 0;
 }
 bool frameBounds(HWND window, RECT& result) {
     return SUCCEEDED(DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &result, sizeof(result))) ||
@@ -18,7 +28,7 @@ bool nearMonitor(RECT window, RECT screen) {
 }
 }
 void WindowTracker::start(HWND target) {
-    eventTarget = target;
+    eventTarget = target; eventTracker = this;
     CoCreateInstance(CLSID_VirtualDesktopManager, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&desktops_));
     constexpr DWORD relevant[]{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND,
         EVENT_SYSTEM_MOVESIZEEND, EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE,
@@ -31,7 +41,17 @@ void WindowTracker::start(HWND target) {
 }
 void WindowTracker::stop() {
     for (auto hook : hooks_) UnhookWinEvent(hook);
-    hooks_.clear(); eventTarget = nullptr; desktops_.Reset();
+    hooks_.clear(); eventTarget = nullptr; eventTracker = nullptr; desktops_.Reset();
+}
+bool WindowTracker::concerns(DWORD event, HWND window) const {
+    // A window that is gone has no style any more: its end is passed on.
+    if (GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD) return false;
+    if (event == EVENT_OBJECT_LOCATIONCHANGE) return window == GetForegroundWindow();
+    if (event != EVENT_OBJECT_NAMECHANGE) return true;
+    // Some programs write their progress into the title many times a second. All that counts here is whether
+    // there is one, so a listed window has nothing new to say, and one that cannot be listed never has.
+    return std::none_of(entries_.begin(), entries_.end(), [&](const auto& entry) { return entry.hwnd == window; }) &&
+        IsWindowVisible(window) && !IsIconic(window) && switchable(window) && !cloaked(window);
 }
 std::vector<std::wstring> WindowTracker::programs() const {
     struct Search { const WindowTracker& self; std::vector<std::wstring> paths; } search{*this,{}};
@@ -42,13 +62,10 @@ std::vector<std::wstring> WindowTracker::programs() const {
         if (!pid || pid == GetCurrentProcessId()) return TRUE;
         const auto name = windowClassName(window);
         if (name == L"Progman" || name == L"WorkerW" || name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd") return TRUE;
-        LONG_PTR styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        if ((styles & WS_EX_TOOLWINDOW) || (GetWindow(window, GW_OWNER) && !(styles & WS_EX_APPWINDOW))) return TRUE;
+        if (!switchable(window)) return TRUE;
         // Cloaked and on this desktop is a window Windows keeps without showing it.
-        DWORD cloaked{};
-        DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
         BOOL current = TRUE;
-        if (cloaked && (!search.self.desktops_ ||
+        if (cloaked(window) && (!search.self.desktops_ ||
             FAILED(search.self.desktops_->IsWindowOnCurrentVirtualDesktop(window, &current)) || current)) return TRUE;
         search.paths.push_back(processPath(window));
         return TRUE;
@@ -64,11 +81,7 @@ void WindowTracker::refresh() {
         if (!pid || pid == GetCurrentProcessId()) return TRUE;
         const auto name = windowClassName(window);
         if (name == L"Progman" || name == L"WorkerW" || name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd") return TRUE;
-        LONG_PTR styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
-        if ((styles & WS_EX_TOOLWINDOW) || (GetWindow(window, GW_OWNER) && !(styles & WS_EX_APPWINDOW))) return TRUE;
-        DWORD cloaked{};
-        DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked));
-        if (cloaked) return TRUE;
+        if (!switchable(window) || cloaked(window)) return TRUE;
         BOOL current = TRUE;
         if (self.desktops_ && SUCCEEDED(self.desktops_->IsWindowOnCurrentVirtualDesktop(window, &current)) && !current) return TRUE;
         auto title = windowText(window);

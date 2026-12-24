@@ -1,6 +1,16 @@
 #include "app/app.h"
 
 namespace dx {
+namespace {
+// Milliseconds since Windows created this process.
+ULONGLONG processAge() {
+    FILETIME created{},exit{},kernel{},user{},now{};
+    if(!GetProcessTimes(GetCurrentProcess(),&created,&exit,&kernel,&user))return 0;
+    GetSystemTimePreciseAsFileTime(&now);
+    const auto value=[](const FILETIME& time){return (static_cast<ULONGLONG>(time.dwHighDateTime)<<32)|time.dwLowDateTime;};
+    return value(now)>value(created)?(value(now)-value(created))/10000:0;
+}
+}
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
         forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
@@ -193,6 +203,10 @@ void App::timer(UINT_PTR id) {
                     setPanel(Panel::closed);
             }
         }
+        LASTINPUTINFO last{sizeof(last)};
+        const bool watching=panel!=Panel::closed||requestedPanel!=Panel::closed||dockUi.forced||dockUi.edgeSince;
+        const auto pace=dockEdgeInterval(watching,GetLastInputInfo(&last)?GetTickCount()-last.dwTime:0);
+        if(dockUi.edgePace&&pace!=dockUi.edgePace)SetTimer(bar,edgeTimer,dockUi.edgePace=pace,nullptr);
         break;
     }
     case updateTimer:pollUpdater();break;
@@ -784,6 +798,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto result=handleHorizontalScroll(hwnd,w,l))return *result;
         break;
     case imeStatusReady:if(hwnd==bar&&!exiting)applyImeIndicator();return 0;
+    case startedDue:
+        // From before the program loaded to the first message that it handles: only now does it answer.
+        if(hwnd==bar)log(L"Input answered "+std::to_wstring(processAge())+L" ms after the process started");
+        return 0;
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
