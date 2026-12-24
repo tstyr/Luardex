@@ -77,6 +77,7 @@ void App::fitLauncher() {
 }
 
 void App::showTool(Tool type) {
+    const auto began=std::chrono::steady_clock::now();
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
@@ -179,10 +180,19 @@ void App::showTool(Tool type) {
         toolStart=ticks();
     }
     if(launcher){
+        awaitBackdrop();
         // Painted while still transparent, so that the fade starts from a complete launcher and none of it
         // passes during the painting.
         RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         GdiFlush();
+        if(type==Tool::apps&&dataProfile()==DataProfile::development){
+            // For checks on other computers: a launcher that opens again has nothing left to load.
+            const auto took=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-began).count();
+            size_t loading{};
+            {std::lock_guard lock(index.mutex);loading=index.pending.size();}
+            log(L"Launcher opened in "+std::to_wstring(took)+L" ms, icons to load "+std::to_wstring(loading)+
+                (backdropPicture.bitmap?L", backdrop ready":backdropAsked?L", backdrop late":L", no backdrop"));
+        }
         if(gridMotionEnabled())startLauncherMotion();
         else finishLauncherMotion();
     }

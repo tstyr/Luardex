@@ -58,7 +58,7 @@ set_target_properties(DesktopExtension PROPERTIES OUTPUT_NAME Luardex)
 target_link_libraries(DesktopExtension PRIVATE
   user32 shell32 shlwapi dwmapi ole32 oleaut32 uuid gdi32 gdiplus comctl32
   comdlg32 imm32 advapi32 propsys windowsapp runtimeobject d3d11 dxgi mf mfplat mfuuid
-  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version)
+  urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version cabinet)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
 luardex_use_precompiled(DesktopExtension)
@@ -218,7 +218,7 @@ if(BUILD_TESTING)
   target_compile_definitions(IconImageScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(IconImageScenario PRIVATE /W4 /utf-8 /EHsc)
   set_property(TARGET IconImageScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(IconImageScenario PRIVATE user32 shell32 ole32 uuid gdi32 gdiplus comctl32 windowscodecs)
+  target_link_libraries(IconImageScenario PRIVATE user32 shell32 ole32 uuid gdi32 gdiplus comctl32 windowscodecs cabinet)
   add_test(NAME icon-image COMMAND IconImageScenario)
   set_tests_properties(icon-image PROPERTIES TIMEOUT 30)
 

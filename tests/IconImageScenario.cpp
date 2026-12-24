@@ -161,39 +161,87 @@ int main() {
             (across>>24)<100||(across>>24)>160||(across&255)>(across>>24))++failures;
         if(dx::DockImages::reduced(plain,128).pixels||dx::DockImages::reduced(plain,400).pixels||dx::DockImages::reduced({},64).pixels)++failures;
 
-        // The icons of the pages: each at the size it is wanted, within a budget, and little of them at rest.
+        // The icons of the pages: each at the size it is wanted, within a budget, and packed at rest.
         using dx::launcher::IconShelf;
         IconShelf shelf;
+        const auto check=[&](bool holds,const char* what){if(!holds){++failures;std::fprintf(stderr,"shelf: %s\n",what);}};
         const auto large=std::make_shared<const dx::DockImages::Image>(make(128,128,[](int,int){return 0xFF336699u;}));
         const auto blank=std::make_shared<const dx::DockImages::Image>();
-        const size_t one=72*72*4,budget=3*one;
+        const size_t one=72*72*4,budget=3*one,plenty=size_t{1}<<24;
         shelf.put(L"a",large,72,budget);
-        if(shelf.count()!=1||shelf.bytes()!=one||shelf.side(L"a")!=72||!shelf.find(L"a")||dx::width(shelf.find(L"a")->visible)!=72)++failures;
-        shelf.put(L"a",large,20,budget); // Wanted smaller as well: the larger one serves.
-        if(shelf.side(L"a")!=72||shelf.bytes()!=one)++failures;
-        shelf.put(L"none",blank,72,budget); // Asked for and not there: remembered, without bytes.
-        if(shelf.side(L"none")!=72||!shelf.find(L"none")||shelf.find(L"none")->pixels||shelf.bytes()!=one)++failures;
+        check(shelf.count()==1&&shelf.bytes()==one&&shelf.side(L"a")==72&&shelf.find(L"a")&&dx::width(shelf.find(L"a")->visible)==72,"one icon at its size");
+        shelf.put(L"a",large,20,budget);
+        check(shelf.side(L"a")==72&&shelf.bytes()==one,"wanted smaller as well, the larger one serves");
+        shelf.put(L"none",blank,72,budget);
+        check(shelf.side(L"none")==72&&shelf.find(L"none")&&!shelf.find(L"none")->pixels&&shelf.bytes()==one,"an icon that is not there is remembered, without bytes");
+        shelf.put(L"a",blank,128,budget);
+        check(shelf.side(L"a")==72&&shelf.find(L"a")->pixels,"a failure does not replace an icon that is there");
         shelf.put(L"b",large,72,budget);
         shelf.put(L"c",large,72,budget);
-        shelf.find(L"a"); // Used: the next one that has to go is b.
+        shelf.find(L"a"); // Used: the next one that makes way is b.
+        check(!shelf.packedBytes(),"nothing is packed while there is room");
         shelf.put(L"d",large,72,budget);
-        if(shelf.bytes()>budget||!shelf.side(L"a")||shelf.side(L"b")||!shelf.side(L"c")||!shelf.side(L"d"))++failures;
-        shelf.put(L"huge",large,128,one); // More than the budget alone: it stays, the others go.
-        if(shelf.side(L"huge")!=128||shelf.bytes()!=128*128*4)++failures;
+        check(shelf.packedBytes()&&shelf.bytes()-shelf.packedBytes()==budget,"an icon that makes way is packed");
+        check(shelf.side(L"a")&&shelf.side(L"b")&&shelf.side(L"c")&&shelf.side(L"d"),"and none has to be loaded again");
+        shelf.put(L"huge",large,128,one);
+        check(shelf.side(L"huge")==128&&shelf.bytes()-shelf.packedBytes()==128*128*4,"more than the budget alone stays, the others make way");
+
+        // Pictures that are not alike, as icons are: each comes back from being packed as it was.
+        const auto drawn=[&](unsigned seed){return std::make_shared<const dx::DockImages::Image>(make(108,96,[=](int x,int y){
+            const DWORD alpha=x<12||x>=96||y<8?0u:255u,part=alpha?(x/12*seed*7+y)&255:0;
+            return alpha<<24|part<<16|(part/2)<<8|alpha;
+        }));};
         shelf.clear();
-        for(const wchar_t* name:{L"a",L"b",L"c",L"d"})shelf.put(name,large,72,size_t{1}<<24);
-        // At rest: a on a tile, b inside a folder and on a tile, c inside a folder only, d not on the first page.
-        shelf.keep({{L"a",72},{L"b",20},{L"b",72},{L"c",20},{L"missing",72}});
-        std::printf("shelf at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
-        if(shelf.count()!=3||shelf.side(L"a")!=72||shelf.side(L"b")!=72||shelf.side(L"c")!=20||shelf.side(L"d")||
-            shelf.bytes()!=2*one+20*20*4||dx::width(shelf.find(L"c")->visible)!=20)++failures;
-        shelf.put(L"c",large,72,size_t{1}<<24); // Its folder is opened: the icon comes back at the size of a tile.
-        if(shelf.side(L"c")!=72||dx::width(shelf.find(L"c")->visible)!=72)++failures;
-        // One that could not be loaded does not stay at rest, also on the first page: it is asked for again.
-        shelf.put(L"none",blank,72,size_t{1}<<24);
-        const auto before=shelf.bytes();
-        shelf.keep({{L"a",72},{L"none",72}});
-        if(shelf.count()!=1||shelf.side(L"none")||shelf.find(L"none")||!shelf.side(L"a")||shelf.bytes()>=before)++failures;
+        check(!shelf.count()&&!shelf.bytes(),"cleared");
+        std::vector<IconShelf::Picture> pictures;
+        std::vector<std::wstring> names;
+        for(unsigned at=0;at<60;++at){
+            pictures.push_back(drawn(at+1));names.push_back(L"icon"+std::to_wstring(at));
+            shelf.put(names.back(),pictures.back(),108,plenty);
+        }
+        shelf.put(L"none",blank,108,plenty);
+        const auto open=shelf.bytes();
+        int parts=1;
+        while(!shelf.rest({{L"icon0",108},{L"none",108},{L"missing",108}},plenty,24)&&parts<20)++parts;
+        std::printf("shelf at rest: %zu icons, %zu bytes of %zu, in %d parts\n",shelf.count(),shelf.bytes(),open,parts);
+        check(parts==3,"packed a part at a time");
+        check(shelf.count()==60&&shelf.bytes()==shelf.packedBytes()&&shelf.bytes()<open/2,"at rest every icon is there, packed");
+        check(!shelf.side(L"none")&&!shelf.find(L"none"),"one that could not be loaded is asked for again");
+        for(size_t at=0;at<names.size();++at){
+            const auto* back=shelf.find(names[at]);
+            check(shelf.side(names[at])==108&&back&&apart(*back,*pictures[at])==0,"an icon comes back as it was");
+        }
+        const auto packed=shelf.packedBytes();
+        check(shelf.bytes()==open+packed,"opened again, both forms are there");
+        check(shelf.rest({},plenty)&&shelf.packedBytes()==packed&&shelf.bytes()==packed,"packed once and not at every closing");
+        shelf.put(names[1],large,128,plenty);
+        check(shelf.side(names[1])==128&&dx::width(shelf.find(names[1])->visible)==128&&shelf.packedBytes()<packed,"a larger one replaces the packed one");
+
+        // Noise cannot be packed smaller. The store keeps its limit, and what the launcher shows first goes last.
+        const auto noise=[&](unsigned seed){return std::make_shared<const dx::DockImages::Image>(make(72,72,[state=seed*2654435761u+1](int,int)mutable{
+            state^=state<<13;state^=state>>17;state^=state<<5;return static_cast<DWORD>(state);
+        }));};
+        shelf.clear();
+        for(unsigned at=0;at<20;++at)shelf.put(names[at],noise(at+1),72,plenty);
+        const size_t room=12*one; // A third of it for packed ones: three, as they take a little more than before.
+        check(shelf.rest({{names[2],72},{names[5],72}},room),"all at once where nothing limits it");
+        std::printf("noise at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
+        check(shelf.bytes()<=room/IconShelf::packedShare&&shelf.count()==3&&shelf.side(names[2])&&shelf.side(names[5]),"the limit at rest");
+        // A search has shown files, after the pages: closed, they go. The first page stays when more come after it.
+        shelf.clear();
+        for(unsigned at=0;at<20;++at)shelf.put(names[at],noise(at+1),72,plenty);
+        for(unsigned at=0;at<20;++at)shelf.put(L"file"+std::to_wstring(at),noise(at+30),72,plenty);
+        const std::vector<IconShelf::Want> page{{names[0],72},{names[1],72}};
+        shelf.retain([](const std::wstring& target){return target.starts_with(L"icon");},page);
+        check(shelf.count()==20&&shelf.bytes()==20*one&&!shelf.side(L"file0")&&shelf.side(names[19]),"what only a search has shown goes");
+        shelf.put(names[20],noise(21),72,room);
+        check(shelf.rest(page,room)&&shelf.count()==3&&shelf.side(names[0])&&shelf.side(names[1]),"the first page stays for what is put after it");
+        shelf.clear();
+        for(unsigned at=0;at<40;++at){
+            shelf.put(names[at],noise(at+1),72,budget);
+            check(shelf.bytes()<=budget+budget/IconShelf::packedShare&&shelf.side(names[at])==72,"the limit while open");
+            if(const auto* seen=shelf.find(names[at/2]);seen&&seen->pixels)check(apart(*seen,*noise(at/2+1))==0,"no icon gets the pixels of another");
+        }
 
         // What is asked for when the loaders have room: every missing icon once, however many times it is tried.
         std::vector<std::wstring> wanted;

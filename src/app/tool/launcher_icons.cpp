@@ -5,6 +5,33 @@
 #include <thread>
 
 namespace dx::launcher {
+std::vector<BYTE> IconPacker::pack(const DockImages::Image& image) {
+    const auto bytes = DockImages::bytes(image);
+    if (!bytes || (!packer_ && !CreateCompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &packer_))) return {};
+    // Pixels without any order take a little more than their own size.
+    if (room_.size() < bytes + 4096) room_.resize(bytes + 4096);
+    SIZE_T size{};
+    if (!Compress(packer_, image.pixels.get(), bytes, room_.data(), room_.size(), &size) || !size) return {};
+    return {room_.begin(), room_.begin() + static_cast<std::ptrdiff_t>(size)};
+}
+
+DockImages::Image IconPacker::unpack(const std::vector<BYTE>& packed, const RECT& visible) {
+    DockImages::Image image{nullptr, visible};
+    if (packed.empty() || IsRectEmpty(&visible) ||
+        (!unpacker_ && !CreateDecompressor(COMPRESS_ALGORITHM_XPRESS_HUFF, nullptr, &unpacker_))) return image;
+    const auto bytes = static_cast<size_t>(width(visible)) * height(visible) * 4;
+    auto pixels = std::make_unique<BYTE[]>(bytes);
+    SIZE_T size{};
+    if (Decompress(unpacker_, packed.data(), packed.size(), pixels.get(), bytes, &size) && size == bytes) image.pixels = std::move(pixels);
+    return image;
+}
+
+void IconPacker::release() {
+    if (packer_) CloseCompressor(std::exchange(packer_, nullptr));
+    if (unpacker_) CloseDecompressor(std::exchange(unpacker_, nullptr));
+    room_ = {};
+}
+
 struct SharpIcons::State {
     struct Wanted {
         std::wstring target;
