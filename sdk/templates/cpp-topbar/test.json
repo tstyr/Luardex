@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": ["text \"Hello\"", "button greet \"Greet (light)\""]},
+    {"do": "press", "id": "greet", "redraw": true},
+    {"do": "topbar", "contains": "text \"こんにちは\"", "changes": true},
+    {"do": "press", "id": "greet", "redraw": true},
+    {"do": "settings", "values": {"greeting": "Good morning"}},
+    {"do": "topbar", "contains": "text \"Good morning\""},
+    {"do": "event", "name": "theme.changed", "data": {"light": false, "highContrast": false, "accent": "#0067C0"}},
+    {"do": "topbar", "contains": "button greet", "lacks": "(light)"}
+  ]
+}

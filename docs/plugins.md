@@ -4,20 +4,20 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 
 ## 現在の範囲
 
-実装して CTest（`plugin-host`、`config-data`）で確認しているもの:
+実装して CTest（`plugin-host`、`plugin-view`、`plugin-authoring`、`config-data` など）で確認しているもの:
 
 - `plugin.json` の読み取りと検証、フォルダーの列挙
 - プラグインの起動と停止、API バージョンの確認、時間切れと異常の検出
 - 描画データ（テキスト、アイコン、数値、ボタン）の受け取りと検証
 - 権限に応じたイベントの送信、ボタン操作の通知
 - 有効にしたプラグインだけを作業スレッドで動かすこと、有効の一覧の保存
-- C++ 用 SDK（`sdk/cpp/luardex_plugin.h`）と、サンプル 2 つ
+- C++ 用 SDK（`sdk/cpp`、`sdk/cmake`）、[雛形 4 つ](plugin-development.md#新しいプラグインを作る)、公式サンプル 6 つ（`samples/plugins`、SDK では `sdk/samples`）。どれも CLI で起動して確かめます
 
-アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)を組み込んでいます。まだ実装していないもの:
+アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)、[クイックアクション](plugin-protocol.md#クイックアクション)、[メディア・前面のアプリ・電源・画面・ネットワーク・開いているアプリのイベント](plugin-protocol.md)を組み込んでいます。まだ実装していないもの:
 
-- 旧形式（items）のウィジェットの表示。`topbar` も `widgets` もない個体は起動せず、設定に理由を表示します。
-- ステータス、メディア、クイック操作、テーマ、外部サービス、ランチャーの各種類
-- メディア・ウィンドウイベントの配送、C++ 以外の SDK
+- 旧形式（items）のウィジェットの表示。`topbar`、`widgets`、`search`、`quickActions` のどれもない個体は起動せず、設定に理由を表示します。
+- コントロールセンターとトップバーからのクイックアクションの実行
+- C++ 以外の SDK
 
 [独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md) · [ランチャー検索雛形](../sdk/templates/cpp-search/README.md)
 

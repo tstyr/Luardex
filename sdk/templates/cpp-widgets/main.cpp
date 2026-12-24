@@ -1,50 +1,19 @@
 // Three desktop widgets in one process: a clock, the memory in use and a counter. Periodic work runs only
 // while a widget that needs it is on screen, so hidden widgets cost nothing.
+#include "luardex_data.h"
 #include "luardex_plugin.h"
+#include "luardex_refresher.h"
 #include <windows.h>
-#include <chrono>
 #include <cmath>
-#include <condition_variable>
-#include <functional>
-#include <mutex>
-#include <thread>
 
 namespace {
-// Asks for a redraw at the times next() names.
-class Refresher {
-public:
-    void start(std::function<std::chrono::milliseconds()> next) {
-        stop();
-        thread_ = std::jthread([next = std::move(next)](std::stop_token stop) {
-            winrt::init_apartment();
-            std::mutex mutex;
-            std::condition_variable_any wake;
-            std::unique_lock lock(mutex);
-            for (;;) {
-                wake.wait_for(lock, stop, next(), [] { return false; });
-                if (stop.stop_requested()) return;
-                luardex::invalidate();
-            }
-        });
-    }
-    void stop() { thread_ = {}; } // Asks the thread to end and waits for it.
-
-private:
-    std::jthread thread_;
-};
-
 std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
-
-bool flag(const luardex::JsonObject& settings, const wchar_t* key, bool otherwise) {
-    if (!settings.HasKey(L"values")) return otherwise;
-    return settings.GetNamedObject(L"values").GetNamedBoolean(key, otherwise);
-}
 }
 
 int main() {
     int count = 0;
     bool clockShown = false, seconds = false;
-    Refresher clock, system;
+    luardex::Refresher clock, system;
     // Once a second with seconds shown, otherwise at the next full minute.
     const auto tick = [&] {
         clock.start([fine = seconds] {
@@ -59,7 +28,8 @@ int main() {
     plugin.widget = [&](std::wstring_view widget, const luardex::JsonObject& settings) {
         luardex::View view;
         if (widget == L"clock") {
-            const bool wanted = flag(settings, L"seconds", false);
+            const luardex::Settings chosen(settings); // Those of this widget, as the user set them.
+            const bool wanted = chosen.flag(L"seconds");
             if (wanted != seconds) {
                 seconds = wanted;
                 if (clockShown) tick();
@@ -69,7 +39,7 @@ int main() {
             auto text = two(now.wHour) + L":" + two(now.wMinute);
             if (seconds) text += L":" + two(now.wSecond);
             view.text(text, L"title");
-            if (flag(settings, L"date", true)) {
+            if (chosen.flag(L"date", true)) {
                 wchar_t date[64]{};
                 GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &now, nullptr, date, 64, nullptr);
                 view.label(date);
@@ -101,7 +71,7 @@ int main() {
             if (shown) tick();
             else clock.stop();
         } else if (widget == L"system") {
-            if (shown) system.start([] { return std::chrono::milliseconds(5000); });
+            if (shown) system.every(std::chrono::seconds(5));
             else system.stop();
         }
     };

@@ -23,7 +23,8 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.8.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.9.0-preview.1";
+// The names of the events. luardex_data.h reads each into C++ values and calls one function for each.
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
 // Sent only with the events:media and events:window permissions. Call invalidate() to be drawn again.

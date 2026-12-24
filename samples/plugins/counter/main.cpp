@@ -1,4 +1,5 @@
 // A widget with a counter, a button and an event subscription.
+#include "luardex_data.h"
 #include "luardex_plugin.h"
 
 int main() {
@@ -17,10 +18,9 @@ int main() {
         luardex::invalidate();
     };
     // Delivered only with the "events:theme" permission in plugin.json.
-    plugin.event = [&](std::wstring_view name, const luardex::JsonObject& data) {
-        if (name != L"theme.changed") return;
-        theme = data.GetNamedBoolean(L"light", false) ? L"light theme" : L"dark theme";
+    plugin.event = luardex::onEvents({.theme = [&](const luardex::Theme& now) {
+        theme = now.light ? L"light theme" : L"dark theme";
         luardex::invalidate();
-    };
+    }});
     return luardex::run(plugin);
 }

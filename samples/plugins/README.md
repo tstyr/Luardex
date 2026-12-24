@@ -33,6 +33,8 @@ cmake --install build --config Release --prefix dist
 
 使うプラグインのフォルダーを、設定の「プラグイン」の「フォルダーを開く」で開く場所へコピーし、「再読み込み」の後で有効にします。
 
+`ctest --test-dir build -C Release` は、全サンプルを起動して一通り描かせます。`clock`、`pomodoro`、`hydration` では、`test.json` に書いた操作と期待も確かめます。
+
 ## 利用者の情報
 
 `media-control` は、再生中の曲名と演者を Windows から直接読みます。manifest の `permissions` は本体が渡す情報だけを制限するため、この読み取りは有効化の確認画面に出ません。プラグインは利用者の権限で動くので、信頼できるものだけを有効にしてください。

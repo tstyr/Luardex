@@ -64,7 +64,7 @@ std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit) {
         refuse(std::wstring(L"invalid value: ")+key);
     return value;
 }
-std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,std::initializer_list<std::wstring_view> allowed) {
+std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,const std::vector<std::wstring_view>& allowed) {
     std::vector<std::wstring> result;
     if(!json.HasKey(key))return result;
     if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key);
@@ -157,6 +157,19 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
 }
 }
 
+std::span<const PluginEventKind> pluginEventKinds() {
+    static constexpr PluginEventKind kinds[]{
+        {L"events:theme",L"theme.changed",L"テーマの変更"},
+        {L"events:media",L"media.changed",L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）"},
+        {L"events:window",L"window.foreground",L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）"},
+        {L"events:power",L"power.changed",L"電源の状態（AC かバッテリーか、残量、復帰した回数がこのプラグインに渡ります）"},
+        {L"events:display",L"display.changed",L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）"},
+        {L"events:network",L"network.changed",L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）"},
+        {L"events:apps",L"apps.changed",L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）"},
+    };
+    return kinds;
+}
+
 bool PluginManifest::has(std::wstring_view permission) const {
     return std::find(permissions.begin(),permissions.end(),permission)!=permissions.end();
 }
@@ -210,13 +223,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
         })+
         L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
             if(value==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
-            if(value==L"events:theme")return L"テーマの変更";
-            if(value==L"events:media")return L"再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）";
-            if(value==L"events:window")return L"前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）";
-            if(value==L"events:power")return L"電源の状態（AC かバッテリーか、残量、復帰した回数がこのプラグインに渡ります）";
-            if(value==L"events:network")return L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）";
-            if(value==L"events:apps")return L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）";
-            if(value==L"events:display")return L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）";
+            for(const auto& kind:pluginEventKinds())if(value==kind.permission)return std::wstring(kind.told);
             return value;
         })+
         L"\n個別設定: "+(manifest.settings?L"あり":
@@ -263,8 +270,9 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         manifest.widgets=widgetList(object);
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
         manifest.quickActions=quickActionList(object);
-        manifest.permissions=choices(object,L"permissions",
-            {L"events:theme",L"events:media",L"events:window",L"events:power",L"events:display",L"events:network",L"events:apps",L"launcher:query"});
+        std::vector<std::wstring_view> permitted{L"launcher:query"};
+        for(const auto& kind:pluginEventKinds())permitted.push_back(kind.permission);
+        manifest.permissions=choices(object,L"permissions",permitted);
         // What is typed goes only to a plugin that both offers candidates and declares that it receives it.
         if(manifest.offers(L"search")!=manifest.has(L"launcher:query"))
             refuse(L"the search contribution and the launcher:query permission go together");

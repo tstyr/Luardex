@@ -1,11 +1,22 @@
 #pragma once
 #include "core/common.h"
 #include "plugins/plugin_values.h"
+#include <span>
 
 // plugin.json, the description of one plugin folder. Reading it starts nothing.
 namespace dx {
 inline constexpr int pluginApiVersion=luardex::wire::apiVersion; // Unstable: may change without keeping old plugins working.
 inline constexpr size_t pluginManifestBytes=64*1024;
+
+// An event that a plugin receives when its manifest asks for the permission. One line for each: the manifest
+// is checked against it, the confirmation says what is told, and LuardexPluginTool sends an example. A new one
+// also needs its name and a reader in the SDK (luardex_plugin.h, luardex_data.h), the schema and the table in
+// docs/plugin-protocol.md; the test plugin-authoring compares them with this list.
+struct PluginEventKind {
+    std::wstring_view permission,event;
+    std::wstring_view told; // For the user who is asked to approve it.
+};
+std::span<const PluginEventKind> pluginEventKinds();
 
 // A desktop widget a manifest declares. The size is what it starts out with, in DIP.
 struct PluginWidget {
@@ -29,7 +40,7 @@ struct PluginManifest {
     fs::path folder;                       // Canonical plugin folder.
     fs::path entry;                        // Canonical path of the program inside it.
     std::vector<std::wstring> contributes; // "topbar", "widget", "panel", "search"
-    std::vector<std::wstring> permissions; // "events:theme", "events:media", "events:window"
+    std::vector<std::wstring> permissions; // Those of pluginEventKinds() and "launcher:query".
     std::optional<PluginSettings> settings;
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
     std::vector<PluginQuickActionDeclaration> quickActions;
@@ -53,9 +64,10 @@ struct PluginHostInfo {
 inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.6",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
-// What the manifest declares, in the words the user is asked to approve. An approval records the same.
-// Whether the host has somewhere to show the plugin: a top bar item, or widgets it can put on screen.
+// Whether the host has a use for the plugin: a top bar item, widgets it can put on screen, candidates for the
+// launcher search or quick actions.
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
+// What the manifest declares, in the words the user is asked to approve. An approval records the same.
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
 // Two or more dot-separated parts of a-z, 0-9 and inner hyphens. Only such an id names a folder or a file.
 bool validPluginId(std::wstring_view id);

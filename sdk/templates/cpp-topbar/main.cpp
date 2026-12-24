@@ -1,3 +1,4 @@
+#include "luardex_data.h"
 #include "luardex_plugin.h"
 
 int main() {
@@ -15,12 +16,13 @@ int main() {
             luardex::invalidate();
         }
     };
-    plugin.event = [&](std::wstring_view name, const luardex::JsonObject& data) {
-        if (name == luardex::themeChanged) light = data.GetNamedBoolean(L"light");
-        if (name == luardex::settingsChanged) {
-            greeting = data.GetNamedObject(L"values").GetNamedString(L"greeting");
+    // The host draws again on its own after both.
+    plugin.event = luardex::onEvents({
+        .settings = [&](const luardex::Settings& values) {
+            greeting = values.text(L"greeting");
             if (greeting.empty()) greeting = L"Hello";
-        }
-    };
+        },
+        .theme = [&](const luardex::Theme& now) { light = now.light; }, // Needs the permission events:theme.
+    });
     return luardex::run(plugin);
 }

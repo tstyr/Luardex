@@ -373,6 +373,7 @@ int main(int argc, char** argv) {
         } else if (method == L"action" && mode == "flood") {
             for (int i = 0; i < 2000; ++i) luardex::log(L"flood");
         } else if (method == L"shutdown" && mode != "ignore-shutdown") {
+            if (mode == "last-words") std::cout << "not a message\n" << std::flush;
             break;
         }
     }

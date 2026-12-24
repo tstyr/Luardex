@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"状態\" opens status"},
+    {"do": "panel", "id": "status", "contains": ["badge \"自動更新\" accent", "number 0 \"回\"", "button minus \"減らす\" disabled"]},
+    {"do": "use", "panel": "status", "id": "plus", "redraw": true},
+    {"do": "panel", "id": "status", "contains": "number 1 \"回\"", "lacks": "\"減らす\" disabled", "changes": true},
+    {"do": "use", "panel": "status", "id": "seconds", "value": 1, "redraw": true},
+    {"do": "panel", "id": "status", "contains": "slider seconds \"更新の間隔（秒）\" 1"},
+    {"do": "wait", "redraw": true, "within": 3000},
+    {"do": "use", "panel": "status", "id": "auto", "value": false, "redraw": true},
+    {"do": "use", "panel": "status", "id": "unit", "item": "mb", "redraw": true},
+    {"do": "panel", "id": "status", "contains": ["badge \"手動\"", "(1 to 10) disabled", "entry mb \"メガバイト\" \"MB\" chosen"]},
+    {"do": "close-panel", "id": "status"}
+  ]
+}

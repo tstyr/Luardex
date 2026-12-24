@@ -2,19 +2,22 @@
 
 トップバーの「状態」を押すと開くパネルの例です。画面の部品（文字、アイコン、ボタン、切り替え、スライダー、進捗、区切り線、バッジ、ラベル、数値、横並び、縦並び、グループ、カード、余白、一覧）をすべて使います。読み取るのはメモリの使用量だけで、外部への通信はしません。定期的な更新はパネルが開いている間だけ動きます。
 
-必要なもの: Visual Studio 2022 / Build Tools の C++ x64、Windows SDK、CMake。このフォルダーは任意の場所へコピーできます。`LUARDEX_SDK` は配布内の `cpp` と `schemas` の親です。
+必要なもの: Visual Studio 2022 / Build Tools の C++ x64、Windows SDK、CMake。このフォルダーは任意の場所へコピーできます。`LUARDEX_SDK` は配布内の `cpp` と `cmake` の親です。
 
 ```powershell
 $sdk = 'C:\用意した SDK\sdk'
 $tool = 'C:\用意した SDK\bin\LuardexPluginTool.exe'
 cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DLUARDEX_SDK=$sdk"
 cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 cmake --install build --config Release --prefix "$PWD/dist"
 & $tool validate --plugin-dir "$PWD/dist" --json
 & $tool smoke --plugin-dir "$PWD/dist" --json
 ```
 
 `smoke` はトップバーの項目を取得し、パネルを 1 回描画して部品数を表示します。
+
+`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `& $tool smoke --plugin-dir "$PWD/dist" --show` を実行します。別のプラグインを作るときは `LuardexPluginTool new --template cpp-panel --id <ID> --out <フォルダー>` を使います。ID、表示名、プログラム名が入れ替わります。
 
 ## 開発プロファイルに導入
 

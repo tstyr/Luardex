@@ -16,7 +16,7 @@ $stage = Join-Path $archiveDir ('luardex-sdk-stage-' + [guid]::NewGuid())
 try {
     New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin'), (Join-Path $stage 'sdk'), (Join-Path $stage 'docs') | Out-Null
     Copy-Item -LiteralPath $tool -Destination (Join-Path $stage 'bin')
-    foreach ($part in 'cpp', 'schemas', 'templates') {
+    foreach ($part in 'cpp', 'cmake', 'schemas', 'templates') {
         Copy-Item -LiteralPath (Join-Path $repo "sdk/$part") -Destination (Join-Path $stage 'sdk') -Recurse
     }
     # The official samples are the folders samples/plugins/CMakeLists.txt builds; the others there are test subjects.

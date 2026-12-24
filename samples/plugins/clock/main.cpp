@@ -1,15 +1,11 @@
 // A desktop clock. It wakes once a minute, or once a second with seconds shown, and only while it is on screen.
+#include "luardex_data.h"
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include <windows.h>
 
 namespace {
 std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
-
-bool flag(const luardex::JsonObject& settings, const wchar_t* key, bool otherwise) {
-    if (!settings.HasKey(L"values")) return otherwise;
-    return settings.GetNamedObject(L"values").GetNamedBoolean(key, otherwise);
-}
 }
 
 int main() {
@@ -26,14 +22,15 @@ int main() {
 
     luardex::Plugin plugin;
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
-        const bool wanted = flag(settings, L"seconds", false);
+        const luardex::Settings chosen(settings);
+        const bool wanted = chosen.flag(L"seconds");
         if (wanted != seconds) {
             seconds = wanted;
             if (shown) tick();
         }
         SYSTEMTIME now{};
         GetLocalTime(&now);
-        const bool day = flag(settings, L"hour24", true);
+        const bool day = chosen.flag(L"hour24", true);
         const int hour = day ? now.wHour : (now.wHour % 12 ? now.wHour % 12 : 12);
         auto text = two(hour) + L":" + two(now.wMinute);
         if (seconds) text += L":" + two(now.wSecond);
@@ -41,7 +38,7 @@ int main() {
         auto line = view.row();
         line.text(text, L"title");
         if (!day) line.label(now.wHour < 12 ? L"午前" : L"午後");
-        if (flag(settings, L"date", true)) {
+        if (chosen.flag(L"date", true)) {
             wchar_t date[64]{};
             if (GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &now, nullptr, date, 64, nullptr))
                 view.label(date);
