@@ -102,6 +102,7 @@ void App::shutdown() {
     removeUpdateNotice();
     if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
+    packageWork.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
@@ -137,7 +138,7 @@ void App::shutdown() {
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
-    // can take seconds; from here on, these five workers and the catalog further below wait 2.5 seconds at most.
+    // can take seconds; from here on, these six workers and the catalog further below wait 2.5 seconds at most.
     // They were asked to end above and end side by side, so one deadline holds for all of them: a wait of
     // its own for each would add up.
     const auto due=GetTickCount64()+2000;
@@ -148,6 +149,8 @@ void App::shutdown() {
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
+    // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
+    if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();

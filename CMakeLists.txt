@@ -48,7 +48,7 @@ add_executable(DesktopExtension WIN32
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
   src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
-  src/plugins/plugin_package.cpp src/app/tool/plugin_packages.cpp
+  src/plugins/plugin_package.cpp src/plugins/plugin_package_work.cpp src/app/tool/plugin_packages.cpp
   src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
   src/resources/app.rc src/resources/app.manifest)
@@ -461,6 +461,7 @@ if(BUILD_TESTING)
   set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # Plugin packages: install, update, removal and refusals. No plugin is started.
   add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_package_work.cpp
     src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp)
   target_link_libraries(PluginPackageScenario PRIVATE LuardexUpdateCore bcrypt)
   add_test(NAME plugin-package COMMAND PluginPackageScenario
