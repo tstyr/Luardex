@@ -33,9 +33,10 @@ PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,
     const bool listed=load&&load->index;
     if(loading)return {listed?L"一覧を確認しています…":L"一覧を読み込んでいます…",L"設定を閉じると中止します。"};
     if(!load)return {L"一覧を取得していません",L"「再読み込み」で取得します。",true};
+    // Without a key this build can never show one; with a key, one may be published later.
     if(load->unavailable||load->failure==RegistryFailure::notPrepared)
         return {L"一覧はまだ用意されていません",
-            L"パッケージ（.luardex-plugin）は「導入済み」の「追加」から追加できます。"};
+            L"パッケージ（.luardex-plugin）は「導入済み」の「追加」から追加できます。",!load->unavailable};
     if(load->failure==RegistryFailure::none){
         if(!listed)return {L"一覧を表示できません",advice(load->failure),true};
         if(load->index->plugins.empty())

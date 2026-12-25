@@ -94,11 +94,14 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 鍵も公開先もないため、ほかの状態は製品では表示できません。確認用のビルドは `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
 
-```powershell
-.\Build.ps1   # 先に一度ビルドする
+先に `.\Build.ps1` を一度実行します。続けて「x64 Native Tools Command Prompt for VS 2022」で、リポジトリのフォルダーから次を実行します。
+
+```bat
 cmake --build work/ninja --config Release --target LuardexGalleryQa
 work\ninja\Release\LuardexGalleryQa.exe --dev-profile --keep-taskbar --open settings-plugins
 ```
+
+起動中の Luardex（開発版を含む）があると、確認用の実行ファイルは何もせず終わります。先に終了してください。
 
 表示する状態は、開発プロファイルのフォルダーの `gallery-qa.txt` に 1 語で書きます（`ok`、`cached`、`notPrepared`、`network`、`refused`、`storage`、`empty`、`slow`）。開発プロファイル以外では何も返しません。
 

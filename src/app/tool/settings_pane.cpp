@@ -748,7 +748,7 @@ struct App::SettingsPageBuilder {
         if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
         if(app.galleryAvailable()&&!found.empty()&&!published)
-            footnote(L"更新の有無は、公開の一覧と比べて分かります。一覧は「ギャラリー」を開くと確認します。");
+            footnote(L"公開の一覧と比べられるときは、新しい版があるプラグインに「更新」を表示します。");
         group(L"追加と削除");
         const auto note=label(app.packageNote(),SettingsText::body,setting+pluginAddNote);
         add(Kind::command,{note,commandButton(L"追加",pluginAdd)});

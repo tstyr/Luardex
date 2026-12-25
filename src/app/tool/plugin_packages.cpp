@@ -97,7 +97,10 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
         };
         return [this,package=held(std::move(*got.package))]() mutable {askForPackage(std::move(package));};
     });
-    if(!packageWork.busy())gallery.fetch.getDone(); // It could not be started.
+    if(!packageWork.busy()){ // It could not be started.
+        gallery.fetch.getDone();
+        startGalleryList();
+    }
     buildTool(); // Without the buttons that start another.
 }
 bool App::packageWorkBusy() {

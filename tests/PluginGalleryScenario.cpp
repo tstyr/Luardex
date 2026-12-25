@@ -2,6 +2,7 @@
 // stand-in that the screens are checked with. No window, no thread, nothing from the network.
 #include "plugins/plugin_gallery.h"
 #include "plugins/plugin_gallery_source.h"
+#include "plugins/plugin_view.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -71,6 +72,8 @@ void notices() {
     unprepared.failure=RegistryFailure::notPrepared;
     const auto waiting=pluginGalleryNotice(unprepared,false);
     CHECK(has(waiting.title,L"まだ用意されていません")&&has(waiting.next,L"追加")&&!waiting.reload);
+    unprepared.unavailable=false; // A key, and no list published yet.
+    CHECK(pluginGalleryNotice(unprepared,false).reload);
 
     const auto cached=pluginGalleryNotice(loaded(1,RegistryFailure::network),false);
     CHECK(has(cached.title,L"前に取得した一覧")&&has(cached.next,L"why")&&has(cached.next,L"接続")&&cached.reload&&
@@ -270,8 +273,9 @@ void standIn(const fs::path& work) {
         const auto got=pluginGalleryPackage(data,each.id,row.version->version,plugins,{});
         if(!got.package)std::fprintf(stderr,"%ls\n",got.error.c_str());
         CHECK(got.package&&got.package->manifest.id==each.id&&got.package->manifest.version==row.version->version);
-        CHECK(got.package->manifest.permissions.size()==row.version->permissions.size()&&
-            !got.package->manifest.preview.empty());
+        CHECK(got.package->manifest.permissions.size()==row.version->permissions.size());
+        std::wstring refused; // The preview is one that the installed page can draw.
+        CHECK(parsePluginPreview(got.package->manifest.preview,refused).has_value());
         std::wstring error;
         CHECK(installPluginPackage(*got.package,data,error));
         discardPluginPackage(*got.package);
