@@ -14,6 +14,7 @@ struct Notice {
     std::wstring app, title, body, source;
 };
 using NoticeKey=std::pair<unsigned,long long>; // id and creation time
+inline NoticeKey keyOf(const Notice& notice) {return {notice.id,notice.time};}
 struct NowPlaying {
     std::wstring title, artist, app;
     bool playing{}, toggle{}, next{}, previous{}, seek{};
@@ -60,11 +61,14 @@ public:
     bool wantsNotificationPolling() const;
     void pollNotifications(bool hidden);
     static int probeNotifications();
-    void removeNotification(unsigned id);
+    // Out of the list at once, and out of Windows in the background. One that Windows keeps comes back.
+    void closeNotifications(const std::vector<NoticeKey>& keys);
     void removeFromHistory(const std::vector<NoticeKey>& keys);
     void persistHistory(bool enabled);
     // For an end of the process without this object's destructor. False: history may not be on disk.
     bool waitForHistory(std::chrono::milliseconds limit);
+    // The notices that came since the last call. Several arrivals can wait in one message.
+    std::vector<NoticeKey> takeArrivals();
     void markRead();
     void selectMedia(const std::wstring& source);
     void transport(int command);

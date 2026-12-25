@@ -15,6 +15,7 @@ struct PluginWidgetPlacement {
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
+inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
 
 struct Config {
@@ -26,6 +27,10 @@ struct Config {
     int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
+    // The arrival of a notification: without its text, and not at all for these apps (quietEntry()). Only for what
+    // Luardex itself shows; Windows has settings of its own for its banners.
+    bool hideNoticeText{};
+    std::vector<std::wstring> quietNotices;
     bool remoteMotion{}; // Animate in a Remote Desktop session too, where Windows turns animations off.
     bool showAdditionalClocks{true}, showTrayApps{true};
     std::wstring game, keepPlaying, video, image, city;

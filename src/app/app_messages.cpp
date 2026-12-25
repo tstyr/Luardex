@@ -26,6 +26,8 @@ void App::serviceChanged(WPARAM reason) {
         return;
     }
     if(!services)return;
+    // Before the snapshot, so that it holds every one of them.
+    const auto arrived=reason==3?services->takeArrivals():std::vector<NoticeKey>{};
     auto next=services->snapshot();
     const bool playbackChanged=next.media.playing!=snapshot.media.playing;
     const bool titleChanged=next.media.title!=snapshot.media.title;
@@ -50,15 +52,21 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
-    // A notice that arrives while the previous one is still shown replaces it.
+    // A notice that arrives while the previous one is still shown replaces it, and counts it when it is of the same app.
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
-    if(reason==3&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!snapshot.notices.empty()){
-        newest=snapshot.notices.front();
+    // Those that come behind a panel or a game are counted by the bell and not shown afterwards.
+    std::optional<NoticeBanner> arrival;
+    if(!arrived.empty()&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications){
+        const bool shown=panel==Panel::fresh&&requestedPanel==Panel::fresh;
+        arrival=nextBanner(shown?std::optional(banner):std::nullopt,snapshot.notices,arrived,cfg.quietNotices);
+    }
+    if(arrival){
+        banner=std::move(*arrival);
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
         setPanel(Panel::fresh);
-        if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+        if(panel==Panel::fresh){requestNoticeIcons({banner.notice});InvalidateRect(dropdown,nullptr,FALSE);}
     }
     if(panel==Panel::media){
         updateMediaControls();
@@ -69,9 +77,9 @@ void App::serviceChanged(WPARAM reason) {
         const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
         // Rebuilding would destroy a pressed control; tickTimer does it after the release.
         refreshNoticePanel=changed&&GetCapture();
-        if(changed&&!GetCapture()){
-            panelWidgets(true);layoutDropdown();
-        }else InvalidateRect(dropdown,nullptr,FALSE);
+        if(changed&&!GetCapture())updateNoticePanel();
+        // What arrives in the open panel is seen there.
+        if(snapshot.unread&&noticePane.window&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     }
     if(reason!=1||titleChanged)measureBar();
 }
@@ -120,7 +128,7 @@ void App::timer(UINT_PTR id) {
         followBattery();
         if(refreshNoticePanel&&!GetCapture()){
             refreshNoticePanel=false;
-            if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
+            if(panel==Panel::notice)updateNoticePanel();
         }
         if(guard){
             recovery.heartbeat();
@@ -150,6 +158,7 @@ void App::timer(UINT_PTR id) {
         if(minuteChanged)updateCalendarClocks();
         if(secondaryVisible||minuteChanged||panel==Panel::monitor)measureBar();
         if(panel==Panel::calendar&&minuteChanged)InvalidateRect(dropdown,nullptr,FALSE);
+        if(noticePane.window&&minuteChanged&&!GetCapture()){layoutNotices();InvalidateRect(noticePane.window,nullptr,FALSE);} // How long ago.
         if(panel==Panel::monitor)InvalidateRect(dropdown,nullptr,FALSE);
         policy();
         updateSpectrumActivity();
@@ -742,6 +751,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             return SendMessageW(pluginPane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&mixerPane.window)return SendMessageW(mixerPane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&noticePane.window)return SendMessageW(noticePane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&listPane.window)return SendMessageW(listPane.window,msg,w,l);
         break;
     case WM_COMMAND:
@@ -809,6 +819,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
+    case noticeIconsReady:
+        if(hwnd!=bar||exiting)return 0;
+        if(noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);
+        else if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+        return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
@@ -859,6 +874,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // The buttons outside the list follow below.
         if(mixerPage())updateMixerHover();
         if(listPage())updateListHover();
+        if(noticePane.window)updateNoticeHover();
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;

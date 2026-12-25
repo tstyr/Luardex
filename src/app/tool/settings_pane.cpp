@@ -289,6 +289,12 @@ struct App::SettingsPageBuilder {
         toggle(L"Windows の通知と連携",23,app.cfg.notificationAccess);
         toggle(L"トップバーに通知を表示",31,app.cfg.showNotifications);
         command(L"標準の通知・バナー",L"Windows 設定",24);
+        group(L"新着表示");
+        toggle(L"本文を隠す",noticeTextSetting,app.cfg.hideNoticeText);
+        for(size_t i=0;i<app.cfg.quietNotices.size();++i)
+            command(quietName(app.cfg.quietNotices[i]).c_str(),L"表示に戻す",quietNoticeFirst+static_cast<int>(i));
+        footnote(L"通知センターでカードを右クリックすると、そのアプリの新着を表示しないようにできます。一覧と未読の数には残ります。"
+            L"この欄の設定は Luardex の新着表示だけに効き、Windows のバナーは変わりません。");
         group(L"履歴");
         toggle(L"永続履歴を保存",46,app.cfg.persistNotices);
         footnote(L"保存した通知履歴は、この Windows ユーザーで復号できる形式で暗号化します。");

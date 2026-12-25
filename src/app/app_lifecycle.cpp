@@ -116,6 +116,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
+    releaseNoticeIcons(); // exiting: also takes the window from the thread that reads them.
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
@@ -371,7 +372,7 @@ bool App::handleInput(const MSG& msg) {
                 return true;
             }
         }
-        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg))return true;
+        if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg)||noticeKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);

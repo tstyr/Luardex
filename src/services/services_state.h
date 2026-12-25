@@ -1,6 +1,7 @@
 #pragma once
 #include "services/services.h"
 #include "services/history.h"
+#include "services/notice_dismissal.h"
 #include <mutex>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.UI.Notifications.Management.h>
@@ -30,11 +31,13 @@ struct Services::State {
     unsigned long long mediaGeneration{}, noticeGeneration{};
     ULONGLONG lastPoll{};
     unsigned long long arrivals{};
+    std::vector<NoticeKey> arrived; // Until takeArrivals().
     bool synced{}, syncing{}, noticeDirty{}, accessRunning{};
     // Reading by ID between list reads. probeFrom is the newest ID known; 0 until one is seen.
     struct Probed { unsigned id{}; long long time{}; ULONGLONG at{}; };
     std::vector<Probed> probed; // found by ID, kept until a list read that started later has seen them
     unsigned probeFrom{};
+    DismissedNotices dismissed;
     bool probing{};
     long probeError{};          // the last error logged, so a repeated one is logged once
     void changed(WPARAM reason) const { if (owner) PostMessageW(owner, WM_SERVICE, reason, 0); }
