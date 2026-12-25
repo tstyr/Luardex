@@ -50,7 +50,7 @@ enum class RegistryFailure {
     cancelled,
     network,      // Nothing came: no connection, no answer in time, an error from the server.
     refused,      // What came, or the kept copy, cannot be trusted or is not what the list says.
-    storage,      // The data folder cannot be used.
+    storage,      // The data folder, the record or the place the package goes to cannot be used.
     notListed,    // The list has no such plugin or version.
     incompatible, // This app cannot use that version.
     unreadable,   // The package cannot be opened.
@@ -68,6 +68,7 @@ struct RegistryEnvironment {
     std::function<ULONGLONG()> clock{[]{return GetTickCount64();}};
     // Where it is noted that something could not be saved: what failed and the error code, no address or path.
     void (*report)(std::wstring_view){&dx::log};
+    PluginFault fault; // Named points where a test acts. The application sets none.
 };
 // The hosts each transfer and each of its redirects may go to.
 update::HttpOptions pluginRegistryIndexHttp();
@@ -75,17 +76,20 @@ update::HttpOptions pluginRegistryPackageHttp();
 
 struct RegistryLoad {
     std::optional<RegistryIndex> index;
-    bool cached{};      // The index is the kept copy: the server was not asked, or nothing came from it.
+    bool cached{};      // The index is the kept copy: the server was not asked, or nothing new could be used.
     bool unavailable{}; // This build trusts no key, so no list can be used.
     std::wstring error; // In Japanese. It can come with a kept index.
     RegistryFailure failure{};
 };
 // The kept copy, checked again. No network.
 RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment);
-// Asks the server, and keeps what verifies. When nothing comes from it, the kept copy is given with the reason.
-// A list that comes and cannot be trusted gives the reason only. The list and its signature are two transfers,
-// so just after a new list is published they may not match yet; that is such a case, and asking again helps.
+// Asks the server, and keeps what verifies. When nothing comes from it, the kept copy is given with the reason,
+// and so it is when what came cannot be saved. A list that comes and cannot be trusted gives the reason only.
+// The list and its signature are two transfers, so just after a new list is published they may not match yet;
+// that is such a case, and asking again helps.
 RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment);
+// The same, stopped by a stop_token. environment.cancel is not looked at.
+RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment,std::stop_token stop);
 
 // https://github.com/<owner>/<repository>/releases/download/<tag>/<file>, with nothing to escape.
 bool pluginRegistryPackageUrl(std::wstring_view url);
@@ -132,10 +136,11 @@ std::span<const std::wstring_view> pluginRegistryCategories();
 std::vector<const RegistryPlugin*> searchPluginRegistry(const RegistryIndex& index,std::wstring_view text,
     std::wstring_view category={});
 
-enum class RegistryAvailability { notInstalled, current, updateAvailable, unsupported };
+// unknown: the installed version cannot be read, so it cannot be told whether a listed one is newer.
+enum class RegistryAvailability { notInstalled, current, updateAvailable, unsupported, unknown };
 struct RegistryStatus {
     RegistryAvailability availability{};
-    const RegistryVersion* version{}; // The one to get; null when current or unsupported.
+    const RegistryVersion* version{}; // The one to get; null when current, unsupported or unknown.
     std::wstring reason;              // Why the newest version cannot be used here, when it cannot.
     bool installedNewer{};            // The installed one is newer than every listed version.
 };

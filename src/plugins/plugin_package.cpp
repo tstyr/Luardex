@@ -158,7 +158,10 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
 }
 
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
-    const fs::path& staging,std::wstring& error,const PluginHostInfo& host,std::stop_token stop) {
+    const fs::path& staging,std::wstring& error,const PluginHostInfo& host,std::stop_token stop,
+    PluginOpenFailure* why) {
+    const auto because=[why](PluginOpenFailure reason){if(why)*why=reason;};
+    because(PluginOpenFailure::package);
     removeLeftovers(staging);
     PluginPackage package;
     package.sha256=update::sha256File(archive);
@@ -170,6 +173,7 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
     }
     package.work=newWorkFolder(staging);
     if(package.work.empty()){
+        because(PluginOpenFailure::storage);
         error=L"展開先を用意できません。";
         return std::nullopt;
     }
@@ -197,8 +201,12 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         return refuse();
     }
     package.manifest=std::move(*loaded.manifest);
-    if(error=pluginUnmetRequirement(package.manifest,host);!error.empty())return refuse();
+    if(error=pluginUnmetRequirement(package.manifest,host);!error.empty()){
+        because(PluginOpenFailure::unsupported);
+        return refuse();
+    }
     if(!pluginRunnable(package.manifest,host)){
+        because(PluginOpenFailure::unsupported);
         error=L"このプラグインには、この版で表示できる場所がありません。";
         return refuse();
     }
@@ -207,7 +215,10 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         error=L"この ID はフォルダー名に使えません: "+package.manifest.id;
         return refuse();
     }
-    if(!plugins.empty()&&!place(plugins,package,error))return refuse();
+    if(!plugins.empty()&&!place(plugins,package,error)){
+        because(PluginOpenFailure::storage);
+        return refuse();
+    }
     return package;
 }
 
