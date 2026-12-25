@@ -824,6 +824,35 @@ void checkParts(const fs::path& testPlugin, const fs::path& root) {
         manager.closePanel();
         require(settled([&] { return !status().panel; }), "closed for the next round");
     }
+
+    // The plugin stops, restarts or is turned off while such a text is on its way: the manager goes on.
+    const auto leave = [&] {
+        manager.openPanel(id, L"main");
+        require(settled([&] { const auto now = status(); return now.panel && now.panel->id == L"main" && now.panel->view; }),
+            "a panel to leave");
+        require(manager.panelInput(id, typed(L"entry", L"bye", false)), "typed in it");
+        manager.closePanel();
+    };
+    const auto runsAgain = [&](uint64_t before) {
+        return settled([&] { return status().state == PluginState::running && status().generation != before; });
+    };
+    leave();
+    auto before = status().generation;
+    manager.stop(id);
+    require(settled([&] { return status().state == PluginState::failed; }), "stopped as a panel was left");
+    before = status().generation;
+    manager.restart(id);
+    require(runsAgain(before), "and started again");
+    leave();
+    before = status().generation;
+    manager.restart(id);
+    require(runsAgain(before), "restarted as a panel was left");
+    leave();
+    manager.setEnabled({});
+    require(settled([&] { return manager.status().empty(); }), "turned off as a panel was left");
+    manager.setEnabled({id});
+    require(runsAgain(0), "and turned on again");
+    leave(); // The manager ends with the text still on its way.
 }
 
 void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
