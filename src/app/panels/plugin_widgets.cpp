@@ -144,6 +144,7 @@ void App::closeDeskWidgets() {
 void App::syncDeskWidgets() {
     if(exiting)return;
     widgetsMoved=false; // Whatever asked for a new placement is answered here.
+    hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
     if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
@@ -367,10 +368,11 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     }
     if(self&&msg==WM_TIMER&&w==deskPlacementTimer){self->replaceDeskWidgets(hwnd);return 0;} // May destroy it.
     if(!self||!widget)return DefWindowProcW(hwnd,msg,w,l);
-    // Hit testing the parts takes the sizes of the widget's display. While arranging the pointer moves the
-    // window instead, which must not happen under another scale.
+    // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer
+    // moves the window instead, which must not happen under another scale.
     std::optional<DeskScale> scale;
-    if(!self->widgetToolbar&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP))scale.emplace(*self,*widget);
+    if(msg==WM_PAINT||(!self->widgetToolbar&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP)))
+        scale.emplace(*self,*widget);
     return self->deskWidgetMessage(*widget,hwnd,msg,w,l);
 }
 
@@ -412,10 +414,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_PAINT:{
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
-        bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            const DeskScale scale(*this,widget);
-            paintDeskWidget(widget,out,client);
-        });
+        bufferedPaint(dc,ps.rcPaint,[&](HDC out){paintDeskWidget(widget,out,client);});
         EndPaint(hwnd,&ps);return 0;
     }
     case WM_MOUSEMOVE:{
