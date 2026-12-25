@@ -23,15 +23,31 @@ struct PluginPanelInput {
 };
 const char* pluginErrorName(PluginError code);
 inline constexpr size_t pluginIncomingBytes=256*1024,pluginOutgoingBytes=128*1024;
-// Protections of Windows that an ordinary program does not notice, given to the plugin's process. Not given:
-// forced relocation, control flow guard, no dynamic code and required signatures, which would stop plugins that
-// run today, and "prefer System32", which would change which DLL of the plugin's own folder is loaded.
+// Protections of Windows that most programs run unchanged with, given to the plugin's process. Not given: forced
+// relocation, control flow guard, no dynamic code and required signatures, which would stop plugins that run
+// today, and "prefer System32", which would change which DLL of the plugin's own folder is loaded. What a plugin
+// starts inherits the two bans on images, so that it cannot start a program from a share.
 inline constexpr DWORD64 pluginMitigations=PROCESS_CREATION_MITIGATION_POLICY_DEP_ENABLE|
     PROCESS_CREATION_MITIGATION_POLICY_BOTTOM_UP_ASLR_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_HIGH_ENTROPY_ASLR_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
+// Windows also applies the two bans on images to the program itself, and counts a file on a share as of low
+// integrity, so a plugin installed on one is given neither and keeps the others. driveType is what GetDriveTypeW
+// says of the root of the path.
+constexpr bool pluginPathOnNetwork(std::wstring_view path,UINT driveType) {
+    if(driveType==DRIVE_REMOTE)return true;
+    if(!path.starts_with(L"\\\\"))return false;
+    path.remove_prefix(2);
+    // \\?\ and \\.\ name this computer's own volumes, except in the long form of a share.
+    if(path.starts_with(L"?\\")||path.starts_with(L".\\"))return path.substr(2).starts_with(L"UNC\\");
+    return true;
+}
+constexpr DWORD64 pluginMitigationsFor(DWORD64 asked,bool onNetwork) {
+    return onNetwork?asked&~(PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON|
+        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON):asked;
+}
 // What the job of a plugin may not do. The clipboard, other windows and input stay open to it.
 inline constexpr DWORD pluginUiRestrictions=JOB_OBJECT_UILIMIT_EXITWINDOWS|JOB_OBJECT_UILIMIT_DISPLAYSETTINGS|
     JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS|JOB_OBJECT_UILIMIT_DESKTOP;

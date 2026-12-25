@@ -90,6 +90,8 @@ inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEd
 inline constexpr int pluginWidgetArrange=956;
 // Stopping one plugin, and the text of what each uses; pluginListLimit rows each.
 inline constexpr int pluginStop=960, pluginUsageText=992;
+// How often each failed, under what it uses; pluginListLimit rows.
+inline constexpr int pluginFailureText=1140;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.

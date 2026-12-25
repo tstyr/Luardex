@@ -419,7 +419,7 @@ void PluginManager::publish(const PluginStatus& status) {
     std::lock_guard lock(mutex_);
     publishLocked(status);
 }
-void PluginManager::publishStopped(PluginStatus& status,std::optional<ULONGLONG> ranFrom) {
+void PluginManager::publishStopped(PluginStatus& status,bool ran) {
     std::lock_guard lock(mutex_);
     // Replaced meanwhile: it is neither counted nor started again.
     if(std::none_of(status_.begin(),status_.end(),
@@ -428,8 +428,7 @@ void PluginManager::publishStopped(PluginStatus& status,std::optional<ULONGLONG>
     record.usage.lastFailure=status.error;
     if(limits_.restart&&!quit_){
         const auto now=clock_();
-        const auto decision=record.restarts.stopped(status.code,
-            ranFrom?std::optional<ULONGLONG>(now-*ranFrom):std::nullopt,now);
+        const auto decision=record.restarts.stopped(status.code,ran,now);
         if(decision.delayMs){
             status.state=PluginState::recovering;
             status.restartDelayMs=*decision.delayMs;
@@ -670,9 +669,9 @@ void PluginManager::run() {
                                 logged_(status.id,line);
                             }
                         };
-                        std::optional<ULONGLONG> ranFrom; // Since when it has been shown as running.
+                        bool ran=false; // It has been shown as running, so that it did not just fail to start.
                         const auto showRunning=[&]{
-                            if(!ranFrom)ranFrom=clock_();
+                            ran=true;
                             status.state=PluginState::running;
                             publish(status);
                         };
@@ -1158,7 +1157,7 @@ void PluginManager::run() {
                             status.widgets.clear();
                             status.search.reset();
                             process.stop();
-                            publishStopped(status,ranFrom);
+                            publishStopped(status,ran);
                         }
                     }
                     winrt::uninit_apartment();
@@ -1174,6 +1173,8 @@ void PluginManager::run() {
                 publish(status);
             }
         }
+        workers_=owners.size();
+        ++rounds_;
     }
     // Signal all owners first. Each owner uses this same shutdown deadline before closing its job.
     const auto deadline=GetTickCount64()+limits_.stopMs;

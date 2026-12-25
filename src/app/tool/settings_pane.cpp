@@ -567,13 +567,10 @@ struct App::SettingsPageBuilder {
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){
                     figures=describePluginUsage(usage);
                     // Counted since the app started, like the figures; nothing of it is saved.
-                    if(!usage.lastFailure.empty())failures=L"異常 "+std::to_wstring(usage.errors+usage.timeouts)+
-                        L" 回 · 直近: "+describePluginReason(usage.lastFailure);
+                    failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,limited);
                 }
                 text(figures,{},setting+pluginUsageText+number,52,SettingsText::note);
-                if(limited)failures+=L"\n10 分の間に "+std::to_wstring(pluginRestartDelaysMs.size())+
-                    L" 回まで再開しました。「再起動」を押すまで止めたままにします。";
-                if(!failures.empty())text(failures,{},0,0,SettingsText::note);
+                if(!failures.empty())text(failures,{},setting+pluginFailureText+number,0,SettingsText::note);
                 if(stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
                 else{
                     const auto target=label(L"対象のプラグイン");

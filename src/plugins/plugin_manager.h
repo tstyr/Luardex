@@ -151,6 +151,10 @@ public:
     // current query.
     bool activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation);
     std::vector<PluginStatus> status() const; // In the order of the enabled ids.
+    // Rounds the coordinator has finished and the plugin workers it held at the end of the last one. Tests use
+    // them to know that it has looked at its clock and has cleared an ended worker away.
+    uint64_t rounds() const { return rounds_; }
+    size_t workers() const { return workers_; }
     // In the order of the enabled ids and, within a plugin, of its manifest.
     std::vector<PluginQuickAction> quickActions() const;
     // Returns at once; the outcome shows in quickActions(). Starts the plugin if it waits for this. Ignored while
@@ -162,7 +166,7 @@ private:
     void publish(const PluginStatus& status);
     void publishLocked(const PluginStatus& status); // With mutex_ held.
     // A process ended on its own: decides whether it is started again and publishes that.
-    void publishStopped(PluginStatus& status,std::optional<ULONGLONG> ranFrom);
+    void publishStopped(PluginStatus& status,bool ran);
 
     const fs::path root_;
     const PluginLimits limits_;
@@ -171,6 +175,8 @@ private:
     const PluginLogSink logged_;
     const std::function<ULONGLONG()> clock_;
     std::atomic<bool> mitigationsNoted_{};
+    std::atomic<uint64_t> rounds_{};
+    std::atomic<size_t> workers_{};
     HANDLE wake_{};
     mutable std::mutex mutex_;
     std::mutex logMutex_;

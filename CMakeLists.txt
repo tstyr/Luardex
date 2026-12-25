@@ -477,7 +477,7 @@ if(BUILD_TESTING)
   add_dependencies(PluginRecoveryScenario PluginTestProcess)
   add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:PluginTestProcess>
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginRecovery/$<CONFIG>")
-  set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90)
+  set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # Plugin packages: install, update, removal and refusals. No plugin is started.
   add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
     src/plugins/plugin_package_work.cpp

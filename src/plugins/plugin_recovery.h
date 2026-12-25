@@ -30,8 +30,8 @@ class PluginRestartRule {
 public:
     // ranMs is how long the process had been running; empty if it never got that far, which is a failed start
     // and not something to repeat.
-    PluginRestartDecision stopped(PluginError why,std::optional<ULONGLONG> ranMs,ULONGLONG now) {
-        if(!ranMs||!pluginRestartable(why))return {};
+    PluginRestartDecision stopped(PluginError why,bool ran,ULONGLONG now) {
+        if(!ran||!pluginRestartable(why))return {};
         if(!limited_){
             size_t recent=0;
             std::optional<ULONGLONG>* unused=nullptr;

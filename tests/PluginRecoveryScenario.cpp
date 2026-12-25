@@ -2,6 +2,7 @@
 // test plugin and a scratch folder. Time for the restarts is a counter that only this test moves on, so nothing
 // here waits for 2, 10 or 60 seconds. Only copies of the test plugin are ever ended.
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_reason.h"
 #include "plugins/plugin_values.h"
 #include "core/data_profile.h"
 
@@ -24,46 +25,46 @@ void checkRule() {
     constexpr ULONGLONG start = 5000, window = 10 * 60 * 1000;
     for (const auto why : {Error::exited, Error::timeout, Error::protocol, Error::rpc}) {
         PluginRestartRule rule;
-        require(rule.stopped(why, 1, start).delayMs == 2000u, "what stops a running plugin is tried again");
+        require(rule.stopped(why, true, start).delayMs == 2000u, "what stops a running plugin is tried again");
     }
     for (const auto why : {Error::none, Error::manifest, Error::unsupported, Error::launch, Error::capacity,
              static_cast<Error>(1000)}) {
         PluginRestartRule rule;
-        const auto decision = rule.stopped(why, 1, start);
+        const auto decision = rule.stopped(why, true, start);
         require(!decision.delayMs && !decision.limited, "a reason that is not listed was tried again");
-        require(rule.stopped(Error::exited, 1, start).delayMs == 2000u, "and was counted");
+        require(rule.stopped(Error::exited, true, start).delayMs == 2000u, "and was counted");
     }
     {
         PluginRestartRule rule;
         for (int i = 0; i < 5; ++i)
-            require(!rule.stopped(Error::exited, std::nullopt, start).delayMs, "a failed start is not repeated");
-        require(rule.stopped(Error::exited, 0, start).delayMs == 2000u, "and is not counted");
+            require(!rule.stopped(Error::exited, false, start).delayMs, "a failed start is not repeated");
+        require(rule.stopped(Error::exited, true, start).delayMs == 2000u, "and is not counted");
     }
     {
         PluginRestartRule rule;
-        require(rule.stopped(Error::exited, 1, start).delayMs == 2000u, "first");
-        require(rule.stopped(Error::timeout, 1, start + 3000).delayMs == 10000u, "second");
-        require(rule.stopped(Error::protocol, 1, start + 20000).delayMs == 60000u, "third");
-        const auto fourth = rule.stopped(Error::exited, 1, start + 90000);
+        require(rule.stopped(Error::exited, true, start).delayMs == 2000u, "first");
+        require(rule.stopped(Error::timeout, true, start + 3000).delayMs == 10000u, "second");
+        require(rule.stopped(Error::protocol, true, start + 20000).delayMs == 60000u, "third");
+        const auto fourth = rule.stopped(Error::exited, true, start + 90000);
         require(!fourth.delayMs && fourth.limited, "no fourth within ten minutes");
-        const auto later = rule.stopped(Error::exited, 1, start + 100 * window);
+        const auto later = rule.stopped(Error::exited, true, start + 100 * window);
         require(!later.delayMs && later.limited, "once over the limit it stays so, however late");
         rule.reset();
-        require(rule.stopped(Error::exited, 1, start + 100 * window).delayMs == 2000u, "until it is reset");
+        require(rule.stopped(Error::exited, true, start + 100 * window).delayMs == 2000u, "until it is reset");
     }
     {
         // The first restart counts until exactly ten minutes after it.
         PluginRestartRule rule;
-        require(rule.stopped(Error::exited, 1, start).delayMs == 2000u, "first");
-        require(rule.stopped(Error::exited, 1, start + window - 1).delayMs == 10000u, "still inside the window");
-        require(rule.stopped(Error::exited, 1, start + window).delayMs == 10000u, "the first one has left it");
-        require(rule.stopped(Error::exited, 1, start + window + 1).delayMs == 60000u, "a third inside");
-        require(rule.stopped(Error::exited, 1, start + window + 2).limited, "a fourth inside");
+        require(rule.stopped(Error::exited, true, start).delayMs == 2000u, "first");
+        require(rule.stopped(Error::exited, true, start + window - 1).delayMs == 10000u, "still inside the window");
+        require(rule.stopped(Error::exited, true, start + window).delayMs == 10000u, "the first one has left it");
+        require(rule.stopped(Error::exited, true, start + window + 1).delayMs == 60000u, "a third inside");
+        require(rule.stopped(Error::exited, true, start + window + 2).limited, "a fourth inside");
     }
     {
         PluginRestartRule rule; // Spread out, it is never limited.
         for (ULONGLONG i = 0; i < 20; ++i)
-            require(rule.stopped(Error::exited, 1, start + i * window).delayMs == 2000u, "one in ten minutes");
+            require(rule.stopped(Error::exited, true, start + i * window).delayMs == 2000u, "one in ten minutes");
     }
 }
 
@@ -133,10 +134,23 @@ struct Host {
         now += ms;
         poke();
     }
+    // Returns once the manager has made a whole round that began after this call, and so has looked at its clock.
+    // Two are waited for: one already under way may have looked before.
+    void settle() {
+        for (int i = 0; i < 2; ++i) {
+            const auto before = manager.rounds();
+            poke();
+            require(eventually([&] { return manager.rounds() > before; }), "the manager did not wake");
+        }
+    }
+    // The worker of the only plugin, which ended, is cleared away and nothing of its end is still to be heard.
+    void ended() {
+        require(eventually([&] { return manager.workers() == 0; }), "the ended plugin was not cleared away");
+        settle();
+    }
     // Still so after the manager has had the chance to think otherwise.
     bool stays(const std::wstring& id, PluginState state) {
-        poke();
-        Sleep(150);
+        settle();
         return status(id).state == state;
     }
     bool runs(const std::wstring& id, const char* what) {
@@ -242,7 +256,7 @@ void checkUserWins(const Setup& setup) {
     host.manager.setEnabled({});
     require(eventually([&] { return host.manager.status().empty(); }), "turned off while waiting");
     host.pass(pluginRestartDelaysMs.back());
-    Sleep(150);
+    host.settle();
     host.manager.setEnabled({id});
     host.runs(id, "on again");
     require(host.usage(id).starts == starts + 1, "a plugin that was off had been started");
@@ -251,6 +265,7 @@ void checkUserWins(const Setup& setup) {
 
     // The time is up, and the user says something at the same moment: the manager hears both at once.
     host.crashWaiting(id, 10000, "stop at the time");
+    host.ended();
     starts = host.usage(id).starts;
     host.now += 10000;
     host.manager.stop(id);
@@ -259,19 +274,21 @@ void checkUserWins(const Setup& setup) {
 
     host.manager.restart(id);
     twice("restart at the time");
+    host.ended();
     starts = host.usage(id).starts;
     host.now += 10000;
     host.manager.restart(id);
     host.runs(id, "restart at the time");
-    Sleep(150);
+    host.settle();
     require(host.usage(id).starts == starts + 1, "started twice");
     host.crashWaiting(id, 2000, "restart at the time counts from zero");
 
+    host.ended();
     starts = host.usage(id).starts;
     host.now += 2000;
     host.manager.setEnabled({});
     require(eventually([&] { return host.manager.status().empty(); }), "off at the time");
-    Sleep(150);
+    host.settle();
     host.manager.setEnabled({id});
     host.runs(id, "on after off at the time");
     require(host.usage(id).starts == starts + 1, "off lost to the time");
@@ -337,6 +354,79 @@ void checkReasons(const Setup& setup) {
         host.manager.closePanel();
         host.comesBack(id, 2000, cases[i].first.c_str());
     }
+}
+
+// A widget of a plugin that ended is drawn again by the process that takes its place.
+void checkWidgetBack(const Setup& setup) {
+    const auto root = setup.scratch / L"widget";
+    const std::wstring id = L"test.recovery.widget";
+    setup.add(root, "test.recovery.widget", "widgets",
+        R"(,"contributes":["widget"],"widgets":[{"id":"clock","name":"Clock","width":200,"height":64}])");
+    Host host(root);
+    const auto drawn = [&] {
+        for (const auto& each : host.status(id).widgets)
+            if (each.id == L"clock" && each.view) return true;
+        return false;
+    };
+    host.manager.setEnabled({id});
+    host.manager.setWidgets({{id, L"clock"}});
+    require(eventually(drawn), "the widget is drawn");
+    host.crashWaiting(id, 2000, "widget");
+    require(host.status(id).widgets.empty(), "no view of the process that ended is left");
+    host.comesBack(id, 2000, "widget");
+    require(eventually(drawn), "the widget is drawn again");
+}
+
+// The panel stays open across the restarts, so that each new process is asked to draw it and ends the same way.
+void checkOpenPanel(const Setup& setup) {
+    const auto root = setup.scratch / L"panel";
+    const std::wstring id = L"test.recovery.panel";
+    setup.add(root, "test.recovery.panel", "panel-crash", R"(,"contributes":["topbar","panel"])");
+    Host host(root);
+    host.manager.setEnabled({id});
+    host.runs(id, "open panel");
+    host.manager.openPanel(id, L"main");
+    for (const DWORD delay : {2000u, 10000u, 60000u}) {
+        require(eventually([&] {
+            const auto current = host.status(id);
+            return current.state == PluginState::recovering && current.restartDelayMs == delay;
+        }), "an open panel: not waiting the expected time");
+        host.pass(delay);
+    }
+    require(eventually([&] {
+        const auto current = host.status(id);
+        return current.state == PluginState::failed && current.restartLimited;
+    }), "an open panel does not stop at the limit");
+    host.pass(pluginRestartWindowMs);
+    require(host.stays(id, PluginState::failed) && host.usage(id).starts == 4, "started past the limit");
+}
+
+// One that stops reading is not answering, and is tried again; one that sends more than is taken is not.
+void checkQueues(const Setup& setup) {
+    const auto root = setup.scratch / L"queues";
+    {
+        PluginProcess plugin(setup.add(root, "test.recovery.one", "deaf"), quick());
+        require(plugin.start(), "a plugin that stops reading starts");
+        const std::wstring button(1000, L'a');
+        int sent = 0;
+        while (sent < 1000 && plugin.sendAction(button)) ++sent;
+        require(sent < 1000 && plugin.error() == L"the plugin exceeded its output queue budget" &&
+            plugin.errorCode() == PluginError::timeout, "one that stops reading is not taken as not answering");
+    }
+    auto limits = quick();
+    limits.queuedLines = 8;
+    PluginProcess plugin(setup.add(root, "test.recovery.two", "storm"), limits);
+    require(plugin.start(), "a talkative plugin starts");
+    require(eventually([&] { return !plugin.error().empty(); }) && plugin.errorCode() == PluginError::capacity,
+        "one that sends too much is no longer told apart");
+}
+
+void checkFailureLine() {
+    require(describePluginFailures(3, L"", false).empty(), "nothing is said before a failure");
+    require(describePluginFailures(2, L"the plugin exited", false) ==
+        L"異常 2 回 · 直近: プラグインのプログラムが終了しました。", "the count and the last reason");
+    require(describePluginFailures(4, L"the plugin exited", true).find(L"3 回まで再開しました") != std::wstring::npos,
+        "that it is no longer started again");
 }
 
 void checkQuickActions(const Setup& setup) {
@@ -424,6 +514,98 @@ Protections protectionsOf(const PluginProcess& plugin) {
     return result;
 }
 
+void checkNetwork(const Setup& setup) {
+    constexpr DWORD64 imageBans = PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON |
+        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
+    require(pluginPathOnNetwork(L"\\\\server\\share\\plugin.exe", DRIVE_NO_ROOT_DIR) &&
+        pluginPathOnNetwork(L"\\\\?\\UNC\\server\\share\\plugin.exe", DRIVE_NO_ROOT_DIR) &&
+        pluginPathOnNetwork(L"Z:\\plugins\\plugin.exe", DRIVE_REMOTE), "a share is not seen as one");
+    require(!pluginPathOnNetwork(L"C:\\plugins\\plugin.exe", DRIVE_FIXED) &&
+        !pluginPathOnNetwork(L"E:\\plugin.exe", DRIVE_REMOVABLE) &&
+        !pluginPathOnNetwork(L"\\\\?\\C:\\plugins\\plugin.exe", DRIVE_FIXED) &&
+        !pluginPathOnNetwork(L"\\\\?\\Volume{0}\\plugin.exe", DRIVE_NO_ROOT_DIR), "a local disk is seen as a share");
+    require((pluginMitigations & imageBans) == imageBans &&
+        pluginMitigationsFor(pluginMitigations, false) == pluginMitigations &&
+        pluginMitigationsFor(pluginMitigations, true) == (pluginMitigations & ~imageBans),
+        "more or less than the two bans on images is left out on a share");
+
+    // A real share: this computer's own administrative one, where there is one to be had.
+    const auto root = setup.scratch / L"share";
+    setup.add(root, "test.recovery.one", "ok");
+    auto local = fs::absolute(root / L"test.recovery.one").make_preferred().native();
+    const fs::path shared = local.size() > 2 && local[1] == L':' ?
+        fs::path(L"\\\\localhost\\" + local.substr(0, 1) + L"$" + local.substr(2)) : fs::path{};
+    std::error_code error;
+    if (shared.empty() || !fs::exists(shared / L"plugin.json", error)) {
+        std::printf("a plugin on a share: skipped, this computer's own share cannot be reached\n");
+        return;
+    }
+    const auto loaded = loadPluginManifest(shared);
+    require(loaded.manifest.has_value(), "a manifest on a share");
+    PluginProcess plugin(*loaded.manifest, quick());
+    const bool started = plugin.start() && plugin.render(L"topbar").has_value();
+    require(started && !plugin.mitigationsRefused(),
+        "a plugin on a share does not start: " + winrt::to_string(plugin.error()) +
+            (plugin.mitigationsRefused() ? " (protections refused)" : ""));
+    const auto found = protectionsOf(plugin);
+    require(!found.images.NoRemoteImages && !found.images.NoLowMandatoryLabelImages &&
+        found.extensions.DisableExtensionPoints, "a plugin on a share: the other protections");
+}
+
+// As where the application itself runs inside a job with UI limits, which some launchers and sandboxes do:
+// Windows then refuses the plugin's job limits of its own, and it has to run without them rather than not at all.
+// This part runs in a copy of this test that was started inside such a job.
+void checkInsideUiJob(const Setup& setup) {
+    JOBOBJECT_BASIC_UI_RESTRICTIONS outer{};
+    require(QueryInformationJobObject(nullptr, JobObjectBasicUIRestrictions, &outer, sizeof(outer), nullptr) &&
+        (outer.UIRestrictionsClass & JOB_OBJECT_UILIMIT_HANDLES), "this copy is not inside the job");
+    PluginProcess plugin(setup.add(setup.scratch / L"nested", "test.recovery.one", "ok"), quick());
+    const bool started = plugin.start() && plugin.render(L"topbar").has_value();
+    require(started, "a plugin does not start under a job with UI limits: " + winrt::to_string(plugin.error()));
+    require(!plugin.mitigationsRefused() && protectionsOf(plugin).extensions.DisableExtensionPoints,
+        "the protections were given up for the UI limits");
+    std::printf("under a job with UI limits: %s\n",
+        plugin.uiRestrictions() ? "the limits nest here" : "started without them");
+}
+
+void startInsideUiJob(const Setup& setup) {
+    const HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui{JOB_OBJECT_UILIMIT_HANDLES};
+    require(job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+        SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, sizeof(ui)), "the outer job");
+    SIZE_T size = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+    std::vector<unsigned char> storage(size);
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    HANDLE jobs[]{job};
+    require(InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &size) &&
+        UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs, sizeof(jobs),
+            nullptr, nullptr), "the outer job's attributes");
+    wchar_t self[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring command = L"\"" + std::wstring(self) + L"\" \"" + setup.testPlugin.native() + L"\" \"" +
+        setup.scratch.native() + L"\" inside-ui-job";
+    std::fflush(stdout);
+    PROCESS_INFORMATION child{};
+    if (!CreateProcessW(self, command.data(), nullptr, nullptr, TRUE, EXTENDED_STARTUPINFO_PRESENT, nullptr,
+            nullptr, &startup.StartupInfo, &child)) {
+        // Where this test already runs in a job with UI limits, there cannot be a second one.
+        std::printf("under a job with UI limits: skipped (error %lu)\n", GetLastError());
+    } else {
+        DWORD code = 1;
+        require(WaitForSingleObject(child.hProcess, 60000) == WAIT_OBJECT_0 &&
+            GetExitCodeProcess(child.hProcess, &code) && code == 0, "inside a job with UI limits");
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+    }
+    DeleteProcThreadAttributeList(startup.lpAttributeList);
+    CloseHandle(job);
+}
+
 void checkProtections(const Setup& setup) {
     const auto root = setup.scratch / L"protections";
     const auto manifest = setup.add(root, "test.recovery.one", "ok");
@@ -482,19 +664,29 @@ void checkProtections(const Setup& setup) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 3, "expected: test-plugin scratch-folder");
+    require(argc == 3 || argc == 4, "expected: test-plugin scratch-folder");
     winrt::init_apartment();
     const Setup setup{argv[1], argv[2]};
+    if (argc == 4) { // Started by startInsideUiJob.
+        checkInsideUiJob(setup);
+        return 0;
+    }
     std::error_code error;
     fs::remove_all(setup.scratch, error);
     fs::create_directories(setup.scratch);
     checkRule();
+    checkFailureLine();
     checkSchedule(setup);
     checkUserWins(setup);
     checkNotRepeated(setup);
     checkReasons(setup);
+    checkWidgetBack(setup);
+    checkOpenPanel(setup);
+    checkQueues(setup);
     checkQuickActions(setup);
     checkApproval(setup);
     checkProtections(setup);
+    checkNetwork(setup);
+    startInsideUiJob(setup);
     return 0;
 }

@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "plugins/plugin_reason.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -151,12 +152,18 @@ void App::updatePluginUsage() {
     for(const auto& usage:plugins->usage()){
         const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
         if(row==pluginRows.end())continue;
-        const HWND text=GetDlgItem(settingsBody.window,
-            setting+pluginUsageText+static_cast<int>(row-pluginRows.begin()));
-        const auto value=describePluginUsage(usage);
-        if(!text||windowText(text)==value)continue; // Unchanged figures are not drawn again.
-        SetWindowTextW(text,value.c_str());
-        InvalidateRect(text,nullptr,TRUE);
+        const auto show=[&](int first,const std::wstring& value){
+            const HWND text=GetDlgItem(settingsBody.window,
+                setting+first+static_cast<int>(row-pluginRows.begin()));
+            if(!text||windowText(text)==value)return; // Unchanged figures are not drawn again.
+            SetWindowTextW(text,value.c_str());
+            InvalidateRect(text,nullptr,TRUE);
+        };
+        show(pluginUsageText,describePluginUsage(usage));
+        show(pluginFailureText,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
+            std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& plugin){
+                return plugin.id==usage.id&&plugin.restartLimited;
+            })));
     }
 }
 bool App::handlePluginSettings(int id,SettingsChange& change) {
