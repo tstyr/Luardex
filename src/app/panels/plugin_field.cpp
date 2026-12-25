@@ -8,6 +8,7 @@ namespace {
 constexpr wchar_t fieldClass[]=L"DesktopExtension.WidgetField";
 constexpr UINT_PTR pauseTimer=1; // Of the window over a field, while a live one is typed in.
 constexpr int textInset=10;      // DIP, between the edge of a field and its text.
+constexpr wchar_t textWaiting[]=L"DesktopExtension.FieldTextWaiting"; // The plugin set a text during a composition.
 }
 
 // The control draws the empty field itself: the native cue is too faint on a dark one. A disabled one, too: the native
@@ -40,10 +41,16 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
         EndPaint(edit,&ps);
         return 0;
     }
-    if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION)return composeOverCue(edit,msg,w,l);
+    if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION){
+        const auto result=composeOverCue(edit,msg,w,l);
+        if(msg==WM_IME_ENDCOMPOSITION)PostMessageW(edit,fieldComposed,0,0); // After the characters it leaves behind.
+        return result;
+    }
+    if(msg==fieldComposed){app.settleField(edit);return 0;}
     if(app.widgetFieldKey(edit,msg,w,l))return 0;
     if(msg==WM_NCDESTROY){
         RemovePropW(edit,launcherImeActive);
+        RemovePropW(edit,textWaiting);
         nameControl(edit,{});
         RemoveWindowSubclass(edit,fieldSkin,key);
     }
@@ -104,6 +111,37 @@ std::wstring App::fieldText(HWND edit) {
     return text;
 }
 
+void App::showTyped(HWND edit,const std::wstring& text,bool& filling) {
+    if(fieldText(edit)==text){RemovePropW(edit,textWaiting);return;}
+    // Setting it moves the caret, and would end a composition.
+    if(composingLauncherText(edit)){SetPropW(edit,textWaiting,reinterpret_cast<HANDLE>(1));return;}
+    RemovePropW(edit,textWaiting);
+    filling=true;
+    SetWindowTextW(edit,text.c_str());
+    filling=false;
+}
+void App::fieldTyped(HWND edit) {
+    RemovePropW(edit,textWaiting); // What the user typed since takes the place of it.
+}
+void App::settleField(HWND edit) {
+    if(composingLauncherText(edit))return; // The next one has begun.
+    const ViewNode* node{};
+    bool* filling{};
+    if(edit==widgetField.edit){
+        node=viewPart(widgetField.widget->view,widgetField.id);
+        filling=&widgetField.filling;
+    }else for(auto* pane:{&pluginPane,&debugViewPane}){
+        const auto at=std::find(pane->controls.begin(),pane->controls.end(),edit);
+        if(!pane->window||at==pane->controls.end())continue;
+        node=pane->layout.parts[static_cast<size_t>(at-pane->controls.begin())].node;
+        filling=&pane->filling;
+    }
+    if(!node||node->type!=ViewType::field)return;
+    if(GetPropW(edit,textWaiting))showTyped(edit,node->typed,*filling);
+    else if(fieldText(edit)!=node->typed) // Taken back without a word: as if typed.
+        SendMessageW(GetParent(edit),WM_COMMAND,MAKEWPARAM(GetDlgCtrlID(edit),EN_CHANGE),reinterpret_cast<LPARAM>(edit));
+}
+
 bool App::pressedInputMethod(POINT at) const {
     const HWND edit=GetFocus();
     if(!pluginPane.window||typedField(pluginPane).empty())return false;
@@ -127,7 +165,7 @@ bool App::pressedInputMethod(POINT at) const {
         !_wcsicmp(path.c_str()+path.size()-panel.size(),panel.data());
 }
 
-void App::openWidgetField(DeskWidget& widget,const ViewNode& node) {
+void App::openWidgetField(DeskWidget& widget,ViewNode node) {
     closeWidgetField();
     static bool classReady=false;
     if(!classReady){
@@ -186,11 +224,7 @@ void App::placeWidgetField() {
     const auto place=widgetFieldPlace();
     const auto* node=viewPart(widgetField.widget->view,widgetField.id);
     if(!place||!node){closeWidgetField();return;}
-    if(node->typed!=fieldText(widgetField.edit)&&!composingLauncherText(widgetField.edit)){
-        widgetField.filling=true;
-        SetWindowTextW(widgetField.edit,node->typed.c_str());
-        widgetField.filling=false;
-    }
+    showTyped(widgetField.edit,node->typed,widgetField.filling);
     LOGFONTW used{};
     if(widgetField.font)GetObjectW(widgetField.font,sizeof(used),&used);
     const HFONT replaced=widgetField.font;
@@ -285,6 +319,7 @@ LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         auto& widget=*widgetField.widget;
         auto* part=const_cast<ViewNode*>(viewPart(widget.view,widgetField.id));
         if(!part||part->type!=ViewType::field)return 0;
+        fieldTyped(edit);
         typeInField(*part,widget.drafts,fieldText(edit));
         widgetField.typed=true;
         if(part->live){

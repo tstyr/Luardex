@@ -460,12 +460,7 @@ void App::fillView(PluginViewPane& pane,ViewNode root) {
         if(node.type==ViewType::field){
             if(!made){
                 updateField(control,node,editFont);
-                // Setting it moves the caret, and would end a composition.
-                if(fieldText(control)!=node.typed&&!composingLauncherText(control)){
-                    pane.filling=true;
-                    SetWindowTextW(control,node.typed.c_str());
-                    pane.filling=false;
-                }
+                showTyped(control,node.typed,pane.filling);
             }
             EnableWindow(control,node.disabled?FALSE:TRUE);
             continue;
@@ -775,6 +770,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         }
         if(node.disabled)return 0;
         if(node.type==ViewType::field&&HIWORD(w)==EN_CHANGE&&!pane.filling){
+            fieldTyped(reinterpret_cast<HWND>(l));
             typeInField(node,pane.drafts,fieldText(reinterpret_cast<HWND>(l)));
             if(!node.live)return 0;
             SetTimer(hwnd,typingTimer,fieldPause,nullptr);

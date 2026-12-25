@@ -476,19 +476,18 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         if(!widget.hover.empty()){widget.hover.clear();InvalidateRect(hwnd,nullptr,FALSE);}
         return 0;
     case WM_LBUTTONDOWN:{
-        // A widget does not become active, which would close it. Later: that changes the active window.
-        if(widgetField.window)PostMessageW(widgetField.window,WM_CLOSE,0,0);
         const auto* under=viewHit(widget.layout,at);
+        if(!under&&!widgetField.window)return 0;
+        SetCapture(hwnd); // Beside the parts, too: an open field closes once it is lost.
         if(!under)return 0;
         widget.pressed=under->node->id;
-        SetCapture(hwnd);
         if(under->node->type==ViewType::slider)slide(*under);
         InvalidateRect(hwnd,nullptr,FALSE);
         return 0;
     }
     case WM_LBUTTONUP:{
         const auto pressed=std::exchange(widget.pressed,{});
-        if(GetCapture()==hwnd)ReleaseCapture();
+        if(GetCapture()==hwnd)ReleaseCapture(); // Asks an open field to close, before another one is asked to open.
         const auto* under=viewHit(widget.layout,at);
         if(under&&!pressed.empty()&&under->node->id==pressed){
             auto& node=const_cast<ViewNode&>(*under->node);
@@ -509,6 +508,9 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return 0;
     }
     case WM_CAPTURECHANGED:
+        // A widget does not become active, which would close the field. Not before the press is over: closing changes
+        // the active window, and that would take the capture away. Posted, so that the press is handled first.
+        if(widgetField.window)PostMessageW(widgetField.window,WM_CLOSE,0,0);
         if(!widget.pressed.empty()){widget.pressed.clear();InvalidateRect(hwnd,nullptr,FALSE);}
         return 0;
     case openWidgetFieldLater:{

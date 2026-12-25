@@ -545,7 +545,7 @@ private:
         bool typed{};
         bool filling{};                        // The text is being set by the app and not typed.
     } widgetField;
-    void openWidgetField(DeskWidget& widget,const ViewNode& node);
+    void openWidgetField(DeskWidget& widget,ViewNode node); // A copy: closing the one before may replace the view.
     void placeWidgetField();
     // Where the window goes, on screen, and what it looks like at the scale of the widget's display. Nothing when the
     // field is gone or out of sight.
@@ -559,6 +559,11 @@ private:
     HWND createField(HWND parent,const ViewNode& node,int id);
     void updateField(HWND edit,const ViewNode& node,HFONT face);
     static std::wstring fieldText(HWND edit);
+    // Puts a text of the view into its field; during a composition it waits for settleField(). fieldTyped(): the user
+    // changed the text. settleField(): the composition is over, and the field and the view are to hold the same.
+    static void showTyped(HWND edit,const std::wstring& text,bool& filling);
+    static void fieldTyped(HWND edit);
+    void settleField(HWND edit);
     // Whether a field of the panel has the keyboard and this point is on a window of an input method, such as its
     // candidates. Pressing there is part of typing.
     bool pressedInputMethod(POINT at) const;
