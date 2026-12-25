@@ -117,3 +117,12 @@ function Test-PackageUrl([string]$Url) {
         $Url -cmatch '\Ahttps://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+\z' -and
         !$Url.Contains('..') -and @($Url.Split('/') | Where-Object { $_ -ceq '.' }).Count -eq 0
 }
+
+# Not Get-FileHash: Windows PowerShell that was started from PowerShell 7 inherits its module path and then does
+# not find that command.
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).ProviderPath)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
+}

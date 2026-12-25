@@ -74,7 +74,7 @@ foreach ($name in $names) {
     $listed.Add('contributes', $contributes)
     $listed.Add('packageUrl', $BaseUrl + $file)
     $listed.Add('size', (Get-Item -LiteralPath $package).Length)
-    $listed.Add('sha256', (Get-FileHash -Algorithm SHA256 -LiteralPath $package).Hash.ToLowerInvariant())
+    $listed.Add('sha256', (Get-Sha256 $package))
     $listed.Add('publishedAt', $published)
     $draft = New-Object Collections.Specialized.OrderedDictionary([StringComparer]::Ordinal)
     $draft.Add('id', $id)

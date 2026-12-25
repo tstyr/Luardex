@@ -41,7 +41,6 @@ function New-Folder([string]$Name) {
     [IO.Directory]::CreateDirectory($path) | Out-Null
     return $path
 }
-function Get-Hex([string]$Path) { return (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash }
 function Build([string]$Source, [string]$Output, [string[]]$More = @()) {
     return Invoke-Script $builder (@('-Source', $Source, '-Output', $Output, '-Sequence', '100',
         '-GeneratedAt', '2026-04-01T00:00:00Z') + $More)
@@ -57,7 +56,7 @@ Check ($run.code -eq 0) "registry/plugins does not pass: $($run.output)"
 $out = New-Folder 'out'
 $run = Build $valid (Join-Path $out 'index.json')
 Check ($run.code -eq 0) "the example entries do not build: $($run.output)"
-Check ((Get-Hex (Join-Path $out 'index.json')) -eq (Get-Hex (Join-Path $PSScriptRoot 'expected-index.json'))) `
+Check ((Get-Sha256 (Join-Path $out 'index.json')) -eq (Get-Sha256 (Join-Path $PSScriptRoot 'expected-index.json'))) `
     'index.json differs from tests/registry/expected-index.json'
 # Line ends and a byte order mark in the sources make no difference.
 $crlf = New-Folder 'crlf'
@@ -66,7 +65,7 @@ foreach ($file in Get-ChildItem -LiteralPath $valid) {
     [IO.File]::WriteAllText((Join-Path $crlf $file.Name), $text, (New-Object Text.UTF8Encoding($true)))
 }
 $run = Build $crlf (Join-Path $out 'crlf.json')
-Check ($run.code -eq 0 -and (Get-Hex (Join-Path $out 'crlf.json')) -eq (Get-Hex (Join-Path $out 'index.json'))) `
+Check ($run.code -eq 0 -and (Get-Sha256 (Join-Path $out 'crlf.json')) -eq (Get-Sha256 (Join-Path $out 'index.json'))) `
     'line ends of the sources change the index'
 # Without -GeneratedAt the time is the sequence; revoked keys are written when given.
 $run = Invoke-Script $builder @('-Source', $valid, '-Output', (Join-Path $out 'timed.json'), '-Sequence', '1798761600',
@@ -155,7 +154,6 @@ foreach ($expected in 'io.github.example.a.json: id is missing', 'io.github.exam
 }
 
 # The rule for package addresses, which the application checks with the same list.
-. (Join-Path $repo 'registry/Registry.Common.ps1')
 $checked = 0
 foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), $utf8)) {
     if (!$line -or $line.StartsWith('#')) { continue }
@@ -213,7 +211,7 @@ if ($BuildDirectory) {
         $version = $draft['versions'][0]
         $package = Join-Path $drafts $version['packageUrl'].Substring($base.Length)
         Check ((Get-Item -LiteralPath $package).Length -eq $version['size'] -and
-            (Get-Hex $package).ToLowerInvariant() -ceq $version['sha256']) "size or sha256 of $($file.Name)"
+            (Get-Sha256 $package) -ceq $version['sha256']) "size or sha256 of $($file.Name)"
         foreach ($key in 'author', 'summary', 'description', 'license') { $draft[$key] = 'Filled by the test' }
         $draft['category'] = 'developer'
         [IO.File]::WriteAllText((Join-Path $complete $file.Name), (ConvertTo-CompactJson $draft), $utf8)

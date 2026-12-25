@@ -79,7 +79,7 @@ jobs:
           ./registry/Build-Registry.ps1 -Sequence $sequence -GeneratedAt $generatedAt -RevokedKeyIds $revoked `
             -Output $rebuilt
           if ($LASTEXITCODE -ne 0) { throw 'The entries do not pass.' }
-          if ((Get-FileHash -LiteralPath $rebuilt).Hash -ne (Get-FileHash -LiteralPath registry/published/index.json).Hash) {
+          if ((Get-Sha256 $rebuilt) -ne (Get-Sha256 registry/published/index.json)) {
             throw 'index.json is not what the entries build: build and sign it again.'
           }
           New-Item -ItemType Directory -Path work/pages | Out-Null
