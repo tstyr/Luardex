@@ -159,3 +159,38 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
           & $ctest --test-dir work/ninja -C Debug --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
+
+  # The tests again with AddressSanitizer: a read after free or out of bounds fails the test that ran into it.
+  # Its programs are never packaged.
+  sanitize-x64:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Install and verify the build tools
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tools = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools'
+          python -m venv $tools
+          $pin = Join-Path $tools 'cmake.txt'
+          'cmake==4.4.4 --hash=sha256:ad8e0a38b5707e27882701146bdfffecacd80e7703fa0fc36c77528518d545af' | Set-Content -LiteralPath $pin
+          & (Join-Path $tools 'Scripts/python.exe') -m pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes -r $pin
+          $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include/10.0.26100.0/um/Windows.h'
+          if (!(Test-Path -LiteralPath $sdk)) { throw 'Windows SDK 10.0.26100.0 is required.' }
+
+      - name: Build with AddressSanitizer
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts');$env:PATH"
+          ./Build.ps1 -Sanitize
+
+      - name: Run non-interactive CTest checks (AddressSanitizer)
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
+          & $ctest --test-dir work/asan -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS

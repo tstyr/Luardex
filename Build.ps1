@@ -3,7 +3,9 @@ param(
     [string]$Configuration = 'Release',
     [switch]$Fresh,
     # Only Luardex.exe: no tests, samples, plugin tool, updater or installer.
-    [switch]$AppOnly
+    [switch]$AppOnly,
+    # With AddressSanitizer, in work/asan. For the tests only.
+    [switch]$Sanitize
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,16 +26,21 @@ if (!$cmake) {
     throw 'Install CMake 4.2 or newer and add it to PATH.'
 }
 
-$configure = '"{0}" --preset win-x64' -f $cmake
+$folder = if ($Sanitize) { "work/asan" } else { "work/ninja" }
+$configure = '"{0}" --preset win-x64 -B {1}' -f $cmake, $folder
+if ($Sanitize) {
+    $configure += ' -DLUARDEX_SANITIZE=ON'
+}
 if ($Fresh) {
     $configure += ' --fresh'
 }
-$build = '"{0}" --build --preset {1} --parallel' -f $cmake, $Configuration.ToLowerInvariant()
+$build = '"{0}" --build {1} --config {2} --parallel' -f $cmake, $folder, $Configuration
 if ($AppOnly) {
     $build += " --target DesktopExtension"
 }
-# Run configure and build in the same child shell so both inherit the SDK and MSVC environment.
-$command = 'call "{0}" -arch=x64 -host_arch=x64 -winsdk=10.0.26100.0 && {1} && {2}' -f $devCmd, $configure, $build
+# Run configure and build in the same child shell so both inherit the SDK and MSVC environment. It joins the two
+# output streams itself: with this script redirected to a file, Windows PowerShell takes a mere warning for an error.
+$command = '(call "{0}" -arch=x64 -host_arch=x64 -winsdk=10.0.26100.0 && {1} && {2}) 2>&1' -f $devCmd, $configure, $build
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
