@@ -71,6 +71,7 @@ std::vector<PackageFile> describe(const std::vector<PackSource>& parts) {
 struct World {
     path root, data;
     test::SigningKey key{L"current", 2};
+    std::string signer{"current"}, revoked; // What the next manifest says about its keys.
     std::vector<PublicKey> keys{key.publicKey()};
     FakeServer server;
     std::vector<std::string> statuses;
@@ -111,6 +112,8 @@ struct World {
         text.packageSize = std::to_string(package.size());
         text.sha256 = "\"" + test::narrow(sha256Hex(package)) + "\"";
         text.sequence = std::to_string(sequence);
+        text.signingKeyId = "\"" + signer + "\"";
+        if (!revoked.empty()) text.extra = ",\"revokedKeyIds\":[\"" + revoked + "\"]";
         text.publishedAt = "\"" + test::narrow(formatUtcTime(currentHost().now - 60)) + "\"";
         text.expiresAt = "\"" + test::narrow(formatUtcTime(currentHost().now + 86400)) + "\"";
         std::string files = "[";
@@ -274,6 +277,38 @@ void checking() {
         !preferences.notify);
     write(world.data / L"update-settings.json", "junk");
     CHECK(loadPreferences(world.data).channel == Channel::preview && !loadPreferences(world.data).autoDownload);
+}
+
+// The record of a leaked key does not keep its own revocation out, and the record survives a refused offer.
+void revokedAfterLeak() {
+    World world("revoke");
+    const test::SigningKey previous{L"previous", 1};
+    world.keys = {previous.publicKey(), world.key.publicKey()};
+    const auto signature = downloads + L"v0.2.0/luardex-update-win-x64.json.sig";
+    const auto manifest = downloads + L"v0.2.0/luardex-update-win-x64.json";
+    world.signer = "previous";
+    world.publishRelease(L"0.2.0", "healthy", 9007199254740991);
+    const auto leakedManifest = world.server.bodies[manifest];
+    const auto leakedSignature = test::signatureFile(leakedManifest, {&previous});
+    world.server.bodies[signature] = leakedSignature;
+    CHECK(world.check().installable);
+
+    world.signer = "current";
+    world.publishRelease(L"0.2.0", "healthy", 200);
+    world.server.etag = L"\"plain\"";
+    CHECK(!world.check().installable); // No revocation: the higher number stands.
+    world.revoked = "previous";
+    world.publishRelease(L"0.2.0", "healthy", 200);
+    world.server.etag = L"\"revoking\"";
+    CHECK(world.check().installable);
+    const auto trust = loadTrustState(world.data / L"update-trust.state");
+    CHECK(trust && trust->revokedKeys == std::vector<std::wstring>{L"previous"} &&
+        trust->highest[static_cast<size_t>(Channel::preview)].sequence == 200);
+
+    world.server.bodies[manifest] = leakedManifest;
+    world.server.bodies[signature] = leakedSignature;
+    world.server.etag = L"\"leaked again\"";
+    CHECK(!world.check().installable);
 }
 
 void updatingAndBack() {
@@ -797,6 +832,7 @@ int wmain(int argc, wchar_t** argv) {
     launcher = fs::path(argv[3]).make_preferred();
     scratch.make_preferred();
     checking();
+    revokedAfterLeak();
     updatingAndBack();
     healthDeadline();
     unhealthyVersions();

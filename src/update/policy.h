@@ -37,6 +37,10 @@ struct Offer {
 // The signature is checked before anything in the manifest is read.
 Offer evaluateOffer(std::string_view manifest, std::string_view signatureFile, const Request& request,
     const Host& host, const TrustState& state);
+// Records the keys that a verified manifest revokes, even one refused for another reason, and tells whether there
+// was a new one. What was seen until then is forgotten with it: the leaked key may have signed the highest number
+// there is, which would refuse every later manifest and so the revocation itself.
+bool rememberRevocations(const Offer& offer, std::span<const PublicKey> keys, TrustState& state);
 // Records an accepted offer: nothing older than it is taken again, and the keys it revoked stay revoked.
 void rememberOffer(const Offer& offer, std::span<const PublicKey> keys, TrustState& state);
 bool allowedPackageUrl(std::wstring_view url, const std::vector<std::wstring>& prefixes);
