@@ -363,8 +363,18 @@ void checkSearcher() {
         answer.items = {{L"C:", words.front()}};
         return answer;
     };
+    std::vector<std::wstring> drawn; // What was on screen at each call for a redraw.
     {
-        Searcher searcher(search, [&] { ++changes; });
+        const Searcher* current = nullptr;
+        Searcher searcher(search, [&] {
+            const auto now = current->shown();
+            {
+                const std::lock_guard lock(mutex);
+                drawn.push_back(now.answer.items.empty() ? L"" : now.answer.items.front().name);
+            }
+            ++changes;
+        });
+        current = &searcher;
         searcher.ask(L"   ");
         searcher.ask(L"a*b");
         require(searcher.shown().impossible && !searcher.shown().searching && started == 0,
@@ -383,22 +393,30 @@ void checkSearcher() {
         require(until([&] { return changes == 2; }) && started == 2, "unless asked to");
         require(!searcher.pick(firstId), "a row of the older list is not the row of the newer one");
 
+        require(progressText(searcher.shown()).empty(), "nothing is said once there is an answer");
         searcher.ask(L"slow");
         require(until([&] { return started == 3; }) && searcher.shown().searching, "a long search is under way");
+        require(!searcher.shown().behind && progressText(searcher.shown()) == L"検索中", "it is the one asked for");
         searcher.ask(L"second");
         searcher.ask(L"third");
         require(until([&] { return gaveUp == 1; }), "it is asked to give up");
+        require(searcher.shown().behind && progressText(searcher.shown()) == L"前の検索の終わりを待っています",
+            "a search that does not return is said to be waited for");
         release = true;
-        require(until([&] { return changes == 3; }), "the newest is answered");
+        require(until([&] { return changes == 4; }),
+            "drawn when the next search begins, and again with its answer");
         shown = searcher.shown();
-        require(shown.answer.items.front().name == L"third", "the late and the passed-over answers are not shown");
+        require(!shown.behind && shown.answer.items.front().name == L"third",
+            "the late and the passed-over answers are not shown");
         {
             const std::lock_guard lock(mutex);
             require(searched == std::vector<std::wstring>{L"first", L"first", L"slow", L"third"},
                 "what was typed over before its turn is never searched for");
+            require(drawn == std::vector<std::wstring>{L"first", L"first", L"first", L"third"},
+                "an answer that comes late is never on screen");
         }
         Sleep(100);
-        require(changes == 3, "one answer for the last question");
+        require(changes == 4, "one answer for the last question");
 
         searcher.ask(L"");
         require(searcher.shown().answer.items.empty() && !searcher.pick(rowId(searcher.shown().generation, 0)),
@@ -406,7 +424,70 @@ void checkSearcher() {
         searcher.ask(L"stuck");
         require(until([&] { return started == 5; }), "searching again");
     } // Ending while a search is under way gives it up and returns.
-    require(gaveUp == 2 && changes == 3, "nothing is drawn after the end");
+    require(until([&] { return gaveUp == 2; }) && changes == 4, "nothing is drawn after the end");
+}
+
+// A search that cannot be given up, as a query of the index cannot while the provider runs it.
+void checkUnstoppable() {
+    static_assert(Searcher::patience <= std::chrono::milliseconds(200), "well inside the 500 ms the host gives");
+    struct Held {
+        std::atomic<bool> started = false, returned = false;
+        std::atomic<int> drawn = 0;
+        const HANDLE hold = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    };
+    const auto held = std::make_shared<Held>(); // Shared, as the search outlives this function's Searcher.
+    ULONGLONG before = 0;
+    {
+        Searcher searcher([held](const std::vector<std::wstring>&, HANDLE) {
+            held->started = true;
+            WaitForSingleObject(held->hold, 20000);
+            held->returned = true;
+            return Answer{};
+        }, [held] { ++held->drawn; });
+        searcher.ask(L"x");
+        require(until([&] { return held->started.load(); }), "the search is under way");
+        before = GetTickCount64();
+    }
+    require(GetTickCount64() - before < 5000 && !held->returned,
+        "the end does not wait for a search that cannot be given up");
+    SetEvent(held->hold);
+    require(until([&] { return held->returned.load(); }), "it ends by itself later");
+    Sleep(100);
+    require(held->drawn == 0, "and draws nothing");
+}
+
+// What a plugin does when the host asks it to end while such a search runs: it leaves main().
+int endWhileSearching() {
+    winrt::init_apartment();
+    {
+        const auto started = std::make_shared<std::atomic<bool>>(false);
+        Searcher searcher([started](const std::vector<std::wstring>&, HANDLE) {
+            *started = true;
+            Sleep(60000);
+            return Answer{};
+        }, [] {});
+        searcher.ask(L"x");
+        if (!until([&] { return started->load(); })) return 3;
+    }
+    winrt::uninit_apartment();
+    return 0;
+}
+
+void checkProcessEnds() {
+    wchar_t self[MAX_PATH]{};
+    require(GetModuleFileNameW(nullptr, self, MAX_PATH) != 0, "the test's own path");
+    std::wstring command = L"\"" + std::wstring(self) + L"\" end-while-searching";
+    STARTUPINFOW startup{sizeof(startup)};
+    PROCESS_INFORMATION child{};
+    require(CreateProcessW(self, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr,
+        &startup, &child) != 0, "a process of this test");
+    const bool ended = WaitForSingleObject(child.hProcess, 10000) == WAIT_OBJECT_0;
+    if (!ended) TerminateProcess(child.hProcess, 1);
+    DWORD code = 1;
+    GetExitCodeProcess(child.hProcess, &code);
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    require(ended && code == 0, "the process ends although a search still runs");
 }
 
 // A window in the place of Everything's.
@@ -684,6 +765,10 @@ int main(int argc, char** argv) {
         checkUrls();
         checkChoice();
         checkSearcher();
+        checkUnstoppable();
+        checkProcessEnds();
+    } else if (part == "end-while-searching") {
+        return endWhileSearching();
     } else if (part == "backends") {
         checkEverythingClient();
         checkRows();

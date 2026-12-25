@@ -4,8 +4,10 @@
 #include "query.h"
 #include "results.h"
 #include <objbase.h>
+#include <chrono>
 #include <condition_variable>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <thread>
 
@@ -82,22 +84,29 @@ public:
         unsigned generation = 0; // Of the answer; the ids of its rows carry it.
         bool searching = false, answered = false, impossible = false;
         Answer answer;
+        bool behind = false; // The search of an older question has not returned, so this one has not begun.
     };
     // The search is asked to give up through cancel, an event that is set when its answer is no longer wanted.
     using Search = std::function<Answer(const std::vector<std::wstring>& words, HANDLE cancel)>;
+    // How long the end waits for the search thread. The host gives a plugin 500 ms to end.
+    static constexpr std::chrono::milliseconds patience{100};
 
-    // changed is called on the search thread when there is an answer to draw.
-    Searcher(Search search, std::function<void()> changed) : search_(std::move(search)), changed_(std::move(changed)),
-        cancel_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+    // changed is called on the search thread when there is something to draw. Neither function may use what
+    // belongs to the owner of the Searcher: a search that does not return outlives it.
+    Searcher(Search search, std::function<void()> changed)
+        : state_(std::make_shared<State>(std::move(search), std::move(changed))) {}
+    // Some calls cannot be given up, such as the index while it runs a query or a message to a window that
+    // hangs. Such a search is not waited for: its thread keeps what it uses, and the end of the process takes it.
     ~Searcher() {
-        {
-            const std::lock_guard lock(mutex_);
-            thread_.request_stop();
-            SetEvent(cancel_);
-        }
-        wake_.notify_all();
-        if (thread_.joinable()) thread_.join();
-        CloseHandle(cancel_);
+        std::unique_lock lock(state_->mutex);
+        state_->ending = true;
+        SetEvent(state_->cancel);
+        state_->wake.notify_all();
+        if (!thread_.joinable()) return;
+        const bool ended = state_->wake.wait_for(lock, patience, [this] { return state_->ended; });
+        lock.unlock();
+        if (ended) thread_.join();
+        else thread_.detach();
     }
     Searcher(const Searcher&) = delete;
     Searcher& operator=(const Searcher&) = delete;
@@ -106,76 +115,107 @@ public:
     // the host already sends what is typed only once it stops for 250 ms. Returns at once.
     void ask(std::wstring_view typed, bool again = false) {
         auto query = readQuery(typed);
+        State& state = *state_;
         {
-            const std::lock_guard lock(mutex_);
-            if (!again && query == query_) return;
-            query_ = query;
-            ++asked_;
-            SetEvent(cancel_);
-            pending_.reset();
+            const std::lock_guard lock(state.mutex);
+            if (!again && query == state.query) return;
+            state.query = query;
+            ++state.asked;
+            SetEvent(state.cancel);
+            state.pending.reset();
             if (query.words.empty()) {
-                shown_ = Shown{asked_, false, false, query.impossible, {}};
+                state.shown = Shown{state.asked, false, false, query.impossible, {}};
                 return;
             }
-            shown_.searching = true;
-            shown_.impossible = false;
-            pending_ = std::move(query.words);
-            if (!thread_.joinable()) thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+            state.shown.searching = true;
+            state.shown.impossible = false;
+            state.pending = std::move(query.words);
+            if (!thread_.joinable()) thread_ = std::thread(run, state_);
         }
-        wake_.notify_all();
+        state.wake.notify_all();
     }
     Shown shown() const {
-        const std::lock_guard lock(mutex_);
-        return shown_;
+        const std::lock_guard lock(state_->mutex);
+        Shown result = state_->shown;
+        result.behind = result.searching && state_->busy && state_->busy != state_->asked;
+        return result;
     }
     // The path of a row of the list as it is now. Nothing for any other id, such as one of an older list.
     std::optional<std::wstring> pick(std::wstring_view id) const {
-        const std::lock_guard lock(mutex_);
-        const auto index = rowIndex(id, shown_.generation, shown_.answer.items.size());
+        const std::lock_guard lock(state_->mutex);
+        const Shown& shown = state_->shown;
+        const auto index = rowIndex(id, shown.generation, shown.answer.items.size());
         if (!index) return std::nullopt;
-        return fullPath(shown_.answer.items[*index]);
+        return fullPath(shown.answer.items[*index]);
     }
 
 private:
-    void run(std::stop_token stop) {
+    // What the thread uses. It is shared so that the thread may outlive the Searcher.
+    struct State {
+        State(Search search, std::function<void()> changed) : search(std::move(search)), changed(std::move(changed)),
+            cancel(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {}
+        ~State() { CloseHandle(cancel); }
+        State(const State&) = delete;
+        State& operator=(const State&) = delete;
+
+        const Search search;
+        const std::function<void()> changed;
+        const HANDLE cancel;
+        std::mutex mutex;
+        std::condition_variable wake;
+        Query query;
+        std::optional<std::vector<std::wstring>> pending;
+        unsigned asked = 0, busy = 0; // The newest question, and the one being searched for (0: none).
+        Shown shown;
+        bool ending = false, ended = false;
+    };
+    static void run(std::shared_ptr<State> state) {
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED); // For what the search asks.
-        serve(stop);
+        serve(*state);
         if (SUCCEEDED(com)) CoUninitialize();
+        {
+            const std::lock_guard lock(state->mutex);
+            state->ended = true;
+        }
+        state->wake.notify_all();
     }
-    void serve(std::stop_token stop) {
-        std::unique_lock lock(mutex_);
-        while (wake_.wait(lock, stop, [this] { return pending_.has_value(); }) && !stop.stop_requested()) {
-            const auto words = std::move(*pending_);
-            pending_.reset();
-            const unsigned generation = asked_;
-            ResetEvent(cancel_); // Under the lock, so that a question asked from now on sets it again.
+    static void serve(State& state) {
+        std::unique_lock lock(state.mutex);
+        for (;;) {
+            state.wake.wait(lock, [&] { return state.ending || state.pending.has_value(); });
+            if (state.ending) return;
+            const auto words = std::move(*state.pending);
+            state.pending.reset();
+            const unsigned generation = state.busy = state.asked;
+            ResetEvent(state.cancel); // Under the lock, so that a question asked from now on sets it again.
             lock.unlock();
             Answer answer;
             try {
-                answer = search_(words, cancel_);
+                answer = state.search(words, state.cancel);
             } catch (...) { // Nothing about the words is written anywhere.
                 answer.everything = EverythingState::notRunning;
                 answer.index = IndexState::failed;
             }
             lock.lock();
-            if (generation != asked_ || stop.stop_requested()) continue; // Too late: a newer question is waiting.
-            shown_ = Shown{generation, false, true, false, std::move(answer)};
+            state.busy = 0;
+            if (state.ending) return;
+            if (generation == state.asked) state.shown = Shown{generation, false, true, false, std::move(answer)};
+            else if (!state.pending) continue; // The newer question needed no search and is on screen already.
+            // Also for a late answer: the screen may say that the next search waits for it.
             lock.unlock();
             try {
-                changed_();
+                state.changed();
             } catch (...) { // The host has gone; there is nothing left to draw on.
             }
             lock.lock();
         }
     }
-    const Search search_;
-    const std::function<void()> changed_;
-    const HANDLE cancel_;
-    mutable std::mutex mutex_;
-    std::condition_variable_any wake_;
-    Query query_;
-    std::optional<std::vector<std::wstring>> pending_;
-    unsigned asked_ = 0;
-    Shown shown_;
-    std::jthread thread_; // Last, so that it ends before the rest goes.
+    const std::shared_ptr<State> state_;
+    std::thread thread_;
 };
+
+// What to say while the newest question has no answer yet. Empty when it has one.
+inline std::wstring progressText(const Searcher::Shown& shown) {
+    if (!shown.searching) return {};
+    return shown.behind ? L"前の検索の終わりを待っています" : L"検索中";
+}
