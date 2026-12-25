@@ -39,6 +39,7 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_package.h"
 #include "plugins/plugin_package_work.h"
+#include "plugins/widget_history.h"
 #include "graphics/design.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
@@ -437,6 +438,10 @@ private:
         bool moving{},sizing{};                // Being dragged while the widgets are arranged.
         POINT dragFrom{};                      // Where the drag began, on screen.
         RECT dragBox{};                        // Where the window was then.
+        UINT dragScale{};                      // And the scale it was drawn at.
+        bool dragged{};                        // The pointer has moved since.
+        UINT dpi{};                            // Of its display when that is another than the primary one; else 0.
+        UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
@@ -447,12 +452,26 @@ private:
     // The places being tried out. The settings keep the old ones until they are confirmed.
     std::vector<PluginWidgetPlacement> widgetDraft;
     size_t widgetSelected{};               // The one the keys move.
+    WidgetHistory widgetHistory;           // Undo and redo, kept only while arranging.
+    WidgetPlaces widgetDragBefore;         // The places when the drag began.
+    std::vector<HWND> widgetGuides;        // Thin windows that show what the arranged widget lines up with.
     void startWidgetArrange();
     void finishWidgetArrange(bool keep);
     void resetWidgetPlaces();
     bool widgetArrangeKey(const MSG& msg);
     LRESULT arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
-    void moveDeskWidget(DeskWidget& widget,RECT box,bool sizing);
+    void dragDeskWidget(DeskWidget& widget,POINT cursor);
+    void arrangeWidgetAt(DeskWidget& widget,const std::wstring& monitor,const RECT& wanted,bool sizing,bool loose);
+    void endWidgetDrag(DeskWidget& widget);
+    void endWidgetDrags();
+    WidgetPlaces widgetPlaces() const;     // Of the draft.
+    void stepWidgetHistory(bool redo);
+    void layoutWidgetToolbar();
+    void updateWidgetHistoryButtons();
+    void showWidgetGuides(const RECT& work,UINT scale,const std::vector<LONG>& columns,const std::vector<LONG>& rows);
+    void hideWidgetGuides();
+    void closeWidgetArrangeParts();        // The lines and the history.
+    static LRESULT CALLBACK widgetGuideProc(HWND,UINT,WPARAM,LPARAM);
     void paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) const;
     PluginWidgetPlacement* draftOf(const DeskWidget& widget);
     const PluginWidgetPlacement& shownPlacement(const PluginWidgetPlacement& placed) const;
@@ -463,6 +482,40 @@ private:
     void closeDeskWidgets();
     void placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner);
     void layoutDeskWidget(DeskWidget& widget);
+    // Widgets on displays of another scale are measured and drawn with that scale. app/panels/plugin_widgets.cpp.
+    struct DeskFonts {                     // The fonts of one such scale, made like those of the primary display.
+        static constexpr size_t count=11;
+        UINT scale{};
+        std::array<LOGFONTW,count> from{}; // The primary display's, to tell when they have changed.
+        std::array<HFONT,count> fonts{};
+        DeskFonts()=default;
+        DeskFonts(const DeskFonts&)=delete;
+        DeskFonts& operator=(const DeskFonts&)=delete;
+        ~DeskFonts(){for(const auto handle:fonts)if(handle)DeleteObject(handle);}
+    };
+    static const std::array<HFONT App::*,DeskFonts::count> deskFontSlots;
+    std::vector<std::unique_ptr<DeskFonts>> deskFonts;
+    const DeskFonts& fontsForDisplay(UINT monitorDpi);
+    void dropUnusedDeskFonts();
+    // While one exists, p() and the fonts are those of the widget's display. It does nothing for the primary
+    // one. Only around measuring, drawing and hit testing: nothing that waits for a message may run meanwhile.
+    class DeskScale {
+    public:
+        DeskScale(App& app,const DeskWidget& widget);
+        ~DeskScale();
+        DeskScale(const DeskScale&)=delete;
+        DeskScale& operator=(const DeskScale&)=delete;
+    private:
+        App& app;
+        UINT dpi{};
+        std::array<HFONT,DeskFonts::count> fonts{};
+        bool swapped{};
+    };
+    // The dots per inch a widget is drawn at, the interface scale included; 0 stands for the primary display.
+    UINT deskScale(UINT monitorDpi) const { return scaledDpi(monitorDpi?monitorDpi:dpi,cfg.uiScale); }
+    bool widgetsMoved{};                   // A new placement after a change of the displays is on its way.
+    void queueDeskPlacement(HWND window);
+    void replaceDeskWidgets(HWND window);
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
     static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
     LRESULT deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);

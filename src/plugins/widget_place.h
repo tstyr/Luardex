@@ -1,10 +1,13 @@
 #pragma once
 #include "core/common.h"
+#include <optional>
 
 // Where a plugin's widget goes on a work area. Everything is in DIP from its top left corner.
 namespace dx {
 inline constexpr int widgetMargin=16; // From the edges and between widgets.
 inline constexpr int widgetGrid=16;   // Places and sizes chosen on screen are multiples of this.
+// The sizes a widget may declare and be given.
+inline constexpr int widgetNarrowest=120,widgetShortest=48,widgetLargest=480;
 
 // A place picked with the pointer or the keys: on the grid, and inside the work area.
 inline POINT snapWidgetSpot(SIZE work,SIZE size,POINT wanted) {
@@ -20,7 +23,7 @@ inline SIZE snapWidgetSize(SIZE wanted,SIZE room) {
         const LONG grid=(std::max<LONG>(0,value)+widgetGrid/2)/widgetGrid*widgetGrid;
         return std::clamp<LONG>(grid,low,std::max(low,std::min(high,left)));
     };
-    return {snap(wanted.cx,120,480,room.cx),snap(wanted.cy,48,480,room.cy)};
+    return {snap(wanted.cx,widgetNarrowest,widgetLargest,room.cx),snap(wanted.cy,widgetShortest,widgetLargest,room.cy)};
 }
 
 // The spot for a widget of this size: the first free one going down the right edge, then down each column to
@@ -45,5 +48,121 @@ inline RECT keepWidgetInside(SIZE work,RECT box) {
     const LONG wide=std::min(box.right-box.left,work.cx),tall=std::min(box.bottom-box.top,work.cy);
     const LONG x=std::clamp<LONG>(box.left,0,work.cx-wide),y=std::clamp<LONG>(box.top,0,work.cy-tall);
     return {x,y,x+wide,y+tall};
+}
+
+// Lining up with the other widgets and the work area while arranging. The nearest mark within this distance
+// wins over the grid.
+inline constexpr int widgetSnapReach=8;
+// Where a widget went, and what it lines up with there: columns are the x of upright lines, rows the y of
+// level ones, both in DIP.
+struct WidgetSpotSnap { POINT spot{}; std::vector<LONG> columns,rows; };
+struct WidgetSizeSnap { SIZE size{}; std::vector<LONG> columns,rows; };
+
+namespace widget_snap {
+struct Mark { LONG value,line; }; // What the moving side would be, and where that line is.
+// The mark nearest to wanted within reach, among those the widget may take.
+inline std::optional<LONG> nearest(const std::vector<Mark>& marks,LONG wanted,LONG low,LONG high) {
+    std::optional<LONG> found;
+    for(const auto& mark:marks){
+        const LONG away=std::abs(mark.value-wanted);
+        if(mark.value<low||mark.value>high||away>widgetSnapReach)continue;
+        if(!found||away<std::abs(*found-wanted))found=mark.value; // A tie keeps the earlier mark.
+    }
+    return found;
+}
+// Every line that holds where the widget ended up, however it got there.
+inline std::vector<LONG> lines(const std::vector<Mark>& marks,LONG value) {
+    std::vector<LONG> result;
+    for(const auto& mark:marks)
+        if(mark.value==value&&std::find(result.begin(),result.end(),mark.line)==result.end())
+            result.push_back(mark.line);
+    return result;
+}
+}
+
+// A place for a widget of this size: its edges and centre line up with those of the others and of the work
+// area, or it stands widgetMargin beside another one; otherwise on the grid. Loose takes the place as it is.
+inline WidgetSpotSnap alignWidgetSpot(SIZE work,SIZE size,POINT wanted,const std::vector<RECT>& others,
+    bool loose=false) {
+    const LONG right=std::max<LONG>(0,work.cx-size.cx),bottom=std::max<LONG>(0,work.cy-size.cy);
+    if(loose)return {{std::clamp<LONG>(wanted.x,0,right),std::clamp<LONG>(wanted.y,0,bottom)},{},{}};
+    const auto axis=[&](LONG RECT::* low,LONG RECT::* high,LONG extent,LONG room){
+        std::vector<widget_snap::Mark> marks;
+        for(const auto& other:others){
+            const LONG from=other.*low,to=other.*high;
+            marks.push_back({from,from});
+            marks.push_back({to-extent,to});
+            marks.push_back({(from+to-extent)/2,(from+to)/2});
+            marks.push_back({to+widgetMargin,to+widgetMargin});
+            marks.push_back({from-widgetMargin-extent,from-widgetMargin});
+        }
+        marks.push_back({0,0});
+        marks.push_back({room-extent,room});
+        marks.push_back({(room-extent)/2,room/2});
+        return marks;
+    };
+    const auto columns=axis(&RECT::left,&RECT::right,size.cx,work.cx);
+    const auto rows=axis(&RECT::top,&RECT::bottom,size.cy,work.cy);
+    const POINT grid=snapWidgetSpot(work,size,wanted);
+    WidgetSpotSnap result;
+    result.spot={widget_snap::nearest(columns,wanted.x,0,right).value_or(grid.x),
+        widget_snap::nearest(rows,wanted.y,0,bottom).value_or(grid.y)};
+    result.columns=widget_snap::lines(columns,result.spot.x);
+    result.rows=widget_snap::lines(rows,result.spot.y);
+    return result;
+}
+
+// The same for the right and lower edge of a widget that is sized from its upper left corner.
+inline WidgetSizeSnap alignWidgetSize(SIZE work,POINT corner,SIZE wanted,const std::vector<RECT>& others,
+    bool loose=false) {
+    const SIZE room{work.cx-corner.x,work.cy-corner.y};
+    const auto most=[](LONG low,LONG left){return std::max(low,std::min<LONG>(widgetLargest,left));};
+    const LONG widest=most(widgetNarrowest,room.cx),tallest=most(widgetShortest,room.cy);
+    if(loose)return {{std::clamp<LONG>(wanted.cx,widgetNarrowest,widest),
+        std::clamp<LONG>(wanted.cy,widgetShortest,tallest)},{},{}};
+    const auto axis=[&](LONG RECT::* low,LONG RECT::* high,LONG start,LONG edge){
+        std::vector<widget_snap::Mark> marks;
+        const auto add=[&](LONG line){marks.push_back({line-start,line});};
+        for(const auto& other:others){
+            add(other.*high);
+            add((other.*low+other.*high)/2);
+            add(other.*low-widgetMargin);
+        }
+        add(edge);
+        add(edge/2);
+        return marks;
+    };
+    const auto columns=axis(&RECT::left,&RECT::right,corner.x,work.cx);
+    const auto rows=axis(&RECT::top,&RECT::bottom,corner.y,work.cy);
+    const SIZE grid=snapWidgetSize(wanted,room);
+    WidgetSizeSnap result;
+    result.size={widget_snap::nearest(columns,wanted.cx,widgetNarrowest,widest).value_or(grid.cx),
+        widget_snap::nearest(rows,wanted.cy,widgetShortest,tallest).value_or(grid.cy)};
+    result.columns=widget_snap::lines(columns,result.size.cx);
+    result.rows=widget_snap::lines(rows,result.size.cy);
+    return result;
+}
+
+// Between the pixels of a work area and DIP from its upper left corner. The scale is in dots per inch, 96
+// being 100%, and includes the interface scale of the settings.
+inline SIZE widgetRoom(const RECT& work,UINT scale) {
+    return {MulDiv(static_cast<int>(work.right-work.left),96,static_cast<int>(scale)),
+        MulDiv(static_cast<int>(work.bottom-work.top),96,static_cast<int>(scale))};
+}
+inline RECT widgetPixels(const RECT& work,const RECT& spot,UINT scale) {
+    const auto at=[&](LONG dip){return static_cast<LONG>(MulDiv(static_cast<int>(dip),static_cast<int>(scale),96));};
+    return {work.left+at(spot.left),work.top+at(spot.top),work.left+at(spot.right),work.top+at(spot.bottom)};
+}
+inline POINT widgetDip(const RECT& work,POINT pixel,UINT scale) {
+    return {MulDiv(static_cast<int>(pixel.x-work.left),96,static_cast<int>(scale)),
+        MulDiv(static_cast<int>(pixel.y-work.top),96,static_cast<int>(scale))};
+}
+// Where the upper left corner of a dragged widget goes, on screen. box is where it was when the drag began at
+// from. On a display of another scale the pointer keeps its hold on the same part of the widget.
+inline POINT widgetDragOrigin(POINT cursor,POINT from,const RECT& box,UINT fromScale,UINT toScale) {
+    const auto held=[&](LONG pixels){
+        return static_cast<LONG>(MulDiv(static_cast<int>(pixels),static_cast<int>(toScale),static_cast<int>(fromScale)));
+    };
+    return {cursor.x-held(from.x-box.left),cursor.y-held(from.y-box.top)};
 }
 }
