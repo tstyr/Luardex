@@ -23,8 +23,8 @@ inline bool set(HINTERNET handle, DWORD option, DWORD value) {
     return WinHttpSetOption(handle, option, &value, sizeof(value)) != FALSE;
 }
 
-// Where to ask and how long to wait. The program only ever asks what these start as; other values are for the test,
-// which asks a stand-in on this computer.
+// Where to ask and how long to wait. The program only ever asks what these start as; the other values that are
+// taken are those of the test, which asks a stand-in on this computer.
 struct Target {
     const wchar_t* host = gh::host;
     INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
@@ -33,9 +33,15 @@ struct Target {
     DWORD body = 20000;    // Milliseconds for the whole body.
 };
 
+// GitHub over TLS on its port, or a stand-in on this computer. Nothing else is asked.
+inline bool permitted(const Target& target) {
+    const std::wstring_view name = target.host;
+    return name == L"127.0.0.1" || (name == gh::host && target.port == INTERNET_DEFAULT_HTTPS_PORT && target.secure);
+}
+
 inline Reply get(const Target& target, const std::wstring& path, const std::wstring& etag) {
     Reply reply;
-    if (!allowedPath(path) || etag.find_first_of(L"\r\n") != std::wstring::npos) return reply;
+    if (!permitted(target) || !allowedPath(path) || etag.find_first_of(L"\r\n") != std::wstring::npos) return reply;
     Handle session{WinHttpOpen(L"Luardex-GitHub-Sample/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     const int receive = static_cast<int>(target.receive);

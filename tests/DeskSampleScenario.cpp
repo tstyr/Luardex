@@ -380,12 +380,20 @@ void checkTodo(const fs::path& root) {
         require(lists.use(pressed(L"list.done", L"list")), "marked");
         require(!lists.use(pressed(L"list.done", L"list")), "a second press before the next drawing does not undo it");
         view = hostRead(lists.widget(L"list", room));
-        require(part(view, L"list.items")->entries[0].detail == L"完了" && part(view, L"list.undo") &&
-            part(view, L"list.undo")->text == L"戻す" && !part(view, L"list.done") &&
-            part(view, L"list.items")->text == L"残り 2 件", "and said");
-        require(lists.use(pressed(L"list.undo", L"list")) && !lists.use(pressed(L"list.undo", L"list")),
+        require(part(view, L"list.items")->entries[0].detail == L"完了" && part(view, L"list.done")->text == L"戻す" &&
+            part(view, L"list.items")->text == L"残り 2 件", "and said, on the same button");
+        require(lists.use(pressed(L"list.done", L"list")) && !lists.use(pressed(L"list.done", L"list")),
             "taken back, once");
-        require(lists.use(pressed(L"list.done", L"list")), "marked again");
+        require(part(hostRead(lists.widget(L"list", room)), L"list.done")->text == L"完了", "it marks again");
+
+        // The panel and the widget each remember what their own button did when they drew it.
+        require(lists.use(pressed(L"list.items", {}, L"i2")), "chosen in the panel too");
+        require(part(hostRead(lists.panel()), L"list.done")->text == L"完了", "both say to mark it");
+        require(lists.use(pressed(L"list.done", L"list")), "marked on the desktop");
+        require(part(hostRead(lists.panel()), L"list.done")->text == L"戻す", "the panel is drawn again");
+        require(!lists.use(pressed(L"list.done", L"list")), "the widget, not drawn again, does not undo it");
+        require(lists.use(pressed(L"list.done")) && !lists.use(pressed(L"list.done")), "the panel takes it back, once");
+        require(lists.use(pressed(L"list.done", L"list")), "and the widget still marks");
 
         require(lists.use(switched(L"list.hide", true, L"list")), "done ones are hidden");
         view = hostRead(lists.widget(L"list", room));

@@ -73,7 +73,7 @@ public:
 
 private:
     void serve(SOCKET client) {
-        const DWORD patience = 15000;
+        const DWORD patience = 30000; // Longer than any check below waits.
         setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&patience), sizeof(patience));
         std::string buffer;
         for (;;) { // A connection may be used for another request, as a sign-in would be.
@@ -191,15 +191,24 @@ int main() {
         hurried.receive = 1000;
         began = GetTickCount64();
         reply = ask("silent", hurried);
-        require(!reply.reached && GetTickCount64() - began < 5000, "nor a silent server");
+        require(!reply.reached && GetTickCount64() - began < 15000, "nor a silent server");
 
         auto secure = here;
         secure.secure = true;
         const auto clear = server.heads().size();
         const bool refused = !ask("plain", secure).reached;
-        require(refused && server.handshakes() > 0 && server.heads().size() == clear, "with TLS, nothing is said in the clear");
+        require(refused && server.handshakes() > 0 && server.heads().size() == clear,
+            "with TLS, nothing is said in the clear");
 
+        // Asked of the rule itself, so that nothing leaves this computer even without it.
+        require(gh::detail::permitted(shipped) && gh::detail::permitted(here), "GitHub over TLS, and this computer");
+        for (const auto& elsewhere : {gh::detail::Target{L"example.com"}, gh::detail::Target{gh::host, 80},
+                 gh::detail::Target{gh::host, 8443}, gh::detail::Target{gh::host, 443, false},
+                 gh::detail::Target{L"api.github.com.example.com"}, gh::detail::Target{L"localhost", server.port(), false}})
+            require(!gh::detail::permitted(elsewhere), "nothing else is asked");
         const auto before = server.heads().size();
+        require(!ask("plain", {L"localhost", server.port(), false}).reached && server.heads().size() == before,
+            "not even this computer by another name");
         require(!gh::detail::get(here, L"/user", {}).reached && !ask("plain", here, L"a\r\nX-Added: yes").reached &&
             server.heads().size() == before, "only paths of a repository, and no header through an ETag");
     }

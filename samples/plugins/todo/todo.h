@@ -169,6 +169,9 @@ private:
 struct Choice {
     unsigned chosen = 0;
     std::wstring refused; // Typed and not added, so that the field keeps it.
+    // What the button for that did when it was last drawn: mark as done, or take the mark back. A press that comes
+    // twice before the next drawing then does not undo itself, and the button keeps its id, and so the keyboard.
+    bool marks = true;
 };
 
 // Which parts a widget of this room shows below the field. Buttons stand in columns as wide as their words allow.
@@ -284,7 +287,7 @@ public:
             choice.chosen = number;
             return true;
         }
-        if (part == L"done" || part == L"undo") return list.mark(choice.chosen, part == L"done");
+        if (part == L"done") return list.mark(choice.chosen, choice.marks);
         if (part == L"up" || part == L"down") return list.move(choice.chosen, part == L"up");
         if (part == L"remove") return list.remove(choice.chosen);
         return false;
@@ -317,7 +320,7 @@ private:
         return {};
     }
 
-    static void draw(luardex::View& view, const List& list, const Choice& choice, const Parts& parts,
+    static void draw(luardex::View& view, const List& list, Choice& choice, const Parts& parts,
         const std::wstring& words) {
         const auto named = [&](const wchar_t* part) { return std::wstring(list.id()) + L"." + part; };
         if (!words.empty()) view.label(words);
@@ -352,6 +355,7 @@ private:
 
             const bool off = selected.empty() || !list.readable();
             const bool finished = !off && chosen->done;
+            choice.marks = !finished;
             auto line = view.row();
             int inLine = 0;
             for (int action = 0; action < parts.actions; ++action) {
@@ -359,7 +363,7 @@ private:
                     line = view.row();
                     inLine = 0;
                 }
-                if (action == 0) line.button(named(finished ? L"undo" : L"done"), finished ? L"戻す" : L"完了", 0, off);
+                if (action == 0) line.button(named(L"done"), finished ? L"戻す" : L"完了", 0, off);
                 else if (action == 1) line.button(named(L"remove"), L"消す", 0, off);
                 else if (action == 2) line.button(named(L"up"), L"上へ", 0, off || at == 0);
                 else line.button(named(L"down"), L"下へ", 0, off || at + 1 == shown.size());
