@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `f9cc142`（2026-12-25。`v0.1.0-alpha.8` に、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `253a889`（2026-12-25。`v0.1.0-alpha.8` に、通知センターの作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -148,7 +148,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | --- | --- | --- |
 | 1 | HW-U02、HW-A01〜A08 | 標準タスクバーが戻らない不具合は、ほかのすべてより重い。ここで不合格なら止める |
 | 2 | HW-B01〜B05 | 倍率と画面の構成は、残りの全項目の見た目に関わる |
-| 3 | HW-F01〜F05、HW-P01 | [ベータの条件](../backlog.md#ベータの条件)に残る項目 |
+| 3 | HW-F01〜F06、HW-P01 | [ベータの条件](../backlog.md#ベータの条件)に残る項目 |
 | 4 | HW-C、HW-D、HW-E | ふだん使う画面 |
 | 5 | HW-G、HW-W | プラグインと、今回追加した機能 |
 | 6 | HW-P02〜P06、HW-U01、HW-U03 | 時間のかかる計測、ビルド、配布 |
@@ -807,7 +807,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 - **関連**: [#4](https://github.com/tstyr/Luardex/issues/4)、[#5](https://github.com/tstyr/Luardex/issues/5)、[#156](https://github.com/tstyr/Luardex/issues/156)、PR 58、144、157、[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)。手順 7-1、7-2
 - **目的**: 新着の表示が 2 秒以内に出て、アクセスの取り消しと拒否でも正しく案内することを確かめる。
-- **これまで**: 通知の取得は alpha.2（45 件）。**新着が出る演出は、Windows 11 で一度も確かめていない。** ポータブル版の 15 秒以上の遅れは直した後の計測がない。
+- **これまで**: 通知の取得は alpha.2（45 件）。**実際の通知で新着が出る演出は、Windows 11 で確かめていない。** ポータブル版の 15 秒以上の遅れは直した後の計測がない。
 - **未確認**: 遅れの実測、最初からの「拒否」（取り消しとは別）、続けて届いたとき、標準のバナーとの重なり、応答不可（集中モード）。
 - **機材・権限**: Windows の設定で、通知へのアクセスを許可できること。許可は利用者の了承を得る。
 - **操作**（操作＋目視）: 1) 「Windows の通知と連携」をオンにし、許可する。2) <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> の切り取りで、10 秒おきに 10 回、続けて 1 秒おきに 5 回出す。3) パネルを開いている間、全画面のアプリの上でも出す。4) アクセスを取り消し、許可し直す。5) 新しいプロファイル（R4）で、最初に「拒否」を選ぶ。6) 応答不可をオンにする。
@@ -896,6 +896,31 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **復旧**: ネットワークを戻す。
 - **再現性**: S1。
 - **再検証**: V1。
+
+### HW-F06 通知センターのカード
+
+- **関連**: [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416)、[#307](https://github.com/tstyr/Luardex/issues/307)、PR 418（`e7f38a1`）、419（`c554c68`）
+- **目的**: 作り直した通知センターが、実際の通知とマウスで使え、閉じた通知がすぐ消えて、消した通知が戻らないことを確かめる。
+- **これまで**: Windows 11（26300、125%、200 Hz）で、**合成した通知**を使い、明暗、コントラストの配色、UI の倍率 150%、0・7・500 件、キーでの移動・展開・1 件の削除・アプリの起動を PR 419 の作者が確認した。並びと行き違いは CTest `notice-view`。
+- **未確認**: 実際の通知、実際のマウスでの操作とホバー、読み上げ、100・150・200% の DPI、60 Hz、2 画面、Windows のコントラスト テーマ、待機時の負荷とメモリ。
+- **機材・権限**: HW-F01 の許可。通知を出せるアプリ 2 つ（Snipping Tool と、「クロック」のタイマーなど）。コントラスト テーマの切り替えは利用者の了承を得る。
+- **操作**（操作＋目視）: 1) 1 つ目のアプリで 3 件、2 つ目で 1 件の通知を出し、通知センターを開く。2) 重なったカードを押して広げ、「表示を減らす」で戻す。3) カードを指して「×」を押し、消えるまでを見る。続けて素早く 2 回押す。4) 残りを「N 件をすべて閉じる」で消し、10 秒待って開き直す。Windows の通知センター（<kbd>Win</kbd>+<kbd>N</kbd>）も見る。5) 新しい通知を出して開き、「新着」と「以前」の分かれ方を見る。6) カードを押してアプリを開く。右クリックのメニューの 3 つを試す。7) キー（<kbd>↓</kbd>、<kbd>↑</kbd>、<kbd>Home</kbd>、<kbd>End</kbd>、<kbd>→</kbd>、<kbd>Enter</kbd>、<kbd>Delete</kbd>）だけで 2〜6 を行う。8) ナレーターで、カード、「×」、「表示を減らす」を読ませる。9) 100・150・200% と、コントラスト テーマで見る。
+- **コマンド**:
+
+  ```powershell
+  $from = Get-Date
+  Open-LuardexRoute notifications
+  Get-LuardexObjects                                     # 開いた後と、20 回開閉した後
+  # メニューの「アプリを開く」が失敗したときだけ行がある。なければエラーになり、それが期待どおり
+  Get-LuardexLog 'App of a notice could not be opened' -After $from
+  ```
+
+- **期待**: 新しい順に並び、同じアプリは 1 つに重なる。閉じたカードは押した直後に消え、読み直しの後も戻らず、Windows の側からも消える。素早い 2 回押しで隣のカードを閉じない。カードを押すとアプリが開き、通知は残る。文字が切れない。
+- **合否**: 合格 = 1〜8 が 3/3 で、9 のすべてで読めて押せる。不合格 = 閉じた通知が戻る、別の通知が閉じる、「×」を押しても 1 秒以上残る、キーで届かないカードがある。
+- **証跡**: E2 は切り取りやタイマーの通知だけのときに撮る。E4 で `Get-LuardexObjects` の前後。**通知の本文を残さない。**
+- **復旧**: コントラスト テーマと拡大率を元に戻す。連携をオフにする。
+- **再現性**: S1。3 は S2。
+- **再検証**: V1。CTest `notice-view` も通す。
 
 ### HW-G01 プラグインの導入、承認、更新
 
@@ -1098,9 +1123,9 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 ### HW-P05 画面を開くたびに増えるメモリ
 
 - **関連**: [#394](https://github.com/tstyr/Luardex/issues/394)
-- **目的**: Windows Server 2025 で見つかった増加（29 画面 × 20 周で約 6 MB）が Windows 11 でも起きるか、UI Automation を使うプログラムがない PC ではどうかを確かめる。
-- **これまで**: alpha.8 で 38.0 → 43.9 MB（リモート デスクトップ、動画の壁紙なし）。原因は未特定。
-- **未確認**: Windows 11 の値、ナレーターや画面操作の道具を止めた状態。
+- **目的**: Windows Server 2025 で見つかった増加（29 画面 × 20 周で約 6 MB）が Windows 11 でも起きるか、UI Automation を使うプログラムがない PC と、実際のスクリーン リーダーを使う PC ではどうかを確かめる。
+- **これまで**: alpha.8 で 38.0 → 43.9 MB（リモート デスクトップ、動画の壁紙なし）。原因は、ほかのプログラムが UI Automation で読んでいる最中に画面が閉じると、部品 1 個につき約 2 KB が残ること（PR 413、[理由と測定](../ui-automation.md#画面が閉じたあとに残るメモリ)）。直しは入れていない。
+- **未確認**: Windows 11 の値、ナレーターや画面操作の道具を止めた状態、ナレーターを使っている状態。
 - **機材・権限**: 約 20 分触らずに置けること。
 - **操作**（自動）: 1) ナレーター、画面操作の道具、パスワード管理ソフトなどを止める。2) 下のコマンドを実行する。3) 道具を動かした状態でも測り、差を見る。
 - **コマンド**:
@@ -1118,7 +1143,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **証跡**: E4。`tasklist` の結果はプログラムの種類だけにする。
 - **復旧**: R2。
 - **再現性**: 2 回。
-- **再検証**: #394 の修正の後に、同じ周の数で。
+- **再検証**: #394 の扱いが変わったときに、同じ周の数で。
 
 ### HW-P06 長時間の常駐
 
@@ -1305,7 +1330,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | F04 Dock | alpha.2、2026-12-22 の一部（125%） | HW-A06、B01、B03 |
 | F05 Dock の表示 | alpha.2〜3、200 Hz の出入り | HW-B04、P03 |
 | F06 メディア | alpha.2〜5 | HW-E01 |
-| F07 通知センター | alpha.2〜3、5 | HW-F01、F02 |
+| F07 通知センター | alpha.2〜3、5（作り直す前）。作り直した後は合成した通知だけ | HW-F01、F02、F06 |
 | F08 新着通知の演出 | **なし** | HW-F01 |
 | F09 壁紙の管理 | alpha.2〜4 | HW-B01、F03 |
 | F10 動画の壁紙 | alpha.2〜4（試験用の全画面） | HW-F03、F04 |
@@ -1324,14 +1349,14 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ## 8. Issue との対応
 
-2026-12-25 に開いている、この作業より前からの 37 件と、6 節の機能のうち実機の確認が残る Issue です。1 件を閉じるには、その Issue の完了条件も読み、この表の項目だけで足りるかを確かめます。
+2026-12-25 に開いている、この作業より前からの 37 件と、その後に `main` に入った変更のうち、実機の確認が残る Issue です。1 件を閉じるには、その Issue の完了条件も読み、この表の項目だけで足りるかを確かめます。
 
 | Issue | 項目 | Issue | 項目 |
 | --- | --- | --- | --- |
 | [#1](https://github.com/tstyr/Luardex/issues/1) 2 台目の PC | A01、U01、U02 | [#265](https://github.com/tstyr/Luardex/issues/265) ランチャーの区分 | C03 |
 | [#2](https://github.com/tstyr/Luardex/issues/2) 性能 | A06、P01〜P03、P06 | [#269](https://github.com/tstyr/Luardex/issues/269) 波形 | E01 |
 | [#3](https://github.com/tstyr/Luardex/issues/3) DPI と複数画面 | B01、B05 | [#271](https://github.com/tstyr/Luardex/issues/271) プラグイン | G01、G04 |
-| [#4](https://github.com/tstyr/Luardex/issues/4) 通知 | F01 | [#273](https://github.com/tstyr/Luardex/issues/273) ランチャーの動き | C01、C02、P03 |
+| [#4](https://github.com/tstyr/Luardex/issues/4) 通知 | F01、F06 | [#273](https://github.com/tstyr/Luardex/issues/273) ランチャーの動き | C01、C02、P03 |
 | [#5](https://github.com/tstyr/Luardex/issues/5) ゲームと電源 | F01、F03、F04 | [#278](https://github.com/tstyr/Luardex/issues/278) アプリ音量 | E02 |
 | [#6](https://github.com/tstyr/Luardex/issues/6) 復旧 | A02〜A06 | [#281](https://github.com/tstyr/Luardex/issues/281) Wi-Fi | E04 |
 | [#8](https://github.com/tstyr/Luardex/issues/8) プロファイル | A01 | [#285](https://github.com/tstyr/Luardex/issues/285) 検索 | C04 |
@@ -1347,6 +1372,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#251](https://github.com/tstyr/Luardex/issues/251) ウィジェット | B05、D01、F04、G03、G05 | [#393](https://github.com/tstyr/Luardex/issues/393) 揺れるテスト | CI だけ。実機の対象外 |
 | [#253](https://github.com/tstyr/Luardex/issues/253) 配布と更新 | U03 | [#394](https://github.com/tstyr/Luardex/issues/394) 増えるメモリ | P05 |
 | [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
+| [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | | |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
