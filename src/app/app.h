@@ -450,6 +450,7 @@ private:
         bool dragged{};                        // The pointer has moved since.
         UINT dpi{};                            // Of its display when that is another than the primary one; else 0.
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
+        RECT placedWork{};                     // That display's work area then, which its place is counted from.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
@@ -491,6 +492,7 @@ private:
     void closeDeskWidgets();
     void placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner);
     void layoutDeskWidget(DeskWidget& widget);
+    void layoutDeskWidgets(); // All of them, after display() has made the fonts again.
     // Widgets on displays of another scale are measured and drawn with that scale. app/panels/plugin_widgets.cpp.
     struct DeskFonts {                     // The fonts of one such scale, made like those of the primary display.
         static constexpr size_t count=12;
@@ -525,6 +527,7 @@ private:
     UINT deskScale(UINT monitorDpi) const { return scaledDpi(monitorDpi?monitorDpi:dpi,cfg.uiScale); }
     WidgetDisplayChange widgetDisplayChange; // Set while a new placement for other displays is on its way.
     void queueDeskPlacement(HWND window);
+    void deskWorkAreaChanged(const DeskWidget& widget);
     void replaceDeskWidgets(HWND window);
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
     static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
