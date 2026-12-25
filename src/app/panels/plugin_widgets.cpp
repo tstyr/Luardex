@@ -138,6 +138,17 @@ void App::queueDeskPlacement(HWND window) {
     if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetDisplayChange.ask();
 }
 
+// The top bar moves the corner of the work area when its height changes. The Dock and the taskbar come and go at
+// the other edges, which must not make the widgets jump.
+void App::deskWorkAreaChanged(const DeskWidget& widget) {
+    MONITORINFO info{sizeof(info)};
+    const HMONITOR shown=MonitorFromWindow(widget.window,MONITOR_DEFAULTTONEAREST);
+    if(!GetMonitorInfoW(shown,&info))return;
+    if(info.rcWork.left==widget.placedCorner.x&&info.rcWork.top==widget.placedCorner.y)return;
+    if(shown==monitor)screen.rcWork=info.rcWork; // The bar may hear of it after the widgets.
+    queueDeskPlacement(widget.window);
+}
+
 void App::replaceDeskWidgets(HWND window) {
     KillTimer(window,deskPlacementTimer);
     // Not when another placement has answered the change meanwhile.
@@ -236,6 +247,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     const bool rescaled=widget.dpi!=display.dpi;
     widget.dpi=display.dpi;
     widget.placedDpi=display.dpi?display.dpi:dpi;
+    widget.placedCorner={display.work.left,display.work.top};
     RECT before{};
     if(!widget.window){
         endWidgetDrag(widget); // A drag of a window that is gone ends with it.
@@ -428,8 +440,7 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(self&&(msg==WM_DISPLAYCHANGE||(msg==WM_DPICHANGED&&widget&&HIWORD(w)!=widget->placedDpi))){
         self->queueDeskPlacement(hwnd);return 0;
     }
-    // Places are counted from the corner of the work area, which moves with the height of the top bar.
-    if(self&&msg==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA){self->queueDeskPlacement(hwnd);return 0;}
+    if(self&&widget&&msg==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA){self->deskWorkAreaChanged(*widget);return 0;}
     if(self&&msg==WM_TIMER&&w==deskPlacementTimer){self->replaceDeskWidgets(hwnd);return 0;} // May destroy it.
     if(!self||!widget)return DefWindowProcW(hwnd,msg,w,l);
     // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer

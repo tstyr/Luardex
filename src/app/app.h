@@ -450,6 +450,7 @@ private:
         bool dragged{};                        // The pointer has moved since.
         UINT dpi{};                            // Of its display when that is another than the primary one; else 0.
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
+        POINT placedCorner{};                  // Of that display's work area, which its place is counted from.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
@@ -526,6 +527,7 @@ private:
     UINT deskScale(UINT monitorDpi) const { return scaledDpi(monitorDpi?monitorDpi:dpi,cfg.uiScale); }
     WidgetDisplayChange widgetDisplayChange; // Set while a new placement for other displays is on its way.
     void queueDeskPlacement(HWND window);
+    void deskWorkAreaChanged(const DeskWidget& widget);
     void replaceDeskWidgets(HWND window);
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
     static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
