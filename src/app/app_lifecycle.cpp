@@ -146,7 +146,8 @@ void App::shutdown() {
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
-    // can take seconds; from here on, these six workers and the catalog further below wait 2.5 seconds at most.
+    // can take seconds; from here on, these six workers and the catalog further below wait 2.5 seconds at most,
+    // and wWinMain half a second for the threads that nobody joins (core/background.h).
     // They were asked to end above and end side by side, so one deadline holds for all of them: a wait of
     // its own for each would add up.
     const auto due=GetTickCount64()+2000;

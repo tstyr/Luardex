@@ -127,9 +127,40 @@ void checkConfig(const dx::fs::path& directory) {
     dx::Config odd;
     require(dx::Config::importFrom(fixture, odd) && odd.light && odd.pluginWidgets.size() == 2,
         "one unusable placement lost the file or was kept");
+    require(odd.ignored == std::vector<std::wstring>{L"pluginWidgets"}, "an unusable placement was not named");
     require(odd.pluginWidgets[0].widget == L"a" && odd.pluginWidgets[0].width == 480 &&
         odd.pluginWidgets[0].height == 48 && odd.pluginWidgets[0].x == 0 && odd.pluginWidgets[0].settings.empty() &&
         odd.pluginWidgets[1].width == 120 && odd.pluginWidgets[1].height == 480, "placement limits");
+
+    // So are settings of another kind: each keeps its default, and none takes the others along.
+    writeFixture(fixture, R"({"light":true,"glass":"no","uiScale":"110","corner":null,"city":7,"face":["x"],"gallery":{},
+        "pins":["C:\\a.exe",3,null,"C:\\b.exe"],"favorites":null,"modules":[3,"1",1],"hideTaskbar":0,"reserveTop":"true","persistNotices":"yes",
+        "launcherWidth":900,"pluginWidgets":"none","enabledPlugins":[1,"test.plugin"],"wallpaperHistory":5})");
+    dx::Config mixed;
+    const dx::Config standard;
+    require(dx::Config::importFrom(fixture, mixed), "one setting of another kind lost the whole file");
+    require(mixed.light && mixed.launcherWidth == 900 && mixed.pins == std::vector<std::wstring>{L"C:\\a.exe", L"C:\\b.exe"} &&
+        mixed.modules == std::vector<int>{3, 1} && mixed.plugins == std::vector<std::wstring>{L"test.plugin"},
+        "the usable settings were not kept");
+    require(mixed.glass == standard.glass && mixed.uiScale == standard.uiScale && mixed.corner == standard.corner &&
+        mixed.city.empty() && mixed.face == standard.face && mixed.gallery.empty() && mixed.favorites.empty() &&
+        !mixed.persistNotices && mixed.pluginWidgets.empty() && mixed.wallpaperHistory.empty(),
+        "an unusable setting did not keep its default");
+    require(!mixed.hideTaskbar && !mixed.reserveTop, "an unusable setting took the taskbar or a part of the screen");
+    const auto named = [&](const wchar_t* key) {
+        return std::count(mixed.ignored.begin(), mixed.ignored.end(), key) == 1;
+    };
+    require(mixed.ignored.size() == 15 && named(L"uiScale") && named(L"hideTaskbar") && named(L"pins") &&
+        named(L"modules") && named(L"enabledPlugins"), "the unusable settings were not named");
+    require(mixed.exportTo(exported) && dx::Config::importFrom(exported, mixed) && mixed.ignored.empty() && mixed.light,
+        "saving did not repair the file");
+    writeFixture(fixture, R"({"schemaVersion":"1","light":true})");
+    require(!dx::Config::importFrom(fixture, mixed), "an unreadable schema version was accepted");
+    // The same names in a file of another program: importing it would reset everything.
+    writeFixture(fixture, R"({"image":{"width":1},"modules":{},"light":"off"})");
+    require(!dx::Config::importFrom(fixture, mixed, true), "a file without one usable setting was imported");
+    writeFixture(fixture, R"({"image":{"width":1},"uiScale":90})");
+    require(dx::Config::importFrom(fixture, mixed, true) && mixed.uiScale == 90, "a file with a usable setting was refused");
 
     // A file may name plugins, but importing it must not turn them on or off.
     dx::Config current;
@@ -246,10 +277,15 @@ void checkSafeModeSave(const dx::fs::path& directory) {
     require(readFixture(backup) == good, "unreadable settings replaced the last good backup");
     require(setAside() == std::vector<std::string>{"{"}, "unreadable settings were not set aside");
     require(!dx::Config::stored(settings).persistNotices, "readable settings must win over the backup");
-
     const auto replaced = readFixture(settings);
     require(dx::Config{}.replaceFile(settings) && readFixture(backup) == replaced, "readable settings must become the backup");
     require(setAside().size() == 1, "readable settings were set aside");
+
+    const std::string partly = R"({"light":true,"city":5})";
+    writeFixture(settings, partly);
+    require(dx::Config{}.replaceFile(settings) && readFixture(backup) == replaced, "partly usable settings replaced the backup");
+    const auto both = setAside();
+    require(both.size() == 2 && std::count(both.begin(), both.end(), partly) == 1, "partly usable settings were not set aside");
 }
 
 void checkEffects() {
@@ -410,6 +446,48 @@ void checkMissingSettings(const dx::fs::path& directory) {
     dx::Config rewritten;
     require(dx::Config::importFrom(path, rewritten) && rewritten.light && readFixture(backup) == saved &&
         filesContaining(directory, L".invalid-").size() == 1, "damaged settings were not set aside and rewritten");
+
+    // One value of another kind: the rest is used, not the backup, and the file is kept as it was.
+    const auto partly = directory / "partly";
+    dx::fs::create_directories(partly);
+    const std::string odd = R"({"uiScale":90,"hideTaskbar":true,"pins":[{"path":"a"}]})";
+    writeFixture(partly / "settings.json", odd);
+    writeFixture(partly / "settings.json.bak", saved);
+    problem = {};
+    dx::Config::Unread unread;
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    require(config.uiScale == 90 && config.hideTaskbar && !config.light && config.pins.empty() && !unread,
+        "one value of another kind took the other settings along");
+    require(!problem.empty(), "a value that was left out was not reported"); // An update is not confirmed then.
+    require(readFixture(partly / "settings.json.bak") == saved, "partly usable settings pushed out the backup");
+    require(config.saveTo(partly, unread) && config.saveTo(partly, unread), "partly usable settings could not be saved");
+    const auto original = filesContaining(partly, L".invalid-");
+    require(original.size() == 1 && readFixture(original.front()) == odd, "two saves lost the value that was left out");
+    problem = {};
+    config = dx::Config::loadFrom(partly, &problem);
+    require(config.uiScale == 90 && problem.empty() && filesContaining(partly, L".invalid-").size() == 1,
+        "the repaired settings were reported again");
+    dx::fs::remove(partly / "settings.json");
+    writeFixture(partly / "settings.json.bak", odd);
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    require(config.uiScale == 90 && unread.backup && config.saveTo(partly, unread) && config.saveTo(partly, unread) &&
+        filesContaining(partly, L".bak.invalid-").size() == 1, "a partly usable backup was pushed out");
+    // Both files at once: nothing may depend on a save before the program ends.
+    writeFixture(partly / "settings.json", "{");
+    writeFixture(partly / "settings.json.bak", odd);
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    require(config.uiScale == 90 && !unread && filesContaining(partly, L".bak.invalid-").size() == 2 &&
+        dx::Config::importFrom(partly / "settings.json", rewritten) && rewritten.uiScale == 90 && rewritten.ignored.empty(),
+        "a partly usable backup was not set aside with the damaged settings");
+    // The new file cannot be written: the old one stays, and the next start reads the same.
+    writeFixture(partly / "settings.json", odd);
+    const HANDLE pinned = CreateFileW((partly / "settings.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, 0, nullptr);
+    require(pinned != INVALID_HANDLE_VALUE, "could not hold the settings");
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    CloseHandle(pinned);
+    require(config.uiScale == 90 && unread.settings && readFixture(partly / "settings.json") == odd,
+        "settings that could not be rewritten were moved away");
 
     const auto broken = directory / "broken-backup";
     dx::fs::create_directories(broken);

@@ -5,15 +5,19 @@
 namespace dx {
 // What wWinMain acquires before App. Declare it outside the try block and App inside, so App is destroyed
 // first and a caught WinRT error is released while its apartment still exists. A field is set only after its
-// acquisition succeeded; release order is GDI+, the single-instance mutex, then the apartment.
+// acquisition succeeded; release order is GDI+, the single-instance mutex, then the apartment. Before that,
+// the threads that nobody joins get their last chance to end: they use what goes here, and the static objects
+// that go after it. result is what the program ends with if one of them does not.
 template<class Platform> struct StartupResources {
     bool apartment{};
     HANDLE single{};
     ULONG_PTR graphics{};
+    int result{1};
     StartupResources()=default;
     StartupResources(const StartupResources&)=delete;
     StartupResources& operator=(const StartupResources&)=delete;
     ~StartupResources() {
+        Platform::endThreads(result);
         if(graphics)Platform::stopGraphics(graphics);
         if(single)Platform::closeHandle(single);
         if(apartment)Platform::leaveApartment();

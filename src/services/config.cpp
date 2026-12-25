@@ -15,10 +15,14 @@ JsonArray strings(const std::vector<std::wstring>& input) {
     for (auto& value : input) result.Append(JsonValue::CreateStringValue(value));
     return result;
 }
-std::vector<std::wstring> readStrings(const JsonObject& json, const wchar_t* key, size_t max) {
+bool holds(const JsonObject& json, const wchar_t* key, JsonValueType type) {
+    return json.HasKey(key) && json.GetNamedValue(key).ValueType() == type;
+}
+// whole becomes false when something in the list is not text and is left out.
+std::vector<std::wstring> readStrings(const JsonObject& json, const wchar_t* key, size_t max, bool& whole) {
     std::vector<std::wstring> result;
-    if (!json.HasKey(key)) return result;
     for (auto value : json.GetNamedArray(key)) {
+        if (value.ValueType() != JsonValueType::String) { whole = false; continue; }
         auto text = value.GetString();
         if (!text.empty() && text.size() < 32768) result.emplace_back(text);
         if (result.size() == max) break;
@@ -35,17 +39,17 @@ int numberOr(const JsonObject& json, const wchar_t* key, int otherwise, int low,
     return static_cast<int>(std::clamp(json.GetNamedNumber(key), static_cast<double>(low), static_cast<double>(high)));
 }
 // An entry that cannot be used is left out rather than making the whole file unreadable.
-std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json) {
+std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& whole) {
     std::vector<PluginWidgetPlacement> result;
     if (!json.HasKey(L"pluginWidgets")) return result;
     for (const auto& value : json.GetNamedArray(L"pluginWidgets")) {
         if (result.size() == pluginPlacementLimit) break;
-        if (value.ValueType() != JsonValueType::Object) continue;
+        if (value.ValueType() != JsonValueType::Object) { whole = false; continue; }
         const auto entry = value.GetObject();
         PluginWidgetPlacement placed;
         placed.plugin = shortText(entry, L"plugin", 64);
         placed.widget = shortText(entry, L"widget", 32);
-        if (placed.plugin.empty() || placed.widget.empty()) continue;
+        if (placed.plugin.empty() || placed.widget.empty()) { whole = false; continue; }
         if (std::any_of(result.begin(), result.end(), [&](const PluginWidgetPlacement& other) {
                 return other.plugin == placed.plugin && other.widget == placed.widget;
             })) continue;
@@ -88,77 +92,112 @@ Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
     if (version != 0 && version != 1) throw hresult_invalid_argument();
     Config c;
-    c.persistNotices = json.GetNamedBoolean(L"persistNotices", c.persistNotices);
-    c.notificationAccess = json.GetNamedBoolean(L"notificationAccess", c.notificationAccess);
-    c.glass = json.GetNamedBoolean(L"glass", c.glass);
-    c.light = json.GetNamedBoolean(L"light", c.light);
-    c.systemTheme = json.GetNamedBoolean(L"systemTheme", c.systemTheme);
-    c.wallAccent=json.GetNamedBoolean(L"wallAccent",false);
-    c.dockAlways = json.GetNamedBoolean(L"dockAlways", c.dockAlways);
-    c.dockWorkArea = json.GetNamedBoolean(L"dockWorkArea", c.dockWorkArea);
-    c.dockIndicator = json.GetNamedBoolean(L"dockIndicator", c.dockIndicator);
-    c.hideTaskbar = json.GetNamedBoolean(L"hideTaskbar", c.hideTaskbar);
-    c.saver = json.GetNamedBoolean(L"powerSaver", c.saver);
-    c.reserveTop = json.GetNamedBoolean(L"reserveTop", c.reserveTop);
-    c.reduceMotion = json.GetNamedBoolean(L"reduceMotion", c.reduceMotion);
-    c.remoteMotion = json.GetNamedBoolean(L"remoteMotion", c.remoteMotion);
-    c.weatherBar = json.GetNamedBoolean(L"weatherBar", c.weatherBar);
-    c.clockWidget = json.GetNamedBoolean(L"clockWidget", c.clockWidget);
-    c.statsWidget = json.GetNamedBoolean(L"statsWidget", c.statsWidget);
-    c.weatherWidget = json.GetNamedBoolean(L"weatherWidget", c.weatherWidget);
-    c.widgetTransparent = json.GetNamedBoolean(L"widgetTransparent", c.widgetTransparent);
-    c.uiScale=static_cast<int>(std::clamp(json.GetNamedNumber(L"uiScale",c.uiScale),80.0,130.0));
-    c.corner=static_cast<int>(std::clamp(json.GetNamedNumber(L"corner",c.corner),16.0,32.0));
-    c.spacing=static_cast<int>(std::clamp(json.GetNamedNumber(L"spacing",c.spacing),6.0,16.0));
-    c.tint=static_cast<int>(std::clamp(json.GetNamedNumber(L"tint",c.tint),0.0,3.0));
-    c.surfaceOpacity=static_cast<int>(std::clamp(json.GetNamedNumber(L"surfaceOpacity",c.surfaceOpacity),75.0,100.0));
-    c.face=std::wstring(json.GetNamedString(L"face",c.face)).substr(0,LF_FACESIZE-1);
-    c.widgetCorner = static_cast<int>(std::clamp(json.GetNamedNumber(L"widgetCorner", c.widgetCorner), 0.0, 3.0));
-    c.widgetOpacity = static_cast<int>(std::clamp(json.GetNamedNumber(L"widgetOpacity", c.widgetOpacity), 35.0, 100.0));
-    c.showMetrics = json.GetNamedBoolean(L"showMetrics", c.showMetrics);
-    c.showMedia = json.GetNamedBoolean(L"showMedia", c.showMedia);
-    c.showNotifications = json.GetNamedBoolean(L"showNotifications", c.showNotifications);
-    c.showAdditionalClocks = json.GetNamedBoolean(L"showAdditionalClocks", c.showAdditionalClocks);
-    c.showTrayApps = json.GetNamedBoolean(L"showTrayApps", c.showTrayApps);
-    c.game = json.GetNamedString(L"pauseExecutable", L"");
-    c.keepPlaying = json.GetNamedString(L"continueExecutable", L"");
-    c.video = json.GetNamedString(L"video", L"");
-    c.image = json.GetNamedString(L"image", L"");
-    c.city = json.GetNamedString(L"city", L"");
-    c.gallery = readStrings(json, L"gallery", 80);
-    c.favorites = readStrings(json,L"favorites",80);
-    if (json.HasKey(L"wallpaperHistory")) c.wallpaperHistory = readStrings(json, L"wallpaperHistory", wallpaperHistoryMost);
+    // A value of another kind, from a newer version or an edit by hand, leaves that one setting at its default.
+    // Refusing the whole file for it would take every other setting along.
+    const auto usable = [&](const wchar_t* key, JsonValueType type) {
+        if (!json.HasKey(key) || holds(json, key, type)) return json.HasKey(key);
+        c.ignored.emplace_back(key);
+        return false;
+    };
+    const auto flag = [&](const wchar_t* key, bool& setting) {
+        if (usable(key, JsonValueType::Boolean)) setting = json.GetNamedBoolean(key);
+    };
+    const auto number = [&](const wchar_t* key, int& setting, double low, double high) {
+        if (usable(key, JsonValueType::Number)) setting = static_cast<int>(std::clamp(json.GetNamedNumber(key), low, high));
+    };
+    const auto text = [&](const wchar_t* key, std::wstring& setting) {
+        if (usable(key, JsonValueType::String)) setting = json.GetNamedString(key);
+    };
+    const auto list = [&](const wchar_t* key, std::vector<std::wstring>& setting, size_t most) {
+        if (!usable(key, JsonValueType::Array)) return;
+        bool whole = true;
+        setting = readStrings(json, key, most, whole);
+        if (!whole) c.ignored.emplace_back(key);
+    };
+    // What cannot be read must not take the taskbar or a part of the screen, as in loadFrom().
+    const auto cautious = [&](const wchar_t* key, bool& setting) {
+        flag(key, setting);
+        if (json.HasKey(key) && !holds(json, key, JsonValueType::Boolean)) setting = false;
+    };
+    flag(L"persistNotices", c.persistNotices);
+    flag(L"notificationAccess", c.notificationAccess);
+    flag(L"glass", c.glass);
+    flag(L"light", c.light);
+    flag(L"systemTheme", c.systemTheme);
+    flag(L"wallAccent", c.wallAccent);
+    flag(L"dockAlways", c.dockAlways);
+    flag(L"dockWorkArea", c.dockWorkArea);
+    flag(L"dockIndicator", c.dockIndicator);
+    cautious(L"hideTaskbar", c.hideTaskbar);
+    flag(L"powerSaver", c.saver);
+    cautious(L"reserveTop", c.reserveTop);
+    flag(L"reduceMotion", c.reduceMotion);
+    flag(L"remoteMotion", c.remoteMotion);
+    flag(L"weatherBar", c.weatherBar);
+    flag(L"clockWidget", c.clockWidget);
+    flag(L"statsWidget", c.statsWidget);
+    flag(L"weatherWidget", c.weatherWidget);
+    flag(L"widgetTransparent", c.widgetTransparent);
+    number(L"uiScale", c.uiScale, 80, 130);
+    number(L"corner", c.corner, 16, 32);
+    number(L"spacing", c.spacing, 6, 16);
+    number(L"tint", c.tint, 0, 3);
+    number(L"surfaceOpacity", c.surfaceOpacity, 75, 100);
+    text(L"face", c.face);
+    c.face.resize(std::min<size_t>(c.face.size(), LF_FACESIZE - 1));
+    number(L"widgetCorner", c.widgetCorner, 0, 3);
+    number(L"widgetOpacity", c.widgetOpacity, 35, 100);
+    flag(L"showMetrics", c.showMetrics);
+    flag(L"showMedia", c.showMedia);
+    flag(L"showNotifications", c.showNotifications);
+    flag(L"showAdditionalClocks", c.showAdditionalClocks);
+    flag(L"showTrayApps", c.showTrayApps);
+    text(L"pauseExecutable", c.game);
+    text(L"continueExecutable", c.keepPlaying);
+    text(L"video", c.video);
+    text(L"image", c.image);
+    text(L"city", c.city);
+    list(L"gallery", c.gallery, 80);
+    list(L"favorites", c.favorites, 80);
+    if (json.HasKey(L"wallpaperHistory")) list(L"wallpaperHistory", c.wallpaperHistory, wallpaperHistoryMost);
     else c.wallpaperHistory.assign(c.gallery.begin(), c.gallery.begin() + std::min<size_t>(c.gallery.size(), 12)); // Earlier versions kept both in one list.
-    for (auto* list : {&c.gallery, &c.favorites, &c.wallpaperHistory}) dropRepeats(*list);
-    if (json.HasKey(L"pins")) c.pins = readStrings(json, L"pins", 24);
-    c.launcherList=json.GetNamedBoolean(L"launcherList",c.launcherList);
-    c.launcherRecent=json.GetNamedBoolean(L"launcherRecent",c.launcherRecent);
-    c.launcherMotion=json.GetNamedBoolean(L"launcherMotion",c.launcherMotion);
-    c.launcherSmooth=json.GetNamedBoolean(L"launcherSmooth",c.launcherSmooth);
-    c.launcherPinned=json.GetNamedBoolean(L"launcherPinned",c.launcherPinned);
-    c.launcherFrequent=json.GetNamedBoolean(L"launcherFrequent",c.launcherFrequent);
-    c.launcherAll=json.GetNamedBoolean(L"launcherAll",c.launcherAll);
-    c.launcherCollapsed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherCollapsed",c.launcherCollapsed),0.0,15.0));
-    c.launcherIcon=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherIcon",c.launcherIcon),28.0,54.0));
-    c.launcherWidth=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherWidth",c.launcherWidth),460.0,1300.0));
-    c.launcherHeight=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherHeight",c.launcherHeight),365.0,900.0));
-    c.launcherSpeed=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherSpeed",c.launcherSpeed),60.0,160.0));
-    c.launcherDensity=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherDensity",c.launcherDensity),0.0,2.0));
-    c.launcherOrder=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherOrder",c.launcherOrder),0.0,3.0));
-    c.launcherPosition=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherPosition",c.launcherPosition),0.0,2.0));
-    c.launcherStyle=static_cast<int>(std::clamp(json.GetNamedNumber(L"launcherStyle",c.launcherStyle),0.0,1.0));
-    c.launcherFavorites=readStrings(json,L"launcherFavorites",128);
-    c.plugins = readStrings(json, L"enabledPlugins", 32);
-    c.pluginWidgets = readPlacements(json);
-    c.debugMenu = json.GetNamedBoolean(L"debugMenu", c.debugMenu);
-    if (json.HasKey(L"modules")) {
+    for (auto* each : {&c.gallery, &c.favorites, &c.wallpaperHistory}) dropRepeats(*each);
+    list(L"pins", c.pins, 24);
+    flag(L"launcherList", c.launcherList);
+    flag(L"launcherRecent", c.launcherRecent);
+    flag(L"launcherMotion", c.launcherMotion);
+    flag(L"launcherSmooth", c.launcherSmooth);
+    flag(L"launcherPinned", c.launcherPinned);
+    flag(L"launcherFrequent", c.launcherFrequent);
+    flag(L"launcherAll", c.launcherAll);
+    number(L"launcherCollapsed", c.launcherCollapsed, 0, 15);
+    number(L"launcherIcon", c.launcherIcon, 28, 54);
+    number(L"launcherWidth", c.launcherWidth, 460, 1300);
+    number(L"launcherHeight", c.launcherHeight, 365, 900);
+    number(L"launcherSpeed", c.launcherSpeed, 60, 160);
+    number(L"launcherDensity", c.launcherDensity, 0, 2);
+    number(L"launcherOrder", c.launcherOrder, 0, 3);
+    number(L"launcherPosition", c.launcherPosition, 0, 2);
+    number(L"launcherStyle", c.launcherStyle, 0, 1);
+    list(L"launcherFavorites", c.launcherFavorites, 128);
+    list(L"enabledPlugins", c.plugins, 32);
+    if (usable(L"pluginWidgets", JsonValueType::Array)) {
+        bool whole = true;
+        c.pluginWidgets = readPlacements(json, whole);
+        if (!whole) c.ignored.emplace_back(L"pluginWidgets");
+    }
+    flag(L"debugMenu", c.debugMenu);
+    if (usable(L"modules", JsonValueType::Array)) {
         c.modules.clear();
+        bool whole = true;
         for (auto value : json.GetNamedArray(L"modules")) {
+            if (value.ValueType() != JsonValueType::Number) { whole = false; continue; }
             double num = value.GetNumber();
             if (num < 1 || num > 9 || num == retiredWallpaperModule || std::floor(num) != num) continue;
             int item = static_cast<int>(num);
             if (std::find(c.modules.begin(), c.modules.end(), item) == c.modules.end()) c.modules.push_back(item);
         }
+        if (!whole) c.ignored.emplace_back(L"modules");
     }
     return c;
 }
@@ -214,16 +253,25 @@ std::string serialize(const Config& c) {
     flag(L"debugMenu", c.debugMenu);
     return to_string(json.Stringify()) + "\n";
 }
+// A file of another program may use the same name for something else, so the kind counts as well.
 bool hasSettingsKey(const JsonObject& json) {
     const auto known = JsonObject::Parse(to_hstring(serialize(Config{})));
     for (const auto& member : json)
-        if (known.HasKey(member.Key())) return true;
+        if (holds(known, member.Key().c_str(), member.Value().ValueType())) return true;
     return false;
 }
-// Preserve the unreadable file without replacing the valid backup.
-bool moveAside(const fs::path& path) {
-    auto damaged = path; damaged += L".invalid-" + std::to_wstring(ticks());
-    return MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+// Preserve the unreadable file without replacing the valid backup. stay: as a copy, and the file remains.
+bool moveAside(const fs::path& path, bool stay = false) {
+    // Another one may have the same name: from a moment ago, or from an earlier start of Windows.
+    const auto now = ticks();
+    for (auto stamp = now; stamp < now + 100; ++stamp) {
+        auto damaged = path; damaged += L".invalid-" + std::to_wstring(stamp);
+        if (stay ? CopyFileW(path.c_str(), damaged.c_str(), TRUE) :
+            MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+        const auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) return false;
+    }
+    return false;
 }
 }
 std::vector<std::wstring> defaultPins() {
@@ -274,6 +322,11 @@ Loaded readPatiently(const fs::path& path, Config& config) {
 bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
     return read(path, config, userFile) == Loaded::yes;
 }
+void Config::logIgnored() const {
+    std::wstring names;
+    for (const auto& key : ignored) names += (names.empty() ? L"" : L", ") + key;
+    if (!names.empty()) log(L"Settings of an unexpected kind left out: " + names);
+}
 Config Config::load(bool safe,std::wstring_view* problem,Unread* unread) {
     if (safe || dataPath().empty()) {
         Config config;
@@ -283,6 +336,7 @@ Config Config::load(bool safe,std::wstring_view* problem,Unread* unread) {
     std::wstring_view found;
     auto config = loadFrom(dataPath(), &found, unread);
     if (!found.empty()) log(found);
+    config.logIgnored();
     if (problem) *problem = found;
     return config;
 }
@@ -294,6 +348,7 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         // An interrupted replace can leave only the backup; the next save keeps it.
         if (const auto result = readPatiently(backup, config); result == Loaded::yes) {
             if (problem) *problem = L"Configuration missing; loaded backup";
+            if (unread) unread->backup = !config.ignored.empty();
         } else if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES) {
             if (problem) *problem = L"Configuration missing; backup unreadable";
             config.hideTaskbar = false; config.reserveTop = false;
@@ -311,7 +366,16 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         // while the backup may hold the settings: the save after them would push it out.
         const bool wait = held || spare == Loaded::held;
         const bool replaced = !wait && moveAside(path) && config.exportTo(path);
-        if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES, spare == Loaded::held};
+        // The next start finds usable settings and would not know that the backup has more than they do.
+        const bool partly = !config.ignored.empty() && !(replaced && moveAside(backup));
+        if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES,
+            spare == Loaded::held || partly};
+    } else if (!config.ignored.empty()) {
+        // The rest is used, but the file goes on existing as it was: two saves would push out what was left out.
+        // It stays in place until the new one is written, or the next start would fall back to the backup.
+        if (problem) *problem = L"Configuration partly unusable; the rest was kept";
+        const bool replaced = moveAside(path, true) && config.exportTo(path, false);
+        if (unread) unread->settings = !replaced;
     }
     return config;
 }
@@ -324,8 +388,8 @@ Config Config::stored(const fs::path& path) {
 bool Config::replaceFile(const fs::path& path) const {
     if (path.parent_path().empty()) return false;
     Config current;
-    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !importFrom(path, current) && !moveAside(path))
-        return false;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+        (!importFrom(path, current) || !current.ignored.empty()) && !moveAside(path)) return false;
     return exportTo(path);
 }
 bool Config::save(Unread& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }

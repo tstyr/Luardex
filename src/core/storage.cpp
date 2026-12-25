@@ -4,14 +4,15 @@
 
 namespace dx {
 namespace {
+// These paths are never destroyed: an answer of Windows that comes while the program ends is still logged.
 const fs::path& localAppData() {
-    static const fs::path root = [] {
+    static const auto& root = *new fs::path([] {
         PWSTR folder{};
         if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) return fs::path{};
         fs::path path(folder);
         CoTaskMemFree(folder);
         return path;
-    }();
+    }());
     return root;
 }
 fs::path ensureProfileDirectory(DataProfile profile) {
@@ -49,10 +50,10 @@ void appendLine(const wchar_t* name, const wchar_t* previous, std::wstring_view 
 }
 const fs::path& profileDataPath(DataProfile profile) {
     if (profile == DataProfile::product) {
-        static const auto product = ensureProfileDirectory(DataProfile::product);
+        static const auto& product = *new fs::path(ensureProfileDirectory(DataProfile::product));
         return product;
     }
-    static const auto development = ensureProfileDirectory(DataProfile::development);
+    static const auto& development = *new fs::path(ensureProfileDirectory(DataProfile::development));
     return development;
 }
 fs::path dataPath() {

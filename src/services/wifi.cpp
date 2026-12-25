@@ -432,7 +432,7 @@ bool Wifi::finish(DWORD milliseconds) {
     for(auto& worker:workers_){
         const auto now=GetTickCount64();
         if(WaitForSingleObject(worker.native_handle(),now<end?static_cast<DWORD>(end-now):0)==WAIT_OBJECT_0)worker.join();
-        else{worker.detach();all=false;}
+        else{abandon(worker);all=false;}
     }
     workers_.clear();
     return all;

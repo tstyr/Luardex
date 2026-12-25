@@ -5,6 +5,7 @@ include_directories(src)
 # C++/WinRT writes the full path of the source file next to every error it throws, so a program built on
 # someone's PC would carry the name of their user folder. For all targets: its headers must agree on it.
 add_compile_definitions(WINRT_NO_SOURCE_LOCATION)
+include(cmake/LuardexSanitize.cmake)
 include(cmake/LuardexVersion.cmake)
 include(cmake/LuardexPrecompiled.cmake)
 add_executable(DesktopExtension WIN32
@@ -64,9 +65,7 @@ target_link_libraries(DesktopExtension PRIVATE
   urlmon wtsapi32 winhttp iphlpapi psapi d2d1 dwrite pdh crypt32 windowscodecs dxva2 uxtheme uiautomationcore oleacc msimg32 bcrypt version cabinet)
 # Plugin packages and the update state (src/update); only the parts that are used are linked in.
 target_link_libraries(DesktopExtension PRIVATE LuardexUpdateCore)
-# The portable program may be started in a download folder. The libraries it is linked to come from System32
-# only, never from beside it, as for LuardexSetup.exe. Those that Windows loads later are not affected.
-target_link_options(DesktopExtension PRIVATE /DEPENDENTLOADFLAG:0x800)
+luardex_system_libraries_only(DesktopExtension)
 luardex_use_precompiled(DesktopExtension)
 
 
@@ -92,6 +91,11 @@ if(BUILD_TESTING)
   target_compile_options(SettingsLayoutScenario PRIVATE /W4 /EHsc)
   set_property(TARGET SettingsLayoutScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME settings-layout COMMAND SettingsLayoutScenario)
+  if(LUARDEX_SANITIZE)
+    add_executable(SanitizerScenario tests/SanitizerScenario.cpp)
+    add_test(NAME sanitizer-reports COMMAND SanitizerScenario)
+    set_tests_properties(sanitizer-reports PROPERTIES PASS_REGULAR_EXPRESSION "heap-use-after-free")
+  endif()
   add_executable(SettingChoicesScenario tests/SettingChoicesScenario.cpp)
   target_compile_features(SettingChoicesScenario PRIVATE cxx_std_20)
   target_compile_definitions(SettingChoicesScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -182,7 +186,8 @@ if(BUILD_TESTING)
   add_test(NAME startup-release COMMAND LifetimeScenario release)
   add_test(NAME exit-wait COMMAND LifetimeScenario exit)
   add_test(NAME start-priority COMMAND LifetimeScenario priority)
-  set_tests_properties(startup-release exit-wait start-priority PROPERTIES TIMEOUT 30)
+  add_test(NAME background-threads COMMAND LifetimeScenario background)
+  set_tests_properties(startup-release exit-wait start-priority background-threads PROPERTIES TIMEOUT 30)
 
   add_executable(WindowScenario WIN32 tests/WindowScenario.cpp src/graphics/glass.cpp)
   target_compile_features(WindowScenario PRIVATE cxx_std_20)

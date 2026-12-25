@@ -1,6 +1,7 @@
 #pragma once
 // The Bluetooth devices this computer knows, those around it while they are looked for, and pairing. Everything that
 // asks Windows runs on a worker of its own; the owner gets a message and takes the last snapshot.
+#include "core/background.h"
 #include "core/common.h"
 #include <functional>
 #include <memory>
@@ -70,7 +71,7 @@ public:
     Bluetooth()=default;
     Bluetooth(const Bluetooth&)=delete;
     Bluetooth& operator=(const Bluetooth&)=delete;
-    ~Bluetooth(){close();for(auto& worker:workers_)worker.detach();}
+    ~Bluetooth(){close();for(auto& worker:workers_)abandon(worker);}
     // message goes to owner whenever snapshot() is a new one.
     void open(HWND owner,UINT message,Maker maker=windowsBluetooth);
     void close();           // Does not wait: the worker leaves by itself.

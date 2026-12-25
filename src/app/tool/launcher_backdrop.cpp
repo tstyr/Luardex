@@ -1,5 +1,6 @@
 #include "app/tool/launcher_backdrop.h"
 
+#include "core/background.h"
 #include "graphics/design.h"
 
 #include <shobjidl.h>
@@ -7,7 +8,6 @@
 #include <condition_variable>
 #include <mutex>
 #include <optional>
-#include <thread>
 #include <winrt/base.h>
 
 namespace dx::launcher {
@@ -400,8 +400,7 @@ unsigned Backdrop::request(Request request) {
         if (state_->running) return number;
         state_->running = true;
     }
-    try {
-        std::thread([state = state_] {
+    if (!runInBackground(L"launcher backdrop", [state = state_] {
             bool apartment = false;
             try {
                 winrt::init_apartment();
@@ -492,8 +491,7 @@ unsigned Backdrop::request(Request request) {
                 }
             }
             if (apartment) winrt::uninit_apartment();
-        }).detach();
-    } catch (...) {
+        })) {
         std::lock_guard lock(state_->mutex);
         state_->pending.reset(); state_->running = false;
         state_->lastNumber = 0;
