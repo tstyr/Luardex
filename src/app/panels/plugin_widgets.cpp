@@ -237,12 +237,13 @@ bool App::markDeskWidget(DeskWidget& widget) {
         widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
     const bool hidden=widgetHidden(cfg.widgetPause,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
         cover!=nullptr);
-    if(hidden==widget.hidden)return false;
-    widget.hidden=hidden;
-    // For finding out why a widget stood still, such as one behind a window that shows it through.
-    if(hidden&&!full&&firstCover(namedCovers,cover->window))
-        log(L"Widget updates paused behind "+coverName(processPath(cover->window),windowClassName(cover->window)));
-    return true;
+    const HWND behind=hidden&&!full?cover->window:nullptr;
+    const auto mark=markWidget(widget,hidden,behind);
+    // For finding out why a widget stood still, such as one behind a window that shows it through. A window that has
+    // gone since the list was read has no name left to say.
+    if(mark.named&&IsWindow(behind)&&firstCover(namedCovers,behind))
+        log(L"Widget updates paused behind "+coverName(processPath(behind),windowClassName(behind)));
+    return mark.changed;
 }
 
 // Windows gives the pointer to the window in front, so what it reaches can be seen. It is asked for at once, so that

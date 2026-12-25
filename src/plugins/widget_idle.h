@@ -23,6 +23,19 @@ std::vector<Request> askedWidgets(Widgets& widgets) {
 constexpr bool widgetHidden(bool pauses,bool desktopCovered,bool arranging,bool typedInto,bool behindWindow) {
     return desktopCovered||(pauses&&behindWindow&&!arranging&&!typedInto);
 }
+// Notes what was found out about a widget, in its hidden and coveredBy (which counts only while it is hidden).
+// behind is the window it is left out for, or null where the desktop as a whole cannot be shown or it is seen.
+// changed: it is now to be asked for, or no longer. named: that window has not been why until now, so it is to be
+// named. That is also so where the widget was left out already: the desktop could not be shown, or another window
+// covered it, such as the one a list that is about to be read again still holds.
+struct WidgetMark { bool changed{},named{}; };
+template<class Widget>
+WidgetMark markWidget(Widget& widget,bool hidden,HWND behind) {
+    const WidgetMark mark{hidden!=widget.hidden,behind&&!(widget.hidden&&widget.coveredBy==behind)};
+    widget.hidden=hidden;
+    widget.coveredBy=behind;
+    return mark;
+}
 // Whether Windows is saving power, from either of the settings it reports. The older one tells of the battery saver.
 // The newer one, from Windows 11 24H2 on, tells of the energy saver that takes its place, which can also be on with
 // mains power. Where the newer one does not exist it is never sent, and the older one counts as before.
