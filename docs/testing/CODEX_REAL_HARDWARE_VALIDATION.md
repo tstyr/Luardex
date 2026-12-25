@@ -63,6 +63,12 @@ Expand-Archive "work/hardware/portable-$commit/Luardex-win-x64.zip" "work/hardwa
 
 プラグインの項目では、同じ実行の `plugin-sdk-x64-<コミット>` も取り出し、[公式サンプルの手順](../../samples/plugins/README.md#ビルドと導入)でビルドします。
 
+コマンドは、Windows の「ターミナル」か PowerShell を普通に開いて実行します。デスクトップ版の AI アプリなど、パッケージ化されたアプリの中で動かすと、`%LOCALAPPDATA%` の下の変更がそのアプリ専用の写しに書かれ、消す、名前を変える、戻す手順が実物に届かないことがあります。写しが使われていないかは、次で確かめます。何か出たら、そのアプリの外で行います。
+
+```powershell
+Get-ChildItem "$env:LOCALAPPDATA\Packages\*\LocalCache\Local\DesktopExtension*" -Directory -ErrorAction SilentlyContinue | ForEach-Object { Split-Path (Split-Path (Split-Path (Split-Path $_.FullName))) -Leaf }
+```
+
 ### 補助スクリプト
 
 [`tests/hardware/LuardexHardware.psm1`](../../tests/hardware/LuardexHardware.psm1) は、起動、終了、ウィンドウの一覧、標準タスクバーの状態、ログ、負荷の計測、結果の記録をまとめたものです。入力も画面の取得も行いません。探すものが見つからなければエラーになります。
@@ -937,7 +943,15 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **未確認**: アイコンの名前の変更中、<kbd>Win</kbd>+<kbd>D</kbd> の後、タッチ、複数画面への移動、スライダー、コントラスト テーマ、アイコンの自動整列との重なり。
 - **機材・権限**: 公式サンプル。タッチ画面があれば追加。
 - **操作**（操作＋目視）: 1) 8 個を置く。2) デスクトップのアイコンを動かし、名前を変え、右クリックする。3) 上にウィンドウを重ね、<kbd>Win</kbd>+<kbd>D</kbd> を 2 回。4) スライダーとボタンを、マウスとタッチで動かす。5) 起動し直す。
-- **コマンド**: 前後で `Get-LuardexWindow -Class DeskWidget`（プラグイン）、`Get-LuardexWindow -Class Widget`（標準）、`Get-LuardexObjects`。
+- **コマンド**: 1) の後と、2)〜5) のそれぞれの後に実行する。
+
+  ```powershell
+  function Get-WidgetPlace { $all = @(Get-LuardexWindow -Class PluginWidget) + @(Get-LuardexWindow -Class Widget)   # プラグイン、標準
+      if ($all.Count -ne 8) { throw "8 個のはずが $($all.Count) 個です。" }; $all | Select-Object Class, Left, Top, Width, Height, Visible }
+  $before = Get-WidgetPlace; Get-LuardexObjects
+  Compare-Object $before (Get-WidgetPlace) -Property Class, Left, Top, Width, Height, Visible     # 操作の後。何も出なければ同じ
+  ```
+
 - **期待**: ほかのウィンドウの後ろにあり、デスクトップを表示すると見える。アイコンの操作は変わらない。起動し直しても同じ場所。
 - **合否**: 合格 = 5 つとも 3/3。不合格 = ウィンドウの前に出る、アイコンを押せない、名前の変更が途切れる、位置がずれる。
 - **証跡**: E2 の前後（デスクトップのアイコンの名前を塗る）。

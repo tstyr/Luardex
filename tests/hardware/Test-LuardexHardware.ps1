@@ -30,6 +30,13 @@ try {
     Check 'remote desktop is recognized' ($about.remote -eq [Windows.Forms.SystemInformation]::TerminalServerSession)
 
     Check 'windows of another copy are not taken for this one' (@(Get-LuardexWindow).Count -eq 0)
+    Refuses 'a window class the program does not have' { Get-LuardexWindow -Class DeskWidget } 'Class'
+    # A class is registered under a name in a constant or in place; a property name does not count.
+    $source = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../../src') -Recurse -File | Where-Object Extension -in '.cpp', '.h' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+    $classes = @([regex]::Matches($source, '(?:\w*[cC]lass(?:\[\])?|lpszClassName)\s*=\s*L"DesktopExtension\.(\w+)"') | ForEach-Object { $_.Groups[1].Value })
+    $allowed = @((Get-Command Get-LuardexWindow).Parameters['Class'].Attributes | Where-Object { $_ -is [Management.Automation.ValidateSetAttribute] } | ForEach-Object ValidValues | Where-Object { $_ })
+    $missing = @($allowed | Where-Object { $_ -notin $classes })
+    Check "every window class is in the source ($($allowed.Count) checked$(if ($missing) { ', missing ' + ($missing -join ' ') }))" ($allowed.Count -gt 0 -and -not $missing.Count)
     Refuses 'ending a copy that has already ended' { Stop-Luardex } 'ended by itself'
     Refuses 'a hard stop without a process' { Stop-LuardexHard } 'No process'
     Refuses 'opening a page without a running copy' { Open-LuardexRoute 'control' } 'not running'
