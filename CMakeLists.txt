@@ -508,7 +508,8 @@ if(BUILD_TESTING)
     $<TARGET_FILE_DIR:LuardexTopbarPlugin> $<TARGET_FILE_DIR:LuardexWidgetPlugin> $<TARGET_FILE_DIR:LuardexPanelPlugin>
     $<TARGET_FILE_DIR:LuardexSearchPlugin> $<TARGET_FILE:PluginTestProcess>
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthoring/$<CONFIG>")
-  set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90)
+  # Like the checks of the samples, it holds plugins to the time limits of the app.
+  set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginAuthoringScenario
       PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
