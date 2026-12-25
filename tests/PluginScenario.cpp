@@ -1059,7 +1059,9 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         "with the setting off a window hides nothing, a covered desktop still does");
     { // Either of the two savings of Windows is enough, and other power settings say nothing.
         PowerSaving power;
-        require(!power.on() && !power.note(GUID_SESSION_DISPLAY_STATUS, 1) && !power.on(), "nothing saves at first");
+        require(!power.on(), "nothing saves at first");
+        const bool noted = power.note(GUID_SESSION_DISPLAY_STATUS, 1);
+        require(!noted && !power.on(), "another power setting says nothing");
         require(power.note(GUID_POWER_SAVING_STATUS, 1) && power.on(), "the battery saver");
         require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_OFF) && power.on(),
             "the battery saver where the energy saver says it is off");
