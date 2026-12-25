@@ -786,7 +786,8 @@ void checkParts(const fs::path& testPlugin, const fs::path& root) {
     for (const auto& refused : {typed(L"note", L"a", false), typed(L"shut", L"a", true), typed(L"none", L"a", true),
              typed(L"entry", std::wstring(129, L'a'), true), typed(L"entry", L"a\nb", true), mixed, bare, finished})
         require(!manager.widgetInput(id, L"board", refused), "input a field does not take");
-    require(manager.widgetInput(id, L"board", typed(L"note", std::wstring(128, L'a'), true)) != 0, "128 units");
+    require(manager.widgetInput(id, L"board", typed(L"note", std::wstring(128, L'a'), true)) &&
+        settled([&] { return shown(0).starts_with(L"note done [aaa"); }), "128 units");
 
     // Of what is typed only the newest text still waiting is sent; what was entered always is.
     manager.openPanel(id, L"main");

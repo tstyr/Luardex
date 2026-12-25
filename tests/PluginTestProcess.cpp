@@ -154,7 +154,8 @@ int serveParts() {
     const auto view = [&] {
         const auto room = widgetSize();
         View view;
-        view.text(entered).text(room ? std::to_wstring(room->width) + L" x " + std::to_wstring(room->height) : L"no size")
+        view.text(entered.substr(0, wire::textUnits)) // The longest entry and what is said of it do not fit.
+            .text(room ? std::to_wstring(room->width) + L" x " + std::to_wstring(room->height) : L"no size")
             .field(L"entry", L"Entry", {}, L"Type here", true).field(L"note", L"Note").field(L"shut", L"Shut", {}, {}, true, true);
         return view;
     };
