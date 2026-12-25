@@ -2,11 +2,17 @@
   "manifestVersion": 1,
   "apiVersion": 0,
   "id": "io.github.luardex.media-control",
-  "name": "メディア操作",
-  "version": "1.0.0",
+  "name": "音楽",
+  "version": "1.1.0",
   "entry": "LuardexMediaControlPlugin.exe",
   "contributes": ["topbar", "panel", "widget"],
-  "requires": ["panel", "widget", "native-ui"],
+  "requires": ["panel", "widget", "native-ui", "settings", "view-image", "widget-size"],
   "permissions": [],
-  "widgets": [{"id": "media", "name": "メディア操作", "width": 320, "height": 148}]
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "lyrics-folder", "label": "歌詞（.lrc）のフォルダー（フルパス）", "type": "string", "default": ""}
+    ]
+  },
+  "widgets": [{"id": "media", "name": "音楽", "width": 320, "height": 184}]
 }
