@@ -541,6 +541,7 @@ struct App::SettingsPageBuilder {
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
             std::wstring state=L"無効";
             bool stopped=false; // By the user, with the button below.
+            bool limited=false; // No longer started again on its own.
             if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
             if(on){
                 state=L"起動中";
@@ -551,6 +552,9 @@ struct App::SettingsPageBuilder {
                     stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
                     if(plugin.state==PluginState::failed)
                         state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+describePluginReason(plugin.error);
+                    if(plugin.state==PluginState::recovering)
+                        state=L"まもなく再開します: "+describePluginReason(plugin.error);
+                    limited=plugin.restartLimited;
                 }
             }
             card();
@@ -559,9 +563,14 @@ struct App::SettingsPageBuilder {
             toggle(name.c_str(),pluginToggle+number,on,state+L"\n"+id);
             app.pluginRows.push_back(id);
             if(on&&app.plugins){
-                std::wstring figures;
-                for(const auto& usage:app.plugins->usage())if(usage.id==id)figures=describePluginUsage(usage);
+                std::wstring figures,failures;
+                for(const auto& usage:app.plugins->usage())if(usage.id==id){
+                    figures=describePluginUsage(usage);
+                    // Counted since the app started, like the figures; nothing of it is saved.
+                    failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,limited);
+                }
                 text(figures,{},setting+pluginUsageText+number,52,SettingsText::note);
+                if(!failures.empty())text(failures,{},setting+pluginFailureText+number,0,SettingsText::note);
                 if(stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
                 else{
                     const auto target=label(L"対象のプラグイン");

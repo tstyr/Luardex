@@ -78,6 +78,7 @@ PluginLimits limits() {
     value.startMs = 8000; // The busy fixture slows the others down.
     value.requestMs = 3000;
     value.stopMs = 300;
+    value.restart = false; // The hung one is to stay failed; plugin-recovery checks the restarts.
     return value;
 }
 
