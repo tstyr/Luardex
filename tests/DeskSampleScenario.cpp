@@ -797,6 +797,17 @@ void checkRounds(const fs::path& root) {
         require(shown.repo == L"example/third" && !shown.stars && !shown.busy && !shown.fetched, "nothing of the old one");
         server.other = {};
     }
+    // The same with the figures in the answer, as in the first round of a repository.
+    {
+        auto monitor = server.monitor(fresh(root, L"github-switch"));
+        monitor->choose(L"example/sample");
+        server.other = [&](const std::wstring& path, const std::wstring&) -> std::optional<gh::Reply> {
+            if (path == L"/repos/example/sample") monitor->choose(L"example/third");
+            return std::nullopt;
+        };
+        require(server.round(*monitor) == 1 && !monitor->shown().stars, "nothing of the old one is taken");
+        server.other = {};
+    }
     // The time of a round is on disk before the first request goes out: an end on the way asks no sooner.
     {
         const auto at = fresh(root, L"github-early");
