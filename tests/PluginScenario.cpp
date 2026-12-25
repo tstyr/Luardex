@@ -293,6 +293,8 @@ void checkReasons() {
     require(describePluginReason(L"invalid id") == L"プラグインに誤りがあります（invalid id）" &&
         describePluginReason(L"the plugin could not be started (error 5)") == L"起動できませんでした（the plugin could not be started (error 5)）",
         "an author's reason lost its words");
+    require(describePluginReason(L"unsupported apiVersion") == L"この版の Luardex に対応していません。",
+        "a plugin for another version is not the author's mistake");
 }
 void checkFailures(const Fixture& fixture) {
     checkReasons();

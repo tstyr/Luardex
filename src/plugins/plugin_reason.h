@@ -18,6 +18,8 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
         {L"too many plugins are turned on",L"同時に使える数を超えています。ほかのプラグインをオフにしてください。"},
         {L"this app has nowhere to show the plugin",L"この版の Luardex には表示する場所がありません。"},
         {L"the plugin speaks another API version",L"この版の Luardex に対応していません。"},
+        {L"unsupported apiVersion",L"この版の Luardex に対応していません。"},
+        {L"unsupported manifestVersion",L"この版の Luardex に対応していません。"},
         {L"the plugin exceeded its input queue budget",L"送る量が多すぎるため止めました。"},
         {L"the plugin exceeded its output queue budget",L"受け取りが追いつかないため止めました。"},
         {L"plugin.json not found",L"plugin.json がありません。"},
