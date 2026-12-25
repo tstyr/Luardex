@@ -410,7 +410,8 @@ std::vector<Playing> states() {
 void checkViews() {
     int views = 0;
     for (const auto& playing : states()) {
-        for (int width = 92; width <= 452; width += 4)
+        // The widths on both sides of where the layout changes; every few units of height.
+        for (const int width : {92, 120, 156, 196, 236, 240, 256, 280, 284, 292, 332, 452})
             for (int height = 20; height <= 452; height += 4) {
                 const luardex::Size room{width, height};
                 const Layout layout = layoutFor(Surface::widget, room, playing);

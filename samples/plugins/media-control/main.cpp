@@ -113,6 +113,7 @@ public:
             seekAt_ = SteadyClock::now() + seekSettles;
         }
         signal_->raise(due::schedule);
+        redraw(); // The time follows the slider; the host keeps the slider where it is held.
     }
 
 private:
