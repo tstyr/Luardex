@@ -191,6 +191,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(!Config::importFrom(path,next,true)){
                 MessageBoxW(tool,L"設定ファイルを読み込めませんでした。",L"設定",MB_OK|MB_ICONWARNING);return true;
             }
+            next.logIgnored();
         }else if(MessageBoxW(tool,L"機能設定と外観を初期化します。壁紙の原本は保持されます。",L"初期化",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return true;
         // Stopping persistence deletes the saved history: confirm as toggle 46 does, otherwise keep saving.
         if(services&&configEffects(cfg,next).eraseHistory&&
