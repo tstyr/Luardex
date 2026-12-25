@@ -970,6 +970,22 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     require(logged(L"widget-render") == quiet && find(only).state == PluginState::running,
         "nothing is drawn while none is on screen");
 
+    // Whoever waits for the view of an input has to forget that number with the widget, or would refuse this view.
+    manager.setWidgets({{only, L"counter"}});
+    require(settled([&] { return shown(only, L"counter") != nullptr; }) && reflected(only, L"counter") == 0 &&
+        shown(only, L"counter")->children.at(1).text == L"5", "a widget shown again counts its inputs from the start");
+    const auto again = manager.widgetInput(only, L"counter", {L"add"});
+    require(again && settled([&] { return reflected(only, L"counter") == again &&
+        shown(only, L"counter")->children.at(1).text == L"6"; }), "and reflects the next one by its number");
+    // One that is not sent before the widget leaves is not kept for its return.
+    require(manager.widgetInput(only, L"counter", {L"add"}) != 0, "a last press");
+    manager.setWidgets({});
+    require(settled([&] { return find(only).widgets.empty(); }), "it leaves");
+    manager.setWidgets({{only, L"counter"}});
+    require(settled([&] { return shown(only, L"counter") != nullptr; }) && reflected(only, L"counter") == 0,
+        "the last press before it left does not count either");
+    manager.setWidgets({});
+
     // However often it asks, a widget is drawn at most about once a second.
     const std::wstring busy = L"test.widgets.widgets-busy";
     manager.setEnabled({busy, only});

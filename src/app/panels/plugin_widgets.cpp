@@ -202,6 +202,8 @@ void App::syncDeskWidgets() {
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
             widget->name=declared->name;
+            // Its inputs are counted from the start when it is asked for again, and those still waiting are dropped.
+            if(full)widget->sent=widget->reflected=0;
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
         }

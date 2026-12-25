@@ -37,7 +37,7 @@ struct PluginWidgetRequest {
 struct PluginWidgetState {
     std::wstring id;
     std::shared_ptr<const ViewNode> view; // Null until the plugin has answered.
-    uint64_t inputs{};                    // The number of the last input this view reflects.
+    uint64_t inputs{};                    // The number of the last input this view reflects; 0 again once it left the screen.
     bool operator==(const PluginWidgetState&) const=default;
 };
 // The panel of a plugin while it is open.
