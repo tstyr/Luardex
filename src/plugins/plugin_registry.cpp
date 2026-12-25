@@ -714,12 +714,17 @@ std::wstring registryPackageMismatch(const PluginPackage& package,const Registry
         return left==right;
     };
     if(package.manifest.id!=plugin.id)return L"パッケージの ID が一覧と違います";
+    // The name the user chose it by, and the one the confirmation shows. The listed one is printable().
+    if(package.manifest.name!=plugin.name)return L"パッケージの名前が一覧と違います";
     if(package.manifest.version!=version.version)return L"パッケージの版が一覧と違います";
     // Of the bytes that were unpacked: a file changed after it was checked shows here.
     if(package.sha256!=version.sha256)return L"パッケージの内容が一覧と違います";
     // The user chose it by what the list says it may receive and where it shows.
     if(!same(package.manifest.permissions,version.permissions))return L"パッケージの権限が一覧と違います";
     if(!same(package.manifest.contributes,version.contributes))return L"パッケージの表示先が一覧と違います";
+    // The other words of the package that the confirmation shows, held to the rule of the list.
+    for(const auto& action:package.manifest.quickActions)
+        if(!printable(action.label))return L"パッケージの操作の名前に、使えない記号があります";
     return {};
 }
 

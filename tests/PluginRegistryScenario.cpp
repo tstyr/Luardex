@@ -914,7 +914,19 @@ void openedPackage(const fs::path& root, const Keys& keys) {
     if (!package) return;
     RegistryPlugin plugin;
     plugin.id = L"io.github.example.one";
+    plugin.name = L"One";
     CHECK(registryPackageMismatch(*package, plugin, version).empty());
+    auto renamed = plugin;
+    renamed.name = L"Another";
+    CHECK(!registryPackageMismatch(*package, renamed, version).empty());
+    auto spoofed = *package; // The list takes no mark that reorders text; a manifest is not held to that.
+    spoofed.manifest.name = L"On\x202e" L"e";
+    CHECK(!registryPackageMismatch(spoofed, plugin, version).empty());
+    auto acting = *package;
+    acting.manifest.quickActions.push_back({L"run", L"Run \x202e" L"cod.exe"});
+    CHECK(!registryPackageMismatch(acting, plugin, version).empty());
+    acting.manifest.quickActions.back().label = L"実行";
+    CHECK(registryPackageMismatch(acting, plugin, version).empty());
     auto wrong = plugin;
     wrong.id = L"io.github.example.two";
     CHECK(!registryPackageMismatch(*package, wrong, version).empty());
