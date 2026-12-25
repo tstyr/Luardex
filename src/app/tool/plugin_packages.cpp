@@ -1,6 +1,7 @@
 // Adding a plugin from a package file and removing one, from the plugin page. Neither turns a plugin on:
 // that stays the toggle and its question. The files are handled by packageWork, away from this thread.
 #include "app/app.h"
+#include "plugins/plugin_reason.h"
 
 namespace dx {
 namespace {
@@ -103,7 +104,7 @@ void App::addPluginPackage() {
         auto opened=openPluginPackage(path,folder,profile/L"plugin-staging",error,luardexPluginHost(),stop);
         if(!opened)return [this,error]{
             if(!settingsOpen())log(L"Plugin package not accepted after the settings were closed");
-            else say(tool,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
+            else say(tool,L"追加できませんでした。\n\n"+describePluginReason(error),MB_ICONWARNING);
         };
         return [this,package=held(std::move(*opened))]() mutable {askForPackage(std::move(package));};
     });
