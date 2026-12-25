@@ -83,6 +83,7 @@ int listKeys() {
     const auto keys = productionKeys();
     if (keys.empty()) return fail(L"no production signing key is built in (src/update/trusted_keys.h)");
     for (const auto& key : keys) {
+        if (key.retired()) continue; // Nothing is signed with it any more.
         std::array<std::uint8_t, 64> point{};
         std::copy(key.x.begin(), key.x.end(), point.begin());
         std::copy(key.y.begin(), key.y.end(), point.begin() + 32);

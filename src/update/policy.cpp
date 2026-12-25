@@ -72,7 +72,9 @@ bool rememberRevocations(const Offer& offer, std::span<const PublicKey> keys, Tr
         state.revokedKeys.push_back(id);
         learned = true;
     }
-    if (learned) state.highest = {};
+    // As far back as the manifest that told of it, not to nothing: a genuine older one must stay refused.
+    if (learned) for (auto& seen : state.highest)
+        if (seen.sequence >= offer.manifest->sequence) seen = {offer.manifest->sequence, offer.digest};
     return learned;
 }
 void rememberOffer(const Offer& offer, std::span<const PublicKey> keys, TrustState& state) {

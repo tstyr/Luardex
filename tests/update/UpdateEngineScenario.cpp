@@ -72,6 +72,7 @@ struct World {
     path root, data;
     test::SigningKey key{L"current", 2};
     std::string signer{"current"}, revoked; // What the next manifest says about its keys.
+    long long validFor{86400};              // And how long it counts from now.
     std::vector<PublicKey> keys{key.publicKey()};
     FakeServer server;
     std::vector<std::string> statuses;
@@ -115,7 +116,7 @@ struct World {
         text.signingKeyId = "\"" + signer + "\"";
         if (!revoked.empty()) text.extra = ",\"revokedKeyIds\":[\"" + revoked + "\"]";
         text.publishedAt = "\"" + test::narrow(formatUtcTime(currentHost().now - 60)) + "\"";
-        text.expiresAt = "\"" + test::narrow(formatUtcTime(currentHost().now + 86400)) + "\"";
+        text.expiresAt = "\"" + test::narrow(formatUtcTime(currentHost().now + validFor)) + "\"";
         std::string files = "[";
         for (const auto& file : describe(parts)) {
             if (files.size() > 1) files += ',';
@@ -279,7 +280,7 @@ void checking() {
     CHECK(loadPreferences(world.data).channel == Channel::preview && !loadPreferences(world.data).autoDownload);
 }
 
-// The record of a leaked key does not keep its own revocation out, and the record survives a refused offer.
+// The record of a leaked key does not keep its own revocation out.
 void revokedAfterLeak() {
     World world("revoke");
     const test::SigningKey previous{L"previous", 1};
@@ -309,6 +310,33 @@ void revokedAfterLeak() {
     world.server.bodies[signature] = leakedSignature;
     world.server.etag = L"\"leaked again\"";
     CHECK(!world.check().installable);
+}
+
+// An offer that is refused leaves its revocation behind, and does not make room for a genuine older one.
+void revokedByRefusedOffer() {
+    World world("revoke refused");
+    const test::SigningKey previous{L"previous", 1};
+    world.keys = {previous.publicKey(), world.key.publicKey()};
+    world.publishRelease(L"0.2.0", "healthy", 3000);
+    CHECK(world.check().installable);
+    const auto trust = [&] { return loadTrustState(world.data / L"update-trust.state"); };
+    const auto preview = static_cast<size_t>(Channel::preview);
+    CHECK(trust() && trust()->revokedKeys.empty() && trust()->highest[preview].sequence == 3000);
+
+    world.revoked = "previous";
+    world.validFor = -30;
+    world.publishRelease(L"0.2.0", "healthy", 2000);
+    world.server.etag = L"\"expired\"";
+    CHECK(!world.check().installable);
+    CHECK(trust() && trust()->revokedKeys == std::vector<std::wstring>{L"previous"} &&
+        trust()->highest[preview].sequence == 2000);
+
+    world.revoked.clear();
+    world.validFor = 86400;
+    world.publishRelease(L"0.2.0", "healthy", 1000);
+    world.server.etag = L"\"older\"";
+    CHECK(!world.check().installable);
+    CHECK(trust() && trust()->highest[preview].sequence == 2000);
 }
 
 void updatingAndBack() {
@@ -833,6 +861,7 @@ int wmain(int argc, wchar_t** argv) {
     scratch.make_preferred();
     checking();
     revokedAfterLeak();
+    revokedByRefusedOffer();
     updatingAndBack();
     healthDeadline();
     unhealthyVersions();
