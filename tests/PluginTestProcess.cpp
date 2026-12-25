@@ -177,6 +177,7 @@ int serveSearch(const std::string& mode) {
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
         if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
+        if (mode == "search-told") log(L"asked " + std::to_wstring(query.size())); // Only how long it was.
         if (mode == "search-crash") std::exit(3);
         if (mode == "search-error") throw std::runtime_error("no");
         Results results;
@@ -360,6 +361,7 @@ int main(int argc, char** argv) {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");
             const auto name=params.GetNamedString(L"name");
+            if (name==L"theme.changed") luardex::log(data.GetNamedBoolean(L"light") ? L"theme light" : L"theme dark");
             if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
                 std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
             if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));

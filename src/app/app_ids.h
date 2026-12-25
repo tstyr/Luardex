@@ -93,6 +93,9 @@ inline constexpr int pluginWidgetPlace=860, pluginWidgetShow=892, pluginWidgetEd
 inline constexpr int pluginWidgetArrange=956;
 // Stopping one plugin, and the text of what each uses; pluginListLimit rows each.
 inline constexpr int pluginStop=960, pluginUsageText=992;
+// What a listed plugin is given: opening that (pluginListLimit rows), one toggle for each permission of the open one,
+// and the picture it brings of itself.
+inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleView=1240;
 // How often each failed, under what it uses; pluginListLimit rows.
 inline constexpr int pluginFailureText=1140;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;

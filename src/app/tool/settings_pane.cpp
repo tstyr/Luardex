@@ -514,11 +514,35 @@ struct App::SettingsPageBuilder {
         settingsFields(*widget.settings,pluginValuesFrom(*widget.settings,stored));
     }
 
+    // What a plugin is given, with a switch for each, and the picture it brings of itself.
+    void pluginDetail(const std::wstring& id,const PluginManifest& manifest) {
+        const auto stopped=pluginStoppedPermissions(app.cfg.pluginStops,id);
+        for(const auto& permission:manifest.permissions){
+            const auto told=describePluginPermission(permission);
+            const bool given=std::find(stopped.begin(),stopped.end(),permission)==stopped.end();
+            toggle(told.name.c_str(),pluginPermission+static_cast<int>(app.pluginPermissionRows.size()),given,told.detail);
+            app.pluginPermissionRows.push_back(permission);
+        }
+        if(!manifest.permissions.empty())
+            text(L"オフにすると、本体はその情報を渡しません。プログラムの動作は制限せず、ファイルの読み書きや通信はできます。",
+                {},0,0,SettingsText::note);
+        if(manifest.preview.empty())return;
+        std::wstring problem; // LuardexPluginTool tells it to the author.
+        app.pluginSample=parsePluginPreview(manifest.preview,problem);
+        if(!app.pluginSample)return;
+        text(L"見本",L"プラグインが用意した例です。実際の値ではなく、押しても何も起きません。");
+        app.pluginSampleWindow=app.child(body,L"STATIC",L"見本",setting+pluginSampleView,0,0,1,1,0);
+        if(app.pluginSampleWindow)SetWindowSubclass(app.pluginSampleWindow,App::pluginSampleSkin,0,
+            reinterpret_cast<DWORD_PTR>(&app));
+        add(Kind::text,{app.pluginSampleWindow});
+    }
+
     void plugins() {
         group(L"プラグイン");
         text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
             SettingsText::note);
         app.pluginRows.clear();
+        app.pluginPermissionRows.clear();
         app.pluginWidgetRows.clear();
         if(app.safe){
             text(L"セーフモードではプラグインを起動しません。");
@@ -589,6 +613,12 @@ struct App::SettingsPageBuilder {
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else command(name.c_str(),L"個別設定",editId);
             }
+            if(manifest&&(!manifest->permissions.empty()||!manifest->preview.empty())){
+                const bool open=app.pluginDetailId==id;
+                command(manifest->preview.empty()?L"受け取る情報":manifest->permissions.empty()?L"見本":L"受け取る情報と見本",
+                    open?L"閉じる":L"詳しく",pluginDetailOpen+number);
+                if(open)pluginDetail(id,*manifest);
+            }
             if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
             // One that is on has to be turned off first: its files are in use.
             if(!on&&manifest)command(L"導入したファイル",L"削除",pluginRemove+number);
@@ -639,12 +669,14 @@ void App::buildSettings() {
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
     if(page!=pluginsPage){
         pluginEditId.clear();
+        pluginDetailId.clear();
         pluginFilter.clear();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();
     pluginPageStale=false;
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
+    pluginSampleWindow=nullptr;pluginSample.reset();
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
@@ -774,6 +806,7 @@ void App::layoutSettings() {
         plans.push_back(ui::planSettingsRow({row.columns,tall,wantsOf(row)},content,grid,
             [&](size_t at,int room) {
                 const auto control=row.controls[at];
+                if(control&&control==pluginSampleWindow)return pluginSampleHeight(room);
                 if(!isClass(control,L"STATIC"))return grid.control;
                 const auto text=windowText(control);
                 // An empty text still takes its line, so that what arrives later has a place.
@@ -1377,6 +1410,44 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
         return result;
     }
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingLabelSkin,key);
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
+// The preview stands as a widget would on the desktop, no wider and no taller than this.
+int App::pluginSampleHeight(int width) {
+    if(!pluginSample)return 0;
+    const int pad=p(widgetPadding),wide=std::min(width,p(ui::settingsFrame::sampleWidest));
+    return ui::settingsSampleHeight(layoutPluginView(*pluginSample,std::max(0,wide-2*pad),viewMetrics()).height,pad,
+        p(ui::settingsFrame::sampleTallest));
+}
+void App::paintPluginSample(HDC dc,const RECT& client) {
+    const auto c=palette();
+    ui::fill(dc,client,c.card);
+    if(!pluginSample)return;
+    const int pad=p(widgetPadding);
+    RECT face=client;
+    face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
+    ui::card(dc,face,p(ui::widgetRadius),c.base,c.line);
+    const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),viewMetrics());
+    const int saved=SaveDC(dc);
+    IntersectClipRect(dc,face.left+pad,face.top+pad,face.right-pad,face.bottom-pad);
+    drawViewLayout(dc,layout,{face.left+pad,face.top+pad});
+    RestoreDC(dc,saved);
+}
+// A STATIC without SS_NOTIFY, so that the pointer goes through it: nothing in the picture can be pressed.
+LRESULT CALLBACK App::pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_GETOBJECT)
+        if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
+    if(msg==WM_PAINT){
+        PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
+        RECT client{};GetClientRect(hwnd,&client);
+        bufferedPaint(dc,ps.rcPaint,[&](HDC output){app.paintPluginSample(output,client);});
+        EndPaint(hwnd,&ps);
+        return 0;
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,pluginSampleSkin,key);
     return DefSubclassProc(hwnd,msg,w,l);
 }
 

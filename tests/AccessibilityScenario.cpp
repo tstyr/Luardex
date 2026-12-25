@@ -22,7 +22,7 @@ void check(bool passed, const char* what) {
 }
 
 struct Host {
-    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{};
+    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{};
     bool on{}, chosen{};
     int position{};
     std::atomic<int> presses{}, reads{}, level{};
@@ -36,6 +36,8 @@ AccessibleReaders readers() {
                 return {};
             },
         [](HWND window) -> std::vector<AccessibleText> {
+            // As the preview of a plugin in the settings: a picture whose words are only painted.
+            if (window == host.sample) return {{L"見本の見出し", {4, 4, 120, 24}}, {L"見本の行", {4, 28, 120, 48}}};
             if (window != host.window) return {};
             return {{L"描画だけの文字", {10, 150, 180, 170}}};
         }};
@@ -98,11 +100,15 @@ void serve(HANDLE ready) {
     nameControl(host.slider, L"大きさ");
     host.cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, hostClass, L"", WS_POPUP, 20, 20, 200, 300,
         nullptr, nullptr, type.hInstance, nullptr);
+    host.sample = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"見本", WS_POPUP | WS_VISIBLE, 230, 20,
+        180, 100, nullptr, nullptr, type.hInstance, nullptr);
+    SetWindowSubclass(host.sample, controlProc, 1, 0);
     ShowWindow(host.window, SW_SHOWNOACTIVATE);
     SetEvent(ready);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     DestroyWindow(host.cover);
+    DestroyWindow(host.sample);
     CoUninitialize();
 }
 std::wstring nameOf(IUIAutomationElement* element) {
@@ -238,6 +244,31 @@ void automation(IUIAutomation* client) {
     check(nameOf(pane.Get()) == L"一覧", "a pane keeps its title");
 }
 
+void sample(IUIAutomation* client) {
+    ComPtr<IUIAutomationElement> root;
+    client->ElementFromHandle(host.sample, &root);
+    ComPtr<IUIAutomationCondition> any;
+    client->CreateTrueCondition(&any);
+    ComPtr<IUIAutomationElementArray> children;
+    if (root) root->FindAll(TreeScope_Children, any.Get(), &children);
+    int count{};
+    if (children) children->get_Length(&count);
+    check(root && nameOf(root.Get()) == L"見本" && count == 2, "a preview is named and hands out its words");
+    bool words = count == 2, pressable = false;
+    for (int i = 0; i < count; ++i) {
+        ComPtr<IUIAutomationElement> child;
+        children->GetElement(i, &child);
+        CONTROLTYPEID kind{};
+        ComPtr<IUnknown> invoke;
+        words &= child && SUCCEEDED(child->get_CurrentControlType(&kind)) && kind == UIA_TextControlTypeId &&
+            nameOf(child.Get()).starts_with(L"見本の");
+        if (child && SUCCEEDED(child->GetCurrentPattern(UIA_InvokePatternId, &invoke)) && invoke) pressable = true;
+    }
+    check(words && !pressable, "the words of a preview are text, and nothing in it is pressed");
+    check(SendMessageW(host.sample, WM_NCHITTEST, 0, MAKELPARAM(240, 30)) == HTTRANSPARENT,
+        "the pointer goes through a preview");
+}
+
 void msaa() {
     ComPtr<IAccessible> root;
     check(SUCCEEDED(AccessibleObjectFromWindow(host.window, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&root))) && root, "MSAA finds the window");
@@ -283,6 +314,7 @@ int main() {
         CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&client));
         check(client != nullptr, "UI Automation is available");
         if (client) automation(client.Get());
+        if (client) sample(client.Get());
         msaa();
         ComPtr<IAccessible> kept;
         AccessibleObjectFromWindow(host.toggle, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&kept));

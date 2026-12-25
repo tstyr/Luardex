@@ -365,6 +365,26 @@ std::optional<ViewNode> parsePluginView(const JsonObject& result,std::wstring& e
     return std::nullopt;
 }
 
+std::optional<ViewNode> parsePluginPreview(std::wstring_view json,std::wstring& error) {
+    const auto refused=[&](const wchar_t* why){error=why;return std::nullopt;};
+    if(json.size()>pluginPreviewUnits)return refused(L"the preview is longer than 4096 characters");
+    JsonObject object;
+    if(!JsonObject::TryParse(winrt::hstring(json),object))return refused(L"the preview is not an object");
+    auto view=parsePluginView(object,error);
+    if(!view)return view;
+    size_t parts=0;
+    bool image=false;
+    const auto count=[&](const auto& self,const ViewNode& node)->void {
+        ++parts;
+        image|=node.type==ViewType::image;
+        for(const auto& child:node.children)self(self,child);
+    };
+    count(count,*view);
+    if(parts>pluginPreviewParts)return refused(L"the preview has more than 24 parts");
+    if(image)return refused(L"a preview cannot show an image");
+    return view;
+}
+
 ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& metrics) {
     Arranger arranger{metrics};
     arranger.layout.height=arranger.place(root,0,0,std::max(0,width),false);

@@ -21,6 +21,7 @@ inline constexpr int searchTop = 18, searchHeight = 32, fieldHeight = 28;
 inline constexpr int navTop = 62, navRow = 34, navEdge = 16, navGroupGap = 10, navTile = 24, navGlyph = 15;
 inline constexpr int close = 28;
 inline constexpr int cardRadius = 16;                   // Of a group of rows.
+inline constexpr int sampleWidest = 360, sampleTallest = 320; // Of the preview a plugin brings.
 inline constexpr int titleTile = 44, titleGlyph = 26;   // The sign of the page beside its title.
 }
 
@@ -127,6 +128,11 @@ struct SettingsStack {
     int extent{};
 };
 SettingsStack stackSettingsRows(const std::vector<SettingsStackRow>& rows, const SettingsGrid& grid);
+
+// The height of a plugin's preview, whose parts are `content` high with `pad` around them: never above `most`.
+constexpr int settingsSampleHeight(int content, int pad, int most) {
+    return content < most - 2 * pad ? content + 2 * pad : most;
+}
 
 // The column of the title and of the page: centred in the room between left and right, at most `widest`.
 struct SettingsColumn { int left, width; };

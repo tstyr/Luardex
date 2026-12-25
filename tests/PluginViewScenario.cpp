@@ -617,6 +617,38 @@ void checkWidgetGrid() {
     size({400, 400}, {10, 10}, 120, 48);                           // Never under the smallest.
 }
 
+// The preview of a manifest: the same view, held to less, since it is drawn before the plugin has ever run.
+void checkPreview() {
+    const auto preview = [](const std::wstring& json) {
+        std::wstring error;
+        const auto view = parsePluginPreview(json, error);
+        require(view.has_value() == error.empty(), "a preview comes with no error and a refusal with one");
+        return error;
+    };
+    const std::wstring text = L"{\"type\":\"text\",\"text\":\"a\"}";
+    require(preview(column(text)).empty(), "a small preview was refused");
+    require(preview(column(repeated(text, pluginPreviewParts - 1))).empty(), "the most parts a preview may have");
+    require(preview(column(repeated(text, pluginPreviewParts))).find(L"24") != std::wstring::npos, "too many parts");
+    // Parts inside parts are counted too.
+    require(!preview(column(L"{\"type\":\"row\",\"children\":[" + repeated(text, pluginPreviewParts - 1) + L"]}")).empty(),
+        "too many parts, counted inside a row");
+    const auto padded = [&](size_t units) {
+        const auto start = column(text).substr(0, column(text).size() - 1) + L",\"note\":\"";
+        return start + std::wstring(units - start.size() - 2, L'x') + L"\"}";
+    };
+    require(padded(pluginPreviewUnits).size() == pluginPreviewUnits && preview(padded(pluginPreviewUnits)).empty(),
+        "the longest preview");
+    require(!preview(padded(pluginPreviewUnits + 1)).empty(), "a preview that is too long");
+    const std::wstring image = L"{\"type\":\"image\",\"source\":\"media.artwork\"}";
+    // A view may show this one, so it is the preview that refuses it.
+    require(preview(column(image)).find(L"cannot show an image") != std::wstring::npos, "a preview with an image");
+    require(preview(column(L"{\"type\":\"row\",\"children\":[" + image + L"]}")).find(L"cannot show an image") !=
+        std::wstring::npos, "a preview with an image inside a row");
+    require(!preview(column(L"{\"type\":\"video\"}")).empty(), "a part that no view has");
+    for (const auto* json : {L"", L"\"a text\"", L"[1]", L"null", L"{}", L"{\"view\":1}"})
+        require(!preview(json).empty(), "something that is no view was taken for a preview");
+}
+
 int main() {
     checkWidgetPlace();
     checkWidgetGrid();
@@ -631,5 +663,6 @@ int main() {
     checkLayout();
     checkSliderSteps();
     checkDamaged();
+    checkPreview();
     return 0;
 }

@@ -190,6 +190,12 @@ Config interpret(const JsonObject& json) {
         c.pluginWidgets = readPlacements(json, whole);
         if (!whole) c.ignored.emplace_back(L"pluginWidgets");
     }
+    // What cannot be read here must not let the information flow again: the plugins are then left off, and the user
+    // sees what each is given when turning it on.
+    list(L"stoppedPluginPermissions", c.pluginStops, pluginStopLimit);
+    if (json.HasKey(L"stoppedPluginPermissions") &&
+        (!holds(json, L"stoppedPluginPermissions", JsonValueType::Array) ||
+            json.GetNamedArray(L"stoppedPluginPermissions").Size() != c.pluginStops.size())) c.plugins.clear();
     flag(L"debugMenu", c.debugMenu);
     if (usable(L"modules", JsonValueType::Array)) {
         c.modules.clear();
@@ -256,6 +262,7 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"launcherFavorites",strings(c.launcherFavorites));
     json.SetNamedValue(L"enabledPlugins", strings(c.plugins));
     json.SetNamedValue(L"pluginWidgets", placements(c.pluginWidgets));
+    json.SetNamedValue(L"stoppedPluginPermissions", strings(c.pluginStops));
     flag(L"debugMenu", c.debugMenu);
     return to_string(json.Stringify()) + "\n";
 }
