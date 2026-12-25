@@ -190,7 +190,7 @@ Development of alpha.7 was checked mostly on Windows Server 2025 (one display, 1
 
 ## Contributing
 
-What helps most is **how it runs on your own Windows 11 machine**. Open an [issue](https://github.com/tstyr/Luardex/issues) with your display scale, refresh rate, number of displays, and whatever went wrong. English is welcome.
+What helps most is **how it runs on your own Windows 11 machine**. Open an [issue](https://github.com/tstyr/Luardex/issues) with your display scale, refresh rate, number of displays, and whatever went wrong. English is welcome. The [Windows 11 checklist](docs/windows11-check.md) (in Japanese) lists what to try, in order.
 
 To build it you need Visual Studio 2022 or Build Tools 2022 (MSVC v143), Windows SDK `10.0.26100.0`, CMake 4.2 or later, and Ninja.
 

@@ -190,7 +190,7 @@ alpha.7 の開発中の確認は、主に Windows Server 2025（1 画面、150%�
 
 ## 開発に参加する
 
-いちばん助かるのは、**手元の Windows 11 で試した結果**です。表示倍率、リフレッシュ レート、画面の数、うまくいかなかった操作を [Issue](https://github.com/tstyr/Luardex/issues) に書いてください。英語でも構いません。
+いちばん助かるのは、**手元の Windows 11 で試した結果**です。表示倍率、リフレッシュ レート、画面の数、うまくいかなかった操作を [Issue](https://github.com/tstyr/Luardex/issues) に書いてください。英語でも構いません。何を試すかは、[Windows 11 での確認手順](docs/windows11-check.md)に順番でまとめています。
 
 ビルドには Visual Studio 2022 または Build Tools 2022（MSVC v143）、Windows SDK `10.0.26100.0`、CMake 4.2 以上、Ninja を使います。
 
