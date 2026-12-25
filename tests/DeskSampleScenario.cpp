@@ -2,6 +2,7 @@
 // no communication: the answers of GitHub are made here, and so is the time.
 //   DeskSampleScenario notes|todo|github <folder to work in>
 //   DeskSampleScenario github-end <folder>      the process ends while a request has not returned
+//   DeskSampleScenario notes-end|todo-end <folder> <program>   the sample program ends with something unsaved
 #include "../samples/plugins/github/view.h"
 #include "../samples/plugins/github/watch.h"
 #include "../samples/plugins/notes/notes.h"
@@ -69,6 +70,103 @@ struct Held {
         file = INVALID_HANDLE_VALUE;
     }
 };
+
+// A sample program by itself, spoken to as the host speaks to it.
+class Program {
+public:
+    explicit Program(const fs::path& program) {
+        SECURITY_ATTRIBUTES inherited{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+        HANDLE in{}, out{};
+        require(CreatePipe(&in, &input_, &inherited, 0) && CreatePipe(&output_, &out, &inherited, 0) &&
+            SetHandleInformation(input_, HANDLE_FLAG_INHERIT, 0) && SetHandleInformation(output_, HANDLE_FLAG_INHERIT, 0),
+            "pipes are made");
+        STARTUPINFOW startup{sizeof(startup)};
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = in;
+        startup.hStdOutput = startup.hStdError = out;
+        std::wstring command = L"\"" + program.native() + L"\"";
+        PROCESS_INFORMATION started{};
+        require(CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr,
+            &startup, &started), "the sample starts");
+        CloseHandle(started.hThread);
+        CloseHandle(in);
+        CloseHandle(out);
+        process_ = started.hProcess;
+    }
+    ~Program() {
+        TerminateProcess(process_, 1); // Nothing once it has ended.
+        CloseHandle(process_);
+        close();
+        CloseHandle(output_);
+    }
+    void tell(std::string line) {
+        line += '\n';
+        DWORD written = 0;
+        require(WriteFile(input_, line.data(), static_cast<DWORD>(line.size()), &written, nullptr) != 0, "a line is sent");
+    }
+    // Sends a request and gives its answer, past whatever else the program says before it.
+    std::wstring ask(int id, const std::string& method, const std::string& params) {
+        tell(R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method + R"(","params":)" + params + "}");
+        for (;;) {
+            std::string line;
+            char byte = 0;
+            DWORD read = 0;
+            while (ReadFile(output_, &byte, 1, &read, nullptr) && read && byte != '\n') line += byte;
+            require(read && byte == '\n', "the sample answers");
+            const std::wstring text(winrt::to_hstring(line));
+            if (JsonObject::Parse(text).GetNamedNumber(L"id", -1) == id) return text;
+        }
+    }
+    // The exit code, after the input is closed.
+    DWORD end() {
+        close();
+        require(WaitForSingleObject(process_, 10000) == WAIT_OBJECT_0, "the sample ends");
+        DWORD code = 0;
+        require(GetExitCodeProcess(process_, &code) != 0, "it has an exit code");
+        return code;
+    }
+
+private:
+    void close() {
+        if (input_) CloseHandle(input_);
+        input_ = nullptr;
+    }
+    HANDLE process_{}, input_{}, output_{};
+};
+
+// What could not be saved is tried once more when the sample ends, and it ends cleanly, whether it was told to
+// leave or its input was closed.
+void checkEnd(const fs::path& root, const fs::path& built, bool todo) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); // Inherited: a fault of the sample shows no dialog.
+    const std::string widget = todo ? "list" : "note", field = todo ? "list.add" : "note.1";
+    for (const bool told : {true, false}) {
+        const auto folder = fresh(root, told ? L"told" : L"closed");
+        const auto program = folder / built.filename();
+        fs::copy_file(built, program);
+        const auto file = folder / L"data" / (todo ? L"list.json" : L"note.json");
+        const auto beside = fs::path(file) += L".tmp";
+        put(beside, "");
+
+        Program sample(program);
+        sample.ask(1, "initialize", R"({"apiVersion":0,"id":"io.github.luardex.)" + std::string(todo ? "todo" : "notes") +
+            R"(","hostVersion":"0.1.0","features":["widget-size"]})");
+        const std::string render = R"({"target":"widget","widget":")" + widget + R"(","settings":{}})";
+        sample.ask(2, "render", render);
+        {
+            Held held(beside, 0);
+            sample.tell(R"({"jsonrpc":"2.0","method":"action","params":{"widget":")" + widget + R"(","id":")" + field +
+                R"(","text":"kept at the end","committed":true}})");
+            require(sample.ask(3, "render", render).find(L"保存できませんでした") != std::wstring::npos,
+                "a save that failed is said");
+        }
+        require(!fs::exists(file), "nothing is saved while the file beside it is held");
+        if (told) sample.tell(R"({"jsonrpc":"2.0","method":"shutdown","params":{}})");
+        const DWORD code = sample.end();
+        if (code) std::fprintf(stderr, "%s: exit code 0x%08lX\n", told ? "told to leave" : "input closed", code);
+        require(code == 0, "it ends cleanly");
+        require(bytesOf(file).find("kept at the end") != std::string::npos, "what could not be saved is kept");
+    }
+}
 
 // As the host reads a view; it has to take it, and it has to fit in one line.
 dx::ViewNode hostRead(const luardex::View& view) {
@@ -382,6 +480,12 @@ void checkTodo(const fs::path& root) {
         view = hostRead(lists.widget(L"list", room));
         require(part(view, L"list.items")->entries[0].detail == L"完了" && part(view, L"list.done")->text == L"戻す" &&
             part(view, L"list.items")->text == L"残り 2 件", "and said, on the same button");
+        for (const int width : {128, 199}) // There the word would leave the title a letter or two.
+            require(part(hostRead(lists.widget(L"list", {width, 332})), L"list.items")->entries[0].detail.empty() &&
+                part(hostRead(lists.widget(L"list", {width, 332})), L"list.items")->entries[0].glyph != 0,
+                "a narrow widget says it with the check mark alone");
+        require(part(hostRead(lists.widget(L"list", {200, 332})), L"list.items")->entries[0].detail == L"完了" &&
+            part(hostRead(lists.panel()), L"list.items")->entries[0].detail == L"完了", "wider ones and the panel say it");
         require(lists.use(pressed(L"list.done", L"list")) && !lists.use(pressed(L"list.done", L"list")),
             "taken back, once");
         require(part(hostRead(lists.widget(L"list", room)), L"list.done")->text == L"完了", "it marks again");
@@ -1044,7 +1148,7 @@ int wmain(int argc, wchar_t** argv) {
     winrt::init_apartment();
     const std::wstring_view name = argc > 1 ? argv[1] : L"";
     if (argc < 3) {
-        std::fprintf(stderr, "notes, todo, github or github-end, and a folder\n");
+        std::fprintf(stderr, "notes, todo, github, github-end, notes-end or todo-end, a folder, and for the last two a program\n");
         return 2;
     }
     const fs::path root = argv[2];
@@ -1060,6 +1164,8 @@ int wmain(int argc, wchar_t** argv) {
         checkPicture(root);
     } else if (name == L"github-end") {
         return endWhileRequesting(root);
+    } else if ((name == L"notes-end" || name == L"todo-end") && argc == 4) {
+        checkEnd(root, argv[3], name == L"todo-end");
     } else {
         std::fprintf(stderr, "unknown part\n");
         return 2;

@@ -3,6 +3,7 @@
 #include "todo.h"
 
 int main() {
+    const kept::Apartment apartment; // For the flush() after run().
     todo::Todo lists(kept::dataFolder(kept::programPath(), L"io.github.luardex.todo"));
 
     luardex::Plugin plugin;

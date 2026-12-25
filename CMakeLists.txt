@@ -651,6 +651,17 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}")
     set_tests_properties(desk-sample-${part} PROPERTIES TIMEOUT 60)
   endforeach()
+  # The programs themselves, ending with something they could not save. Each runs from a copy under its folder.
+  foreach(part notes todo)
+    set(program LuardexNotesPlugin)
+    if(part STREQUAL "todo")
+      set(program LuardexTodoPlugin)
+    endif()
+    add_dependencies(DeskSampleScenario ${program})
+    add_test(NAME desk-sample-${part}-end COMMAND DeskSampleScenario ${part}-end
+      "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}-end" "$<TARGET_FILE:${program}>")
+    set_tests_properties(desk-sample-${part}-end PROPERTIES TIMEOUT 60)
+  endforeach()
   # The requests of the GitHub sample against a stand-in on the loopback address.
   add_executable(GitHubHttpScenario tests/GitHubHttpScenario.cpp)
   target_compile_features(GitHubHttpScenario PRIVATE cxx_std_20)

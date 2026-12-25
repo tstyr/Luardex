@@ -14,6 +14,15 @@ using winrt::Windows::Data::Json::JsonObject;
 
 inline constexpr size_t fileLimit = 64 * 1024;
 
+// Keeps WinRT, which save() uses, for as long as this lives. run() leaves its own apartment on return, so a program
+// that saves after it declares one of these first, before whatever saves.
+struct Apartment {
+    Apartment() { winrt::init_apartment(); }
+    ~Apartment() { winrt::uninit_apartment(); }
+    Apartment(const Apartment&) = delete;
+    Apartment& operator=(const Apartment&) = delete;
+};
+
 inline std::filesystem::path programPath() {
     std::wstring path(MAX_PATH, L'\0');
     for (;;) {

@@ -180,11 +180,13 @@ struct Parts {
     int columns = 1;
     int actions = 0; // Of done, remove, up and down, in this order.
     size_t rows = 0;
+    bool said = true;  // "完了" at the end of a finished row; a narrow widget leaves it to the check mark.
 };
 inline Parts partsFor(luardex::Size room, int above, size_t shown) {
     Parts parts;
     int left = room.height - above;
     if (left < fieldHeight) return parts;
+    parts.said = room.width >= 200;
     parts.field = true;
     left -= fieldHeight;
     parts.columns = room.width >= 240 ? 4 : room.width >= 116 ? 2 : 1;
@@ -346,7 +348,7 @@ private:
             std::wstring_view selected;
             for (size_t index = from; index < from + rows; ++index) {
                 const Item& item = *shown[index];
-                entries.push_back({ids[index - from], item.text, item.done ? L"完了" : L"", item.done ? L'\uE73A' : L'\uE739'});
+                entries.push_back({ids[index - from], item.text, item.done && parts.said ? L"完了" : L"", item.done ? L'\uE73A' : L'\uE739'});
                 if (&item == chosen) selected = ids[index - from];
             }
             auto title = L"残り " + std::to_wstring(open) + L" 件";

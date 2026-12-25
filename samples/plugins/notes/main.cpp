@@ -3,6 +3,7 @@
 #include "notes.h"
 
 int main() {
+    const kept::Apartment apartment; // For the flush() after run().
     notes::Notes memo(kept::dataFolder(kept::programPath(), L"io.github.luardex.notes"));
 
     luardex::Plugin plugin;
