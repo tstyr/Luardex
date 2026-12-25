@@ -12,7 +12,6 @@
 #pragma comment(lib, "comsuppw.lib")
 #include <cstdio>
 #include <cstdlib>
-#include <random>
 
 namespace {
 using namespace std::chrono_literals;
@@ -23,6 +22,15 @@ void require(bool ok, const char* what) {
     std::fprintf(stderr, "failed: %s\n", what);
     std::exit(1);
 }
+
+// Changes that are the same on every run.
+struct Sequence {
+    unsigned state;
+    unsigned operator()() {
+        state = state * 1664525u + 1013904223u;
+        return state >> 8;
+    }
+};
 
 // Bytes that end where no memory is, so that reading one byte past them ends the test.
 class Guarded {
@@ -108,7 +116,7 @@ void checkQuery() {
         L"ORDER BY System.DateModified DESC", "the SQL for two words");
     // Whatever is typed, the quotes of the SQL stay in pairs: no word ends the text it is in.
     const std::wstring_view letters = L"a'%_[] ;-\"*";
-    std::mt19937 random(7);
+    Sequence random{7};
     for (int round = 0; round < 2000; ++round) {
         std::wstring typed;
         for (int i = 0; i < 12; ++i) typed += letters[random() % letters.size()];
@@ -125,7 +133,9 @@ void checkRequest() {
     std::memcpy(head, bytes.data(), sizeof(head));
     require(head[0] == 0x1234 && head[1] == 77 && head[2] == 0 && head[3] == 0 && head[4] == 50 && head[5] == 0x53 &&
         head[6] == 1, "window, reply number, flags, offset, limit, fields and order");
-    require(std::memcmp(bytes.data() + sizeof(head), L"\"ab\"", 5 * sizeof(wchar_t)) == 0, "the text");
+    wchar_t text[5]{};
+    std::memcpy(text, bytes.data() + sizeof(head), sizeof(text));
+    require(std::wstring_view(text, 5) == std::wstring_view(L"\"ab\"", 5), "the text");
 }
 
 void checkReply() {
@@ -206,7 +216,7 @@ void checkReply() {
     // Names and folders that must never reach the shell.
     const auto hostile = readGuarded(replyOf({{L"a.exe ", L"C:\\x"}, {L"b.", L"C:\\x"}, {L"..", L"C:\\x"},
         {L"c\\d", L"C:\\x"}, {L"e:stream", L"C:\\x"}, {L"f", L""}, {L"f", L"work"}, {L"f", L"shell:startup"},
-        {L"f", L"\\\\?\\C:\\x"}, {L"f", L"\\\\.\\pipe"}, {L"f", L"http://example"}, {L"f", L"C:\\x\\.."},
+        {L"f", L"\\\\?\\C:\\x"}, {L"f", L"\\\\.\\pipe"}, {L"f", L"https://example"}, {L"f", L"C:\\x\\.."},
         {L"f", L"C:x"}, {L"f", L"C:\\"}, {L"f", L"\\\\server"}, {L"f", L"\\x"}, {L"kept", L"c:\\x y"}}));
     require(hostile && hostile->size() == 1 && (*hostile)[0].name == L"kept", "only a full path of a sound name");
 
@@ -216,7 +226,7 @@ void checkReply() {
     require(!readGuarded(huge), "a reply that is too large");
 
     // Whatever is changed in a reply, reading it stays inside it.
-    std::mt19937 random(11);
+    Sequence random{11};
     for (int round = 0; round < 3000; ++round) {
         auto bytes = good;
         for (int change = 0; change < 3; ++change) {
@@ -289,8 +299,8 @@ void checkUrls() {
     require(foundFromUrl(L"file:C:/a b/100%25#.txt") == Found{L"C:\\a b", L"100%25#.txt"}, "a file as it is written");
     require(foundFromUrl(L"FILE:///C:/x.txt") == Found{L"C:", L"x.txt"}, "extra slashes before a drive");
     require(foundFromUrl(L"file://server/share/x") == Found{L"\\\\server\\share", L"x"}, "a share");
-    for (const wchar_t* url : {L"", L"file:", L"mapi://x/y", L"http://example/a", L"file:x.txt", L"file:C:/a/../b",
-            L"file:C:", L"file://?/C:/x", L"file:shell:startup/x", L"mapi://server/share/x", L"http:C:/x"})
+    for (const wchar_t* url : {L"", L"file:", L"mapi://x/y", L"https://example/a", L"file:x.txt", L"file:C:/a/../b",
+            L"file:C:", L"file://?/C:/x", L"file:shell:startup/x", L"mapi://server/share/x", L"https:C:/x"})
         require(!foundFromUrl(url), "nothing but a full path of a sound name");
 }
 

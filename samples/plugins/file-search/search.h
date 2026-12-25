@@ -98,15 +98,13 @@ public:
     // Some calls cannot be given up, such as the index while it runs a query or a message to a window that
     // hangs. Such a search is not waited for: its thread keeps what it uses, and the end of the process takes it.
     ~Searcher() {
-        std::unique_lock lock(state_->mutex);
-        state_->ending = true;
-        SetEvent(state_->cancel);
-        state_->wake.notify_all();
-        if (!thread_.joinable()) return;
-        const bool ended = state_->wake.wait_for(lock, patience, [this] { return state_->ended; });
-        lock.unlock();
-        if (ended) thread_.join();
-        else thread_.detach();
+        try {
+            const bool ended = stop();
+            if (!thread_.joinable()) return;
+            if (ended) thread_.join();
+            else thread_.detach();
+        } catch (...) { // The process is ending; there is nobody to tell.
+        }
     }
     Searcher(const Searcher&) = delete;
     Searcher& operator=(const Searcher&) = delete;
@@ -150,6 +148,14 @@ public:
     }
 
 private:
+    // Asks the thread to end. True when it has, within patience.
+    bool stop() {
+        std::unique_lock lock(state_->mutex);
+        state_->ending = true;
+        SetEvent(state_->cancel);
+        state_->wake.notify_all();
+        return thread_.joinable() && state_->wake.wait_for(lock, patience, [this] { return state_->ended; });
+    }
     // What the thread uses. It is shared so that the thread may outlive the Searcher.
     struct State {
         State(Search search, std::function<void()> changed) : search(std::move(search)), changed(std::move(changed)),
