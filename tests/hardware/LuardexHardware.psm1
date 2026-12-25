@@ -152,7 +152,7 @@ function Get-LuardexProcess {
 # Windows of the program under test. Class is what follows "DesktopExtension."; a name the program does not use is an
 # error, as finding nothing would look like no change. Widget is a built-in one, PluginWidget one of a plugin.
 function Get-LuardexWindow {
-    param([ValidateSet('', 'Bar', 'Dock', 'DockIndicator', 'Dropdown', 'Panel', 'PluginWidget', 'Preview', 'Reserve', 'Video', 'Widget', 'WidgetToolbar')][string]$Class = '',
+    param([ValidateSet('', 'Bar', 'Dock', 'DockIndicator', 'Dropdown', 'Panel', 'PluginWidget', 'Preview', 'Reserve', 'Video', 'Widget', 'WidgetGuide', 'WidgetToolbar')][string]$Class = '',
         [switch]$Visible)
     $ids = @(Get-LuardexProcess | ForEach-Object Id)
     @([LuardexHardware.Native]::Windows('DesktopExtension.') | Where-Object {
