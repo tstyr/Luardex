@@ -1,8 +1,9 @@
 #include "app/tool/launcher_icons.h"
+#include "core/background.h"
 #include <objbase.h>
 #include <deque>
 #include <mutex>
-#include <thread>
+
 
 namespace dx::launcher {
 std::vector<BYTE> IconPacker::pack(const DockImages::Image& image) {
@@ -64,10 +65,9 @@ bool SharpIcons::ask(const std::wstring& target, int side) {
         if (state_->running) return true;
         state_->running = true;
     }
-    try {
-        // The thread keeps the state alive, not this object: a slow answer of the shell may come after the
-        // launcher, or the app, has gone.
-        std::thread([state = state_] {
+    // The thread keeps the state alive, not this object: a slow answer of the shell may come after the
+    // launcher, or the app, has gone.
+    if (!runInBackground([state = state_] {
             // The shell gives its icons only to a thread that has joined COM.
             const bool apartment = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
             {
@@ -99,8 +99,7 @@ bool SharpIcons::ask(const std::wstring& target, int side) {
                 }
             }
             if (apartment) CoUninitialize();
-        }).detach();
-    } catch (...) {
+        })) {
         std::lock_guard lock(state_->mutex);
         state_->waiting.clear();
         state_->running = false;

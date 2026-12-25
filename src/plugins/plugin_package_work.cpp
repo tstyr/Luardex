@@ -1,4 +1,5 @@
 #include "plugins/plugin_package_work.h"
+#include "core/background.h"
 #include <objbase.h>
 
 namespace dx {
@@ -42,7 +43,7 @@ bool PluginPackageWork::finish(DWORD milliseconds) {
     if(!worker_.joinable())return true;
     worker_.request_stop();
     if(WaitForSingleObject(worker_.native_handle(),milliseconds)!=WAIT_OBJECT_0){
-        worker_.detach();
+        abandon(worker_);
         return false;
     }
     worker_.join();

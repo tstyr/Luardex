@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/background.h"
 #include "services/audio_endpoint.h"
 #include "services/media_source.h"
 
@@ -22,24 +23,22 @@ void App::requestRadios() {
         {std::lock_guard lock(state.mutex);state.radioReads.fail();}
         log(L"Radio status unavailable");
     };
-    try {
-        std::thread([state=async,failed]{
-            try {
-                winrt::init_apartment();
-                for(bool more=true;more;){
-                    HMONITOR display{};
-                    {std::lock_guard lock(state->mutex);display=state->radioMonitor;}
-                    auto read=readRadioStatus();
-                    read.brightness=monitorBrightness(display);
-                    std::lock_guard lock(state->mutex);
-                    state->radio=std::move(read);
-                    if(state->owner)PostMessageW(state->owner,radiosReady,0,0);
-                    more=state->radioReads.done();
-                }
-                winrt::uninit_apartment();
-            } catch (...) {failed(*state);}
-        }).detach();
-    } catch (const std::system_error&) {failed(*async);}
+    if(!runInBackground([state=async,failed]{
+        try {
+            winrt::init_apartment();
+            for(bool more=true;more;){
+                HMONITOR display{};
+                {std::lock_guard lock(state->mutex);display=state->radioMonitor;}
+                auto read=readRadioStatus();
+                read.brightness=monitorBrightness(display);
+                std::lock_guard lock(state->mutex);
+                state->radio=std::move(read);
+                if(state->owner)PostMessageW(state->owner,radiosReady,0,0);
+                more=state->radioReads.done();
+            }
+            winrt::uninit_apartment();
+        } catch (...) {failed(*state);}
+    }))failed(*async);
 }
 
 int App::listItemHeight(int id) const {
@@ -138,28 +137,26 @@ void App::audioChanged(HWND ctrl) {
             {std::lock_guard lock(state.mutex);state.brightnessWrites.fail();}
             log(L"Brightness could not be set");
         };
-        try {
-            if(start)std::thread([state=async,failed]{
-                try {
-                    for(;;){
-                        HMONITOR display{};
-                        std::optional<int> target;
-                        {
-                            std::lock_guard lock(state->mutex);
-                            target=state->brightnessWrites.take();
-                            display=state->brightnessMonitor;
-                        }
-                        if(!target)return;
-                        auto verified=monitorBrightness(display,*target);
-                        if(verified<0)verified=monitorBrightness(display);
+        if(start&&!runInBackground([state=async,failed]{
+            try {
+                for(;;){
+                    HMONITOR display{};
+                    std::optional<int> target;
+                    {
                         std::lock_guard lock(state->mutex);
-                        if(state->brightnessWrites.waiting())continue; // An older value would pull the slider back.
-                        if(verified>=0)state->radio.brightness=verified;
-                        if(state->owner)PostMessageW(state->owner,radiosReady,1,0);
+                        target=state->brightnessWrites.take();
+                        display=state->brightnessMonitor;
                     }
-                } catch (...) {failed(*state);}
-            }).detach();
-        } catch (const std::system_error&) {failed(*async);}
+                    if(!target)return;
+                    auto verified=monitorBrightness(display,*target);
+                    if(verified<0)verified=monitorBrightness(display);
+                    std::lock_guard lock(state->mutex);
+                    if(state->brightnessWrites.waiting())continue; // An older value would pull the slider back.
+                    if(verified>=0)state->radio.brightness=verified;
+                    if(state->owner)PostMessageW(state->owner,radiosReady,1,0);
+                }
+            } catch (...) {failed(*state);}
+        }))failed(*async);
     }
     // The overview shows each value inside its slider, which repaints itself.
     if(!controlOverview())InvalidateRect(dropdown,nullptr,FALSE);

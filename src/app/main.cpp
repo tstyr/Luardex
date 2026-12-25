@@ -8,6 +8,11 @@
 namespace dx {
 namespace {
 struct StartupPlatform {
+    // The taskbar is back and everything is saved. A call that Windows or a server has not answered by now is
+    // not waited for: the process ends around it, without taking apart what its thread may still use.
+    static void endThreads(int result){
+        endAroundBackground(result,500,[]{log(L"Ended while a background call was still running");});
+    }
     static void stopGraphics(ULONG_PTR token){Gdiplus::GdiplusShutdown(token);}
     static void closeHandle(HANDLE handle){CloseHandle(handle);}
     static void leaveApartment(){winrt::uninit_apartment();}
@@ -116,7 +121,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         }
         if(app.softMaterial)app.cfg.glass=false;
         if(!app.testCity.empty()){app.cfg.city=app.testCity;app.cfg.weatherBar=true;}
-        return app.run();
+        return startup.result=app.run();
     }catch(const winrt::hresult_error& error){log(L"Fatal startup error "+errorHex(error.code()));}
     catch(...){log(L"Fatal startup error");}
     restoreTaskbar();

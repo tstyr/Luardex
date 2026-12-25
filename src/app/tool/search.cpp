@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "core/background.h"
 
 namespace dx {
 namespace {
@@ -101,7 +102,15 @@ void App::requestFiles(const std::wstring& input) {
     }
     // Exact names use a separate worker so a scan for an older partial query cannot delay them.
     const auto start=[state=async](AsyncFileSearch AsyncSurface::*member,FileSearchMode mode){
-        std::thread([state,member,mode]{
+        const auto failed=[](AsyncSurface& state,AsyncFileSearch& lane){
+            std::lock_guard lock(state.mutex);
+            lane.running=false;
+            lane.pendingQuery.clear();
+            lane.result.status=E_FAIL;
+            lane.completed=state.generation;
+            if(state.owner)PostMessageW(state.owner,filesReady,0,0);
+        };
+        if(!runInBackground([state,member,mode,failed]{
             auto& lane=state.get()->*member;
             try{
                 winrt::init_apartment();
@@ -125,15 +134,8 @@ void App::requestFiles(const std::wstring& input) {
                     }
                 }
                 winrt::uninit_apartment();
-            }catch(...){
-                std::lock_guard lock(state->mutex);
-                lane.running=false;
-                lane.pendingQuery.clear();
-                lane.result.status=E_FAIL;
-                lane.completed=state->generation;
-                if(state->owner)PostMessageW(state->owner,filesReady,0,0);
-            }
-        }).detach();
+            }catch(...){failed(*state,lane);}
+        }))failed(*state,state.get()->*member);
     };
     if(startExact)start(&AsyncSurface::exactFiles,FileSearchMode::exact);
     if(startSubstring)start(&AsyncSurface::substringFiles,FileSearchMode::substring);

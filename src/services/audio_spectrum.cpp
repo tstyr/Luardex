@@ -1,4 +1,5 @@
 #include "services/audio_spectrum.h"
+#include "core/background.h"
 #include "core/storage.h"
 #include <audioclient.h>
 #include <endpointvolume.h>
@@ -9,8 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
-#include <system_error>
-#include <thread>
+
 
 namespace dx {
 namespace {
@@ -159,13 +159,11 @@ struct AudioSpectrum::State {
 bool AudioSpectrum::start() {
     auto state=std::make_shared<State>();
     if(!state->wake||!state->ended){log(L"Audio spectrum could not start");return false;}
-    try{
-        // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-        std::thread([state]{
-            state->read();
-            SetEvent(state->ended);
-        }).detach();
-    }catch(const std::system_error&){log(L"Audio spectrum could not start");return false;}
+    // On its own from here: a driver that does not answer must not hold the window, not even on closing.
+    if(!runInBackground([state]{
+        state->read();
+        SetEvent(state->ended);
+    })){log(L"Audio spectrum could not start");return false;}
     state_=std::move(state);
     return true;
 }

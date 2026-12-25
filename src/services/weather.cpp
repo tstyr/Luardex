@@ -1,11 +1,11 @@
 #include "services/weather.h"
+#include "core/background.h"
 #include "core/storage.h"
 #include <winhttp.h>
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
 #include <mutex>
-#include <thread>
 
 namespace dx {
 using namespace winrt::Windows::Data::Json;
@@ -16,6 +16,12 @@ struct Weather::Data {
     unsigned failures{};
     std::wstring city;
     Forecast forecast;
+    // The values that are there stay, and each failure in a row doubles the wait for the next request.
+    void failed() {
+        forecast.stale=true;forecast.busy=false;
+        failures=std::min(5u,failures+1);
+        next=ticks()+30000ULL*(1ULL<<failures);
+    }
 };
 namespace {
 struct HttpHandle {
@@ -169,7 +175,7 @@ void Weather::update(const std::wstring& city,bool force) {
         generation=++data_->generation;
         if(data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
     }
-    std::thread([data=data_,city,generation]{
+    if(!runInBackground([data=data_,city,generation]{
         Forecast next;
         try {
             winrt::init_apartment();
@@ -179,9 +185,7 @@ void Weather::update(const std::wstring& city,bool force) {
         std::lock_guard lock(data->mutex);
         if(!data->owner||generation!=data->generation)return;
         if(next.current.empty()) {
-            data->forecast.stale=true;data->forecast.busy=false;
-            data->failures=std::min(5u,data->failures+1);
-            data->next=ticks()+30000ULL*(1ULL<<data->failures);
+            data->failed();
             log(L"Weather provider lookup or request failed");
         } else {
             data->forecast=std::move(next);data->failures=0;
@@ -189,6 +193,11 @@ void Weather::update(const std::wstring& city,bool force) {
                 L", future hours="+std::to_wstring(data->forecast.hours.size()));
         }
         PostMessageW(data->owner,WM_SERVICE,4,0);
-    }).detach();
+    })){
+        std::lock_guard lock(data_->mutex);
+        data_->failed();
+        log(L"Weather request could not start");
+        if(data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
+    }
 }
 }

@@ -1,10 +1,11 @@
 #include "graphics/thumbnails.h"
+#include "core/background.h"
 #include <shobjidl.h>
 #include <wincodec.h>
 #include <cmath>
 #include <deque>
 #include <mutex>
-#include <thread>
+
 #include <unordered_map>
 #include <unordered_set>
 #include <winrt/base.h>
@@ -150,6 +151,8 @@ struct Thumbnails::State {
     unsigned long long era{};
     SIZE tile{189,106};
     bool running{};
+    // The pictures that were asked for are asked for again when they are drawn next.
+    void failed(){std::lock_guard lock(mutex);pending.clear();requested.clear();running=false;}
 };
 Thumbnails::Thumbnails(HWND owner):state_(std::make_shared<State>()){state_->owner=owner;}
 Thumbnails::~Thumbnails(){std::lock_guard lock(state_->mutex);state_->owner=nullptr;}
@@ -164,7 +167,7 @@ void Thumbnails::request(const std::wstring& path,bool wide){
         if(state_->running)return;
         state_->running=true;
     }
-    std::thread([state=state_]{
+    if(!runInBackground([state=state_]{
         try{
             winrt::init_apartment();
             for(;;){
@@ -195,10 +198,8 @@ void Thumbnails::request(const std::wstring& path,bool wide){
                 if(state->owner)PostMessageW(state->owner,WM_THUMBNAILS,0,0);
             }
             winrt::uninit_apartment();
-        }catch(...){
-            std::lock_guard lock(state->mutex);state->pending.clear();state->requested.clear();state->running=false;
-        }
-    }).detach();
+        }catch(...){state->failed();}
+    }))state_->failed();
 }
 Thumbnails::Look Thumbnails::look(const std::wstring& path,bool wide) const {
     std::lock_guard lock(state_->mutex);

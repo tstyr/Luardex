@@ -1,12 +1,13 @@
 #include "services/tray_apps.h"
 #include "services/tray_icon_render.h"
 #include "services/tray_registry.h"
+#include "core/background.h"
 
 #include <uiautomation.h>
 #include <deque>
 #include <mutex>
 #include <optional>
-#include <thread>
+
 #include <utility>
 
 namespace dx {
@@ -616,19 +617,16 @@ void TrayApps::start(HWND owner,UINT changed){
         return;
     }
     auto state=std::make_shared<TrayWorkerState>(owner,changed);
-    if(!state->wake)reportUnavailable(*state);
-    else try{
-        std::thread([state]{
-            if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))){reportUnavailable(*state);return;}
-            const auto dpi=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-            eventWorker=state.get();
-            try{workerLoop(state);}
-            catch(...){reportUnavailable(*state);}
-            eventWorker=nullptr;
-            if(dpi)SetThreadDpiAwarenessContext(dpi);
-            CoUninitialize();
-        }).detach();
-    }catch(const std::system_error&){reportUnavailable(*state);}
+    if(!state->wake||!runInBackground([state]{
+        if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))){reportUnavailable(*state);return;}
+        const auto dpi=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        eventWorker=state.get();
+        try{workerLoop(state);}
+        catch(...){reportUnavailable(*state);}
+        eventWorker=nullptr;
+        if(dpi)SetThreadDpiAwarenessContext(dpi);
+        CoUninitialize();
+    }))reportUnavailable(*state);
     state_=std::move(state);
 }
 void TrayApps::stop(){
