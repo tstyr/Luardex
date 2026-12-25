@@ -83,6 +83,25 @@ struct Network {
 struct Apps {
     std::vector<std::wstring> names;
 };
+// weather.changed, with events:weather: the forecast the application shows for the city set there. Nothing but
+// available is set while it shows none. Temperatures are Celsius and codes are WMO weather codes.
+struct Weather {
+    struct Day {
+        std::wstring date; // YYYY-MM-DD at the city.
+        std::optional<int> high, low, code;
+    };
+    struct Hour {
+        std::wstring time; // HH:MM at the city.
+        std::optional<int> temperature, code;
+    };
+    bool available{}, stale{}; // stale: the application could not renew it.
+    std::wstring city;         // Tells roughly where the user is.
+    std::wstring updated;      // YYYY-MM-DD HH:MM of the reading, at the city.
+    std::int64_t fetched{};    // When it was received, in seconds since 1970 (UTC); 0 where not told.
+    std::optional<int> temperature, code;
+    std::vector<Day> days;     // At most 7, today first.
+    std::vector<Hour> hours;   // At most 8, the hours to come.
+};
 
 inline Theme readTheme(const JsonObject& sent) {
     return {data::flag(sent, L"light"), data::flag(sent, L"highContrast"),
@@ -119,6 +138,33 @@ inline Apps readApps(const JsonObject& sent) {
             if (name.ValueType() == data::JsonValueType::String) apps.names.emplace_back(name.GetString());
     return apps;
 }
+inline Weather readWeather(const JsonObject& sent) {
+    const auto known = [](const JsonObject& object, std::wstring_view key) -> std::optional<int> {
+        if (!data::holds(object, key, data::JsonValueType::Number)) return std::nullopt;
+        return data::whole(object, key);
+    };
+    const auto each = [&](std::wstring_view key, const auto& read) {
+        if (data::holds(sent, key, data::JsonValueType::Array))
+            for (const auto& value : sent.GetNamedArray(winrt::hstring(key)))
+                if (value.ValueType() == data::JsonValueType::Object) read(value.GetObject());
+    };
+    Weather weather;
+    weather.available = data::flag(sent, L"available");
+    weather.stale = data::flag(sent, L"stale");
+    weather.city = data::text(sent, L"city");
+    weather.updated = data::text(sent, L"updated");
+    if (const double fetched = data::number(sent, L"fetched"); fetched > 0 && fetched < 9007199254740992.0)
+        weather.fetched = static_cast<std::int64_t>(fetched);
+    weather.temperature = known(sent, L"temperature");
+    weather.code = known(sent, L"code");
+    each(L"days", [&](const JsonObject& day) {
+        weather.days.push_back({data::text(day, L"date"), known(day, L"high"), known(day, L"low"), known(day, L"code")});
+    });
+    each(L"hours", [&](const JsonObject& hour) {
+        weather.hours.push_back({data::text(hour, L"time"), known(hour, L"temperature"), known(hour, L"code")});
+    });
+    return weather;
+}
 
 // One function for each event, in place of comparing names in Plugin::event:
 //   plugin.event = luardex::onEvents({.settings = [&](const luardex::Settings& values) { ... },
@@ -134,6 +180,7 @@ struct Events {
     std::function<void(const Display& now)> display;
     std::function<void(const Network& now)> network;
     std::function<void(const Apps& now)> apps;
+    std::function<void(const Weather& now)> weather;
     std::function<void(std::wstring_view name, const JsonObject& sent)> other; // Of a host newer than this SDK.
 };
 inline std::function<void(std::wstring_view, const JsonObject&)> onEvents(Events events) {
@@ -149,6 +196,7 @@ inline std::function<void(std::wstring_view, const JsonObject&)> onEvents(Events
         else if (name == displayChanged) give(events.display, readDisplay);
         else if (name == networkChanged) give(events.network, readNetwork);
         else if (name == appsChanged) give(events.apps, readApps);
+        else if (name == weatherChanged) give(events.weather, readWeather);
         else if (events.other) events.other(name, sent);
     };
 }

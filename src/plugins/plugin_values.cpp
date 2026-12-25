@@ -1,6 +1,7 @@
 #include "plugins/plugin_values.h"
 #include "core/storage.h"
 #include "plugins/plugin_manifest.h"
+#include "services/weather.h"
 
 #include <bcrypt.h>
 #include <charconv>
@@ -321,6 +322,73 @@ JsonObject pluginNetworkEvent(const PluginNetwork& network) {
     JsonObject event;
     event.SetNamedValue(L"connectivity",JsonValue::CreateStringValue(winrt::hstring(network.connectivity)));
     event.SetNamedValue(L"metered",JsonValue::CreateBooleanValue(network.metered));
+    return event;
+}
+namespace {
+// Whether text has the shape of pattern, where 0 stands for any digit.
+bool shaped(std::wstring_view text,std::wstring_view pattern) {
+    return std::equal(text.begin(),text.end(),pattern.begin(),pattern.end(),
+        [](wchar_t c,wchar_t wanted){return wanted==L'0'?c>=L'0'&&c<=L'9':c==wanted;});
+}
+std::optional<int> within(std::optional<int> value,int low,int high) {
+    return value&&*value>=low&&*value<=high?value:std::nullopt;
+}
+std::optional<int> degrees(std::optional<int> value) { return within(value,-100,100); }
+std::optional<int> weatherKind(std::optional<int> value) { return within(value,0,99); }
+void setNumber(JsonObject& object,const wchar_t* key,std::optional<int> value) {
+    if(value)object.SetNamedValue(key,JsonValue::CreateNumberValue(*value));
+}
+}
+PluginWeather pluginWeather(bool inUse,const Forecast& forecast) {
+    PluginWeather weather;
+    if(!inUse||forecast.current.empty())return weather; // Empty until a reading has arrived.
+    weather.available=true;
+    weather.stale=forecast.stale;
+    weather.city=forecast.place;
+    if(shaped(forecast.updated,L"0000-00-00 00:00"))weather.updated=forecast.updated;
+    weather.fetched=std::max(0LL,forecast.fetched);
+    weather.temperature=degrees(forecast.observation.temperature);
+    weather.code=weatherKind(forecast.observation.code);
+    for(const auto& day:forecast.days){
+        if(weather.days.size()==7)break;
+        if(shaped(day.date,L"0000-00-00"))
+            weather.days.push_back({day.date,degrees(day.high),degrees(day.low),weatherKind(day.code)});
+    }
+    for(const auto& hour:forecast.hours){
+        if(weather.hours.size()==8)break;
+        if(shaped(hour.time,L"00:00"))
+            weather.hours.push_back({hour.time,degrees(hour.reading.temperature),weatherKind(hour.reading.code)});
+    }
+    return weather;
+}
+JsonObject pluginWeatherEvent(const PluginWeather& weather) {
+    JsonObject event;
+    event.SetNamedValue(L"available",JsonValue::CreateBooleanValue(weather.available));
+    if(!weather.available)return event;
+    event.SetNamedValue(L"city",eventText(weather.city,100));
+    event.SetNamedValue(L"stale",JsonValue::CreateBooleanValue(weather.stale));
+    if(!weather.updated.empty())event.SetNamedValue(L"updated",eventText(weather.updated,16));
+    if(weather.fetched>0)event.SetNamedValue(L"fetched",JsonValue::CreateNumberValue(static_cast<double>(weather.fetched)));
+    setNumber(event,L"temperature",weather.temperature);
+    setNumber(event,L"code",weather.code);
+    JsonArray days,hours;
+    for(const auto& day:weather.days){
+        JsonObject each;
+        each.SetNamedValue(L"date",eventText(day.date,10));
+        setNumber(each,L"high",day.high);
+        setNumber(each,L"low",day.low);
+        setNumber(each,L"code",day.code);
+        days.Append(each);
+    }
+    for(const auto& hour:weather.hours){
+        JsonObject each;
+        each.SetNamedValue(L"time",eventText(hour.time,5));
+        setNumber(each,L"temperature",hour.temperature);
+        setNumber(each,L"code",hour.code);
+        hours.Append(each);
+    }
+    event.SetNamedValue(L"days",days);
+    event.SetNamedValue(L"hours",hours);
     return event;
 }
 std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {

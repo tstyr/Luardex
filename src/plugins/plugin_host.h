@@ -57,6 +57,7 @@ struct PluginLimits {
     DWORD startMs{3000},requestMs{500},stopMs{500};
     DWORD actionMs{3000};  // To answer a quick action.
     DWORD idleMs{30000};   // A plugin that only has quick actions is ended this long after the last one.
+    DWORD widgetSavingMs{5000}; // Between two drawings of a widget while Windows saves battery (setWidgetSaving).
     size_t queuedLines{256};                 // More unread messages than this ends the plugin.
     size_t memoryBytes{256ull*1024*1024};    // Per process.
     DWORD processes{4};                      // The plugin and what it starts.

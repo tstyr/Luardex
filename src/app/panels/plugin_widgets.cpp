@@ -5,6 +5,7 @@
 #include "app/app.h"
 #include "app/panels/plugin_widgets.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/widget_idle.h"
 #include "plugins/widget_place.h"
 #include <windowsx.h>
 #include <shellscalingapi.h>
@@ -175,7 +176,6 @@ void App::syncDeskWidgets() {
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
     if(none||full||widgetToolbar)closeWidgetField();
     if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
-    std::vector<PluginWidgetRequest> requests;
     std::vector<std::unique_ptr<DeskWidget>> next;
     const auto wanted=[&](const PluginWidgetPlacement& placed){
         return placed.visible&&std::find(cfg.plugins.begin(),cfg.plugins.end(),placed.plugin)!=cfg.plugins.end();
@@ -198,12 +198,6 @@ void App::syncDeskWidgets() {
                 if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
                 values=pluginValuesFrom(*declared->settings,stored);
             }
-            if(!full){
-                // The saved place and not the one being tried out: a drag asks the plugin for nothing.
-                const auto display=widgetDisplay(placed.monitor,screen.rcWork);
-                const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
-                requests.push_back({placed.plugin,placed.widget,std::move(values),widgetPartsRoom(width(spot),height(spot))});
-            }
             const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
                 return widget&&widget->plugin==placed.plugin&&widget->widget==placed.widget;
             });
@@ -211,8 +205,12 @@ void App::syncDeskWidgets() {
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
             widget->name=declared->name;
-            // Its inputs are counted from the start when it is asked for again, and those still waiting are dropped.
-            if(full)widget->sent=widget->reflected=0;
+            if(!full){
+                // The saved place and not the one being tried out: a drag asks the plugin for nothing.
+                const auto display=widgetDisplay(placed.monitor,screen.rcWork);
+                const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
+                widget->request={placed.plugin,placed.widget,std::move(values),widgetPartsRoom(width(spot),height(spot))};
+            }
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
         }
@@ -224,10 +222,56 @@ void App::syncDeskWidgets() {
     deskWidgets=std::move(next);
     dropUnusedDeskFonts();
     if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
-    if(plugins)plugins->setWidgets(std::move(requests));
+    // Once they are where they will be.
+    for(const auto& widget:deskWidgets)markDeskWidget(*widget);
+    requestDeskWidgets();
+    paceDeskWidgets();
     updateDeskWidgets();
     placeWidgetField(); // Its widget may have moved, or the fonts changed.
     trimViewArtwork();
+}
+
+bool App::markDeskWidget(DeskWidget& widget) {
+    RECT area{};
+    const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
+        widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
+    const bool hidden=widgetHidden(cfg.widgetPause,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
+        cover!=nullptr);
+    if(hidden==widget.hidden)return false;
+    widget.hidden=hidden;
+    // For finding out why a widget stood still, such as one behind a window that shows it through.
+    if(hidden&&!full&&firstCover(namedCovers,cover->window))
+        log(L"Widget updates paused behind "+coverName(processPath(cover->window),windowClassName(cover->window)));
+    return true;
+}
+
+// Windows gives the pointer to the window in front, so what it reaches can be seen. It is asked for at once, so that
+// what is pressed on it arrives.
+void App::deskWidgetSeen(DeskWidget& widget) {
+    RECT area{};
+    HWND none{};
+    if(GetWindowRect(widget.window,&area))
+        if(const auto* cover=widgetCover(area,deskScale(widget.dpi),tracker.covers(),none))
+            widget.seenUnder=cover->window;
+    widget.hidden=false;
+    requestDeskWidgets();
+}
+
+// No window is touched here: placing a widget again could take the desktop down with it while Windows shows it in
+// front of the others. The last view stays on a hidden widget, and it is drawn at once when it is asked for again.
+void App::checkDeskCover() {
+    if(full)return; // None is asked for.
+    bool changed=false;
+    for(const auto& widget:deskWidgets)changed=markDeskWidget(*widget)||changed;
+    if(changed)requestDeskWidgets();
+}
+
+void App::requestDeskWidgets() {
+    if(plugins)plugins->setWidgets(askedWidgets<PluginWidgetRequest>(deskWidgets));
+}
+
+void App::paceDeskWidgets() {
+    if(plugins)plugins->setWidgetSaving(cfg.widgetSaver&&powerSaving.on());
 }
 
 void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner) {
@@ -323,7 +367,7 @@ void App::updateDeskWidgets() {
             widget->shown.reset();
             widget->view={};
             widget->layout={};
-        }else if(view&&answered>=widget->sent&&(view!=widget->shown||answered!=widget->reflected)){
+        }else if(view&&widgetViewDue(answered,widget->sent,view!=widget->shown,widget->reflected)){
             // What the user did stays on screen until a view drawn after it arrives, even an unchanged one.
             widget->reflected=answered;
             // A slider being dragged keeps the user's value: the plugin has not seen the latest one yet.
@@ -473,6 +517,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     // While arranging, the pointer moves and sizes the widget instead of using it.
     if(widgetToolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
         return arrangeDeskWidget(widget,hwnd,msg,w,l);
+    if(widget.hidden&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)deskWidgetSeen(widget); // Before it is handled.
     switch(msg){
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
     case WM_ERASEBKGND:return 1;

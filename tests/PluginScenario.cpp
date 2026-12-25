@@ -4,6 +4,8 @@
 #include <sstream>
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/widget_idle.h"
+#include "services/weather.h"
 #include "core/data_profile.h"
 #include "luardex_version.h"
 
@@ -908,7 +910,9 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
             "a host without widgets asks nothing about them");
     }
 
-    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+    auto limits = quick();
+    limits.widgetSavingMs = 3000; // Shorter than the app's, and only used while saving is on.
+    PluginManager manager(root, [] {}, limits, [&](const std::wstring&, const std::wstring& line) {
         std::lock_guard lock(mutex);
         lines.push_back(line);
     }, {}, host);
@@ -985,6 +989,16 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     manager.setWidgets({{only, L"counter"}});
     require(settled([&] { return shown(only, L"counter") != nullptr; }) && reflected(only, L"counter") == 0,
         "the last press before it left does not count either");
+    // The pointer can reach a widget that was taken for hidden. It is asked for again and what was pressed is sent
+    // at once, before the plugin has drawn it anew.
+    const auto last = shown(only, L"counter")->children.at(1).text;
+    manager.setWidgets({});
+    require(settled([&] { return find(only).widgets.empty(); }), "it is taken for hidden");
+    manager.setWidgets({{only, L"counter"}});
+    const auto early = manager.widgetInput(only, L"counter", {L"add"});
+    require(early && settled([&] { return reflected(only, L"counter") == early &&
+        shown(only, L"counter")->children.at(1).text == std::to_wstring(std::stoi(last) + 1); }),
+        "a press right after a return is not lost");
     manager.setWidgets({});
 
     // However often it asks, a widget is drawn at most about once a second.
@@ -999,6 +1013,103 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     const auto drawn = logged(L"widget-render clock") - start;
     const auto most = static_cast<long long>((GetTickCount64() - since) / 1000) + 2;
     require(drawn >= 1 && drawn <= most, "redraws are held to the interval: " + std::to_string(drawn));
+
+    { // A widget that a window hides is not asked for, while the others go on. busy asks again at once.
+        struct Placed {
+            PluginWidgetRequest request;
+            bool hidden{};
+            uint64_t sent{}, reflected{};
+        };
+        std::vector<std::unique_ptr<Placed>> desk;
+        for (const auto* widget : {L"counter", L"clock"})
+            desk.push_back(std::make_unique<Placed>(Placed{{busy, widget}}));
+        const auto ask = [&] { manager.setWidgets(askedWidgets<PluginWidgetRequest>(desk)); };
+        ask();
+        require(settled([&] { return shown(busy, L"counter") && shown(busy, L"clock"); }), "both are asked for");
+        Placed& counter = *desk.front();
+        counter.sent = manager.widgetInput(busy, L"counter", {L"add"});
+        require(counter.sent && settled([&] { return reflected(busy, L"counter") >= counter.sent; }),
+            "a press before it is hidden");
+        counter.reflected = reflected(busy, L"counter");
+        const auto before = find(busy);
+        const auto told = logged(L"hidden counter");
+
+        counter.hidden = true;
+        ask();
+        require(settled([&] { return !shown(busy, L"counter") && logged(L"hidden counter") == told + 1; }),
+            "a hidden widget leaves");
+        const auto held = logged(L"widget-render counter"), other = logged(L"widget-render clock");
+        Sleep(2500);
+        require(logged(L"widget-render counter") == held && logged(L"widget-render clock") > other,
+            "only the hidden one stops being drawn");
+        require(find(busy).state == PluginState::running && find(busy).pid == before.pid && find(busy).error.empty(),
+            "a hidden widget is no failure of its plugin");
+
+        counter.hidden = false;
+        ask();
+        require(settled([&] { return shown(busy, L"counter") != nullptr; }), "it is drawn again when seen again");
+        require(widgetViewDue(reflected(busy, L"counter"), counter.sent, true, counter.reflected),
+            "the view after its return is taken over, though it was used before it was hidden");
+    }
+    static_assert(widgetHidden(true, false, false, false, true) && !widgetHidden(true, false, false, false, false) &&
+        !widgetHidden(true, false, true, false, true) && !widgetHidden(true, false, false, true, true) &&
+        widgetHidden(true, true, false, false, false) && widgetHidden(true, true, false, true, false),
+        "arranging and typing keep a widget drawn, a covered desktop does not");
+    static_assert(!widgetHidden(false, false, false, false, true) && widgetHidden(false, true, false, false, false),
+        "with the setting off a window hides nothing, a covered desktop still does");
+    { // Either of the two savings of Windows is enough, and other power settings say nothing.
+        PowerSaving power;
+        require(!power.on(), "nothing saves at first");
+        const bool noted = power.note(GUID_SESSION_DISPLAY_STATUS, 1);
+        require(!noted && !power.on(), "another power setting says nothing");
+        require(power.note(GUID_POWER_SAVING_STATUS, 1) && power.on(), "the battery saver");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_OFF) && power.on(),
+            "the battery saver where the energy saver says it is off");
+        require(power.note(GUID_POWER_SAVING_STATUS, 0) && !power.on(), "neither");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_STANDARD) && power.on(), "the energy saver");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_HIGH_SAVINGS) && power.on(), "its stronger form");
+        require(power.note(GUID_POWER_SAVING_STATUS, 0) && power.on() &&
+            power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_OFF) && !power.on(), "each is kept by itself");
+    }
+    { // While Windows saves battery: less often, but not right after a use and not on the way back.
+        static_assert(widgetRedrawMs(false, 10000, 9999, 1000, 5000) == 1000 &&
+            widgetRedrawMs(true, 10000, 0, 1000, 5000) == 5000 &&
+            widgetRedrawMs(true, 10000, 5001, 1000, 5000) == 1000 &&
+            widgetRedrawMs(true, 10000, 5000, 1000, 5000) == 5000);
+        manager.setWidgets({{busy, L"clock"}});
+        require(settled([&] { return find(busy).widgets.size() == 1; }), "the clock alone");
+        manager.setWidgetSaving(true);
+        Sleep(200);
+        const auto from = logged(L"widget-render clock");
+        const auto began = GetTickCount64();
+        Sleep(6200);
+        const auto paced = logged(L"widget-render clock") - from;
+        const auto allowed = static_cast<long long>((GetTickCount64() - began) / 3000) + 1;
+        require(paced >= 1 && paced <= allowed, "redraws while saving battery: " + std::to_string(paced));
+
+        const auto back = GetTickCount64();
+        const auto counted = logged(L"widget-render counter");
+        manager.setWidgets({{busy, L"counter"}});
+        require(settled([&] { return shown(busy, L"counter") != nullptr; }) && GetTickCount64() - back < 2500,
+            "one that comes back is drawn without waiting");
+        // A plugin draws what it has at once and the new figure a moment later: that is not held back either.
+        const bool twice = settled([&] { return logged(L"widget-render counter") - counted >= 2; });
+        const auto second = GetTickCount64() - back;
+        std::printf("while saving battery, the second drawing after a return: %llu ms\n",
+            static_cast<unsigned long long>(second));
+        require(twice && second < 2500, "the second drawing after a return took " + std::to_string(second) + " ms");
+        Sleep(static_cast<DWORD>(3300 - second)); // Past the time in which a return counts as a use.
+        const auto unused = logged(L"widget-render counter");
+        const auto press = manager.widgetInput(busy, L"counter", {L"add"});
+        Sleep(2600);
+        require(press && reflected(busy, L"counter") >= press && logged(L"widget-render counter") - unused >= 2,
+            "what follows a use is not held back: " + std::to_string(logged(L"widget-render counter") - unused));
+        Sleep(600);
+        manager.setWidgetSaving(false);
+        const auto normal = logged(L"widget-render counter");
+        Sleep(2600);
+        require(logged(L"widget-render counter") - normal >= 2, "the usual interval comes back");
+    }
 
     manager.setEnabled({only});
     manager.setWidgets({{only, L"counter"}});
@@ -1422,7 +1533,7 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(loaded.manifest.has_value(), "events: manifest");
         return *loaded.manifest;
     };
-    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display","events:network","events:apps"])");
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display","events:network","events:apps","events:weather"])");
     const auto deaf = prepare("test.events.none", "");
     const auto powered = prepare("test.events.power", R"(,"permissions":["events:power"])");
     const auto hash = PluginEntryFile(hears.entry).sha256();
@@ -1444,6 +1555,15 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     write(record, old);
     require(!pluginApproved(profile, hears, hash), "events: an earlier approval does not cover delivery");
     require(approvePlugin(profile, hears, hash) && pluginApproved(profile, hears, hash), "events: approved again");
+    { // The weather tells roughly where the user is: it is asked for by name, and adding it asks again.
+        require(describePluginDeclaration(hears).find(L"都市の名前") != std::wstring::npos,
+            "events: the confirmation says what the weather tells");
+        auto without = hears;
+        std::erase(without.permissions, L"events:weather");
+        const auto other = root / "weather-approval";
+        require(approvePlugin(other, without, hash) && pluginApproved(other, without, hash) &&
+            !pluginApproved(other, hears, hash), "events: the weather added to an approved plugin asks again");
+    }
 
     std::mutex mutex;
     std::vector<std::pair<std::wstring, std::wstring>> lines;
@@ -1467,6 +1587,13 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     manager.setMedia({true, L"Song", L"Singer"});
     manager.setPower({L"battery", 80, 0});
     manager.setDisplay({2, 1920, 1080, 150});
+    PluginWeather weather;
+    weather.available = true;
+    weather.city = L"Testville";
+    weather.temperature = 20;
+    weather.days = {{L"2000-01-01", 23, 15, 1}};
+    weather.hours = {{L"13:00", 21, 2}, {L"14:00", 22, 3}};
+    manager.setWeather(weather);
     manager.setEnabled({L"test.events.both", L"test.events.none", L"test.events.power"});
     require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
         "events: a plugin that starts is told what is playing");
@@ -1476,6 +1603,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     require(eventually([&] { return got(L"power ac -1 1"); }), "events: a resume is not missed");
     manager.setDisplay({1, 2560, 1440, 100});
     require(eventually([&] { return got(L"screens 1 2560x1440 100"); }), "events: the screens changed");
+    require(eventually([&] { return got(L"weather Testville 20 1+2"); }), "events: a plugin that starts is told the weather");
+    weather.stale = true;
+    manager.setWeather(weather);
+    require(eventually([&] { return got(L"weather Testville 20 1+2 stale"); }), "events: the weather changed");
+    manager.setWeather({});
+    require(eventually([&] { return got(L"weather none"); }), "events: no weather");
 
     require(manager.wantsNetwork() && manager.wantsApps() && count(L"net ") == 0 && count(L"programs ") == 0,
         "events: the network and programs from before are not kept");
@@ -1536,6 +1669,51 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     const auto media = pluginMediaEvent({true, std::wstring(199, L'a') + L"\xD83C\xDFB5", L"line\r\nbreak"});
     require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
         "events: long text is cut between characters, without control characters");
+}
+// What a plugin gets of the forecast the application holds.
+void checkWeather() {
+    Forecast forecast;
+    require(!pluginWeather(true, forecast).available, "weather: nothing has arrived");
+    forecast.place = L"Test city\r\n";
+    forecast.current = L"20°";
+    forecast.updated = L"2000-01-02 03:04";
+    forecast.fetched = 946782240;
+    forecast.observation.temperature = 20;
+    forecast.observation.code = 3;
+    for (int i = 0; i < 10; ++i) forecast.days.push_back({L"2000-01-0" + std::to_wstring(i), 25, 15, 1, 0});
+    for (int i = 0; i < 10; ++i) forecast.hours.push_back({L"0" + std::to_wstring(i) + L":00", {21, 2}});
+    const auto unused = pluginWeatherEvent(pluginWeather(false, forecast));
+    require(!unused.GetNamedBoolean(L"available") && unused.Size() == 1, "weather: not in use, so nothing but that");
+
+    const auto sent = pluginWeatherEvent(pluginWeather(true, forecast));
+    require(sent.GetNamedBoolean(L"available") && !sent.GetNamedBoolean(L"stale") &&
+        sent.GetNamedString(L"city") == L"Test city  " && sent.GetNamedString(L"updated") == L"2000-01-02 03:04" &&
+        sent.GetNamedNumber(L"fetched") == 946782240 && sent.GetNamedNumber(L"temperature") == 20 &&
+        sent.GetNamedNumber(L"code") == 3, "weather: the reading");
+    require(sent.GetNamedArray(L"days").Size() == 7 && sent.GetNamedArray(L"hours").Size() == 8 &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedString(L"date") == L"2000-01-00" &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedNumber(L"high") == 25 &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedNumber(L"low") == 15 &&
+        sent.GetNamedArray(L"hours").GetObjectAt(1).GetNamedString(L"time") == L"01:00" &&
+        sent.GetNamedArray(L"hours").GetObjectAt(1).GetNamedNumber(L"temperature") == 21,
+        "weather: at most a week and eight hours");
+
+    // What no place has, or what is not a time, is left out.
+    forecast.place = std::wstring(99, L'a') + L"\xD83C\xDFB5";
+    forecast.updated = L"yesterday";
+    forecast.fetched = -5;
+    forecast.observation.temperature = 101;
+    forecast.observation.code = 100;
+    forecast.days = {{L"2000-01-02", -101, -100, -1, 0}, {L"2000/01/03", 1, 1, 1, 0}};
+    forecast.hours = {{L"1:00", {5, 1}}, {L"23:00", {100, 99}}};
+    forecast.stale = true;
+    const auto odd = pluginWeatherEvent(pluginWeather(true, forecast));
+    require(odd.GetNamedString(L"city").size() == 99 && odd.GetNamedBoolean(L"stale") && !odd.HasKey(L"updated") &&
+        !odd.HasKey(L"fetched") && !odd.HasKey(L"temperature") && !odd.HasKey(L"code"), "weather: unfit values");
+    const auto days = odd.GetNamedArray(L"days"), hours = odd.GetNamedArray(L"hours");
+    require(days.Size() == 1 && !days.GetObjectAt(0).HasKey(L"high") && days.GetObjectAt(0).GetNamedNumber(L"low") == -100 &&
+        !days.GetObjectAt(0).HasKey(L"code") && hours.Size() == 1 &&
+        hours.GetObjectAt(0).GetNamedNumber(L"temperature") == 100, "weather: unfit days and hours");
 }
 // A plugin that only has quick actions runs when one is used, says how it went and is ended afterwards.
 void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
@@ -1888,7 +2066,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
             std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
-                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size"},
+                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");
@@ -1965,6 +2143,7 @@ int wmain(int argc, wchar_t** argv) {
     checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
+    checkWeather();
     checkEvents(argv[1], scratch / L"events");
     checkQuickActions(argv[1], scratch / L"quick");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],

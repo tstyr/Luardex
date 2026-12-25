@@ -97,6 +97,7 @@
           "events:display",
           "events:network",
           "events:apps",
+          "events:weather",
           "launcher:query"
         ]
       },

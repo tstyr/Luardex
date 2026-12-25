@@ -72,24 +72,54 @@ std::vector<std::wstring> WindowTracker::programs() const {
     }, reinterpret_cast<LPARAM>(&search));
     return search.paths;
 }
+CoverWindow coverWindow(HWND window, const RECT& bounds) {
+    CoverWindow cover;
+    cover.window = window;
+    cover.bounds = bounds;
+    cover.maximized = IsZoomed(window) != FALSE;
+    MONITORINFO monitor{sizeof(monitor)};
+    cover.fillsScreen = GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONULL), &monitor) &&
+        nearMonitor(bounds, monitor.rcMonitor);
+    const auto styles = GetWindowLongPtrW(window, GWL_EXSTYLE);
+    cover.translucent = (styles & WS_EX_TRANSPARENT) != 0;
+    if (styles & WS_EX_LAYERED) {
+        // Refused for one that draws itself with an alpha per pixel, which then counts as see-through.
+        BYTE alpha{}; DWORD how{};
+        cover.translucent = cover.translucent || !GetLayeredWindowAttributes(window, nullptr, &alpha, &how) ||
+            (how & LWA_COLORKEY) || ((how & LWA_ALPHA) && alpha < 255);
+    }
+    RECT region{};
+    cover.shaped = GetWindowRgnBox(window, &region) != ERROR;
+    cover.cloaked = cloaked(window);
+    cover.minimized = IsIconic(window) != FALSE;
+    return cover;
+}
+bool holdsDesktopIcons(HWND window, std::wstring_view className) {
+    return (className == L"Progman" || className == L"WorkerW") &&
+        FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr);
+}
 void WindowTracker::refresh() {
     entries_.clear();
+    covers_ = {};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
         auto& self = *reinterpret_cast<WindowTracker*>(data);
         if (!IsWindowVisible(window) || IsIconic(window)) return TRUE;
         DWORD pid{}; GetWindowThreadProcessId(window, &pid);
         if (!pid || pid == GetCurrentProcessId()) return TRUE;
         const auto name = windowClassName(window);
+        if (holdsDesktopIcons(window, name)) self.covers_.underDesktop = true; // EnumWindows goes top to bottom.
         if (name == L"Progman" || name == L"WorkerW" || name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd") return TRUE;
         if (!switchable(window) || cloaked(window)) return TRUE;
         BOOL current = TRUE;
         if (self.desktops_ && SUCCEEDED(self.desktops_->IsWindowOnCurrentVirtualDesktop(window, &current)) && !current) return TRUE;
+        RECT bounds{};
+        if (!frameBounds(window, bounds)) return TRUE;
+        // A window without a title hides as well as one with it.
+        if (!self.covers_.underDesktop) self.covers_.add(coverWindow(window, bounds));
         auto title = windowText(window);
         if (title.empty()) return TRUE;
-        RECT bounds{};
-        if (frameBounds(window, bounds))
-            self.entries_.push_back({window, std::move(title), processPath(window), bounds,
-                IsZoomed(window) || IsWindowArranged(window)});
+        self.entries_.push_back({window, std::move(title), processPath(window), bounds,
+            IsZoomed(window) || IsWindowArranged(window)});
         return TRUE;
     }, reinterpret_cast<LPARAM>(this));
 }

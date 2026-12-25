@@ -154,6 +154,8 @@ Config interpret(const JsonObject& json) {
     list(L"quietNotices", c.quietNotices, quietNoticeLimit);
     flag(L"showAdditionalClocks", c.showAdditionalClocks);
     flag(L"showTrayApps", c.showTrayApps);
+    flag(L"widgetSaver", c.widgetSaver);
+    flag(L"widgetPause", c.widgetPause);
     text(L"pauseExecutable", c.game);
     text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video);
@@ -230,6 +232,7 @@ std::string serialize(const Config& c) {
     flag(L"showNotifications", c.showNotifications); flag(L"hideNoticeText", c.hideNoticeText);
     json.SetNamedValue(L"quietNotices", strings(c.quietNotices));
     flag(L"showAdditionalClocks", c.showAdditionalClocks); flag(L"showTrayApps", c.showTrayApps);
+    flag(L"widgetSaver", c.widgetSaver); flag(L"widgetPause", c.widgetPause);
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video); text(L"image", c.image); text(L"city", c.city);
     json.SetNamedValue(L"gallery", strings(c.gallery));

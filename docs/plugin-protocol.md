@@ -26,6 +26,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | 画面の構成 | `permissions: ["events:display"]` | display.changed | 起動後と変化時（毎秒 4 回まで） |
 | ネットワーク | `permissions: ["events:network"]` | network.changed | 起動後と変化時（毎秒 4 回まで） |
 | 開いているアプリ | `permissions: ["events:apps"]` | apps.changed | 起動後と一覧の変化時（毎秒 4 回まで） |
+| 天気 | `permissions: ["events:weather"]` | weather.changed | 起動後と予報の変化時（毎秒 4 回まで） |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -37,7 +38,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -192,8 +193,9 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 - 画面に出ると `widget.shown`、続けて `render`（`target:"widget"`）を送ります。結果は「ビュー」の形です。`settings` は定義があるときだけ付き、`settings.changed` の data と同じ `{schemaVersion, values}` です。
 - `features` に `widget-size` がある本体は、`render` に `size`（`{width, height}`）を付けます。部品を置ける範囲（DIP、整数）です。画面に収めるために縮めて表示しているときは、縮めた後の範囲です。余白の値は変わり得るので、ウィジェットの大きさからの差を計算に使わないでください。範囲が変わると `render` を求めます。1 秒以上の間隔は同じで、画面上でドラッグしている間は送らず、確定した後に送ります。
-- 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。
+- 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。最大化か全画面のウィンドウの後ろに隠れた場合も同じです（利用者は本体の設定で切れます）。戻った直後は、`render` より先に `action` が届くことがあります。見えるようになると `widget.shown`、`render` の順に送り、直前のビューはその間も表示したままです。プロセスは動き続け、クリックなどの操作の番号は隠れた後に数え直します。
 - 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。直前と同じビューを返したときは画面を描き直さないので、値は表示の細かさに丸めてください。
+- Windows のバッテリー節約機能か省エネ機能がオンの間は、間隔を 5 秒以上にします。画面に出た後と、操作、設定の変更、大きさの変更の後の 5 秒間は 1 秒のままです。利用者は本体の設定でこの扱いを切れます。間隔の長さに頼る処理（描画の回数で時間を数えるなど）は作らないでください。
 - 操作は `action` で `{id, widget, value?, item?, text?, committed?}` として届きます。扱いは展開パネルと同じです。
 - 画面に出すのは、本体全体で 8 個までです。
 - 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。
@@ -208,7 +210,8 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 - 通常のウィンドウより後ろ、デスクトップアイコンより前に表示します。操作できる部品があるときだけクリックを受け取り、ないときはアイコンへ通します。クリックしても使用中のウィンドウのフォーカスは移りません。入力欄だけは例外で、押すとその位置に入力用の小さな窓を開いて、キーボードの入力を受けます。
 - 入力用の窓は、Enter で確定して閉じ、Esc で入力を始めたときの文字に戻して閉じます。ほかの場所を押すと閉じますが、書きかけの文字は欄に残り、次に押すと続きから書けます。このとき確定としては送りません。`live` の欄では、まだ送っていない文字があれば `committed:false` で届けます。全画面、ロック、配置の編集、ウィジェットの削除、Explorer の再起動でも閉じます。全画面、ロック、削除では描画の要求も同時に止まるため、まだ送っていない文字は届かないことがあります。
 - 幅と高さは宣言の値です。高さに収まらない部品は切れ、一覧はスクロールせず先頭から 6 行までを描きます。
-- 全画面アプリ、ロック、画面オフ、スリープの間と、セーフモードでは表示せず、`render` を要求しません。最大化したウィンドウの後ろにある間は要求します。
+- 全画面アプリ、ロック、画面オフ、スリープの間と、セーフモードでは表示せず、`render` を要求しません。
+- 最大化か全画面のウィンドウがウィジェット全体を覆っている間は、表示は残したまま `render` を要求しません。画面ごとに、ウィジェットとウィンドウの矩形を比べます。最大化したウィンドウは作業領域だけを覆います。半透明のウィンドウ、一部を切り抜いたウィンドウ、別の仮想デスクトップや最小化の途中のウィンドウは数えません。複数のウィンドウを合わせて覆う場合と、本体自身のウィンドウも数えません。配置の編集中は止めず、入力欄を開いているウィジェットも止めません。透けているかは、レイヤード ウィンドウの設定と切り抜きで見分けます。画面の合成だけで透ける窓（背景を透過させたアプリなど）は見分けられず、覆っていると扱うことがあります。
 - 複数の画面では、ウィジェットを置いた画面の表示倍率で描きます。
 - ウィジェットのウィンドウは Explorer のデスクトップに属するため、本体の UI スレッドが止まるとデスクトップの操作も待たされることがあります。本体の UI スレッドはプラグインを待ちません。
 
@@ -291,6 +294,7 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |
 | `network.changed` | `connectivity`（`none`、`local`、`constrained`、`internet`、`unknown`）、`metered`（従量制、上限超過、ローミング） |
 | `apps.changed` | `apps`。実行ファイル名の配列。名前順で重複はなく、64 件まで（各 128 UTF-16 コード単位まで） |
+| `weather.changed` | `available`。`true` のときは `city`、`stale`、`updated`、`fetched`、`temperature`、`code`、`days`、`hours`（下を参照） |
 | `power.changed` | `source`（`ac`、`battery`、`unknown`）、`percent`（0～100。バッテリーがないか読めないときは省略）、`resumes`（本体の起動後にスリープから復帰した回数） |
 | `display.changed` | `count`（画面の数）、`width` と `height`（主画面のピクセル数）、`scale`（主画面の拡大率、%） |
 
@@ -302,6 +306,15 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 - `apps` は、切り替えられるウィンドウを持つアプリの実行ファイル名の一覧です。最小化中と別の仮想デスクトップも含み、ウィンドウの題名、フォルダー、プロセス ID は渡しません。これは利用者が何を使っているかを示す情報です。
 - アプリの開始と終了は、前後の一覧の差で分かります。ウィンドウを持たないプロセスは含みません。ウィンドウの変化が落ち着いてから調べるため、短い間に開いて閉じたアプリは届かないことがあります。閉じたアプリが、次のウィンドウの変化まで一覧に残ることもあります。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
 - 古い本体は送りません。必要な場合は `requires` に `network-events` や `app-events` を書きます。
+
+`weather.changed` は、権限を宣言した個体にだけ、本体が持っている天気を最新の 1 件として毎秒 4 回まで送ります。本体が自分の表示のために取得した値をそのまま渡し、プラグインのために通信することはありません。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- 本体が天気を使っていないとき（トップバーとデスクトップの天気がどちらもオフ、または都市が未設定）と、まだ取得できていないときは `{"available": false}` だけです。
+- `city` は本体が表示する地名（100 UTF-16 コード単位まで）で、**利用者のおおよその場所が分かります**。起動の許可を求める画面にもそう表示します。本体はこの名前を `diagnostics.log` と `plugins.log` に書きません。プラグインも記録や外部への送信に使う場合は、その旨を利用者に示してください。
+- `updated` は観測時刻（都市の現地時刻、`YYYY-MM-DD HH:MM`）、`fetched` は本体が受け取った時刻（1970 年からの秒、UTC）、`stale` は直近の取得に失敗して前の値を持ち続けていることを表します。
+- `temperature`（摂氏の整数、-100～100）と `code`（[Open-Meteo の WMO 天気コード](https://open-meteo.com/en/docs)、0～99）は、値がないか範囲外なら省きます。
+- `days` は今日から 7 日まで（`date`、`high`、`low`、`code`）、`hours` はこれからの 8 時間まで（`time` は `HH:MM`、`temperature`、`code`）です。
+- 古い本体はこの権限を知らないため、宣言した manifest を読み込みません。
 
 `media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
 

@@ -126,6 +126,8 @@ JsonObject samplePluginEvent(std::wstring_view event) {
     if(event==L"display.changed")return pluginDisplayEvent({1,1920,1080,100});
     if(event==L"network.changed")return pluginNetworkEvent({L"internet",false});
     if(event==L"apps.changed")return pluginAppsEvent({L"notepad.exe",L"explorer.exe"});
+    if(event==L"weather.changed")return pluginWeatherEvent({true,false,L"Sample city",L"2000-01-01 12:00",946728000,
+        20,1,{{L"2000-01-01",23,15,1},{L"2000-01-02",21,14,61}},{{L"13:00",21,2},{L"14:00",22,3}}});
     return nullptr;
 }
 

@@ -117,6 +117,8 @@ public:
     // while none of them runs.
     void setNetwork(PluginNetwork network);
     void setApps(std::vector<std::wstring> paths);
+    // For running plugins that declare events:weather. Only the newest is kept.
+    void setWeather(PluginWeather weather);
     bool wantsNetwork() const;
     bool wantsApps() const;
     // Asked for, and no value held yet: the only time a change of the plugins themselves needs a reading.
@@ -145,6 +147,9 @@ public:
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
+    // While Windows saves battery: each widget is drawn at most once in PluginLimits::widgetSavingMs, except for
+    // that long after it was used.
+    void setWidgetSaving(bool on);
     // The text in the launcher search; empty when it is cleared or closed. Running plugins that offer search and
     // declare launcher:query are asked for candidates without being waited for. Returns the number their
     // answers carry. The text is kept out of status() and logs.
@@ -201,6 +206,10 @@ private:
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
     std::vector<WidgetInput> widgetInputs_; // Oldest first.
+    // The last view of each widget that is no longer asked for, from the process it came from.
+    struct LeftWidget { std::wstring plugin,widget; uint64_t generation; std::shared_ptr<const ViewNode> view; };
+    std::vector<LeftWidget> leftWidgets_;
+    bool widgetSaving_{};
     std::wstring searchQuery_;
     uint64_t searchGeneration_{};
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
@@ -212,6 +221,8 @@ private:
     std::optional<PluginDisplay> display_;
     std::optional<PluginNetwork> network_;
     std::optional<std::vector<std::wstring>> apps_;
+    std::optional<PluginWeather> weather_;
+    unsigned weatherListeners_{}; // Running plugins that receive it.
     unsigned networkListeners_{},appListeners_{};
     unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
     unsigned systemListeners_{}; // Those that receive power or display events.

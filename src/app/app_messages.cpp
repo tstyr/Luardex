@@ -21,6 +21,7 @@ ULONGLONG inputRest() {
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
         forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
+        sendPluginWeather();
         if(panel==Panel::weather)layoutDropdown();
         if(tool&&toolType==Tool::settings&&page==8&&GetFocus()!=cityEdit)buildTool();
         return;
@@ -948,6 +949,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))
                 screenOff=*reinterpret_cast<const DWORD*>(data->Data)==PowerMonitorOff;
+            if(data->DataLength>=sizeof(DWORD)&&
+                powerSaving.note(data->PowerSetting,*reinterpret_cast<const DWORD*>(data->Data)))paceDeskWidgets();
         }
         policy();return TRUE;
     case appbarMessage:
