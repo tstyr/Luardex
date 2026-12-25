@@ -346,6 +346,23 @@ void checkWithinWorkArea() {
         "over the upper left corner of a display left of the primary one");
 }
 
+// The work area changes as the top bar is resized and as the Dock comes and goes.
+void checkWorkAreaChange() {
+    const RECT open{0, 81, 2560, 1447}, docked{0, 81, 2560, 1328};
+    require(dx::widgetPlaceOutdated(open, {0, 97, 2560, 1447}), "a taller top bar moves every place down");
+    require(dx::widgetPlaceOutdated(open, {0, 0, 2560, 1447}), "no top bar moves it up");
+    require(dx::widgetPlaceOutdated(open, {60, 81, 2560, 1447}), "a band at the left moves it aside");
+    require(!dx::widgetPlaceOutdated(open, open), "a report without a change");
+    require(!dx::widgetPlaceOutdated(open, docked), "the Dock coming moves nothing");
+    // One that was placed while the Dock was there goes back, and then stays through any number of visits.
+    RECT placed = docked;
+    int moved = 0;
+    for (int visit = 0; visit < 3; ++visit)
+        for (const RECT& now : {open, docked})
+            if (dx::widgetPlaceOutdated(placed, now)) { placed = now; ++moved; }
+    require(moved == 1 && EqualRect(&placed, &open), "back once, not to and fro");
+}
+
 // What queueDeskPlacement, its timer and syncDeskWidgets do with the mark. The bar and a drag are seen to by
 // whichever placement takes it.
 void checkDisplayChange() {
@@ -373,6 +390,7 @@ int main() {
     checkHeldAxis();
     checkSizeWhileAway();
     checkWithinWorkArea();
+    checkWorkAreaChange();
     checkDisplayChange();
     checkMoveMarks();
     checkMoveReach();

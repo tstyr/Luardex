@@ -59,6 +59,13 @@ inline RECT keepWidgetWithin(const RECT& work,RECT box) {
     return inside;
 }
 
+// Whether a widget placed in one work area belongs elsewhere now that the area is another. Places are counted from
+// its upper left corner, which moves with the height of the top bar. The Dock and the taskbar come and go at the
+// other edges: a widget does not give way to them again and again, but one that did goes back once there is room.
+inline bool widgetPlaceOutdated(const RECT& placed,const RECT& now) {
+    return now.left!=placed.left||now.top!=placed.top||now.right>placed.right||now.bottom>placed.bottom;
+}
+
 // A change of the displays asks for a new placement. Whichever placement comes first answers it, and only that
 // one: the one the timer was set for, or another that got there before it.
 class WidgetDisplayChange {

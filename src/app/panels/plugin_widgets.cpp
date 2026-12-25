@@ -139,6 +139,15 @@ void App::queueDeskPlacement(HWND window) {
     if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetDisplayChange.ask();
 }
 
+void App::deskWorkAreaChanged(const DeskWidget& widget) {
+    MONITORINFO info{sizeof(info)};
+    const HMONITOR shown=MonitorFromWindow(widget.window,MONITOR_DEFAULTTONEAREST);
+    if(!GetMonitorInfoW(shown,&info))return;
+    if(!widgetPlaceOutdated(widget.placedWork,info.rcWork))return;
+    if(shown==monitor)screen.rcWork=info.rcWork; // The bar may hear of it after the widgets.
+    queueDeskPlacement(widget.window);
+}
+
 void App::replaceDeskWidgets(HWND window) {
     KillTimer(window,deskPlacementTimer);
     // Not when another placement has answered the change meanwhile.
@@ -264,6 +273,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     const bool rescaled=widget.dpi!=display.dpi;
     widget.dpi=display.dpi;
     widget.placedDpi=display.dpi?display.dpi:dpi;
+    widget.placedWork=display.work;
     RECT before{};
     if(!widget.window){
         endWidgetDrag(widget); // A drag of a window that is gone ends with it.
@@ -307,6 +317,15 @@ void App::layoutDeskWidget(DeskWidget& widget) {
     GetClientRect(widget.window,&client);
     widget.layout=layoutPluginView(widget.view,std::max(0,static_cast<int>(width(client))-2*p(widgetPadding)),
         viewMetrics());
+}
+
+// The parts were measured with the fonts that display() has just replaced.
+void App::layoutDeskWidgets() {
+    for(const auto& widget:deskWidgets){
+        if(!widget||!widget->window)continue;
+        layoutDeskWidget(*widget);
+        InvalidateRect(widget->window,nullptr,FALSE);
+    }
 }
 
 void App::updateDeskWidgets() {
@@ -448,6 +467,7 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(self&&(msg==WM_DISPLAYCHANGE||(msg==WM_DPICHANGED&&widget&&HIWORD(w)!=widget->placedDpi))){
         self->queueDeskPlacement(hwnd);return 0;
     }
+    if(self&&widget&&msg==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA){self->deskWorkAreaChanged(*widget);return 0;}
     if(self&&msg==WM_TIMER&&w==deskPlacementTimer){self->replaceDeskWidgets(hwnd);return 0;} // May destroy it.
     if(!self||!widget)return DefWindowProcW(hwnd,msg,w,l);
     // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer
