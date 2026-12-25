@@ -11,8 +11,16 @@ bool waiting(const dx::ViewNode& node) {
     return node.text==L"計測中"||std::any_of(node.children.begin(),node.children.end(),waiting);
 }
 // A widget that was hidden behind a window and is seen again shows what it showed, not that it has nothing yet.
-bool keepsItsFigure(dx::PluginProcess& plugin,const std::wstring& widget) {
-    if(!plugin.sendWidgetState(widget,true))return false;
+// In a process of its own, which is given long to answer: what is checked here is what it draws, and a loaded or
+// instrumented machine can miss the host's limit for any program.
+bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widget) {
+    dx::PluginLimits limits;
+    limits.requestMs=5000;
+    dx::PluginProcess plugin(manifest,limits);
+    if(!plugin.start()||!plugin.sendWidgetState(widget,true)){
+        std::fprintf(stderr,"keep: not shown (%ls)\n",plugin.error().c_str());
+        return false;
+    }
     std::optional<dx::ViewNode> view;
     // The first figure needs two readings, and opening the counters of the GPU can take a while.
     for(int attempt=0;attempt<75;++attempt){
@@ -20,16 +28,28 @@ bool keepsItsFigure(dx::PluginProcess& plugin,const std::wstring& widget) {
         if(!view||!waiting(*view))break;
         Sleep(200);
     }
-    if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false))return false;
+    if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false)){
+        std::fprintf(stderr,"keep: no first figure (view %d, %ls)\n",view?1:0,plugin.error().c_str());
+        return false;
+    }
     Sleep(500); // The readings have stopped.
-    if(!plugin.sendWidgetState(widget,true))return false;
+    if(!plugin.sendWidgetState(widget,true)){
+        std::fprintf(stderr,"keep: not shown again (%ls)\n",plugin.error().c_str());
+        return false;
+    }
     // Before and after the first reading since its return, which has no figure to give. Opening the counters of the
     // GPU takes longer than reading the processor.
     for(const DWORD wait:{150u,1100u}){
         Sleep(wait);
         view=plugin.renderWidget(widget);
-        if(!view||waiting(*view))return false;
+        if(!view||waiting(*view)){
+            std::fprintf(stderr,"keep: %lu ms after its return (view %d, %ls)\n",wait,view?1:0,plugin.error().c_str());
+            return false;
+        }
     }
+    plugin.requestStop();
+    plugin.waitForExit(5000); // Whether it ends is checked below, for every sample.
+    plugin.stop();
     return true;
 }
 }
@@ -49,16 +69,15 @@ int wmain(int argc,wchar_t** argv) {
             continue;
         }
         const auto& manifest=*loaded.manifest;
+        if(manifest.id.ends_with(L".system-monitor")||manifest.id.ends_with(L".gpu-monitor"))
+            if(manifest.widgets.empty()||!keepsItsFigure(manifest,manifest.widgets.front().id))
+                fail("lost its figure while it was hidden");
         const PluginLimits limits;
         PluginProcess plugin(manifest,limits);
         if(!plugin.start()){
             fail("did not start");
             continue;
         }
-        // Before the panel, which keeps the readings going while the widget is hidden.
-        if(manifest.id.ends_with(L".system-monitor")||manifest.id.ends_with(L".gpu-monitor"))
-            if(manifest.widgets.empty()||!keepsItsFigure(plugin,manifest.widgets.front().id))
-                fail("lost its figure while it was hidden");
         bool shown=true;
         for(const auto& widget:manifest.widgets)
             shown=shown&&plugin.sendWidgetState(widget.id,true)&&plugin.renderWidget(widget.id);
