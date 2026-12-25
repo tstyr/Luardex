@@ -281,6 +281,15 @@ void App::layoutDeskWidget(DeskWidget& widget) {
         viewMetrics());
 }
 
+// The parts were measured with the fonts that display() has just replaced.
+void App::layoutDeskWidgets() {
+    for(const auto& widget:deskWidgets){
+        if(!widget||!widget->window)continue;
+        layoutDeskWidget(*widget);
+        InvalidateRect(widget->window,nullptr,FALSE);
+    }
+}
+
 void App::updateDeskWidgets() {
     if(!plugins||deskWidgets.empty())return;
     const auto statuses=plugins->status();
@@ -419,6 +428,8 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(self&&(msg==WM_DISPLAYCHANGE||(msg==WM_DPICHANGED&&widget&&HIWORD(w)!=widget->placedDpi))){
         self->queueDeskPlacement(hwnd);return 0;
     }
+    // Places are counted from the corner of the work area, which moves with the height of the top bar.
+    if(self&&msg==WM_SETTINGCHANGE&&w==SPI_SETWORKAREA){self->queueDeskPlacement(hwnd);return 0;}
     if(self&&msg==WM_TIMER&&w==deskPlacementTimer){self->replaceDeskWidgets(hwnd);return 0;} // May destroy it.
     if(!self||!widget)return DefWindowProcW(hwnd,msg,w,l);
     // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer

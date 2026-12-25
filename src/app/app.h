@@ -491,6 +491,7 @@ private:
     void closeDeskWidgets();
     void placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner);
     void layoutDeskWidget(DeskWidget& widget);
+    void layoutDeskWidgets(); // All of them, after display() has made the fonts again.
     // Widgets on displays of another scale are measured and drawn with that scale. app/panels/plugin_widgets.cpp.
     struct DeskFonts {                     // The fonts of one such scale, made like those of the primary display.
         static constexpr size_t count=12;
