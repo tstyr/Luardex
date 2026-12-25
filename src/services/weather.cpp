@@ -175,7 +175,7 @@ void Weather::update(const std::wstring& city,bool force) {
         generation=++data_->generation;
         if(data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
     }
-    if(!runInBackground([data=data_,city,generation]{
+    if(!runInBackground(L"weather",[data=data_,city,generation]{
         Forecast next;
         try {
             winrt::init_apartment();

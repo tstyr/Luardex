@@ -617,7 +617,7 @@ void TrayApps::start(HWND owner,UINT changed){
         return;
     }
     auto state=std::make_shared<TrayWorkerState>(owner,changed);
-    if(!state->wake||!runInBackground([state]{
+    if(!state->wake||!runInBackground(L"notification area",[state]{
         if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))){reportUnavailable(*state);return;}
         const auto dpi=SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         eventWorker=state.get();

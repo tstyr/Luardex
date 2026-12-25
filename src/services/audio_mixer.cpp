@@ -531,7 +531,7 @@ void AudioMixer::open(HWND owner,UINT message,Sources sources) {
         running.ended.notify_all();
     };
     // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-    if(!runInBackground([state,running=running_,ended]() mutable {
+    if(!runInBackground(L"audio mixer",[state,running=running_,ended]() mutable {
         const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
         {Worker worker(state);worker.run();}
         if(SUCCEEDED(apartment))CoUninitialize();

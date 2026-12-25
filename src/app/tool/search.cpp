@@ -110,7 +110,7 @@ void App::requestFiles(const std::wstring& input) {
             lane.completed=state.generation;
             if(state.owner)PostMessageW(state.owner,filesReady,0,0);
         };
-        if(!runInBackground([state,member,mode,failed]{
+        if(!runInBackground(L"file search",[state,member,mode,failed]{
             auto& lane=state.get()->*member;
             try{
                 winrt::init_apartment();

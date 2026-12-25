@@ -1,6 +1,7 @@
 #pragma once
 #include <windows.h>
 #include <optional>
+#include <string>
 #include <thread>
 #include <utility>
 
@@ -14,28 +15,44 @@ inline SRWLOCK lock=SRWLOCK_INIT;
 inline CONDITION_VARIABLE ended=CONDITION_VARIABLE_INIT;
 inline int running{};
 inline bool abandoned{};
+inline const wchar_t* names[24]{}; // Of the running ones, for the log. Beyond these they are only counted.
 
-inline void leave() {
+inline size_t enter(const wchar_t* name) {
+    AcquireSRWLockExclusive(&lock);
+    ++running;
+    size_t place=0;
+    while(place<std::size(names)&&names[place])++place;
+    if(place<std::size(names))names[place]=name;
+    ReleaseSRWLockExclusive(&lock);
+    return place;
+}
+inline void leave(size_t place) {
     AcquireSRWLockExclusive(&lock);
     --running;
+    if(place<std::size(names))names[place]=nullptr;
     ReleaseSRWLockExclusive(&lock);
     WakeAllConditionVariable(&ended);
 }
 }
 
-// False when no thread could be started: work was not run, and the caller answers for it.
-template<class Work> [[nodiscard]] bool runInBackground(Work work) {
-    AcquireSRWLockExclusive(&background::lock);
-    ++background::running;
-    ReleaseSRWLockExclusive(&background::lock);
+// False when no thread could be started: work was not run, and the caller answers for it. name is a literal.
+template<class Work> [[nodiscard]] bool runInBackground(const wchar_t* name,Work work) {
+    const auto place=background::enter(name);
     try{
-        std::thread([kept=std::optional<Work>(std::move(work))]() mutable {
+        std::thread([place,kept=std::optional<Work>(std::move(work))]() mutable {
             (*kept)();
             kept.reset(); // What it holds goes before it counts as ended.
-            background::leave();
+            background::leave(place);
         }).detach();
-    }catch(...){background::leave();return false;}
+    }catch(...){background::leave(place);return false;}
     return true;
+}
+inline std::wstring runningInBackground() {
+    std::wstring result;
+    AcquireSRWLockShared(&background::lock);
+    for(const auto* name:background::names)if(name)result+=(result.empty()?L"":L", ")+std::wstring(name);
+    ReleaseSRWLockShared(&background::lock);
+    return result;
 }
 
 // For a thread that was waited for in vain: it may go on for any length of time.

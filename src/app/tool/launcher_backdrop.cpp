@@ -401,7 +401,7 @@ unsigned Backdrop::request(Request request) {
         if (state_->running) return number;
         state_->running = true;
     }
-    if (!runInBackground([state = state_] {
+    if (!runInBackground(L"launcher backdrop", [state = state_] {
             bool apartment = false;
             try {
                 winrt::init_apartment();

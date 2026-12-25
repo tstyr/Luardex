@@ -180,8 +180,8 @@ int endWith(const std::wstring& thread) {
     static const struct Last{~Last(){TerminateProcess(GetCurrentProcess(),99);}} last;
     dx::StartupResources<EndPlatform> resources;
     resources.graphics=1;
-    if(thread==L"stuck")require(dx::runInBackground([]{Sleep(INFINITE);}),"the thread did not start");
-    if(thread==L"short")require(dx::runInBackground([]{Sleep(20);}),"the thread did not start");
+    if(thread==L"stuck")require(dx::runInBackground(L"stuck",[]{Sleep(INFINITE);}),"the thread did not start");
+    if(thread==L"short")require(dx::runInBackground(L"short",[]{Sleep(20);}),"the thread did not start");
     if(thread==L"abandoned"){
         std::jthread late([]{Sleep(INFINITE);});
         dx::abandon(late);
@@ -193,11 +193,13 @@ void backgroundThreads() {
     require(go!=nullptr,"no event");
     require(dx::backgroundEnded(0),"nothing was started, and something is running");
     const std::shared_ptr<int> held=std::make_shared<int>(1); // Captured as a const member, which cannot be moved from.
-    require(dx::runInBackground([held,go]{WaitForSingleObject(go,INFINITE);}),"the thread did not start");
+    require(dx::runInBackground(L"held",[held,go]{WaitForSingleObject(go,INFINITE);})&&
+        dx::runInBackground(L"other",[go]{WaitForSingleObject(go,INFINITE);}),"the threads did not start");
+    require(dx::runningInBackground()==L"held, other","the running threads were not named");
     const auto began=GetTickCount64();
     require(!dx::backgroundEnded(100)&&GetTickCount64()-began>=80,"a running thread was not waited for");
     SetEvent(go);
-    require(dx::backgroundEnded(10000),"a thread that ended still counts");
+    require(dx::backgroundEnded(10000)&&dx::runningInBackground().empty(),"a thread that ended still counts");
     require(held.use_count()==1,"a thread counts as ended before it let go of what it holds");
     CloseHandle(go);
     // As when Windows gives no more threads: the caller is told, and nothing is left to wait for.
@@ -206,7 +208,8 @@ void backgroundThreads() {
         Unstartable(const Unstartable&){throw 1;}
         void operator()(){}
     };
-    require(!dx::runInBackground(Unstartable{}),"a thread that could not start was reported as started");
+    require(!dx::runInBackground(L"none",Unstartable{})&&dx::runningInBackground().empty(),
+        "a thread that could not start was reported as started");
     require(dx::backgroundEnded(0),"a thread that never started is waited for");
     require(childResult(L"end none")==99&&childResult(L"end short")==99,"an ordinary end left static objects behind");
     require(childResult(L"end stuck")==7,"static objects were destroyed under a running thread, or the result changed");

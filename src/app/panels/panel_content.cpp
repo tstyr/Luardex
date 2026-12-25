@@ -23,7 +23,7 @@ void App::requestRadios() {
         {std::lock_guard lock(state.mutex);state.radioReads.fail();}
         log(L"Radio status unavailable");
     };
-    if(!runInBackground([state=async,failed]{
+    if(!runInBackground(L"radios",[state=async,failed]{
         try {
             winrt::init_apartment();
             for(bool more=true;more;){
@@ -137,7 +137,7 @@ void App::audioChanged(HWND ctrl) {
             {std::lock_guard lock(state.mutex);state.brightnessWrites.fail();}
             log(L"Brightness could not be set");
         };
-        if(start&&!runInBackground([state=async,failed]{
+        if(start&&!runInBackground(L"brightness",[state=async,failed]{
             try {
                 for(;;){
                     HMONITOR display{};

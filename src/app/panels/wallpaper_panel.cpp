@@ -59,7 +59,7 @@ void App::watchWallpaper() {
     const std::shared_ptr<void> stop(CreateEventW(nullptr,TRUE,FALSE,nullptr),[](HANDLE event){if(event)CloseHandle(event);});
     if(!stop)return;
     wallPane.stopWatch=stop;
-    if(!runInBackground([owner=bar,area=info.rcMonitor,stop]{
+    if(!runInBackground(L"wallpaper watch",[owner=bar,area=info.rcMonitor,stop]{
         if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
         HKEY key{};
         const auto changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);

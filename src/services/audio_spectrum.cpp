@@ -160,7 +160,7 @@ bool AudioSpectrum::start() {
     auto state=std::make_shared<State>();
     if(!state->wake||!state->ended){log(L"Audio spectrum could not start");return false;}
     // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-    if(!runInBackground([state]{
+    if(!runInBackground(L"audio spectrum",[state]{
         state->read();
         SetEvent(state->ended);
     })){log(L"Audio spectrum could not start");return false;}

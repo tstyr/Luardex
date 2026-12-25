@@ -67,7 +67,7 @@ bool SharpIcons::ask(const std::wstring& target, int side) {
     }
     // The thread keeps the state alive, not this object: a slow answer of the shell may come after the
     // launcher, or the app, has gone.
-    if (!runInBackground([state = state_] {
+    if (!runInBackground(L"launcher icons", [state = state_] {
             // The shell gives its icons only to a thread that has joined COM.
             const bool apartment = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
             {

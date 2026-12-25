@@ -167,7 +167,7 @@ void Thumbnails::request(const std::wstring& path,bool wide){
         if(state_->running)return;
         state_->running=true;
     }
-    if(!runInBackground([state=state_]{
+    if(!runInBackground(L"thumbnails",[state=state_]{
         try{
             winrt::init_apartment();
             for(;;){
