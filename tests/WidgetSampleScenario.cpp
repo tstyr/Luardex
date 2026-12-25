@@ -8,6 +8,7 @@
 #include "../samples/plugins/gpu-monitor/view.h"
 #include "../samples/plugins/system-monitor/view.h"
 #include "../samples/plugins/weather/screen.h"
+#include "../samples/plugins/weather/wake.h"
 #include "plugins/plugin_view.h"
 
 #include <atomic>
@@ -429,13 +430,17 @@ void checkClockSizesAll() {
         }
 }
 
+// What the clock takes for the padding under the parts is that of the application.
+static_assert(clockface::below == dx::widgetPadding);
+
 void checkClockDateAsBefore() {
     const auto says_ = [](int width, int height, const std::wstring& date, const clockface::Options& chosen) {
         return says(hostRead(face(chosen, roomOf(width, height), moment(2026, 12, 25, 14, 5, 9), true, date).view), date);
     };
     // With no city the date stays where the padding under the parts takes it, as it did before.
     require(says_(240, 72, longDate, options()) && says_(240, 80, longDate, options()), "a low clock keeps its date");
-    require(!says_(240, 64, longDate, options()), "where there is room for it");
+    require(says_(240, 69, longDate, options()) && !says_(240, 68, longDate, options()) &&
+        !says_(240, 64, longDate, options()), "from 69 high, where the line is whole");
     require(!says_(240, 80, longDate, options({L"ロンドン"})), "with cities the parts stay in their room");
 
     // A written out date of another language is shown as it was.
@@ -475,8 +480,10 @@ void checkCityOffsets() {
             require(there.has_value(), "the time of a city");
             return there->ahead;
         };
-        if (ahead(moment(2024, 12, 15, 12)) == december && ahead(moment(2024, 7, 15, 12)) == july) continue;
-        std::fprintf(stderr, "failed: the offsets of %ls\n", city);
+        const int inDecember = ahead(moment(2024, 12, 15, 12)), inJuly = ahead(moment(2024, 7, 15, 12));
+        if (inDecember == december && inJuly == july) continue;
+        std::fprintf(stderr, "failed: the offsets of %s: %d and %d, expected %d and %d\n",
+            winrt::to_string(city).c_str(), inDecember, inJuly, december, july);
         std::exit(1);
     }
     require(!clockface::findZone(L"バンクーバー"), "a city whose neighbours' zone is not its own is not listed");
@@ -665,6 +672,7 @@ void checkWeatherDays() {
     weather.fetched = noon;
     weather.days.clear();
     for (int day = 24; day < 31; ++day) weather.days.push_back({L"2026-12-" + std::to_wstring(day), day - 10, 1, 3});
+    weather.updated = L"2026-12-24 12:00"; // A city whose clock is that of this PC.
 
     require(weatherview::nextWake(weather, noon + 60) == noon + 3600, "wakes when the forecast turns old");
     require(weatherview::nextWake(weather, noon + 3600) == noon + 3 * 3600, "then when its hours may be past");
@@ -674,9 +682,7 @@ void checkWeatherDays() {
     failed.stale = true;
     require(weatherview::nextWake(failed, noon + 60) == noon + 3 * 3600, "old already");
     require(!weatherview::nextWake(luardex::Weather{}, noon), "nothing to wait for without a forecast");
-    require(weatherview::daysPassed(noon, midnight - 1) == 0 && weatherview::daysPassed(noon, midnight) == 1 &&
-        weatherview::daysPassed(noon, midnight + 86400) == 2 && weatherview::daysPassed(0, midnight) == 0 &&
-        weatherview::daysPassed(noon, noon - 86400) == 0, "the days that have passed");
+
 
     const auto same = hostRead(weatherview::draw(weather, noon + 3600, {252, 292}, true));
     require(says(same, L"古い値（12:00 取得）") && says(same, L"24(木)"), "old on the same day");
@@ -690,6 +696,85 @@ void checkWeatherDays() {
     require(says(hostRead(weatherview::draw(weather, midnight + 60, roomOf(240, 64), true)), L"12/24 の値") &&
         says(hostRead(weatherview::draw(weather, noon + 3600, roomOf(240, 64), true)), L"古い値"),
         "also where there is no line below");
+}
+
+// Seconds since 1970 of a time in UTC.
+long long utcSeconds(int year, int month, int day, int hour, int minute = 0) {
+    return static_cast<long long>(ticks(moment(year, month, day, hour, minute)) / 10'000'000ull) - 11644473600LL;
+}
+
+// A city that is hours away from the PC. The PC has the zone that is given, so that this holds wherever it runs.
+void checkWeatherAbroad() {
+    const auto tokyo = zone(L"東京"), newYork = zone(L"ニューヨーク");
+    // Received at 13:00 UTC on Thursday 24 December: 08:00 in New York, 22:00 in Tokyo.
+    const long long fetched = utcSeconds(2026, 12, 24, 13);
+    const auto of = [&](const wchar_t* updated) {
+        auto weather = forecast();
+        weather.fetched = fetched;
+        weather.updated = updated; // The reading at the city, 14 minutes old.
+        weather.days.clear();
+        for (int day = 24; day < 31; ++day)
+            weather.days.push_back({L"2026-12-" + std::to_wstring(day), day - 10, 1, 3});
+        return weather;
+    };
+    const auto shown = [](const luardex::Weather& weather, long long now, const DYNAMIC_TIME_ZONE_INFORMATION& pc,
+        luardex::Size room = {252, 292}) { return hostRead(weatherview::draw(weather, now, room, true, &pc)); };
+    const auto low = roomOf(240, 64); // No line below the temperature.
+
+    // A PC in Tokyo showing New York.
+    const auto west = of(L"2026-12-24 07:46");
+    const long long here = utcSeconds(2026, 12, 24, 15), there = utcSeconds(2026, 12, 25, 5);
+    require(weatherview::nextWake(west, fetched + 3600, &tokyo) == here, "wakes when the date of this PC changes");
+    require(says(shown(west, here + 1800, tokyo), L"古い値（12/24 22:00 取得）") &&
+        says(shown(west, here + 1800, tokyo), L"24(木)"), "for the time it shows, while the city keeps its day");
+    require(says(shown(west, here + 1800, tokyo, low), L"古い値") &&
+        !says(shown(west, here + 1800, tokyo, low), L"の値"), "and the values are not called yesterday's");
+    require(weatherview::nextWake(west, utcSeconds(2026, 12, 24, 16), &tokyo) == there, "wakes at midnight there");
+    require(says(shown(west, there - 1, tokyo), L"24(木)"), "until then it is the 24th there");
+    require(!says(shown(west, there, tokyo), L"24(木)") && says(shown(west, there, tokyo), L"25(金)"),
+        "from then that day is over");
+    require(says(shown(west, there, tokyo, roomOf(280, 200)), L"最高 15° / 最低 1°") &&
+        says(shown(west, there, tokyo, low), L"12/24 の値"), "and what is left of it is named by it");
+
+    // A PC in New York showing Tokyo.
+    const auto east = of(L"2026-12-24 21:46");
+    const long long ahead = utcSeconds(2026, 12, 24, 15);
+    require(weatherview::nextWake(east, fetched + 3600, &newYork) == ahead, "wakes at midnight in Tokyo");
+    require(!says(shown(east, ahead, newYork), L"24(木)") && says(shown(east, ahead, newYork), L"25(金)") &&
+        says(shown(east, ahead, newYork), L"古い値（08:00 取得）"), "while this PC is still in the morning");
+    require(says(shown(east, ahead, newYork, low), L"12/24 の値"), "also where there is no line below");
+
+    auto untold = west;
+    untold.updated.clear();
+    require(says(shown(untold, there + 86400, tokyo), L"24(木)"), "no day is left out where the city's date is not told");
+
+    // Summer time begins in New York on 8 March 2026 and ends on 1 November: days of 23 and 25 hours.
+    require(weatherview::nextPcDay(utcSeconds(2026, 3, 8, 5, 30), &newYork) == utcSeconds(2026, 3, 9, 4), "23 hours");
+    require(weatherview::nextPcDay(utcSeconds(2026, 3, 8, 8), &newYork) == utcSeconds(2026, 3, 9, 4), "after the change");
+    require(weatherview::nextPcDay(utcSeconds(2026, 11, 1, 4, 30), &newYork) == utcSeconds(2026, 11, 2, 5), "25 hours");
+}
+
+// The timer the weather wakes by.
+void checkWeatherWake() {
+    std::atomic<int> woken{};
+    weatherview::Wake wake([&] { ++woken; });
+    const auto now = [] {
+        return static_cast<long long>(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+    };
+    const auto reached = [&](int count) {
+        for (int tries = 0; tries < 100 && woken < count; ++tries) Sleep(50);
+        return woken == count;
+    };
+    wake.at(now() - 10);
+    require(reached(1), "a moment that has passed wakes at once");
+    wake.at(now() + 3600);
+    wake.at(now() + 1);
+    require(reached(2), "a new moment takes the place of the old one");
+    wake.at(now() + 1);
+    wake.off();
+    Sleep(2500);
+    require(woken == 2, "nothing wakes after off()");
 }
 
 // The calendar.
@@ -888,6 +973,8 @@ int main() {
     checkGpu();
     checkWeather();
     checkWeatherDays();
+    checkWeatherAbroad();
+    checkWeatherWake();
     checkMonths();
     checkCalendar();
     checkMonthReached();

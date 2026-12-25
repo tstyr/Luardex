@@ -89,34 +89,78 @@ inline std::wstring dayLabel(std::wstring_view date) {
     return std::to_wstring(day) + L"(" + names[weekday] + L")";
 }
 
-// The clock of this PC at a moment given in seconds since 1970.
-inline bool localTime(long long seconds, SYSTEMTIME& out) {
+// The clock of this PC at a moment given in seconds since 1970. zone: another one in its place, for the tests.
+inline bool localTime(long long seconds, SYSTEMTIME& out, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
     if (seconds <= 0 || seconds > 99999999999LL) return false;
     const unsigned long long ticks = static_cast<unsigned long long>(seconds + 11644473600LL) * 10000000ull;
     const FILETIME file{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
     SYSTEMTIME utc{};
-    return FileTimeToSystemTime(&file, &utc) && SystemTimeToTzSpecificLocalTime(nullptr, &utc, &out);
+    if (!FileTimeToSystemTime(&file, &utc)) return false;
+    return zone ? SystemTimeToTzSpecificLocalTimeEx(zone, &utc, &out) != FALSE :
+        SystemTimeToTzSpecificLocalTime(nullptr, &utc, &out) != FALSE;
 }
 
-// How many days have begun on this PC since a forecast was received: that many of its days are over.
-inline int daysPassed(long long fetched, long long now) {
-    const auto day = [](long long seconds) -> std::optional<long long> {
-        SYSTEMTIME time{};
-        FILETIME file{};
-        if (!localTime(seconds, time)) return std::nullopt;
-        time.wHour = time.wMinute = time.wSecond = time.wMilliseconds = 0;
-        if (!SystemTimeToFileTime(&time, &file)) return std::nullopt;
-        const auto ticks = static_cast<unsigned long long>(file.dwHighDateTime) << 32 | file.dwLowDateTime;
-        return static_cast<long long>(ticks / 864000000000ull);
+// How far the clock at the city is ahead of UTC, in seconds: the time the reading was taken on that clock, against
+// the moment it was received. A reading is up to a quarter of an hour old and zones are whole quarters of an hour,
+// so the difference is rounded up to one. Empty where the application did not tell both.
+inline std::optional<long long> cityAhead(const luardex::Weather& weather) {
+    const auto& text = weather.updated; // YYYY-MM-DD HH:MM
+    if (text.size() != 16 || text[4] != L'-' || text[7] != L'-' || text[10] != L' ' || text[13] != L':' ||
+        weather.fetched <= 0 || weather.fetched > 99999999999LL) return std::nullopt;
+    const auto part = [&](size_t at, size_t length) {
+        int value = 0;
+        for (size_t index = at; index < at + length; ++index) {
+            if (text[index] < L'0' || text[index] > L'9') return -1;
+            value = value * 10 + (text[index] - L'0');
+        }
+        return value;
     };
-    const auto then = day(fetched), today = day(now);
-    return then && today ? static_cast<int>(std::clamp<long long>(*today - *then, 0, 1000)) : 0;
+    const int year = part(0, 4), month = part(5, 2), day = part(8, 2), hour = part(11, 2), minute = part(14, 2);
+    if (year < 1970 || month < 1 || day < 1 || hour < 0 || minute < 0) return std::nullopt;
+    const SYSTEMTIME taken{static_cast<WORD>(year), static_cast<WORD>(month), 0, static_cast<WORD>(day),
+        static_cast<WORD>(hour), static_cast<WORD>(minute), 0, 0};
+    FILETIME file{};
+    if (!SystemTimeToFileTime(&taken, &file)) return std::nullopt;
+    const auto ticks = static_cast<unsigned long long>(file.dwHighDateTime) << 32 | file.dwLowDateTime;
+    // Half a minute to spare for a clock of this PC that is a little behind.
+    const long long apart = static_cast<long long>(ticks / 10000000ull) - 11644473600LL - weather.fetched + 870;
+    const long long ahead = (apart >= 0 ? apart : apart - 899) / 900 * 900;
+    if (ahead < -12 * 3600 || ahead > 14 * 3600) return std::nullopt;
+    return ahead;
 }
 
+// The date at the city, as the days of a forecast are written; empty where it is not told.
+inline std::wstring cityDate(const luardex::Weather& weather, long long now) {
+    const auto ahead = cityAhead(weather);
+    if (!ahead || now <= 0 || now > 99999999999LL) return {};
+    const unsigned long long ticks = static_cast<unsigned long long>(now + *ahead + 11644473600LL) * 10000000ull;
+    const FILETIME file{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+    SYSTEMTIME time{};
+    if (!FileTimeToSystemTime(&file, &time)) return {};
+    wchar_t text[16]{};
+    swprintf_s(text, L"%04u-%02u-%02u", time.wYear, time.wMonth, time.wDay);
+    return text;
+}
+
+// The first moment after now at which the date on the clock of this PC is another one; 0 where it cannot be told.
+inline long long nextPcDay(long long now, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
+    SYSTEMTIME time{};
+    if (!localTime(now, time, zone)) return 0;
+    long long midnight = now + 86400 - (time.wHour * 3600 + time.wMinute * 60 + time.wSecond);
+    const auto another = [&](long long at) {
+        SYSTEMTIME there{};
+        return localTime(at, there, zone) && there.wDay != time.wDay;
+    };
+    // A day on which summer time begins or ends has 23 or 25 hours.
+    if (another(midnight - 3600)) midnight -= 3600;
+    else if (!another(midnight)) midnight += 3600;
+    return midnight;
+}
 // When a forecast was received, on the clock of this PC; with the date when that was not today.
-inline std::wstring receivedText(long long fetched, long long now) {
+inline std::wstring receivedText(long long fetched, long long now,
+    const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
     SYSTEMTIME then{}, today{};
-    if (!localTime(fetched, then) || !localTime(now, today)) return {};
+    if (!localTime(fetched, then, zone) || !localTime(now, today, zone)) return {};
     wchar_t text[32]{};
     if (then.wYear == today.wYear && then.wMonth == today.wMonth && then.wDay == today.wDay)
         swprintf_s(text, L"%02u:%02u", then.wHour, then.wMinute);
@@ -131,8 +175,10 @@ inline bool isOld(const luardex::Weather& weather, long long now) {
 }
 
 // The next moment after now at which what is shown changes although nothing is sent: the forecast turns old,
-// the hours it names may be past, or a day begins. In seconds since 1970; 0: nothing will change.
-inline long long nextWake(const luardex::Weather& weather, long long now) {
+// the hours it names may be past, or a day begins, at the city for the days and on this PC for the time the
+// forecast was received. In seconds since 1970; 0: nothing will change.
+inline long long nextWake(const luardex::Weather& weather, long long now,
+    const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
     if (!weather.available || weather.fetched <= 0) return 0;
     long long next = 0;
     const auto consider = [&](long long at) {
@@ -140,16 +186,10 @@ inline long long nextWake(const luardex::Weather& weather, long long now) {
     };
     if (!weather.stale) consider(weather.fetched + oldAfter);
     consider(weather.fetched + hoursPast);
-    if (SYSTEMTIME time{}; localTime(now, time)) {
-        long long midnight = now + 86400 - (time.wHour * 3600 + time.wMinute * 60 + time.wSecond);
-        // A day on which summer time begins or ends has 23 or 25 hours.
-        if (daysPassed(now, midnight - 3600)) midnight -= 3600;
-        else if (!daysPassed(now, midnight)) midnight += 3600;
-        consider(midnight);
-    }
+    if (const auto ahead = cityAhead(weather)) consider(((now + *ahead) / 86400 + 1) * 86400 - *ahead);
+    consider(nextPcDay(now, zone));
     return next;
 }
-
 // The longest of these that fits in the height, as wrapping text under what already takes up `used`.
 inline void addReason(luardex::View& view, const std::vector<std::wstring>& forms, int& used, luardex::Size room) {
     for (const auto& form : forms) {
@@ -164,7 +204,7 @@ inline void addReason(luardex::View& view, const std::vector<std::wstring>& form
 
 // received: nothing has come from the host yet when empty. grid: the host draws grids.
 inline luardex::View draw(const std::optional<luardex::Weather>& received, long long now, luardex::Size room,
-    bool grid) {
+    bool grid, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
     luardex::View view;
     const int width = room.width;
     if (!received || !received->available) {
@@ -195,10 +235,16 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
     head.text(temperature, L"title");
     const int beside = width - gap - std::max(34, textWidth(temperature, 20));
     const bool context = used + gap + labelLine <= room.height;
-    // Values of an earlier day are named by that day.
-    const auto at = old ? receivedText(weather.fetched, now) : std::wstring();
-    const auto space = at.find(L' ');
-    const auto earlier = space == std::wstring::npos ? std::wstring() : at.substr(0, space) + L" の値";
+    // Values of an earlier day are named by that day: the day at the city, or on this PC where that is not told.
+    const auto at = old ? receivedText(weather.fetched, now, zone) : std::wstring();
+    const auto cityToday = cityDate(weather, now);
+    std::wstring earlier;
+    if (old && !cityToday.empty()) {
+        const auto taken = weather.updated.substr(0, 10);
+        if (taken < cityToday)
+            earlier = std::to_wstring(std::stoi(taken.substr(5, 2))) + L"/" +
+                std::to_wstring(std::stoi(taken.substr(8, 2))) + L" の値";
+    } else if (const auto space = at.find(L' '); space != std::wstring::npos) earlier = at.substr(0, space) + L" の値";
     std::vector<std::wstring> words;
     if (old && !context) words = {earlier, L"古い値"}; // No line below to say so.
     if (!condition.empty()) words.insert(words.end(), {condition, shortName(weather.code)});
@@ -238,8 +284,8 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
     const int below = hours ? gap + 3 * cell : 0;
 
     std::vector<const luardex::Weather::Day*> days;
-    for (size_t index = static_cast<size_t>(daysPassed(weather.fetched, now)); index < weather.days.size(); ++index)
-        if (days.size() < 7 && !dayLabel(weather.days[index].date).empty()) days.push_back(&weather.days[index]);
+    for (const auto& day : weather.days) // Those that are over at the city are left out.
+        if (days.size() < 7 && day.date >= cityToday && !dayLabel(day.date).empty()) days.push_back(&day);
     const auto range = [](const luardex::Weather::Day& day) { return degrees(day.high) + L"/" + degrees(day.low); };
     int dayWide = dayColumn;
     for (const auto* day : days) dayWide = std::max(dayWide, textWidth(range(*day), 14) + 1);
