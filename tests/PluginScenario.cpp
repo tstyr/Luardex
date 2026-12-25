@@ -1035,6 +1035,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         shown(only, L"counter")->children.at(1).text == std::to_wstring(std::stoi(last) + 1); }),
         "a press right after a return is not lost");
     manager.setWidgets({});
+    // Gone from what is published first, or the view of before could be taken for one drawn anew below.
+    require(settled([&] { return find(only).widgets.empty(); }), "gone before it is shown again");
     { // The view kept for a widget that left goes with its plugin. Nothing but the manager holds these.
         const auto back = [&] {
             manager.setEnabled({only});
