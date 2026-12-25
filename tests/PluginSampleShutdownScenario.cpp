@@ -13,14 +13,15 @@
 namespace {
 // Why a process ended is not told to its host: its exit code, the most it used and, from a build with
 // AddressSanitizer, the report, which would go to the standard error that the host does not keep.
-std::filesystem::path reports() { return std::filesystem::temp_directory_path()/L"luardex-sample-reports"; }
-void tellWhy(HANDLE process) {
+// They are kept in the build folder of the sample.
+std::filesystem::path reports(const dx::PluginManifest& manifest) { return manifest.folder/L"reports"; }
+void tellWhy(const dx::PluginManifest& manifest,HANDLE process) {
     DWORD code=0;
     PROCESS_MEMORY_COUNTERS memory{sizeof(memory)};
     if(process&&GetExitCodeProcess(process,&code)&&GetProcessMemoryInfo(process,&memory,sizeof(memory)))
         std::fprintf(stderr,"keep: exit code %08lx, %zu MiB at the most\n",code,memory.PeakPagefileUsage>>20);
     std::error_code ignored;
-    for(const auto& report:std::filesystem::directory_iterator(reports(),ignored)){
+    for(const auto& report:std::filesystem::directory_iterator(reports(manifest),ignored)){
         std::ifstream file(report.path());
         std::string line;
         for(int count=0;count<60&&std::getline(file,line);++count)std::fprintf(stderr,"keep: %s\n",line.c_str());
@@ -37,9 +38,10 @@ bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widge
     dx::PluginLimits limits;
     limits.requestMs=5000;
     std::error_code ignored;
-    std::filesystem::remove_all(reports(),ignored);
-    std::filesystem::create_directories(reports(),ignored);
-    SetEnvironmentVariableW(L"ASAN_OPTIONS",(L"log_path="+(reports()/L"asan").wstring()).c_str());
+    std::filesystem::remove_all(reports(manifest),ignored);
+    std::filesystem::create_directories(reports(manifest),ignored);
+    // Quoted: a colon ends an option otherwise, and a program refuses to start with what is left.
+    SetEnvironmentVariableW(L"ASAN_OPTIONS",(L"log_path='"+(reports(manifest)/L"asan").wstring()+L"'").c_str());
     dx::PluginProcess plugin(manifest,limits);
     if(!plugin.start()||!plugin.sendWidgetState(widget,true)){
         std::fprintf(stderr,"keep: not shown (%ls)\n",plugin.error().c_str());
@@ -55,7 +57,7 @@ bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widge
     }
     if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false)){
         std::fprintf(stderr,"keep: no first figure (view %d, %ls)\n",view?1:0,plugin.error().c_str());
-        tellWhy(process);
+        tellWhy(manifest,process);
         return false;
     }
     Sleep(500); // The readings have stopped.
