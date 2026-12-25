@@ -1196,9 +1196,13 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
 
     manager.setSearch(L"");
     manager.setEnabled({bad, crashing, both});
-    require(settled([&] { return find(bad).state == PluginState::running &&
-        find(crashing).state == PluginState::running && find(both).state == PluginState::running; }),
-        "the broken ones start");
+    const bool started = settled([&] { return find(bad).state == PluginState::running &&
+        find(crashing).state == PluginState::running && find(both).state == PluginState::running; });
+    if (!started) for (const auto& each : manager.status()) // It has failed now and then, and the reason is not known.
+        std::fprintf(stderr, "  %s: state %d, code %d, phase [%s], error [%s]\n", winrt::to_string(each.id).c_str(),
+            static_cast<int>(each.state), static_cast<int>(each.code), winrt::to_string(each.phase).c_str(),
+            winrt::to_string(each.error).c_str());
+    require(started, "the broken ones start");
     const auto last = manager.setSearch(L"xy");
     require(settled([&] { return find(bad).state == PluginState::failed &&
         find(crashing).state == PluginState::failed; }), "invalid results and a crash stop only those");
