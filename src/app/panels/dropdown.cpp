@@ -58,7 +58,7 @@ void App::layoutDropdown() {
     SIZE size{};
     switch(panel){
     case Panel::media:size={406,203};break;
-    case Panel::notice:size={466,shownNoticeMode==NoticeMode::list?383:238};break;
+    case Panel::notice:size=noticePane.window?noticePanelSize():SIZE{430,238};break;
     case Panel::control:
         size=controlOverview()?controlCenterSize():mixerPage()?mixerPanelSize():listPage()?listPanelSize():SIZE{430,340};
         break;
@@ -87,7 +87,7 @@ void App::layoutDropdown() {
     if(!EqualRect(&old,&intended)){
         SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
     }
-    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||panel==Panel::wallpaper||mixerPage()||listPage()){
+    if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||panel==Panel::wallpaper||mixerPage()||listPage()||noticePane.window){
         moveDropdownContent(0);
         dropdownVisual.restingControls.clear();
     }
@@ -109,6 +109,7 @@ void App::layoutDropdown() {
     if(mixerPage())layoutMixerPanel(w,h);
     if(panel==Panel::wallpaper)layoutWallpaperPanel(w,h);
     if(listPage())layoutListPanel(w,h);
+    if(noticePane.window)layoutNoticePanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
         ui::clipSurface(dropdown,w,h,radius);
@@ -152,7 +153,7 @@ void App::presentDropdown(DropdownPose pose,ui::CapsuleFrameSample* sample) {
     const BYTE previous=dropdownAlpha(),previousContent=contentAlpha(dropdownGlass);
     const bool visible=IsWindowVisible(dropdown)!=FALSE;
     const int oldOffset=static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
-    if(controlOverview()||mixerPage()||listPage()||panel==Panel::wallpaper)pose.contentOffset=0; // Keep the controls aligned with their plates.
+    if(controlOverview()||mixerPage()||listPage()||noticePane.window||panel==Panel::wallpaper)pose.contentOffset=0; // Keep the controls aligned with their plates.
     dropdownVisual.pose=pose;
     const BYTE alpha=dropdownAlpha();
     if(!alpha){
@@ -284,6 +285,7 @@ void App::changePanel(bool changingTab) {
         SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
     }
     if(panel==Panel::plugin)SetWindowTextW(dropdown,(L"Luardex "+pluginPanel.name).c_str());
+    if(panel==Panel::notice)noticeFreshAfter=noticeSeen; // What came since the panel was open the last time is new.
     if(panel==Panel::notice&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     if(panel==Panel::media)SetTimer(bar,mediaTimer,230,nullptr);
     else KillTimer(bar,mediaTimer);
