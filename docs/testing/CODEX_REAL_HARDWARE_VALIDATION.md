@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `b40f2cb`（2026-12-25。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `58228e4`（2026-12-26。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -45,7 +45,7 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 | Wi-Fi と Bluetooth のアダプター、Bluetooth 機器 | HW-E04、HW-E05 |
 | タッチパッド、タッチ画面 | HW-C02、HW-G03 |
 | 実際のゲーム 1 本 | HW-F03 |
-| Spotify、Apple Music などの再生アプリ | HW-E01 |
+| Spotify、Apple Music などの再生アプリ | HW-E01、HW-W07 |
 | Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake 4.2 以上、Ninja | HW-U01、HW-U03 |
 
 ### 版の入手
@@ -1221,12 +1221,12 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-U03 インストーラー、更新、修復、戻す
 
-- **関連**: [#253](https://github.com/tstyr/Luardex/issues/253)、PR 255、275（`dce0082`）、289、293（`8bb70d1`）、324、325（`77bdea0`）、326（`6e15fbc`）、335（`867410c`）、[配布と更新](../distribution.md)
+- **関連**: [#253](https://github.com/tstyr/Luardex/issues/253)、PR 255、275（`dce0082`）、289、293（`8bb70d1`）、324、325（`77bdea0`）、326（`6e15fbc`）、335（`867410c`）、438（`58228e4`、取り消し）、[配布と更新](../distribution.md)
 - **目的**: 導入、修復、更新、自動で戻る動作、削除が、Windows 11 で利用者の設定を失わずに動くことを確かめる。
 - **これまで**: CTest（`setup-install`、`update-engine` ほか）、CI の導入・起動・削除、Windows Server 2025 での画面からのロールバック。275 は、Windows 11 で未確認のまま取り込むことを所有者が決めた。
 - **未確認**: Windows 11 のすべて。**本番の署名鍵がまだないため、公開の更新元からの実際の更新は確かめられない。** 鍵を作る、公開のビルドに試験の鍵を入れる、署名の検査を外す、のどれも行わない。
 - **機材・権限**: 開発プロファイルだけ。HW-U01 の Release ビルド。`Test-Distribution.ps1` は、配布物の中身を手元のビルドと照合するので、CI の `distribution-x64-<コミット>` には使えない。CI のものは 1)〜4) の手の操作に使ってよい。
-- **操作**（操作）: 0) 4) の「設定を消す」は、開発プロファイルのフォルダーを丸ごと消す。始める前に、証跡を保存し、フォルダーを別名へ移す。全部終わったら戻す。1) `--dev-profile` で導入し、スタート メニュー、自動起動、「インストールされているアプリ」を見る。2) 起動し、もう一度実行して「修復」。3) 版のフォルダーの `Luardex.exe` を別名にしてから、起動用の `Luardex.exe` を開き、修復の案内を見る。4) 削除する（設定を残す、消すの両方）。5) 更新と戻す動作は CTest を対話デスクトップで通す。画面からの更新は、鍵が用意されるまで「実行できない」。
+- **操作**（操作）: 0) 4) の「設定を消す」は、開発プロファイルのフォルダーを丸ごと消す。始める前に、証跡を保存し、フォルダーを別名へ移す。全部終わったら戻す。1) `--dev-profile` で導入し、スタート メニュー、自動起動、「インストールされているアプリ」を見る。2) 起動し、もう一度実行して「修復」。3) 版のフォルダーの `Luardex.exe` を別名にしてから、起動用の `Luardex.exe` を開き、修復の案内を見る。4) 削除する（設定を残す、消すの両方）。5) 更新と戻す動作は CTest を対話デスクトップで通す。画面からの更新は、鍵が用意されるまで「実行できない」。用意できたら、低速に制限した回線でダウンロードを始めて「取り消し」を押し、1 秒ほどで「新しい版があります」に戻るかも見る（何も届かない間は 20 秒ほどかかることがある）。
 - **コマンド**:
 
   ```powershell
@@ -1260,6 +1260,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W04 | 落ちたプラグインの自動再開と起動時の保護 | [#402](https://github.com/tstyr/Luardex/issues/402) | 取り込み済み（`6a03829`） |
 | HW-W05 | ファイル検索のウィジェット（Everything と Windows Search） | [#406](https://github.com/tstyr/Luardex/issues/406) | 取り込み済み（`f3ed750`） |
 | HW-W06 | 隠れたウィジェットの停止、節約、天気の共有 | [#403](https://github.com/tstyr/Luardex/issues/403) | 取り込み済み（`b40f2cb`） |
+| HW-W07 | 音楽のウィジェット（ジャケット、位置、シーク、歌詞） | [#405](https://github.com/tstyr/Luardex/issues/405) | 取り込み済み（`bcde607`） |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1431,6 +1432,29 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。ロックとスリープの後は S2。
 - **再検証**: V1、HW-W01、CTest `window-events`、`plugin-host`。
 
+### HW-W07 音楽のウィジェット
+
+- **関連**: [#405](https://github.com/tstyr/Luardex/issues/405)、PR 426（`bcde607`）
+- **目的**: 実際の音楽アプリで、曲、ジャケット、位置、操作、手元の歌詞が合い、止まっている間は負荷がないことを確かめる。
+- **これまで**: 歌詞の解析、時刻、配置は CTest `music-sample`。偽の再生元（PC-W）で、曲の切り替え、シーク、応答しない歌詞のフォルダー、終了を確かめた。PC-W の画面（2026-12-26、偽の再生元、150%）で、操作、シーク、全画面からの復帰、歌詞の進み、明暗、7 種類の大きさに合格した。曲が替わった直後は、画像だけ先に替わり、前の曲名が最大 965 ms 残った（[#437](https://github.com/tstyr/Luardex/issues/437)）。
+- **未確認**: Windows 11 のすべて。**実際の音楽アプリとブラウザーでは一度も確かめていない。** 生放送、同じ長さの曲が続くときのシーク。
+- **機材・権限**: 利用者がすでに使っている音楽アプリとブラウザー。この検証のために入れない。歌詞は自分で書いた短い `.lrc` を使う。
+- **操作**（操作＋目視）: 1) アプリごとに、再生、一時停止、前後、シークをする。2) 大・中・小と明暗で見る。3) 窓の最大化と復元を 10 回。途中で曲も替え、戻った直後にボタンを押す。4) 歌詞のフォルダーを選び、同じ名前の `.lrc` で行の進みを見る。次に、存在しないホストの共有を指定して曲を替える。5) アプリを 2 つ再生し、片方を終える。6) 再生中にプラグインを無効にする。7) 再生中、一時停止中、隠れた状態で 60 秒ずつ測る。
+- **コマンド**:
+
+  ```powershell
+  $from = Get-Date
+  Read-LuardexLog -After $from | Select-String '試験の曲名' -SimpleMatch     # 何も出ないこと
+  Measure-LuardexIdle -Seconds 60
+  ```
+
+- **期待**: 曲名、演者、ジャケットが一致し、位置の差は 2 秒以内。操作は選ばれているアプリに届く。戻ると新しい曲名になる。曲が替わった直後の約 1 秒は、前の曲名が残ることがある（#437。長さを記録する）。応答しない共有でも、曲名と操作は 1 秒以内に反映される。
+- **合否**: 合格 = アプリごとに 1) が 3/3 で、一時停止中と隠れた状態の平均が 0.1% 以下。不合格 = 別のアプリが動く、古い曲名や歌詞が 2 秒を超えて残る、固まる、ログに曲名が残る。
+- **証跡**: E1、E4。E2 と E3 は、著作物の画像を避け、合成の曲か、ジャケットを伏せたものだけ。
+- **復旧**: 歌詞のフォルダーの設定を消し、プラグインを無効にする。R5。
+- **再現性**: S1。
+- **再検証**: V1、HW-W06、CTest `music-sample`。
+
 ## 7. 過去の合格の扱い
 
 [要求・検証台帳](../requirements.md)の F01〜F20 のうち、F08 を除く 19 件には Windows 11 の記録があります。ただし、大半は alpha.2〜alpha.4（2026-12-16〜17、26300、150%、120 Hz、1 画面）と 2026-12-22 のもので、その後に作り直されています。**いまの版の合格としては使えません。**
@@ -1487,6 +1511,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
 | [#399](https://github.com/tstyr/Luardex/issues/399) プラグインの画面の部品 | W02 | [#402](https://github.com/tstyr/Luardex/issues/402) 自動再開と保護 | W04 |
 | [#403](https://github.com/tstyr/Luardex/issues/403) 隠れたウィジェット | W06 | [#406](https://github.com/tstyr/Luardex/issues/406) ファイル検索 | W05 |
+| [#405](https://github.com/tstyr/Luardex/issues/405) 音楽 | W07 | [#436](https://github.com/tstyr/Luardex/issues/436) 更新の取り消し | U03（配布元からの更新ができるまで実行できない） |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
