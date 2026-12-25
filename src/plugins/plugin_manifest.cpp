@@ -195,6 +195,11 @@ std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginH
     return missing.empty()?std::wstring{}:L"この版の Luardex にない機能が必要です: "+missing;
 }
 
+std::span<const std::wstring_view> pluginContributions() {
+    static constexpr std::wstring_view names[]{L"topbar",L"widget",L"panel",L"search"};
+    return names;
+}
+
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host) {
     const auto has=[&](const wchar_t* feature){
         return std::find(host.features.begin(),host.features.end(),feature)!=host.features.end();
@@ -265,7 +270,8 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }
         manifest.needs=featureNames(object,L"requires");
-        manifest.contributes=choices(object,L"contributes",{L"topbar",L"widget",L"panel",L"search"});
+        manifest.contributes=choices(object,L"contributes",
+            {pluginContributions().begin(),pluginContributions().end()});
         // A panel is opened from a button of the plugin on the top bar.
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
         manifest.widgets=widgetList(object);
