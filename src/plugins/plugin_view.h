@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <map>
 #include "plugins/plugin_protocol.h"
 
 // A view a plugin describes and the host draws: the tree, its checks and where each part goes. Nothing here
@@ -7,8 +8,8 @@
 namespace dx {
 enum class ViewType {
     column,row,group,card,            // Hold other parts.
-    text,label,number,icon,badge,separator,spacer,progress,
-    button,toggle,slider,list         // Take input.
+    text,label,number,icon,badge,separator,spacer,progress,image,grid,chart,
+    button,toggle,slider,list,field   // Take input.
 };
 enum class ViewStyle { body,strong,title };
 enum class ViewTone { neutral,accent,warning,danger };
@@ -18,12 +19,18 @@ struct ViewEntry {                    // One row of a list.
     wchar_t glyph{};
     bool operator==(const ViewEntry&) const=default;
 };
+struct ViewCell {                     // One cell of a grid.
+    std::wstring text;                // May be empty.
+    ViewTone tone{ViewTone::neutral};
+    bool strong{};
+    bool operator==(const ViewCell&) const=default;
+};
 struct ViewNode {
     ViewType type{ViewType::column};
     std::wstring id;                  // Parts that take input.
     std::wstring text;                // Text, caption or title; the unit of a number.
     wchar_t glyph{};                  // icon and, optionally, button.
-    double value{},minimum{},maximum{1},step{};
+    double value{},minimum{},maximum{1},step{}; // image: value is its side; chart: its height; both in DIP.
     bool on{},disabled{};
     ViewStyle style{ViewStyle::body};
     ViewTone tone{ViewTone::neutral};
@@ -31,6 +38,11 @@ struct ViewNode {
     std::wstring selected;            // list: the id of the chosen row, or empty.
     std::vector<ViewEntry> entries;
     std::vector<ViewNode> children;
+    std::wstring typed,hint;          // field: what it holds, and what it shows while that is empty.
+    bool live{};                      // field: the text is sent while it is typed, too.
+    int columns{};
+    std::vector<ViewCell> cells;
+    std::vector<double> points;       // chart: from 0 to 1, the oldest first.
     bool operator==(const ViewNode&) const=default;
 };
 
@@ -48,6 +60,7 @@ struct ViewMetrics {
     int listRows{6};                  // A longer list scrolls inside its own box.
     // Natural size of a text, label, number, icon, badge, button or toggle, at most `width` wide.
     std::function<SIZE(const ViewNode& node,int width)> measure;
+    int cell{24};                     // Height of a row of a grid.
 };
 struct ViewPlacement {
     const ViewNode* node{};           // Points into the tree that was laid out.
@@ -62,6 +75,29 @@ ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& me
 const ViewNode* viewPart(const ViewNode& root,std::wstring_view id);
 // The part under the point that takes input and is not disabled, or null.
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point);
+
+// What the user has typed in a field and not entered yet, by the id of the field. given is what the plugin had last
+// put there.
+struct ViewDraft { std::wstring text,given; };
+using ViewDrafts=std::map<std::wstring,ViewDraft>;
+void typeInField(ViewNode& field,ViewDrafts& drafts,std::wstring text); // The user changed what it holds.
+// Puts the drafts into a view that the plugin has just drawn, so that a redraw does not take away what is being
+// typed. A draft ends when its field is gone, or when the plugin puts another value there than before, as to clear
+// it or to offer something to edit; not while the user is typing in it, which typing names.
+void keepViewDrafts(ViewNode& root,ViewDrafts& drafts,std::wstring_view typing);
+// The same for a view that takes the place of the one shown. False when both look alike. The drafts have then still
+// learned what the plugin put there, which may be the very text that was typed.
+bool refreshView(const ViewNode& shown,ViewNode& next,ViewDrafts& drafts,std::wstring_view typing);
+
+// The room for the parts of a widget whose place is this large, both in DIP.
+inline constexpr int widgetPadding=14;
+struct WidgetRoom {
+    int width{},height{};
+    bool operator==(const WidgetRoom&) const=default;
+};
+constexpr WidgetRoom widgetPartsRoom(int width,int height) {
+    return {std::max(0,width-2*widgetPadding),std::max(0,height-2*widgetPadding)};
+}
 
 // A slider offers its minimum, every whole step from it and its maximum.
 int viewSliderCount(const ViewNode& slider);                  // The last position.

@@ -9,15 +9,17 @@ bool viewContainer(ViewType type) {
     return type==ViewType::column||type==ViewType::row||type==ViewType::group||type==ViewType::card;
 }
 bool viewInteractive(ViewType type) {
-    return type==ViewType::button||type==ViewType::toggle||type==ViewType::slider||type==ViewType::list;
+    return type==ViewType::button||type==ViewType::toggle||type==ViewType::slider||type==ViewType::list||
+        type==ViewType::field;
 }
 
 namespace {
 struct Refused { std::wstring reason; };
 [[noreturn]] void refuse(std::wstring reason) { throw Refused{std::move(reason)}; }
 
-// A text key. Empty when absent and not required; wrong type, length or control characters refuse the view.
-std::wstring textField(const JsonObject& object,const wchar_t* key,size_t limit,bool required) {
+// A text key. Empty when absent and not required; wrong type, length or control characters refuse the view, and
+// so does an empty text unless blank allows it.
+std::wstring textField(const JsonObject& object,const wchar_t* key,size_t limit,bool required,bool blank=false) {
     if(!object.HasKey(key)){
         if(required)refuse(std::wstring(L"a part is missing ")+key);
         return {};
@@ -25,7 +27,7 @@ std::wstring textField(const JsonObject& object,const wchar_t* key,size_t limit,
     const auto value=object.GetNamedValue(key);
     if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not text: ")+key);
     std::wstring result{value.GetString()};
-    if(!wire::itemText(result,limit))refuse(std::wstring(L"invalid text: ")+key);
+    if(!(blank?wire::plainText(result,limit):wire::itemText(result,limit)))refuse(std::wstring(L"invalid text: ")+key);
     return result;
 }
 std::wstring idField(const JsonObject& object,const wchar_t* key) {
@@ -44,6 +46,13 @@ double numberField(const JsonObject& object,const wchar_t* key,std::optional<dou
     if(!std::isfinite(result)||std::abs(result)>wire::viewMagnitude)refuse(std::wstring(L"number out of range: ")+key);
     return result;
 }
+// A whole number of a size, a count or a height.
+int wholeField(const JsonObject& object,const wchar_t* key,int low,int high,std::optional<int> fallback={}) {
+    if(fallback&&!object.HasKey(key))return *fallback;
+    const double result=numberField(object,key);
+    if(!wire::integral(result,low,high))refuse(std::wstring(L"number out of range: ")+key);
+    return static_cast<int>(result);
+}
 bool flagField(const JsonObject& object,const wchar_t* key,std::optional<bool> fallback={}) {
     if(!object.HasKey(key)){
         if(!fallback)refuse(std::wstring(L"a part is missing ")+key);
@@ -59,6 +68,14 @@ wchar_t glyphField(const JsonObject& object,bool required) {
     if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid icon glyph");
     return glyph[0];
 }
+ViewTone toneField(const JsonObject& object) {
+    const auto tone=textField(object,L"tone",wire::unitUnits,false);
+    if(tone==L"accent")return ViewTone::accent;
+    if(tone==L"warning")return ViewTone::warning;
+    if(tone==L"danger")return ViewTone::danger;
+    if(!tone.empty()&&tone!=L"neutral")refuse(L"invalid tone");
+    return ViewTone::neutral;
+}
 JsonArray arrayField(const JsonObject& object,const wchar_t* key) {
     if(!object.HasKey(key)||object.GetNamedValue(key).ValueType()!=JsonValueType::Array)
         refuse(std::wstring(L"not a list: ")+key);
@@ -71,7 +88,7 @@ JsonObject objectValue(const IJsonValue& value) {
 
 struct Reader {
     std::set<std::wstring> ids;
-    size_t nodes{},entries{};
+    size_t nodes{},entries{},cells{},images{};
 
     ViewNode node(const JsonObject& object,int depth) {
         if(depth>wire::viewDepth)refuse(L"the view is nested too deeply");
@@ -81,7 +98,8 @@ struct Reader {
             {L"text",ViewType::text},{L"label",ViewType::label},{L"number",ViewType::number},{L"icon",ViewType::icon},
             {L"badge",ViewType::badge},{L"separator",ViewType::separator},{L"spacer",ViewType::spacer},
             {L"progress",ViewType::progress},{L"button",ViewType::button},{L"toggle",ViewType::toggle},
-            {L"slider",ViewType::slider},{L"list",ViewType::list}};
+            {L"slider",ViewType::slider},{L"list",ViewType::list},{L"image",ViewType::image},
+            {L"field",ViewType::field},{L"grid",ViewType::grid},{L"chart",ViewType::chart}};
         const auto name=textField(object,L"type",wire::labelUnits,true);
         const auto found=std::find_if(std::begin(types),std::end(types),[&](const auto& t){return t.first==name;});
         if(found==std::end(types))refuse(L"unknown view type: "+name);
@@ -117,15 +135,10 @@ struct Reader {
             result.glyph=glyphField(object,true);
             result.text=textField(object,L"label",wire::labelUnits,false); // For screen readers; an icon without it is decoration.
             break;
-        case ViewType::badge: {
+        case ViewType::badge:
             result.text=textField(object,L"text",wire::labelUnits,true);
-            const auto tone=textField(object,L"tone",wire::unitUnits,false);
-            if(tone==L"accent")result.tone=ViewTone::accent;
-            else if(tone==L"warning")result.tone=ViewTone::warning;
-            else if(tone==L"danger")result.tone=ViewTone::danger;
-            else if(!tone.empty()&&tone!=L"neutral")refuse(L"invalid tone");
+            result.tone=toneField(object);
             break;
-        }
         case ViewType::separator:
             break;
         case ViewType::spacer:
@@ -172,9 +185,44 @@ struct Reader {
             if(!result.selected.empty()&&!rows.contains(result.selected))refuse(L"the chosen row is not in the list");
             break;
         }
+        case ViewType::image: {
+            if(++images>wire::viewImages)refuse(L"too many images");
+            const auto source=textField(object,L"source",wire::labelUnits,true);
+            if(source!=wire::artworkSource)refuse(L"unknown image source: "+source);
+            result.value=wholeField(object,L"size",wire::imageLow,wire::imageHigh,wire::imageSize);
+            result.text=textField(object,L"label",wire::labelUnits,false); // As with an icon.
+            break;
+        }
+        case ViewType::field:
+            result.text=textField(object,L"label",wire::labelUnits,true);
+            result.typed=textField(object,L"value",wire::fieldUnits,false,true);
+            result.hint=textField(object,L"placeholder",wire::placeholderUnits,false);
+            result.live=flagField(object,L"live",false);
+            break;
+        case ViewType::grid:
+            result.columns=wholeField(object,L"columns",1,static_cast<int>(wire::gridColumns));
+            for(const auto& value:arrayField(object,L"cells")){
+                if(result.cells.size()>=wire::gridCells||++cells>wire::viewCells)refuse(L"too many grid cells");
+                const auto cell=objectValue(value);
+                result.cells.push_back({textField(cell,L"text",wire::labelUnits,true,true),toneField(cell),
+                    flagField(cell,L"strong",false)});
+            }
+            break;
+        case ViewType::chart:
+            for(const auto& value:arrayField(object,L"values")){
+                if(result.points.size()>=wire::chartMost)refuse(L"too many chart values");
+                if(value.ValueType()!=JsonValueType::Number)refuse(L"a chart value is not a number");
+                const double point=value.GetNumber();
+                if(!(point>=0&&point<=1))refuse(L"a chart value is not between 0 and 1");
+                result.points.push_back(point);
+            }
+            if(result.points.size()<wire::chartLeast)refuse(L"too few chart values");
+            result.text=textField(object,L"label",wire::labelUnits,false);
+            result.value=wholeField(object,L"height",wire::chartLow,wire::chartHigh,wire::chartHeight);
+            break;
         }
         if(object.HasKey(L"color")&&(result.type==ViewType::text||result.type==ViewType::icon||
-            result.type==ViewType::number)){
+            result.type==ViewType::number||result.type==ViewType::chart)){
             result.color=wire::color(textField(object,L"color",7,true));
             if(!result.color)refuse(L"invalid color");
         }
@@ -197,6 +245,7 @@ struct Arranger {
         return type==ViewType::icon||type==ViewType::badge||type==ViewType::number||type==ViewType::button||
             type==ViewType::label;
     }
+    int pixels(double dip) const {return MulDiv(static_cast<int>(dip),metrics.dpi,96);}
     // Places the node and returns its height.
     int place(const ViewNode& node,int x,int y,int width,bool inRow) {
         const auto index=layout.parts.size();
@@ -229,7 +278,16 @@ struct Arranger {
             break;
         }
         case ViewType::separator: height=metrics.separator; break;
-        case ViewType::spacer: height=inRow?0:MulDiv(static_cast<int>(node.value),metrics.dpi,96); break;
+        case ViewType::spacer: height=inRow?0:pixels(node.value); break;
+        case ViewType::image: // A square, smaller where its place is narrower.
+            height=std::min(pixels(node.value),width);
+            layout.parts[index].box.right=x+height;
+            break;
+        case ViewType::field: height=metrics.caption+metrics.control; break;
+        case ViewType::grid:
+            height=static_cast<int>((node.cells.size()+node.columns-1)/node.columns)*metrics.cell;
+            break;
+        case ViewType::chart: height=(node.text.empty()?0:metrics.caption)+pixels(node.value); break;
         case ViewType::progress: height=(node.text.empty()?0:metrics.caption)+metrics.progress; break;
         case ViewType::slider: height=metrics.caption+metrics.slider; break;
         case ViewType::list: {
@@ -256,7 +314,7 @@ struct Arranger {
         int taken=metrics.gap*(count-1),sharing=0;
         for(size_t i=0;i<node.children.size();++i){
             const auto& child=node.children[i];
-            if(child.type==ViewType::spacer)widths[i]=MulDiv(static_cast<int>(child.value),metrics.dpi,96);
+            if(child.type==ViewType::spacer||child.type==ViewType::image)widths[i]=pixels(child.value);
             else if(child.type==ViewType::separator)widths[i]=metrics.separator;
             else if(keepsWidth(child.type))widths[i]=natural(child,width).cx;
             else{++sharing;continue;}
@@ -318,6 +376,25 @@ const ViewNode* viewPart(const ViewNode& root,std::wstring_view id) {
     for(const auto& child:root.children)
         if(const auto* found=viewPart(child,id))return found;
     return nullptr;
+}
+
+void typeInField(ViewNode& field,ViewDrafts& drafts,std::wstring text) {
+    drafts.try_emplace(field.id,ViewDraft{{},field.typed}).first->second.text=text;
+    field.typed=std::move(text);
+}
+void keepViewDrafts(ViewNode& root,ViewDrafts& drafts,std::wstring_view typing) {
+    std::erase_if(drafts,[&](auto& entry){
+        auto& [id,draft]=entry;
+        auto* part=const_cast<ViewNode*>(viewPart(root,id)); // The tree is the caller's to change.
+        if(!part||part->type!=ViewType::field||(part->typed!=draft.given&&id!=typing))return true;
+        draft.given=std::exchange(part->typed,draft.text);
+        return false;
+    });
+}
+
+bool refreshView(const ViewNode& shown,ViewNode& next,ViewDrafts& drafts,std::wstring_view typing) {
+    keepViewDrafts(next,drafts,typing);
+    return next!=shown;
 }
 
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point) {

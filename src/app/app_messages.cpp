@@ -48,6 +48,7 @@ void App::serviceChanged(WPARAM reason) {
     if(artChanged){
         const auto oldTint=albumTint;
         loadArtwork();
+        viewArtworkChanged();
         if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
     }
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
@@ -221,7 +222,7 @@ void App::timer(UINT_PTR id) {
             const bool menu=GetGUIThreadInfo(GetCurrentThreadId(),&gui)&&(gui.flags&GUI_INMENUMODE);
             if(now>dismissAfter&&(left||pressed)&&!menu&&!GetCapture()){
                 RECT bounds{};GetWindowRect(bar,&bounds);
-                if((left||!PtInRect(&bounds,mouse)&&!overDropdown(mouse))&&IsWindowEnabled(dropdown))
+                if((left||!PtInRect(&bounds,mouse)&&!overDropdown(mouse)&&!pressedInputMethod(mouse))&&IsWindowEnabled(dropdown))
                     setPanel(Panel::closed);
             }
         }

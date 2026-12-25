@@ -54,6 +54,7 @@ void App::startWidgetArrange() {
     widgetToolbar=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,toolbarClass,L"ウィジェットの配置",WS_POPUP,
         0,0,0,0,nullptr,nullptr,instance(),this);
     if(!widgetToolbar){log(L"Widget toolbar could not be created");return;}
+    closeWidgetField();
     for(const auto& [id,caption]:arrangeButtons){
         const auto handle=button(widgetToolbar,caption,id,0,0,0);
         if(handle)SendMessageW(handle,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);

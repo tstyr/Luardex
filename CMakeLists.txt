@@ -48,7 +48,7 @@ add_executable(DesktopExtension WIN32
   src/graphics/crossfade.cpp src/graphics/motion_stage.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
   src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
-  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
+  src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_field.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp
   src/plugins/plugin_package.cpp src/plugins/plugin_package_work.cpp src/app/tool/plugin_packages.cpp
   src/app/debug/plugin_view_window.cpp
   src/app/debug/debug_menu.cpp src/app/debug/animation_window.cpp src/app/debug/components_window.cpp src/app/debug/appearance_window.cpp
