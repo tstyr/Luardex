@@ -1,0 +1,3 @@
+# Ids of signing keys that clients must no longer trust, one a line. Build-Registry.ps1 writes every one of them
+# into every list. A key that was revoked once is never removed from here: a PC that missed a list learns of it
+# from a later one. Key ids only; nothing secret belongs in this file. docs/plugin-registry.md says more.

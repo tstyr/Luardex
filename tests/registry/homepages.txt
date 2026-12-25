@@ -1,0 +1,33 @@
+# One rule for homepage, checked by Build-Registry.ps1, the page and the application: "ok" or "no", a space, the URL.
+ok https://example.com
+ok https://example.com/
+ok https://a-b.example.co.jp/x_(1)/y
+ok https://example.com/path?q=1&r=%20#part
+ok https://a/~user!$'*+,;=:@
+ok https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+no https://example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+no http://example.com
+no HTTPS://example.com
+no javascript:alert(1)
+no data:text/html,x
+no https://
+no https:///path
+no https://user@example.com
+no https://github.com@example.com/
+no https://example.com:8080
+no https://example.com?q=1
+no https://example.com#part
+no https://-example.com
+no https://example.com-
+no https://.example.com
+no https://example.com.
+no https://exa_mple.com
+no https://example.com/a b
+no https://example.com/<b>
+no https://example.com/"quote
+no https://example.com/\back
+no https://example.com/{x}
+no //example.com
+no  https://example.com
+no https://例.jp
+no https://example.com/日
