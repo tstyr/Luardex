@@ -609,7 +609,7 @@ if(BUILD_TESTING)
     add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()
   add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
-  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
+  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90 RESOURCE_LOCK "notes-data;todo-data")
   # The file search sample: what it computes, and its two ways of searching against stand-ins.
   add_executable(FileSearchScenario tests/FileSearchScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)

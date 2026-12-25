@@ -55,11 +55,14 @@ if(BUILD_TESTING AND TARGET LuardexPluginTool)
 endif()
 
 # The scripts of these two write what they type into "data" beside the built program, so each starts from nothing.
+# The tests of one folder start the same program over that data, so they are not run at the same time.
 foreach(kept_sample notes todo)
   if(TEST plugin-sample-${kept_sample}-script)
     add_test(NAME plugin-sample-${kept_sample}-clean COMMAND ${CMAKE_COMMAND} -E rm -rf
       "${CMAKE_CURRENT_BINARY_DIR}/${kept_sample}/$<CONFIG>/data")
     set_tests_properties(plugin-sample-${kept_sample}-clean PROPERTIES FIXTURES_SETUP ${kept_sample}-data)
     set_tests_properties(plugin-sample-${kept_sample}-script PROPERTIES FIXTURES_REQUIRED ${kept_sample}-data)
+    set_tests_properties(plugin-sample-${kept_sample} plugin-sample-${kept_sample}-clean
+      plugin-sample-${kept_sample}-script PROPERTIES RESOURCE_LOCK ${kept_sample}-data)
   endif()
 endforeach()

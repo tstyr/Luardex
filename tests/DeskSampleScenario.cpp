@@ -326,6 +326,16 @@ void checkNotes(const fs::path& root) {
         require(bytesOf(one / L"note.json").find("not yet") != std::string::npos, "saved after all");
         require(!says(hostRead(memo.widget(L"note", {252, 248})), L"保存できませんでした"), "and no longer said");
     }
+    // Two full sheets in three bytes a letter are still one view the host takes.
+    {
+        notes::Notes memo(fresh(root, L"notes-panel"));
+        for (const auto* sheet : {L"note", L"note2"})
+            for (size_t line = 0; line < notes::lineCount; ++line)
+                require(memo.use(typed(std::wstring(sheet) + L"." + std::to_wstring(line), std::wstring(128, L'\u3042'))),
+                    "written from the panel");
+        const auto view = hostRead(memo.panel());
+        require(countOf(view, dx::ViewType::field) == 2 * notes::lineCount, "the panel has every line");
+    }
 }
 
 std::vector<std::wstring> titlesOf(const dx::ViewNode& view, std::wstring_view id) {
@@ -418,6 +428,9 @@ void checkTodo(const fs::path& root) {
         view = hostRead(lists.widget(L"list", room));
         require(part(view, L"list.add")->typed == L"one too many" && says(view, L"これ以上は加えられません"),
             "kept, with the reason");
+        require(says(hostRead(lists.widget(L"list", {92, 20})), L"満杯"), "in a few letters where the sentence cannot fit");
+        for (int height = 20; height <= 452; ++height)
+            fits(hostRead(lists.widget(L"list", {92, height})), {92, height}, "with the reason as well");
         require(lists.use(pressed(L"list.items", L"list", L"i2")) && lists.use(pressed(L"list.remove", L"list")), "removed");
         require(!says(hostRead(lists.widget(L"list", room)), L"これ以上は加えられません"), "no longer said once there is room");
         require(lists.use(typed(L"list.add", L"one too many", L"list", true)), "room again");
