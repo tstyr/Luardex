@@ -7,19 +7,27 @@ if(LUARDEX_SANITIZE)
   if(NOT EXISTS "${LUARDEX_SANITIZE_FOLDER}/clang_rt.asan_dynamic-x86_64.dll")
     message(FATAL_ERROR "Add \"C++ AddressSanitizer\" in the Visual Studio Installer.")
   endif()
-  # /Z7 keeps the line numbers in the objects, so that the shared precompiled header needs no common .pdb.
-  add_compile_options(/fsanitize=address /Z7)
+  add_compile_options(/fsanitize=address)
   add_link_options(/INCREMENTAL:NO /DEBUG)
-  string(REPLACE "/RTC1" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}") # Cannot be combined with it.
-  string(REPLACE "/Zi" "" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
+  # The line numbers are kept in the objects, so that the shared precompiled header needs no common .pdb.
+  set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT Embedded)
+  set(CMAKE_MSVC_RUNTIME_CHECKS "") # The /RTC1 of Debug fills the same stack that is watched here.
 
-  # Tests copy programs into other folders and start them there, so the library is found through PATH.
+  # Tests copy programs into other folders and start them there, so the library is found through PATH. Everything
+  # is slower, some tests fifty times, so each has four times as long before it counts as hanging.
   function(luardex_sanitize_tests folder)
     get_property(tests DIRECTORY "${folder}" PROPERTY TESTS)
     if(tests)
       set_property(TEST ${tests} DIRECTORY "${folder}" APPEND PROPERTY
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${LUARDEX_SANITIZE_FOLDER}")
     endif()
+    foreach(each IN LISTS tests)
+      get_property(limit TEST "${each}" DIRECTORY "${folder}" PROPERTY TIMEOUT)
+      if(limit)
+        math(EXPR limit "${limit} * 4")
+        set_property(TEST "${each}" DIRECTORY "${folder}" PROPERTY TIMEOUT "${limit}")
+      endif()
+    endforeach()
     get_property(inner DIRECTORY "${folder}" PROPERTY SUBDIRECTORIES)
     foreach(each IN LISTS inner)
       luardex_sanitize_tests("${each}")

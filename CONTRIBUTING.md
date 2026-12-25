@@ -20,7 +20,7 @@ ctest --preset win-x64-release
 
 Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。アプリの動きだけを確かめるときは `.\Build.ps1 -AppOnly` で `Luardex.exe` だけを作れます。テスト、サンプル、プラグインの検証ツール、更新、インストーラーは作らないので、PR の前と `ctest` の前には指定なしでビルドしてください。
 
-メモリの扱いを変えたときは、`.\Build.ps1 -Sanitize` で AddressSanitizer 付きのビルドを `work/asan` に作り、`ctest --test-dir work/asan -C Release --parallel 4` で同じテストを実行します。解放後の使用や範囲外の読み書きがあれば、そのテストが場所を示して失敗します。CI も毎回実行します。Visual Studio Installer の「C++ AddressSanitizer」が必要です。このビルドは遅く、メモリを多く使うので、性能の計測と配布には使いません。 [定義](cmake/LuardexSanitize.cmake)
+メモリの扱いを変えたときは、`.\Build.ps1 -Sanitize` で AddressSanitizer 付きのビルドを `work/asan` に作り、`ctest --test-dir work/asan -C Release --parallel 4` で CTest を実行します（隣の DLL を読まないことを確かめる 2 件を除く）。解放後の使用や範囲外の読み書きがあれば、そのテストが場所を示して失敗します。プラグインの子プロセスで起きたときは、場所は表示されません。CI も、文書だけの変更を除いて実行します。Visual Studio Installer の「C++ AddressSanitizer」が必要です。このビルドは遅く、メモリを多く使うので、性能の計測と配布には使いません。 [定義](cmake/LuardexSanitize.cmake)
 
 標準ライブラリと Windows のヘッダーは、本体、更新の共通部分、テストで使う 1 つのプリコンパイル済みヘッダーにまとめています。新しいテストを足して、それらのヘッダーを読み込むときは、`CMakeLists.txt` の `luardex_use_precompiled` にも加えます。加えなくても動きますが、1 ファイルごとのコンパイルが遅くなります。 [定義](cmake/LuardexPrecompiled.cmake)
 
