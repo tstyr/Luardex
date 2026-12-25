@@ -406,7 +406,7 @@ private:
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
-    void askForPackage(std::shared_ptr<PluginPackage> package);
+    void askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before={});
     void removePlugin(const std::wstring& id);
     PluginPackageWork packageWork;
     std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
@@ -421,6 +421,8 @@ private:
     PluginPackageWork galleryWork;
     PluginGalleryState gallery;
     bool galleryAvailable() const; // Not in safe mode or a review run.
+    bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
+    void clearGalleryProgress(); // Without building the page again.
     void requestGalleryList(PluginGalleryFetch::List list);
     void startGalleryList();
     void galleryWorkAnswered();

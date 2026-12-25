@@ -882,6 +882,17 @@ void downloads(const fs::path& root, const Keys& keys) {
     CHECK(profile.server.requests.empty());
 }
 
+// Without a key that can sign a list there is nothing the application could show.
+void usableKeys(const Keys& keys) {
+    CHECK(pluginRegistryHasKey(keys.trusted));
+    CHECK(!pluginRegistryHasKey(std::span<const update::PublicKey>{}));
+    auto retired = keys.trusted;
+    for (auto& key : retired) key.x = {}, key.y = {};
+    CHECK(!pluginRegistryHasKey(retired));
+    retired.push_back(keys.trusted.back());
+    CHECK(pluginRegistryHasKey(retired));
+}
+
 // The package that arrives is compared with the listing again once it is opened.
 void openedPackage(const fs::path& root, const Keys& keys) {
     Profile profile(root, "package", keys);
@@ -1477,6 +1488,7 @@ int wmain(int argc, wchar_t** argv) {
     badEntries(root, keys);
     keptCopy(root, keys);
     downloads(root, keys);
+    usableKeys(keys);
     openedPackage(root, keys);
     reasons(root, keys);
     timeLimits(root, keys);

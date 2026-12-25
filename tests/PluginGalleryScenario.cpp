@@ -116,11 +116,13 @@ void rows() {
     CHECK(each.action==PluginGalleryAction::appUpdate&&!each.version&&has(each.state,L"9.0.0"));
     each=row(two,L"1.0.0");
     CHECK(each.action==PluginGalleryAction::update&&each.version->version==L"2.0.0"&&has(each.state,L"v2.0.0"));
+    // Only the id is the same: the line says that the version is the list's and which one is installed.
+    CHECK(has(each.state,L"公開の一覧の同じ ID")&&has(each.state,L"導入済みは v1.0.0"));
     // One that is on is not fetched: it would be refused after the download.
     each=row(two,L"1.0.0",true);
     CHECK(each.action==PluginGalleryAction::none&&each.version&&has(each.state,L"無効にすると"));
     each=row(two,L"2.0.0");
-    CHECK(each.action==PluginGalleryAction::none&&!each.version&&each.state==L"導入済み");
+    CHECK(each.action==PluginGalleryAction::none&&!each.version&&each.state==L"同じ ID を導入済み");
     each=row(two,L"3.0.0");
     CHECK(each.action==PluginGalleryAction::none&&has(each.state,L"一覧より新しい"));
     each=row(gated,L"1.0.0");
@@ -169,7 +171,7 @@ void paging() {
     CHECK(page(0,L"",L"fun").total==1&&page(0,L"",L"fun").rows.front().plugin->id==L"test.p5");
     CHECK(page(0,L"test.p42").total==1);
     const PluginInstalledMap installed{{L"test.p0",{L"1.0.0",false}}};
-    CHECK(pluginGalleryPage(*load.index,L"",L"",0,installed).rows.front().state==L"導入済み");
+    CHECK(pluginGalleryPage(*load.index,L"",L"",0,installed).rows.front().state==L"同じ ID を導入済み");
     for(const auto category:pluginRegistryCategories())CHECK(pluginCategoryLabel(category)!=category);
     CHECK(pluginSizeLabel(0)==L"0 B"&&pluginSizeLabel(1023)==L"1023 B"&&pluginSizeLabel(1025)==L"2 KB"&&
         pluginSizeLabel(3*1024*1024/2)==L"1.5 MB");
@@ -209,6 +211,42 @@ void order() {
     stop=fetch.leave();
     CHECK(stop.get&&!stop.list&&fetch.getting()&&!fetch.leave().get);
     CHECK(!fetch.getDone()&&!fetch.getting()&&fetch.startGet()&&fetch.getDone());
+
+    // The gallery is opened while the installed page is still reading the disk: the server is asked after it.
+    PluginGalleryState opened;
+    CHECK(opened.wanted()==List::disk);
+    opened.fetch.want(opened.wanted());
+    CHECK(opened.wanted()==List::none&&opened.fetch.start()==List::disk);
+    opened.shown=true;
+    CHECK(opened.wanted()==List::server);
+    opened.fetch.want(opened.wanted());
+    CHECK(opened.wanted()==List::none&&opened.fetch.listDone()&&opened.fetch.start()==List::server);
+    CHECK(opened.wanted()==List::none);
+    // Left, and opened again while the cancelled request still runs: the installed page first, as it is shown.
+    CHECK(opened.leave().list&&!opened.shown);
+    opened.fetch.want(opened.wanted());
+    opened.shown=true;
+    CHECK(opened.fetch.busy()&&opened.wanted()==List::server);
+    opened.fetch.want(opened.wanted());
+    CHECK(!opened.fetch.listDone()&&opened.fetch.start()==List::server&&opened.fetch.listDone());
+    opened.asked=opened.sized=true;
+    CHECK(opened.wanted()==List::none);
+    opened.shown=false;
+    CHECK(opened.wanted()==List::none);
+
+    // What is said while a listed plugin is fetched, and while a given up fetch ends.
+    PluginGalleryFetch one;
+    CHECK(pluginGalleryProgress(one,L"note").first.empty()&&pluginGalleryProgress(one,L"note").second.empty());
+    CHECK(has(pluginBusyText(one),L"追加か削除"));
+    CHECK(one.startGet()&&!one.cancelling());
+    auto lines=pluginGalleryProgress(one,L"note");
+    CHECK(lines.first==L"note"&&has(lines.second,L"中止します"));
+    CHECK(has(pluginBusyText(one),L"取得が終わってから")&&!has(pluginBusyText(one),L"取り消した"));
+    CHECK(one.leave().get&&one.cancelling());
+    lines=pluginGalleryProgress(one,L"note");
+    CHECK(lines.first==L"note"&&!has(lines.second,L"中止します"));
+    CHECK(has(pluginBusyText(one),L"取り消した取得"));
+    CHECK(!one.getDone()&&!one.cancelling()&&pluginGalleryProgress(one,L"note").first.empty());
 
     PluginGalleryState state;
     state.shown=true;
@@ -273,6 +311,11 @@ void standIn(const fs::path& work) {
         const auto got=pluginGalleryPackage(data,each.id,row.version->version,plugins,{});
         if(!got.package)std::fprintf(stderr,"%ls\n",got.error.c_str());
         CHECK(got.package&&got.package->manifest.id==each.id&&got.package->manifest.version==row.version->version);
+        CHECK(registryPackageMismatch(*got.package,each,[&]{ // All but the bytes, which are made up here.
+            auto version=*row.version;
+            version.sha256=got.package->sha256;
+            return version;
+        }()).empty());
         CHECK(got.package->manifest.permissions.size()==row.version->permissions.size());
         std::wstring refused; // The preview is one that the installed page can draw.
         CHECK(parsePluginPreview(got.package->manifest.preview,refused).has_value());

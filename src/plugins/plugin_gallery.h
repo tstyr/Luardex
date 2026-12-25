@@ -80,10 +80,17 @@ public:
     bool busy() const;    // A list is being read or will be.
     bool loading() const; // The server is being asked, or will be.
     bool getting() const { return getting_; }
+    bool cancelling() const { return getting_&&getDropped_; } // Given up, and not yet ended.
 private:
     List wanted_{},running_{};
     bool listDropped_{},getting_{},getDropped_{};
 };
+
+// Why a package cannot be added or removed just now.
+std::wstring pluginBusyText(const PluginGalleryFetch& fetch);
+// The two lines over the gallery while a listed plugin is fetched; both empty when none is. note says what is
+// being done.
+std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note);
 
 // What the plugin page remembers while it is open.
 struct PluginGalleryState {
@@ -96,6 +103,8 @@ struct PluginGalleryState {
     bool sized{};                     // sizes are those of the files that are there.
     std::map<std::wstring,PluginFolderSize> sizes;
     PluginGalleryFetch fetch;
+    // What the page has to ask for, as it is shown now: none when it has it or it is on the way.
+    PluginGalleryFetch::List wanted() const;
     // Leaves what is running to end by itself; the caller stops it.
     PluginGalleryFetch::Stop leave();
 };

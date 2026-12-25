@@ -81,6 +81,8 @@ struct RegistryLoad {
     std::wstring error; // In Japanese. It can come with a kept index.
     RegistryFailure failure{};
 };
+// Whether any list can be used: there is a key that was not retired.
+bool pluginRegistryHasKey(std::span<const update::PublicKey> keys=pluginRegistryKeys());
 // The kept copy, checked again. No network.
 RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment);
 // Asks the server, and keeps what verifies. When nothing comes from it, the kept copy is given with the reason,

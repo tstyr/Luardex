@@ -123,6 +123,8 @@ RegistryPackage package(const fs::path& data,const RegistryPlugin& plugin,const 
 }
 }
 
+bool pluginGalleryUsable() { return true; } // It signs nothing: its lists are made here.
+
 // The kept copy is what the last "ok" would have left.
 RegistryLoad pluginGalleryKept(const fs::path& data) {
     if(!development(data))return told("notPrepared");

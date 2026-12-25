@@ -104,11 +104,14 @@ PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInsta
     PluginGalleryRow row;
     row.plugin=&plugin;
     row.version=status.version;
-    const auto unusable=status.reason.empty()?std::wstring{}:L"新しい版は使えません: "+status.reason;
+    // Only the id says that the installed one and the listed one belong together. A package of the same id can
+    // come from elsewhere, so each line says which is which.
+    const auto unusable=status.reason.empty()?std::wstring{}:L"公開の一覧の新しい版は使えません: "+status.reason;
     if(installed&&installed->version.empty()){
         // Turned on with its files gone: a package of the same id is not taken while it is on.
         row.version=nullptr;
-        row.state=installed->on?L"有効のままファイルがありません。無効にすると導入できます。":L"導入済みの版を読めません。";
+        row.state=installed->on?L"有効のままファイルがありません。無効にすると導入できます。":
+            L"同じ ID の導入済みの版を読めません。";
         return row;
     }
     switch(status.availability){
@@ -117,24 +120,25 @@ PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInsta
         row.state=unusable;
         break;
     case RegistryAvailability::updateAvailable:
-        row.state=L"v"+status.version->version+L" への更新があります";
-        if(installed&&installed->on)row.state+=L"。無効にすると更新できます。";
+        row.state=L"公開の一覧の同じ ID に v"+status.version->version+L" があります（導入済みは v"+
+            (installed?installed->version:std::wstring{})+L"）";
+        if(installed&&installed->on)row.state+=L"。無効にすると一覧の版に入れ替えられます。";
         else row.action=PluginGalleryAction::update;
         break;
     case RegistryAvailability::current:
         row.version=nullptr;
-        if(status.installedNewer)row.state=L"導入済み（一覧より新しい版）";
+        if(status.installedNewer)row.state=L"同じ ID を導入済み（一覧より新しい版）";
         else if(!unusable.empty()){
-            row.state=L"導入済み。"+unusable;
+            row.state=L"同じ ID を導入済み。"+unusable;
             row.action=PluginGalleryAction::appUpdate;
-        }else row.state=L"導入済み";
+        }else row.state=L"同じ ID を導入済み";
         break;
     case RegistryAvailability::unsupported:
         row.action=PluginGalleryAction::appUpdate;
-        row.state=installed?L"導入済み。"+unusable:unusable;
+        row.state=installed?L"同じ ID を導入済み。"+unusable:unusable;
         break;
     case RegistryAvailability::unknown:
-        row.state=L"導入済みの版を読めないため、更新は分かりません。";
+        row.state=L"同じ ID の導入済みの版を読めないため、更新は分かりません。";
         break;
     }
     return row;
@@ -243,6 +247,25 @@ PluginGalleryFetch::Stop PluginGalleryFetch::leave() {
 bool PluginGalleryFetch::busy() const { return wanted_!=List::none||(running_!=List::none&&!listDropped_); }
 bool PluginGalleryFetch::loading() const {
     return wanted_==List::server||(running_==List::server&&!listDropped_);
+}
+
+std::wstring pluginBusyText(const PluginGalleryFetch& fetch) {
+    if(fetch.cancelling())return L"取り消した取得が終わるのを待っています。少し待ってから、もう一度実行してください。";
+    if(fetch.getting())return L"プラグインの取得が終わってから、もう一度実行してください。";
+    return L"ほかのプラグインの追加か削除が終わってから、もう一度実行してください。";
+}
+
+std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note) {
+    if(!fetch.getting())return {};
+    return {std::wstring(note),fetch.cancelling()?L"終わるまで、ほかの追加と削除はできません。":
+        L"設定を閉じるか、別のページへ移ると中止します。"};
+}
+
+PluginGalleryFetch::List PluginGalleryState::wanted() const {
+    using List=PluginGalleryFetch::List;
+    // Not busy(): while the installed page's own reading runs, the server is still to be asked after it.
+    if(shown)return !asked&&!fetch.loading()?List::server:List::none;
+    return !sized&&!fetch.busy()?List::disk:List::none;
 }
 
 PluginGalleryFetch::Stop PluginGalleryState::leave() {

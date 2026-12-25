@@ -70,6 +70,7 @@ void App::packageWorkAnswered() {
     packageChanging.clear();
     const bool got=gallery.fetch.getting();
     const bool wanted=!got||gallery.fetch.getDone();
+    if(got)clearGalleryProgress(); // Not left standing behind the question.
     if(answer){
         if(wanted)answer();
         // Given up while it was answering: what it holds is removed away from this thread.
@@ -86,7 +87,7 @@ void App::packageWorkAnswered() {
 // Fetched and opened on the worker, then asked about like a package that the user picked.
 void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
     const auto profile=dataPath(),folder=pluginFolder();
-    if(!galleryAvailable()||packageWorkBusy()||!gallery.fetch.startGet())return;
+    if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
     startPackageWork(L"プラグインを取得しています…",[this,id,version,profile,folder](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryPackage(profile,id,version,folder,stop);
@@ -95,7 +96,12 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
             else say(tool,L"取得できませんでした。\n\n"+pluginGalleryFailure(failure,describePluginReason(error)),
                 MB_ICONWARNING);
         };
-        return [this,package=held(std::move(*got.package))]() mutable {askForPackage(std::move(package));};
+        return [this,package=held(std::move(*got.package))]() mutable {
+            // The id alone ties the two: the installed one may not be from the list.
+            const auto before=package->installedVersion.empty()?std::wstring_view{}:std::wstring_view{
+                L"公開の一覧の版に入れ替えます。導入済みのものと作者が同じとは限りません。\n\n"};
+            askForPackage(std::move(package),before);
+        };
     });
     if(!packageWork.busy()){ // It could not be started.
         gallery.fetch.getDone();
@@ -105,7 +111,7 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
 }
 bool App::packageWorkBusy() {
     if(!packageWork.busy())return false;
-    say(tool,L"ほかのプラグインの追加か削除が終わってから、もう一度実行してください。",MB_ICONINFORMATION);
+    say(tool,pluginBusyText(gallery.fetch),MB_ICONINFORMATION);
     return true;
 }
 void App::pluginFilesChanged() {
@@ -146,7 +152,7 @@ void App::addPluginPackage() {
         return [this,package=held(std::move(*opened))]() mutable {askForPackage(std::move(package));};
     });
 }
-void App::askForPackage(std::shared_ptr<PluginPackage> package) {
+void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before) {
     const auto id=package->manifest.id;
     const auto drop=[&]{
         if(!exiting)startPackageWork(L"パッケージを片付けています…",
@@ -162,7 +168,8 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package) {
         return;
     }
     const UINT icon=package->change==PluginChange::downgrade?MB_ICONWARNING:MB_ICONQUESTION;
-    if(MessageBoxW(tool,describePluginPackage(*package).c_str(),L"プラグイン",MB_OKCANCEL|MB_DEFBUTTON2|icon)!=IDOK||
+    const auto question=std::wstring(before)+describePluginPackage(*package);
+    if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_DEFBUTTON2|icon)!=IDOK||
         exiting){
         drop();
         return;

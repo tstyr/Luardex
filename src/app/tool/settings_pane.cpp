@@ -543,10 +543,14 @@ struct App::SettingsPageBuilder {
     // The list of published plugins. What it says and in what order comes from plugins/plugin_gallery.
     void pluginGallery() {
         auto& view=app.gallery;
-        if(!view.asked&&!view.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::server);
         const bool loading=view.fetch.loading();
         const auto notice=pluginGalleryNotice(view.list,loading);
         card();
+        // While a listed plugin is fetched. The first line follows notePackageWork.
+        if(const auto [doing,hint]=pluginGalleryProgress(view.fetch,app.packageNote());!doing.empty()){
+            const auto first=label(doing,SettingsText::body,setting+pluginAddNote);
+            add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
+        }
         if(!notice.title.empty())text(notice.title,notice.next,setting+galleryStatus);
         if(notice.folder)command(L"ログと設定の保存先",L"フォルダーを開く",29);
         const auto* published=view.list&&view.list->index?&*view.list->index:nullptr;
@@ -620,14 +624,16 @@ struct App::SettingsPageBuilder {
             return;
         }
         if(app.galleryAvailable()){
-            segments(L"表示",{selected(L"導入済み",pluginViewInstalled,!app.gallery.shown),
+            // Without a list to show there is only the installed page.
+            if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,!app.gallery.shown),
                 selected(L"ギャラリー",pluginViewGallery,app.gallery.shown)});
+            // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
+            if(const auto wanted=app.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
+                app.requestGalleryList(wanted);
             if(app.gallery.shown){
                 pluginGallery();
                 return;
             }
-            // The sizes and the kept list: read once, away from this thread.
-            if(!app.gallery.sized&&!app.gallery.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::disk);
         }
         const auto* published=app.gallery.list&&app.gallery.list->index?&*app.gallery.list->index:nullptr;
         const auto publishedPlugin=[&](const std::wstring& id)->const RegistryPlugin* {
@@ -688,8 +694,9 @@ struct App::SettingsPageBuilder {
             if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
                 const auto update=pluginGalleryRow(*listedPlugin,&have->second);
                 if(update.action==PluginGalleryAction::update&&free){
-                    const auto found=label(update.state);
-                    add(Kind::named,{found,commandButton(L"更新",pluginUpdate+number)});
+                    text(update.state,{},0,0,SettingsText::note);
+                    const auto what=label(name); // Read out as "name, 更新".
+                    add(Kind::named,{what,commandButton(L"更新",pluginUpdate+number)});
                 }else if(update.action==PluginGalleryAction::appUpdate||update.version)
                     text(update.state,{},0,0,SettingsText::note);
             }
@@ -718,12 +725,15 @@ struct App::SettingsPageBuilder {
             if(manifest&&(!manifest->permissions.empty()||!manifest->preview.empty()||listedPlugin)){
                 const bool open=app.pluginDetailId==id;
                 const bool preview=!manifest->preview.empty(),asks=!manifest->permissions.empty();
-                command(preview&&asks?L"受け取る情報と見本":preview?L"見本":asks?L"受け取る情報":L"説明",
+                command(preview&&asks?L"受け取る情報と見本":preview?L"見本":asks?L"受け取る情報":L"公開の一覧の説明",
                     open?L"閉じる":L"詳しく",pluginDetailOpen+number);
                 if(open){
                     if(listedPlugin){
-                        text(L"説明",listedPlugin->description);
-                        text(L"作者",listedPlugin->author);
+                        // The list's words for this id, which need not be those of what is installed.
+                        text(L"公開の一覧の説明",listedPlugin->description);
+                        text(L"公開の一覧の作者",listedPlugin->author);
+                        text(L"公開の一覧にある、同じ ID の項目の内容です。導入したものと同じとは限りません。",{},0,0,
+                            SettingsText::note);
                     }
                     pluginDetail(id,*manifest);
                 }
@@ -747,8 +757,8 @@ struct App::SettingsPageBuilder {
             if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error));
         if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
-        if(app.galleryAvailable()&&!found.empty()&&!published)
-            footnote(L"公開の一覧と比べられるときは、新しい版があるプラグインに「更新」を表示します。");
+        if(app.galleryOffered()&&!found.empty()&&!published)
+            footnote(L"公開の一覧の同じ ID に新しい版があると分かったときは、「更新」を表示します。");
         group(L"追加と削除");
         const auto note=label(app.packageNote(),SettingsText::body,setting+pluginAddNote);
         add(Kind::command,{note,commandButton(L"追加",pluginAdd)});

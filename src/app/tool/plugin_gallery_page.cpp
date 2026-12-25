@@ -6,9 +6,19 @@
 
 namespace dx {
 bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty()&&!pluginFolder().empty(); }
+// Apart from galleryAvailable(): the sizes of the installed plugins are counted without a list as well.
+bool App::galleryOffered() const { return galleryAvailable()&&pluginGalleryUsable(); }
+void App::clearGalleryProgress() {
+    if(!settingsOpen()||page!=pluginsPage||!gallery.shown||!settingsBody.window)return;
+    for(const int id:{pluginAddNote,galleryProgressHint})
+        if(const auto text=GetDlgItem(settingsBody.window,setting+id)){
+            SetWindowTextW(text,L"");
+            InvalidateRect(text,nullptr,TRUE);
+        }
+}
 
 void App::requestGalleryList(PluginGalleryFetch::List wanted) {
-    if(exiting||!galleryAvailable())return;
+    if(exiting||!(wanted==PluginGalleryFetch::List::server?galleryOffered():galleryAvailable()))return;
     gallery.fetch.want(wanted);
     startGalleryList();
 }
@@ -117,7 +127,7 @@ std::wstring App::listedVersion(const std::wstring& id) const {
 }
 bool App::handlePluginGallery(int id) {
     if(id==pluginViewInstalled||id==pluginViewGallery||id==galleryToInstalled){
-        const bool shown=id==pluginViewGallery;
+        const bool shown=id==pluginViewGallery&&galleryOffered();
         if(gallery.shown==shown)return true;
         gallery.shown=shown;
         gallery.detail.clear();

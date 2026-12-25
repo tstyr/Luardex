@@ -10,7 +10,7 @@ GitHub Releases に置いたプラグインのパッケージを、GitHub Pages 
 | --- | --- |
 | 一覧の形式、検査と作成のスクリプト、PR での検査、静的なページ | 実装済み。CTest `registry-build` |
 | 本体側の読み取り、検索、更新の判定、取得と展開（`src/plugins/plugin_registry.h`） | 実装済み。CTest `plugin-registry` |
-| 設定画面のギャラリーと、導入済みの更新の表示 | 実装済み。状態と並びは CTest `plugin-gallery`。鍵と公開先がないため、製品のビルドでは「一覧はまだ用意されていません」になる。画面の目視は未確認 |
+| 設定画面のギャラリーと、導入済みの更新の表示 | 実装済み。状態と並びは CTest `plugin-gallery`。鍵がないため、今の製品のビルドではギャラリーを表示せず、「導入済み」だけになる。画面の目視は未確認 |
 | 一覧の署名の鍵 | 未発行。このソースから作るビルドは、一覧を使わない |
 | GitHub Pages | 未公開。有効化と公開は管理者が行う |
 | 載っているプラグイン | なし |
@@ -78,10 +78,12 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 設定の「プラグイン」で「導入済み」と「ギャラリー」を切り替えます。操作は [プラグイン](plugins.md#ギャラリー) にあります。
 
+使える鍵（失効していない鍵）が 1 つもないビルドでは、切り替えと更新の説明を出さず、「導入済み」だけにします（`pluginRegistryHasKey`）。容量と受け取る情報の要約は表示します。鍵を組み込むと、ほかの変更なしでギャラリーが現れます。
+
 | 部品 | 内容 |
 | --- | --- |
 | `src/plugins/plugin_gallery` | 状態ごとの文と次にできること、行の操作と並び、ページ、取得の順番。窓、スレッド、通信を持ちません |
-| `src/plugins/plugin_gallery_source` | 画面が使う 3 つの取得（控え、一覧、パッケージ） |
+| `src/plugins/plugin_gallery_source` | 一覧を使えるかの判定と、画面が使う 3 つの取得（控え、一覧、パッケージ） |
 | `src/app/tool/plugin_gallery_page.cpp` | 取得の開始と取り消し、ボタンの処理 |
 
 - 一覧と控えと導入済みの容量は専用の作業スレッドで、パッケージの取得と展開はパッケージの追加・削除と同じ作業スレッドで行います。一覧の取得とパッケージの取得は同時に行いません。
@@ -92,7 +94,7 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 ### 画面の確認用のビルド
 
-鍵も公開先もないため、ほかの状態は製品では表示できません。確認用のビルドは `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
+鍵も公開先もないため、製品ではギャラリーを表示できません。確認用のビルドは `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
 
 先に `.\Build.ps1` を一度実行します。続けて「x64 Native Tools Command Prompt for VS 2022」で、リポジトリのフォルダーから次を実行します。
 

@@ -484,6 +484,10 @@ update::HttpOptions pluginRegistryPackageHttp() {
     return options;
 }
 
+bool pluginRegistryHasKey(std::span<const update::PublicKey> keys) {
+    return std::any_of(keys.begin(),keys.end(),[](const update::PublicKey& key){return !key.retired();});
+}
+
 RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment) {
     RegistryLoad load;
     if(environment.keys.empty()){
