@@ -131,6 +131,27 @@ void checkConfig(const dx::fs::path& directory) {
         odd.pluginWidgets[0].height == 48 && odd.pluginWidgets[0].x == 0 && odd.pluginWidgets[0].settings.empty() &&
         odd.pluginWidgets[1].width == 120 && odd.pluginWidgets[1].height == 480, "placement limits");
 
+    // So are settings of another kind: each keeps its default, and none takes the others along.
+    writeFixture(fixture, R"({"light":true,"glass":"no","uiScale":"110","corner":null,"city":7,"face":["x"],"gallery":{},
+        "pins":["C:\\a.exe",3,null,"C:\\b.exe"],"favorites":null,"modules":[3,"1",1],"hideTaskbar":0,"persistNotices":"yes",
+        "launcherWidth":900,"pluginWidgets":"none","enabledPlugins":[1,"test.plugin"],"wallpaperHistory":5})");
+    dx::Config mixed;
+    const dx::Config standard;
+    require(dx::Config::importFrom(fixture, mixed), "one setting of another kind lost the whole file");
+    require(mixed.light && mixed.launcherWidth == 900 && mixed.pins == std::vector<std::wstring>{L"C:\\a.exe", L"C:\\b.exe"} &&
+        mixed.modules == std::vector<int>{3, 1} && mixed.plugins == std::vector<std::wstring>{L"test.plugin"},
+        "the usable settings were not kept");
+    require(mixed.glass == standard.glass && mixed.uiScale == standard.uiScale && mixed.corner == standard.corner &&
+        mixed.city.empty() && mixed.face == standard.face && mixed.gallery.empty() && mixed.favorites.empty() &&
+        mixed.hideTaskbar == standard.hideTaskbar && !mixed.persistNotices && mixed.pluginWidgets.empty() &&
+        mixed.wallpaperHistory.empty(), "an unusable setting did not keep its default");
+    require(mixed.ignored.size() == 11 && std::find(mixed.ignored.begin(), mixed.ignored.end(), L"uiScale") != mixed.ignored.end(),
+        "the unusable settings were not named");
+    require(mixed.exportTo(exported) && dx::Config::importFrom(exported, mixed) && mixed.ignored.empty() && mixed.light,
+        "saving did not repair the file");
+    writeFixture(fixture, R"({"schemaVersion":"1","light":true})");
+    require(!dx::Config::importFrom(fixture, mixed), "an unreadable schema version was accepted");
+
     // A file may name plugins, but importing it must not turn them on or off.
     dx::Config current;
     require(dx::configEffects(current, roundTrip).plugins, "a change of plugins needs to be applied");

@@ -46,6 +46,8 @@ struct Config {
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};
+    // Not saved: the settings that kept their default because the file had a value of another kind for them.
+    std::vector<std::wstring> ignored;
     // Files that are still there although nothing of them is in this Config: another program held them all the
     // time, or the damaged file could not be set aside. They may hold settings that are nowhere else.
     struct Unread {
