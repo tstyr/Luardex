@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `3dcd96a`（2026-12-25。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `b40f2cb`（2026-12-25。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -36,11 +36,11 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 | 機材 | 使う項目 |
 | --- | --- |
 | Windows 11 25H2 か 26H2 の x64 PC（必須） | すべて |
-| 倍率の違う 2 枚の画面 | HW-B04、HW-B05、HW-A04、HW-W01 |
+| 倍率の違う 2 枚の画面 | HW-B04、HW-B05、HW-A04、HW-W01、HW-W06 |
 | 120 Hz 以上の画面 | HW-P03、HW-C01 |
 | 60 Hz の画面 | HW-P03 |
 | DDC/CI に対応した画面、またはノート PC | HW-E06 |
-| 電池のある PC | HW-E06、HW-P01 |
+| 電池のある PC | HW-E06、HW-P01、HW-W06 |
 | ヘッドホンか 2 つ目の音声出力 | HW-E03 |
 | Wi-Fi と Bluetooth のアダプター、Bluetooth 機器 | HW-E04、HW-E05 |
 | タッチパッド、タッチ画面 | HW-C02、HW-G03 |
@@ -1258,6 +1258,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W02 | プラグインの画面の部品（画像、入力欄、表、グラフ、ウィジェットの大きさ） | [#399](https://github.com/tstyr/Luardex/issues/399) | 取り込み済み（`2067835`） |
 | HW-W03 | 静的なプラグインの一覧とパッケージ | [#400](https://github.com/tstyr/Luardex/issues/400) | 取り込み済み（`3f63437`） |
 | HW-W04 | 落ちたプラグインの自動再開と起動時の保護 | [#402](https://github.com/tstyr/Luardex/issues/402) | 取り込み済み（`6a03829`） |
+| HW-W05 | ファイル検索のウィジェット（Everything と Windows Search） | [#406](https://github.com/tstyr/Luardex/issues/406) | 取り込み済み（`f3ed750`） |
+| HW-W06 | 隠れたウィジェットの停止、節約、天気の共有 | [#403](https://github.com/tstyr/Luardex/issues/403) | 取り込み済み（`b40f2cb`） |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1380,6 +1382,55 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。2) は 1 回でよい。
 - **再検証**: V1、HW-G01、CTest `plugin-recovery`。`plugins.log` に `Windows did not accept` があれば、その行も残す。
 
+### HW-W05 ファイル検索のウィジェット
+
+- **関連**: [#406](https://github.com/tstyr/Luardex/issues/406)、PR 425（`f3ed750`）
+- **目的**: Everything と Windows Search の両方で正しく探せて、選んだものだけが安全に開き、待っている間は負荷がないことを確かめる。
+- **これまで**: 問い合わせの組み立て、応答の読み取り、切り替え、古い結果の破棄は CTest `file-search-logic` と、代役を使う `file-search-backends`。Explorer に開かせる経路は、Windows Server 2025 で試験用の exe だけを確かめ、プラグインの Job の外で動いた。PC-W（2026-12-25、RDP、2560×1600・150%、`4f2771d`）で、偽の Everything を使い、検索、遅延と無応答の表示、「フォルダーで表示」、「開く」（同じ名前の exe が隣にあるフォルダーと拡張子のないファイルを含む）、大きさ、終了、ログを確かめた。明るいテーマのパネルは画像で判断できなかった。
+- **未確認**: **本物の Everything と、動いている Windows Search では一度も確かめていない。** 検索から表示までの時間、文書の開き方、「フォルダーで表示」、開いた窓が前面に出るか（PC-W では 7 回中 4 回）。明るいテーマのパネル、50 件以上の結果、アプリの選択を出したままのデスクトップの操作。
+- **機材・権限**: Windows Search が動いていること。Everything は、利用者がすでに入れている場合だけ使う。この検証のために入れない。入っていなければ、その部分を「実行できない」と書く。
+- **操作**（操作＋目視）: 1) 試験用のフォルダーを索引のある場所に作り、名前に `'`、`%`、`_`、`[`、全角文字を含む空のファイルを置く。2) Everything を動かして探す。ドライブの直下のファイルも探す。3) Everything を終了し、同じ言葉で探す。4) Windows Search も止まった PC、または止めてよいと利用者が言った場合だけ、両方がない状態で探す。5) 結果を選び、「フォルダーで表示」と「開く」を押す。ショートカットと `.cmd` では「フォルダーで表示」だけを押す。6) 「開く」で開いたまま、プラグインをオフにする。別の回で Luardex を終える。7) 続けて素早く打ち替える。検索中にプラグインをオフにする。8) 何も打たずに 60 秒置く。
+- **コマンド**:
+
+  ```powershell
+  $from = Get-Date
+  Get-Service WSearch | Select-Object Status, StartType
+  Get-Process Everything -ErrorAction SilentlyContinue | Select-Object Id, ProcessName
+  Read-LuardexLog -After $from | Select-String '試験の言葉' -SimpleMatch       # 打った言葉。何も出ないこと
+  Measure-LuardexIdle -Seconds 60
+  ```
+
+- **期待**: どちらで探したかが画面に出て、名前、フォルダー、日時、大きさが実物と一致する。記号は文字として扱われる。どちらも使えなければ、理由とできることが出る。「フォルダーで表示」は選ぶだけで実行しない。開いたアプリは、プラグインをオフにしても、Luardex を終えても残る。古い結果が後から出ない。9) ではフォルダーが開くか、アプリの選択が出るだけで、隣の exe は動かない。10) では何も開かない。
+- **合否**: 合格 = 行えた項目がすべて 3/3 で、打ち終えてから 1 秒以内に結果が出る（件数と時間を記録）。不合格 = 実物と違う、固まる、選んでいないものが開く、開いたアプリが一緒に終わる、ログに言葉が残る、置いている間に CPU を使う。
+- **証跡**: E2 は試験用のファイルだけが出ているとき。E1、E4。**利用者のファイル名とフォルダー名を残さない。**
+- **復旧**: 試験用のフォルダーを消す。止めたサービスとアプリを元に戻す。
+- **再現性**: S1。7) は S2。
+- **再検証**: V1、CTest `file-search-logic`、`file-search-backends`。
+
+### HW-W06 隠れたウィジェットの停止と節約
+
+- **関連**: [#403](https://github.com/tstyr/Luardex/issues/403)、PR 428（`b40f2cb`）
+- **目的**: 見えないウィジェットだけが止まり、見えているものは止まらず、戻るとすぐ今の表示になることと、待機時の負荷が減ることを確かめる。
+- **これまで**: 覆いの判定、端の丸め、節約の間隔、入力の順序は CTest（`window-events`、`plugin-host` ほか）。PC-W（2026-12-25、RDP、2560×1600・150%、1 画面、`14ae60c` と `999375d`）で 1)・2)・4)〜6) を行い、覆うと 0 サイクル、外すと 0.2〜0.3 秒で更新が戻った。見えている間の負荷は、前の版と差が見えなかった。最初の測定では 4 組のうち 2 組だけ大きい値が出て、原因は分からず、測り直しでは出なかった。
+- **未確認**: Windows 11 のすべて。どの環境でも、バッテリー節約機能と省エネ機能の実際の通知、Win+D、仮想デスクトップ、2 画面、150% 以外の倍率、ロックとスリープ。
+- **機材・権限**: `clock`、`system-monitor`、`gpu-monitor`。節約の確認は電池のある PC。2 画面は、あれば。
+- **操作**（操作＋目視）: 1) ウィジェットを中央、下端、右端、右下の角に置き、最大化した窓で覆い、5 秒後に外す。5 回。100・125・150・175・200% で行う。2) 一部だけ覆う。透ける窓（不透明度を下げたターミナルなど）と、角の丸い窓を最大化して覆う。3) 全画面、Win+D、別の仮想デスクトップへ移って戻る、2 画面の片方だけ最大化、ロックして戻る。4) 外した直後にウィジェットのボタンを押す。5) 覆ったまま配置の編集を始める。入力欄に打っている間に覆う。6) 設定の「隠れたウィジェットは更新を止める」をオフ、オンにして 1) を行い、起動し直す。7) バッテリー節約機能と省エネ機能を別々にオンにし、設定の節約の切り替えも変える。8) 本体の天気をオン、オフにし、`events:weather` を宣言した確認用のプラグインで見る。9) 覆った状態と見える状態で 60 秒ずつ測る。
+- **コマンド**:
+
+  ```powershell
+  $from = Get-Date
+  Get-LuardexLog 'Widget updates paused behind' -Last 10 -After $from   # プログラム名だけ。題名とパスはない
+  Get-LuardexLog 'saver changes are not watched' -Last 2 -After $from   # 出れば記録する
+  Measure-LuardexIdle -Seconds 60
+  ```
+
+- **期待**: 全体が隠れたときだけ止まる。外すと仮の表示にならず、時計は約 1 秒、CPU は約 2 秒、GPU は約 3 秒以内に今の値になる。4) の押下は届く。5) では止まらない。節約の間は約 5 秒ごとになり、戻った直後と操作の直後は待たない。
+- **合否**: 合格 = 見えているウィジェットが止まった例が 0 件で、1) がどの位置と倍率でも 5/5。不合格 = 見えているのに止まる、戻っても古いまま、押下が消える、ログに題名かパスがある。透ける窓で止まったときは、その窓のプログラム名を残し、不合格とする。
+- **証跡**: E1、E3 で 1) と 2)、E4。測定は「見える」「覆う」を交互に 3 組。
+- **復旧**: 6) の設定をオンに、節約機能を元に戻す。止まったままなら R5。
+- **再現性**: S1。ロックとスリープの後は S2。
+- **再検証**: V1、HW-W01、CTest `window-events`、`plugin-host`。
+
 ## 7. 過去の合格の扱い
 
 [要求・検証台帳](../requirements.md)の F01〜F20 のうち、F08 を除く 19 件には Windows 11 の記録があります。ただし、大半は alpha.2〜alpha.4（2026-12-16〜17、26300、150%、120 Hz、1 画面）と 2026-12-22 のもので、その後に作り直されています。**いまの版の合格としては使えません。**
@@ -1435,6 +1486,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#253](https://github.com/tstyr/Luardex/issues/253) 配布と更新 | U03 | [#394](https://github.com/tstyr/Luardex/issues/394) 増えるメモリ | P05 |
 | [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
 | [#399](https://github.com/tstyr/Luardex/issues/399) プラグインの画面の部品 | W02 | [#402](https://github.com/tstyr/Luardex/issues/402) 自動再開と保護 | W04 |
+| [#403](https://github.com/tstyr/Luardex/issues/403) 隠れたウィジェット | W06 | [#406](https://github.com/tstyr/Luardex/issues/406) ファイル検索 | W05 |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。

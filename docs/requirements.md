@@ -153,6 +153,10 @@ P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届
 
 落ちたプラグインの自動再開と、起動時の保護（#402）を加えた。CTest `plugin-recovery` と、開発プロファイルの実アプリ（Windows Server 2025）で、2 秒・10 秒・60 秒の再開、4 回目の停止、待ちの間の取り消し、公式サンプル 7 つの動作（メディアの操作を除く）、セーフモードを確認した。セーフモードの CTest はない。Windows 11 実機は未確認（実機検証待ち、HW-W04）。[確認の記録](plugin-validation.md#落ちたプラグインの自動再開4022026-12-25)
 
+隠れたウィジェットの停止、節約の間隔、天気の共有（#403）を加えた。CTest `window-events`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%）で、停止と復帰、端に寄せた位置、設定の切り替え、待機時の負荷を確認した。節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、Windows 11 実機は未確認（実機検証待ち、HW-W06）。[確認の記録](plugin-validation.md#隠れたウィジェットの停止4032026-12-25)
+
+ファイル検索の公式サンプル（#406）を加えた。CTest `file-search-logic`・`file-search-backends` と、偽の Everything を使った開発プロファイルの実アプリ（Windows Server 2025）で確認した。**本物の Everything と動いている Windows Search は未確認**で、Windows 11 実機も未確認（実機検証待ち、HW-W05）。[確認の記録](plugin-validation.md#ファイル検索のサンプル4062026-12-25)
+
 プラグインの静的な一覧（#400）の形式、検査と作成のスクリプト、閲覧のページ、署名を確かめる読み取りを加えた。CTest `plugin-registry`、`registry-build`、CI の `registry-build-pwsh` で確認した。**アプリの画面からは使えない**（#404 で行う）。公開先と本番の鍵はなく、公開のジョブは動かしていない。Windows 11 での確認は HW-W03。[仕様](plugin-registry.md)
 
 プラグインごとの使用量の表示、「停止」、CPU の上限（#224）を追加した。実装と CTest `plugin-metrics` は確認済みで、開発プロファイルの実アプリ（Windows Server 2025）では表示、値の更新、停止、再起動、「高負荷」表示、`invalidate` の間引きを確認した。監視中のアプリ全体の CPU、Windows 11、ダーク、ほかの DPI は未確認。
