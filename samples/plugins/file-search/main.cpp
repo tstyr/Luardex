@@ -22,11 +22,10 @@ bool act(bool open, const std::wstring& path) {
 int main() {
     // A drive that is not ready must not bring up a dialog.
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX);
+    luardex::Refresher late; // Runs only while a search of the widget is waited for.
     const std::function<void()> redraw = [] { luardex::invalidate(); };
-    Screen panel(search, act, redraw), widget(search, act, redraw);
-    // A widget is drawn once a second at most, except right after it was used. A search that has just begun is not
-    // drawn, so that a quick answer is; this says that one is still under way when it takes longer.
-    luardex::Refresher late;
+    Screens screens(search, act, redraw, {redraw, [&late] { late.every(std::chrono::seconds(1)); },
+        [&late] { late.stop(); }});
 
     luardex::Plugin plugin;
     plugin.render = [](std::wstring_view) {
@@ -34,24 +33,12 @@ int main() {
         items.panelButton(L"open", L"ファイル検索", L"search");
         return items;
     };
-    plugin.panel = [&](std::wstring_view) { return panel.draw(); };
+    plugin.panel = [&](std::wstring_view) { return screens.panel(); };
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
-        if (!widget.searching()) late.stop();
-        // A host without "widget-size" is not started (plugin.json); the declared size stands in all the same.
-        return widget.draw(luardex::widgetSize().value_or(luardex::Size{292, 332}));
+        // A host without "widget-size" does not start this (plugin.json); the declared size stands in all the same.
+        return screens.widget(luardex::widgetSize().value_or(luardex::Size{292, 332}));
     };
-    plugin.widgetState = [&](std::wstring_view, bool shown) {
-        if (!shown) late.stop();
-    };
-    plugin.input = [&](const luardex::Input& input) {
-        const bool onWidget = !input.widget.empty();
-        const Redraw redrawn = (onWidget ? widget : panel).use(input);
-        if (redrawn == Redraw::none) return;
-        if (onWidget && redrawn == Redraw::later) {
-            late.every(std::chrono::seconds(1));
-            return;
-        }
-        luardex::invalidate();
-    };
+    plugin.widgetState = [&](std::wstring_view, bool shown) { screens.widgetShown(shown); };
+    plugin.input = [&](const luardex::Input& input) { screens.use(input); };
     return luardex::run(plugin);
 }

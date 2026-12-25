@@ -757,7 +757,7 @@ void checkRows() {
 
 // A screen of the sample, with a search and an opening that do nothing but answer. What it draws is read by the
 // host's own reader and laid out with sizes like the app's.
-struct Desk {
+struct Desk : std::enable_shared_from_this<Desk> {
     std::mutex mutex;
     Answer answer;                                    // What the next search returns.
     std::vector<std::pair<bool, std::wstring>> acted; // Open or not, and the path.
@@ -765,7 +765,7 @@ struct Desk {
     std::atomic<bool> holdSearch = false, holdAct = false, actFails = false;
 
     Searcher::Search search() {
-        return [this](const std::vector<std::wstring>&, HANDLE) {
+        return [this, keep = shared_from_this()](const std::vector<std::wstring>&, HANDLE) {
             ++searches;
             until([this] { return !holdSearch.load(); });
             const std::lock_guard lock(mutex);
@@ -773,7 +773,7 @@ struct Desk {
         };
     }
     Opener::Act act() {
-        return [this](bool open, const std::wstring& path) {
+        return [this, keep = shared_from_this()](bool open, const std::wstring& path) {
             APTTYPE apartment{};
             APTTYPEQUALIFIER qualifier{};
             require(CoGetApartmentType(&apartment, &qualifier) == S_OK &&
@@ -787,7 +787,7 @@ struct Desk {
             return !actFails.load();
         };
     }
-    std::function<void()> changed() { return [this] { ++changes; }; }
+    std::function<void()> changed() { return [this, keep = shared_from_this()] { ++changes; }; }
     size_t actCount() {
         const std::lock_guard lock(mutex);
         return acted.size();
@@ -867,7 +867,8 @@ void ask(Screen& screen, std::wstring text, bool committed = false) {
 void checkScreen() {
     using dx::ViewType;
     {
-        Desk desk;
+        const auto held = std::make_shared<Desk>(); // Shared, as threads of the sample may outlive the Screen.
+        Desk& desk = *held;
         Screen screen(desk.search(), desk.act(), desk.changed());
         auto view = hostRead(screen.draw());
         const auto* field = partOf(view, ViewType::field, L"q");
@@ -963,7 +964,8 @@ void checkScreen() {
     }
     // A widget holds what fits in its room, six rows at most; the panel all of them.
     {
-        Desk desk;
+        const auto held = std::make_shared<Desk>(); // Shared, as threads of the sample may outlive the Screen.
+        Desk& desk = *held;
         Screen screen(desk.search(), desk.act(), desk.changed());
         desk.answer = everythingFound(10);
         ask(screen, L"item");
@@ -1016,7 +1018,8 @@ void checkScreen() {
     }
     // Every way the two searches can end.
     {
-        Desk desk;
+        const auto held = std::make_shared<Desk>(); // Shared, as threads of the sample may outlive the Screen.
+        Desk& desk = *held;
         Screen screen(desk.search(), desk.act(), desk.changed());
         const EverythingState first[]{EverythingState::used, EverythingState::notRunning,
             EverythingState::notResponding, EverythingState::denied, EverythingState::tooOld, EverythingState::loading,
@@ -1049,6 +1052,51 @@ void checkScreen() {
                         require(partOf(view, ViewType::list)->entries.size() == 50 &&
                             partOf(view, ViewType::list)->text == L"50 件まで表示", "fifty, and there may be more");
                 }
+    }
+    // The two screens of the plugin, and when the host is told.
+    {
+        const auto held = std::make_shared<Desk>();
+        Desk& desk = *held;
+        std::atomic<int> redrawn = 0, started = 0, stopped = 0;
+        Screens screens(desk.search(), desk.act(), desk.changed(),
+            {[&] { ++redrawn; }, [&] { ++started; }, [&] { ++stopped; }});
+        const auto onWidget = [](luardex::Input input) {
+            input.widget = L"search";
+            return input;
+        };
+        const auto onPanel = [](luardex::Input input) {
+            input.panel = L"search";
+            return input;
+        };
+        const luardex::Size room{292, 332};
+        const auto typed = [](const dx::ViewNode& view) { return partOf(view, ViewType::field)->typed; };
+
+        desk.answer = everythingFound(2);
+        desk.holdSearch = true;
+        screens.use(onWidget(typedInput(L"item")));
+        require(started == 1 && redrawn == 0, "a search begun on the widget is not drawn at once");
+        require(says(hostRead(screens.widget(room)), L"検索中") && stopped == 0, "late redraws go on while it searches");
+        require(typed(hostRead(screens.panel())).empty(), "the panel has its own words");
+        desk.holdSearch = false;
+        require(until([&] { return desk.changes == 1; }), "the answer asks for a redraw");
+        require(partOf(hostRead(screens.widget(room)), ViewType::list) && stopped == 1,
+            "they end with the draw that shows the answer");
+        screens.widgetShown(true);
+        require(stopped == 1, "coming on screen ends nothing");
+        screens.widgetShown(false);
+        require(stopped == 2, "leaving the screen ends them");
+
+        screens.use(onWidget(typedInput(L"a|b")));
+        require(redrawn == 1 && started == 1, "what needs no search is drawn at once");
+        desk.holdSearch = true;
+        screens.use(onPanel(typedInput(L"words")));
+        require(redrawn == 2 && started == 1, "the panel is drawn as its search begins");
+        require(typed(hostRead(screens.panel())) == L"words" && typed(hostRead(screens.widget(room))) == L"a|b",
+            "each screen keeps its own");
+        screens.use(onPanel(pressed(L"show")));
+        require(redrawn == 2 && !desk.actCount(), "a part that does nothing asks for nothing");
+        desk.holdSearch = false;
+        require(until([&] { return desk.changes == 2; }), "answered");
     }
 }
 }

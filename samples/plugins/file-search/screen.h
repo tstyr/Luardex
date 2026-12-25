@@ -130,3 +130,36 @@ private:
     Searcher searcher_;
     Opener opener_;
 };
+
+// The two screens of the plugin: which of them what the host sends is for, and when the host is told to draw.
+class Screens {
+public:
+    // redraw asks the host to draw again. startLate begins asking about once a second, and stopLate ends that.
+    struct Host {
+        std::function<void()> redraw, startLate, stopLate;
+    };
+    Screens(const Searcher::Search& search, const Opener::Act& act, const std::function<void()>& changed, Host host)
+        : panel_(search, act, changed), widget_(search, act, changed), host_(std::move(host)) {}
+
+    luardex::View panel() const { return panel_.draw(); }
+    luardex::View widget(luardex::Size room) {
+        if (!widget_.searching()) host_.stopLate(); // What is drawn now says so.
+        return widget_.draw(room);
+    }
+    void widgetShown(bool shown) {
+        if (!shown) host_.stopLate(); // Nothing runs for what is not on screen.
+    }
+    // A widget is drawn once a second at most, except right after it was used. A search that has just begun on it
+    // is not drawn, so that a quick answer is; the late redraws say that one is still under way when it takes longer.
+    void use(const luardex::Input& input) {
+        const bool onWidget = !input.widget.empty();
+        const Redraw redrawn = (onWidget ? widget_ : panel_).use(input);
+        if (redrawn == Redraw::none) return;
+        if (onWidget && redrawn == Redraw::later) host_.startLate();
+        else host_.redraw();
+    }
+
+private:
+    Screen panel_, widget_;
+    Host host_;
+};
