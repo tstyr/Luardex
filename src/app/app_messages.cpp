@@ -46,6 +46,7 @@ void App::serviceChanged(WPARAM reason) {
     if(artChanged){
         const auto oldTint=albumTint;
         loadArtwork();
+        viewArtworkChanged();
         if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
     }
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);

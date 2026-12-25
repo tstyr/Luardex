@@ -37,7 +37,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -62,9 +62,9 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | ホスト → 個体 | initialize | 要求 | `{apiVersion,id,hostVersion,features}` → `{apiVersion,sdkVersion?}`。最初の要求 |
 | ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar（widget の items は旧形式で、アプリは送らない） |
 | ホスト → 個体 | render（パネル） | 要求 | `{target:"panel",panel}` → `{view}`。パネルが開いている間だけ |
-| ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子。パネルからは `{id,panel,value?,item?}` |
+| ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子。パネルからは `{id,panel,value?,item?,text?,committed?}` |
 | ホスト → 個体 | panel.opened、panel.closed | 通知 | `{panel}` |
-| ホスト → 個体 | render（ウィジェット） | 要求 | `{target:"widget",widget,settings?}` → `{view}`。画面に出ている間だけ。操作の action は `{id,widget,value?,item?}` |
+| ホスト → 個体 | render（ウィジェット） | 要求 | `{target:"widget",widget,settings?,size?}` → `{view}`。画面に出ている間だけ。操作の action は `{id,widget,value?,item?,text?,committed?}` |
 | ホスト → 個体 | widget.shown、widget.hidden | 通知 | `{widget}` |
 | ホスト → 個体 | event | 通知 | `{name,data}`。接頭辞のイベント権限が必要 |
 | ホスト → 個体 | quickAction | 要求 | `{id}` → `{ok?,message?}`。manifest で宣言したクイックアクションが選ばれたとき |
@@ -122,6 +122,18 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 | `toggle` | `id`、`label`、`value`、`disabled?` |
 | `slider` | `id`、`label`、`value`、`min`、`max`、`step?`（既定は範囲の 1/100）、`disabled?` |
 | `list` | `id`、`label`、`items`（`id`、`title`、`detail?`、`glyph?`）、`selected?`、`disabled?` |
+| `image` | `source`（`media.artwork` だけ）、`size?`（16〜320 DIP の正方形、既定 48）、`label?`（読み上げる名前。ない画像は装飾） |
+| `field` | `id`、`label`、`value?`（空も可）、`placeholder?`、`live?`（入力の途中も届ける）、`disabled?` |
+| `grid` | `columns`（1〜12）、`cells`（`text`（空も可）、`tone?`、`strong?`） |
+| `chart` | `values`（0〜1 が 2〜120 個、古い順）、`label?`、`color?`、`height?`（24〜160 DIP、既定 48） |
+
+最後の 4 つは SDK 0.10 で加えました。知らない `type` はビュー全体の拒否になるので、`features` に `view-image`、`view-field`、`view-grid`、`view-chart` がある本体にだけ返すか、`requires` に書いてください。
+
+- `image` の `media.artwork` は、再生中の曲の画像を本体が描きます。画像のデータも、画像があるかどうかも、プラグインには渡しません。画像がない間は、同じ大きさの面に音符を描きます。曲が変わると本体だけで描き直し、`render` は求めません。
+- `field` は 1 行の入力欄です。Enter で `action` に `{id, text, committed:true}` と、`panel` か `widget` が付いて届きます。空の `text` も届きます。`live` が真なら、入力が 250 ms 止まるごとに `committed:false` でも届きます。送る前の古い文字は捨てて最新だけを送り、IME の変換中は送りません。`text` は `value` と同じ上限です。本体は入力した文字を記録しません。
+- `field` の書きかけの文字は、プラグインが描き直しても残ります。確定した後は、次のビューの `value` を表示します。確定で欄を空にするには、空の `value`（または `value` なし）を返します。入力していない間に `value` を前と違う値にすると、書きかけを置き換えます。
+- `grid` は同じ幅の列に左上から順に並べ、文字を中央に置きます。`tone` は `badge` と同じ 4 つで、`accent` は塗った面に乗せます。暦の今日のような 1 つを示すときに使います。
+- `chart` は線と、その下の薄い面です。軸と動きはありません。画面の読み上げには `label` と最後の値を % で渡します。
 
 制限:
 
@@ -130,7 +142,9 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 | 部品 | 64 個 | パネル 1 枚で見渡せる量にし、描画と配置の時間を抑えます |
 | 入れ子 | 6 段 | 行・カード・グループの組み合わせに足り、再帰を浅く保ちます |
 | list の行 | 1 つ 50、ビュー全体で 100 | 行は画面内でスクロールします |
+| grid のセル | 1 つ 84、ビュー全体で 168 | 7 列の暦（曜日と 6 週）2 つに足ります |
 | 文字列 | 本文 128、ラベル 32、単位 8 | 項目と同じ値です |
+| field、grid の文字列 | `value` と `text` 128、`placeholder` 64、セル 32 | 欄は本文、セルはラベルと同じ値です |
 | slider | 値は ±1e9、段数は 10000 | 標準のスライダーで表せる範囲です |
 | 1 行の大きさ | 64 KiB | 通信の上限のままです |
 
@@ -145,8 +159,8 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 - 開くと `panel.opened`、続けて `render`（`target:"panel"`）を送ります。結果は「ビュー」の形です。開けるパネルは本体全体で 1 つで、別のパネルを開くと前のパネルへ `panel.closed` を送ります。
 - 画面を更新したいときは `invalidate` を送ります。開いている間だけ、50 ms 以上の間隔で描き直します。閉じている間は `render` を要求しません。
 - 画面の部品は、プラグインが次のビューを描くまで利用者の選んだ値を保ちます。本体が受け付けない値は元に戻します。
-- 部品の操作は `action` で届きます。`value` は toggle では真偽値、slider では数値です。`item` は list で選んだ行の id です。本体は、表示中のビューにあって無効でない部品の、範囲内の値だけを送ります。
-- slider の値は 50 ms 以上の間隔で、まだ送っていない古い値を捨てて最新の値を送ります。送る前の操作は 16 件までです。
+- 部品の操作は `action` で届きます。`value` は toggle では真偽値、slider では数値です。`item` は list で選んだ行の id、`text` と `committed` は field の文字と確定です。本体は、表示中のビューにあって無効でない部品の、範囲内の値だけを送ります。
+- slider の値は 50 ms 以上の間隔で、まだ送っていない古い値を捨てて最新の値を送ります。field の入力途中の文字も同じで、確定した文字は捨てません。送る前の操作は 16 件までです。
 - `action` の処理はすぐに返してください。パネルの `render` はその後で処理されるため、500 ms を超えると応答なしとして個体を終了します。
 - 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。開く指示は残るため、再起動すると同じパネルを描き直します。
 - 1 行に収まらない大きさの応答は、C++ SDK がエラー応答（`-32603`）にします。
@@ -172,9 +186,10 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 1 つのプラグインで 4 個まで宣言でき、`widgets` には `contributes` の `widget` が必要です。`widgets` のない `widget` の宣言は読み込めますが、何も描きません。topbar のないプラグインは、`features` に `widget` がある本体だけが起動します。
 
 - 画面に出ると `widget.shown`、続けて `render`（`target:"widget"`）を送ります。結果は「ビュー」の形です。`settings` は定義があるときだけ付き、`settings.changed` の data と同じ `{schemaVersion, values}` です。
+- `features` に `widget-size` がある本体は、`render` に `size`（`{width, height}`）を付けます。部品を置ける範囲で、ウィジェットの大きさから四辺の余白 14 DIP を引いた整数の DIP です。大きさが変わると `render` を求めます。1 秒以上の間隔は同じで、画面上でドラッグしている間は送らず、確定した後に送ります。
 - 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。
 - 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。直前と同じビューを返したときは画面を描き直さないので、値は表示の細かさに丸めてください。
-- 操作は `action` で `{id, widget, value?, item?}` として届きます。扱いは展開パネルと同じです。
+- 操作は `action` で `{id, widget, value?, item?, text?, committed?}` として届きます。扱いは展開パネルと同じです。
 - 画面に出すのは、本体全体で 8 個までです。
 - 不正なビュー、応答なし、終了の場合は、そのプラグインだけを停止して理由を持ちます。
 
@@ -182,13 +197,14 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 - 有効にしたプラグインの設定に、ウィジェットごとの「デスクトップに置く」「表示」と、`settings` があれば「ウィジェットの設定」を出します。置いた場所は画面の右上から空いている所を選び、本体の設定に保存します。設定の読み込み（インポート）は置いたウィジェットを変えません。初期化は外します。
 - 位置と大きさは、同じページの「配置を編集」で画面上で変えます。編集中はウィジェットがほかのウィンドウより手前に出て、操作はプラグインに届きません。ドラッグで移動、右下の角で大きさを変更し、16 DIP の単位（画面の端では端まで）にそろえます。キーボードでは F6 で選択、矢印で移動、Shift+矢印で大きさ、Enter で確定、Esc でキャンセルします。「確定」で保存し、キャンセル、全画面・ロック・スリープ、本体の終了では元に戻ります。「既定に戻す」は、宣言した大きさで右上から並べ直します。
-- 通常のウィンドウより後ろ、デスクトップアイコンより前に表示します。操作できる部品があるときだけクリックを受け取り、ないときはアイコンへ通します。クリックしても使用中のウィンドウのフォーカスは移りません。
+- 通常のウィンドウより後ろ、デスクトップアイコンより前に表示します。操作できる部品があるときだけクリックを受け取り、ないときはアイコンへ通します。クリックしても使用中のウィンドウのフォーカスは移りません。入力欄だけは例外で、押すとその位置に入力用の小さな窓を開いて、キーボードの入力を受けます。
+- 入力用の窓は、Enter で確定して閉じ、Esc で入力をやめて閉じます（`live` の欄では、元に戻した文字を `committed:false` で届けます）。ほかの場所を押すと閉じますが、書きかけの文字は欄に残り、プラグインには送りません。次に押すと続きから書けます。全画面、ロック、配置の編集、ウィジェットの削除、Explorer の再起動でも閉じます。
 - 幅と高さは宣言の値です。高さに収まらない部品は切れ、一覧はスクロールせず先頭から 6 行までを描きます。
 - 全画面アプリ、ロック、画面オフ、スリープの間と、セーフモードでは表示せず、`render` を要求しません。最大化したウィンドウの後ろにある間は要求します。
 - 複数の画面では、主画面の表示倍率で描きます。
 - ウィジェットのウィンドウは Explorer のデスクトップに属するため、本体の UI スレッドが止まるとデスクトップの操作も待たされることがあります。本体の UI スレッドはプラグインを待ちません。
 
-C++ SDK では `widget(id, settings)` でビューを返し、`widgetState(id, shown)` で表示の開始と終了を受け取ります。`input` の `widget` に操作されたウィジェットが入ります。
+C++ SDK では `widget(id, settings)` でビューを返し、その中で `luardex::widgetSize()` を呼ぶと部品を置ける範囲が分かります（伝えない本体では空）。`widgetState(id, shown)` で表示の開始と終了を受け取ります。`input` の `widget` に操作されたウィジェットが入ります。
 
 ## ランチャー検索
 

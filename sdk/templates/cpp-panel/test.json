@@ -10,6 +10,9 @@
     {"do": "use", "panel": "status", "id": "auto", "value": false, "redraw": true},
     {"do": "use", "panel": "status", "id": "unit", "item": "mb", "redraw": true},
     {"do": "panel", "id": "status", "contains": ["badge \"手動\"", "(1 to 10) disabled", "entry mb \"メガバイト\" \"MB\" chosen"]},
+    {"do": "panel", "id": "status", "contains": ["image media.artwork 48", "chart 48 \"使用率の推移\"", "grid 7", "\"15\"", "field note \"メモ\" \"\" hint"]},
+    {"do": "use", "panel": "status", "id": "note", "text": "牛乳を買う", "redraw": true},
+    {"do": "panel", "id": "status", "contains": ["text \"牛乳を買う\"", "field note \"メモ\" \"\""], "changes": true},
     {"do": "close-panel", "id": "status"}
   ]
 }

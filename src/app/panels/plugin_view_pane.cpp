@@ -5,6 +5,7 @@ namespace {
 constexpr wchar_t viewClass[]=L"DesktopExtension.PluginView";
 constexpr wchar_t viewProp[]=L"DesktopExtension.ViewPane";
 constexpr int viewControlBase=1000;
+constexpr UINT_PTR typingTimer=1; // Of a pane, while a live field of it is typed in.
 
 std::wstring viewNumber(const ViewNode& node) {
     wchar_t number[32]{};
@@ -25,13 +26,25 @@ std::wstring viewText(const ViewNode& node) {
     case ViewType::progress: return (node.text.empty()?std::wstring(L"進捗"):node.text)+L" "+viewPercent(node.value);
     case ViewType::toggle: return node.text+(node.on?L" オン":L" オフ");
     case ViewType::separator: case ViewType::spacer: return {};
-    // An icon is named by its label; one without is decoration.
+    case ViewType::chart: return (node.text.empty()?std::wstring(L"グラフ"):node.text)+L" "+viewPercent(node.points.back());
+    case ViewType::grid: {
+        std::wstring cells;
+        for(const auto& cell:node.cells)if(!cell.text.empty())cells+=(cells.empty()?L"":L" ")+cell.text;
+        return cells;
+    }
+    // An icon or an image is named by its label; one without is decoration.
     default: return node.text;
     }
 }
 bool hasControl(ViewType type) {
     return !viewContainer(type)&&type!=ViewType::separator&&type!=ViewType::spacer;
 }
+// The pane paints the caption of these above their control, and all of a field but its line of text.
+bool captioned(const ViewNode& node) {
+    return node.type==ViewType::slider||node.type==ViewType::field||(node.type==ViewType::list&&!node.text.empty());
+}
+// Their window text is not their name.
+bool namedApart(ViewType type) { return type==ViewType::slider||type==ViewType::list||type==ViewType::field; }
 bool sameRows(const std::vector<ViewEntry>& a,const std::vector<ViewEntry>& b) {
     return std::equal(a.begin(),a.end(),b.begin(),b.end(),[](const ViewEntry& x,const ViewEntry& y){
         return x.id==y.id&&x.title==y.title&&x.detail==y.detail&&x.glyph==y.glyph;
@@ -58,7 +71,7 @@ ViewMetrics App::viewMetrics() const {
     ViewMetrics sizes;
     sizes.dpi=static_cast<int>(scaledDpi(dpi,cfg.uiScale));
     sizes.gap=p(8);sizes.cardPadding=p(12);sizes.control=p(34);sizes.slider=p(30);
-    sizes.progress=p(6);sizes.separator=std::max(1,p(1));sizes.listRow=p(36);
+    sizes.progress=p(6);sizes.separator=std::max(1,p(1));sizes.listRow=p(36);sizes.cell=p(26);
     sizes.caption=static_cast<int>(ui::textSize(L"あ",smallFont).cy)+p(2);
     sizes.measure=[this](const ViewNode& node,int width){
         const auto text=[&](std::wstring_view value,HFONT face,int extra){
@@ -85,7 +98,86 @@ ViewMetrics App::viewMetrics() const {
     return sizes;
 }
 
-void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& state) const {
+namespace {
+COLORREF toneColor(ViewTone tone,const ui::Theme& c,bool light) {
+    return tone==ViewTone::accent?c.accent:tone==ViewTone::warning?(light?RGB(138,83,0):RGB(236,202,151)):
+        tone==ViewTone::danger?(light?RGB(168,38,38):RGB(245,170,170)):c.text;
+}
+}
+
+void App::drawViewGrid(HDC dc,const ViewNode& node,RECT area) const {
+    const auto c=palette();
+    const int high=viewMetrics().cell,wide=static_cast<int>(width(area));
+    for(size_t i=0;i<node.cells.size();++i){
+        const auto& cell=node.cells[i];
+        if(cell.text.empty())continue;
+        const int column=static_cast<int>(i)%node.columns,top=area.top+static_cast<int>(i)/node.columns*high;
+        const RECT box{area.left+MulDiv(wide,column,node.columns),top,area.left+MulDiv(wide,column+1,node.columns),top+high};
+        const HFONT face=cell.strong?bold:font;
+        COLORREF ink=highContrast()?c.text:toneColor(cell.tone,c,lightTheme());
+        if(cell.tone==ViewTone::accent){
+            // A disc, or a pill where the text is wider.
+            const int room=static_cast<int>(width(box)),side=std::min(high-p(2),room);
+            const int across=std::clamp(static_cast<int>(ui::textWidth(cell.text,face))+p(10),side,std::max(side,room));
+            const int left=box.left+(room-across)/2,above=box.top+(high-side)/2;
+            ui::card(dc,{left,above,left+across,above+side},side/2,c.accent,highContrast()?c.line:CLR_INVALID);
+            ink=ui::contrast(c.base,c.accent)>=ui::contrast(c.text,c.accent)?c.base:c.text;
+        }
+        ui::label(dc,cell.text,box,face,ink,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+    }
+}
+
+void App::drawViewChart(HDC dc,const ViewNode& node,RECT area) const {
+    const auto c=palette();
+    if(!node.text.empty()){
+        const RECT caption{area.left,area.top,area.right,area.top+viewMetrics().caption};
+        const UINT line=DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS;
+        ui::label(dc,node.text,caption,smallFont,c.quiet,line);
+        ui::label(dc,viewPercent(node.points.back()),caption,smallFont,c.quiet,line|DT_RIGHT);
+        area.top=caption.bottom;
+    }
+    if(width(area)<=p(4)||height(area)<=p(4))return;
+    // Half the line stays inside at the highest and the lowest value.
+    const float thick=static_cast<float>(p(2)),left=static_cast<float>(area.left)+thick/2,
+        across=static_cast<float>(width(area))-thick,top=static_cast<float>(area.top)+thick/2,
+        down=static_cast<float>(height(area))-thick;
+    std::vector<Gdiplus::PointF> line;
+    line.reserve(node.points.size()+2);
+    for(size_t i=0;i<node.points.size();++i)
+        line.emplace_back(left+across*static_cast<float>(i)/static_cast<float>(node.points.size()-1),
+            top+down*static_cast<float>(1-node.points[i]));
+    const COLORREF color=highContrast()?c.text:node.color.value_or(c.accent);
+    const auto shade=[&](BYTE alpha){return Gdiplus::Color(alpha,GetRValue(color),GetGValue(color),GetBValue(color));};
+    Gdiplus::Graphics graphics(dc);
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    if(highContrast())ui::card(dc,area,0,CLR_INVALID,c.line);
+    else{
+        auto under=line;
+        under.emplace_back(line.back().X,static_cast<float>(area.bottom));
+        under.emplace_back(line.front().X,static_cast<float>(area.bottom));
+        const Gdiplus::SolidBrush fill(shade(46));
+        graphics.FillPolygon(&fill,under.data(),static_cast<int>(under.size()));
+    }
+    Gdiplus::Pen pen(shade(255),thick);
+    pen.SetLineJoin(Gdiplus::LineJoinRound);
+    graphics.DrawLines(&pen,line.data(),static_cast<int>(line.size()));
+}
+
+void App::viewArtworkChanged() {
+    for(const auto* pane:{&pluginPane,&debugViewPane})
+        for(size_t i=0;pane->window&&i<pane->controls.size();++i)
+            if(pane->controls[i]&&pane->layout.parts[i].node->type==ViewType::image)
+                InvalidateRect(pane->controls[i],nullptr,FALSE);
+    for(const auto& widget:deskWidgets)
+        for(const auto& part:widget->layout.parts){
+            if(!widget->window||part.node->type!=ViewType::image)continue;
+            RECT box=part.box;
+            OffsetRect(&box,p(widgetPadding),p(widgetPadding));
+            InvalidateRect(widget->window,&box,FALSE);
+        }
+}
+
+void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& state) {
     const auto c=palette();
     const bool light=lightTheme(),enabled=!node.disabled;
     const COLORREF ink=enabled?c.text:c.quiet;
@@ -116,9 +208,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     case ViewType::icon:
         glyph(node.glyph,r,chosenColor);break;
     case ViewType::badge: {
-        const COLORREF tone=node.tone==ViewTone::accent?c.accent:
-            node.tone==ViewTone::warning?(light?RGB(138,83,0):RGB(236,202,151)):
-            node.tone==ViewTone::danger?(light?RGB(168,38,38):RGB(245,170,170)):c.text;
+        const COLORREF tone=toneColor(node.tone,c,light);
         const int radius=static_cast<int>(height(r))/2;
         if(highContrast())ui::card(dc,r,radius,c.card,c.line);
         else ui::card(dc,r,radius,node.tone==ViewTone::neutral?c.raised:ui::mix(c.card,tone,.18));
@@ -172,6 +262,25 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     }
     case ViewType::list: // The label above the rows; the rows belong to the list box.
         ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
+    case ViewType::image: {
+        if(art){drawArtwork(dc,r);break;}
+        const int side=static_cast<int>(width(r)),mark=side*2/5;
+        ui::card(dc,r,std::max(1,MulDiv(side,23,200)),c.raised,highContrast()?c.line:CLR_INVALID); // Rounded as the art is.
+        ui::icon(dc,Glyph::music,symbolAt(r.left+(side-mark)/2,r.top+(side-mark)/2,mark),c.accent);
+        break;
+    }
+    case ViewType::field: {
+        RECT face=r;
+        face.top+=viewMetrics().caption;
+        ui::label(dc,node.text,{r.left,r.top,r.right,face.top},smallFont,c.quiet,line);
+        drawFieldFace(dc,face,enabled,state.focused||(state.hover&&enabled));
+        const RECT text=fieldLine(face);
+        if(!node.typed.empty())ui::label(dc,node.typed,text,font,ink,line);
+        else if(!node.hint.empty())drawFieldHint(dc,node.hint,text,ink,fieldFace(enabled));
+        break;
+    }
+    case ViewType::grid: drawViewGrid(dc,node,r);break;
+    case ViewType::chart: drawViewChart(dc,node,r);break;
     case ViewType::column: case ViewType::row: case ViewType::spacer: break;
     }
 }
@@ -258,9 +367,19 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         }
     const HWND focus=GetFocus(),capture=GetCapture();
     const bool focusInside=focus&&GetParent(focus)==pane.window;
+    // The field being typed in keeps its text whatever the plugin puts there, also while an input method composes.
+    std::wstring typing;
+    for(size_t i=0;i<pane.controls.size();++i){
+        if(!pane.controls[i]||pane.controls[i]!=focus)continue;
+        const auto& node=*pane.layout.parts[i].node;
+        if(node.type!=ViewType::field)continue;
+        typing=node.id;
+        if(composingLauncherText(focus))pane.drafts.try_emplace(node.id,ViewDraft{node.typed,node.typed});
+    }
     pane.layout={};
     pane.controls.clear();
     pane.root=std::move(root);
+    keepViewDrafts(pane.root,pane.drafts,typing);
     const auto sizes=viewMetrics();
     pane.layout=layoutPluginView(pane.root,1,sizes); // For the parts; layoutViewPane() gives them places.
     pane.controls.assign(pane.layout.parts.size(),nullptr);
@@ -295,12 +414,25 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
                     SetWindowSubclass(control,viewListWheel,0,0);
                 }
                 if(control&&!lightTheme())SetWindowTheme(control,L"DarkMode_Explorer",nullptr);
-            }else control=child(pane.window,L"STATIC",text.c_str(),id,0,0,1,1,SS_OWNERDRAW);
+            }else if(node.type==ViewType::field)control=createField(pane.window,node,id);
+            else control=child(pane.window,L"STATIC",text.c_str(),id,0,0,1,1,SS_OWNERDRAW);
         }
         if(!control)continue;
+        if(node.type==ViewType::field){
+            if(!made){
+                updateField(control,node);
+                if(fieldText(control)!=node.typed){ // Setting it moves the caret.
+                    pane.filling=true;
+                    SetWindowTextW(control,node.typed.c_str());
+                    pane.filling=false;
+                }
+            }
+            EnableWindow(control,node.disabled?FALSE:TRUE);
+            continue;
+        }
         SendMessageW(control,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
         if(!made)SetWindowTextW(control,text.c_str());
-        if(node.type==ViewType::slider||node.type==ViewType::list)nameControl(control,node.text);
+        if(namedApart(node.type))nameControl(control,node.text);
         if(node.type==ViewType::slider){
             SendMessageW(control,TBM_SETRANGE,FALSE,MAKELPARAM(0,viewSliderCount(node)));
             if(control!=capture)SendMessageW(control,TBM_SETPOS,TRUE,viewSliderPosition(node));
@@ -312,7 +444,7 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         if(viewInteractive(node.type))EnableWindow(control,node.disabled?FALSE:TRUE);
     }
     for(const auto& old:previous)if(old.control){
-        if(old.type==ViewType::slider||old.type==ViewType::list)nameControl(old.control,{});
+        if(namedApart(old.type))nameControl(old.control,{});
         DestroyWindow(old.control);
     }
     layoutViewPane(pane);
@@ -349,9 +481,9 @@ void App::layoutViewPane(PluginViewPane& pane) {
         if(!control)continue;
         RECT box=pane.layout.parts[i].box;
         OffsetRect(&box,margin,margin-pane.scroll);
-        const auto type=pane.layout.parts[i].node->type;
-        // The pane paints the caption above these two.
-        if(type==ViewType::slider||type==ViewType::list&&!pane.layout.parts[i].node->text.empty())box.top+=sizes.caption;
+        const auto& node=*pane.layout.parts[i].node;
+        if(captioned(node))box.top+=sizes.caption;
+        if(node.type==ViewType::field)box=fieldLine(box);
         // The order of the windows is the order of Tab.
         SetWindowPos(control,after,box.left,box.top,static_cast<int>(width(box)),static_cast<int>(height(box)),
             SWP_NOACTIVATE);
@@ -392,13 +524,29 @@ void App::revealViewControl(PluginViewPane& pane,HWND control) {
 
 // The keys of a view, ahead of the dialog handling of the window that holds it.
 bool App::viewPaneKey(PluginViewPane& pane,const MSG& msg) {
-    if(!pane.window||msg.message!=WM_KEYDOWN||msg.wParam!=VK_RETURN||GetParent(msg.hwnd)!=pane.window)return false;
+    if(!pane.window||msg.message!=WM_KEYDOWN||(msg.wParam!=VK_RETURN&&msg.wParam!=VK_ESCAPE)||
+        GetParent(msg.hwnd)!=pane.window)return false;
     const int part=GetDlgCtrlID(msg.hwnd)-viewControlBase;
     if(part<0||part>=static_cast<int>(pane.layout.parts.size()))return false;
     const auto type=pane.layout.parts[static_cast<size_t>(part)].node->type;
+    if(type==ViewType::field&&composingLauncherText(msg.hwnd)){ // Both belong to the input method now.
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+        return true;
+    }
+    if(msg.wParam==VK_ESCAPE)return false;
     // IsDialogMessage would turn Enter into the window's default command instead; on a slider or a list it
     // does nothing.
     if((type==ViewType::button||type==ViewType::toggle)&&!(msg.lParam&(1LL<<30)))SendMessageW(msg.hwnd,BM_CLICK,0,0);
+    if(type==ViewType::field&&!(msg.lParam&(1LL<<30))){
+        auto& node=editable(pane,static_cast<size_t>(part));
+        ViewEvent event{node.id};
+        event.text=node.typed=fieldText(msg.hwnd);
+        event.committed=true;
+        pane.drafts.erase(node.id);
+        if(pane.typing==node.id){KillTimer(pane.window,typingTimer);pane.typing.clear();}
+        if(const auto act=pane.act)act(event); // Last: it may show a new view.
+    }
     return true;
 }
 
@@ -411,7 +559,10 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         RemovePropW(hwnd,viewProp);
         RemovePropW(hwnd,inputContainer);
         RemovePropW(hwnd,ui::surfaceWheelControl);
-        if(pane){pane->window=nullptr;pane->controls.clear();pane->layout={};pane->scroll=0;}
+        if(pane){
+            pane->window=nullptr;pane->controls.clear();pane->layout={};pane->scroll=0;
+            pane->drafts.clear();pane->typing.clear();
+        }
     }
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
 }
@@ -463,7 +614,7 @@ LRESULT CALLBACK App::viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_P
 LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const auto high=paletteFor(lightTheme(),true);
     std::optional<PaletteScope> shown;
-    if(pane.contrast&&(msg==WM_PAINT||msg==WM_DRAWITEM||msg==WM_CTLCOLORLISTBOX))
+    if(pane.contrast&&(msg==WM_PAINT||msg==WM_DRAWITEM||msg==WM_CTLCOLORLISTBOX||msg==WM_CTLCOLOREDIT||msg==WM_CTLCOLORSTATIC))
         shown.emplace(*this,high,lightTheme(),true);
     const auto partOf=[&](HWND control)->int{
         for(size_t i=0;i<pane.controls.size();++i)if(pane.controls[i]==control)return static_cast<int>(i);
@@ -473,13 +624,21 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         // The receiver may show a new view, which changes the pane; so this comes last.
         if(const auto act=pane.act)act(event);
     };
+    // The text of the live field typed in last.
+    const auto emitTyped=[&]{
+        KillTimer(hwnd,typingTimer);
+        const auto* part=viewPart(pane.root,std::exchange(pane.typing,{}));
+        if(!part||part->type!=ViewType::field||!part->live||part->disabled)return;
+        ViewEvent event{part->id};
+        event.text=part->typed;
+        emit(std::move(event));
+    };
     switch(msg){
     case WM_GETOBJECT:return answerAutomation(hwnd,w,l).value_or(0);
     case WM_ERASEBKGND:return 1;
     case WM_DESTROY: // The controls still exist; they are destroyed after this.
         for(size_t i=0;i<pane.controls.size()&&i<pane.layout.parts.size();++i){
-            const auto type=pane.layout.parts[i].node->type;
-            if(pane.controls[i]&&(type==ViewType::slider||type==ViewType::list))nameControl(pane.controls[i],{});
+            if(pane.controls[i]&&namedApart(pane.layout.parts[i].node->type))nameControl(pane.controls[i],{});
         }
         return 0;
     case WM_PAINT:{
@@ -488,13 +647,22 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
             ui::fill(out,client,viewBackground(hwnd));
             const int margin=p(16);
-            for(const auto& part:pane.layout.parts){
+            for(size_t i=0;i<pane.layout.parts.size();++i){
+                const auto& part=pane.layout.parts[i];
                 const auto type=part.node->type;
-                const bool captioned=type==ViewType::slider||type==ViewType::list;
-                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&!captioned)continue;
+                const bool caption=type==ViewType::slider||type==ViewType::list;
+                if(type!=ViewType::card&&type!=ViewType::group&&type!=ViewType::separator&&type!=ViewType::field&&!caption)continue;
                 RECT box=part.box;
                 OffsetRect(&box,margin,margin-pane.scroll);
-                if(captioned)box.bottom=box.top+viewMetrics().caption;
+                if(type==ViewType::field){ // All but the text, which the control draws.
+                    ViewNode frame=*part.node;
+                    frame.typed.clear();frame.hint.clear();
+                    ViewPartState state;
+                    state.focused=pane.controls[i]&&GetFocus()==pane.controls[i];
+                    drawViewPart(out,frame,box,state);
+                    continue;
+                }
+                if(caption)box.bottom=box.top+viewMetrics().caption;
                 drawViewPart(out,*part.node,box,{});
             }
         });
@@ -537,11 +705,48 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         SetDCBrushColor(reinterpret_cast<HDC>(w),onCard?palette().card:viewBackground(hwnd));
         return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
     }
+    case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:{ // The second is of a disabled field.
+        const auto control=reinterpret_cast<HWND>(l);
+        const int part=partOf(control);
+        if(part<0||pane.layout.parts[static_cast<size_t>(part)].node->type!=ViewType::field)break;
+        return fieldColors(reinterpret_cast<HDC>(w),control);
+    }
+    case WM_TIMER:{
+        if(w!=typingTimer)break;
+        for(size_t i=0;i<pane.controls.size();++i) // Asked again until the composition ends.
+            if(pane.controls[i]&&pane.layout.parts[i].node->type==ViewType::field&&
+                pane.layout.parts[i].node->id==pane.typing&&composingLauncherText(pane.controls[i]))return 0;
+        emitTyped();
+        return 0;
+    }
+    case WM_LBUTTONDOWN:{ // Beside the text of a field.
+        const POINT at{GET_X_LPARAM(l)-p(16),GET_Y_LPARAM(l)-p(16)+pane.scroll};
+        const auto* under=viewHit(pane.layout,at);
+        if(!under||under->node->type!=ViewType::field)break;
+        const auto control=pane.controls[static_cast<size_t>(under-pane.layout.parts.data())];
+        if(control)SetFocus(control);
+        return 0;
+    }
     case WM_COMMAND:{
         const int part=partOf(reinterpret_cast<HWND>(l));
         if(part<0)break;
         auto& node=editable(pane,static_cast<size_t>(part));
+        if(node.type==ViewType::field&&(HIWORD(w)==EN_SETFOCUS||HIWORD(w)==EN_KILLFOCUS)){
+            RECT box=pane.layout.parts[static_cast<size_t>(part)].box;
+            OffsetRect(&box,p(16),p(16)-pane.scroll);
+            InvalidateRect(hwnd,&box,FALSE);
+            return 0;
+        }
         if(node.disabled)return 0;
+        if(node.type==ViewType::field&&HIWORD(w)==EN_CHANGE&&!pane.filling){
+            typeInField(node,pane.drafts,fieldText(reinterpret_cast<HWND>(l)));
+            if(!node.live)return 0;
+            const auto id=node.id;
+            if(!pane.typing.empty()&&pane.typing!=id)emitTyped(); // The one before does not wait for this one.
+            pane.typing=id;
+            SetTimer(hwnd,typingTimer,fieldPause,nullptr);
+            return 0;
+        }
         if((node.type==ViewType::button||node.type==ViewType::toggle)&&buttonPressed(HIWORD(w))){
             ViewEvent event{node.id};
             if(node.type==ViewType::toggle){

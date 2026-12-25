@@ -1,0 +1,253 @@
+#include "app/app.h"
+
+// A field of a plugin's view: a line of text the user types. In a panel it is an EDIT control of the view. The window
+// of a widget holds no controls and never becomes active, so that a small window with the control opens over the field
+// while the user types in it. What is typed goes to the plugin alone; it is never logged.
+namespace dx {
+namespace {
+constexpr wchar_t fieldClass[]=L"DesktopExtension.WidgetField";
+constexpr UINT_PTR pauseTimer=1; // Of the window over a field, while a live one is typed in.
+constexpr int textInset=10;      // DIP, between the edge of a field and its text.
+}
+
+// The control draws the empty field itself: the native cue is too faint on a dark one.
+LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    auto& app=*reinterpret_cast<App*>(context);
+    if(msg==WM_PAINT&&!GetWindowTextLengthW(edit)){
+        std::array<wchar_t,luardex::wire::placeholderUnits+1> hint{};
+        SendMessageW(edit,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(hint.data()),static_cast<LPARAM>(hint.size()));
+        PAINTSTRUCT ps{};
+        const auto dc=BeginPaint(edit,&ps);
+        RECT area{};
+        GetClientRect(edit,&area);
+        bufferedPaint(dc,ps.rcPaint,[&](HDC out){
+            // The parent sets the colours, as for the native drawing.
+            const auto brush=reinterpret_cast<HBRUSH>(SendMessageW(GetParent(edit),WM_CTLCOLOREDIT,
+                reinterpret_cast<WPARAM>(out),reinterpret_cast<LPARAM>(edit)));
+            const COLORREF face=GetBkColor(out),ink=GetTextColor(out);
+            FillRect(out,&area,brush);
+            if(composingLauncherText(edit))return;
+            RECT text=area;
+            text.left+=LOWORD(SendMessageW(edit,EM_GETMARGINS,0,0));
+            app.drawFieldHint(out,hint.data(),text,ink,face);
+        });
+        EndPaint(edit,&ps);
+        return 0;
+    }
+    if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION)return composeOverCue(edit,msg,w,l);
+    if(app.widgetFieldKey(edit,msg,w,l))return 0;
+    if(msg==WM_NCDESTROY){
+        RemovePropW(edit,launcherImeActive);
+        nameControl(edit,{});
+        RemoveWindowSubclass(edit,fieldSkin,key);
+    }
+    return DefSubclassProc(edit,msg,w,l);
+}
+
+COLORREF App::fieldFace(bool enabled) const {
+    const auto c=palette();
+    return enabled?c.raised:ui::mix(c.base,c.raised,.5); // As a button.
+}
+void App::drawFieldFace(HDC dc,RECT face,bool enabled,bool focused) const {
+    const auto c=palette();
+    ui::card(dc,face,p(ui::controlRadius),fieldFace(enabled),focused?c.focus:highContrast()?c.line:CLR_INVALID);
+}
+void App::drawFieldHint(HDC dc,std::wstring_view hint,RECT area,COLORREF ink,COLORREF face) const {
+    surfaceText(dc,hint,area,font,ui::readable(ui::mix(ink,face,.4),ink,face));
+}
+// The control is one line tall; the rest of the field is drawn around it.
+RECT App::fieldLine(RECT face) const {
+    int line=p(20);
+    if(const auto dc=GetDC(nullptr)){
+        const auto previous=SelectObject(dc,editFont);
+        TEXTMETRICW metrics{};
+        if(GetTextMetricsW(dc,&metrics)&&metrics.tmHeight)line=metrics.tmHeight;
+        SelectObject(dc,previous);
+        ReleaseDC(nullptr,dc);
+    }
+    const int top=face.top+std::max(0,(static_cast<int>(height(face))-line)/2);
+    const int left=std::min<int>(face.left+p(textInset),face.right),right=std::max<int>(left,face.right-p(textInset));
+    return {left,top,right,std::min<LONG>(top+line,face.bottom)};
+}
+LRESULT App::fieldColors(HDC dc,HWND edit) const {
+    const auto c=palette();
+    const bool enabled=IsWindowEnabled(edit)!=FALSE;
+    const COLORREF face=fieldFace(enabled);
+    SetTextColor(dc,enabled?c.text:c.quiet);
+    SetBkColor(dc,face);
+    SetDCBrushColor(dc,face);
+    return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+}
+HWND App::createField(HWND parent,const ViewNode& node,int id) {
+    const auto edit=child(parent,L"EDIT",node.typed.c_str(),id,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
+    if(!edit){log(L"Plugin field could not be created");return nullptr;}
+    SendMessageW(edit,EM_LIMITTEXT,luardex::wire::fieldUnits,0);
+    SetWindowSubclass(edit,fieldSkin,0,reinterpret_cast<DWORD_PTR>(this));
+    updateField(edit,node);
+    return edit;
+}
+void App::updateField(HWND edit,const ViewNode& node) {
+    SendMessageW(edit,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(node.hint.c_str()));
+    SendMessageW(edit,WM_SETFONT,reinterpret_cast<WPARAM>(editFont),FALSE);
+    nameControl(edit,node.text);
+}
+// What it holds, as a plugin may be given it: a tab can be pasted.
+std::wstring App::fieldText(HWND edit) {
+    auto text=windowText(edit);
+    for(auto& each:text)if(each<32||each==127)each=L' ';
+    return text;
+}
+
+void App::openWidgetField(DeskWidget& widget,const ViewNode& node) {
+    closeWidgetField();
+    static bool classReady=false;
+    if(!classReady){
+        WNDCLASSW type{};
+        type.hInstance=instance();
+        type.lpszClassName=fieldClass;
+        type.lpfnWndProc=widgetFieldProc;
+        type.hCursor=LoadCursorW(nullptr,IDC_IBEAM);
+        if(!RegisterClassW(&type)){log(L"Widget field class unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
+        classReady=true;
+    }
+    const auto previous=GetForegroundWindow();
+    // Not owned by the widget: activating it would bring the desktop that owns the widget forward, too.
+    const auto window=CreateWindowExW(WS_EX_TOOLWINDOW,fieldClass,node.text.c_str(),WS_POPUP|WS_CLIPCHILDREN,
+        0,0,1,1,nullptr,nullptr,instance(),this);
+    if(!window){log(L"Widget field window could not be created");return;}
+    widgetField={window,nullptr,&widget,node.id,previous};
+    widgetField.edit=createField(window,node,1);
+    if(!widgetField.edit){closeWidgetField();return;}
+    placeWidgetField();
+    if(!widgetField.window)return;
+    ShowWindow(window,SW_SHOWNORMAL);
+    SetForegroundWindow(window);
+    if(widgetField.window!=window)return;
+    // Without the keyboard it would stay open with nothing to close it.
+    if(GetForegroundWindow()!=window){log(L"Widget field did not get the keyboard");closeWidgetField();return;}
+    SetFocus(widgetField.edit);
+    SendMessageW(widgetField.edit,EM_SETSEL,static_cast<WPARAM>(GetWindowTextLengthW(widgetField.edit)),-1);
+}
+
+// Over its field, wherever a new view or a new place of the widget has put that.
+void App::placeWidgetField() {
+    if(!widgetField.window)return;
+    auto& widget=*widgetField.widget;
+    const auto part=std::find_if(widget.layout.parts.begin(),widget.layout.parts.end(),[&](const ViewPlacement& each){
+        return each.node->type==ViewType::field&&each.node->id==widgetField.id;});
+    RECT face{},client{};
+    if(part!=widget.layout.parts.end()&&!part->node->disabled&&widget.window){
+        face=part->box;
+        face.top+=viewMetrics().caption;
+        OffsetRect(&face,p(widgetPadding),p(widgetPadding));
+        GetClientRect(widget.window,&client);
+    }
+    if(!IntersectRect(&face,&face,&client)){closeWidgetField();return;} // Gone, or out of sight.
+    if(const auto text=part->node->typed;text!=fieldText(widgetField.edit)&&!composingLauncherText(widgetField.edit)){
+        widgetField.filling=true;
+        SetWindowTextW(widgetField.edit,text.c_str());
+        widgetField.filling=false;
+    }
+    updateField(widgetField.edit,*part->node);
+    const int wide=static_cast<int>(width(face)),high=static_cast<int>(height(face));
+    MapWindowPoints(widget.window,nullptr,reinterpret_cast<POINT*>(&face),2);
+    SetWindowPos(widgetField.window,nullptr,face.left,face.top,wide,high,SWP_NOZORDER|SWP_NOACTIVATE);
+    crop(widgetField.window,wide,high,p(ui::controlRadius));
+    const RECT line=fieldLine({0,0,wide,high});
+    SetWindowPos(widgetField.edit,nullptr,line.left,line.top,static_cast<int>(width(line)),static_cast<int>(height(line)),
+        SWP_NOZORDER|SWP_NOACTIVATE);
+    InvalidateRect(widgetField.window,nullptr,TRUE);
+}
+
+// What was typed stays in the field as a draft.
+void App::closeWidgetField() {
+    const auto closing=std::exchange(widgetField,{}); // First: closing the window sends it messages.
+    if(!closing.window)return;
+    // The keyboard goes back to where it was, unless the user has already taken it elsewhere.
+    if(GetForegroundWindow()==closing.window&&IsWindow(closing.previous))SetForegroundWindow(closing.previous);
+    DestroyWindow(closing.window);
+    if(closing.widget->window)InvalidateRect(closing.widget->window,nullptr,FALSE);
+}
+// Enter gives the text to the plugin; Esc puts back what the field held before.
+void App::finishWidgetField(bool enter) {
+    if(!widgetField.window)return;
+    auto& widget=*widgetField.widget;
+    PluginPanelInput input;
+    input.id=widgetField.id;
+    input.text=fieldText(widgetField.edit);
+    input.committed=enter;
+    closeWidgetField();
+    auto* part=const_cast<ViewNode*>(viewPart(widget.view,input.id));
+    if(!part||part->type!=ViewType::field)return;
+    if(enter){
+        const auto id=input.id;
+        part->typed=*input.text;
+        if(giveDeskWidget(widget,std::move(input)))widget.drafts.erase(id); // Not taken: the draft stays.
+    }else if(const auto draft=widget.drafts.find(input.id);draft!=widget.drafts.end()){
+        part->typed=draft->second.given;
+        widget.drafts.erase(draft);
+        input.text=part->typed;
+        // The plugin of a live field may have been given some of what is taken back.
+        if(part->live)giveDeskWidget(widget,std::move(input));
+    }
+    if(widget.window)InvalidateRect(widget.window,nullptr,FALSE);
+}
+
+bool App::widgetFieldKey(HWND edit,UINT msg,WPARAM w,LPARAM l) {
+    if(edit!=widgetField.edit)return false;
+    if(msg==WM_CHAR)return w==L'\r'||w==L'\t'||w==VK_ESCAPE; // They would only beep.
+    if(msg!=WM_KEYDOWN||(w!=VK_RETURN&&w!=VK_ESCAPE)||composingLauncherText(edit))return false;
+    if(!(l&(1LL<<30)))finishWidgetField(w==VK_RETURN);
+    return true;
+}
+
+LRESULT CALLBACK App::widgetFieldProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_NCCREATE)
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    auto* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    return self&&hwnd==self->widgetField.window?self->widgetFieldMessage(hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
+}
+
+LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    const auto edit=widgetField.edit;
+    switch(msg){
+    case WM_ERASEBKGND:return 1;
+    case WM_PAINT:{
+        PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
+        RECT client{};GetClientRect(hwnd,&client);
+        bufferedPaint(dc,ps.rcPaint,[&](HDC out){
+            ui::fill(out,client,fieldFace(true));
+            drawFieldFace(out,client,true,true);
+        });
+        EndPaint(hwnd,&ps);return 0;
+    }
+    case WM_CTLCOLOREDIT:return fieldColors(reinterpret_cast<HDC>(w),reinterpret_cast<HWND>(l));
+    case WM_SETFOCUS:if(edit)SetFocus(edit);return 0;
+    case WM_LBUTTONDOWN:SetFocus(edit);return 0; // Beside the text.
+    case WM_ACTIVATE: // Another place was pressed. Posted: the change of the active window is still under way.
+        if(LOWORD(w)!=WA_INACTIVE)break;
+        PostMessageW(hwnd,WM_CLOSE,0,0);
+        return 0;
+    case WM_CLOSE:closeWidgetField();return 0;
+    case WM_COMMAND:{
+        if(HIWORD(w)!=EN_CHANGE||widgetField.filling||!edit)return 0;
+        auto& widget=*widgetField.widget;
+        auto* part=const_cast<ViewNode*>(viewPart(widget.view,widgetField.id));
+        if(!part||part->type!=ViewType::field)return 0;
+        typeInField(*part,widget.drafts,fieldText(edit));
+        if(part->live)SetTimer(hwnd,pauseTimer,fieldPause,nullptr);
+        return 0;
+    }
+    case WM_TIMER:{
+        if(w!=pauseTimer||composingLauncherText(edit))return 0; // Asked again until the composition ends.
+        KillTimer(hwnd,pauseTimer);
+        PluginPanelInput input;
+        input.id=widgetField.id;
+        input.text=fieldText(edit);
+        giveDeskWidget(*widgetField.widget,std::move(input));
+        return 0;
+    }
+    }
+    return DefWindowProcW(hwnd,msg,w,l);
+}
+} // namespace dx
