@@ -591,6 +591,17 @@ if(BUILD_TESTING)
   target_link_libraries(PluginSamplesScenario PRIVATE windowsapp)
   add_test(NAME plugin-sample-logic COMMAND PluginSamplesScenario)
   set_tests_properties(plugin-sample-logic PROPERTIES TIMEOUT 60)
+  # The music sample: reading .lrc files, when its views are drawn again, and what the host would draw of them.
+  add_executable(MusicSampleScenario tests/MusicSampleScenario.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_protocol.cpp)
+  target_include_directories(MusicSampleScenario PRIVATE src sdk/cpp)
+  target_compile_features(MusicSampleScenario PRIVATE cxx_std_20)
+  target_compile_definitions(MusicSampleScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(MusicSampleScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET MusicSampleScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(MusicSampleScenario PRIVATE windowsapp)
+  add_test(NAME music-sample COMMAND MusicSampleScenario)
+  set_tests_properties(music-sample PROPERTIES TIMEOUT 120)
   # The application closes without hiding what a plugin shows; each sample has to end all the same.
   add_executable(PluginSampleShutdownScenario tests/PluginSampleShutdownScenario.cpp
     src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
