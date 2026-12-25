@@ -97,6 +97,8 @@ inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;
+// Settings commands of the notifications page; quietNoticeFirst: one for each app of Config::quietNotices.
+inline constexpr int noticeTextSetting=272, quietNoticeFirst=1060;
 // Settings commands of the updates part of the about page, updateFirstSetting..updateLastSetting.
 inline constexpr int updateCheckSetting=260, updateDownloadSetting=261, updateApplySetting=262,
     updateCancelSetting=263, updateRollbackSetting=264, updatePageSetting=265, updateChannelChoice=266,

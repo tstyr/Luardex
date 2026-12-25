@@ -453,6 +453,11 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
 }
 
 bool App::handleNotificationsSettings(int id,SettingsChange& change) {
+    if(id>=quietNoticeFirst&&id<quietNoticeFirst+static_cast<int>(quietNoticeLimit)){
+        const auto at=static_cast<size_t>(id-quietNoticeFirst);
+        if(at<cfg.quietNotices.size()){cfg.quietNotices.erase(cfg.quietNotices.begin()+static_cast<std::ptrdiff_t>(at));change.changed=true;}
+        return true;
+    }
     switch(id){
     case 23:
         cfg.notificationAccess=!cfg.notificationAccess;
@@ -462,6 +467,7 @@ bool App::handleNotificationsSettings(int id,SettingsChange& change) {
         }
         change.changed=true;break;
     case 24:launchTarget(L"ms-settings:notifications");return true;
+    case noticeTextSetting:cfg.hideNoticeText=!cfg.hideNoticeText;change.changed=true;break;
     case 31:cfg.showNotifications=!cfg.showNotifications;change.changed=true;break;
     case 46:
         if(cfg.persistNotices&&MessageBoxW(tool,L"保存した通知履歴を削除しますか？",L"永続履歴",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return true;

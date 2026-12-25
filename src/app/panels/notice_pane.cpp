@@ -123,7 +123,7 @@ void App::showNotices() {
     std::erase_if(pane.lines,[&](const auto& entry){
         return std::none_of(visibleNotices.begin(),visibleNotices.end(),[&](const Notice& notice){return keyOf(notice)==entry.first;});
     });
-    requestNoticeIcons();
+    requestNoticeIcons(visibleNotices);
     if(const auto all=GetDlgItem(dropdown,detail+noticeCloseAll)){
         const auto count=std::to_wstring(visibleNotices.size());
         SetWindowTextW(all,(history?L"履歴 "+count+L" 件を消去":count+L" 件をすべて閉じる").c_str());
@@ -405,11 +405,13 @@ bool App::noticeMenu(HWND control,LPARAM position) {
     for(const auto row:cell.members)keys.push_back(keyOf(visibleNotices[row]));
     const auto notice=visibleNotices[cell.members.front()];
     const bool past=history;
-    enum : UINT { open=1,close,settings };
+    enum : UINT { open=1,close,quiet,settings };
+    const bool isQuiet=noticeQuiet(cfg.quietNotices,notice);
     SurfaceMenu menu(palette().card);
     menu.add(open,L"アプリを開く",!notice.source.empty());
     menu.add(close,noticeCloseLabel(cell));
     menu.rule();
+    menu.add(quiet,isQuiet?L"このアプリの新着を表示する":L"このアプリの新着を表示しない");
     menu.add(settings,L"Windows の通知設定");
     const auto owner=pane.window;
     SetForegroundWindow(dropdown);
@@ -419,8 +421,42 @@ bool App::noticeMenu(HWND control,LPARAM position) {
         else log(L"App of a notice could not be opened");
     }
     if(choice==close&&services){if(past)services->removeFromHistory(keys);else services->closeNotifications(keys);}
+    if(choice==quiet&&!toggleQuiet(notice))
+        MessageBoxW(dropdown,L"新着を表示しないアプリは 32 個までです。",L"通知センター",MB_OK|MB_ICONINFORMATION);
     if(choice==settings&&launchTarget(L"ms-settings:notifications"))setPanel(Panel::closed);
     return true;
+}
+
+// False when the list of quiet apps is full.
+bool App::toggleQuiet(const Notice& notice) {
+    const auto entry=quietEntry(notice);
+    if(!std::erase_if(cfg.quietNotices,[&](const std::wstring& other){return sameQuietApp(entry,other);})){
+        if(cfg.quietNotices.size()>=quietNoticeLimit)return false;
+        cfg.quietNotices.push_back(entry);
+    }
+    dirtyConfig=true;
+    SetTimer(bar,saveTimer,350,nullptr);
+    if(tool&&toolType==Tool::settings&&page==7)buildTool();
+    return true;
+}
+
+void App::drawNoticeBanner(HDC dc) {
+    const auto c=palette();
+    const auto& notice=banner.notice;
+    const auto line=[&](std::wstring_view value,int left,int y,int right,int high,HFONT face,COLORREF color,UINT flags=0){
+        ui::label(dc,value,dropdownContent({left,p(y),right,p(y+high)}),face,color,oneLine|flags);
+    };
+    const RECT sign=dropdownContent({p(12),p(12),p(12+iconSide),p(12+iconSide)});
+    paintOnDropdown(dc,sign,sign,[&](HDC out,RECT r){drawNoticeIcon(out,r,notice.source);});
+    const int left=p(56),right=static_cast<int>(width(dropdownVisual.bounds))-p(ui::space::l);
+    const auto more=banner.more?L"ほか "+std::to_wstring(banner.more)+L" 件":std::wstring{};
+    const int count=more.empty()?0:ui::textWidth(more,smallFont)+1;
+    line(notice.app,left,9,right-count-(count?p(ui::space::s):0),20,smallFont,c.accent);
+    if(count)line(more,right-count,9,right,20,smallFont,c.quiet,DT_RIGHT);
+    // Without a title the text takes its place. Hidden, there is a word for it: an empty line looks like a fault.
+    const auto body=cfg.hideNoticeText&&!notice.body.empty()?std::wstring(L"本文は表示しない設定です"):noticeText(notice.body);
+    line(notice.title.empty()?body:noticeText(notice.title),left,29,right,24,bold,c.text);
+    if(!notice.title.empty())line(body,left,54,right,25,font,c.quiet);
 }
 
 // The pointer may be over drawn pixels, a control or the backing window, so the card follows its position.
@@ -454,12 +490,12 @@ void App::updateNoticeHover() {
     }
 }
 
-void App::requestNoticeIcons() {
+void App::requestNoticeIcons(const std::vector<Notice>& notices) {
     std::vector<std::wstring> wanted;
     {
         std::lock_guard held(noticeIcons->lock);
         noticeIcons->owner=bar;
-        for(const auto& notice:visibleNotices)
+        for(const auto& notice:notices)
             if(!notice.source.empty()&&noticeIcons->ready.try_emplace(notice.source).second)wanted.push_back(notice.source);
     }
     if(wanted.empty())return;
@@ -664,7 +700,6 @@ LRESULT CALLBACK App::noticeProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_NCDESTROY:
         for(const auto prop:{noticeProp,inputContainer,ui::surfaceWheelControl})RemovePropW(hwnd,prop);
         *pane={};
-        self->releaseNoticeIcons();
         self->hideTip(self->trayTip);
         break;
     }

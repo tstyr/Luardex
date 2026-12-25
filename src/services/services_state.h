@@ -31,6 +31,7 @@ struct Services::State {
     unsigned long long mediaGeneration{}, noticeGeneration{};
     ULONGLONG lastPoll{};
     unsigned long long arrivals{};
+    std::vector<NoticeKey> arrived; // Until takeArrivals().
     bool synced{}, syncing{}, noticeDirty{}, accessRunning{};
     // Reading by ID between list reads. probeFrom is the newest ID known; 0 until one is seen.
     struct Probed { unsigned id{}; long long time{}; ULONGLONG at{}; };

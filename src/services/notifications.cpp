@@ -129,6 +129,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                     auto exists=[&](const Notice& item){return sameNotice(item,notice);};
                     if(state->synced&&std::none_of(state->values.notices.begin(),state->values.notices.end(),exists)&&
                         std::find(returned.begin(),returned.end(),keyOf(notice))==returned.end()){
+                        state->arrived.push_back(keyOf(notice));
                         ++arrival;newest=std::max(newest,notice.time);newestArrivalId=std::max(newestArrivalId,notice.id);
                     }
                     kept=collect(*state,notice)||kept;
@@ -241,6 +242,7 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
             const auto same = [&](const Notice& item) { return sameNotice(item, notice); };
             if (std::any_of(state->values.notices.begin(), state->values.notices.end(), same)) continue;
             if (state->dismissed.hides(keyOf(notice))) continue;
+            state->arrived.push_back(keyOf(notice));
             ++arrival; newest = std::max(newest, notice.time);
             state->probed.push_back({notice.id, notice.time, now});
             kept = collect(*state, notice) || kept;
@@ -346,7 +348,7 @@ void Services::stopNotifications() {
         state_->values.notificationEnabled = false; state_->values.access = -1;
         state_->values.notices.clear(); state_->values.recent.clear();
         state_->synced = false; state_->accessRunning = false; state_->lastPoll = 0; ++state_->noticeGeneration;
-        state_->probed.clear(); state_->dismissed.clear();
+        state_->probed.clear(); state_->dismissed.clear(); state_->arrived.clear();
         state_->changed(2);
     }
     try { if (listener && event.value) listener.NotificationChanged(event); } catch (...) {}
@@ -457,6 +459,10 @@ void Services::removeFromHistory(const std::vector<NoticeKey>& keys) {
     state_->values.recent=state_->history.entries;
     state_->writer.changed();
     state_->changed(2);
+}
+std::vector<NoticeKey> Services::takeArrivals() {
+    std::lock_guard lock(state_->lock);
+    return std::exchange(state_->arrived, {});
 }
 void Services::markRead() {
     std::lock_guard lock(state_->lock); state_->values.unread=0; state_->changed(5);
