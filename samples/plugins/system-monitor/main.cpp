@@ -34,10 +34,9 @@ public:
             const bool soon = std::exchange(first, false);
             return std::chrono::milliseconds(soon ? 500 : 2000);
         }, [this] { sample(); }, true, [this] {
-            // What was read is out of date by the time it is shown again.
+            // A share is not taken over the time in between. The last figures stay until new ones are read: a
+            // widget that a window hid comes back in a moment.
             previous_.reset();
-            const std::lock_guard lock(mutex_);
-            reading_ = {};
         });
     }
     Reading reading() {
@@ -59,6 +58,7 @@ private:
         }
         {
             const std::lock_guard lock(mutex_);
+            if (!next.cpu) next.cpu = reading_.cpu; // The first reading after a pause has no share yet.
             reading_ = next;
         }
         luardex::invalidate();

@@ -166,6 +166,7 @@ std::span<const PluginEventKind> pluginEventKinds() {
         {L"events:display",L"display.changed",L"画面の構成（画面の数と、主画面の大きさと拡大率がこのプラグインに渡ります）"},
         {L"events:network",L"network.changed",L"ネットワークの状態（つながり方と、従量制かどうかがこのプラグインに渡ります）"},
         {L"events:apps",L"apps.changed",L"開いているアプリの一覧（ウィンドウを持つアプリの実行ファイル名がすべてこのプラグインに渡ります）"},
+        {L"events:weather",L"weather.changed",L"天気（本体に設定した都市の名前と予報がこのプラグインに渡ります。おおよその場所が分かります）"},
     };
     return kinds;
 }

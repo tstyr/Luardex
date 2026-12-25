@@ -23,7 +23,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.10.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.11.0-preview.1";
 // The names of the events. luardex_data.h reads each into C++ values and calls one function for each.
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
@@ -36,6 +36,8 @@ inline constexpr std::wstring_view displayChanged = L"display.changed";
 // Sent only with the events:network and events:apps permissions. Call invalidate() to be drawn again.
 inline constexpr std::wstring_view networkChanged = L"network.changed";
 inline constexpr std::wstring_view appsChanged = L"apps.changed";
+// Sent only with the events:weather permission. Call invalidate() to be drawn again.
+inline constexpr std::wstring_view weatherChanged = L"weather.changed";
 
 // What to draw. The host accepts at most 8 items.
 class Items {

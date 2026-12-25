@@ -101,4 +101,31 @@ winrt::Windows::Data::Json::JsonObject pluginNetworkEvent(const PluginNetwork& n
 inline constexpr size_t pluginAppMax=64;
 std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths);
 winrt::Windows::Data::Json::JsonObject pluginAppsEvent(const std::vector<std::wstring>& names);
+// What events:weather receives: the forecast the application holds for itself, never one fetched for a plugin.
+// The name of the place tells roughly where the user is; the application writes it to no log.
+struct PluginWeatherDay {
+    std::wstring date; // YYYY-MM-DD, at the place.
+    std::optional<int> high,low,code;
+    bool operator==(const PluginWeatherDay&) const=default;
+};
+struct PluginWeatherHour {
+    std::wstring time; // HH:MM, at the place.
+    std::optional<int> temperature,code;
+    bool operator==(const PluginWeatherHour&) const=default;
+};
+struct PluginWeather {
+    bool available{};       // Without it nothing else is sent: the weather is not in use, or nothing has arrived.
+    bool stale{};           // The last request failed; these are the values from before it.
+    std::wstring city;      // As the application shows it.
+    std::wstring updated;   // YYYY-MM-DD HH:MM of the reading, at the place.
+    long long fetched{};    // When it was received, in seconds since 1970 (UTC).
+    std::optional<int> temperature,code; // Celsius, and the WMO weather code.
+    std::vector<PluginWeatherDay> days;   // At most 7, today first.
+    std::vector<PluginWeatherHour> hours; // At most 8, the hours to come.
+    bool operator==(const PluginWeather&) const=default;
+};
+struct Forecast;
+// Numbers no place has and texts of another form are left out.
+PluginWeather pluginWeather(bool inUse,const Forecast& forecast);
+winrt::Windows::Data::Json::JsonObject pluginWeatherEvent(const PluginWeather& weather);
 }

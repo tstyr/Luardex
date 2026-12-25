@@ -149,6 +149,7 @@ plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
 | `display` | `Display{count, width, height, scale}` | `events:display` |
 | `network` | `Network{reach, metered}` | `events:network` |
 | `apps` | `Apps{names}` | `events:apps` |
+| `weather` | `Weather{available, stale, city, updated, fetched, temperature, code, days, hours}` | `events:weather` |
 | `other` | 名前と JSON | この SDK が知らないイベント |
 
 CTest の `plugin-authoring` が、本体の作るイベントをこの型で読み、権限の一覧、schema、仕様の表と一致することを確かめます。
@@ -320,7 +321,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ### 公式サンプル
 
-時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給、PC の状態の 7 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+時計、CPU・メモリ、GPU、メディア操作、Pomodoro、水分補給、PC の状態、ファイル検索の 8 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
 
 ## 配布物
 

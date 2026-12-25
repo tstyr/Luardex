@@ -438,6 +438,8 @@ bool App::handleWallpaperSettings(int id,SettingsChange& change) {
 
 bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     switch(id){
+    case widgetSaverSetting:cfg.widgetSaver=!cfg.widgetSaver;change.changed=true;break;
+    case widgetPauseSetting:cfg.widgetPause=!cfg.widgetPause;change.changed=true;break;
     case 32:cfg.clockWidget=!cfg.clockWidget;change.changed=true;break;
     case 33:cfg.statsWidget=!cfg.statsWidget;change.changed=true;break;
     case 34:cfg.weatherWidget=!cfg.weatherWidget;change.changed=true;break;
@@ -557,6 +559,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
     measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
+    sendPluginWeather(); // Also when the weather was just turned off.
     // display() also rebuilds the tool window and reserves the work area.
     if(id==47||id==52||change.effects.display){display();layoutSettings();}
     else{

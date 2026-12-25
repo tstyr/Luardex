@@ -50,10 +50,9 @@ public:
 
 private:
     void close() {
+        // The last figures stay until new ones are read: a widget that a window hid comes back in a moment.
         if (query_) PdhCloseQuery(query_);
         query_ = nullptr;
-        const std::lock_guard lock(mutex_);
-        reading_ = {};
     }
     bool open() {
         if (PdhOpenQueryW(nullptr, 0, &query_) != ERROR_SUCCESS) {
@@ -89,6 +88,7 @@ private:
         }
         {
             const std::lock_guard lock(mutex_);
+            if (next.waiting && !reading_.waiting) return; // Counters opened again have no figure yet.
             reading_ = next;
         }
         luardex::invalidate();

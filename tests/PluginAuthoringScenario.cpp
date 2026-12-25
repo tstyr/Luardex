@@ -45,6 +45,7 @@ struct Heard {
     std::optional<luardex::Display> display;
     std::optional<luardex::Network> network;
     std::optional<luardex::Apps> apps;
+    std::optional<luardex::Weather> weather;
     std::wstring other;
 };
 Heard hear(std::wstring_view name,const JsonObject& data) {
@@ -58,6 +59,7 @@ Heard hear(std::wstring_view name,const JsonObject& data) {
         .display=[&](const luardex::Display& now){heard.display=now;},
         .network=[&](const luardex::Network& now){heard.network=now;},
         .apps=[&](const luardex::Apps& now){heard.apps=now;},
+        .weather=[&](const luardex::Weather& now){heard.weather=now;},
         .other=[&](std::wstring_view unknown,const JsonObject&){heard.other=unknown;},
     });
     // As text and back, the way it travels.
@@ -93,6 +95,18 @@ void values() {
     }
     const auto apps=hear(L"apps.changed",pluginAppsEvent({L"explorer.exe",L"notepad.exe"})).apps;
     CHECK(apps&&apps->names==(std::vector<std::wstring>{L"explorer.exe",L"notepad.exe"}));
+
+    const auto weather=hear(L"weather.changed",pluginWeatherEvent({true,true,L"都市",L"2000-01-02 03:04",946782240,
+        -5,71,{{L"2000-01-02",1,-7,71},{L"2000-01-03",{},{},{}}},{{L"04:00",-6,73}}})).weather;
+    CHECK(weather&&weather->available&&weather->stale&&weather->city==L"都市"&&weather->updated==L"2000-01-02 03:04"&&
+        weather->fetched==946782240&&weather->temperature==-5&&weather->code==71);
+    CHECK(weather->days.size()==2&&weather->days[0].date==L"2000-01-02"&&weather->days[0].high==1&&
+        weather->days[0].low==-7&&weather->days[0].code==71&&!weather->days[1].high&&!weather->days[1].low&&
+        !weather->days[1].code&&weather->hours.size()==1&&weather->hours[0].time==L"04:00"&&
+        weather->hours[0].temperature==-6&&weather->hours[0].code==73);
+    const auto none=hear(L"weather.changed",pluginWeatherEvent({})).weather;
+    CHECK(none&&!none->available&&none->city.empty()&&!none->temperature&&none->days.empty()&&none->hours.empty());
+    CHECK(hear(L"weather.changed",json(R"({"days":[5,{"high":"x"}],"hours":{},"fetched":-1})")).weather->days.size()==1);
 
     // The settings, as the host sends them for a plugin and for a widget.
     const auto definition=parsePluginSettings(json(R"({"schemaVersion":1,"fields":[
@@ -153,6 +167,10 @@ void names(const fs::path& repository) {
         .GetNamedObject(L"properties").GetNamedObject(L"do").GetNamedArray(L"enum"))steps.emplace_back(value.GetString());
     const auto wanted=tools::scriptStepNames();
     CHECK(std::equal(wanted.begin(),wanted.end(),steps.begin(),steps.end()));
+
+    // The page of the published list says what every permission gives, before a plugin is downloaded.
+    const auto site=get(repository/L"registry/site/app.js");
+    for(const auto& permission:known)CHECK(site.find("\""+winrt::to_string(permission)+"\": ")!=std::string::npos);
 }
 
 void drawings() {

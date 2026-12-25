@@ -25,6 +25,7 @@ double dockMagnification(int at,int hover) {
 
 void App::refreshWindows() {
     tracker.refresh();
+    checkDeskCover(); // A widget behind a maximized or full-screen window is not asked for.
     std::vector<DockItem> next;
     auto add=[&](const std::wstring& exe,HWND hwnd) {
         if(exe.empty()) return;

@@ -1,5 +1,6 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_typing.h"
+#include "plugins/widget_idle.h"
 
 namespace dx {
 namespace {
@@ -173,6 +174,16 @@ void PluginManager::setApps(std::vector<std::wstring> paths) {
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::setWeather(PluginWeather weather) {
+    {
+        std::lock_guard lock(mutex_);
+        if(weather_==weather)return;
+        weather_=std::move(weather);
+        if(!weatherListeners_)return; // A plugin that starts later reads it then.
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
 bool PluginManager::wantsNetwork() const {
     std::lock_guard lock(mutex_);
     return networkListeners_>0;
@@ -314,12 +325,31 @@ void PluginManager::setWidgets(std::vector<PluginWidgetRequest> widgets) {
     {
         std::lock_guard lock(mutex_);
         if(next==widgets_)return;
+        // What a widget that leaves showed is kept, for what is pressed on it right after it returns.
+        for(const auto& old:widgets_){
+            if(std::any_of(next.begin(),next.end(),[&](const PluginWidgetRequest& request){return same(request,old);}))
+                continue;
+            for(const auto& status:status_)if(status.id==old.plugin)for(const auto& state:status.widgets){
+                if(state.id!=old.widget||!state.view)continue;
+                std::erase_if(leftWidgets_,[&](const LeftWidget& left){return same(left,old);});
+                leftWidgets_.push_back({old.plugin,old.widget,status.generation,state.view});
+            }
+        }
         widgets_=std::move(next);
         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
             return std::none_of(widgets_.begin(),widgets_.end(),
                 [&](const PluginWidgetRequest& request){return same(request,waiting);});
         });
         panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setWidgetSaving(bool on) {
+    {
+        std::lock_guard lock(mutex_);
+        if(widgetSaving_==on)return;
+        widgetSaving_=on;
+        panelDirty_=true; // A widget that waits is due at another time now.
     }
     if(wake_)SetEvent(wake_);
 }
@@ -334,7 +364,11 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
         if(current==status_.end()||current->state!=PluginState::running)return 0;
         const auto shown=std::find_if(current->widgets.begin(),current->widgets.end(),
             [&](const PluginWidgetState& state){return state.id==widget;});
-        if(shown==current->widgets.end()||!shown->view||!viewTakes(*shown->view,input))return 0;
+        auto view=shown!=current->widgets.end()?shown->view:nullptr;
+        // Just asked for again and not drawn yet: the user still sees what it showed when it left.
+        if(!view)for(const auto& left:leftWidgets_)
+            if(left.plugin==id&&left.widget==widget&&left.generation==current->generation)view=left.view;
+        if(!view||!viewTakes(*view,input))return 0;
         dropOvertaken(widgetInputs_,input,[&](const WidgetInput& waiting){
             return waiting.plugin==id&&waiting.widget==widget;
         });
@@ -691,6 +725,9 @@ void PluginManager::run() {
                         std::optional<PluginNetwork> previousNetwork;
                         std::optional<std::vector<std::wstring>> previousApps;
                         ULONGLONG networkSent=0,appsSent=0;
+                        const bool weathers=manifest.has(L"events:weather");
+                        std::optional<PluginWeather> previousWeather;
+                        ULONGLONG weatherSent=0;
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -737,6 +774,14 @@ void PluginManager::run() {
                                 }
                                 deliver(L"network.changed",network,previousNetwork,networkSent,pluginNetworkEvent);
                                 deliver(L"apps.changed",apps,previousApps,appsSent,pluginAppsEvent);
+                            }
+                            if(weathers){
+                                std::optional<PluginWeather> weather;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    weather=weather_;
+                                }
+                                deliver(L"weather.changed",weather,previousWeather,weatherSent,pluginWeatherEvent);
                             }
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
@@ -810,9 +855,10 @@ void PluginManager::run() {
                             // While this runs, the newest media and foreground are kept for it.
                             struct Listening {
                                 PluginManager& manager;
-                                const bool media,window,system,network,apps;
+                                const bool media,window,system,network,apps,weather;
                                 ~Listening() {
                                     std::lock_guard lock(manager.mutex_);
+                                    manager.weatherListeners_-=weather;
                                     manager.mediaListeners_-=media;
                                     manager.windowListeners_-=window;
                                     manager.systemListeners_-=system;
@@ -833,8 +879,9 @@ void PluginManager::run() {
                                 systemListeners_+=powers||screens;
                                 networkListeners_+=networks;
                                 appListeners_+=lists;
+                                weatherListeners_+=weathers;
                             }
-                            const Listening listening{*this,hears,sees,powers||screens,networks,lists};
+                            const Listening listening{*this,hears,sees,powers||screens,networks,lists,weathers};
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");
@@ -850,6 +897,7 @@ void PluginManager::run() {
                                 uint64_t delivered{},reflected{};
                                 ULONGLONG rendered{};
                                 bool stale{true};
+                                ULONGLONG used{}; // When the user last did something that changes what it shows.
                             };
                             // Candidates go only to a plugin that declares it receives what is typed.
                             const bool searches=manifest.offers(L"search")&&manifest.has(L"launcher:query")&&
@@ -869,6 +917,7 @@ void PluginManager::run() {
                                 if(states(slot.settingsDirty.exchange(false))){
                                     stale=panelStale=true;
                                     redrawWidgets();
+                                    for(auto& widget:widgets)widget.used=now; // The settings or the theme.
                                 }
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
                                 bool monitored=false;
@@ -927,7 +976,12 @@ void PluginManager::run() {
                                     }
                                     if(!process.error().empty())break;
                                 }
-                                bool sliderWaiting=false;
+                                bool sliderWaiting=false,saving=false;
+                                // When a widget that is to be drawn again is due, seen at a time.
+                                const auto redrawAt=[&](const ShownWidget& widget,ULONGLONG at)->ULONGLONG{
+                                    return widget.rendered?widget.rendered+
+                                        widgetRedrawMs(saving,at,widget.used,widgetRenderMs,limits_.widgetSavingMs):0;
+                                };
                                 if(manifest.offers(L"panel")){
                                     std::optional<PanelRequest> wanted;
                                     {
@@ -978,6 +1032,7 @@ void PluginManager::run() {
                                     std::vector<PluginWidgetRequest> wanted;
                                     {
                                         std::lock_guard lock(mutex_);
+                                        saving=widgetSaving_;
                                         for(const auto& request:widgets_)
                                             if(request.plugin==status.id)wanted.push_back(request);
                                     }
@@ -989,12 +1044,16 @@ void PluginManager::run() {
                                         if(old==widgets.end()){
                                             process.sendWidgetState(request.widget,true);
                                             next.push_back({std::move(request.widget),std::move(request.values),request.room});
+                                            // A plugin draws what it has and, a moment later, what it has read
+                                            // since it came back: that drawing is not held back while saving.
+                                            next.back().used=now;
                                             continue;
                                         }
                                         if(old->values!=request.values||old->room!=request.room){
                                             old->values=std::move(request.values);
                                             old->room=request.room;
                                             old->stale=true;
+                                            old->used=now;
                                         }
                                         next.push_back(std::move(*old));
                                         widgets.erase(old);
@@ -1005,7 +1064,9 @@ void PluginManager::run() {
                                     {
                                         std::lock_guard lock(mutex_);
                                         for(auto at=widgetInputs_.begin();at!=widgetInputs_.end();){
-                                            if(at->plugin!=status.id){++at;continue;}
+                                            // One for a widget asked for after the list above was read waits.
+                                            if(at->plugin!=status.id||std::none_of(widgets.begin(),widgets.end(),
+                                                [&](const ShownWidget& each){return each.id==at->widget;})){++at;continue;}
                                             if(at->input.number){
                                                 if(sliderSent&&now<sliderSent+sliderMs){sliderWaiting=true;break;}
                                                 sliderSent=now;
@@ -1020,10 +1081,11 @@ void PluginManager::run() {
                                         if(widget==widgets.end()||!process.sendWidgetInput(widget->id,sent.input))continue;
                                         widget->delivered=sent.sequence;
                                         widget->rendered=0; // The redraw the plugin asks for is not held back.
+                                        widget->used=now;
                                     }
                                     bool failed=false;
                                     for(auto& widget:widgets){
-                                        if(!widget.stale||(widget.rendered&&now<widget.rendered+widgetRenderMs))continue;
+                                        if(!widget.stale||now<redrawAt(widget,now))continue;
                                         widget.rendered=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
@@ -1098,7 +1160,7 @@ void PluginManager::run() {
                                 };
                                 DWORD timeout=stale&&topbar?timeoutAt(rendered+renderMs):INFINITE;
                                 for(const auto& widget:widgets)if(widget.stale)
-                                    timeout=std::min(timeout,timeoutAt(widget.rendered?widget.rendered+widgetRenderMs:0));
+                                    timeout=std::min(timeout,timeoutAt(redrawAt(widget,GetTickCount64())));
                                 if(arrived)timeout=std::min(timeout,timeoutAt(drained+drainMs));
                                 if(panelStale&&!openedPanel.empty())
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));

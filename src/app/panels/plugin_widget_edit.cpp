@@ -72,6 +72,7 @@ void App::startWidgetArrange() {
         SetWindowPos(widget->window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         InvalidateRect(widget->window,nullptr,FALSE);
     }
+    checkDeskCover(); // Above every window now, so none is hidden.
     ShowWindow(widgetToolbar,SW_SHOW);
     SetForegroundWindow(widgetToolbar);
     SetFocus(GetDlgItem(widgetToolbar,arrangeKeep));
