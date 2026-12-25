@@ -59,6 +59,13 @@ public:
             const std::lock_guard lock(signal_->mutex);
             (surface == Surface::panel ? panelOpen_ : widgetShown_) = visible;
             if (!visible) drawnOn(surface) = {};
+            // What was pressed on views that have gone is not passed on when one comes back. Cleared here, not by the
+            // thread: it ends a listening after a view may have come back and been used.
+            if (!wanted()) {
+                commands_.clear();
+                seek_.reset();
+                pending_.reset();
+            }
             // A lyrics file added in the meantime is found when the view is opened again.
             signal_->work |= visible ? due::lyrics : due::schedule;
         }
@@ -85,6 +92,7 @@ public:
         playing.length = latest_.timeline.length;
         // The position that was asked for, until the player has it.
         playing.position = pending_ ? *pending_ : positionAt(latest_.timeline, now);
+        aimOn(surface) = aimOf(playing);
         Shown& drawn = drawnOn(surface);
         auto result = draw(playing, surface, room, drawn);
         drawn.drawn = now;
@@ -93,17 +101,19 @@ public:
         return result;
     }
     // The player is asked by the thread, so that input() returns at once.
-    void control(std::wstring_view id) {
+    void control(Surface surface, std::wstring_view id) {
         {
             const std::lock_guard lock(signal_->mutex);
-            if (commands_.size() < 16) commands_.emplace_back(id);
+            if (commands_.size() < 16) commands_.push_back({std::wstring(id), aimOn(surface).source});
         }
         signal_->raise(due::schedule);
     }
-    void seek(double seconds) {
+    void seek(Surface surface, double seconds) {
         {
             const std::lock_guard lock(signal_->mutex);
-            if (!canSeekNow()) return;
+            // Not for another track than the one the slider was drawn for.
+            if (!canSeekNow() || aimOn(surface) != aimOf(latest_.playing)) return;
+            seekAim_ = aimOn(surface);
             const auto position = static_cast<long long>(std::clamp(seconds, 0.0, 1e9) * 1000);
             seek_ = pending_ = std::clamp(position, latest_.timeline.minSeek, latest_.timeline.maxSeek);
             seekSeen_ = latest_.timeline.said;
@@ -114,7 +124,11 @@ public:
     }
 
 private:
+    struct Press {
+        std::wstring id, source;
+    };
     Shown& drawnOn(Surface surface) { return surface == Surface::panel ? panel_ : widget_; }
+    Aim& aimOn(Surface surface) { return surface == Surface::panel ? panelAim_ : widgetAim_; }
     bool wanted() const { return widgetShown_ || panelOpen_; }
     bool canSeekNow() const {
         const Timeline& timeline = latest_.timeline;
@@ -142,7 +156,7 @@ private:
             const std::lock_guard lock(signal_->mutex);
             changed = latest_.publish(next, timeline, SteadyClock::now());
             // A seek that waits was made for the track before this one.
-            if (pending_ && !sameRange(seekSeen_, timeline.said)) {
+            if (pending_ && (seekAim_ != aimOf(next) || !sameRange(seekSeen_, timeline.said))) {
                 seek_.reset();
                 pending_.reset();
                 changed = true;
@@ -168,9 +182,6 @@ private:
                 }
                 const std::lock_guard lock(signal_->mutex);
                 latest_.rest();
-                commands_.clear();
-                seek_.reset();
-                pending_.reset();
             }
         } catch (const std::runtime_error&) {
             // The host has gone.
@@ -210,7 +221,7 @@ private:
         signal->raise(due::session);
         for (;;) {
             unsigned work;
-            std::vector<std::wstring> commands;
+            std::vector<Press> commands;
             std::wstring folder;
             {
                 std::unique_lock lock(signal->mutex);
@@ -240,7 +251,6 @@ private:
                     next = {};
                     app.clear();
                     namesTried = false;
-                    forgetSeek();
                     if (session) {
                         properties = session.MediaPropertiesChanged(winrt::auto_revoke, raise(due::media));
                         playback = session.PlaybackInfoChanged(winrt::auto_revoke, raise(due::playback));
@@ -254,6 +264,7 @@ private:
                 if (session) try {
                     if (app.empty()) {
                         app = session.SourceAppUserModelId();
+                        next.source = app;
                         next.app = appName(app);
                     }
                     if (work & due::media) {
@@ -264,9 +275,8 @@ private:
                                 if (const auto media = asked.GetResults()) {
                                     const std::wstring title(media.Title()), artist(media.Artist());
                                     if (title != next.title || artist != next.artist) {
-                                        // Another track: its position is taken anew, and a seek was for the last one.
+                                        // Another track: its position is taken anew.
                                         track.takenAt = {};
-                                        forgetSeek();
                                     }
                                     next.title = title;
                                     next.artist = artist;
@@ -283,6 +293,8 @@ private:
                         readAt = SteadyClock::now();
                     }
                 } catch (const winrt::hresult_error&) {
+                    halt(track, SteadyClock::now());
+                    next.playing = false;
                     luardex::log(L"The media session could not be read");
                 }
                 if (stop.stop_requested()) return;
@@ -334,20 +346,17 @@ private:
         takeReport(track, said, SteadyClock::now(), winrt::clock::now().time_since_epoch().count());
     }
     // Asks the player; the change comes back as an event.
-    static void send(const Session& session, std::wstring_view id) {
+    static void send(const Session& session, const Press& press) {
         if (!session) return;
         try {
+            if (!meantFor(press.source, session.SourceAppUserModelId())) return;
+            const auto& id = press.id;
             if (id == L"previous") session.TrySkipPreviousAsync();
             else if (id == L"toggle") session.TryTogglePlayPauseAsync();
             else if (id == L"next") session.TrySkipNextAsync();
         } catch (const winrt::hresult_error&) {
             luardex::log(L"The player did not accept the command");
         }
-    }
-    void forgetSeek() {
-        const std::lock_guard lock(signal_->mutex);
-        seek_.reset();
-        pending_.reset();
     }
     void seekWhenDue(std::stop_token const& stop, const Session& session, Timeline& track) {
         long long position;
@@ -393,10 +402,11 @@ private:
     Shown widget_, panel_;
     SteadyClock::time_point asked_{};
     std::wstring folder_;
-    std::vector<std::wstring> commands_;
+    std::vector<Press> commands_;
     std::optional<long long> seek_, pending_; // In milliseconds: still to be asked for, and to be shown.
     SteadyClock::time_point seekAt_{};
     Reported seekSeen_; // What the player said of the track when the seek was made.
+    Aim widgetAim_, panelAim_, seekAim_; // What each view was last drawn with, and the seek was made on.
     // Used by the thread only.
     LyricsLoader loader_{[](const LyricsKey& key) { return readLyrics(key.folder, key.artist, key.title); },
         [signal = signal_] { signal->raise(due::read); }};
@@ -422,8 +432,9 @@ int main() {
     plugin.panelState = [&](std::wstring_view, bool open) { watcher.show(Surface::panel, open); };
     plugin.widgetState = [&](std::wstring_view, bool visible) { watcher.show(Surface::widget, visible); };
     plugin.input = [&](const luardex::Input& input) {
-        if (input.id != L"seek") watcher.control(input.id);
-        else if (input.number) watcher.seek(*input.number);
+        const auto surface = input.widget.empty() ? Surface::panel : Surface::widget;
+        if (input.id != L"seek") watcher.control(surface, input.id);
+        else if (input.number) watcher.seek(surface, *input.number);
     };
     const int code = luardex::run(plugin);
     // The first call to the media session starts it and cannot be interrupted, and it can take longer than the

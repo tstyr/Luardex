@@ -78,6 +78,14 @@ inline void sought(Timeline& timeline, long long position, SteadyClock::time_poi
     timeline.takenAt = now;
 }
 
+// The player could not be read: the clock stops where it is until a read succeeds again.
+inline void halt(Timeline& timeline, SteadyClock::time_point now) {
+    if (timeline.takenAt == SteadyClock::time_point{}) return;
+    timeline.position = positionAt(timeline, now);
+    timeline.takenAt = now;
+    timeline.playing = false;
+}
+
 // The timeline of the track that was read last, kept while it is not being read: with no view on screen, or for a
 // moment between two subscriptions.
 struct Remembered {

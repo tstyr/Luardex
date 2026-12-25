@@ -276,6 +276,16 @@ void checkTimeline() {
     recall(going, kept, L"app", L"song", L"singer", true);
     require(positionAt(going, start) == 30000, "what is being read is not replaced");
 
+    // A player that cannot be read is not counted on.
+    halt(going, start + 5s);
+    require(!going.playing && positionAt(going, start + 5s) == 35000 && positionAt(going, start + 60s) == 35000,
+        "the clock stops where it was");
+    takeReport(going, report(30000, 60000, true, utc), start + 60s, (utc + 60000) * ticksPerMs);
+    require(going.playing && positionAt(going, start + 61s) == 36000, "and goes on from there when it is read again");
+    Timeline unread;
+    halt(unread, start);
+    require(unread.takenAt == SteadyClock::time_point{}, "nothing is made of what was never read");
+
     // A seek is for the track it was made on: it is dropped when the range is another one by the time it is due.
     const Reported then = report(10000, 60000, true, utc), later = report(30000, 60000, false, utc + 20000);
     require(seekTarget(then, later, 25000) == 25000 * ticksPerMs, "the same range: from its start");
@@ -314,6 +324,25 @@ void checkLatest() {
     latest.publish(failed, {}, start);
     latest.rest();
     require(latest.playing == Playing{}, "but not that the session could not be read");
+
+    // A press is for what was on screen: another app, or for a seek another track, does not get it.
+    Playing drawn = played;
+    drawn.source = L"one.app";
+    require(meantFor(drawn.source, L"one.app") && !meantFor(drawn.source, L"other.app") &&
+        !meantFor(drawn.source, L"") && !meantFor(L"", L"one.app"), "only to the player that was drawn");
+    const Aim aim = aimOf(drawn);
+    Playing now = drawn;
+    now.position += 5000;
+    now.playing = false;
+    require(aim == aimOf(now), "moving on is the same track");
+    now.source = L"other.app";
+    require(aim != aimOf(now), "the same names from another app are not");
+    now = drawn;
+    now.title = L"next";
+    require(aim != aimOf(now), "nor another title");
+    now = drawn;
+    now.artist = L"other";
+    require(aim != aimOf(now), "nor another artist");
 
     Playing playing = song();
     bool tried = false;

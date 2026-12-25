@@ -11,6 +11,7 @@ struct Playing {
     bool waiting = true, unavailable = false, found = false, playing = false;
     bool previous = false, toggle = false, next = false, seek = false; // What the player allows.
     std::wstring title, artist, app; // app is empty where its name is not known.
+    std::wstring source;             // The app id of the session this was read from.
     bool positioned = false;         // The player gives a position.
     long long position = 0, length = 0;
     std::shared_ptr<const LyricsFile> lyrics;
