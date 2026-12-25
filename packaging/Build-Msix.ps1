@@ -1,7 +1,7 @@
 param(
     [string]$Publisher,
     [string]$Binary = (Join-Path $PSScriptRoot '..\work\ninja\Release\Luardex.exe'),
-    [string]$Output = (Join-Path $PSScriptRoot '..\work\Luardex-0.1.0-alpha.7-test-x64.msix')
+    [string]$Output = (Join-Path $PSScriptRoot '..\work\Luardex-0.1.0-alpha.8-test-x64.msix')
 )
 $ErrorActionPreference = 'Stop'
 $stage = Join-Path $PSScriptRoot '..\work\msix-stage'

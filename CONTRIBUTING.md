@@ -1,6 +1,6 @@
 # 開発ガイド
 
-初回は [引き継ぎガイド](docs/handoff.md) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.7` です。
+初回は [引き継ぎガイド](docs/handoff.md) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.8` です。
 
 ## 環境と初回ビルド
 

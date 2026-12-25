@@ -1,6 +1,6 @@
 # Luardex 共同開発の引き継ぎ
 
-Windows 11 x64 の標準デスクトップに、可変カプセルのトップバー、Dock、全画面ランチャー、壁紙、通知、ウィジェットを加えるネイティブアプリです。`main` が共同開発の入口、`v0.1.0-alpha.7`（プレリリース）が公開中の配布版です。 [ソース](https://github.com/tstyr/Luardex) · [配布版](https://github.com/tstyr/Luardex/releases) · [開発ガイド](../CONTRIBUTING.md)
+Windows 11 x64 の標準デスクトップに、可変カプセルのトップバー、Dock、全画面ランチャー、壁紙、通知、ウィジェットを加えるネイティブアプリです。`main` が共同開発の入口、`v0.1.0-alpha.8`（プレリリース）が公開中の配布版です。 [ソース](https://github.com/tstyr/Luardex) · [配布版](https://github.com/tstyr/Luardex/releases) · [開発ガイド](../CONTRIBUTING.md)
 
 ## 最初に確認すること
 
@@ -28,9 +28,9 @@ Windows 11 x64 の標準デスクトップに、可変カプセルのトップ�
 
 ## いまの状況
 
-alpha.7 では、全画面ランチャー、設定とパネルの作り直し、プラグインのパネル・ウィジェット・検索を加え、公開前に復旧、設定の保存、待機時の負荷を見直しました。
+alpha.7 では、全画面ランチャー、設定とパネルの作り直し、プラグインのパネル・ウィジェット・検索を加え、公開前に復旧、設定の保存、待機時の負荷を見直しました。alpha.8 は新しい画面を加えず、壊れた設定の読み方、プラグインの追加・更新、混んでいる PC での起動、終了時の動きを直した版です。
 
-**いちばん大きな残りは、Windows 11 の実機での確認です。** alpha.7 の開発は主に Windows Server 2025（1 画面、150%、リモート デスクトップ）で確かめています。試し方は [Windows 11 での確認手順](windows11-check.md)、残りの全体は [バックログ](backlog.md)、分かっている制約は [既知の制約](known-issues.md)、性能の測定は [alpha.7 の性能](alpha7-performance.md) にあります。
+**いちばん大きな残りは、Windows 11 の実機での確認です。** alpha.8 までの開発は主に Windows Server 2025（1 画面、150%、リモート デスクトップ）で確かめています。試し方は [Windows 11 での確認手順](windows11-check.md)、残りの全体は [バックログ](backlog.md)、分かっている制約は [既知の制約](known-issues.md)、性能の測定は [alpha.8 の性能](alpha8-performance.md) にあります。
 
 ## 友達に送る文面
 

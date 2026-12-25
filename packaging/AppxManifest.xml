@@ -8,7 +8,7 @@
     IgnorableNamespaces="uap uap3 uap7 uap10 rescap">
   <Identity Name="DesktopExtension.Alpha"
     Publisher="CN=DesktopExtension Development, OID.2.25.311729368913984317654407730594956997722=1"
-    Version="0.1.0.7" ProcessorArchitecture="x64" />
+    Version="0.1.0.8" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Luardex Alpha</DisplayName>
     <PublisherDisplayName>Luardex Development</PublisherDisplayName>

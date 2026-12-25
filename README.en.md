@@ -30,7 +30,7 @@
 ![The Luardex top bar, dock and full-screen launcher](docs/assets/readme/hero.jpg)
 
 > [!NOTE]
-> The current release is **v0.1.0-alpha.7**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The interface is in Japanese only for now**, and so are the linked documents. An English interface is a candidate for after the beta.
+> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The interface is in Japanese only for now**, and so are the linked documents. An English interface is a candidate for after the beta.
 
 ## What makes it different
 
@@ -79,15 +79,15 @@ The rules for spacing, type, color and motion are in the [design notes](docs/des
 
 Luardex stays running all day, so its limits were set first and are then measured: for **the app and its recovery guard together**, a private working set of 30 MB or less, 0.1% average CPU or less, and ready for input within one second.
 
-| Idle, default settings | Limit | alpha.6 | **alpha.7** |
+| Idle, default settings | Limit | alpha.7 | **alpha.8** |
 | --- | ---: | ---: | ---: |
-| Memory | 30 MB | 17.4 MiB | **15.7 MiB** |
-| Average CPU | 0.1% | 0.050% | **0.027%** |
-| From start to answering input | 1 s | — | **0.43 s** |
+| Memory | 30 MB | 15.1 MiB | **15.2 MiB** |
+| Average CPU | 0.1% | 0.068% | **0.068%** |
+| From start to answering input | 1 s | 0.48 s | **0.43 s** |
 
-Medians on Windows Server 2025 (build 26100), Core i7-6700, one display at 2560×1600 and 150%, over Remote Desktop. The two versions took turns, five runs each for idle and seven for start-up. **alpha.7 has not been measured on a Windows 11 machine yet.**
+Medians on Windows Server 2025 (build 26100), Core i7-6700, one display at 2560×1600 and 150%, over Remote Desktop. The two versions took turns, five runs each for idle and seven for start-up. **alpha.8 has not been measured on a Windows 11 machine yet.**
 
-Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [performance record](docs/alpha7-performance.md) (Japanese). Earlier versions: [alpha.5](docs/alpha5-performance.md), [alpha.4](docs/alpha4-performance.md).
+Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [performance record](docs/alpha8-performance.md) (Japanese). Earlier versions: [alpha.7](docs/alpha7-performance.md), [alpha.5](docs/alpha5-performance.md), [alpha.4](docs/alpha4-performance.md).
 
 ## Getting started
 
@@ -97,7 +97,7 @@ Windows 11 x64. No extra runtime.
 
 ### Install
 
-1. Download `Luardex-0.1.0-alpha.7-win-x64.zip` from the [release page](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.7) and extract it to an empty folder.
+1. Download `Luardex-0.1.0-alpha.8-win-x64.zip` from the [release page](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.8) and extract it to an empty folder.
 2. Open PowerShell in that folder. First try it **with the standard taskbar still visible** and with settings kept apart from the normal ones.
 
    ```powershell
@@ -115,7 +115,7 @@ Windows 11 x64. No extra runtime.
 The files are not signed, so Windows may show a warning when you start them. To check your download, compare this value with the SHA-256 on the release page.
 
 ```powershell
-(Get-FileHash .\Luardex-0.1.0-alpha.7-win-x64.zip).Hash
+(Get-FileHash .\Luardex-0.1.0-alpha.8-win-x64.zip).Hash
 ```
 
 ### Everyday controls
@@ -182,11 +182,12 @@ This is an alpha. Everything described above works, but it has not been tried on
 
 | Stage | What it covers |
 | --- | --- |
-| **alpha.7 (this version)** | The full-screen launcher; rebuilt settings and panels; plugin panels, widgets and search; a review of recovery, saving of settings, and load |
+| **alpha.8 (this version)** | No new screens, only stability: damaged settings, adding and updating plugins, starting on a busy computer, and closing |
+| alpha.7 | The full-screen launcher; rebuilt settings and panels; plugin panels, widgets and search; a review of recovery, saving of settings, and load |
 | **Before the beta** | Checks on real Windows 11 machines (several displays at different scales, real games, sleep, Explorer restarts, signing out) · late notifications · a public license · signed downloads |
 | **Candidates after that** | An English interface · an installer and automatic updates · a true live blur behind the material · settings per display |
 
-Development of alpha.7 was checked mostly on Windows Server 2025 (one display, 150%). **It has not yet been checked as a whole on a Windows 11 machine.** What has been verified and what has not is listed in the [requirements ledger](docs/requirements.md) (Japanese) and in the [issues](https://github.com/tstyr/Luardex/issues).
+Development of alpha.8 was also checked mostly on Windows Server 2025 (one display, 150%). **It has not yet been checked as a whole on a Windows 11 machine.** What has been verified and what has not is listed in the [requirements ledger](docs/requirements.md) (Japanese) and in the [issues](https://github.com/tstyr/Luardex/issues).
 
 ## Contributing
 

@@ -6,6 +6,7 @@
 
 ## 最近の追加
 
+- F19/F20 alpha.8 で、異常に近い状態での動きを直した。設定に型の違う値があるとき（[PR 385](https://github.com/tstyr/Luardex/pull/385)、CTest `config-data`）、終了のときに返事を待つスレッドが残るとき（[PR 388](https://github.com/tstyr/Luardex/pull/388)、`background-threads` と `startup-release`）、プラグインが止まったときの理由の表示（[PR 390](https://github.com/tstyr/Luardex/pull/390)、`plugin-host`）、パッケージの追加・更新中の画面の停止（[PR 379](https://github.com/tstyr/Luardex/pull/379)、`plugin-package`）、保存をやめた通知の履歴の削除（[PR 380](https://github.com/tstyr/Luardex/pull/380)、`config-data`）、混んでいる PC での起動（[PR 381](https://github.com/tstyr/Luardex/pull/381)、`start-priority`）。CI では、同じ CTest を AddressSanitizer 付きでも実行する（[PR 386](https://github.com/tstyr/Luardex/pull/386)）。本体は Windows Server 2025 で、AddressSanitizer 付きのまま 29 の画面を開いて終了し、報告は 0 件だった。Windows 11 の実機は未検証。
 - F19/F20 alpha.7 の公開前の監査で見つけた、異常が起きた後の戻り方を直した（[PR 363](https://github.com/tstyr/Luardex/pull/363)）。再起動マネージャーからの終了、復旧ガードの待ち方、止まった動画の開き直し、設定の保存のやり直しを含む。Windows Server 2025 の本体で、再起動マネージャー、強制終了、復旧ガードによるタスクバーの復旧を確かめた。実際の GPU ドライバーの更新と Windows 11 の実機は未検証。
 - F04/F15/F20 ほかのアプリのウィンドウ名が変わるたびに全ウィンドウを調べ直していたのを、一覧に関わる変化だけにした（[PR 368](https://github.com/tstyr/Luardex/pull/368)）。どの変化を拾うかを CTest `window-events` で確認した。効果は [alpha.7 の性能](alpha7-performance.md#ほかのアプリが題名を書き換え続けるとき) にある。Windows 11 の実機は未検証。
 - F10/F20 動画の壁紙に使う GPU の準備を別のスレッドへ移し、起動してから操作に応じるまでを短くした。実際の動画の再生と、準備の途中での終了を Windows Server 2025 で確かめた。Windows 11 の実機は未検証。
