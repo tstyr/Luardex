@@ -1,4 +1,5 @@
 #include "app/panels/notice_view.h"
+#include "services/notice_dismissal.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -82,6 +83,32 @@ void checkRebuild() {
     require(changed([](auto& rows) { rows[0].body = L"x"; }), "a changed body was ignored");
     require(changed([](auto& rows) { rows[0].source = L"x"; }), "a changed source was ignored");
 }
+
+void checkDismissal() {
+    const dx::Notice a{1, 100, L"a"}, b{2, 200, L"b"}, c{3, 300, L"c"};
+    dx::DismissedNotices closed;
+    closed.add(dx::keyOf(a));
+    closed.add(dx::keyOf(a));
+    require(closed.size() == 1, "closing twice counts once");
+    require(closed.hides(dx::keyOf(a)) && !closed.hides(dx::keyOf(b)), "only the closed notice is hidden");
+    require(!closed.hides({a.id, a.time + 1}), "a reused id is a different notice");
+
+    // Windows was not asked yet: every read still holds it.
+    std::vector<dx::Notice> list{a, b, c};
+    require(closed.reconcile(list, 1000).empty() && list.size() == 2, "a notice waiting for its removal came back");
+    closed.asked(dx::keyOf(a), 1500);
+    list = {a, b, c};
+    require(closed.reconcile(list, 1400).empty() && list.size() == 2, "a read that began before the removal brought it back");
+    list = {b, c};
+    require(closed.reconcile(list, 1600).empty() && list.size() == 2 && closed.size() == 0, "a confirmed removal must be forgotten");
+
+    closed.add(dx::keyOf(b));
+    closed.asked(dx::keyOf(b), 2000);
+    list = {b, c};
+    const auto kept = closed.reconcile(list, 2100);
+    require(kept.size() == 1 && kept[0] == dx::keyOf(b) && list.size() == 2 && !closed.hides(dx::keyOf(b)),
+        "a notice that Windows kept must come back, told apart from an arrival");
+}
 }
 
 int main() {
@@ -90,6 +117,7 @@ int main() {
         checkRemoval();
         checkDoublePress();
         checkRebuild();
+        checkDismissal();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "NoticeViewScenario: %s\n", error.what());
         return 1;

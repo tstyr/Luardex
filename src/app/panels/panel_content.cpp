@@ -438,13 +438,13 @@ void App::panelCommand(int id,int event) {
             SendMessageW(list,LB_SETCURSEL,noticeNeighbour(static_cast<int>(at),static_cast<int>(visibleNotices.size())),0);
             SendMessageW(list,LB_SETTOPINDEX,top,0);
         }
-        std::vector<NoticeKey> removed;
+        std::vector<NoticeKey> chosen;
         for(size_t i=0;i<visibleNotices.size();++i){
             if(id!=24&&static_cast<LRESULT>(i)!=at)continue;
-            if(history)removed.emplace_back(visibleNotices[i].id,visibleNotices[i].time);
-            else services->removeNotification(visibleNotices[i].id);
+            chosen.push_back(keyOf(visibleNotices[i]));
         }
-        if(!removed.empty())services->removeFromHistory(removed);
+        if(!history)services->closeNotifications(chosen);
+        else if(!chosen.empty())services->removeFromHistory(chosen);
     }
     if(id==8){
         float volume{};bool mute{};
