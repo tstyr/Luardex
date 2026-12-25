@@ -1,4 +1,5 @@
 #pragma once
+#include "core/background.h"
 #include <windows.h>
 #include <algorithm>
 #include <memory>
@@ -132,7 +133,7 @@ public:
         // In-process shell extensions need not honour cancellation. They can only release private
         // state after this point. Never terminate a thread while it may own a COM or heap lock.
         if(WaitForSingleObject(worker_.native_handle(),timeout)!=WAIT_OBJECT_0){
-            worker_.detach();
+            abandon(worker_);
             return false;
         }
         worker_.join();

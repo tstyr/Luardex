@@ -1,4 +1,5 @@
 #include "services/audio_mixer.h"
+#include "core/background.h"
 #include "core/storage.h"
 #include "services/app_catalog.h"
 #include <appmodel.h>
@@ -8,7 +9,6 @@
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <shlwapi.h>
-#include <thread>
 #include <wrl/implements.h>
 
 namespace dx {
@@ -529,16 +529,14 @@ void AudioMixer::open(HWND owner,UINT message,Sources sources) {
         {std::lock_guard lock(running.mutex);--running.count;}
         running.ended.notify_all();
     };
-    try{
-        // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-        std::thread([state,running=running_,ended]() mutable {
-            const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-            {Worker worker(state);worker.run();}
-            if(SUCCEEDED(apartment))CoUninitialize();
-            state.reset(); // With the last snapshot.
-            ended(*running);
-        }).detach();
-    }catch(const std::system_error&){ended(*running_);log(L"Audio mixer could not start");return;}
+    // On its own from here: a driver that does not answer must not hold the window, not even on closing.
+    if(!runInBackground(L"audio mixer",[state,running=running_,ended]() mutable {
+        const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+        {Worker worker(state);worker.run();}
+        if(SUCCEEDED(apartment))CoUninitialize();
+        state.reset(); // With the last snapshot.
+        ended(*running);
+    })){ended(*running_);log(L"Audio mixer could not start");return;}
     state_=std::move(state);
 }
 

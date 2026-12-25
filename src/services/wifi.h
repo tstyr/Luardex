@@ -1,6 +1,7 @@
 #pragma once
 // The wireless networks around the computer, those it knows, and joining and leaving them. Everything that asks
 // Windows runs on a worker of its own; the owner gets a message and takes the last snapshot.
+#include "core/background.h"
 #include "core/common.h"
 #include <functional>
 #include <memory>
@@ -72,7 +73,7 @@ public:
     Wifi()=default;
     Wifi(const Wifi&)=delete;
     Wifi& operator=(const Wifi&)=delete;
-    ~Wifi(){close();for(auto& worker:workers_)worker.detach();}
+    ~Wifi(){close();for(auto& worker:workers_)abandon(worker);}
     // Starts a search for networks as well, unless it is left for later. message goes to owner whenever snapshot()
     // is a new one.
     void open(HWND owner,UINT message,Maker maker=windowsWifi,WifiSearch search=WifiSearch::now);

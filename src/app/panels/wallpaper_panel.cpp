@@ -1,5 +1,5 @@
 #include "app/app.h"
-#include <thread>
+#include "core/background.h"
 
 namespace dx {
 namespace {
@@ -59,7 +59,7 @@ void App::watchWallpaper() {
     const std::shared_ptr<void> stop(CreateEventW(nullptr,TRUE,FALSE,nullptr),[](HANDLE event){if(event)CloseHandle(event);});
     if(!stop)return;
     wallPane.stopWatch=stop;
-    std::thread([owner=bar,area=info.rcMonitor,stop]{
+    if(!runInBackground(L"wallpaper watch",[owner=bar,area=info.rcMonitor,stop]{
         if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
         HKEY key{};
         const auto changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
@@ -78,7 +78,10 @@ void App::watchWallpaper() {
         if(key)RegCloseKey(key);
         if(changed)CloseHandle(changed);
         CoUninitialize();
-    }).detach();
+    })){
+        wallPane.stopWatch.reset();
+        log(L"Wallpaper changes are not followed");
+    }
 }
 
 void App::wallpaperChanged(std::wstring path) {
