@@ -617,6 +617,7 @@ if(BUILD_TESTING)
   target_compile_options(PluginSampleShutdownScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET PluginSampleShutdownScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginSampleShutdownScenario LuardexWeatherPluginManifest LuardexCalendarPluginManifest)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
       LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin

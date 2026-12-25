@@ -14,11 +14,12 @@ inline constexpr int labelLine = 18, textLine = 21, titleLine = 29, gap = 8, bar
 inline constexpr int chartLow = 24, chartHigh = 160;
 inline constexpr size_t kept = 60; // Points of the chart.
 
-// The width of one line in a font of this size, as generous as the widest face the settings offer.
+// The width of one line in a font of this size, as generous as the widest face the settings offer. A Japanese
+// character counts a little more than the size, for the fonts that round up at 125 and 175%.
 inline int textWidth(std::wstring_view text, int size) {
     int hundredths = 0;
     for (const wchar_t c : text)
-        hundredths += c >= 0x2000 ? 100 : c == L' ' || c == L':' || c == L'.' ? 40 :
+        hundredths += c >= 0x2000 ? 106 : c == L' ' || c == L':' || c == L'.' ? 40 :
             c == L'M' || c == L'W' || c == L'm' || c == L'%' ? 115 : 68;
     return (hundredths * size + 99) / 100;
 }

@@ -14,11 +14,12 @@ namespace monthview {
 inline constexpr int labelLine = 18, textLine = 21, titleLine = 29, gap = 8, button = 34, cell = 26;
 inline constexpr int column = 24, monthRows = 7 * cell, weekRows = 2 * cell; // Six weeks under the names.
 
-// The width of one line in a font of this size, as generous as the widest face the settings offer.
+// The width of one line in a font of this size, as generous as the widest face the settings offer. A Japanese
+// character counts a little more than the size, for the fonts that round up at 125 and 175%.
 inline int textWidth(std::wstring_view text, int size) {
     int hundredths = 0;
     for (const wchar_t c : text)
-        hundredths += c >= 0x2000 ? 100 : c == L' ' || c == L':' || c == L'.' ? 40 :
+        hundredths += c >= 0x2000 ? 106 : c == L' ' || c == L':' || c == L'.' ? 40 :
             c == L'M' || c == L'W' || c == L'm' || c == L'%' ? 115 : 68;
     return (hundredths * size + 99) / 100;
 }
@@ -88,10 +89,12 @@ inline void addNames(std::vector<luardex::Cell>& cells, bool mondayFirst) {
 
 // viewed: a month that was turned to; empty: the one of today. Only a widget large enough to turn the pages
 // shows another month. grid: the host draws grids.
-inline luardex::View draw(Date today, const std::optional<YearMonth>& viewed, bool mondayFirst, luardex::Size room,
+inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mondayFirst, luardex::Size room,
     bool grid) {
     luardex::View view;
     const YearMonth current{today.year, today.month};
+    // The days have reached the month that was turned to: from here it follows today again.
+    if (viewed == current) viewed.reset();
     const long long day = dayNumber(today);
     const bool wide = grid && room.width >= 7 * column;
     const auto buttonWide = [](std::wstring_view label) { return textWidth(label, 14) + 28; };
@@ -106,7 +109,8 @@ inline luardex::View draw(Date today, const std::optional<YearMonth>& viewed, bo
     for (const Words& form : {Words{L"前月", L"今月", L"翌月"}, Words{L"前", L"今月", L"次"}, Words{L"前", nullptr, L"次"}}) {
         const int buttons = buttonWide(form.previous) + gap + buttonWide(form.next) + gap +
             (form.now ? buttonWide(form.now) + gap : 0);
-        if (textWidth(monthTitle(shown), 14) + buttons <= room.width) {
+        // With two to spare: the parts of this row are rounded one by one at other scales.
+        if (textWidth(monthTitle(shown), 14) + buttons + 2 <= room.width) {
             words = form;
             break;
         }
@@ -185,8 +189,27 @@ inline bool turn(std::wstring_view id, std::optional<YearMonth>& viewed, Date to
 
 // The first moment after now at which the date is another one, in the units of a FILETIME (UTC). zone: that of
 // this PC when empty. Days of 23 and 25 hours, and places where summer time begins at midnight, are covered.
-inline unsigned long long nextDay(unsigned long long now, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
-    constexpr unsigned long long second = 10'000'000ull, quarter = 900 * second;
+// ahead: how far the clock of this PC is ahead of UTC at now. Where the rules of the zone say otherwise, as on
+// a PC that does not adjust for summer time, the clock of the PC is followed, which is what today is read from.
+inline unsigned long long nextDay(unsigned long long now, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr,
+    std::optional<long long> ahead = std::nullopt) {
+    constexpr unsigned long long second = 10'000'000ull, quarter = 900 * second, wholeDay = 96 * quarter;
+    if (ahead) {
+        const FILETIME file{static_cast<DWORD>(now), static_cast<DWORD>(now >> 32)};
+        SYSTEMTIME utc{}, local{};
+        FILETIME ruled{};
+        if (FileTimeToSystemTime(&file, &utc) && SystemTimeToTzSpecificLocalTimeEx(zone, &utc, &local) &&
+            SystemTimeToFileTime(&local, &ruled)) {
+            const auto there = static_cast<long long>(static_cast<unsigned long long>(ruled.dwHighDateTime) << 32 |
+                ruled.dwLowDateTime);
+            // A SYSTEMTIME holds milliseconds, so a little less than a minute apart is the same.
+            const auto apart = there - static_cast<long long>(now) - *ahead;
+            if (apart > static_cast<long long>(60 * second) || apart < -static_cast<long long>(60 * second)) {
+                const auto here = now + static_cast<unsigned long long>(*ahead);
+                return (here / wholeDay + 1) * wholeDay - static_cast<unsigned long long>(*ahead);
+            }
+        }
+    }
     const auto localDay = [zone](unsigned long long moment) -> std::optional<long long> {
         const FILETIME file{static_cast<DWORD>(moment), static_cast<DWORD>(moment >> 32)};
         SYSTEMTIME utc{}, local{};

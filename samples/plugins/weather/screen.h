@@ -17,11 +17,13 @@ inline constexpr int hourColumn = 36, dayColumn = 66;
 // its turns, and the hours it names may be past a few hours later.
 inline constexpr long long oldAfter = 3600, hoursPast = 3 * 3600;
 
-// The width of one line in a font of this size, as generous as the widest face the settings offer.
+// The width of one line in a font of this size, as generous as the widest face the settings offer. A Japanese
+// character is as wide as the font is high, and the font of 14 is 18 pixels rather than 17.5 at 125%: the
+// little more keeps a line that just fits from wrapping at such a scale.
 inline int textWidth(std::wstring_view text, int size) {
     int hundredths = 0;
     for (const wchar_t c : text)
-        hundredths += c >= 0x2000 ? 100 : c == L' ' || c == L':' || c == L'.' ? 40 :
+        hundredths += c >= 0x2000 ? 106 : c == L' ' || c == L':' || c == L'.' ? 40 :
             c == L'M' || c == L'W' || c == L'm' || c == L'%' ? 115 : 68;
     return (hundredths * size + 99) / 100;
 }
@@ -87,16 +89,34 @@ inline std::wstring dayLabel(std::wstring_view date) {
     return std::to_wstring(day) + L"(" + names[weekday] + L")";
 }
 
+// The clock of this PC at a moment given in seconds since 1970.
+inline bool localTime(long long seconds, SYSTEMTIME& out) {
+    if (seconds <= 0 || seconds > 99999999999LL) return false;
+    const unsigned long long ticks = static_cast<unsigned long long>(seconds + 11644473600LL) * 10000000ull;
+    const FILETIME file{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
+    SYSTEMTIME utc{};
+    return FileTimeToSystemTime(&file, &utc) && SystemTimeToTzSpecificLocalTime(nullptr, &utc, &out);
+}
+
+// How many days have begun on this PC since a forecast was received: that many of its days are over.
+inline int daysPassed(long long fetched, long long now) {
+    const auto day = [](long long seconds) -> std::optional<long long> {
+        SYSTEMTIME time{};
+        FILETIME file{};
+        if (!localTime(seconds, time)) return std::nullopt;
+        time.wHour = time.wMinute = time.wSecond = time.wMilliseconds = 0;
+        if (!SystemTimeToFileTime(&time, &file)) return std::nullopt;
+        const auto ticks = static_cast<unsigned long long>(file.dwHighDateTime) << 32 | file.dwLowDateTime;
+        return static_cast<long long>(ticks / 864000000000ull);
+    };
+    const auto then = day(fetched), today = day(now);
+    return then && today ? static_cast<int>(std::clamp<long long>(*today - *then, 0, 1000)) : 0;
+}
+
 // When a forecast was received, on the clock of this PC; with the date when that was not today.
 inline std::wstring receivedText(long long fetched, long long now) {
-    const auto local = [](long long seconds, SYSTEMTIME& out) {
-        const unsigned long long ticks = static_cast<unsigned long long>(seconds + 11644473600LL) * 10000000ull;
-        const FILETIME file{static_cast<DWORD>(ticks), static_cast<DWORD>(ticks >> 32)};
-        SYSTEMTIME utc{};
-        return FileTimeToSystemTime(&file, &utc) && SystemTimeToTzSpecificLocalTime(nullptr, &utc, &out);
-    };
     SYSTEMTIME then{}, today{};
-    if (fetched <= 0 || fetched > 99999999999LL || !local(fetched, then) || !local(now, today)) return {};
+    if (!localTime(fetched, then) || !localTime(now, today)) return {};
     wchar_t text[32]{};
     if (then.wYear == today.wYear && then.wMonth == today.wMonth && then.wDay == today.wDay)
         swprintf_s(text, L"%02u:%02u", then.wHour, then.wMinute);
@@ -108,6 +128,26 @@ inline std::wstring receivedText(long long fetched, long long now) {
 // since 1970, as fetched is.
 inline bool isOld(const luardex::Weather& weather, long long now) {
     return weather.stale || (weather.fetched > 0 && now - weather.fetched >= oldAfter);
+}
+
+// The next moment after now at which what is shown changes although nothing is sent: the forecast turns old,
+// the hours it names may be past, or a day begins. In seconds since 1970; 0: nothing will change.
+inline long long nextWake(const luardex::Weather& weather, long long now) {
+    if (!weather.available || weather.fetched <= 0) return 0;
+    long long next = 0;
+    const auto consider = [&](long long at) {
+        if (at > now && (!next || at < next)) next = at;
+    };
+    if (!weather.stale) consider(weather.fetched + oldAfter);
+    consider(weather.fetched + hoursPast);
+    if (SYSTEMTIME time{}; localTime(now, time)) {
+        long long midnight = now + 86400 - (time.wHour * 3600 + time.wMinute * 60 + time.wSecond);
+        // A day on which summer time begins or ends has 23 or 25 hours.
+        if (daysPassed(now, midnight - 3600)) midnight -= 3600;
+        else if (!daysPassed(now, midnight)) midnight += 3600;
+        consider(midnight);
+    }
+    return next;
 }
 
 // The longest of these that fits in the height, as wrapping text under what already takes up `used`.
@@ -154,21 +194,27 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
     auto head = view.row();
     head.text(temperature, L"title");
     const int beside = width - gap - std::max(34, textWidth(temperature, 20));
-    if (!condition.empty())
-        for (const auto& form : {condition, shortName(weather.code)})
-            if (textWidth(form, 12) <= beside) {
-                head.label(form);
-                break;
-            }
+    const bool context = used + gap + labelLine <= room.height;
+    // Values of an earlier day are named by that day.
+    const auto at = old ? receivedText(weather.fetched, now) : std::wstring();
+    const auto space = at.find(L' ');
+    const auto earlier = space == std::wstring::npos ? std::wstring() : at.substr(0, space) + L" の値";
+    std::vector<std::wstring> words;
+    if (old && !context) words = {earlier, L"古い値"}; // No line below to say so.
+    if (!condition.empty()) words.insert(words.end(), {condition, shortName(weather.code)});
+    for (const auto& form : words)
+        if (!form.empty() && textWidth(form, 12) <= beside) {
+            head.label(form);
+            break;
+        }
 
     // One line of context: that the values are old comes before the name of the place.
-    if (used + gap + labelLine <= room.height) {
+    if (context) {
         std::wstring line;
         if (old) {
-            const auto at = receivedText(weather.fetched, now);
             for (const auto& form : {at.empty() ? std::wstring(L"古い値です") : L"古い値（" + at + L" 取得）",
-                    std::wstring(L"古い値")})
-                if (textWidth(form, 12) <= width) {
+                    earlier, std::wstring(L"古い値")})
+                if (!form.empty() && textWidth(form, 12) <= width) {
                     line = form;
                     break;
                 }
@@ -183,20 +229,20 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
             L"ネットワークと設定の「天気」を確認してください", L"更新できていません"}, used, room);
 
     // The hours and the days, in a grid each. A cell cuts what does not fit its column, so there are only as
-    // many columns as the widest cell allows.
+    // many columns as the widest cell allows, with a pixel to spare for the rounding at other scales.
     const bool hoursStillAhead = !(weather.fetched > 0 && now - weather.fetched >= hoursPast);
     int hourWide = hourColumn;
-    for (const auto& hour : weather.hours) hourWide = std::max(hourWide, textWidth(degrees(hour.temperature), 14));
+    for (const auto& hour : weather.hours) hourWide = std::max(hourWide, textWidth(degrees(hour.temperature), 14) + 1);
     const int across = static_cast<int>(std::min<size_t>({weather.hours.size(), static_cast<size_t>(width / hourWide), 8}));
     const bool hours = grid && hoursStillAhead && across >= 3 && used + gap + 3 * cell <= room.height;
     const int below = hours ? gap + 3 * cell : 0;
 
     std::vector<const luardex::Weather::Day*> days;
-    for (const auto& day : weather.days)
-        if (days.size() < 7 && !dayLabel(day.date).empty()) days.push_back(&day);
+    for (size_t index = static_cast<size_t>(daysPassed(weather.fetched, now)); index < weather.days.size(); ++index)
+        if (days.size() < 7 && !dayLabel(weather.days[index].date).empty()) days.push_back(&weather.days[index]);
     const auto range = [](const luardex::Weather::Day& day) { return degrees(day.high) + L"/" + degrees(day.low); };
     int dayWide = dayColumn;
-    for (const auto* day : days) dayWide = std::max(dayWide, textWidth(range(*day), 14));
+    for (const auto* day : days) dayWide = std::max(dayWide, textWidth(range(*day), 14) + 1);
     const int columns = width >= 3 * dayWide ? 3 : 2;
     const int rows = grid && width >= 2 * dayWide ?
         std::min(static_cast<int>(days.size()), std::max(0, (room.height - used - below - gap) / cell)) : 0;

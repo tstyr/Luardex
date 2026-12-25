@@ -13,6 +13,8 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
+#include <set>
 
 namespace {
 void require(bool ok, const char* what) {
@@ -23,11 +25,14 @@ void require(bool ok, const char* what) {
 
 // The host's sizes, written here apart from the estimates of the samples: the widths of Meiryo UI, the widest
 // of the faces offered, and the line heights of Noto Sans JP, the tallest.
-int wide(std::wstring_view text, int size) {
+// plain: the font of 12, which is not bold like the others.
+int wide(std::wstring_view text, int size, bool plain = false) {
     double total = 0;
     for (const wchar_t c : text)
-        total += c >= 0x2000 ? 1.0 : c == L' ' || c == L':' || c == L'.' ? 0.35 : c == L'M' || c == L'W' ? 1.05 :
-            c == L'm' ? 1.03 : c == L'%' ? 1.14 : c >= L'0' && c <= L'9' ? 0.68 : 0.64;
+        total += c >= 0x2000 ? 1.0 : c == L' ' || c == L':' || c == L'.' || c == L',' ? 0.35 :
+            c == L'i' || c == L'l' ? 0.26 : c == L'f' || c == L't' || c == L'r' || c == L'j' ? 0.42 :
+            c == L'M' || c == L'W' ? (plain ? 1.0 : 1.05) : c == L'm' ? 1.03 : c == L'%' ? 1.14 :
+            c >= L'0' && c <= L'9' ? (plain ? 0.62 : 0.68) : 0.64;
     return static_cast<int>(std::ceil(total * size));
 }
 int fontSize(const dx::ViewNode& node) {
@@ -38,32 +43,35 @@ int lineHeight(int size) { return size == 20 ? 29 : size == 14 ? 21 : 18; }
 std::wstring numberText(const dx::ViewNode& node) {
     return std::to_wstring(std::llround(node.value)) + node.text;
 }
-int naturalWidth(const dx::ViewNode& node) {
-    if (node.type == dx::ViewType::icon) return 22;
-    if (node.type == dx::ViewType::number) return wide(numberText(node), 14);
-    if (node.type == dx::ViewType::button) return wide(node.text, 14) + 28 + (node.glyph ? 24 : 0);
-    return wide(node.text, fontSize(node));
+// A size in DIP in the pixels of a scale, rounded as the application rounds.
+int scaled(int dip, int dpi) { return MulDiv(dip, dpi, 96); }
+int naturalWidth(const dx::ViewNode& node, int dpi) {
+    if (node.type == dx::ViewType::icon) return scaled(22, dpi);
+    if (node.type == dx::ViewType::number) return wide(numberText(node), scaled(14, dpi));
+    if (node.type == dx::ViewType::button)
+        return wide(node.text, scaled(14, dpi)) + scaled(28, dpi) + (node.glyph ? scaled(24, dpi) : 0);
+    return wide(node.text, scaled(fontSize(node), dpi), fontSize(node) == 12);
 }
-dx::ViewMetrics hostSizes() {
-    dx::ViewMetrics sizes; // As App::viewMetrics makes them at 96 DPI, with the tallest caption.
-    sizes.gap = 8;
-    sizes.cardPadding = 12;
-    sizes.caption = 20;
-    sizes.control = 34;
-    sizes.slider = 30;
-    sizes.progress = 6;
-    sizes.listRow = 36;
-    sizes.cell = 26;
-    sizes.measure = [](const dx::ViewNode& node, int width) {
-        if (node.type == dx::ViewType::icon) return SIZE{22, 22};
-        if (node.type == dx::ViewType::button) return SIZE{naturalWidth(node), 34};
-        const int across = naturalWidth(node), room = std::max(1, width);
+dx::ViewMetrics hostSizes(int dpi = 96) {
+    dx::ViewMetrics sizes; // As App::viewMetrics makes them, with the tallest caption.
+    sizes.dpi = dpi;
+    sizes.gap = scaled(8, dpi);
+    sizes.cardPadding = scaled(12, dpi);
+    sizes.caption = scaled(20, dpi);
+    sizes.control = scaled(34, dpi);
+    sizes.slider = scaled(30, dpi);
+    sizes.progress = scaled(6, dpi);
+    sizes.listRow = scaled(36, dpi);
+    sizes.cell = scaled(26, dpi);
+    sizes.measure = [dpi](const dx::ViewNode& node, int width) {
+        if (node.type == dx::ViewType::icon) return SIZE{scaled(22, dpi), scaled(22, dpi)};
+        if (node.type == dx::ViewType::button) return SIZE{naturalWidth(node, dpi), scaled(34, dpi)};
+        const int across = naturalWidth(node, dpi), room = std::max(1, width);
         const int lines = node.type == dx::ViewType::number ? 1 : std::max(1, (across + room - 1) / room);
-        return SIZE{std::min(across, width), lines * lineHeight(fontSize(node))};
+        return SIZE{std::min(across, width), lines * scaled(lineHeight(fontSize(node)), dpi)};
     };
     return sizes;
 }
-
 dx::ViewNode hostRead(const luardex::View& view);
 int heightOf(const luardex::View& view, luardex::Size room) {
     return dx::layoutPluginView(hostRead(view), room.width, hostSizes()).height;
@@ -104,68 +112,127 @@ bool says(const dx::ViewNode& view, std::wstring_view words) {
     return false;
 }
 
-// Only these sentences are meant to wrap; their height is counted like any other.
+const std::wstring longDate = L"2026年12月25日";
+const std::wstring englishDate = L"Wednesday, September 23, 2026";
+const std::wstring portugueseDate = L"segunda-feira, 23 de novembro de 2026";
+
+// Only these are meant to wrap: the sentences that give a reason, and a written out date, which the clock shows
+// as it always did. Their height is counted like any other.
 bool mayWrap(const std::wstring& text) {
-    for (const auto* words : {L"天気", L"本体", L"更新できていません", L"GPU の使用量"})
-        if (text.find(words) != std::wstring::npos) return true;
+    for (const std::wstring_view meant : {std::wstring_view(L"本体から天気の情報が届くと表示します"),
+            std::wstring_view(L"本体の情報を待っています"),
+            std::wstring_view(L"都市が未設定か、まだ取得できていません。設定の「天気」で都市を保存し、"
+                L"「トップバーに表示」か「ウィジェットに表示」をオンにしてください"),
+            std::wstring_view(L"設定の「天気」で都市を保存し、表示をオンにしてください"),
+            std::wstring_view(L"設定の「天気」を確認"),
+            std::wstring_view(L"天気を更新できていません。ネットワークを確認するか、設定の「天気」で「保存して更新」を押してください"),
+            std::wstring_view(L"ネットワークと設定の「天気」を確認してください"), std::wstring_view(L"更新できていません"),
+            std::wstring_view(L"この PC では GPU の使用量を読み取れません"), std::wstring_view(longDate),
+            std::wstring_view(englishDate), std::wstring_view(portugueseDate)})
+        if (text == meant) return true;
     return false;
 }
 
-// Nothing of the view is cut off in the room a widget of this size has.
-void fits(const luardex::View& view, luardex::Size room, const char* what, int width, int height) {
-    const auto read = hostRead(view);
-    const auto layout = dx::layoutPluginView(read, room.width, hostSizes());
-    const auto fail = [&](const char* why, const std::wstring& text) {
-        std::fprintf(stderr, "failed: %s at %dx%d: %s (%ls), %d of %d high\n", what, width, height, why, text.c_str(),
-            layout.height, room.height);
-        std::exit(1);
-    };
-    // One line of 14 is 21 high in Noto Sans JP, a unit more than the room at the smallest height. It is drawn all
-    // the same: a widget is clipped at its own edges, 14 below the room.
-    if (layout.height > std::max(room.height, lineHeight(14))) fail("too tall", {});
-    for (const auto& part : layout.parts) {
-        const auto& node = *part.node;
-        const int box = part.box.right - part.box.left;
-        switch (node.type) {
-        case dx::ViewType::text: case dx::ViewType::label:
-            if (naturalWidth(node) > box && !mayWrap(node.text)) fail("a line that does not fit", node.text);
-            break;
-        case dx::ViewType::number: case dx::ViewType::button: case dx::ViewType::icon:
-            if (naturalWidth(node) > box) fail("a part that does not fit", node.text);
-            break;
-        case dx::ViewType::grid:
-            for (const auto& cell : node.cells)
-                if (wide(cell.text, 14) > box / node.columns) fail("a cell that does not fit", cell.text);
-            break;
-        case dx::ViewType::progress: case dx::ViewType::chart:
-            if (!node.text.empty() && wide(node.text, 12) + 8 + wide(L"100%", 12) > box)
-                fail("a caption that does not fit", node.text);
-            break;
-        default: break;
-        }
-    }
-}
-
-// Every size that arranging on screen can give a widget, and the smallest and largest it may have.
-template <class Draw>
-void everySize(const char* what, const Draw& draw) {
-    std::vector<int> widths, heights;
-    for (int width = 120; width < 480; width += 8) widths.push_back(width);
-    for (int height = 48; height < 480; height += 8) heights.push_back(height);
-    widths.push_back(480);
-    heights.push_back(480);
-    for (const int width : widths)
-        for (const int height : heights) {
-            const auto size = dx::widgetPartsRoom(width, height);
-            const luardex::Size room{size.width, size.height};
-            fits(draw(room), room, what, width, height);
-        }
-}
 luardex::Size roomOf(int width, int height) {
     const auto size = dx::widgetPartsRoom(width, height);
     return {size.width, size.height};
 }
 
+// Nothing of the view is cut off in a widget of this size, at 100, 125 and 175%. below: how far into the padding
+// under the parts a view without a grid may reach.
+void fits(const luardex::View& view, int width, int height, const char* what, int below = 0) {
+    const auto read = hostRead(view);
+    if (countOf(read, dx::ViewType::grid)) below = 0;
+    for (const int dpi : {96, 120, 168}) {
+        const int across = scaled(width, dpi) - 2 * scaled(dx::widgetPadding, dpi);
+        const int down = scaled(height, dpi) - 2 * scaled(dx::widgetPadding, dpi);
+        const auto layout = dx::layoutPluginView(read, across, hostSizes(dpi));
+        const auto fail = [&](const char* why, const std::wstring& text) {
+            std::fprintf(stderr, "failed: %s at %dx%d, %d DPI: %s (%s), %d of %d high\n", what, width, height, dpi,
+                why, winrt::to_string(text).c_str(), layout.height, down);
+            std::exit(1);
+        };
+        // Rounding at the other scales may add a few pixels, which the padding takes. One line of 14 is 21 high
+        // in Noto Sans JP, a unit more than the room at the smallest height: it is drawn all the same, as a
+        // widget is clipped at its own edges, 14 below the room.
+        const int allowed = std::max(down + scaled(below, dpi) + (dpi == 96 ? 0 : scaled(6, dpi)),
+            scaled(lineHeight(14), dpi));
+        if (layout.height > allowed) fail("too tall", {});
+        for (const auto& part : layout.parts) {
+            const auto& node = *part.node;
+            const int box = part.box.right - part.box.left;
+            switch (node.type) {
+            case dx::ViewType::text: case dx::ViewType::label:
+                if (naturalWidth(node, dpi) > box && !mayWrap(node.text)) fail("a line that does not fit", node.text);
+                break;
+            case dx::ViewType::number: case dx::ViewType::button: case dx::ViewType::icon:
+                if (naturalWidth(node, dpi) > box) fail("a part that does not fit", node.text);
+                break;
+            case dx::ViewType::grid:
+                for (const auto& cell : node.cells)
+                    if (wide(cell.text, scaled(14, dpi)) > box / node.columns) fail("a cell that does not fit", cell.text);
+                break;
+            case dx::ViewType::progress: case dx::ViewType::chart:
+                if (!node.text.empty() &&
+                    wide(node.text, scaled(12, dpi), true) + scaled(8, dpi) + wide(L"100%", scaled(12, dpi), true) > box)
+                    fail("a caption that does not fit", node.text);
+                break;
+            default: break;
+            }
+        }
+    }
+}
+
+// Calls found(at) for each at in (low, high] where what text(at) gives is not what it gave one before.
+template <class Text, class Found>
+void changesBetween(int low, const std::wstring& atLow, int high, const std::wstring& atHigh, const Text& text,
+    const Found& found) {
+    if (atLow == atHigh) return;
+    if (high - low == 1) return found(high);
+    const int middle = (low + high) / 2;
+    const auto atMiddle = text(middle);
+    changesBetween(low, atLow, middle, atMiddle, text, found);
+    changesBetween(middle, atMiddle, high, atHigh, text, found);
+}
+template <class Text, class Found>
+void changes(int low, int high, const Text& text, const Found& found) {
+    auto before = text(low);
+    // In spans, so that a view that comes back after another is seen.
+    for (int from = low; from < high; from += 32) {
+        const int to = std::min(from + 32, high);
+        auto after = text(to);
+        changesBetween(from, before, to, after, text, found);
+        before = std::move(after);
+    }
+}
+
+// The sizes a widget can be given: widths every 24 and both sides of each at which what is drawn changes, and for
+// each of them the largest height and the smallest of every view, where that view is tightest. A chart that grows
+// with the room is one view: its height is left out of the comparison.
+template <class Draw>
+void everySize(const char* what, const Draw& draw, int below = 0) {
+    const auto text = [&](int width, int height) {
+        std::wstring shown(draw(roomOf(width, height)).result().Stringify());
+        constexpr std::wstring_view tall = L"\"height\":";
+        for (size_t at; (at = shown.find(tall)) != std::wstring::npos;) {
+            size_t end = at + tall.size();
+            while (end < shown.size() && shown[end] >= L'0' && shown[end] <= L'9') ++end;
+            shown.erase(at, end - at);
+        }
+        return shown;
+    };
+    std::set<int> widths{480};
+    for (int width = 120; width < 480; width += 24) widths.insert(width);
+    for (const int height : {57, 112, 200, 320})
+        changes(120, 480, [&](int width) { return text(width, height); },
+            [&](int width) { widths.insert({width - 1, width}); });
+    for (const int width : widths) {
+        const auto check = [&](int height) { fits(draw(roomOf(width, height)), width, height, what, below); };
+        check(48);
+        check(480);
+        changes(48, 480, [&](int height) { return text(width, height); }, check);
+    }
+}
 SYSTEMTIME moment(int year, int month, int day, int hour = 0, int minute = 0, int second = 0) {
     SYSTEMTIME time{};
     time.wYear = static_cast<WORD>(year);
@@ -182,21 +249,21 @@ unsigned long long ticks(const SYSTEMTIME& utc) {
     return static_cast<unsigned long long>(file.dwHighDateTime) << 32 | file.dwLowDateTime;
 }
 DYNAMIC_TIME_ZONE_INFORMATION zone(std::wstring_view name) {
+    static std::map<std::wstring, DYNAMIC_TIME_ZONE_INFORMATION, std::less<>> seen; // The list of Windows is long to walk.
+    if (const auto at = seen.find(name); at != seen.end()) return at->second;
     const auto found = clockface::findZone(name);
     require(found.has_value(), "Windows knows the time zone");
-    return *found;
+    return seen.emplace(std::wstring(name), *found).first->second;
 }
 
 // The clock.
 
-const std::wstring longDate = L"2026年12月25日";
-
 clockface::Face face(const clockface::Options& options, luardex::Size room, SYSTEMTIME now = moment(2026, 12, 25, 14, 5, 9),
-    bool grid = true) {
+    bool grid = true, const std::wstring& date = longDate) {
     SYSTEMTIME utc{};
-    static const auto tokyo = zone(L"東京"); // Looked up once: the list of Windows is long to walk.
+    const auto tokyo = zone(L"東京");
     require(TzSpecificLocalTimeToSystemTimeEx(&tokyo, &now, &utc) != FALSE, "the moment of a time in Tokyo");
-    return clockface::draw(now, utc, longDate, options, room, grid);
+    return clockface::draw(now, utc, date, options, room, grid);
 }
 clockface::Options options(std::initializer_list<std::wstring_view> cities = {}) {
     clockface::Options chosen;
@@ -354,8 +421,65 @@ void checkClockSizesAll() {
                 return face(chosen, room, moment(2026, 10, 28, 23, 59, 59)).view;
             });
             chosen.cities.clear();
-            everySize("clock", [&](luardex::Size room) { return face(chosen, room).view; });
+            everySize("clock", [&](luardex::Size room) { return face(chosen, room).view; }, clockface::below);
+            for (const auto* date : {&englishDate, &portugueseDate})
+                everySize("clock, written out", [&](luardex::Size room) {
+                    return face(chosen, room, moment(2026, 12, 25, 14, 5, 9), true, *date).view;
+                }, clockface::below);
         }
+}
+
+void checkClockDateAsBefore() {
+    const auto says_ = [](int width, int height, const std::wstring& date, const clockface::Options& chosen) {
+        return says(hostRead(face(chosen, roomOf(width, height), moment(2026, 12, 25, 14, 5, 9), true, date).view), date);
+    };
+    // With no city the date stays where the padding under the parts takes it, as it did before.
+    require(says_(240, 72, longDate, options()) && says_(240, 80, longDate, options()), "a low clock keeps its date");
+    require(!says_(240, 64, longDate, options()), "where there is room for it");
+    require(!says_(240, 80, longDate, options({L"ロンドン"})), "with cities the parts stay in their room");
+
+    // A written out date of another language is shown as it was.
+    luardex::View before;
+    before.row().text(L"14:05", L"title");
+    before.label(englishDate);
+    require(face(options(), roomOf(240, 112), moment(2026, 12, 25, 14, 5, 9), true, englishDate).view.result()
+        .Stringify() == before.result().Stringify(), "an English date at the declared size");
+    require(says_(240, 112, portugueseDate, options()), "a date that wraps there, as it did");
+    const std::wstring friday = L"Friday, December 25, 2026";
+    require(says_(228, 112, friday, options()), "one line takes it below the declared width");
+    require(!says_(200, 112, friday, options()) &&
+        says(hostRead(face(options(), roomOf(200, 112), moment(2026, 12, 25, 14, 5, 9), true, friday).view),
+            L"12月25日(金)"), "and where it does not, the short one");
+}
+
+void checkCityOffsets() {
+    // Minutes ahead of UTC in December and in July, written apart from the list of the sample, so that a wrong
+    // zone beside a name is caught. The dates are past ones, which a later update of Windows leaves alone.
+    struct Offsets {
+        const wchar_t* city;
+        int december, july;
+    };
+    constexpr Offsets table[]{{L"東京", 540, 540}, {L"ソウル", 540, 540}, {L"北京", 480, 480}, {L"上海", 480, 480},
+        {L"香港", 480, 480}, {L"台北", 480, 480}, {L"シンガポール", 480, 480}, {L"バンコク", 420, 420},
+        {L"ジャカルタ", 420, 420}, {L"デリー", 330, 330}, {L"ドバイ", 240, 240}, {L"モスクワ", 180, 180},
+        {L"カイロ", 120, 180}, {L"ロンドン", 0, 60}, {L"パリ", 60, 120}, {L"マドリード", 60, 120},
+        {L"ベルリン", 60, 120}, {L"ローマ", 60, 120}, {L"アムステルダム", 60, 120}, {L"ニューヨーク", -300, -240},
+        {L"ワシントン", -300, -240}, {L"トロント", -300, -240}, {L"シカゴ", -360, -300}, {L"デンバー", -420, -360},
+        {L"ロサンゼルス", -480, -420}, {L"サンフランシスコ", -480, -420}, {L"シアトル", -480, -420},
+        {L"ホノルル", -600, -600}, {L"サンパウロ", -180, -180}, {L"シドニー", 660, 600}, {L"メルボルン", 660, 600},
+        {L"オークランド", 780, 720}, {L"UTC", 0, 0}};
+    require(std::size(table) == clockface::knownCities.size(), "every city of the list is in this table");
+    for (const auto& [city, december, july] : table) {
+        const auto ahead = [&](SYSTEMTIME utc) {
+            const auto there = clockface::cityClock(utc, utc, zone(city));
+            require(there.has_value(), "the time of a city");
+            return there->ahead;
+        };
+        if (ahead(moment(2024, 12, 15, 12)) == december && ahead(moment(2024, 7, 15, 12)) == july) continue;
+        std::fprintf(stderr, "failed: the offsets of %ls\n", city);
+        std::exit(1);
+    }
+    require(!clockface::findZone(L"バンクーバー"), "a city whose neighbours' zone is not its own is not listed");
 }
 
 // The processor and memory.
@@ -527,6 +651,47 @@ void checkWeather() {
     everySize("weather, none", [&](luardex::Size room) { return weatherview::draw(luardex::Weather{}, now, room, true); });
 }
 
+// Seconds since 1970 of a time on the clock of this PC.
+long long localSeconds(int year, int month, int day, int hour, int minute = 0) {
+    const auto local = moment(year, month, day, hour, minute);
+    SYSTEMTIME utc{};
+    require(TzSpecificLocalTimeToSystemTime(nullptr, &local, &utc) != FALSE, "a time of this PC");
+    return static_cast<long long>(ticks(utc) / 10'000'000ull) - 11644473600LL;
+}
+
+void checkWeatherDays() {
+    const long long noon = localSeconds(2026, 12, 24, 12), midnight = noon + 12 * 3600;
+    auto weather = forecast();
+    weather.fetched = noon;
+    weather.days.clear();
+    for (int day = 24; day < 31; ++day) weather.days.push_back({L"2026-12-" + std::to_wstring(day), day - 10, 1, 3});
+
+    require(weatherview::nextWake(weather, noon + 60) == noon + 3600, "wakes when the forecast turns old");
+    require(weatherview::nextWake(weather, noon + 3600) == noon + 3 * 3600, "then when its hours may be past");
+    require(weatherview::nextWake(weather, noon + 3 * 3600) == midnight, "then when the day ends");
+    require(weatherview::nextWake(weather, midnight) == midnight + 86400, "and at the end of the next");
+    auto failed = weather;
+    failed.stale = true;
+    require(weatherview::nextWake(failed, noon + 60) == noon + 3 * 3600, "old already");
+    require(!weatherview::nextWake(luardex::Weather{}, noon), "nothing to wait for without a forecast");
+    require(weatherview::daysPassed(noon, midnight - 1) == 0 && weatherview::daysPassed(noon, midnight) == 1 &&
+        weatherview::daysPassed(noon, midnight + 86400) == 2 && weatherview::daysPassed(0, midnight) == 0 &&
+        weatherview::daysPassed(noon, noon - 86400) == 0, "the days that have passed");
+
+    const auto same = hostRead(weatherview::draw(weather, noon + 3600, {252, 292}, true));
+    require(says(same, L"古い値（12:00 取得）") && says(same, L"24(木)"), "old on the same day");
+    const auto after = hostRead(weatherview::draw(weather, midnight + 60, {252, 292}, true));
+    require(says(after, L"古い値（12/24 12:00 取得）") && !says(after, L"24(木)") && says(after, L"25(金)"),
+        "after midnight the values are of yesterday, and its day is over");
+    const auto middle = hostRead(weatherview::draw(weather, midnight + 60, roomOf(280, 200), true));
+    require(says(middle, L"最高 15° / 最低 1°"), "today's highest is not yesterday's");
+    require(says(hostRead(weatherview::draw(weather, midnight + 60, roomOf(150, 112), true)), L"12/24 の値"),
+        "a narrow one names the day too");
+    require(says(hostRead(weatherview::draw(weather, midnight + 60, roomOf(240, 64), true)), L"12/24 の値") &&
+        says(hostRead(weatherview::draw(weather, noon + 3600, roomOf(240, 64), true)), L"古い値"),
+        "also where there is no line below");
+}
+
 // The calendar.
 
 using monthview::Date;
@@ -557,6 +722,21 @@ void checkMonths() {
     require(monthview::monthCells({2028, 2}, false).back() == 29, "a leap day");
 }
 
+luardex::View calendarView(Date today, std::optional<YearMonth> viewed, bool mondayFirst, luardex::Size room,
+    bool grid) {
+    return monthview::draw(today, viewed, mondayFirst, room, grid);
+}
+
+void checkMonthReached() {
+    std::optional<YearMonth> viewed{YearMonth{2027, 1}};
+    monthview::draw({2026, 12, 31}, viewed, false, {292, 252}, true);
+    require(viewed == YearMonth{2027, 1}, "a month turned to stays");
+    monthview::draw({2027, 1, 1}, viewed, false, {292, 252}, true);
+    require(!viewed, "until the days reach it");
+    require(says(hostRead(monthview::draw({2027, 2, 1}, viewed, false, {292, 252}, true)), L"2027年2月"),
+        "from where it follows today again");
+}
+
 void checkCalendar() {
     const Date today{2026, 12, 25};
     const auto cellsOf = [](const dx::ViewNode& view) { return partsOf(view, dx::ViewType::grid).at(0)->cells; };
@@ -567,7 +747,7 @@ void checkCalendar() {
         return found;
     };
 
-    const auto large = hostRead(monthview::draw(today, {}, false, {284, 252}, true));
+    const auto large = hostRead(calendarView(today, {}, false, {292, 252}, true));
     require(says(large, L"2026年12月") && textsOf(large, dx::ViewType::button) == std::vector<std::wstring>({L"前月", L"翌月"}),
         "the month with the buttons to turn it");
     const auto cells = cellsOf(large);
@@ -575,13 +755,13 @@ void checkCalendar() {
         cells[6].text == L"土" && cells[6].tone == dx::ViewTone::warning && marked(cells) == L"25", "today is marked");
     require(cells[13].text == L"5" && cells[13].tone == dx::ViewTone::warning && cells[14].text == L"6" &&
         cells[14].tone == dx::ViewTone::danger, "the weekend has its colours");
-    const auto monday = cellsOf(hostRead(monthview::draw(today, {}, true, {284, 252}, true)));
+    const auto monday = cellsOf(hostRead(calendarView(today, {}, true, {292, 252}, true)));
     require(monday[0].text == L"月" && monday[6].text == L"日" && monday[6].tone == dx::ViewTone::danger &&
         monday[8].text == L"1", "weeks can begin on Monday");
 
     std::optional<YearMonth> viewed;
     require(monthview::turn(L"next", viewed, today) && viewed == YearMonth{2027, 1}, "to the next month");
-    const auto next = hostRead(monthview::draw(today, viewed, false, {284, 252}, true));
+    const auto next = hostRead(calendarView(today, viewed, false, {292, 252}, true));
     require(says(next, L"2027年1月") && marked(cellsOf(next)).empty() &&
         textsOf(next, dx::ViewType::button) == std::vector<std::wstring>({L"前月", L"今月", L"翌月"}),
         "with a way back, and no mark");
@@ -593,34 +773,34 @@ void checkCalendar() {
     require(!monthview::turn(L"next", viewed, today), "no month past what a date holds");
 
     // The next day is the one the view is drawn with.
-    const auto newYear = hostRead(monthview::draw({2027, 1, 1}, {}, false, {284, 252}, true));
+    const auto newYear = hostRead(calendarView({2027, 1, 1}, {}, false, {292, 252}, true));
     require(says(newYear, L"2027年1月") && marked(cellsOf(newYear)) == L"1", "a new year");
-    require(marked(cellsOf(hostRead(monthview::draw({2028, 2, 29}, {}, false, {284, 252}, true)))) == L"29", "leap day");
+    require(marked(cellsOf(hostRead(calendarView({2028, 2, 29}, {}, false, {292, 252}, true)))) == L"29", "leap day");
 
     // The heights the host gives the parts: the buttons, the gap and the rows of the grid.
-    require(heightOf(monthview::draw(today, {}, false, {284, 252}, true), {284, 252}) == 34 + 8 + 6 * 26, "five weeks");
-    require(heightOf(monthview::draw({2026, 8, 1}, {}, false, {284, 252}, true), {284, 252}) == 34 + 8 + 7 * 26,
+    require(heightOf(calendarView(today, {}, false, {292, 252}, true), {292, 252}) == 34 + 8 + 6 * 26, "five weeks");
+    require(heightOf(calendarView({2026, 8, 1}, {}, false, {292, 252}, true), {292, 252}) == 34 + 8 + 7 * 26,
         "six weeks fill the declared size");
 
     // Sizes: the month, the week, the day.
     const auto other = std::optional<YearMonth>{YearMonth{2027, 3}};
-    const auto middle = hostRead(monthview::draw(today, other, false, roomOf(280, 240), true));
+    const auto middle = hostRead(calendarView(today, other, false, roomOf(280, 240), true));
     require(countOf(middle, dx::ViewType::button) == 0 && says(middle, L"2026年12月") && cellsOf(middle).size() > 14,
         "a middle one shows this month, without buttons");
-    const auto week = hostRead(monthview::draw(today, {}, false, roomOf(240, 112), true));
+    const auto week = hostRead(calendarView(today, {}, false, roomOf(240, 112), true));
     require(cellsOf(week).size() == 14 && marked(cellsOf(week)) == L"25" && cellsOf(week)[7].text == L"20" &&
         says(week, L"12月25日(金)"), "a low one shows the week");
-    const auto turned = cellsOf(hostRead(monthview::draw({2027, 1, 1}, {}, true, roomOf(240, 112), true)));
+    const auto turned = cellsOf(hostRead(calendarView({2027, 1, 1}, {}, true, roomOf(240, 112), true)));
     require(turned[7].text == L"28" && marked(turned) == L"1", "a week over the end of a year");
-    const auto tiny = hostRead(monthview::draw(today, {}, false, roomOf(160, 96), true));
+    const auto tiny = hostRead(calendarView(today, {}, false, roomOf(160, 96), true));
     require(countOf(tiny, dx::ViewType::grid) == 0 && says(tiny, L"12月25日") && says(tiny, L"金曜日"), "today alone");
-    require(says(hostRead(monthview::draw(today, {}, false, roomOf(120, 48), true)), L"12/25(金)"), "the smallest");
+    require(says(hostRead(calendarView(today, {}, false, roomOf(120, 48), true)), L"12/25(金)"), "the smallest");
 
-    for (const Date date : {today, Date{2026, 8, 31}, Date{2028, 2, 29}, Date{2026, 11, 30}})
+    for (const Date date : {today, Date{2026, 8, 31}}) // Months of five and of six weeks.
         for (const bool monday_ : {false, true})
             for (const auto& month : {std::optional<YearMonth>{}, std::optional<YearMonth>{YearMonth{2026, 8}}})
-                everySize("calendar", [&](luardex::Size room) { return monthview::draw(date, month, monday_, room, true); });
-    everySize("calendar without grids", [&](luardex::Size room) { return monthview::draw(today, {}, false, room, false); });
+                everySize("calendar", [&](luardex::Size room) { return calendarView(date, month, monday_, room, true); });
+    everySize("calendar without grids", [&](luardex::Size room) { return calendarView(today, {}, false, room, false); });
 }
 
 void checkNextDay() {
@@ -637,6 +817,12 @@ void checkNextDay() {
         "a day of 23 hours");
     require(next(L"ニューヨーク", moment(2026, 11, 1, 4)) - ticks(moment(2026, 11, 1, 4)) == 25 * 3600 * second,
         "a day of 25 hours");
+    // A PC that does not adjust for summer time: its clock, not the rules of its zone, says when the day ends.
+    constexpr long long hour = 3600 * 10'000'000LL;
+    const auto newYork = zone(L"ニューヨーク");
+    const auto evening = ticks(moment(2026, 7, 10, 3, 30));
+    require(monthview::nextDay(evening, &newYork, -4 * hour) == ticks(moment(2026, 7, 10, 4)), "as the rules say");
+    require(monthview::nextDay(evening, &newYork, -5 * hour) == ticks(moment(2026, 7, 10, 5)), "as the PC says");
     // In Cuba summer time begins at midnight, so 8 March 2026 has no 00:00 and begins at 01:00.
     require(next(L"Cuba Standard Time", moment(2026, 3, 7, 17)) == ticks(moment(2026, 3, 8, 5)), "no midnight");
 }
@@ -692,6 +878,8 @@ void checkAlarm() {
 int main() {
     winrt::init_apartment();
     checkClockAsBefore();
+    checkClockDateAsBefore();
+    checkCityOffsets();
     checkClockSizes();
     checkClockDates();
     checkZones();
@@ -699,8 +887,10 @@ int main() {
     checkUsage();
     checkGpu();
     checkWeather();
+    checkWeatherDays();
     checkMonths();
     checkCalendar();
+    checkMonthReached();
     checkNextDay();
     checkAlarm();
     winrt::uninit_apartment();

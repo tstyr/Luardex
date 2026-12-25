@@ -15,18 +15,20 @@ namespace clockface {
 inline constexpr int labelLine = 18, textLine = 21, titleLine = 29, gap = 8;
 inline constexpr int weekRows = 2 * 26, weekColumn = 24; // The names of the days over their numbers.
 
-// The width of one line in a font of this size, as generous as the widest face the settings offer.
+// The width of one line in a font of this size, as generous as the widest face the settings offer. A Japanese
+// character counts a little more than the size, for the fonts that round up at 125 and 175%.
 inline int textWidth(std::wstring_view text, int size) {
     int hundredths = 0;
     for (const wchar_t c : text)
-        hundredths += c >= 0x2000 ? 100 : c == L' ' || c == L':' || c == L'.' ? 40 :
+        hundredths += c >= 0x2000 ? 106 : c == L' ' || c == L':' || c == L'.' ? 40 :
             c == L'M' || c == L'W' || c == L'm' || c == L'%' ? 115 : 68;
     return (hundredths * size + 99) / 100;
 }
 
 // The names a user can type for a city, and the Windows time zone each stands for. Windows holds the offsets
-// and the rules of summer time.
-inline constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, 34> knownCities{{
+// and the rules of summer time. A city is listed only while the zone of its neighbours is also its own:
+// Vancouver is left out, as its province no longer changes its clocks and the Pacific zone still does.
+inline constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, 33> knownCities{{
     {L"東京", L"Tokyo Standard Time"}, {L"ソウル", L"Korea Standard Time"}, {L"北京", L"China Standard Time"},
     {L"上海", L"China Standard Time"}, {L"香港", L"China Standard Time"}, {L"台北", L"Taipei Standard Time"},
     {L"シンガポール", L"Singapore Standard Time"}, {L"バンコク", L"SE Asia Standard Time"},
@@ -38,7 +40,7 @@ inline constexpr std::array<std::pair<std::wstring_view, std::wstring_view>, 34>
     {L"ワシントン", L"Eastern Standard Time"}, {L"トロント", L"Eastern Standard Time"},
     {L"シカゴ", L"Central Standard Time"}, {L"デンバー", L"Mountain Standard Time"},
     {L"ロサンゼルス", L"Pacific Standard Time"}, {L"サンフランシスコ", L"Pacific Standard Time"},
-    {L"シアトル", L"Pacific Standard Time"}, {L"バンクーバー", L"Pacific Standard Time"},
+    {L"シアトル", L"Pacific Standard Time"},
     {L"ホノルル", L"Hawaiian Standard Time"}, {L"サンパウロ", L"E. South America Standard Time"},
     {L"シドニー", L"AUS Eastern Standard Time"}, {L"メルボルン", L"AUS Eastern Standard Time"},
     {L"オークランド", L"New Zealand Standard Time"}, {L"UTC", L"UTC"},
@@ -93,6 +95,23 @@ inline std::optional<CityClock> cityClock(const SYSTEMTIME& utc, const SYSTEMTIM
     there.ahead = static_cast<int>(minutes(there.time) - minutes(here));
     there.days = static_cast<int>(days(there.time) - days(here));
     return there;
+}
+
+// The width of the padding under the parts of a widget. What reaches into it is still drawn.
+inline constexpr int below = 14;
+// The declared width, from which the date is written out as the clock always did, wrapping when it must.
+inline constexpr int fullDateWidth = 212;
+
+// The width of a written out date in the small font, closer than textWidth() to what the widest face needs:
+// a date in Latin letters is much narrower than as many digits.
+inline int dateWidth(std::wstring_view text) {
+    int hundredths = 0;
+    for (const wchar_t c : text)
+        hundredths += c >= 0x2000 ? 106 : c == L'i' || c == L'j' || c == L'l' || c == L'I' || c == L' ' ||
+            c == L',' || c == L'.' || c == L':' ? 36 : c == L'f' || c == L'r' || c == L't' ? 42 :
+            c == L'-' || c == L'/' ? 46 : c == L'm' || c == L'M' ? 96 : c == L'w' ? 84 : c == L'W' ? 100 :
+            c >= L'0' && c <= L'9' ? 68 : c >= L'A' && c <= L'Z' ? 76 : 63;
+    return (hundredths * 12 + 99) / 100;
 }
 
 struct City {
@@ -167,8 +186,12 @@ inline Face draw(const SYSTEMTIME& now, const SYSTEMTIME& utc, const std::wstrin
     for (const auto& city : options.cities)
         if (!city.name.empty()) cities.push_back(&city);
     const int count = static_cast<int>(cities.size());
+    // The written out date stays where one line takes it, and from the declared width also where it wraps.
+    const bool oneLine = !longDate.empty() && dateWidth(longDate) <= room.width;
+    const bool wraps = !oneLine && !longDate.empty() && room.width >= fullDateWidth;
+    const int dateHeight = (wraps ? 2 : 1) * labelLine;
     const bool large = options.detail && grid && room.width >= 7 * weekColumn &&
-        room.height >= titleLine + (options.date ? gap + labelLine : 0) + count * (gap + labelLine) + gap + weekRows;
+        room.height >= titleLine + (options.date ? gap + dateHeight : 0) + count * (gap + labelLine) + gap + weekRows;
 
     // The largest form of the time that fits. Seconds that were asked for come before the size of the figures.
     const bool wanted = options.seconds; // A larger widget alone never makes the clock wake every second.
@@ -188,15 +211,14 @@ inline Face draw(const SYSTEMTIME& now, const SYSTEMTIME& utc, const std::wstrin
     const int cityRows = std::min(count, std::max(0, (room.height - used) / (gap + labelLine)));
     used += cityRows * (gap + labelLine);
     std::wstring date;
-    if (options.date && used + gap + labelLine <= room.height) {
+    // Without cities the date may reach into the padding, as it did before the clock knew its size.
+    const int limit = room.height + (count ? 0 : below);
+    if (options.date) {
         const auto days = dayNumber(now.wYear, now.wMonth, now.wDay);
         const auto shortDate = std::to_wstring(now.wMonth) + L"月" + std::to_wstring(now.wDay) + L"日(" +
             dayName(weekday(days)) + L")";
-        for (const auto& form : {longDate, shortDate})
-            if (!form.empty() && textWidth(form, 12) <= room.width) {
-                date = form;
-                break;
-            }
+        if ((oneLine || wraps) && used + gap + dateHeight <= limit) date = longDate;
+        else if (used + gap + labelLine <= limit && textWidth(shortDate, 12) <= room.width) date = shortDate;
     }
 
     Face face;

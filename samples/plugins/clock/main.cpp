@@ -40,9 +40,14 @@ int main() {
             }
             options.cities.push_back(std::move(city));
         }
-        SYSTEMTIME utc{}, now{};
-        GetSystemTime(&utc);
-        if (!SystemTimeToTzSpecificLocalTimeEx(nullptr, &utc, &now)) GetLocalTime(&now);
+        // The clock of this PC as Windows shows it, also where it does not adjust for summer time. The two are
+        // read within the same second, for the differences to the cities.
+        SYSTEMTIME utc{}, now{}, after{};
+        do {
+            GetSystemTime(&utc);
+            GetLocalTime(&now);
+            GetSystemTime(&after);
+        } while (after.wSecond != utc.wSecond);
         wchar_t date[64]{};
         if (!GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &now, nullptr, date, 64, nullptr)) date[0] = 0;
         const auto room = luardex::widgetSize().value_or(luardex::Size{212, 84}); // The declared size.

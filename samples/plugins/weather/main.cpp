@@ -1,6 +1,7 @@
 // The weather the application holds, as a desktop widget: now, the hours to come and the days, as far as there
-// is room. It asks nobody over the network. It is drawn again when the application sends another forecast, and
-// wakes once by itself when the one it has turns old while it is shown.
+// is room. It asks nobody over the network. It is drawn again when the application sends another forecast. While
+// it is shown it also wakes by itself, once each, when that forecast turns old, when its hours may be past, and
+// when a day begins.
 #include "screen.h"
 #include "luardex_data.h"
 #include "luardex_refresher.h"
@@ -30,8 +31,7 @@ int main() {
     }});
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
         const long long now = secondsNow();
-        const long long due = shown && weather && weather->available && weather->fetched > 0 &&
-            !weatherview::isOld(*weather, now) ? weather->fetched + weatherview::oldAfter : 0;
+        const long long due = shown && weather ? weatherview::nextWake(*weather, now) : 0;
         if (!due) off();
         else if (due != dueAt) {
             dueAt = due;
