@@ -127,6 +127,7 @@ void checkConfig(const dx::fs::path& directory) {
     dx::Config odd;
     require(dx::Config::importFrom(fixture, odd) && odd.light && odd.pluginWidgets.size() == 2,
         "one unusable placement lost the file or was kept");
+    require(odd.ignored == std::vector<std::wstring>{L"pluginWidgets"}, "an unusable placement was not named");
     require(odd.pluginWidgets[0].widget == L"a" && odd.pluginWidgets[0].width == 480 &&
         odd.pluginWidgets[0].height == 48 && odd.pluginWidgets[0].x == 0 && odd.pluginWidgets[0].settings.empty() &&
         odd.pluginWidgets[1].width == 120 && odd.pluginWidgets[1].height == 480, "placement limits");
@@ -471,6 +472,22 @@ void checkMissingSettings(const dx::fs::path& directory) {
     config = dx::Config::loadFrom(partly, &problem, &unread);
     require(config.uiScale == 90 && unread.backup && config.saveTo(partly, unread) && config.saveTo(partly, unread) &&
         filesContaining(partly, L".bak.invalid-").size() == 1, "a partly usable backup was pushed out");
+    // Both files at once: nothing may depend on a save before the program ends.
+    writeFixture(partly / "settings.json", "{");
+    writeFixture(partly / "settings.json.bak", odd);
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    require(config.uiScale == 90 && !unread && filesContaining(partly, L".bak.invalid-").size() == 2 &&
+        dx::Config::importFrom(partly / "settings.json", rewritten) && rewritten.uiScale == 90 && rewritten.ignored.empty(),
+        "a partly usable backup was not set aside with the damaged settings");
+    // The new file cannot be written: the old one stays, and the next start reads the same.
+    writeFixture(partly / "settings.json", odd);
+    const HANDLE pinned = CreateFileW((partly / "settings.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+        OPEN_EXISTING, 0, nullptr);
+    require(pinned != INVALID_HANDLE_VALUE, "could not hold the settings");
+    config = dx::Config::loadFrom(partly, &problem, &unread);
+    CloseHandle(pinned);
+    require(config.uiScale == 90 && unread.settings && readFixture(partly / "settings.json") == odd,
+        "settings that could not be rewritten were moved away");
 
     const auto broken = directory / "broken-backup";
     dx::fs::create_directories(broken);

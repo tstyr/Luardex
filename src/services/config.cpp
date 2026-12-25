@@ -39,17 +39,17 @@ int numberOr(const JsonObject& json, const wchar_t* key, int otherwise, int low,
     return static_cast<int>(std::clamp(json.GetNamedNumber(key), static_cast<double>(low), static_cast<double>(high)));
 }
 // An entry that cannot be used is left out rather than making the whole file unreadable.
-std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json) {
+std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& whole) {
     std::vector<PluginWidgetPlacement> result;
     if (!json.HasKey(L"pluginWidgets")) return result;
     for (const auto& value : json.GetNamedArray(L"pluginWidgets")) {
         if (result.size() == pluginPlacementLimit) break;
-        if (value.ValueType() != JsonValueType::Object) continue;
+        if (value.ValueType() != JsonValueType::Object) { whole = false; continue; }
         const auto entry = value.GetObject();
         PluginWidgetPlacement placed;
         placed.plugin = shortText(entry, L"plugin", 64);
         placed.widget = shortText(entry, L"widget", 32);
-        if (placed.plugin.empty() || placed.widget.empty()) continue;
+        if (placed.plugin.empty() || placed.widget.empty()) { whole = false; continue; }
         if (std::any_of(result.begin(), result.end(), [&](const PluginWidgetPlacement& other) {
                 return other.plugin == placed.plugin && other.widget == placed.widget;
             })) continue;
@@ -181,7 +181,11 @@ Config interpret(const JsonObject& json) {
     number(L"launcherStyle", c.launcherStyle, 0, 1);
     list(L"launcherFavorites", c.launcherFavorites, 128);
     list(L"enabledPlugins", c.plugins, 32);
-    if (usable(L"pluginWidgets", JsonValueType::Array)) c.pluginWidgets = readPlacements(json);
+    if (usable(L"pluginWidgets", JsonValueType::Array)) {
+        bool whole = true;
+        c.pluginWidgets = readPlacements(json, whole);
+        if (!whole) c.ignored.emplace_back(L"pluginWidgets");
+    }
     flag(L"debugMenu", c.debugMenu);
     if (usable(L"modules", JsonValueType::Array)) {
         c.modules.clear();
@@ -256,14 +260,16 @@ bool hasSettingsKey(const JsonObject& json) {
         if (holds(known, member.Key().c_str(), member.Value().ValueType())) return true;
     return false;
 }
-// Preserve the unreadable file without replacing the valid backup.
-bool moveAside(const fs::path& path) {
+// Preserve the unreadable file without replacing the valid backup. stay: as a copy, and the file remains.
+bool moveAside(const fs::path& path, bool stay = false) {
     // Another one may have the same name: from a moment ago, or from an earlier start of Windows.
     const auto now = ticks();
     for (auto stamp = now; stamp < now + 100; ++stamp) {
         auto damaged = path; damaged += L".invalid-" + std::to_wstring(stamp);
-        if (MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
-        if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+        if (stay ? CopyFileW(path.c_str(), damaged.c_str(), TRUE) :
+            MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+        const auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) return false;
     }
     return false;
 }
@@ -360,13 +366,16 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         // while the backup may hold the settings: the save after them would push it out.
         const bool wait = held || spare == Loaded::held;
         const bool replaced = !wait && moveAside(path) && config.exportTo(path);
+        // The next start finds usable settings and would not know that the backup has more than they do.
+        const bool partly = !config.ignored.empty() && !(replaced && moveAside(backup));
         if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES,
-            spare == Loaded::held || !config.ignored.empty()};
+            spare == Loaded::held || partly};
     } else if (!config.ignored.empty()) {
         // The rest is used, but the file goes on existing as it was: two saves would push out what was left out.
+        // It stays in place until the new one is written, or the next start would fall back to the backup.
         if (problem) *problem = L"Configuration partly unusable; the rest was kept";
-        const bool replaced = moveAside(path) && config.exportTo(path);
-        if (unread) unread->settings = !replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        const bool replaced = moveAside(path, true) && config.exportTo(path, false);
+        if (unread) unread->settings = !replaced;
     }
     return config;
 }
