@@ -62,6 +62,7 @@ struct PluginUsage {
     uint32_t timeouts{}, errors{}, starts{};
     uint64_t uptimeMs{};
     bool busy{};            // Kept a processor busy for a while, or asked to be redrawn far too often.
+    std::wstring lastFailure; // Why the host last found it stopped. Empty if it has not; kept until the app ends.
 };
 
 // The two lines the settings show under a plugin that is turned on.
