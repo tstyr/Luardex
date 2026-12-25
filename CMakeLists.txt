@@ -469,6 +469,15 @@ if(BUILD_TESTING)
   add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginMetrics/$<CONFIG>")
   set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  # The automatic restart of a plugin that stopped, and the protections plugins are started with.
+  add_executable(PluginRecoveryScenario tests/PluginRecoveryScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_link_libraries(PluginRecoveryScenario PRIVATE shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginRecoveryScenario PluginTestProcess)
+  add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:PluginTestProcess>
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginRecovery/$<CONFIG>")
+  set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   # Plugin packages: install, update, removal and refusals. No plugin is started.
   add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
     src/plugins/plugin_package_work.cpp
@@ -545,7 +554,7 @@ if(BUILD_TESTING)
   # Like the checks of the samples, it holds plugins to the time limits of the app.
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
-      PluginAuthoringScenario
+      PluginAuthoringScenario PluginRecoveryScenario
       WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -618,7 +627,7 @@ if(BUILD_TESTING)
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginSamplesScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
-    AccessibilityScenario WidgetArrangeScenario)
+    AccessibilityScenario PluginRecoveryScenario WidgetArrangeScenario)
 endif()
 
 

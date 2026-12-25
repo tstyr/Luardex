@@ -111,43 +111,69 @@ bool PluginProcess::start() {
     if(!makePipe(childInput,ourInput,true)||!makePipe(childOutput,ourOutput,false)){fail(L"pipes unavailable");return false;}
     SECURITY_ATTRIBUTES inherit{sizeof(inherit),nullptr,TRUE};
     childError.value=CreateFileW(L"NUL",GENERIC_WRITE,FILE_SHARE_READ|FILE_SHARE_WRITE,&inherit,OPEN_EXISTING,0,nullptr);
-    job.value=CreateJobObjectW(nullptr,nullptr);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS|
         JOB_OBJECT_LIMIT_PROCESS_MEMORY|JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
     limits.BasicLimitInformation.ActiveProcessLimit=limits_.processes;
     limits.ProcessMemoryLimit=limits_.memoryBytes;
-    if(childError.value==INVALID_HANDLE_VALUE||!job.value||
-        !SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof(limits))){
-        fail(L"job object unavailable");return false;
-    }
-    if(limits_.cpuPercent){
-        JOBOBJECT_CPU_RATE_CONTROL_INFORMATION rate{};
-        rate.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
-        rate.CpuRate=std::min<DWORD>(limits_.cpuPercent,100)*100; // In hundredths of a percent.
-        // Refused in some environments; the plugin still runs, and cpuLimited() says it is not capped.
-        cpuLimited_=SetInformationJobObject(job.value,JobObjectCpuRateControlInformation,&rate,sizeof(rate))!=FALSE;
-    }
+    bool restricted=false;
+    const auto makeJob=[&](bool withUiLimits){
+        job.close();
+        job.value=CreateJobObjectW(nullptr,nullptr);
+        if(!job.value||!SetInformationJobObject(job.value,JobObjectExtendedLimitInformation,&limits,sizeof(limits)))
+            return false;
+        if(limits_.cpuPercent){
+            JOBOBJECT_CPU_RATE_CONTROL_INFORMATION rate{};
+            rate.ControlFlags=JOB_OBJECT_CPU_RATE_CONTROL_ENABLE|JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+            rate.CpuRate=std::min<DWORD>(limits_.cpuPercent,100)*100; // In hundredths of a percent.
+            // Refused in some environments; the plugin still runs, and cpuLimited() says it is not capped.
+            cpuLimited_=SetInformationJobObject(job.value,JobObjectCpuRateControlInformation,&rate,sizeof(rate))!=FALSE;
+        }
+        // Likewise refused in some environments; uiRestrictions() then says so.
+        JOBOBJECT_BASIC_UI_RESTRICTIONS ui{pluginUiRestrictions};
+        restricted=withUiLimits&&SetInformationJobObject(job.value,JobObjectBasicUIRestrictions,&ui,sizeof(ui))!=FALSE;
+        return true;
+    };
+    if(childError.value==INVALID_HANDLE_VALUE||!makeJob(true)){fail(L"job object unavailable");return false;}
     // The child inherits these three handles and nothing else, and is in the job from its first instruction.
     HANDLE inherited[]{childInput.value,childOutput.value,childError.value};
-    AttributeList attributes;
-    if(!attributes.create(2)||
-        !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)||
-        !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,&job.value,sizeof(job.value),nullptr,nullptr)){
-        fail(L"process attributes unavailable");return false;
-    }
-    STARTUPINFOEXW startup{};
-    startup.StartupInfo.cb=sizeof(startup);
-    startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput=childInput.value;
-    startup.StartupInfo.hStdOutput=childOutput.value;
-    startup.StartupInfo.hStdError=childError.value;
-    startup.lpAttributeList=attributes.list;
-    std::wstring command=L"\""+manifest_.entry.native()+L"\"";
+    DWORD64 mitigations=pluginMitigationsFor(limits_.mitigations,pluginPathOnNetwork(manifest_.entry.native(),
+        GetDriveTypeW(manifest_.entry.root_path().c_str()))); // Has to outlive the attribute list.
     PROCESS_INFORMATION child{};
-    if(!CreateProcessW(manifest_.entry.c_str(),command.data(),nullptr,nullptr,TRUE,
-        CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,manifest_.folder.c_str(),&startup.StartupInfo,&child)){
-        fail(L"the plugin could not be started (error "+std::to_wstring(GetLastError())+L")");return false;
+    for(;;){
+        AttributeList attributes;
+        if(!attributes.create(mitigations?3:2)||
+            !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)||
+            !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,&job.value,sizeof(job.value),nullptr,nullptr)){
+            fail(L"process attributes unavailable");return false;
+        }
+        STARTUPINFOEXW startup{};
+        startup.StartupInfo.cb=sizeof(startup);
+        startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput=childInput.value;
+        startup.StartupInfo.hStdOutput=childOutput.value;
+        startup.StartupInfo.hStdError=childError.value;
+        startup.lpAttributeList=attributes.list;
+        std::wstring command=L"\""+manifest_.entry.native()+L"\""; // Windows may write into it.
+        DWORD refused=ERROR_SUCCESS;
+        if((mitigations&&!UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                &mitigations,sizeof(mitigations),nullptr,nullptr))||
+            !CreateProcessW(manifest_.entry.c_str(),command.data(),nullptr,nullptr,TRUE,
+                CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,manifest_.folder.c_str(),&startup.StartupInfo,&child))
+            refused=GetLastError();
+        if(refused==ERROR_SUCCESS)break;
+        // Jobs with UI limits cannot be nested: a host that is in such a job itself is refused, with "not
+        // supported" or "access denied". The limits go first, so that the protections are not given up for them,
+        // and with a new job: one that has had them stays refused.
+        if(restricted&&(refused==ERROR_NOT_SUPPORTED||refused==ERROR_ACCESS_DENIED)){
+            if(makeJob(false))continue;
+            fail(L"job object unavailable");return false;
+        }
+        // A Windows that does not know a protection refuses the whole start. Only that is tried without them.
+        if(mitigations&&(refused==ERROR_INVALID_PARAMETER||refused==ERROR_NOT_SUPPORTED)){
+            mitigations=0;mitigationsRefused_=true;continue;
+        }
+        fail(L"the plugin could not be started (error "+std::to_wstring(refused)+L")");return false;
     }
     CloseHandle(child.hThread);
     process_=child.hProcess;
@@ -259,7 +285,8 @@ bool PluginProcess::send(std::string line) {
             ++traffic_.sent;
         }
     }
-    if(full){fail(L"the plugin exceeded its output queue budget",PluginError::capacity);return false;}
+    // It has stopped reading what is sent to it, which is not answering. One that sends too much is another matter.
+    if(full){fail(L"the plugin exceeded its output queue budget",PluginError::timeout);return false;}
     queued_.notify_all();
     return true;
 }
@@ -542,6 +569,11 @@ std::vector<std::wstring> PluginProcess::takeLog() {
     return std::exchange(log_,{});
 }
 
+DWORD PluginProcess::uiRestrictions() const {
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui{};
+    if(!job_||!QueryInformationJobObject(job_,JobObjectBasicUIRestrictions,&ui,sizeof(ui),nullptr))return 0;
+    return ui.UIRestrictionsClass;
+}
 std::optional<PluginResources> PluginProcess::resources() const {
     if(!job_||!running())return std::nullopt;
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION times{};

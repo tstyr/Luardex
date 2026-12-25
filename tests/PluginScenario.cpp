@@ -318,6 +318,7 @@ PluginLimits quick() {
     limits.startMs = 5000; // A first start can be slow under a virus scanner.
     limits.requestMs = 1500;
     limits.stopMs = 300;
+    limits.restart = false; // A failure stays to be looked at; plugin-recovery checks the restarts.
     return limits;
 }
 bool gone(DWORD pid, DWORD wait = 3000) {
