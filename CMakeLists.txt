@@ -599,6 +599,17 @@ if(BUILD_TESTING)
   endforeach()
   add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
   set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
+  # The file search sample: what it computes, and its two ways of searching against stand-ins.
+  add_executable(FileSearchScenario tests/FileSearchScenario.cpp)
+  target_compile_features(FileSearchScenario PRIVATE cxx_std_20)
+  target_compile_definitions(FileSearchScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(FileSearchScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET FileSearchScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(FileSearchScenario PRIVATE windowsapp user32 shell32 ole32 oleaut32 uuid advapi32)
+  luardex_use_precompiled(FileSearchScenario)
+  add_test(NAME file-search-logic COMMAND FileSearchScenario logic)
+  add_test(NAME file-search-backends COMMAND FileSearchScenario backends)
+  set_tests_properties(file-search-logic file-search-backends PROPERTIES TIMEOUT 60)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
