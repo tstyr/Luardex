@@ -138,6 +138,7 @@ void App::display() {
     else if (tool) buildTool();
     if (panel!=Panel::closed) panelWidgets(true);
     refreshDebugFonts();
+    placeWidgetField(); // An open one gets the new font and size.
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);
     MONITORINFOEXW mi{}; mi.cbSize=sizeof(mi); GetMonitorInfoW(monitor,&mi);
     DEVMODEW mode{}; mode.dmSize=sizeof(mode); EnumDisplaySettingsW(mi.szDevice,ENUM_CURRENT_SETTINGS,&mode);
