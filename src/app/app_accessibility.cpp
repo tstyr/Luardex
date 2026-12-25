@@ -41,6 +41,8 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(panel==Panel::wallpaper&&choice>=wallpaperTabFirst&&choice<wallpaperTabFirst+3)
             return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|
                 (choice-wallpaperTabFirst==static_cast<int>(wallTab)?STATE_SYSTEM_SELECTED:0)};
+        if(noticePane.window&&(choice==noticeNow||choice==noticePast))
+            return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(history==(choice==noticePast)?STATE_SYSTEM_SELECTED:0)};
         return {};
     }
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
@@ -62,6 +64,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     if(window==dropdown)drawDropdown(memory,area,0);
     else if(window==listPane.window)paintList(memory);
     else if(window==mixerPane.window)paintMixer(memory);
+    else if(window==noticePane.window)paintNotices(memory);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -118,9 +121,16 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
                 return {mixerPane.scroll,height(area),mixerPane.content,p(60)};
             },
             [this](HWND,int position){scrollMixer(position);}});
+    if(window==noticePane.bar&&window)
+        return answerScroll(window,w,l,{
+            [this](HWND)->AccessibleScroll{
+                RECT area{};GetClientRect(noticePane.window,&area);
+                return {noticePane.scroll,height(area),noticePane.content,p(63)};
+            },
+            [this](HWND,int position){scrollNotices(position);}});
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
-    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx

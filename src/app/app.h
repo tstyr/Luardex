@@ -29,7 +29,7 @@
 #include "app/panels/control_rows.h"
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
-#include "app/panels/notice_view.h"
+#include "app/panels/notice_pane.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
 #include "app/dock/dock_images.h"
@@ -290,7 +290,11 @@ private:
     RadioStatus radio;
     std::vector<Notice> visibleNotices;
     NoticeMode shownNoticeMode{};
-    std::optional<std::uint64_t> noticeDismissedAt;
+    std::optional<std::uint64_t> noticeDismissedAt; // Also when a card moved under the pointer.
+    // Notices up to noticeSeen have been in the list; the open panel tells those after noticeFreshAfter apart.
+    long long noticeSeen{noticeNow100ns()},noticeFreshAfter{};
+    NoticePane noticePane;
+    std::shared_ptr<NoticeIcons> noticeIcons{std::make_shared<NoticeIcons>()};
     std::vector<AppItem> recentApps;
     std::wstring latestSearch;
     // Typing in the launcher turns the same window into a small search window until the text is gone. results
@@ -686,7 +690,6 @@ private:
     const PluginSearchRow* searchRow(std::wstring_view key) const;
     void refreshPluginSearch();
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
-    std::vector<unsigned> noticeIds;
     IconCache icons;
     DockPictures<DockImages::Image> dockImages;
     RefreshDelay refreshDelay;
@@ -1335,6 +1338,37 @@ private:
     void paintList(HDC dc);
     static LRESULT CALLBACK listPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     static LRESULT CALLBACK listPaneSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
+    // The list of the notification panel (panels/notice_pane.cpp).
+    int noticePaneHeight() const;
+    SIZE noticePanelSize() const;
+    void noticeWidgets();
+    void updateNoticePanel();
+    void showNotices();
+    int noticeLines(const Notice& notice);
+    int noticeAt(const std::wstring& key) const;
+    int noticeOf(HWND control,bool* close=nullptr) const;
+    void layoutNoticePanel(int w,int h);
+    void layoutNotices();
+    void scrollNotices(int to);
+    void focusNotice(int at,bool close=false);
+    RECT noticeCellArea(const NoticeCell& cell) const;
+    RECT noticeMainArea(const NoticeCell& cell) const;
+    RECT noticeCloseArea(const NoticeCell& cell) const;
+    std::wstring noticeCloseLabel(const NoticeCell& cell) const;
+    std::wstring noticeName(const NoticeCell& cell) const;
+    void dismissNotices(const std::vector<size_t>& rows);
+    void openNotice(const NoticeCell& cell);
+    void pressNotice(HWND control);
+    bool noticeKey(const MSG& msg);
+    bool noticeMenu(HWND control,LPARAM position);
+    void updateNoticeHover();
+    void requestNoticeIcons();
+    void releaseNoticeIcons();
+    void drawNoticeIcon(HDC dc,RECT area,const std::wstring& source) const;
+    void drawNoticeCell(HDC dc,RECT r,size_t at) const;
+    void paintNotices(HDC dc);
+    static LRESULT CALLBACK noticeProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK noticeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     // The network page (panels/network_page.cpp).
     Wifi wifi; // Open only while its page is shown.
     bool networkPage() const {return panel==Panel::control&&controlPage==ControlPage::network;}
