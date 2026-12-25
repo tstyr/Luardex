@@ -4,6 +4,7 @@
 #include "lrc.h"
 #include <chrono>
 #include <cmath>
+#include <optional>
 
 using SteadyClock = std::chrono::steady_clock;
 
@@ -75,6 +76,39 @@ inline void takeReport(Timeline& timeline, const Reported& said, SteadyClock::ti
 inline void sought(Timeline& timeline, long long position, SteadyClock::time_point now) {
     timeline.position = position;
     timeline.takenAt = now;
+}
+
+// The timeline of the track that was read last, kept while it is not being read: with no view on screen, or for a
+// moment between two subscriptions.
+struct Remembered {
+    std::wstring app, title, artist;
+    Timeline timeline;
+};
+
+// Before the first report of a track is taken: goes on from what was known of it, so that a report which only
+// repeats an old one is not counted from again, with the pauses since. Not when the player has started or stopped
+// meanwhile, for when it did is not known.
+inline void recall(Timeline& timeline, const Remembered& kept, std::wstring_view app, std::wstring_view title,
+    std::wstring_view artist, bool playing) {
+    if (timeline.takenAt == SteadyClock::time_point{} && kept.timeline.playing == playing && kept.app == app &&
+        kept.title == title && kept.artist == artist)
+        timeline = kept.timeline;
+}
+
+// The position to ask the player for, in 100 ns, for a seek that was made while it said `seen` and is due while
+// it says `now`. None when the track has another range by then, which means another track, and where it cannot be
+// sought.
+inline bool sameRange(const Reported& one, const Reported& other) {
+    return one.start == other.start && std::max(one.start, one.end) == std::max(other.start, other.end);
+}
+inline std::optional<long long> seekTarget(const Reported& seen, const Reported& now, long long position) {
+    const long long end = std::max(now.start, now.end);
+    if (!sameRange(seen, now) || end <= now.start) return std::nullopt;
+    const bool bounds = now.minSeek || now.maxSeek;
+    const long long low = std::clamp(bounds ? now.minSeek : now.start, now.start, end),
+        high = std::clamp(bounds ? now.maxSeek : end, now.start, end);
+    if (high <= low) return std::nullopt;
+    return std::clamp(now.start + position * 10000, low, high);
 }
 
 // Whether the player moved the track, as opposed to the clock moving it on: the views have to be drawn again.

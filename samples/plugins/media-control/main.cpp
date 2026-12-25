@@ -3,13 +3,15 @@
 // by the host. It listens only while one of the two is on screen, and wakes by itself only for what changes there
 // while something plays. Lyrics are .lrc files in a folder the user chooses, which are only read.
 #include "luardex_data.h"
+#include "latest.h"
+#include "loader.h"
 #include "timing.h"
 #include "view.h"
 #include "wait.h"
+#include "work.h"
 #include <windows.h>
 #include <shobjidl.h>
 #include <winrt/Windows.Media.Control.h>
-#include <condition_variable>
 #include <mutex>
 #include <thread>
 
@@ -20,25 +22,16 @@ using Session = GlobalSystemMediaTransportControlsSession;
 using namespace std::chrono_literals;
 
 constexpr auto seekSettles = 250ms;           // A slider being dragged sends on; the player is asked once it rests.
+constexpr auto reportSpacing = 250ms;         // Some players report their timeline many times a second.
+constexpr auto lyricsPatience = 100ms;        // A file of this PC is read by then, and is drawn with its track.
+constexpr auto firstRead = 200ms;             // Waited for by a view that has just come on screen.
 constexpr luardex::Size panelRoom{332, 600};  // The host's panel, for its parts.
 constexpr luardex::Size usualRoom{292, 156};  // The declared widget, for a host that does not say.
 
 // What there is to do; the event handlers, which can run after they have been removed, only set these.
 namespace due {
-constexpr unsigned session = 1, media = 2, playback = 4, lyrics = 8, schedule = 16;
+constexpr unsigned session = 1, media = 2, playback = 4, lyrics = 8, schedule = 16, timeline = 32, read = 64;
 }
-struct Signal {
-    std::mutex mutex;
-    std::condition_variable_any wake;
-    unsigned work = 0;
-    void raise(unsigned what) {
-        {
-            const std::lock_guard lock(mutex);
-            work |= what;
-        }
-        wake.notify_all();
-    }
-};
 
 // The name Windows shows for the app of a session; nothing where it cannot be told.
 std::wstring appName(const std::wstring& id) {
@@ -83,12 +76,15 @@ public:
     }
     luardex::View view(Surface surface, luardex::Size room) {
         std::unique_lock lock(signal_->mutex);
-        Playing playing = playing_;
+        // A view that has just come back is drawn with what plays now, if that can be read quickly; otherwise with
+        // what it showed before, and again when it has been read.
+        if (wanted() && !latest_.fresh) signal_->wake.wait_for(lock, firstRead, [&] { return latest_.fresh; });
+        Playing playing = latest_.playing;
         const auto now = SteadyClock::now();
-        playing.positioned = timeline_.known;
-        playing.length = timeline_.length;
+        playing.positioned = latest_.timeline.known;
+        playing.length = latest_.timeline.length;
         // The position that was asked for, until the player has it.
-        playing.position = pending_ ? *pending_ : positionAt(timeline_, now);
+        playing.position = pending_ ? *pending_ : positionAt(latest_.timeline, now);
         Shown& drawn = drawnOn(surface);
         auto result = draw(playing, surface, room, drawn);
         drawn.drawn = now;
@@ -109,7 +105,8 @@ public:
             const std::lock_guard lock(signal_->mutex);
             if (!canSeekNow()) return;
             const auto position = static_cast<long long>(std::clamp(seconds, 0.0, 1e9) * 1000);
-            seek_ = pending_ = std::clamp(position, timeline_.minSeek, timeline_.maxSeek);
+            seek_ = pending_ = std::clamp(position, latest_.timeline.minSeek, latest_.timeline.maxSeek);
+            seekSeen_ = latest_.timeline.said;
             seekAt_ = SteadyClock::now() + seekSettles;
         }
         signal_->raise(due::schedule);
@@ -120,14 +117,15 @@ private:
     Shown& drawnOn(Surface surface) { return surface == Surface::panel ? panel_ : widget_; }
     bool wanted() const { return widgetShown_ || panelOpen_; }
     bool canSeekNow() const {
-        return playing_.seek && timeline_.known && timeline_.length >= 1000 && timeline_.maxSeek > timeline_.minSeek;
+        const Timeline& timeline = latest_.timeline;
+        return latest_.playing.seek && timeline.known && timeline.length >= 1000 && timeline.maxSeek > timeline.minSeek;
     }
     // Only under the lock. A seek that is waiting, or the next change of what is shown.
     std::optional<SteadyClock::time_point> redrawDue() const {
         if (pending_) return std::nullopt;
-        const Lyrics* lyrics = playing_.lyrics ? &playing_.lyrics->lyrics : nullptr;
-        const auto widget = nextRedraw(timeline_, lyrics, widget_, asked_);
-        const auto panel = nextRedraw(timeline_, lyrics, panel_, asked_);
+        const Lyrics* lyrics = latest_.playing.lyrics ? &latest_.playing.lyrics->lyrics : nullptr;
+        const auto widget = nextRedraw(latest_.timeline, lyrics, widget_, asked_);
+        const auto panel = nextRedraw(latest_.timeline, lyrics, panel_, asked_);
         if (widget && panel) return std::min(*widget, *panel);
         return widget ? widget : panel;
     }
@@ -142,19 +140,24 @@ private:
         bool changed;
         {
             const std::lock_guard lock(signal_->mutex);
-            // The timeline is taken even where nothing looks different: the schedule counts from it.
-            changed = next != playing_ || jumped(timeline_, timeline, SteadyClock::now());
-            playing_ = next;
-            timeline_ = timeline;
+            changed = latest_.publish(next, timeline, SteadyClock::now());
+            // A seek that waits was made for the track before this one.
+            if (pending_ && !sameRange(seekSeen_, timeline.said)) {
+                seek_.reset();
+                pending_.reset();
+                changed = true;
+            }
         }
+        signal_->wake.notify_all(); // A view may be waiting for this.
         if (changed) redraw();
     }
     void watch(std::stop_token stop) {
         winrt::init_apartment();
+        Remembered kept; // Of the last track, for when it is listened to again.
         try {
             while (awaitWanted(stop)) {
                 try {
-                    listen(stop);
+                    listen(stop, kept);
                 } catch (const winrt::hresult_error&) {
                     Playing failed;
                     failed.waiting = false;
@@ -164,8 +167,7 @@ private:
                     signal_->wake.wait(lock, stop, [&] { return !wanted(); });
                 }
                 const std::lock_guard lock(signal_->mutex);
-                playing_ = {};
-                timeline_ = {};
+                latest_.rest();
                 commands_.clear();
                 seek_.reset();
                 pending_.reset();
@@ -181,7 +183,7 @@ private:
         // wait() also reports a condition that already holds after a stop; that is the end all the same.
         return signal_->wake.wait(lock, stop, [&] { return wanted(); }) && !stop.stop_requested();
     }
-    void listen(std::stop_token stop) {
+    void listen(std::stop_token stop, Remembered& kept) {
         const auto request = Manager::RequestAsync();
         if (!finished(request, stop)) {
             if (stop.stop_requested()) return;
@@ -199,7 +201,12 @@ private:
         Session heard{nullptr};
         Playing next;
         Timeline track;
-        std::wstring app, loaded;
+        std::wstring app;
+        SteadyClock::time_point readAt{}; // When the timeline was last read.
+        bool namesTried = false;
+        const auto remember = [&] {
+            if (!app.empty()) kept = {app, next.title, next.artist, track};
+        };
         signal->raise(due::session);
         for (;;) {
             unsigned work;
@@ -209,32 +216,35 @@ private:
                 std::unique_lock lock(signal->mutex);
                 auto until = redrawDue();
                 if (seek_) until = until ? std::min(*until, seekAt_) : seekAt_;
-                const auto something = [&] { return signal->work != 0 || !wanted(); };
-                if (until) signal->wake.wait_until(lock, stop, *until, something);
-                else signal->wake.wait(lock, stop, something);
-                if (stop.stop_requested() || !wanted()) return;
-                work = std::exchange(signal->work, 0u);
+                work = signal->take(lock, stop, until, due::timeline, readAt + reportSpacing, [&] { return !wanted(); });
+                if (stop.stop_requested() || !wanted()) {
+                    remember();
+                    return;
+                }
                 commands.swap(commands_);
                 folder = folder_;
             }
-            for (const auto& command : commands) send(heard, command);
+            // A view that has just come back has its buttons before the session has been taken up again.
+            for (const auto& command : commands) send(heard ? heard : manager.GetCurrentSession(), command);
 
-            if (work & (due::session | due::media | due::playback | due::lyrics)) {
+            constexpr unsigned reads = due::media | due::playback | due::timeline;
+            if (work & (due::session | reads | due::lyrics | due::read)) {
                 const auto session = manager.GetCurrentSession();
                 if (session != heard || (work & due::session)) {
                     properties.revoke();
                     playback.revoke();
                     timeline.revoke();
+                    remember();
                     heard = session;
                     track = {};
                     next = {};
                     app.clear();
-                    loaded.clear();
+                    namesTried = false;
                     forgetSeek();
                     if (session) {
                         properties = session.MediaPropertiesChanged(winrt::auto_revoke, raise(due::media));
                         playback = session.PlaybackInfoChanged(winrt::auto_revoke, raise(due::playback));
-                        timeline = session.TimelinePropertiesChanged(winrt::auto_revoke, raise(due::playback));
+                        timeline = session.TimelinePropertiesChanged(winrt::auto_revoke, raise(due::timeline));
                     }
                     work |= due::media | due::playback;
                 }
@@ -247,34 +257,41 @@ private:
                         next.app = appName(app);
                     }
                     if (work & due::media) {
-                        const auto read = session.TryGetMediaPropertiesAsync();
-                        if (finished(read, stop)) {
-                            if (const auto media = read.GetResults()) {
-                                const std::wstring title(media.Title()), artist(media.Artist());
-                                if (title != next.title || artist != next.artist) {
-                                    // Another track: its position is taken anew, and a seek was for the last one.
-                                    track.takenAt = {};
-                                    forgetSeek();
+                        bool named = false;
+                        try {
+                            const auto asked = session.TryGetMediaPropertiesAsync();
+                            if (finished(asked, stop))
+                                if (const auto media = asked.GetResults()) {
+                                    const std::wstring title(media.Title()), artist(media.Artist());
+                                    if (title != next.title || artist != next.artist) {
+                                        // Another track: its position is taken anew, and a seek was for the last one.
+                                        track.takenAt = {};
+                                        forgetSeek();
+                                    }
+                                    next.title = title;
+                                    next.artist = artist;
+                                    named = true;
                                 }
-                                next.title = title;
-                                next.artist = artist;
-                            }
+                        } catch (const winrt::hresult_error&) {
+                            luardex::log(L"The title could not be read");
                         }
+                        if (named) namesTried = false;
+                        else if (namesUnread(next, namesTried)) signal->raise(due::media);
                     }
-                    if (work & (due::media | due::playback)) read(session, next, track);
+                    if (work & reads) {
+                        read(session, kept, app, next, track);
+                        readAt = SteadyClock::now();
+                    }
                 } catch (const winrt::hresult_error&) {
                     luardex::log(L"The media session could not be read");
                 }
                 if (stop.stop_requested()) return;
-                // Read again when the track or the folder is another one, and when a view was just opened.
-                const auto key = folder + L'\n' + next.artist + L'\n' + next.title;
                 if (!session) next.lyrics.reset();
-                else if (key != loaded || (work & due::lyrics)) {
-                    auto file = std::make_shared<LyricsFile>(readLyrics(folder, next.artist, next.title));
-                    const bool same = key == loaded && next.lyrics && next.lyrics->state == file->state &&
-                        next.lyrics->lyrics.lines == file->lyrics.lines;
-                    if (!same) next.lyrics = std::move(file);
-                    loaded = key;
+                else {
+                    // Read again when the track or the folder is another one, and when a view was just opened.
+                    const LyricsKey key{folder, next.artist, next.title};
+                    if (loader_.want(key, (work & due::lyrics) != 0)) loader_.wait(lyricsPatience);
+                    next.lyrics = loader_.of(key);
                 }
                 publish(next, track);
             }
@@ -288,7 +305,8 @@ private:
             if (now) redraw();
         }
     }
-    static void read(const Session& session, Playing& next, Timeline& track) {
+    static void read(const Session& session, const Remembered& kept, std::wstring_view app, Playing& next,
+        Timeline& track) {
         // A closing player may give none of these; calling into nothing would end the process.
         const auto information = session.GetPlaybackInfo();
         const auto time = session.GetTimelineProperties();
@@ -312,6 +330,7 @@ private:
         said.minSeek = time.MinSeekTime().count();
         said.maxSeek = time.MaxSeekTime().count();
         said.updated = time.LastUpdatedTime().time_since_epoch().count();
+        recall(track, kept, app, next.title, next.artist, said.playing);
         takeReport(track, said, SteadyClock::now(), winrt::clock::now().time_since_epoch().count());
     }
     // Asks the player; the change comes back as an event.
@@ -331,25 +350,37 @@ private:
         pending_.reset();
     }
     void seekWhenDue(std::stop_token const& stop, const Session& session, Timeline& track) {
-        long long target;
+        long long position;
+        Reported seen;
         {
             const std::lock_guard lock(signal_->mutex);
             if (!seek_ || SteadyClock::now() < seekAt_) return;
-            target = *std::exchange(seek_, std::nullopt);
+            position = *std::exchange(seek_, std::nullopt);
+            seen = seekSeen_;
         }
+        std::optional<long long> target;
         bool accepted = false;
         try {
-            if (session) {
-                const auto asked = session.TryChangePlaybackPositionAsync(track.start + target * 10000);
-                accepted = finished(asked, stop) && asked.GetResults();
+            // As the player says it now: the report of another track may not have been read yet.
+            if (const auto time = session ? session.GetTimelineProperties() : nullptr) {
+                Reported now;
+                now.start = time.StartTime().count();
+                now.end = time.EndTime().count();
+                now.minSeek = time.MinSeekTime().count();
+                now.maxSeek = time.MaxSeekTime().count();
+                target = seekTarget(seen, now, position);
+                if (target) {
+                    const auto asked = session.TryChangePlaybackPositionAsync(*target);
+                    accepted = finished(asked, stop) && asked.GetResults();
+                }
             }
         } catch (const winrt::hresult_error&) {}
         if (stop.stop_requested()) return;
-        if (accepted) sought(track, target, SteadyClock::now());
-        else luardex::log(L"The player did not accept the position");
+        if (accepted) sought(track, (*target - seen.start) / 10000, SteadyClock::now());
+        else if (target) luardex::log(L"The player did not accept the position");
         {
             const std::lock_guard lock(signal_->mutex);
-            if (accepted) timeline_ = track;
+            if (accepted) latest_.timeline = track;
             if (!seek_) pending_.reset(); // Otherwise the slider has moved on.
         }
         redraw();
@@ -358,14 +389,17 @@ private:
     const std::shared_ptr<Signal> signal_ = std::make_shared<Signal>();
     // Under signal_->mutex from here on.
     bool widgetShown_ = false, panelOpen_ = false;
-    Playing playing_;
-    Timeline timeline_;
+    Latest latest_;
     Shown widget_, panel_;
     SteadyClock::time_point asked_{};
     std::wstring folder_;
     std::vector<std::wstring> commands_;
     std::optional<long long> seek_, pending_; // In milliseconds: still to be asked for, and to be shown.
     SteadyClock::time_point seekAt_{};
+    Reported seekSeen_; // What the player said of the track when the seek was made.
+    // Used by the thread only.
+    LyricsLoader loader_{[](const LyricsKey& key) { return readLyrics(key.folder, key.artist, key.title); },
+        [signal = signal_] { signal->raise(due::read); }};
     std::jthread thread_; // Last, so that it ends before the rest goes.
 };
 }

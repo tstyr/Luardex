@@ -76,7 +76,8 @@ enum class LyricsState {
     badFolder,  // What was typed is not a full path, or there is no folder there.
     missing,    // Neither file is in it.
     unreadable, tooLarge, encoding, outside, empty,
-    found
+    found,
+    loading // Not read yet.
 };
 struct LyricsFile {
     LyricsState state = LyricsState::noFolder;
@@ -120,6 +121,12 @@ inline LyricsFile readLyrics(std::wstring_view typed, std::wstring_view artist, 
     const auto root = lrc::finalPath(folder.value);
     if (root.empty()) return {LyricsState::badFolder, {}};
 
+    // A file that cannot be opened from inside the folder is passed over for the next name. What was wrong with the
+    // first of them is told when there is no other.
+    LyricsState failed = LyricsState::missing;
+    const auto passOver = [&](LyricsState why) {
+        if (failed == LyricsState::missing) failed = why;
+    };
     for (const auto& name : lyricsNames(artist, title)) {
         // The final path starts with \\?\, so neither its length nor the name is taken apart again.
         const auto path = root + (root.back() == L'\\' ? L"" : L"\\") + name;
@@ -128,12 +135,18 @@ inline LyricsFile readLyrics(std::wstring_view typed, std::wstring_view artist, 
             nullptr));
         if (file.value == INVALID_HANDLE_VALUE) {
             const DWORD error = GetLastError();
-            if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) continue;
-            return {LyricsState::unreadable, {}};
+            if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND) passOver(LyricsState::unreadable);
+            continue;
         }
-        if (GetFileType(file.value) != FILE_TYPE_DISK) return {LyricsState::unreadable, {}};
+        if (GetFileType(file.value) != FILE_TYPE_DISK) {
+            passOver(LyricsState::unreadable);
+            continue;
+        }
         const auto real = lrc::finalPath(file.value);
-        if (!insideFolder(root, real)) return {LyricsState::outside, {}};
+        if (!insideFolder(root, real)) {
+            passOver(LyricsState::outside);
+            continue;
+        }
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.value, &size)) return {LyricsState::unreadable, {}};
         if (size.QuadPart > static_cast<long long>(lrcBytes)) return {LyricsState::tooLarge, {}};
@@ -150,5 +163,5 @@ inline LyricsFile readLyrics(std::wstring_view typed, std::wstring_view artist, 
         if (result.lyrics.lines.empty()) result.state = LyricsState::empty;
         return result;
     }
-    return {LyricsState::missing, {}};
+    return {failed, {}};
 }

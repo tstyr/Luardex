@@ -4,6 +4,7 @@
 #include "luardex_plugin.h"
 #include "lyrics_file.h"
 #include "text.h"
+#include "timing.h"
 
 // What plays, as a view is drawn from it. Times are in milliseconds from the start of the track.
 struct Playing {
@@ -106,6 +107,7 @@ inline std::wstring timeText(long long milliseconds) {
 
 inline const wchar_t* lyricsNote(LyricsState state) {
     switch (state) {
+    case LyricsState::loading: return L"歌詞を読み込んでいます";
     case LyricsState::noFolder: return L"歌詞は設定でフォルダーを指定すると出ます";
     case LyricsState::badFolder: return L"歌詞のフォルダーが見つかりません";
     case LyricsState::missing: return L"歌詞ファイルがありません";

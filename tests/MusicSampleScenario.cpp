@@ -1,14 +1,20 @@
 // The music sample (samples/plugins/media-control) without a player or a screen: reading .lrc files, finding them
 // without leaving the chosen folder, when the views are drawn again, and what they show in each size of widget,
 // checked and laid out the way the host does it.
+#include "../samples/plugins/media-control/latest.h"
+#include "../samples/plugins/media-control/loader.h"
 #include "../samples/plugins/media-control/timing.h"
 #include "../samples/plugins/media-control/view.h"
+#include "../samples/plugins/media-control/work.h"
 #include "plugins/plugin_view.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <thread>
 
 namespace {
 using namespace std::chrono_literals;
@@ -148,6 +154,8 @@ void checkFiles() {
     require(read(L"", L"blank").state == LyricsState::empty, "no lyrics in it");
     fs::create_directories(folder / L"dir.lrc");
     require(read(L"", L"dir").state == LyricsState::unreadable, "a folder by the name of a file");
+    fs::create_directories(folder / L"b - t.lrc");
+    require(first(read(L"b", L"t")) == L"title only", "the next name is tried when the first cannot be opened");
 
     // A name that would lead up finds nothing: the file is there for a path built without care.
     writeBytes(root / L"secret.lrc", "[00:01.00]secret");
@@ -176,6 +184,8 @@ void checkFiles() {
         require(first(read(L"", L"near")) == L"deep", "a link that stays inside is read");
         require(link(root / L"door", folder, SYMBOLIC_LINK_FLAG_DIRECTORY), "a link to the folder");
         require(first(readLyrics((root / L"door").wstring(), L"a", L"t")) == L"both", "the folder itself may be a link");
+        require(link(folder / L"c - t.lrc", beyond / L"out.lrc", 0), "a link out by the first name");
+        require(first(read(L"c", L"t")) == L"title only", "the next name, and never what the link leads to");
         std::puts("links checked");
     } else std::printf("links NOT checked: this account cannot make them (error %lu)\n", GetLastError());
     std::error_code ignored;
@@ -240,6 +250,199 @@ void checkTimeline() {
     require(jumped(before, after, start + 3s), "a seek by the player does");
     takeReport(after, report(31000, 90000, true, utc + 4000), start + 4s, (utc + 4000) * ticksPerMs);
     require(jumped(before, after, start + 4s), "so does another length");
+
+    // Kept while nothing was on screen: paused for 5 s and played on, with the report left as it was.
+    const Reported old = report(10000, 60000, true, utc), stopped = report(10000, 60000, false, utc);
+    Timeline seen;
+    takeReport(seen, old, start, utc * ticksPerMs);
+    takeReport(seen, stopped, start + 3s, (utc + 3000) * ticksPerMs);
+    takeReport(seen, old, start + 8s, (utc + 8000) * ticksPerMs);
+    const Remembered kept{L"app", L"song", L"singer", seen};
+    const auto shownAgain = [&](const Reported& said, std::wstring_view app, std::wstring_view title,
+                                std::wstring_view artist) {
+        Timeline anew;
+        recall(anew, kept, app, title, artist, said.playing);
+        takeReport(anew, said, start + 20s, (utc + 20000) * ticksPerMs);
+        return positionAt(anew, start + 20s);
+    };
+    require(shownAgain(old, L"app", L"song", L"singer") == 25000, "the pause that was seen is still left out");
+    require(shownAgain(report(40000, 60000, true, utc + 19000), L"app", L"song", L"singer") == 41000,
+        "a newer report counts");
+    require(shownAgain(stopped, L"app", L"song", L"singer") == 10000, "stopped since: from the report alone");
+    require(shownAgain(old, L"other", L"song", L"singer") == 30000 && shownAgain(old, L"app", L"next", L"singer") ==
+        30000 && shownAgain(old, L"app", L"song", L"other") == 30000, "another track is not the one kept");
+    Timeline going;
+    takeReport(going, report(30000, 60000, true, utc), start, utc * ticksPerMs);
+    recall(going, kept, L"app", L"song", L"singer", true);
+    require(positionAt(going, start) == 30000, "what is being read is not replaced");
+
+    // A seek is for the track it was made on: it is dropped when the range is another one by the time it is due.
+    const Reported then = report(10000, 60000, true, utc), later = report(30000, 60000, false, utc + 20000);
+    require(seekTarget(then, later, 25000) == 25000 * ticksPerMs, "the same range: from its start");
+    require(!seekTarget(then, report(0, 90000, true, utc), 25000), "another length is another track");
+    Reported moved = later;
+    moved.start = 5000 * ticksPerMs;
+    require(!seekTarget(then, moved, 25000), "so is another start");
+    require(!seekTarget(then, {}, 25000) && !seekTarget({}, {}, 25000), "and nothing can be sought");
+    require(seekTarget(then, later, 70000) == 60000 * ticksPerMs && seekTarget(then, later, -5) == 0, "within it");
+    Reported narrow = later;
+    narrow.minSeek = 1000 * ticksPerMs;
+    narrow.maxSeek = 20000 * ticksPerMs;
+    require(seekTarget(then, narrow, 25000) == 20000 * ticksPerMs && seekTarget(then, narrow, 0) ==
+        1000 * ticksPerMs, "within what the player takes now");
+}
+
+Playing song();
+
+// What stays between two listenings, and what is shown when the names cannot be read.
+void checkLatest() {
+    const SteadyClock::time_point start{1000s};
+    Timeline track;
+    takeReport(track, report(0, 60000, true, 1000000), start, 1000000 * ticksPerMs);
+    Latest latest;
+    const Playing played = song(); // One object: the lyrics are compared by which they are.
+    require(!latest.fresh && latest.publish(played, track, start) && latest.fresh, "something was read");
+    require(!latest.publish(played, track, start + 1s), "the same again changes nothing");
+    latest.rest();
+    require(!latest.fresh && latest.playing == played && latest.timeline.known, "kept while nothing is on screen");
+    Playing other = played;
+    other.title = L"other";
+    require(latest.publish(other, track, start + 2s) && latest.playing.title == L"other", "and replaced by what plays");
+    Playing failed;
+    failed.waiting = false;
+    failed.unavailable = true;
+    latest.publish(failed, {}, start);
+    latest.rest();
+    require(latest.playing == Playing{}, "but not that the session could not be read");
+
+    Playing playing = song();
+    bool tried = false;
+    require(namesUnread(playing, tried) && tried && playing.title == song().title, "once more first");
+    require(!namesUnread(playing, tried) && !tried && playing.title.empty() && playing.artist.empty(),
+        "then no names rather than the last track's");
+}
+
+void checkWork() {
+    Signal signal;
+    std::stop_source stop;
+    const auto never = [] { return false; };
+    constexpr unsigned urgent = 1, slow = 2;
+    std::unique_lock lock(signal.mutex, std::defer_lock);
+    const auto take = [&](std::optional<SteadyClock::time_point> until, SteadyClock::time_point from) {
+        return signal.take(lock, stop.get_token(), until, slow, from, never);
+    };
+    signal.raise(urgent | slow);
+    lock.lock();
+    const auto distant = SteadyClock::now() + 60s;
+    require(take(std::nullopt, distant) == urgent && signal.work == slow, "what is slow is left for later");
+    require(take(SteadyClock::now() + 50ms, distant) == 0 && signal.work == slow, "the sleep may end earlier");
+    const auto from = SteadyClock::now() + 100ms;
+    require(take(std::nullopt, from) == slow && SteadyClock::now() >= from && signal.work == 0, "and is taken then");
+
+    // Raised during a sleep that would have lasted: it still is taken when its time has come, and the reports that
+    // follow the first do not wake the thread.
+    lock.unlock();
+    const auto again = SteadyClock::now() + 2s;
+    std::jthread player([&] {
+        for (int report = 0; report < 20; ++report) {
+            std::this_thread::sleep_for(5ms);
+            signal.raise(slow);
+        }
+    });
+    lock.lock();
+    unsigned taken = 0;
+    int looked = 0;
+    for (int turn = 0; !taken && turn < 10; ++turn)
+        taken = signal.take(lock, stop.get_token(), std::nullopt, slow, again, [&] {
+            ++looked;
+            return false;
+        });
+    require(taken == slow && SteadyClock::now() >= again && signal.work == 0, "taken when its time has come");
+    require(looked <= 8, "many reports, woken for once");
+}
+
+void checkLoader() {
+    struct Gate {
+        std::mutex mutex;
+        std::condition_variable opened;
+        std::map<std::wstring, bool> open;
+        std::map<std::wstring, int> reads;
+        std::map<std::wstring, std::wstring> words;
+        int running = 0, most = 0, done = 0;
+        void let(const std::wstring& title) {
+            const std::lock_guard lock(mutex);
+            open[title] = true;
+            opened.notify_all();
+        }
+        int reading(const std::wstring& title) {
+            const std::lock_guard lock(mutex);
+            return reads[title];
+        }
+        bool until(const std::function<bool()>& met) {
+            std::unique_lock lock(mutex);
+            return opened.wait_for(lock, 10s, met);
+        }
+    };
+    const auto gate = std::make_shared<Gate>(); // The threads of the loader may outlast this check.
+    LyricsLoader loader(
+        [gate](const LyricsKey& key) {
+            std::unique_lock lock(gate->mutex);
+            ++gate->reads[key.title];
+            gate->most = std::max(gate->most, ++gate->running);
+            gate->opened.notify_all();
+            gate->opened.wait(lock, [&] { return gate->open[key.title]; });
+            --gate->running;
+            const auto words = gate->words.count(key.title) ? gate->words[key.title] : key.title;
+            return LyricsFile{LyricsState::found, parseLrc(words)};
+        },
+        [gate] {
+            const std::lock_guard lock(gate->mutex);
+            ++gate->done;
+            gate->opened.notify_all();
+        });
+    const LyricsKey one{L"folder", L"a", L"one"}, two{L"folder", L"a", L"two"}, three{L"folder", L"a", L"three"};
+    const auto first = [](const std::shared_ptr<const LyricsFile>& file) {
+        return file->lyrics.lines.empty() ? std::wstring() : file->lyrics.lines[0].text;
+    };
+
+    require(!loader.want({L"  ", L"a", L"one"}, true) && loader.of({L"", L"a", L"one"})->state == LyricsState::noFolder,
+        "without a folder nothing is read");
+    require(loader.want(one, false) && loader.of(one)->state == LyricsState::loading,
+        "a read that does not return does not hold the caller");
+    require(gate->until([&] { return gate->reads[L"one"] == 1; }), "it runs by itself");
+    require(!loader.want(one, false) && !loader.want(one, true) && gate->reading(L"one") == 1,
+        "one read for one track, waited for once");
+    loader.wait(10ms);
+    require(loader.of(one)->state == LyricsState::loading, "and waiting for it ends");
+
+    require(loader.want(two, false) && gate->until([&] { return gate->reads[L"two"] == 1; }), "a second at once");
+    require(loader.want(three, false), "a third has to wait");
+    std::this_thread::sleep_for(100ms);
+    require(gate->reading(L"three") == 0, "no more than two reads at once");
+    gate->let(L"one");
+    require(gate->until([&] { return gate->reads[L"three"] == 1; }), "and is read when one has returned");
+    require(loader.of(three)->state == LyricsState::loading && gate->until([&] { return gate->done == 0; }),
+        "the old answer is not for it");
+    gate->let(L"two");
+    gate->let(L"three");
+    require(gate->until([&] { return gate->done == 1; }), "told once, for what is wanted");
+    loader.wait(10s);
+    const auto read = loader.of(three);
+    require(first(read) == L"three" && loader.of(one)->state == LyricsState::loading, "the lyrics of this track only");
+
+    require(!loader.want(three, false), "not read twice");
+    require(loader.want(three, true), "unless asked to");
+    loader.wait(10s);
+    require(gate->reading(L"three") == 2 && loader.of(three) == read, "what says the same is kept");
+    {
+        const std::lock_guard lock(gate->mutex);
+        gate->words[L"three"] = L"changed";
+    }
+    require(loader.want(three, true), "the file may have changed");
+    loader.wait(10s);
+    require(first(loader.of(three)) == L"changed", "and is read anew");
+    require(gate->until([&] { return gate->running == 0 && gate->done == 3; }), "all have returned");
+    require(gate->until([&] { return gate->most == 2; }), "never more than two at once");
 }
 
 // Plays a track from its start for this long, drawing whenever the schedule asks, and returns when it did.
@@ -402,7 +605,7 @@ std::vector<Playing> states() {
     with([&](Playing& playing) { playing.lyrics = file(LyricsState::found, plain); });
     with([](Playing& playing) { playing.lyrics.reset(); });
     for (const auto other : {LyricsState::badFolder, LyricsState::missing, LyricsState::unreadable, LyricsState::tooLarge,
-             LyricsState::encoding, LyricsState::outside, LyricsState::empty})
+             LyricsState::encoding, LyricsState::outside, LyricsState::empty, LyricsState::loading})
         with([other](Playing& playing) { playing.lyrics = file(other); });
     return all;
 }
@@ -505,6 +708,9 @@ int main() {
     checkNames();
     checkFiles();
     checkTimeline();
+    checkLatest();
+    checkWork();
+    checkLoader();
     checkSchedule();
     checkViews();
     std::puts("music sample ok");
