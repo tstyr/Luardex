@@ -465,7 +465,8 @@ void checkEnterWhileSearching() {
     searcher.ask(L"word", true);
     searcher.ask(L" word ", true);
     release = true;
-    require(until([&] { return !searcher.shown().searching; }), "the answer arrives");
+    // The answer is on screen before the redraw is asked for, so the redraw is what is waited for.
+    require(until([&] { return changes >= 1 && !searcher.shown().searching; }), "the answer arrives");
     require(started == 1 && gaveUp == 0 && changes == 1, "and it is that of the one search");
     searcher.ask(L"word", true);
     require(until([&] { return changes == 2; }) && started == 2, "once answered, Enter searches again");
