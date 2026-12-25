@@ -219,6 +219,7 @@ struct Accepted {
     std::optional<RegistryIndex> index;
     std::wstring error;
     RegistryFailure failure{};
+    bool older{}; // Refused only for being behind what the record names.
 };
 // The one way to an index: verified, read, not older than what was seen, and that recorded.
 // keep saves the copy before the record names it; it is given the digest that the record names until then. A list
@@ -258,7 +259,7 @@ Accepted accept(const RegistryEnvironment& environment,std::string_view bytes,st
     }
     // An older list sent again, or a second one under the number of an accepted one, is refused.
     if(parsed->index.sequence<seen.sequence||(parsed->index.sequence==seen.sequence&&digest!=seen.sha256))
-        return fail(L"確認済みより古い一覧のため使いません");
+        return Accepted{std::nullopt,L"確認済みより古い一覧のため使いません",RegistryFailure::refused,true};
     // A list that cannot be remembered is not used, or an older one would be taken after it.
     const auto remember=[&]{
         if(!makeFolder(environment,folder))return false;
@@ -326,33 +327,43 @@ struct Cached {
 };
 Cached readCache(const RegistryEnvironment& environment) {
     const auto folder=folderOf(environment);
+    std::vector<Copy> copies;
+    for(const auto name:copyNames)if(auto copy=readCopy(folder/name))copies.push_back(std::move(*copy));
+    // What one copy revokes rules out the key that may have signed the other, whichever is looked at first:
+    // both are taken in before either is chosen, and the record then ends at the one that is chosen.
+    if(copies.size()>1)
+        for(const auto& copy:copies)if(copy.error.empty())accept(environment,copy.list,copy.signature);
     Cached cached;
-    // The first that can be used. One that is older than the record is refused; one that is newer was left by a
-    // save that did not finish, and has verified like any other.
-    for(const auto name:copyNames){
-        const auto copy=readCopy(folder/name);
-        if(!copy)continue;
-        auto accepted=copy->error.empty()?accept(environment,copy->list,copy->signature):
-            Accepted{std::nullopt,copy->error,copy->failure};
+    const Copy* used=nullptr;
+    bool broken=false;
+    for(const auto& copy:copies){
+        auto accepted=copy.error.empty()?accept(environment,copy.list,copy.signature):
+            Accepted{std::nullopt,copy.error,copy.failure};
         if(!accepted.index){
+            // The older of the two is refused as such on every read; that is not a fault.
+            broken=broken||!copy.error.empty()||
+                (accepted.failure==RegistryFailure::refused&&!accepted.older);
             if(cached.error.empty()){
                 cached.error=std::move(accepted.error);
                 cached.failure=accepted.failure;
             }
-            continue;
+        }else if(!used||accepted.index->sequence>cached.index->sequence){
+            cached.index=std::move(accepted.index);
+            used=&copy;
         }
-        cached={std::move(accepted.index),{},{}};
-        // Two lines: the SHA-256 of the list, then the ETag it came with.
-        if(const auto record=update::readSmallFile(folder/L"index.etag",4096)){
-            const auto end=record->find('\n');
-            if(end!=std::string::npos&&update::wide(record->substr(0,end))==update::sha256Hex(copy->list))
-                cached.etag=update::wide(record->substr(end+1));
-        }
-        break;
+    }
+    if(!used)return cached;
+    if(broken&&environment.report)environment.report(L"Plugin registry cache copy not used");
+    cached.error.clear();
+    cached.failure={};
+    // Two lines: the SHA-256 of the list, then the ETag it came with.
+    if(const auto record=update::readSmallFile(folder/L"index.etag",4096)){
+        const auto end=record->find('\n');
+        if(end!=std::string::npos&&update::wide(record->substr(0,end))==update::sha256Hex(used->list))
+            cached.etag=update::wide(record->substr(end+1));
     }
     return cached;
-}
-bool writeCopy(const RegistryEnvironment& environment,const std::wstring& recorded,const std::string& list,
+}bool writeCopy(const RegistryEnvironment& environment,const std::wstring& recorded,const std::string& list,
     const std::string& signature) {
     const auto folder=folderOf(environment);
     if(!makeFolder(environment,folder))return false;

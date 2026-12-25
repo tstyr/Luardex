@@ -664,6 +664,86 @@ void unpublished(const fs::path& root, const Keys& keys) {
     CHECK(!load.index && load.failure == RegistryFailure::network && load.error.find(L"404") != std::wstring::npos);
 }
 
+// Of the two kept copies the newer one is used, in whichever place it is.
+void twoCopies(const fs::path& root, const Keys& keys) {
+    const auto list = [](unsigned long long sequence, const std::string& more = {}) {
+        return indexOf(sequence, {Entry{}.json()}, more);
+    };
+    const std::string revoke = ",\"revokedKeyIds\":[\"previous\"]";
+    const auto gives = [](Profile& profile, unsigned long long sequence) {
+        const auto load = loadPluginRegistry(profile.environment);
+        CHECK(load.index && load.index->sequence == sequence && load.error.empty());
+    };
+    const auto older = [](const RegistryLoad& load) { return load.error.find(L"古い") != std::wstring::npos; };
+    const auto noted = [] {
+        const bool found = std::find(reports.begin(), reports.end(), L"Plugin registry cache copy not used") !=
+            reports.end();
+        reports.clear();
+        return found;
+    };
+    const auto forget = [](Profile& profile) { CHECK(fs::remove(profile.folder() / L"trust.state")); };
+
+    // Without the record, with the newer copy in the second place and then in the first.
+    Profile profile(root, "two-copies", keys);
+    CHECK(profile.take(list(1), keys.current).index.has_value());
+    CHECK(profile.take(list(2), keys.current).index.has_value());
+    reports.clear();
+    gives(profile, 2);
+    CHECK(!noted()); // The older one beside it is the usual state.
+    forget(profile);
+    gives(profile, 2);
+    CHECK(older(profile.take(list(1), keys.current)));
+    CHECK(profile.take(list(3), keys.current).index.has_value());
+    forget(profile);
+    gives(profile, 3);
+    CHECK(older(profile.take(list(2), keys.current)));
+
+    // A revocation that is taken in while the list that brings it cannot be saved.
+    Profile unsaved(root, "two-copies-revoked", keys);
+    CHECK(unsaved.take(list(1), keys.current).index.has_value());
+    CHECK(unsaved.take(list(2), keys.current).index.has_value());
+    const auto first = unsaved.folder() / L"index-a.signed";
+    CHECK(SetFileAttributesW(first.c_str(), FILE_ATTRIBUTE_READONLY));
+    const auto failed = unsaved.take(list(3, revoke), keys.current);
+    CHECK(failed.failure == RegistryFailure::storage && failed.index && failed.index->sequence == 2);
+    gives(unsaved, 2);
+    CHECK(older(unsaved.take(list(1), keys.current)));
+    CHECK(SetFileAttributesW(first.c_str(), FILE_ATTRIBUTE_NORMAL));
+
+    // A broken copy beside the one in use is noted. A broken one in use is not made up for by the older one.
+    Profile broken(root, "two-copies-broken", keys);
+    CHECK(broken.take(list(1), keys.current).index.has_value());
+    CHECK(broken.take(list(2), keys.current).index.has_value());
+    spill(broken.folder() / L"index-a.signed", "not a copy");
+    reports.clear();
+    gives(broken, 2);
+    CHECK(noted());
+    CHECK(fs::remove(broken.folder() / L"index-a.signed"));
+    gives(broken, 2); // Only the second place is taken.
+    CHECK(broken.take(list(3), keys.current).index.has_value());
+    spill(broken.folder() / L"index-a.signed", "not a copy");
+    const auto load = loadPluginRegistry(broken.environment);
+    CHECK(!load.index && !load.error.empty());
+
+    // What the newer key revokes is not used again, whichever copy is looked at first.
+    for (const bool revokingFirst : {false, true}) {
+        Profile leaked(root, revokingFirst ? "two-copies-leak-a" : "two-copies-leak-b", keys);
+        if (revokingFirst) CHECK(leaked.take(list(1), keys.previous).index.has_value());
+        CHECK(leaked.take(list(1000), keys.previous).index.has_value());
+        CHECK(leaked.take(list(5, revoke), keys.current).index.has_value());
+        forget(leaked);
+        gives(leaked, 5);
+    }
+    // The record ends at the copy that is used, also when only the older one names a revocation.
+    Profile carried(root, "two-copies-carried", keys);
+    CHECK(carried.take(list(1), keys.current).index.has_value());
+    CHECK(carried.take(list(2, revoke), keys.current).index.has_value());
+    CHECK(carried.take(list(3), keys.current).index.has_value());
+    forget(carried);
+    gives(carried, 3);
+    CHECK(older(carried.take(list(2, revoke), keys.current)));
+}
+
 // What a gallery stops with.
 void stoppedByToken(const fs::path& root, const Keys& keys) {
     Profile profile(root, "token", keys);
@@ -1391,6 +1471,7 @@ int wmain(int argc, wchar_t** argv) {
     revocationAfterALeak(root, keys);
     unsaved(root, keys);
     unpublished(root, keys);
+    twoCopies(root, keys);
     stoppedByToken(root, keys);
     brokenLists(root, keys);
     badEntries(root, keys);
