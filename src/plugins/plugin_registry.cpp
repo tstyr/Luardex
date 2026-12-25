@@ -16,7 +16,8 @@ namespace dx {
 using namespace winrt::Windows::Data::Json;
 namespace {
 constexpr size_t signatureBytes=8*1024;
-constexpr wchar_t notAvailable[]=L"一覧はまだ使えません（一覧の署名を確かめる鍵が、この版にはありません）";
+constexpr wchar_t notAvailable[]=L"一覧はまだ用意されていません（一覧の署名を確かめる鍵が、この版にはありません）";
+constexpr wchar_t notPublished[]=L"一覧はまだ用意されていません（配布元にまだ公開されていません）";
 constexpr wchar_t cancelledText[]=L"取り消しました";
 
 fs::path folderOf(const RegistryEnvironment& environment) { return environment.data/L"plugin-registry"; }
@@ -213,15 +214,18 @@ bool makeFolder(const RegistryEnvironment& environment,const fs::path& folder) {
 struct Accepted {
     std::optional<RegistryIndex> index;
     std::wstring error;
+    RegistryFailure failure{};
 };
 // The one way to an index: verified, read, not older than what was seen, and that recorded.
 Accepted accept(const RegistryEnvironment& environment,std::string_view bytes,std::string_view signature) {
-    const auto fail=[](const wchar_t* error){return Accepted{std::nullopt,error};};
+    const auto fail=[](const wchar_t* error,RegistryFailure failure=RegistryFailure::refused){
+        return Accepted{std::nullopt,error,failure};
+    };
     if(bytes.size()>pluginRegistryBytes)return fail(L"一覧が大きすぎるため使いません");
     const auto folder=folderOf(environment);
     const auto recordFile=folder/L"trust.state";
     auto record=update::loadTrustState(recordFile);
-    if(!record)return fail(L"一覧の確認の記録を読めないため、一覧を使いません");
+    if(!record)return fail(L"一覧の確認の記録を読めないため、一覧を使いません",RegistryFailure::storage);
     const auto verification=update::verifyManifest(bytes,signature,environment.keys,record->revokedKeys);
     if(!verification.valid)return fail(L"一覧の署名を確認できないため使いません");
     auto parsed=parse(bytes);
@@ -258,7 +262,7 @@ Accepted accept(const RegistryEnvironment& environment,std::string_view bytes,st
             note(environment,L"Plugin registry record not saved",GetLastError());
             saved=false;
         }
-        if(!saved)return fail(L"一覧の確認の記録を保存できないため、一覧を使いません");
+        if(!saved)return fail(L"一覧の確認の記録を保存できないため、一覧を使いません",RegistryFailure::storage);
     }
     return {std::move(parsed->index),{}};
 }
@@ -269,6 +273,7 @@ struct Cached {
     std::optional<RegistryIndex> index;
     std::wstring etag;  // Only when it belongs to these bytes.
     std::wstring error; // Set when there is a copy that cannot be used.
+    RegistryFailure failure{};
 };
 Cached readCache(const RegistryEnvironment& environment) {
     const auto folder=folderOf(environment);
@@ -279,6 +284,7 @@ Cached readCache(const RegistryEnvironment& environment) {
     auto accepted=accept(environment,*bytes,*signature);
     cached.index=std::move(accepted.index);
     cached.error=std::move(accepted.error);
+    cached.failure=accepted.failure;
     if(!cached.index)return cached;
     // Two lines: the SHA-256 of the list, then the ETag it came with.
     if(const auto record=update::readSmallFile(folder/L"index.etag",4096)){
@@ -303,19 +309,39 @@ void writeCache(const RegistryEnvironment& environment,const std::string& bytes,
         note(environment,L"Plugin registry ETag not saved",GetLastError());
 }
 
+RegistryFailure failureOf(update::HttpFailure failure) {
+    using update::HttpFailure;
+    switch(failure){
+    case HttpFailure::cancelled: return RegistryFailure::cancelled;
+    case HttpFailure::tls:
+    case HttpFailure::redirect:
+    case HttpFailure::tooLarge: return RegistryFailure::refused;
+    case HttpFailure::sink: return RegistryFailure::storage;
+    default: return RegistryFailure::network;
+    }
+}
 struct Fetched {
     update::HttpResult result;
     std::string body;
 };
-Fetched fetch(const RegistryEnvironment& environment,const wchar_t* url,size_t limit,const std::wstring& etag) {
+// due: by the clock of the environment, when the whole refresh has to be over.
+Fetched fetch(const RegistryEnvironment& environment,const wchar_t* url,size_t limit,const std::wstring& etag,
+    ULONGLONG due) {
     Fetched fetched;
+    if(environment.clock()>=due){
+        fetched.result.failure=update::HttpFailure::timeout;
+        return fetched;
+    }
+    bool late=false;
     // The limit is held here too, whatever the transport does with its own.
     fetched.result=environment.index->get({url,etag,limit},[&](const char* data,size_t size,unsigned long long){
+        if(environment.clock()>=due){late=true;return false;} // A server that sends a little at a time.
         if(size>limit-fetched.body.size())return false;
         fetched.body.append(data,size);
         return true;
     },environment.cancel);
     if(fetched.result.failure==update::HttpFailure::sink)fetched.result.failure=update::HttpFailure::tooLarge;
+    if(late)fetched.result.failure=update::HttpFailure::timeout;
     if(cancelled(environment.cancel))fetched.result.failure=update::HttpFailure::cancelled;
     return fetched;
 }
@@ -330,17 +356,46 @@ struct RemoveUnlessKept {
     bool keep{};
     ~RemoveUnlessKept() { if(!keep)DeleteFileW(path.c_str()); }
 };
+// An event that a stop_token sets, as the transfers take one.
+class StopEvent {
+public:
+    explicit StopEvent(const std::stop_token& stop):signal_(stop,Set{handle_.value}) {}
+    HANDLE get() const { return handle_.value; }
+private:
+    struct Handle {
+        HANDLE value=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+        ~Handle() { if(value)CloseHandle(value); }
+    };
+    struct Set {
+        HANDLE event;
+        void operator()() const { SetEvent(event); }
+    };
+    Handle handle_; // Outlives the callback below.
+    std::stop_callback<Set> signal_;
+};
+// The transports and places of the application itself. Nothing else goes into what a gallery calls.
+struct Product {
+    update::WinHttpTransport index{pluginRegistryIndexHttp()},packages{pluginRegistryPackageHttp()};
+    RegistryEnvironment environment;
+    explicit Product(const fs::path& data) {
+        environment.data=data;
+        environment.index=&index;
+        environment.packages=&packages;
+    }
+};
 }
 
 update::HttpOptions pluginRegistryIndexHttp() {
     update::HttpOptions options;
     options.hosts={L"tstyr.github.io"};
+    options.readAsItArrives=true; // For the limit on time and for cancel.
     return options;
 }
 update::HttpOptions pluginRegistryPackageHttp() {
     update::HttpOptions options;
     // Where GitHub serves release files from; not the API.
     options.hosts={L"github.com",L"objects.githubusercontent.com",L"release-assets.githubusercontent.com"};
+    options.readAsItArrives=true;
     return options;
 }
 
@@ -349,17 +404,23 @@ RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment) {
     if(environment.keys.empty()){
         load.unavailable=true;
         load.error=notAvailable;
+        load.failure=RegistryFailure::notPrepared;
         return load;
     }
     if(environment.data.empty()){
         load.error=L"データの保存先を使えません";
+        load.failure=RegistryFailure::storage;
         return load;
     }
     auto cached=readCache(environment);
     load.index=std::move(cached.index);
     load.cached=load.index.has_value();
     load.error=std::move(cached.error);
-    if(!load.index&&load.error.empty())load.error=L"取得した一覧はまだありません";
+    load.failure=cached.failure;
+    if(!load.index&&load.error.empty()){
+        load.error=L"取得した一覧はまだありません";
+        load.failure=RegistryFailure::notPrepared;
+    }
     return load;
 }
 
@@ -369,26 +430,31 @@ RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment) {
         // Nothing is asked for: no answer could be used.
         load.unavailable=true;
         load.error=notAvailable;
+        load.failure=RegistryFailure::notPrepared;
         return load;
     }
     if(environment.data.empty()||!environment.index){
         load.error=L"データの保存先を使えません";
+        load.failure=RegistryFailure::storage;
         return load;
     }
     if(cancelled(environment.cancel)){
         load.error=cancelledText;
+        load.failure=RegistryFailure::cancelled;
         return load;
     }
     auto cached=readCache(environment);
+    const ULONGLONG due=environment.clock()+environment.listMs;
     const auto kept=[&](const update::HttpResult& result){
         load.error=update::httpFailureText(result);
+        load.failure=failureOf(result.failure);
         if(cached.index&&nothingCame(result.failure)){
             load.index=std::move(cached.index);
             load.cached=true;
         }
         return load;
     };
-    const auto index=fetch(environment,pluginRegistryUrl,pluginRegistryBytes,cached.etag);
+    const auto index=fetch(environment,pluginRegistryUrl,pluginRegistryBytes,cached.etag,due);
     // "Not modified" answers the ETag of a copy that verified a moment ago, and nothing else.
     if(index.result.notModified()&&!cached.etag.empty()){
         load.index=std::move(cached.index);
@@ -398,12 +464,19 @@ RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment) {
         if(result.failure==update::HttpFailure::none)result.failure=update::HttpFailure::status;
         return result;
     };
+    // No list at the address and none kept: none has been published. That is not a fault of the network.
+    if(!cached.index&&index.result.failure==update::HttpFailure::status&&index.result.status==404){
+        load.error=notPublished;
+        load.failure=RegistryFailure::notPrepared;
+        return load;
+    }
     if(!index.result.ok())return kept(failed(index.result));
-    const auto signature=fetch(environment,pluginRegistrySignatureUrl,signatureBytes,{});
+    const auto signature=fetch(environment,pluginRegistrySignatureUrl,signatureBytes,{},due);
     if(!signature.result.ok())return kept(failed(signature.result));
     auto accepted=accept(environment,index.body,signature.body);
     if(!accepted.index){
         load.error=std::move(accepted.error);
+        load.failure=accepted.failure;
         return load;
     }
     writeCache(environment,index.body,signature.body,index.result.etag);
@@ -445,14 +518,16 @@ bool pluginRegistryHomepageUrl(std::wstring_view url) {
 }
 
 RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,const RegistryVersion& version) {
-    const auto fail=[](std::wstring error){return RegistryDownload{{},std::move(error)};};
-    if(environment.keys.empty())return fail(notAvailable);
+    const auto fail=[](std::wstring error,RegistryFailure failure=RegistryFailure::storage){
+        return RegistryDownload{{},std::move(error),failure};
+    };
+    if(environment.keys.empty())return fail(notAvailable,RegistryFailure::notPrepared);
     if(environment.data.empty()||!environment.packages)return fail(L"データの保存先を使えません");
     if(!pluginRegistryPackageUrl(version.packageUrl)||!update::lowerHexDigest(version.sha256)||!version.size||
         version.size>update::packageBytesLimit||
         !update::allowedRequestUrl(version.packageUrl,pluginRegistryPackageHttp()))
-        return fail(L"一覧の項目が正しくないため、取得しません");
-    if(cancelled(environment.cancel))return fail(cancelledText);
+        return fail(L"一覧の項目が正しくないため、取得しません",RegistryFailure::refused);
+    if(cancelled(environment.cancel))return fail(cancelledText,RegistryFailure::cancelled);
     const auto folder=folderOf(environment)/L"downloads";
     if(!makeFolder(environment,folder))return fail(L"ダウンロード先を用意できません");
     std::error_code ignored;
@@ -469,12 +544,14 @@ RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,
         return fail(L"ダウンロード先にファイルを作れません");
     }
     unsigned long long received=0;
-    bool larger=false;
+    bool larger=false,late=false;
+    const ULONGLONG due=environment.clock()+environment.packageMs;
     update::HttpResult result;
     try{
         // Written as it arrives, so the package is never held in memory.
         result=environment.packages->get({version.packageUrl,{},version.size},
             [&](const char* data,size_t size,unsigned long long){
+                if(environment.clock()>=due){late=true;return false;}
                 if(size>version.size-received){larger=true;return false;}
                 DWORD written{};
                 if(!WriteFile(file,data,static_cast<DWORD>(size),&written,nullptr)||written!=size)return false;
@@ -487,17 +564,20 @@ RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,
     }
     const bool flushed=FlushFileBuffers(file)!=FALSE;
     CloseHandle(file);
-    if(cancelled(environment.cancel)||result.failure==update::HttpFailure::cancelled)return fail(cancelledText);
+    if(cancelled(environment.cancel)||result.failure==update::HttpFailure::cancelled)
+        return fail(cancelledText,RegistryFailure::cancelled);
     if(larger||result.failure==update::HttpFailure::tooLarge)
-        return fail(L"パッケージが一覧の大きさを超えたため中止しました");
+        return fail(L"パッケージが一覧の大きさを超えたため中止しました",RegistryFailure::refused);
+    if(late)result.failure=update::HttpFailure::timeout;
     if(!result.ok()){
         if(result.failure==update::HttpFailure::none)result.failure=update::HttpFailure::status;
-        return fail(update::httpFailureText(result));
+        return fail(update::httpFailureText(result),failureOf(result.failure));
     }
     if(!flushed)return fail(L"ダウンロードを保存できません");
-    if(received!=version.size)return fail(L"パッケージの大きさが一覧と違うため使いません");
+    if(received!=version.size)
+        return fail(L"パッケージの大きさが一覧と違うため使いません",RegistryFailure::refused);
     if(update::sha256File(partial.path)!=version.sha256)
-        return fail(L"パッケージの SHA-256 が一覧と違うため使いません");
+        return fail(L"パッケージの SHA-256 が一覧と違うため使いません",RegistryFailure::refused);
     const auto target=folder/(version.sha256+pluginPackageExtension);
     if(!MoveFileExW(partial.path.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING))
         return fail(L"ダウンロードを保存できません");
@@ -520,6 +600,63 @@ std::wstring registryPackageMismatch(const PluginPackage& package,const Registry
     if(!same(package.manifest.permissions,version.permissions))return L"パッケージの権限が一覧と違います";
     if(!same(package.manifest.contributes,version.contributes))return L"パッケージの表示先が一覧と違います";
     return {};
+}
+
+RegistryPackage getRegistryPackage(const RegistryEnvironment& environment,std::wstring_view id,
+    std::wstring_view version,const fs::path& plugins,const fs::path& staging,const PluginHostInfo& host,
+    std::stop_token stop) {
+    const auto fail=[](std::wstring error,RegistryFailure failure){
+        return RegistryPackage{std::nullopt,failure,std::move(error)};
+    };
+    const StopEvent stopping(stop);
+    if(!stopping.get())return fail(L"取得を始められません",RegistryFailure::storage);
+    if(stop.stop_requested())return fail(cancelledText,RegistryFailure::cancelled);
+    auto asked=environment;
+    asked.cancel=stopping.get();
+    const auto load=loadPluginRegistry(asked);
+    if(!load.index)return fail(load.error,load.failure);
+    const auto plugin=std::find_if(load.index->plugins.begin(),load.index->plugins.end(),
+        [&](const RegistryPlugin& each){return each.id==id;});
+    const RegistryVersion* listed=nullptr;
+    if(plugin!=load.index->plugins.end())
+        for(const auto& each:plugin->versions)if(each.version==version)listed=&each;
+    if(!listed)return fail(L"一覧にありません。一覧を取得し直してください",RegistryFailure::notListed);
+    // Asked before anything is fetched that could not be used.
+    PluginManifest needs;
+    needs.minHostVersion=listed->minHostVersion;
+    needs.needs=listed->needs;
+    if(auto unmet=pluginUnmetRequirement(needs,host);!unmet.empty())
+        return fail(std::move(unmet),RegistryFailure::incompatible);
+    const auto download=downloadRegistryPackage(asked,*listed);
+    if(download.file.empty())return fail(download.error,download.failure);
+    const RemoveUnlessKept fetched{download.file}; // The opened copy is what is installed.
+    std::wstring error;
+    auto package=openPluginPackage(download.file,plugins,staging,error,host,stop);
+    if(stop.stop_requested()){
+        if(package)discardPluginPackage(*package);
+        return fail(cancelledText,RegistryFailure::cancelled);
+    }
+    if(!package)return fail(std::move(error),RegistryFailure::unreadable);
+    if(auto mismatch=registryPackageMismatch(*package,*plugin,*listed);!mismatch.empty()){
+        discardPluginPackage(*package);
+        return fail(std::move(mismatch),RegistryFailure::refused);
+    }
+    return {std::move(package),RegistryFailure::none,{}};
+}
+
+RegistryLoad fetchPluginList(const fs::path& data,std::stop_token stop) {
+    Product product(data);
+    const StopEvent stopping(stop);
+    product.environment.cancel=stopping.get();
+    return refreshPluginRegistry(product.environment);
+}
+
+RegistryPackage fetchListedPlugin(const fs::path& data,std::wstring_view id,std::wstring_view version,
+    const fs::path& plugins,std::stop_token stop) {
+    const Product product(data);
+    // Beside the plugin folder, as for a package that the user picks.
+    return getRegistryPackage(product.environment,id,version,plugins,data/L"plugin-staging",luardexPluginHost(),
+        stop);
 }
 
 std::span<const std::wstring_view> pluginRegistryCategories() {
@@ -549,6 +686,21 @@ std::vector<const RegistryPlugin*> searchPluginRegistry(const RegistryIndex& ind
         });
         if(all)result.push_back(&plugin);
     }
+    if(!words.empty()){
+        // What was typed, without the spaces around it.
+        const std::wstring_view typed(words.front().data(),
+            static_cast<size_t>(words.back().data()+words.back().size()-words.front().data()));
+        const auto priority=[&](const RegistryPlugin* plugin){
+            const auto& name=plugin->name;
+            const int length=static_cast<int>(typed.size());
+            if(CompareStringOrdinal(name.c_str(),static_cast<int>(name.size()),typed.data(),length,TRUE)==CSTR_EQUAL)
+                return 0;
+            return FindStringOrdinal(FIND_STARTSWITH,name.c_str(),static_cast<int>(name.size()),typed.data(),length,
+                TRUE)==0?1:2;
+        };
+        std::stable_sort(result.begin(),result.end(),
+            [&](const RegistryPlugin* a,const RegistryPlugin* b){return priority(a)<priority(b);});
+    }
     return result;
 }
 
@@ -571,6 +723,7 @@ RegistryStatus registryPluginStatus(const RegistryPlugin& plugin,std::wstring_vi
     }
     // A version that cannot be read counts as older than every listed one.
     const auto have=numbers(installed,3,3);
+    status.installedNewer=have&&!plugin.versions.empty()&&*have>*numbers(plugin.versions.front().version,3,3);
     const auto newer=[&](const RegistryVersion& version){return !have||*numbers(version.version,3,3)>*have;};
     if(usable&&newer(*usable)){
         status.availability=RegistryAvailability::updateAvailable;

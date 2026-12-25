@@ -6,6 +6,7 @@
 #include "update/test_support.h"
 #include "plugins/plugin_registry.h"
 #include <winrt/base.h>
+#include <atomic>
 #include <fstream>
 #include <map>
 #include <thread>
@@ -47,6 +48,7 @@ public:
     bool offline{};
     size_t chunk{64 * 1024};
     HANDLE cancelAfterFirst{}; // Set once the first piece has been handed over.
+    std::function<void()> afterPiece;
 
     update::HttpResult get(const update::HttpRequest& request, const update::HttpSink& sink, HANDLE cancel) override {
         requests.push_back(request);
@@ -78,6 +80,7 @@ public:
                 return result;
             }
             if (cancelAfterFirst) SetEvent(cancelAfterFirst);
+            if (afterPiece) afterPiece();
         }
         return result;
     }
@@ -158,16 +161,28 @@ void noKeys(const fs::path& root, const Keys& keys) {
     const auto index = indexOf(1, {Entry{}.json()});
     profile.server.publish(index, signatureFile(index, {&keys.current}));
     for (const auto& load : {refreshPluginRegistry(profile.environment), loadPluginRegistry(profile.environment)}) {
-        CHECK(load.unavailable && !load.index);
-        CHECK(load.error.starts_with(L"一覧はまだ使えません"));
+        CHECK(load.unavailable && !load.index && load.failure == RegistryFailure::notPrepared);
+        CHECK(load.error.starts_with(L"一覧はまだ用意されていません"));
     }
     RegistryVersion version;
     version.packageUrl = L"https://github.com/example/one/releases/download/v1/one.luardex-plugin";
     version.sha256 = std::wstring(64, L'a');
     version.size = 1;
     const auto download = downloadRegistryPackage(profile.environment, version);
-    CHECK(download.file.empty() && !download.error.empty());
+    CHECK(download.file.empty() && !download.error.empty() && download.failure == RegistryFailure::notPrepared);
+    const auto fetched = getRegistryPackage(profile.environment, L"io.github.example.one", L"1.0.0",
+        profile.data / L"plugins", profile.data / L"plugin-staging");
+    CHECK(!fetched.package && fetched.failure == RegistryFailure::notPrepared);
     CHECK(profile.server.requests.empty());
+
+    // What a gallery calls has nothing to set but where the data is. Only tried while it cannot go out.
+    if (!pluginRegistryKeys().empty()) return;
+    const auto data = test::freshDirectory(root, "product");
+    const auto load = fetchPluginList(data);
+    CHECK(load.unavailable && load.failure == RegistryFailure::notPrepared && !load.index);
+    const auto listedOne = fetchListedPlugin(data, L"io.github.example.one", L"1.0.0", data / L"plugins");
+    CHECK(!listedOne.package && listedOne.failure == RegistryFailure::notPrepared);
+    CHECK(filesIn(data) == 0);
 }
 
 // What Build-Registry.ps1 writes from tests/registry/valid is read whole.
@@ -557,6 +572,81 @@ void keptCopy(const fs::path& root, const Keys& keys) {
     CHECK(load.index && load.index->sequence == 3);
 }
 
+RegistryVersion listed(const std::string& bytes);
+
+// Why there is nothing, told apart.
+void reasons(const fs::path& root, const Keys& keys) {
+    Profile profile(root, "reasons", keys);
+    // Nothing at the address and nothing kept: not published yet, which is no fault.
+    auto load = refreshPluginRegistry(profile.environment);
+    CHECK(!load.index && load.failure == RegistryFailure::notPrepared && profile.server.requests.size() == 1);
+    CHECK(load.error.starts_with(L"一覧はまだ用意されていません"));
+    CHECK(loadPluginRegistry(profile.environment).failure == RegistryFailure::notPrepared);
+    profile.server.offline = true;
+    load = refreshPluginRegistry(profile.environment);
+    CHECK(load.failure == RegistryFailure::network);
+    profile.server.offline = false;
+    // A list without its signature is a broken publication, not an unpublished one.
+    const auto index = indexOf(2, {Entry{}.json()});
+    profile.server.replies[indexUrl] = {index};
+    CHECK(refreshPluginRegistry(profile.environment).failure == RegistryFailure::network);
+    profile.server.publish(index, signatureFile(index, {&keys.stranger}));
+    CHECK(refreshPluginRegistry(profile.environment).failure == RegistryFailure::refused);
+    load = profile.take(index, keys.current);
+    CHECK(load.index && load.failure == RegistryFailure::none);
+    // With a copy, an address that answers 404 is a server that does not serve.
+    profile.server.replies.erase(indexUrl);
+    load = refreshPluginRegistry(profile.environment);
+    CHECK(load.index && load.cached && load.failure == RegistryFailure::network);
+    profile.server.replies[indexUrl] = {index, 200, HttpFailure::redirect};
+    CHECK(refreshPluginRegistry(profile.environment).failure == RegistryFailure::refused);
+    const HANDLE cancel = CreateEventW(nullptr, TRUE, TRUE, nullptr);
+    profile.environment.cancel = cancel;
+    CHECK(refreshPluginRegistry(profile.environment).failure == RegistryFailure::cancelled);
+    profile.environment.cancel = nullptr;
+    CloseHandle(cancel);
+    spill(profile.folder() / L"trust.state", "not a record");
+    CHECK(loadPluginRegistry(profile.environment).failure == RegistryFailure::storage);
+}
+
+// The limit on the whole, by a clock that the test moves.
+void timeLimits(const fs::path& root, const Keys& keys) {
+    Profile profile(root, "limits", keys);
+    ULONGLONG now = 1000;
+    profile.environment.clock = [&] { return now; };
+    profile.environment.listMs = 500;
+    profile.environment.packageMs = 500;
+    profile.server.chunk = 16;
+    const auto index = indexOf(1, {Entry{}.json()});
+    profile.server.publish(index, signatureFile(index, {&keys.current}));
+    // Too long over the list: given up in the middle, and the signature is not asked for.
+    int pieces = 0;
+    profile.server.afterPiece = [&] { ++pieces; now += 1000; };
+    auto load = refreshPluginRegistry(profile.environment);
+    CHECK(!load.index && load.failure == RegistryFailure::network && profile.server.requests.size() == 1);
+    CHECK(pieces == 1); // The second piece was not taken.
+    CHECK(load.error.find(L"応答がありません") != std::wstring::npos);
+    // The list arrives whole and just in time; there is no time left for its signature.
+    size_t left = (index.size() + 15) / 16;
+    profile.server.afterPiece = [&] { if (!--left) now += 1000; };
+    profile.server.requests.clear();
+    load = refreshPluginRegistry(profile.environment);
+    CHECK(!load.index && load.failure == RegistryFailure::network && profile.server.requests.size() == 1);
+    profile.server.afterPiece = nullptr;
+    CHECK(refreshPluginRegistry(profile.environment).index.has_value());
+
+    const std::string bytes(1000, 'x');
+    const auto version = listed(bytes);
+    profile.server.replies[version.packageUrl] = {bytes};
+    profile.server.afterPiece = [&] { now += 1000; };
+    auto download = downloadRegistryPackage(profile.environment, version);
+    CHECK(download.file.empty() && download.failure == RegistryFailure::network);
+    CHECK(download.error.find(L"応答がありません") != std::wstring::npos);
+    CHECK(filesIn(profile.folder() / L"downloads") == 0);
+    profile.server.afterPiece = [&] { now += 1; }; // Slow, and within the limit.
+    CHECK(!downloadRegistryPackage(profile.environment, version).file.empty());
+}
+
 RegistryVersion listed(const std::string& bytes) {
     RegistryVersion version;
     version.version = L"1.0.0";
@@ -663,6 +753,131 @@ void openedPackage(const fs::path& root, const Keys& keys) {
     discardPluginPackage(*package);
 }
 
+// From the kept list to an opened package, which is all that happens.
+void gotten(const fs::path& root, const Keys& keys) {
+    Profile profile(root, "gotten", keys);
+    const auto source = test::freshDirectory(root, "gotten-source");
+    spill(source / L"plugin.json", "{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"io.github.example.one\","
+        "\"name\":\"One\",\"version\":\"1.0.0\",\"entry\":\"one.exe\",\"contributes\":[\"topbar\"],"
+        "\"permissions\":[\"events:theme\"]}");
+    spill(source / L"one.exe", "not a program; never started");
+    std::wstring error;
+    const auto archive = root / L"gotten.luardex-plugin";
+    CHECK(packPlugin(source, archive, error));
+    const auto bytes = slurp(archive);
+    const auto plugins = profile.data / L"plugins", staging = profile.data / L"plugin-staging";
+    fs::create_directories(plugins);
+
+    Entry entry;
+    entry.permissions = "[\"events:theme\"]";
+    entry.size = std::to_string(bytes.size());
+    entry.sha256 = '"' + winrt::to_string(update::sha256Hex(bytes)) + '"';
+    const std::wstring url = L"https://github.com/example/one/releases/download/v1/one.luardex-plugin";
+    unsigned long long sequence = 0;
+    const auto publish = [&](const Entry& as, const std::string& more = {}) {
+        CHECK(profile.take(indexOf(++sequence, {as.json()}, more), keys.current).index.has_value());
+        profile.server.requests.clear();
+    };
+    const auto get = [&](const wchar_t* id = L"io.github.example.one", const wchar_t* version = L"1.0.0",
+        std::stop_token stop = {}) {
+        return getRegistryPackage(profile.environment, id, version, plugins, staging, luardexPluginHost(), stop);
+    };
+    const auto refused = [&](RegistryFailure failure, size_t requests) {
+        const auto result = get();
+        CHECK(!result.package && result.failure == failure && !result.error.empty());
+        CHECK(profile.server.requests.size() == requests);
+        profile.server.requests.clear();
+        // Nothing is left behind, and nothing reached the plugin folder.
+        CHECK(filesIn(profile.folder() / L"downloads") == 0 && filesIn(staging) == 0 && filesIn(plugins) == 0);
+    };
+    CHECK(get().failure == RegistryFailure::notPrepared); // No list has been taken.
+    publish(entry);
+    profile.server.replies[url] = {bytes};
+
+    auto result = get();
+    CHECK(result.package && result.failure == RegistryFailure::none && result.error.empty());
+    if (!result.package) return;
+    CHECK(result.package->change == PluginChange::install && result.package->target == plugins / L"io.github.example.one");
+    // Asked for once, and the list itself not again. Not installed, not approved, and the download is gone.
+    CHECK(profile.server.requests.size() == 1 && profile.server.requests[0].url == url);
+    CHECK(filesIn(plugins) == 0 && filesIn(profile.folder() / L"downloads") == 0);
+    CHECK(!fs::exists(profile.data / L"plugin-approvals") && !fs::exists(profile.data / L"settings.json"));
+    // What it gives goes into the place as a package from a file does.
+    CHECK(installPluginPackage(*result.package, profile.data, error));
+    discardPluginPackage(*result.package);
+    result = get();
+    CHECK(result.package && result.package->change == PluginChange::reinstall);
+    if (result.package) discardPluginPackage(*result.package);
+    fs::remove_all(plugins);
+    fs::create_directories(plugins);
+    fs::remove_all(staging);
+    profile.server.requests.clear();
+
+    for (const auto& [id, version] : {std::pair<const wchar_t*, const wchar_t*>{L"io.github.example.two", L"1.0.0"},
+             {L"io.github.example.one", L"2.0.0"}}) {
+        const auto absent = get(id, version);
+        CHECK(!absent.package && absent.failure == RegistryFailure::notListed && profile.server.requests.empty());
+    }
+    std::stop_source stopped;
+    stopped.request_stop();
+    CHECK(get(L"io.github.example.one", L"1.0.0", stopped.get_token()).failure == RegistryFailure::cancelled);
+    CHECK(profile.server.requests.empty());
+    std::stop_source during;
+    int pieces = 0;
+    profile.server.chunk = 16;
+    profile.server.afterPiece = [&] { ++pieces; during.request_stop(); };
+    result = get(L"io.github.example.one", L"1.0.0", during.get_token());
+    CHECK(!result.package && result.failure == RegistryFailure::cancelled);
+    CHECK(pieces == 1); // The transfer itself was stopped, not only what came after it.
+    CHECK(filesIn(profile.folder() / L"downloads") == 0 && filesIn(staging) == 0 && filesIn(plugins) == 0);
+    profile.server.afterPiece = nullptr;
+    profile.server.chunk = 64 * 1024;
+    profile.server.requests.clear();
+
+    auto other = bytes;
+    other.back() ^= 1;
+    profile.server.replies[url] = {other};
+    refused(RegistryFailure::refused, 1);
+    profile.server.replies[url] = {bytes};
+    profile.server.offline = true;
+    refused(RegistryFailure::network, 1);
+    profile.server.offline = false;
+
+    // The list says it receives nothing; the package declares that it receives the theme.
+    auto quiet = entry;
+    quiet.permissions = "[]";
+    publish(quiet);
+    refused(RegistryFailure::refused, 1);
+    // What cannot be used here is not fetched.
+    auto needing = entry;
+    needing.needs = "[\"teleport\"]";
+    publish(needing);
+    refused(RegistryFailure::incompatible, 0);
+    // The listed bytes, and they are no package.
+    const std::string junk = "no package";
+    auto broken = entry;
+    broken.size = std::to_string(junk.size());
+    broken.sha256 = '"' + winrt::to_string(update::sha256Hex(junk)) + '"';
+    publish(broken);
+    profile.server.replies[url] = {junk};
+    refused(RegistryFailure::unreadable, 1);
+
+    // A kept list whose key has since been revoked gives nothing, so no update is offered or fetched from it.
+    Profile revoked(root, "revoked-copy", keys);
+    const auto old = indexOf(5, {entry.json()});
+    CHECK(revoked.take(old, keys.previous).index.has_value());
+    CHECK(revoked.take(indexOf(6, {entry.json()}, ",\"revokedKeyIds\":[\"previous\"]"), keys.current).index.has_value());
+    // Numbered higher than all that was seen, so that only the revocation stands against it.
+    const auto forged = indexOf(7, {entry.json()});
+    spill(revoked.folder() / L"index.json", forged);
+    spill(revoked.folder() / L"index.json.sig", signatureFile(forged, {&keys.previous}));
+    revoked.server.requests.clear();
+    CHECK(!loadPluginRegistry(revoked.environment).index);
+    const auto from = getRegistryPackage(revoked.environment, L"io.github.example.one", L"1.0.0",
+        revoked.data / L"plugins", revoked.data / L"plugin-staging");
+    CHECK(!from.package && from.failure == RegistryFailure::refused && revoked.server.requests.empty());
+}
+
 void questions(const fs::path& root, const Keys& keys) {
     Profile profile(root, "questions", keys);
     Entry one;
@@ -710,6 +925,11 @@ void questions(const fs::path& root, const Keys& keys) {
     CHECK(status.availability == RegistryAvailability::notInstalled && status.version == &plain.versions[0]);
     CHECK(registryPluginStatus(plain, L"1.0.0", host).availability == RegistryAvailability::current);
     CHECK(registryPluginStatus(plain, L"1.2.0", host).availability == RegistryAvailability::current);
+    // Newer than anything listed is told apart from the same: nothing is offered either way.
+    CHECK(registryPluginStatus(plain, L"1.2.0", host).installedNewer);
+    CHECK(!registryPluginStatus(plain, L"1.2.0", host).version);
+    for (const auto* installed : {L"1.0.0", L"0.9.0", L"", L"unreadable"})
+        CHECK(!registryPluginStatus(plain, installed, host).installedNewer);
     CHECK(registryPluginStatus(plain, L"0.9.0", host).availability == RegistryAvailability::updateAvailable);
     CHECK(registryPluginStatus(plain, L"unreadable", host).availability == RegistryAvailability::updateAvailable);
     // The newest one needs a newer host: the older one is offered, with the reason.
@@ -727,6 +947,25 @@ void questions(const fs::path& root, const Keys& keys) {
     CHECK(status.reason.find(L"teleport") != std::wstring::npos);
     CHECK(registryPluginStatus(index.plugins[2], L"0.5.0", host).availability == RegistryAvailability::unsupported);
     CHECK(registryPluginStatus(index.plugins[2], L"1.0.0", host).availability == RegistryAvailability::current);
+    CHECK(registryPluginStatus(index.plugins[2], L"2.0.0", host).installedNewer);
+
+    // The name that was typed comes first, then names that begin with it, then the rest; else the list's order.
+    RegistryIndex named;
+    for (const auto* name : {L"Daily Weather", L"Weather Map", L"Calendar", L"Sky", L"weather", L"Weather Now"}) {
+        RegistryPlugin plugin;
+        plugin.name = name;
+        plugin.tags = {L"weather"};
+        named.plugins.push_back(plugin);
+    }
+    const auto order = [&](const wchar_t* text) {
+        std::wstring names;
+        for (const auto* plugin : searchPluginRegistry(named, text)) names += plugin->name + L'|';
+        return names;
+    };
+    CHECK(order(L"Weather") == L"weather|Weather Map|Weather Now|Daily Weather|Calendar|Sky|");
+    CHECK(order(L"  weather ") == L"weather|Weather Map|Weather Now|Daily Weather|Calendar|Sky|");
+    CHECK(order(L"weather map") == L"Weather Map|");
+    CHECK(order(L"") == L"Daily Weather|Weather Map|Calendar|Sky|weather|Weather Now|");
 }
 
 // The rules that the script and the application share.
@@ -786,6 +1025,9 @@ std::string reply(const std::string& status, const std::string& headers, const s
     return "HTTP/1.1 " + status + "\r\n" + headers + "Content-Length: " + std::to_string(body.size()) +
         "\r\nConnection: close\r\n\r\n" + body;
 }
+// What "/drip" sent before the other end went away, of dripBytes.
+constexpr int dripBytes = 2000;
+std::atomic<int> dripped{};
 void serve(SOCKET listener, std::map<std::string, std::string> pages) {
     for (;;) {
         const SOCKET client = accept(listener, nullptr, nullptr);
@@ -799,8 +1041,18 @@ void serve(SOCKET listener, std::map<std::string, std::string> pages) {
         }
         const auto path = request.substr(4, request.find(' ', 4) - 4);
         const auto found = pages.find(path);
-        const auto response = found == pages.end() ? reply("404 Not Found", "", "") : found->second;
-        send(client, response.data(), static_cast<int>(response.size()), 0);
+        if (path == "/drip") {
+            const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(dripBytes) +
+                "\r\nConnection: close\r\n\r\n";
+            send(client, head.data(), static_cast<int>(head.size()), 0);
+            while (dripped < dripBytes && send(client, "x", 1, 0) == 1) {
+                ++dripped;
+                Sleep(20);
+            }
+        } else {
+            const auto response = found == pages.end() ? reply("404 Not Found", "", "") : found->second;
+            send(client, response.data(), static_cast<int>(response.size()), 0);
+        }
         shutdown(client, SD_SEND);
         closesocket(client);
     }
@@ -883,8 +1135,18 @@ void redirects(const fs::path& root, const Keys& keys) {
     load = refreshPluginRegistry(profile.environment);
     CHECK(!load.index && lists.last == HttpFailure::redirect);
 
+    // The limit is looked at as pieces arrive, so a server that keeps each wait short does not hold on.
+    auto slow = listed(std::string(dripBytes, 'x'));
+    packages.paths[slow.packageUrl] = L"/drip";
+    int asked = 0;
+    profile.environment.clock = [&]() -> ULONGLONG { return asked++ ? 1'000'000'000ull : 0ull; };
+    const auto dripping = downloadRegistryPackage(profile.environment, slow);
+    CHECK(dripping.file.empty() && dripping.failure == RegistryFailure::network);
+
     closesocket(listener);
     server.join();
+    // Given up long before the server was through.
+    CHECK(dripped > 0 && dripped < dripBytes);
     WSACleanup();
 }
 }
@@ -909,6 +1171,9 @@ int wmain(int argc, wchar_t** argv) {
     keptCopy(root, keys);
     downloads(root, keys);
     openedPackage(root, keys);
+    reasons(root, keys);
+    timeLimits(root, keys);
+    gotten(root, keys);
     questions(root, keys);
     sharedRules(source);
     redirects(root, keys);
