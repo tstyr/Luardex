@@ -295,6 +295,9 @@ void checkReasons() {
         "an author's reason lost its words");
     require(describePluginReason(L"unsupported apiVersion") == L"この版の Luardex に対応していません。",
         "a plugin for another version is not the author's mistake");
+    require(describePluginReason(L"plugin.json がありません。") == L"plugin.json がありません。" &&
+        describePluginReason(L"invalid panel view: unknown view type: 表") ==
+            L"プラグインに誤りがあります（invalid panel view: unknown view type: 表）", "words of the plugin's own decided the language");
 }
 void checkFailures(const Fixture& fixture) {
     checkReasons();
@@ -345,6 +348,7 @@ void checkFailures(const Fixture& fixture) {
         PluginProcess plugin(fixture.make("flood"), quick());
         require(plugin.start() && plugin.sendAction(L"go"), "flood start");
         require(eventually([&] { return !plugin.running(); }) && !plugin.error().empty(), "a flood is ended");
+        explained(plugin, L"送る量が多すぎるため止めました。", "flood");
     }
     {
         PluginProcess plugin(fixture.make("deaf"), quick());
@@ -354,6 +358,7 @@ void checkFailures(const Fixture& fixture) {
         const ULONGLONG before = ticks();
         for (int i = 0; i < 200 && plugin.sendEvent(L"window.changed", data); ++i) {}
         require(ticks() - before < 5000 && !plugin.error().empty(), "writing to a plugin that stopped reading");
+        explained(plugin, L"受け取りが追いつかないため止めました。", "deaf");
     }
     {
         PluginProcess plugin(fixture.make("ignore-shutdown"), quick());
@@ -1052,6 +1057,8 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
             "manager: one status per id, in the enabled order");
         require(!find(L"test.manager.crash")->error.empty() && !find(L"test.manager.absent")->error.empty(),
             "manager: a failure has a reason");
+        require(describePluginReason(find(L"test.manager.absent")->error) == L"使えるプラグインのフォルダーが見つかりません。",
+            "manager: a missing plugin is explained");
         const auto shows = [&](std::wstring_view id, std::wstring_view text) {
             const auto status = find(id);
             return status && status->items.size() == 1 && status->items[0].text == text;
@@ -1603,6 +1610,8 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
     const auto unknown = parsePluginManifest(
         "{\"manifestVersion\":1,\"apiVersion\":0,\"name\":\"T\",\"version\":\"1.0.0\",\"id\":\"test.plugin.one\","
         "\"entry\":\"plugin.exe\",\"contributes\":[\"hologram\"]}", folder);
+    require(!unknown.manifest && describePluginReason(unknown.error).starts_with(L"新しい版の Luardex が必要な可能性があります（"),
+        "a value of a newer version is not the author's mistake");
     require(!unknown.manifest && unknown.error.find(L"newer Luardex") != std::wstring::npos,
         "a value this build does not know says so");
 
