@@ -1,8 +1,10 @@
 #include "app/lifetime.h"
+#include "core/background.h"
 
 #include <shellapi.h>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <type_traits>
 
@@ -16,6 +18,7 @@ void require(bool condition,const char* message) {
 
 std::string released;
 struct Recorder {
+    static void endThreads(int result){released+=result==1?"threads ":"threads-of-another-result ";}
     static void stopGraphics(ULONG_PTR){released+="graphics ";}
     static void closeHandle(HANDLE){released+="mutex ";}
     static void leaveApartment(){released+="apartment ";}
@@ -44,12 +47,12 @@ std::string startAndFail(int failAt) {
 }
 
 void releaseOrder() {
-    require(startAndFail(0)=="handled ","nothing was acquired, so nothing may be released");
-    require(startAndFail(1)=="handled apartment ","only the apartment was acquired");
-    require(startAndFail(2)=="handled mutex apartment ","the mutex must be closed before the apartment is left");
-    require(startAndFail(3)=="app handled graphics mutex apartment ",
+    require(startAndFail(0)=="handled threads ","nothing was acquired, so nothing may be released");
+    require(startAndFail(1)=="handled threads apartment ","only the apartment was acquired");
+    require(startAndFail(2)=="handled threads mutex apartment ","the mutex must be closed before the apartment is left");
+    require(startAndFail(3)=="app handled threads graphics mutex apartment ",
         "App goes first, and the error is handled while the apartment still exists");
-    require(startAndFail(4)=="app graphics mutex apartment ","wrong order on a normal exit");
+    require(startAndFail(4)=="app threads graphics mutex apartment ","wrong order on a normal exit");
 }
 
 // A stand-in for a running instance. It holds the mutex, owns a hidden window and keeps working for a while
@@ -149,21 +152,70 @@ void exitWait() {
 }
 
 namespace {
-// The priority a program started by this one begins with.
-DWORD childPriority() {
+// What a program started by this one ends with.
+DWORD childResult(const std::wstring& arguments) {
     wchar_t self[32768]{};
     GetModuleFileNameW(nullptr,self,32768);
-    auto command=L"\""+std::wstring(self)+L"\" own-priority";
+    auto command=L"\""+std::wstring(self)+L"\" "+arguments;
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION child{};
     require(CreateProcessW(self,command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)!=FALSE,
         "the child did not start");
-    DWORD priority{};
-    require(WaitForSingleObject(child.hProcess,10000)==WAIT_OBJECT_0&&GetExitCodeProcess(child.hProcess,&priority),
+    DWORD result{};
+    require(WaitForSingleObject(child.hProcess,10000)==WAIT_OBJECT_0&&GetExitCodeProcess(child.hProcess,&result),
         "the child did not end");
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
-    return priority;
+    return result;
+}
+// The priority it begins with.
+DWORD childPriority() {return childResult(L"own-priority");}
+
+// Ends as wWinMain does, with 7. Its static object ends the process with 99, so the result tells whether static
+// objects were destroyed.
+DWORD endLimit=200;
+struct EndPlatform : Recorder {
+    static void endThreads(int result){dx::endAroundBackground(result,endLimit,[]{});}
+};
+int endWith(const std::wstring& thread) {
+    if(thread==L"short")endLimit=8000; // It ends in time even on a busy PC.
+    static const struct Last{~Last(){TerminateProcess(GetCurrentProcess(),99);}} last;
+    dx::StartupResources<EndPlatform> resources;
+    resources.graphics=1;
+    if(thread==L"stuck")require(dx::runInBackground(L"stuck",[]{Sleep(INFINITE);}),"the thread did not start");
+    if(thread==L"short")require(dx::runInBackground(L"short",[]{Sleep(20);}),"the thread did not start");
+    if(thread==L"abandoned"){
+        std::jthread late([]{Sleep(INFINITE);});
+        dx::abandon(late);
+    }
+    return resources.result=7;
+}
+void backgroundThreads() {
+    const HANDLE go=CreateEventW(nullptr,TRUE,FALSE,nullptr);
+    require(go!=nullptr,"no event");
+    require(dx::backgroundEnded(0),"nothing was started, and something is running");
+    const std::shared_ptr<int> held=std::make_shared<int>(1); // Captured as a const member, which cannot be moved from.
+    require(dx::runInBackground(L"held",[held,go]{WaitForSingleObject(go,INFINITE);})&&
+        dx::runInBackground(L"other",[go]{WaitForSingleObject(go,INFINITE);}),"the threads did not start");
+    require(dx::runningInBackground()==L"held, other","the running threads were not named");
+    const auto began=GetTickCount64();
+    require(!dx::backgroundEnded(100)&&GetTickCount64()-began>=80,"a running thread was not waited for");
+    SetEvent(go);
+    require(dx::backgroundEnded(10000)&&dx::runningInBackground().empty(),"a thread that ended still counts");
+    require(held.use_count()==1,"a thread counts as ended before it let go of what it holds");
+    CloseHandle(go);
+    // As when Windows gives no more threads: the caller is told, and nothing is left to wait for.
+    struct Unstartable {
+        Unstartable()=default;
+        Unstartable(const Unstartable&){throw 1;}
+        void operator()(){}
+    };
+    require(!dx::runInBackground(L"none",Unstartable{})&&dx::runningInBackground().empty(),
+        "a thread that could not start was reported as started");
+    require(dx::backgroundEnded(0),"a thread that never started is waited for");
+    require(childResult(L"end none")==99&&childResult(L"end short")==99,"an ordinary end left static objects behind");
+    require(childResult(L"end stuck")==7,"static objects were destroyed under a running thread, or the result changed");
+    require(childResult(L"end abandoned")==7,"static objects were destroyed under an abandoned thread");
 }
 void startPriority() {
     const auto process=GetCurrentProcess();
@@ -196,6 +248,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     if(command==L"release")releaseOrder();
     else if(command==L"exit")exitWait();
     else if(command==L"priority")startPriority();
+    else if(command==L"background")backgroundThreads();
+    else if(command==L"end"&&argc==3)return endWith(argv[2]);
     else if(command==L"own-priority")return static_cast<int>(GetPriorityClass(GetCurrentProcess()));
     else return 2;
     return 0;
