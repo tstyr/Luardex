@@ -15,6 +15,7 @@
 #include "core/storage.h"
 #include <windows.h>
 #include <wincrypt.h>
+#include <algorithm>
 #include <cstdio>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -82,6 +83,11 @@ int manifest(const std::vector<std::wstring>& a) {
 int listKeys() {
     const auto keys = productionKeys();
     if (keys.empty()) return fail(L"no production signing key is built in (src/update/trusted_keys.h)");
+    // Releases are signed with the newest key. An earlier one cannot revoke it, so one signed with that would look
+    // right and leave the leaked key trusted wherever it still is.
+    if (std::max_element(keys.begin(), keys.end(), [](const PublicKey& a, const PublicKey& b) {
+            return a.generation < b.generation; })->retired())
+        return fail(L"the newest signing key is retired: add one of a later generation (src/update/trusted_keys.h)");
     for (const auto& key : keys) {
         if (key.retired()) continue; // Nothing is signed with it any more.
         std::array<std::uint8_t, 64> point{};
