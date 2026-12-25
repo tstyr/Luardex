@@ -603,7 +603,8 @@ if(BUILD_TESTING)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
       LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin
-      LuardexFileSearchPlugin)
+      LuardexFileSearchPlugin
+      LuardexNotesPlugin LuardexTodoPlugin LuardexGitHubPlugin)
     list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
     add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()
@@ -622,6 +623,23 @@ if(BUILD_TESTING)
   add_test(NAME file-search-logic COMMAND FileSearchScenario logic)
   add_test(NAME file-search-backends COMMAND FileSearchScenario backends)
   set_tests_properties(file-search-logic file-search-backends PROPERTIES TIMEOUT 60)
+
+  # The notes, to-do and GitHub samples: their files, their widgets, and when GitHub would be asked. Nothing
+  # goes to the network.
+  add_executable(DeskSampleScenario tests/DeskSampleScenario.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_protocol.cpp)
+  target_compile_features(DeskSampleScenario PRIVATE cxx_std_20)
+  target_compile_definitions(DeskSampleScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(DeskSampleScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET DeskSampleScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(DeskSampleScenario PRIVATE windowsapp user32)
+  target_include_directories(DeskSampleScenario PRIVATE sdk/cpp)
+  luardex_use_precompiled(DeskSampleScenario)
+  foreach(part notes todo github github-end)
+    add_test(NAME desk-sample-${part} COMMAND DeskSampleScenario ${part}
+      "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}")
+    set_tests_properties(desk-sample-${part} PROPERTIES TIMEOUT 60)
+  endforeach()
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.

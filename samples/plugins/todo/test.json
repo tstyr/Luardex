@@ -1,0 +1,27 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"やること\" opens todo"},
+    {"do": "widget", "id": "list", "contains": ["field list.add \"加える\" \"\"", "何もありません"], "lacks": "list list.items"},
+    {"do": "use", "widget": "list", "id": "list.add", "text": "synthetic task one", "redraw": true},
+    {"do": "widget", "id": "list", "contains": ["entry i1 \"synthetic task one\"", "button list.done \"完了\" disabled", "field list.add \"加える\" \"\""], "changes": true},
+    {"do": "use", "widget": "list", "id": "list.add", "text": "synthetic task two", "redraw": true},
+    {"do": "widget", "id": "list", "contains": "entry i2 \"synthetic task two\""},
+    {"do": "use", "widget": "list", "id": "list.items", "item": "i2", "redraw": true},
+    {"do": "widget", "id": "list", "contains": ["button list.done \"完了\"", "chosen"], "changes": true},
+    {"do": "use", "widget": "list", "id": "list.up", "redraw": true},
+    {"do": "widget", "id": "list", "changes": true},
+    {"do": "use", "widget": "list", "id": "list.done", "redraw": true},
+    {"do": "widget", "id": "list", "contains": ["button list.done \"戻す\"", "残り 1 件"], "changes": true},
+    {"do": "widget", "id": "list2", "lacks": "synthetic"},
+    {"do": "use", "widget": "list", "id": "list.hide", "value": true, "redraw": true},
+    {"do": "widget", "id": "list", "contains": "entry i1", "lacks": "entry i2", "changes": true},
+    {"do": "panel", "id": "todo", "contains": ["entry i1 \"synthetic task one\"", "field list2.add"], "lacks": "entry i2"},
+    {"do": "use", "panel": "todo", "id": "list.items", "item": "i1", "redraw": true},
+    {"do": "panel", "id": "todo", "changes": true},
+    {"do": "use", "panel": "todo", "id": "list.remove", "redraw": true},
+    {"do": "panel", "id": "todo", "lacks": "synthetic task", "changes": true},
+    {"do": "close-panel", "id": "todo"},
+    {"do": "hide-widget", "id": "list"},
+    {"do": "hide-widget", "id": "list2"}
+  ]
+}

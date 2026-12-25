@@ -1,6 +1,6 @@
 # 公式サンプル
 
-本体の描く部品だけで作ったプラグインです。外部サービスと API キーは使いません。
+本体の描く部品だけで作ったプラグインです。API キーは使いません。外部サービスと通信するのは `github` だけです。
 
 | フォルダー | 内容 | 表示先 | 定期処理 |
 | --- | --- | --- | --- |
@@ -12,6 +12,9 @@
 | [hydration](hydration/main.cpp) | 飲んだ水の数。slider、button、progress の例 | ウィジェット | なし |
 | [pc-status](pc-status/main.cpp) | ディスクの空き、電源、ネットワーク。本体の通知（`events:power`、`events:network`）を受け取る例 | ウィジェット | ディスクだけ。表示中だけ 30 秒ごと |
 | [file-search](file-search/main.cpp) | 名前の一部でファイルを探し、「フォルダーで表示」か「開く」 | トップバー、パネル、ウィジェット | ウィジェットで検索が終わるのを待つ間だけ 1 秒ごと |
+| [notes](notes/README.md) | 2 枚のメモ。打つのが止まると保存する | トップバー、パネル、ウィジェット | なし |
+| [todo](todo/README.md) | 2 つのやること一覧。加える、完了、並べ替え、消す | 同上 | なし |
+| [github](github/README.md) | 設定した公開リポジトリのスター、Issue と PR、リリース、`main` の CI | 同上 | パネルかウィジェットの表示中だけ。15 分に 1 回 |
 
 `hello` と `counter` は、通信層の確認に使う最小の例です。
 
@@ -39,11 +42,15 @@ cmake --install build --config Release --prefix dist
 
 `file-search` にも `test.json` があり、検索を実行しない操作だけを確かめます。
 
+`notes`、`todo`、`github` にも `test.json` があります。`github` は通信しない操作だけです。
+
 ## 利用者の情報
 
 `media-control` は、再生中の曲名と演者を Windows から直接読みます。manifest の `permissions` は本体が渡す情報だけを制限するため、この読み取りは有効化の確認画面に出ません。プラグインは利用者の権限で動くので、信頼できるものだけを有効にしてください。
 
 `file-search` は、`permissions` が空のまま、Everything か Windows Search からこの PC のファイル名、場所、大きさ、更新日時を読みます。この読み取りも確認画面に出ません。
+
+`notes` と `todo` は、書いた内容を `plugin-data` のフォルダーに暗号化せずに保存します。`github` は、設定したリポジトリ名を `api.github.com` に送ります。どれも `permissions` は空で、確認画面には出ません。保存先と消し方は各フォルダーの README にあります。
 
 ## 制約
 
