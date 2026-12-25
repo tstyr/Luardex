@@ -128,6 +128,10 @@ std::string indexOf(unsigned long long sequence, const std::vector<std::string>&
     return result + "]}";
 }
 
+// What the reader noted. The application writes it to its log; the test must not write to the user's.
+std::vector<std::wstring> reports;
+void report(std::wstring_view what) { reports.emplace_back(what); }
+
 struct Profile {
     fs::path data;
     Server server;
@@ -137,6 +141,7 @@ struct Profile {
         environment.keys = keys.trusted;
         environment.index = &server;
         environment.packages = &server;
+        environment.report = &report;
     }
     fs::path folder() const { return data / L"plugin-registry"; }
     RegistryLoad take(const std::string& index, const SigningKey& key) {
@@ -208,6 +213,9 @@ void signatures(const fs::path& root, const Keys& keys) {
         {newer, "{}"},
         {newer, "{\"signatures\":[]}"},
         {newer, "{\"signatures\":[{\"keyId\":\"current\",\"algorithm\":\"none\",\"signature\":\"\"}]}"},
+        // The signature is looked at first: what is not signed is not read at all.
+        {"{\"registryVersion\":", signature},
+        {"not a list", signatureFile("not a list", {&keys.stranger})},
     };
     for (const auto& [index, file] : refused) {
         profile.server.publish(index, file);
@@ -284,6 +292,84 @@ void replayAndRevocation(const fs::path& root, const Keys& keys) {
     CHECK(reverse.take(indexOf(2, {Entry{}.json()}), keys.current).index.has_value());
 }
 
+// A leaked key can sign a list whose number no later list reaches. The list that revokes it still gets in.
+void revocationAfterALeak(const fs::path& root, const Keys& keys) {
+    constexpr unsigned long long most = 9007199254740991ull;
+    const std::string revoke = ",\"revokedKeyIds\":[\"previous\"]";
+    const auto older = [](const RegistryLoad& load) {
+        return !load.index && load.error.find(L"古い") != std::wstring::npos;
+    };
+    Profile profile(root, "leaked", keys);
+    CHECK(profile.take(indexOf(most, {Entry{}.json()}), keys.previous).index.has_value());
+    auto load = profile.take(indexOf(5, {Entry{}.json()}, revoke), keys.current);
+    CHECK(load.index && load.index->sequence == 5 && load.error.empty());
+    CHECK(loadPluginRegistry(profile.environment).index.has_value());
+    load = profile.take(indexOf(most, {Entry{}.json()}), keys.previous);
+    CHECK(!load.index && load.error.find(L"署名") != std::wstring::npos);
+    // The revocation is known now, so it does not open the door to older lists again.
+    CHECK(older(profile.take(indexOf(4, {Entry{}.json()}, revoke), keys.current)));
+    CHECK(profile.take(indexOf(5, {Entry{}.json()}, revoke), keys.current).index.has_value());
+    CHECK(profile.take(indexOf(6, {Entry{}.json()}, revoke), keys.current).index.has_value());
+    CHECK(older(profile.take(indexOf(5, {Entry{}.json()}, revoke), keys.current)));
+
+    // Without a revocation the newer key is held to the number too.
+    Profile plain(root, "leaked-plain", keys);
+    CHECK(plain.take(indexOf(most, {Entry{}.json()}), keys.previous).index.has_value());
+    CHECK(older(plain.take(indexOf(5, {Entry{}.json()}), keys.current)));
+    CHECK(older(plain.take(indexOf(5, {Entry{}.json()}, ",\"revokedKeyIds\":[\"unknown\",\"current\"]"),
+        keys.current)));
+
+    // The earlier key cannot revoke the newer one, nor forget a number that way.
+    Profile earlier(root, "leaked-earlier", keys);
+    CHECK(earlier.take(indexOf(100, {Entry{}.json()}), keys.current).index.has_value());
+    CHECK(older(earlier.take(indexOf(50, {Entry{}.json()}, ",\"revokedKeyIds\":[\"current\"]"), keys.previous)));
+    CHECK(older(earlier.take(indexOf(50, {Entry{}.json()}, revoke), keys.previous)));
+    CHECK(slurp(earlier.folder() / L"trust.state").find("revoked") == std::string::npos);
+    CHECK(earlier.take(indexOf(101, {Entry{}.json()}), keys.current).index.has_value());
+}
+
+RegistryVersion listed(const std::string& bytes);
+// What cannot be saved is noted, with no address and no path in the note.
+void unsaved(const fs::path& root, const Keys& keys) {
+    const auto index = indexOf(1, {Entry{}.json()});
+    const auto noted = [](const wchar_t* what) {
+        bool found = false;
+        for (const auto& line : reports) {
+            CHECK(line.find(L"://") == std::wstring::npos && line.find(L'\\') == std::wstring::npos &&
+                line.find(L'/') == std::wstring::npos);
+            found = found || line.starts_with(what);
+        }
+        reports.clear();
+        return found;
+    };
+    reports.clear();
+    // A file where the folder should be: the record cannot be kept, so the list is not used.
+    Profile blocked(root, "blocked", keys);
+    spill(blocked.folder(), "x");
+    auto load = blocked.take(index, keys.current);
+    CHECK(!load.index && load.error.find(L"保存できない") != std::wstring::npos);
+    CHECK(noted(L"Plugin registry "));
+
+    Profile etag(root, "no-etag", keys);
+    fs::create_directories(etag.folder() / L"index.etag" / L"in-the-way");
+    etag.server.publish(index, signatureFile(index, {&keys.current}), L"\"v1\"");
+    CHECK(refreshPluginRegistry(etag.environment).index.has_value());
+    CHECK(noted(L"Plugin registry ETag not saved (error "));
+
+    Profile cache(root, "no-cache", keys);
+    fs::create_directories(cache.folder() / L"index.json" / L"in-the-way");
+    CHECK(cache.take(index, keys.current).index.has_value());
+    CHECK(noted(L"Plugin registry cache not saved (error "));
+
+    Profile downloads(root, "no-downloads", keys);
+    fs::create_directories(downloads.folder());
+    spill(downloads.folder() / L"downloads", "x");
+    const auto version = listed("the package");
+    downloads.server.replies[version.packageUrl] = {"the package"};
+    CHECK(downloadRegistryPackage(downloads.environment, version).file.empty());
+    CHECK(noted(L"Plugin registry "));
+}
+
 void brokenLists(const fs::path& root, const Keys& keys) {
     Profile profile(root, "broken", keys);
     const std::string head = "{\"registryVersion\":1,\"sequence\":5,\"generatedAt\":\"2026-04-01T00:00:00Z\",";
@@ -346,6 +432,14 @@ void badEntries(const fs::path& root, const Keys& keys) {
     bad([](Entry& e) { e.homepage = "\"http://example.com\""; });
     bad([](Entry& e) { e.homepage = "\"javascript:alert(1)\""; });
     bad([](Entry& e) { e.homepage = "\"https://github.com@example.com/\""; });
+    bad([](Entry& e) { e.name = "\"a\\u061cb\""; });
+    bad([](Entry& e) { e.name = "\"a\\u200bb\""; });
+    bad([](Entry& e) { e.name = "\"a\\u200db\""; });
+    bad([](Entry& e) { e.name = "\"a\\u2060b\""; });
+    bad([](Entry& e) { e.name = "\"a\\ufeffb\""; });
+    bad([](Entry& e) { e.name = "\"a\\ud800b\""; });
+    bad([](Entry& e) { e.name = "\"a\\udc00\""; });
+    bad([](Entry& e) { e.name = "\"a\\ud800\""; });
     bad([](Entry& e) { e.license = ""; });
     bad([](Entry& e) { e.version = "\"1.0\""; });
     bad([](Entry& e) { e.minHostVersion = "\"new\""; });
@@ -651,6 +745,19 @@ void sharedRules(const fs::path& source) {
     }
     CHECK(checked > 20);
 
+    std::istringstream homepages(slurp(source / L"tests/registry/homepages.txt"));
+    checked = 0;
+    while (std::getline(homepages, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const bool ok = line.starts_with("ok ");
+        const std::wstring url{winrt::to_hstring(line.substr(3))};
+        if (pluginRegistryHomepageUrl(url) != ok) std::printf("homepage: %s\n", line.c_str());
+        CHECK(pluginRegistryHomepageUrl(url) == ok);
+        ++checked;
+    }
+    CHECK(checked > 20);
+
     using namespace winrt::Windows::Data::Json;
     const auto schema = slurp(source / L"registry/schemas/plugin.schema.json");
     JsonObject json{nullptr};
@@ -795,6 +902,8 @@ int wmain(int argc, wchar_t** argv) {
     fromTheScript(root, source, keys);
     signatures(root, keys);
     replayAndRevocation(root, keys);
+    revocationAfterALeak(root, keys);
+    unsaved(root, keys);
     brokenLists(root, keys);
     badEntries(root, keys);
     keptCopy(root, keys);

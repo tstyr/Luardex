@@ -27,11 +27,18 @@ bool cancelled(HANDLE cancel) { return cancel&&WaitForSingleObject(cancel,0)==WA
 struct Refused { const wchar_t* reason; };
 [[noreturn]] void refuse(const wchar_t* reason) { throw Refused{reason}; }
 
-// Control characters, and the marks that reorder text: a name must read as it is written.
+// Control characters, marks that reorder text or take no room, and halves of a surrogate pair: a name must read
+// as it is written. Build-Registry.ps1 refuses the same.
 bool printable(std::wstring_view text) {
-    return std::none_of(text.begin(),text.end(),[](wchar_t c){
-        return c<32||(c>=0x7f&&c<=0x9f)||(c>=0x2028&&c<=0x202e)||(c>=0x2066&&c<=0x2069)||c==0x200e||c==0x200f;
-    });
+    for(size_t at=0;at<text.size();++at){
+        const wchar_t c=text[at];
+        if(c>=0xd800&&c<=0xdfff){
+            if(c>0xdbff||at+1==text.size()||text[at+1]<0xdc00||text[at+1]>0xdfff)return false;
+            ++at;
+        }else if(c<32||(c>=0x7f&&c<=0x9f)||c==0x061c||(c>=0x200b&&c<=0x200f)||(c>=0x2028&&c<=0x202e)||
+            c==0x2060||(c>=0x2066&&c<=0x2069)||c==0xfeff)return false;
+    }
+    return true;
 }
 std::wstring textValue(const IJsonValue& value,size_t most,const wchar_t* reason) {
     if(value.ValueType()!=JsonValueType::String)refuse(reason);
@@ -85,22 +92,6 @@ std::optional<std::array<unsigned,4>> numbers(std::wstring_view text,int least,i
     if(parts<least||!digits)return std::nullopt;
     return result;
 }
-bool homepageUrl(std::wstring_view url) {
-    constexpr std::wstring_view scheme=L"https://";
-    if(!url.starts_with(scheme))return false;
-    const auto rest=url.substr(scheme.size());
-    const auto letter=[](wchar_t c){return (c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9');};
-    const auto slash=rest.find(L'/');
-    const auto host=rest.substr(0,slash);
-    // No user name and no port: either only serves to make one address look like another.
-    if(host.empty()||!letter(host.front())||!letter(host.back())||
-        !std::all_of(host.begin(),host.end(),[&](wchar_t c){return letter(c)||c==L'.'||c==L'-';}))return false;
-    if(slash==std::wstring_view::npos)return true;
-    const auto path=rest.substr(slash);
-    return std::all_of(path.begin(),path.end(),[&](wchar_t c){
-        return letter(c)||std::wstring_view(L"._~!$&'()*+,;=:@%/?#-").find(c)!=std::wstring_view::npos;
-    });
-}
 double wholeNumber(const JsonObject& json,const wchar_t* key,double most,const wchar_t* reason) {
     if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::Number)refuse(reason);
     const double value=json.GetNamedNumber(key);
@@ -146,7 +137,7 @@ RegistryPlugin readPlugin(const JsonObject& json) {
         result.tags.push_back(std::move(tag));
     }
     result.homepage=optionalText(json,L"homepage",200,L"ホームページの URL が正しくありません");
-    if(!result.homepage.empty()&&!homepageUrl(result.homepage))refuse(L"ホームページの URL が正しくありません");
+    if(!result.homepage.empty()&&!pluginRegistryHomepageUrl(result.homepage))refuse(L"ホームページの URL が正しくありません");
     result.license=requiredText(json,L"license",64,L"ライセンスが正しくありません");
     for(const auto& value:arrayOf(json,L"versions",static_cast<uint32_t>(pluginRegistryVersionLimit),
             L"版の一覧が正しくありません")){
@@ -209,6 +200,16 @@ std::optional<Parsed> parse(std::string_view bytes) {
 
 // ---- Trust
 
+// What failed and the code only: an address says what was asked for, and a path names the user.
+void note(const RegistryEnvironment& environment,std::wstring_view what,DWORD error) {
+    if(environment.report)environment.report(std::wstring(what)+L" (error "+std::to_wstring(error)+L")");
+}
+bool makeFolder(const RegistryEnvironment& environment,const fs::path& folder) {
+    std::error_code error;
+    fs::create_directories(folder,error);
+    if(error)note(environment,L"Plugin registry folder not made",static_cast<DWORD>(error.value()));
+    return !error;
+}
 struct Accepted {
     std::optional<RegistryIndex> index;
     std::wstring error;
@@ -227,16 +228,12 @@ Accepted accept(const RegistryEnvironment& environment,std::string_view bytes,st
     if(!parsed)return fail(L"一覧の形式が正しくないため使いません");
     const auto digest=update::sha256Hex(bytes);
     if(digest.empty())return fail(L"一覧を確かめられないため使いません");
-    // The list has no channels: the first slot is its record. An older list sent again, or a second one
-    // under the number of an accepted one, is refused.
+    // The list has no channels: the first slot is its record.
     auto& seen=record->highest[0];
-    if(parsed->index.sequence<seen.sequence||(parsed->index.sequence==seen.sequence&&digest!=seen.sha256))
-        return fail(L"確認済みより古い一覧のため使いません");
     bool changed=false;
-    if(parsed->index.sequence>seen.sequence){
-        seen={parsed->index.sequence,digest};
-        changed=true;
-    }
+    // Revocations are taken before the number is looked at. A leaked key may have signed a list with a number
+    // that no later list reaches, and the list that revokes that key has to get past it. For the same reason a
+    // revocation that is new here drops what was seen: that may have come from the revoked key.
     for(const auto& id:parsed->revokedKeyIds){
         const auto key=std::find_if(environment.keys.begin(),environment.keys.end(),
             [&](const update::PublicKey& each){return each.id==id;});
@@ -244,11 +241,25 @@ Accepted accept(const RegistryEnvironment& environment,std::string_view bytes,st
         if(key==environment.keys.end()||key->generation>=verification.generation)continue;
         if(std::find(record->revokedKeys.begin(),record->revokedKeys.end(),id)!=record->revokedKeys.end())continue;
         record->revokedKeys.push_back(id);
+        seen={};
+        changed=true;
+    }
+    // An older list sent again, or a second one under the number of an accepted one, is refused.
+    if(parsed->index.sequence<seen.sequence||(parsed->index.sequence==seen.sequence&&digest!=seen.sha256))
+        return fail(L"確認済みより古い一覧のため使いません");
+    if(parsed->index.sequence>seen.sequence){
+        seen={parsed->index.sequence,digest};
         changed=true;
     }
     // A list that cannot be remembered is not used, or an older one would be taken after it.
-    if(changed&&(!update::makeDirectories(folder)||!update::saveTrustState(recordFile,*record)))
-        return fail(L"一覧の確認の記録を保存できないため、一覧を使いません");
+    if(changed){
+        bool saved=makeFolder(environment,folder);
+        if(saved&&!update::saveTrustState(recordFile,*record)){
+            note(environment,L"Plugin registry record not saved",GetLastError());
+            saved=false;
+        }
+        if(!saved)return fail(L"一覧の確認の記録を保存できないため、一覧を使いません");
+    }
     return {std::move(parsed->index),{}};
 }
 
@@ -281,14 +292,15 @@ Cached readCache(const RegistryEnvironment& environment) {
 void writeCache(const RegistryEnvironment& environment,const std::string& bytes,const std::string& signature,
     const std::wstring& etag) {
     const auto folder=folderOf(environment);
-    if(!update::makeDirectories(folder))return;
+    if(!makeFolder(environment,folder))return;
     DeleteFileW((folder/L"index.etag").c_str());
     if(!atomicWrite(folder/L"index.json",bytes)||!atomicWrite(folder/L"index.json.sig",signature)){
-        log(L"Plugin registry cache not saved");
+        note(environment,L"Plugin registry cache not saved",GetLastError());
         return;
     }
-    if(!etag.empty())atomicWrite(folder/L"index.etag",
-        update::utf8(update::sha256Hex(bytes))+'\n'+update::utf8(etag));
+    if(!etag.empty()&&!atomicWrite(folder/L"index.etag",
+            update::utf8(update::sha256Hex(bytes))+'\n'+update::utf8(etag)))
+        note(environment,L"Plugin registry ETag not saved",GetLastError());
 }
 
 struct Fetched {
@@ -415,6 +427,23 @@ bool pluginRegistryPackageUrl(std::wstring_view url) {
         std::none_of(parts.begin(),parts.end(),[](std::wstring_view part){return part.empty()||part==L".";});
 }
 
+bool pluginRegistryHomepageUrl(std::wstring_view url) {
+    constexpr std::wstring_view scheme=L"https://";
+    if(url.size()>200||!url.starts_with(scheme))return false;
+    const auto rest=url.substr(scheme.size());
+    const auto letter=[](wchar_t c){return (c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9');};
+    const auto slash=rest.find(L'/');
+    const auto host=rest.substr(0,slash);
+    // No user name and no port: either only serves to make one address look like another.
+    if(host.empty()||!letter(host.front())||!letter(host.back())||
+        !std::all_of(host.begin(),host.end(),[&](wchar_t c){return letter(c)||c==L'.'||c==L'-';}))return false;
+    if(slash==std::wstring_view::npos)return true;
+    const auto path=rest.substr(slash);
+    return std::all_of(path.begin(),path.end(),[&](wchar_t c){
+        return letter(c)||std::wstring_view(L"._~!$&'()*+,;=:@%/?#-").find(c)!=std::wstring_view::npos;
+    });
+}
+
 RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,const RegistryVersion& version) {
     const auto fail=[](std::wstring error){return RegistryDownload{{},std::move(error)};};
     if(environment.keys.empty())return fail(notAvailable);
@@ -425,7 +454,7 @@ RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,
         return fail(L"一覧の項目が正しくないため、取得しません");
     if(cancelled(environment.cancel))return fail(cancelledText);
     const auto folder=folderOf(environment)/L"downloads";
-    if(!update::makeDirectories(folder))return fail(L"ダウンロード先を用意できません");
+    if(!makeFolder(environment,folder))return fail(L"ダウンロード先を用意できません");
     std::error_code ignored;
     for(fs::directory_iterator at(folder,ignored),end;!ignored&&at!=end;at.increment(ignored)){
         const auto extension=at->path().extension();
@@ -435,7 +464,10 @@ RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,
     RemoveUnlessKept partial{folder/(version.sha256+L".part")};
     const HANDLE file=CreateFileW(partial.path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,
         FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(file==INVALID_HANDLE_VALUE)return fail(L"ダウンロード先にファイルを作れません");
+    if(file==INVALID_HANDLE_VALUE){
+        note(environment,L"Plugin registry download not made",GetLastError());
+        return fail(L"ダウンロード先にファイルを作れません");
+    }
     unsigned long long received=0;
     bool larger=false;
     update::HttpResult result;

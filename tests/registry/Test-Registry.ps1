@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
-$builder = Join-Path $repo 'registry/Build-Registry.ps1'
+$realBuilder = Join-Path $repo 'registry/Build-Registry.ps1'
 $valid = Join-Path $PSScriptRoot 'valid'
 $shell = (Get-Process -Id $PID).Path
 $utf8 = New-Object Text.UTF8Encoding($false, $true)
@@ -48,8 +48,19 @@ function Build([string]$Source, [string]$Output, [string[]]$More = @()) {
 [IO.Directory]::CreateDirectory($Work) | Out-Null
 $Work = (Resolve-Path -LiteralPath $Work).Path
 
+# The builder reads the revoked keys next to it. The cases run a copy that has a list of its own, so that a key
+# revoked for real does not change what the examples build.
+$copy = New-Folder 'copy'
+Copy-Item -LiteralPath (Join-Path $repo 'registry/Build-Registry.ps1'), (Join-Path $repo 'registry/Registry.Common.ps1') `
+    -Destination $copy
+Copy-Item -LiteralPath (Join-Path $repo 'registry/schemas') -Destination $copy -Recurse
+$builder = Join-Path $copy 'Build-Registry.ps1'
+$revokedFile = Join-Path $copy 'revoked-keys.txt'
+function Set-Revoked([string[]]$Lines) { [IO.File]::WriteAllLines($revokedFile, $Lines, $utf8) }
+Set-Revoked '# none'
+
 # The entries of the repository have to pass at all times.
-$run = Invoke-Script $builder @('-CheckOnly')
+$run = Invoke-Script $realBuilder @('-CheckOnly')
 Check ($run.code -eq 0) "registry/plugins does not pass: $($run.output)"
 
 # The same input gives the same bytes, and they are the ones the application's test reads.
@@ -67,14 +78,29 @@ foreach ($file in Get-ChildItem -LiteralPath $valid) {
 $run = Build $crlf (Join-Path $out 'crlf.json')
 Check ($run.code -eq 0 -and (Get-Sha256 (Join-Path $out 'crlf.json')) -eq (Get-Sha256 (Join-Path $out 'index.json'))) `
     'line ends of the sources change the index'
-# Without -GeneratedAt the time is the sequence; revoked keys are written when given.
-$run = Invoke-Script $builder @('-Source', $valid, '-Output', (Join-Path $out 'timed.json'), '-Sequence', '1798761600',
-    '-RevokedKeyIds', 'registry-2027,registry-2028')
-$timed = [IO.File]::ReadAllText((Join-Path $out 'timed.json'), $utf8)
-Check ($run.code -eq 0 -and $timed.Contains('"generatedAt":"2027-01-01T00:00:00Z"') -and
-    $timed.Contains('"revokedKeyIds":["registry-2027","registry-2028"]')) 'generatedAt or revokedKeyIds is wrong'
-$run = Invoke-Builder @{ Source = $valid; CheckOnly = $true; RevokedKeyIds = 'registry-2027,registry-2027' }
-Check ($run.code -eq 1 -and $run.output.Contains('named twice')) 'a key revoked twice was taken'
+# Without -GeneratedAt the time is the sequence; the revoked keys of the file are written without being asked for.
+Set-Revoked '# two keys', '', 'registry-2027', '  registry-2028  '
+$timedArguments = @('-Source', $valid, '-Output', (Join-Path $out 'timed.json'), '-Sequence', '1798761600')
+foreach ($more in @(), @('-RevokedKeyIds', 'registry-2028,registry-2027')) {
+    $run = Invoke-Script $builder ($timedArguments + $more)
+    $timed = [IO.File]::ReadAllText((Join-Path $out 'timed.json'), $utf8)
+    Check ($run.code -eq 0 -and $timed.Contains('"generatedAt":"2027-01-01T00:00:00Z"') -and
+        $timed.Contains('"revokedKeyIds":["registry-2027","registry-2028"]')) 'generatedAt or revokedKeyIds is wrong'
+}
+foreach ($case in @('registry-2027', 'leaves out registry-2028'), @('', 'leaves out registry-2027'),
+        @('registry-2027,registry-2028,registry-2029', 'registry-2029 is not in')) {
+    $run = Invoke-Builder @{ Source = $valid; CheckOnly = $true; RevokedKeyIds = $case[0] }
+    Check ($run.code -eq 1 -and $run.output.Contains($case[1])) "revoked keys given as '$($case[0])' passed"
+}
+foreach ($case in @(@('registry-2027', 'registry-2027'), 'named twice'), @(@('Bad Key'), 'is not a key id')) {
+    Set-Revoked $case[0]
+    $run = Invoke-Builder @{ Source = $valid; CheckOnly = $true }
+    Check ($run.code -eq 1 -and $run.output.Contains($case[1])) "a wrong list of revoked keys passed: $($case[1])"
+}
+Remove-Item -LiteralPath $revokedFile
+$run = Invoke-Builder @{ Source = $valid; CheckOnly = $true }
+Check ($run.code -eq 1 -and $run.output.Contains('revoked-keys.txt: the file is missing')) 'a missing list passed'
+Set-Revoked '# none'
 $empty = New-Folder 'empty'
 $run = Build $empty (Join-Path $out 'empty.json')
 Check ($run.code -eq 0 -and [IO.File]::ReadAllText((Join-Path $out 'empty.json'), $utf8) -ceq
@@ -139,6 +165,21 @@ foreach ($case in $cases) {
     Check ($run.code -eq 1 -and $run.output.Contains($name) -and $run.output.Contains([string]$case[2]) -and
         !(Test-Path -LiteralPath $target)) "expected '$($case[2])', got exit $($run.code): $($run.output)"
 }
+# A key with a line end cannot forge a line of the output.
+$folder = New-Folder 'forged'
+[IO.File]::WriteAllText((Join-Path $folder $name), $notes.Replace('"license": "Apache-2.0"',
+    '"license": "Apache-2.0", "x\r\n::warning::forged\u202e": 1'), $utf8)
+$run = Invoke-Builder @{ Source = $folder; CheckOnly = $true }
+Check ($run.code -eq 1 -and $run.output.Contains('x\u000d\u000a::warning::forged\u202e is not a known key') -and
+    $run.output -cnotmatch '(?m)^::') "a key forged a line: $($run.output)"
+# Characters that hide or reorder text, and half of a surrogate pair.
+foreach ($escape in '\u061c', '\u200b', '\u200d', '\u200f', '\u2060', '\ufeff', '\ud800', '\udc00') {
+    $folder = New-Folder 'case'
+    [IO.File]::WriteAllText((Join-Path $folder $name), $notes.Replace('"license": "Apache-2.0"',
+        '"license": "Apache' + $escape + '"'), $utf8)
+    $run = Invoke-Builder @{ Source = $folder; CheckOnly = $true }
+    Check ($run.code -eq 1 -and $run.output.Contains('license has a control character')) "$escape was taken"
+}
 # Every problem of every file is listed at once; so is a file that does not belong there.
 $folder = New-Folder 'several'
 [IO.File]::WriteAllText((Join-Path $folder 'io.github.example.a.json'), '{}', $utf8)
@@ -168,30 +209,65 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), 
     if (!$line -or $line.StartsWith('#') -or $line.Length -gt 515) { continue }
     Check (($line.Substring(3) -cmatch $form) -eq $line.StartsWith('ok ')) "URL rule of the schema: $line"
 }
-# The page holds its own copy of the rule; its pattern is one that .NET reads the same way.
-$script = [IO.File]::ReadAllText((Join-Path $repo 'registry/site/app.js'), $utf8)
-$pattern = [regex]::Match($script, '(?s)function packageUrl\(value\) \{\s*const form = /(.*?)/;').Groups[1].Value.Replace('\/', '/')
-Check ($pattern.Length -gt 0 -and $script.Contains('!value.includes("..") &&') -and
-    $script.Contains('!value.split("/").includes(".")')) 'the rule of the page was not found'
-foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), $utf8)) {
+# The addresses of homepages, which the application and the page check with the same list.
+$checked = 0
+foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'homepages.txt'), $utf8)) {
     if (!$line -or $line.StartsWith('#')) { continue }
-    $url = $line.Substring(3)
-    $taken = $url.Length -le 512 -and $url -cmatch $pattern -and !$url.Contains('..') -and @($url.Split('/') | Where-Object { $_ -ceq '.' }).Count -eq 0
-    Check ($taken -eq $line.StartsWith('ok ')) "URL rule of the page: $line"
+    Check ((Test-HomepageUrl $line.Substring(3)) -eq $line.StartsWith('ok ')) "homepage rule: $line"
+    $checked++
 }
+Check ($checked -gt 20) 'the homepage examples were not read'
 
-# The page puts text of the list in as text only, loads nothing from elsewhere, and says what a listing is not.
+# The page. Text of the list goes in as text only, nothing is loaded from elsewhere, a link is made only for an
+# address that passed, and it says what a listing is not. Comments are taken out first, so that a check that was
+# commented out does not count.
 $site = Join-Path $repo 'registry/site'
-$page = [IO.File]::ReadAllText((Join-Path $site 'index.html'), $utf8)
-$code = [IO.File]::ReadAllText((Join-Path $site 'app.js'), $utf8)
+$page = [regex]::Replace([IO.File]::ReadAllText((Join-Path $site 'index.html'), $utf8), '(?s)<!--.*?-->', '')
+$code = [regex]::Replace([IO.File]::ReadAllText((Join-Path $site 'app.js'), $utf8), '(?m)^\s*//.*$|(?s)/\*.*?\*/', '')
 $style = [IO.File]::ReadAllText((Join-Path $site 'style.css'), $utf8)
-Check ($page.Contains('http-equiv="Content-Security-Policy"') -and $page.Contains("default-src 'none'")) 'no CSP'
+$policy = [regex]::Matches($page, '<meta http-equiv="Content-Security-Policy" content="([^"]*)">')
+Check ($policy.Count -eq 1 -and $policy[0].Groups[1].Value -ceq ("default-src 'none'; script-src 'self'; " +
+    "style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'")) 'the CSP is not the expected one'
+Check ($page.Contains('<meta name="referrer" content="no-referrer">')) 'the page sends a referrer'
 Check ($page -cnotmatch "unsafe-inline|unsafe-eval| style=|<style|\son[a-z]+=") 'the page has inline code or style'
 Check ($page -cnotmatch '(src|href)="(https?:)?//' -and $style -cnotmatch 'url\(|@import') `
     'the page loads from elsewhere'
 Check ($code -cnotmatch 'innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function|localStorage|cookie') `
     'the script writes markup, runs text or keeps data'
+Check ($code -cnotmatch 'setAttribute|\.src\b|\blocation\b|window\.open|createContextualFragment|DOMParser|setHTML') `
+    'the script has another way to an address or to markup'
 Check ($page.Contains('id="no-guarantee"')) 'the warning is missing'
+
+# Each address of the list passes its rule before it can become a link. The patterns are read the same way by
+# .NET, so the examples run against what the page holds.
+$rules = @(
+    @{ name = 'packageUrl'; file = 'urls.txt'
+        rest = 'return typeof value === "string" && value.length <= 512 && form.test(value) && !value.includes("..") && !value.split("/").includes(".") ? value : null;' },
+    @{ name = 'homepageUrl'; file = 'homepages.txt'
+        rest = 'return typeof value === "string" && value.length <= 200 && form.test(value) ? value : null;' })
+foreach ($rule in $rules) {
+    $found = [regex]::Match($code, '(?s)function ' + $rule.name + '\(value\) \{\s*const form = /(.*?)/;\s*(.*?)\s*\n\}')
+    Check ($found.Success -and ($found.Groups[2].Value -replace '\s+', ' ') -ceq $rule.rest) `
+        "the page does not apply the rule of $($rule.name)"
+    if (!$found.Success) { continue }
+    $pattern = $found.Groups[1].Value.Replace('\/', '/')
+    $most = if ($rule.name -ceq 'packageUrl') { 512 } else { 200 }
+    foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot $rule.file), $utf8)) {
+        if (!$line -or $line.StartsWith('#')) { continue }
+        $url = $line.Substring(3)
+        $taken = $url.Length -le $most -and $url -cmatch $pattern
+        if ($rule.name -ceq 'packageUrl') { $taken = $taken -and !$url.Contains('..') -and $url.Split('/') -cnotcontains '.' }
+        Check ($taken -eq $line.StartsWith('ok ')) "page, $($rule.name): $line"
+    }
+}
+Check ($code.Contains('const address = packageUrl(version.packageUrl);') -and
+    $code.Contains('const address = homepageUrl(plugin.homepage);') -and
+    [regex]::Matches($code, '\baddress\s*=[^=]').Count -eq 2) 'an address reaches a link without its rule'
+$links = [regex]::Matches($code, '(?<!function )\blink\(').Count
+Check ($links -eq 2 -and [regex]::Matches($code, '(?<!function )\blink\([^()]*, address\)').Count -eq $links) `
+    'a link is made with something else than a checked address'
+Check ([regex]::Matches($code, '\.href\b').Count -eq 1 -and $code.Contains('made.href = address;')) `
+    'a link address is set in another place'
 
 # The official samples become packages, and drafts that have to be completed by hand.
 if ($BuildDirectory) {

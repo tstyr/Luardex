@@ -126,3 +126,10 @@ function Get-Sha256([string]$Path) {
     try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose(); $stream.Dispose() }
 }
+
+# The rule for homepage addresses, the same as that of the page and the application; tests/registry/homepages.txt
+# has examples.
+function Test-HomepageUrl([string]$Url) {
+    return $Url.Length -le 200 -and
+        $Url -cmatch '\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?:/[A-Za-z0-9._~!$&''()*+,;=:@%/?#-]*)?\z'
+}

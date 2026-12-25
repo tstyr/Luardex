@@ -22,6 +22,7 @@ Windows 11 の実機と、実際の GitHub Pages・Releases に対しては確�
 ```text
 registry/plugins/<id>.json          一覧の元。1 プラグイン 1 ファイル
   └ registry/Build-Registry.ps1     検査して index.json を作る（同じ入力から同じバイト列）
+registry/revoked-keys.txt           失効させた鍵の ID。すべての一覧に入る
 registry/published/index.json       署名する一覧と index.json.sig（管理者が作ってコミットする）
   └ Plugin Registry ワークフロー    手動で GitHub Pages へ公開する
 https://tstyr.github.io/Luardex/    index.json、index.json.sig、一覧のページ
@@ -34,10 +35,13 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 - 信頼する鍵が 1 つもないビルドは、通信せずに「一覧はまだ使えません」という結果を返します。
 - 署名を確かめるまで中身を読みません。大きさ（一覧は 2 MiB、500 件まで）、署名、形式、`sequence` の順に確かめ、どれかで失敗した一覧は使いません。
-- `sequence` が前に受け付けた値より小さい一覧と、同じ値で内容の違う一覧は拒否します。受け付けた値と失効した鍵は `plugin-registry\trust.state` に保存し、保存できない一覧は使いません。記録が壊れている場合も使いません。
+- `sequence` が前に受け付けた値より小さい一覧と、同じ値で内容の違う一覧は拒否します。例外は、その PC にとって新しい失効を含む一覧です。署名を確かめたあと先に失効を記録し、受け付けた値を忘れてから比べます（忘れる値は、失効した鍵が署名した一覧のものかもしれないためです）。受け付けた値と失効した鍵は `plugin-registry\trust.state` に保存し、保存できない一覧は使いません。記録が壊れている場合も使いません。
 - 1 件の誤りは、その 1 件を外して理由ごとに数えます。知らないキーは読み飛ばします。同じ `id` が複数ある場合は、どれも外します。
 - 通信先は、一覧が `tstyr.github.io`、パッケージが `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` の HTTPS だけです。転送のたびに確かめます。
 - 取得した一覧は控えを残し、次からは ETag で確認します。何も受け取れない場合（接続できない、時間切れ、エラー応答など）は、控えをもう一度検証して、理由と一緒に返します。受け取った内容を信頼できない場合は、控えも返しません（控えは別に読めます）。
+- 一覧と署名は別々に取得します。公開の直後は、片方だけが新しく、署名が合わないことがあります。その場合は控えも返しません。時間をおいてもう一度取得します。
+- 通信の時間の上限は 1 回の待ちごとで、全体の上限はありません。取り消しも待ちの合間に効くため、すぐには止まりません。画面のスレッドで通信の終了を待たないでください。`downloadRegistryPackage` は始めに `downloads` を片付けるため、同時に 1 つだけ呼びます。
+- 控えや記録を保存できないときは、何が失敗したかとエラー番号をログに残します。URL とパスは書きません。
 - パッケージは `plugin-registry\downloads` の一時ファイルへ書きながら大きさを数え、一覧の大きさか SHA-256 と違えば消します。
 - 取得しただけでは導入しません。`openPluginPackage` で開いたあと、`registryPackageMismatch` で `id`、版、SHA-256、権限、表示先が一覧と同じことを確かめ、いつもの確認画面を通します。導入しても有効にはなりません。
 
@@ -61,7 +65,7 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 | `license` | 64 文字まで |
 | `versions` | 新しい順に 32 個まで |
 
-版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも制御文字（改行を含む）と、文字の並びを入れ替える記号は使えません。
+版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも、制御文字（改行を含む）、文字の並びを入れ替える記号、幅を持たない記号（U+061C、U+200B〜U+200F、U+2060、U+FEFF）、片割れのサロゲートは使えません。U+200D を使う結合した絵文字も使えません。
 
 `permissions` と `contributes` はパッケージの `plugin.json` と同じにします。違うパッケージは、本体が導入しません。
 
@@ -82,7 +86,10 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 ### GitHub Pages の有効化（最初の 1 回）
 
-リポジトリの Settings の Pages で、Source を「GitHub Actions」にします。`github-pages` の Environment は main からだけ使えるようにし、必要なら承認者を設定します。
+最初の公開の前に、次の 2 つを両方行います。
+
+1. リポジトリの Settings の Pages で、Source を「GitHub Actions」にします。
+2. Settings の Environments の `github-pages` で、配備できるブランチを main だけに制限します。ワークフローの条件はそのブランチのファイルで書き換えられるため、この設定が公開を main に限ります。必要なら承認者も設定します。
 
 ### 署名と公開
 
@@ -97,7 +104,9 @@ Remove-Item Env:\LUARDEX_REGISTRY_SIGNING_KEY
 ```
 
 1. `registry/published/` の 2 ファイルを Pull Request でマージします。`index.json` はバイト列に署名しているため、編集しないでください。
-2. Actions の「Plugin Registry」を main で手動実行します。署名ファイルがない場合と、`index.json` が今の項目から作ったものと違う場合は失敗します。署名が正しいかはこのジョブでは確かめません。公開後に本体で読めることを確かめてください。
+2. Actions の「Plugin Registry」を main で手動実行します。署名ファイルがない場合と、`index.json` が今の項目から作ったものと違う場合は失敗します。このジョブは、署名が正しいかと、`sequence` が前の公開より大きいかを確かめません。公開後に本体で読めることを確かめてください。
+
+公開済みの版の `sha256` や `packageUrl` を書き換えても、Pull Request の検査は見つけられません。項目の変更は差分を見て確かめてください。
 
 `sequence` は公開のたびに大きくします。下げると、前の一覧を受け付けた PC は拒否します。大きすぎる値を一度公開すると、その後も同じかそれより大きい値が必要です。
 
@@ -106,8 +115,11 @@ Remove-Item Env:\LUARDEX_REGISTRY_SIGNING_KEY
 ### 鍵の交換と失効
 
 1. 世代を 1 つ上げた新しい鍵を `registry_keys.h` に加えた版の本体を配布します。
-2. 一覧を新しい鍵で署名し、漏れた鍵や使わない鍵は `-RevokedKeyIds <古い鍵の ID>` で失効させます。失効できるのは、署名した鍵より前の世代の鍵だけです。
-3. 失効を受け取った PC は、以後その鍵を使いません。一覧を一度も取得し直していない PC には届きません。
+2. 漏れた鍵や使わない鍵の ID を `registry/revoked-keys.txt` に 1 行で書き、Pull Request でマージします。`Build-Registry.ps1` は常にこのファイルを読み、すべての一覧に `revokedKeyIds` を入れます（`-RevokedKeyIds` を指定する場合は、ファイルと同じ ID でなければエラーです）。
+3. 一覧を新しい鍵で署名して公開します。失効できるのは、署名した鍵より前の世代の鍵だけです。
+4. 失効を受け取った PC は、以後その鍵を使いません。一覧を一度も取得し直していない PC には届きません。
+
+**一度失効させた鍵は、`registry/revoked-keys.txt` からも `registry_keys.h` からも消しません。** ファイルから消すと、その間の一覧を取得しなかった PC に失効が届きません。`registry_keys.h` から消すと、本体は失効を記録できず、漏れた鍵で受け付けた大きな `sequence` が残って、新しい一覧を拒否し続けます。
 
 古い版の本体は新しい鍵を知らないため、新しい鍵だけで署名した一覧を使えなくなります。新旧の両方の署名を付ける手順は、まだ用意していません。最新の世代の鍵が漏れた場合は、失効できません。新しい鍵を入れた版を配布します。
 
@@ -120,7 +132,7 @@ Remove-Item Env:\LUARDEX_REGISTRY_SIGNING_KEY
 守れること:
 
 - Pages や経路で一覧が書き換えられても、署名が合わないため使いません。
-- 一度受け付けた一覧より古い一覧へは戻りません。
+- 一度受け付けた一覧より古い一覧へは戻りません（新しい失効を初めて受け取る場合を除きます）。
 - Releases のファイルが差し替えられても、大きさか SHA-256 が合わないため取得に失敗します。
 - 許可していないホストへの転送、大きすぎる一覧とパッケージは途中で打ち切ります。
 
@@ -128,6 +140,6 @@ Remove-Item Env:\LUARDEX_REGISTRY_SIGNING_KEY
 
 - **プラグインが安全かどうか。** 署名は「この一覧に載せた」こと、SHA-256 は「同じファイルである」ことを示すだけです。作者の本人確認も、コードの審査の保証もありません。
 - 一覧には期限がありません。配信側が古いままの一覧を出し続けても、新しい一覧を見ていない PC は気付きません。初めて取得する PC は、正しく署名された古い一覧を受け付けます。
-- 署名の秘密鍵が漏れた場合、失効を受け取るまで、その鍵で作った一覧は受け付けられます。
+- 署名の秘密鍵が漏れた場合、失効を受け取るまで、その鍵で作った一覧は受け付けられます。最新の世代の鍵は失効できません。
 - 同じ利用者の権限で動くプログラムは、記録、控え、取得したファイルを書き換えられます。
 - 静的なページは署名を確かめません。

@@ -1,6 +1,7 @@
 # Checks the entries of the plugin list (plugins/<id>.json, one plugin a file) and writes index.json, the file
 # that is signed and published. The same input gives the same bytes. docs/plugin-registry.md describes both.
 # Every problem is listed with its file, and the exit code is 1 when there is one.
+# The ids in revoked-keys.txt go into every list: a PC that missed one list still learns of them.
 #   .\registry\Build-Registry.ps1 -CheckOnly
 #   .\registry\Build-Registry.ps1 -Sequence 1798761600 -Output registry\published\index.json
 # ASCII only: Windows PowerShell reads a script without a byte order mark in the code page of the system.
@@ -12,8 +13,8 @@ param(
     [long]$Sequence,
     # YYYY-MM-DDTHH:MM:SSZ. Without it, the sequence read as seconds since 1970.
     [string]$GeneratedAt,
-    # Ids of earlier signing keys that clients must no longer trust.
-    [string[]]$RevokedKeyIds = @(),
+    # Not needed: the revoked keys come from revoked-keys.txt. When given, it has to name the same ids.
+    [string[]]$RevokedKeyIds,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -28,7 +29,14 @@ $maximumPackageBytes = 64 * 1024 * 1024
 $maximumSequence = 9007199254740991
 
 $problems = New-Object Collections.ArrayList
-function Add-Problem([string]$File, [string]$Reason) { [void]$problems.Add("${File}: $Reason") }
+# A key or a file name can hold line ends and other characters that would forge lines of the output, such as an
+# annotation of a CI log; they are shown as escapes.
+function Add-Problem([string]$File, [string]$Reason) {
+    $hidden = '[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ud800-\udfff\ufeff]'
+    [void]$problems.Add([regex]::Replace("${File}: $Reason", $hidden, {
+        param($match) '\u{0:x4}' -f [int][char]$match.Value
+    }))
+}
 
 # The names a plugin may be listed with come from the schema, which a test compares with the application.
 $schema = Read-JsonFile (Join-Path $PSScriptRoot 'schemas/plugin.schema.json')
@@ -38,8 +46,8 @@ $permissionNames = @($versionSchema['permissions']['items']['enum'])
 $contributionNames = @($versionSchema['contributes']['items']['enum'])
 
 function Test-Printable([string]$Text) {
-    # Control characters, marks that reorder text, and halves of a surrogate pair.
-    return $Text -cnotmatch '[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]' -and
+    # Control characters, marks that reorder text or take no room, and halves of a surrogate pair.
+    return $Text -cnotmatch '[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]' -and
         $Text -cnotmatch '[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]'
 }
 # The text of a key, or $null after saying what is wrong with it.
@@ -168,8 +176,7 @@ function Read-Plugin($Entry, [string]$File, [string]$FileName) {
     $result.Add('tags', (Get-Names $Entry 'tags' 8 '\A.{1,32}\z' $File '' -Optional))
     $homepage = Get-Text $Entry 'homepage' 200 $File '' -Optional
     if ($null -ne $homepage) {
-        $pattern = '\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?:/[A-Za-z0-9._~!$&''()*+,;=:@%/?#-]*)?\z'
-        if ($homepage -cnotmatch $pattern) { Add-Problem $File 'homepage is not a plain https URL' }
+        if (!(Test-HomepageUrl $homepage)) { Add-Problem $File 'homepage is not a plain https URL' }
         $result.Add('homepage', $homepage)
     }
     $result.Add('license', (Get-Text $Entry 'license' 64 $File ''))
@@ -217,13 +224,31 @@ foreach ($file in $files) {
 }
 if ($entries.Count -gt $maximumPlugins) { Add-Problem 'plugins' "more than $maximumPlugins plugins" }
 
-# -File passes a list as one argument with commas.
-$revoked = @($RevokedKeyIds | ForEach-Object { $_.Split(',') } | Where-Object { $_ })
-foreach ($key in $revoked) {
-    if ($key -cnotmatch '\A[a-z0-9][a-z0-9.-]{0,31}\z') { Add-Problem 'RevokedKeyIds' "$key is not a key id" }
+$revoked = @()
+$revokedFile = Join-Path $PSScriptRoot 'revoked-keys.txt'
+if (!(Test-Path -LiteralPath $revokedFile -PathType Leaf)) {
+    Add-Problem 'revoked-keys.txt' 'the file is missing'
+} else {
+    $revoked = @([IO.File]::ReadAllLines($revokedFile, $utf8Strict) | ForEach-Object { $_.Trim() } |
+        Where-Object { $_ -and !$_.StartsWith('#') })
 }
-if ($revoked.Count -gt 16) { Add-Problem 'RevokedKeyIds' 'more than 16 keys' }
-if (@($revoked | Select-Object -Unique).Count -ne $revoked.Count) { Add-Problem 'RevokedKeyIds' 'a key is named twice' }
+foreach ($key in $revoked) {
+    if ($key -cnotmatch '\A[a-z0-9][a-z0-9.-]{0,31}\z') { Add-Problem 'revoked-keys.txt' "$key is not a key id" }
+}
+if ($revoked.Count -gt 16) { Add-Problem 'revoked-keys.txt' 'more than 16 keys' }
+if (@($revoked | Select-Object -Unique).Count -ne $revoked.Count) {
+    Add-Problem 'revoked-keys.txt' 'a key is named twice'
+}
+if ($PSBoundParameters.ContainsKey('RevokedKeyIds')) {
+    # -File passes a list as one argument with commas.
+    $given = @($RevokedKeyIds | ForEach-Object { $_.Split(',') } | Where-Object { $_ })
+    foreach ($key in $revoked) {
+        if ($given -cnotcontains $key) { Add-Problem 'RevokedKeyIds' "leaves out $key of revoked-keys.txt" }
+    }
+    foreach ($key in $given) {
+        if ($revoked -cnotcontains $key) { Add-Problem 'RevokedKeyIds' "$key is not in revoked-keys.txt; write it there" }
+    }
+}
 
 $index = ''
 if (!$problems.Count) {

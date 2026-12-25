@@ -1,4 +1,5 @@
 #pragma once
+#include "core/storage.h"
 #include "plugins/plugin_package.h"
 #include "plugins/registry_keys.h"
 #include "update/http.h"
@@ -6,7 +7,8 @@
 // The list of published plugins (docs/plugin-registry.md): checking and reading it, asking it questions and
 // getting a package that it names. Nothing here makes a window or a thread, and nothing is installed. The
 // calls that take a Transport block, so a program with windows makes them on a worker, one at a time for one
-// profile.
+// profile. The limits on time of the transport are for each wait, not for a whole transfer, and cancel is seen
+// between waits: a thread with windows must not wait for the worker to end.
 //
 // Anything that cannot be shown to be what a trusted key signed is not used.
 namespace dx {
@@ -47,6 +49,8 @@ struct RegistryEnvironment {
     update::Transport* index{};    // Made with pluginRegistryIndexHttp().
     update::Transport* packages{}; // Made with pluginRegistryPackageHttp().
     HANDLE cancel{};               // An event that stops a transfer when set; may be null.
+    // Where it is noted that something could not be saved: what failed and the error code, no address or path.
+    void (*report)(std::wstring_view){&dx::log};
 };
 // The hosts each transfer and each of its redirects may go to.
 update::HttpOptions pluginRegistryIndexHttp();
@@ -61,18 +65,21 @@ struct RegistryLoad {
 // The kept copy, checked again. No network.
 RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment);
 // Asks the server, and keeps what verifies. When nothing comes from it, the kept copy is given with the reason.
-// A list that comes and cannot be trusted gives the reason only.
+// A list that comes and cannot be trusted gives the reason only. The list and its signature are two transfers,
+// so just after a new list is published they may not match yet; that is such a case, and asking again helps.
 RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment);
 
 // https://github.com/<owner>/<repository>/releases/download/<tag>/<file>, with nothing to escape.
 bool pluginRegistryPackageUrl(std::wstring_view url);
+// A plain https address of up to 200 characters, with no user name and no port.
+bool pluginRegistryHomepageUrl(std::wstring_view url);
 struct RegistryDownload {
     fs::path file;      // Empty unless the bytes are the listed ones.
     std::wstring error;
 };
-// Gets one listed package into plugin-registry/downloads, removing what an earlier call left there. It is not
-// opened or installed: the caller does that with openPluginPackage, compares with registryPackageMismatch,
-// and deletes the file.
+// Gets one listed package into plugin-registry/downloads, removing what an earlier call left there, so only one
+// call may run at a time. It is not opened or installed: the caller does that with openPluginPackage, compares
+// with registryPackageMismatch, and deletes the file.
 RegistryDownload downloadRegistryPackage(const RegistryEnvironment& environment,const RegistryVersion& version);
 // Empty when the opened package is the listed one; otherwise why it must not be installed.
 std::wstring registryPackageMismatch(const PluginPackage& package,const RegistryPlugin& plugin,
