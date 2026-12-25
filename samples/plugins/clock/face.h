@@ -101,7 +101,7 @@ struct City {
 };
 struct Options {
     bool seconds = false, hour24 = true, date = true;
-    bool detail = true; // Seconds and the week, where the widget is large enough.
+    bool detail = true; // The week, where the widget is large enough.
     std::vector<City> cities;
 };
 struct Face {
@@ -171,7 +171,7 @@ inline Face draw(const SYSTEMTIME& now, const SYSTEMTIME& utc, const std::wstrin
         room.height >= titleLine + (options.date ? gap + labelLine : 0) + count * (gap + labelLine) + gap + weekRows;
 
     // The largest form of the time that fits. Seconds that were asked for come before the size of the figures.
-    const bool wanted = options.seconds || large;
+    const bool wanted = options.seconds; // A larger widget alone never makes the clock wake every second.
     const int half = options.hour24 ? 0 : gap + textWidth(L"午後", 12);
     const auto fits = [&](bool seconds, int size) {
         return textWidth(seconds ? L"00:00:00" : L"00:00", size) + half <= room.width;

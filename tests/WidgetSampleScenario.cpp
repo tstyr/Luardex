@@ -240,7 +240,13 @@ void checkClockSizes() {
 
     const auto large = face(options(), roomOf(320, 320));
     const auto read = hostRead(large.view);
-    require(large.seconds && says(read, L"14:05:09") && says(read, longDate), "a large clock shows seconds");
+    // A larger widget alone must not start to wake every second: it may have been enlarged long ago.
+    require(!large.seconds && says(read, L"14:05") && !says(read, L"14:05:09") && says(read, longDate),
+        "a large clock that was not asked for seconds shows none");
+    auto ticking = options();
+    ticking.seconds = true;
+    const auto counting = face(ticking, roomOf(320, 320));
+    require(counting.seconds && says(hostRead(counting.view), L"14:05:09"), "and shows them when asked");
     const auto grids = partsOf(read, dx::ViewType::grid);
     require(grids.size() == 1 && grids[0]->columns == 7 && grids[0]->cells.size() == 14, "and the week");
     // Friday 2026-12-25: the week runs from Sunday the 20th.

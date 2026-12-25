@@ -20,7 +20,7 @@
           {"key": "seconds", "label": "秒を表示", "type": "boolean", "default": false},
           {"key": "hour24", "label": "24 時間表示", "type": "boolean", "default": true},
           {"key": "date", "label": "日付を表示", "type": "boolean", "default": true},
-          {"key": "detail", "label": "大きいときは秒と週を表示", "type": "boolean", "default": true},
+          {"key": "detail", "label": "大きいときは今週を表示", "type": "boolean", "default": true},
           {"key": "city1", "label": "別の都市 1（例: ロンドン）", "type": "string", "default": "", "maxLength": 32},
           {"key": "city2", "label": "別の都市 2（例: ニューヨーク）", "type": "string", "default": "", "maxLength": 32}
         ]
