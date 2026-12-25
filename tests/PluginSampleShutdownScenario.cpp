@@ -2,52 +2,27 @@
 // The application closes without hiding them first; the CLI's smoke hides them, so it cannot show this.
 #include "plugins/plugin_host.h"
 
-#include <psapi.h>
-
 #include <algorithm>
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
-#include <string>
 
 namespace {
-// Why a process ended is not told to its host: its exit code, the most it used and, from a build with
-// AddressSanitizer, the report, which would go to the standard error that the host does not keep.
-// They are kept in the build folder of the sample.
-std::filesystem::path reports(const dx::PluginManifest& manifest) { return manifest.folder/L"reports"; }
-void tellWhy(const dx::PluginManifest& manifest,HANDLE process) {
-    DWORD code=0;
-    PROCESS_MEMORY_COUNTERS memory{sizeof(memory)};
-    if(process&&GetExitCodeProcess(process,&code)&&GetProcessMemoryInfo(process,&memory,sizeof(memory)))
-        std::fprintf(stderr,"keep: exit code %08lx, %zu MiB at the most\n",code,memory.PeakPagefileUsage>>20);
-    std::error_code ignored;
-    for(const auto& report:std::filesystem::directory_iterator(reports(manifest),ignored)){
-        std::ifstream file(report.path());
-        std::string line;
-        for(int count=0;count<60&&std::getline(file,line);++count)std::fprintf(stderr,"keep: %s\n",line.c_str());
-    }
-}
 // What the monitors show in place of a figure they do not have yet.
 bool waiting(const dx::ViewNode& node) {
     return node.text==L"計測中"||std::any_of(node.children.begin(),node.children.end(),waiting);
 }
 // A widget that was hidden behind a window and is seen again shows what it showed, not that it has nothing yet.
-// In a process of its own, which is given long to answer: what is checked here is what it draws, and a loaded or
-// instrumented machine can miss the host's limit for any program.
+// In a process of its own, which is given long to answer and much memory: what is checked here is what it draws,
+// and a loaded or instrumented machine can miss the host's limits for any program. With AddressSanitizer the GPU
+// sample passes the 256 MiB a plugin is given while it reads the counters.
 bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widget) {
     dx::PluginLimits limits;
     limits.requestMs=5000;
-    std::error_code ignored;
-    std::filesystem::remove_all(reports(manifest),ignored);
-    std::filesystem::create_directories(reports(manifest),ignored);
-    // Quoted: a colon ends an option otherwise, and a program refuses to start with what is left.
-    SetEnvironmentVariableW(L"ASAN_OPTIONS",(L"log_path='"+(reports(manifest)/L"asan").wstring()+L"'").c_str());
+    limits.memoryBytes=1024ull*1024*1024;
     dx::PluginProcess plugin(manifest,limits);
     if(!plugin.start()||!plugin.sendWidgetState(widget,true)){
         std::fprintf(stderr,"keep: not shown (%ls)\n",plugin.error().c_str());
         return false;
     }
-    const HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,plugin.processId());
     std::optional<dx::ViewNode> view;
     // The first figure needs two readings, and opening the counters of the GPU can take a while.
     for(int attempt=0;attempt<75;++attempt){
@@ -57,7 +32,6 @@ bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widge
     }
     if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false)){
         std::fprintf(stderr,"keep: no first figure (view %d, %ls)\n",view?1:0,plugin.error().c_str());
-        tellWhy(manifest,process);
         return false;
     }
     Sleep(500); // The readings have stopped.
