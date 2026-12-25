@@ -47,5 +47,5 @@ luardex_sample(pc-status LuardexPcStatusPlugin)
 if(BUILD_TESTING AND TARGET LuardexPluginTool)
   add_test(NAME plugin-quick-action-sample COMMAND LuardexPluginTool smoke --plugin-dir
     "${CMAKE_CURRENT_BINARY_DIR}/pomodoro/$<CONFIG>" --quick-action toggle)
-  set_tests_properties(plugin-quick-action-sample PROPERTIES TIMEOUT 60)
+  set_tests_properties(plugin-quick-action-sample PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 endif()

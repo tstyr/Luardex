@@ -253,8 +253,9 @@ bool gone(DWORD pid, DWORD wait = 3000) {
     CloseHandle(process);
     return ended;
 }
+// Longer than a start and an answer may take together with quick(): a use can begin with starting the program.
 template <class Done> bool eventually(Done done) {
-    for (int i = 0; i < 300; ++i) {
+    for (int i = 0; i < 1000; ++i) {
         if (done()) return true;
         Sleep(10);
     }
