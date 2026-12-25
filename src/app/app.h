@@ -451,6 +451,7 @@ private:
         UINT dpi{};                            // Of its display when that is another than the primary one; else 0.
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
         POINT placedCorner{};                  // Of that display's work area, which its place is counted from.
+        bool squeezed{};                       // Not where it is saved: the work area had no room for it there.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.

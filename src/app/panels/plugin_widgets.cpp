@@ -139,12 +139,12 @@ void App::queueDeskPlacement(HWND window) {
 }
 
 // The top bar moves the corner of the work area when its height changes. The Dock and the taskbar come and go at
-// the other edges, which must not make the widgets jump.
+// the other edges, which must not make the widgets jump: only one that had to give way to them goes back.
 void App::deskWorkAreaChanged(const DeskWidget& widget) {
     MONITORINFO info{sizeof(info)};
     const HMONITOR shown=MonitorFromWindow(widget.window,MONITOR_DEFAULTTONEAREST);
     if(!GetMonitorInfoW(shown,&info))return;
-    if(info.rcWork.left==widget.placedCorner.x&&info.rcWork.top==widget.placedCorner.y)return;
+    if(!widget.squeezed&&info.rcWork.left==widget.placedCorner.x&&info.rcWork.top==widget.placedCorner.y)return;
     if(shown==monitor)screen.rcWork=info.rcWork; // The bar may hear of it after the widgets.
     queueDeskPlacement(widget.window);
 }
@@ -248,6 +248,8 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     widget.dpi=display.dpi;
     widget.placedDpi=display.dpi?display.dpi:dpi;
     widget.placedCorner={display.work.left,display.work.top};
+    widget.squeezed=spot.left!=placed.x||spot.top!=placed.y||
+        spot.right-spot.left!=placed.width||spot.bottom-spot.top!=placed.height;
     RECT before{};
     if(!widget.window){
         endWidgetDrag(widget); // A drag of a window that is gone ends with it.
