@@ -27,6 +27,8 @@
 | 8 | プラグインのパネル、ウィジェット、検索の候補 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#271](https://github.com/tstyr/Luardex/issues/271) |
 | 9 | 待機時の PWS と CPU、カプセルのフレーム間隔。サインイン直後の起動の時間（診断ログの `Input answered`） | [#2](https://github.com/tstyr/Luardex/issues/2) |
 
+この表にない項目、合否の基準、証跡と復旧の手順は、[実機検証の指示書](testing/CODEX_REAL_HARDWARE_VALIDATION.md) に項目ごとにまとめています。
+
 結果には、Windows のビルド番号、表示倍率、リフレッシュ レート、画面の数、使った版（配布 ZIP かコミット）を添えます。 [結果の用紙](windows11-check.md#結果の用紙) · [実機検証の例](alpha4-validation.md)
 
 ## ベータまでに直すもの
