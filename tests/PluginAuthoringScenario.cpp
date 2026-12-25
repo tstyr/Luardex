@@ -174,6 +174,14 @@ void drawings() {
         L"  toggle auto \"自動\" on\n",L"  slider size \"大きさ\" 2 (1 to 10) disabled\n",
         L"  list unit \"単位\"\n    entry gb \"ギガ\" \"GB\"\n    entry mb \"メガ\" chosen\n",L"  separator\n",
         L"  progress 0.25 \"残り\"\n",L"  label \"終\"\n"})CHECK(text.find(line)!=std::wstring::npos);
+    luardex::View later;
+    later.image(L"media.artwork",96,L"絵").field(L"entry",L"項目",L"牛乳",L"入力",true).field(L"note",L"メモ",{},{},false,true)
+        .grid(2,{{L""},{L"1",L"accent",true},{L"2",L"danger"}}).chart({0,.5,1},L"CPU",L"#20C060");
+    const auto parts=parsePluginView(later.result(),error);
+    CHECK(parts.has_value());
+    CHECK(tools::describeDrawing(*parts)==L"column\n  image media.artwork 96 \"絵\"\n  field entry \"項目\" \"牛乳\" hint \"入力\" live\n"
+        L"  field note \"メモ\" \"\" disabled\n  grid 2\n    cells \"\" \"1\" accent strong\n    cells \"2\" danger\n"
+        L"  chart 48 \"CPU\" 0 0.5 1 #20C060\n");
 }
 
 struct Outcome {
@@ -276,6 +284,12 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
     }
     CHECK(refused(*desk.manifest,R"({"steps":[{"do":"use","widget":"clock","panel":"p","id":"x"}]})").size());
     CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"counter","settings":{"a":1}}]})").size());
+    for(const std::string& rest:{std::string(R"("text":1)"),std::string(R"("text":"a\nb")"),"\"text\":\""+std::string(129,'a')+"\"",
+        std::string(R"("text":"a","value":1)"),std::string(R"("text":"a","item":"b")"),std::string(R"("committed":true)"),
+        std::string(R"("text":"a","committed":1)")})
+        CHECK(refused(*desk.manifest,R"({"steps":[{"do":"use","widget":"counter","id":"x",)"+rest+"}]}").size());
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"use","widget":"counter","id":"x","text":"","committed":false}]})").empty());
+    CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus","text":"a"})").last==L"value");
     CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"clock","settings":{"seconds":true}}]})").empty());
 }
 
@@ -285,16 +299,25 @@ void broken(const fs::path& program,const fs::path& work) {
     const char *draw=R"({"do":"topbar","contains":"nowhere"})",*idle=R"({"do":"wait","ms":300})";
     // The one that behaves has its result chosen, which the template cannot show without writing to the clipboard.
     const char* choose=R"({"do":"search","query":"abc","contains":"result length \"3\""},{"do":"activate","id":"length"})";
+    // Text goes to a field, before Enter only to a live one, and nothing else does. A cleared field sends an empty text.
+    const char* type=R"x({"do":"use","widget":"board","id":"entry","text":"牛","committed":false,"redraw":true,"within":5000},
+        {"do":"widget","id":"board","contains":["text \"entry typed [牛]\"","field entry \"Entry\" \"\" hint \"Type here\" live"]},
+        {"do":"use","widget":"board","id":"note","text":"","redraw":true,"within":5000},
+        {"do":"widget","id":"board","contains":"text \"note done []\""})x";
+    const char* pause=R"({"do":"use","widget":"board","id":"note","text":"a","committed":false})";
+    const char* press=R"({"do":"use","widget":"board","id":"entry"})";
+    const char* closed=R"({"do":"use","widget":"board","id":"shut","text":"a"})";
     struct Case { const char* mode; const char* steps; const wchar_t* code; };
     for(const auto& [mode,steps,code]:std::initializer_list<Case>{{"hang",draw,L"timeout"},{"exit-mid",draw,L"exited"},
         {"garbage",draw,L"protocol"},{"logs",draw,L"mismatch"},{"orphan",idle,L"exited"},{"last-words",idle,L"protocol"},
-        {"search",choose,L"ok"}}){
+        {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
         const auto folder=work/L"broken"/mode;
         fs::create_directories(folder);
-        fs::copy_file(program,folder/L"plugin.exe");
+        fs::copy_file(program,folder/L"plugin.exe",fs::copy_options::overwrite_existing);
         put(folder/L"mode.txt",mode);
         put(folder/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.broken\",\"name\":\"n\",\"version\":\"1.0.0\","
-            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\",\"search\"],\"permissions\":[\"launcher:query\"]}");
+            "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\",\"search\",\"widget\"],\"permissions\":[\"launcher:query\"],"
+            "\"widgets\":[{\"id\":\"board\",\"name\":\"n\"}]}");
         const auto loaded=loadPluginManifest(folder);
         CHECK(loaded.manifest.has_value());
         const auto outcome=play(*loaded.manifest,steps);

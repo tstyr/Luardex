@@ -44,6 +44,14 @@ void describe(const ViewNode& node,size_t depth,std::wstring& out) {
     case ViewType::slider:line=L"slider"+id()+inQuotes(node.text)+L" "+number(node.value)+L" ("+number(node.minimum)+L" to "+
         number(node.maximum)+L")";break;
     case ViewType::list:line=L"list"+id()+caption();break;
+    case ViewType::image:line=L"image "+std::wstring(luardex::wire::artworkSource)+L" "+number(node.value)+caption();break;
+    case ViewType::field:line=L"field"+id()+inQuotes(node.text)+inQuotes(node.typed)+
+        (node.hint.empty()?std::wstring{}:L" hint"+inQuotes(node.hint))+(node.live?L" live":L"");break;
+    case ViewType::grid:line=L"grid "+std::to_wstring(node.columns);break;
+    case ViewType::chart:
+        line=L"chart "+number(node.value)+caption();
+        for(const double point:node.points)line+=L" "+number(point);
+        break;
     }
     line+=tones[static_cast<size_t>(node.tone)]+colour(node.color);
     if(node.disabled)line+=L" disabled";
@@ -51,6 +59,12 @@ void describe(const ViewNode& node,size_t depth,std::wstring& out) {
     for(const auto& entry:node.entries)
         out+=std::wstring(depth*2+2,L' ')+L"entry "+entry.id+inQuotes(entry.title)+(entry.detail.empty()?std::wstring{}:inQuotes(entry.detail))+
             (entry.id==node.selected?L" chosen":L"")+L"\n";
+    for(size_t i=0;i<node.cells.size();++i){ // One line for each row.
+        const auto& cell=node.cells[i];
+        const bool first=i%node.columns==0,last=(i+1)%node.columns==0||i+1==node.cells.size();
+        if(first)out+=std::wstring(depth*2+2,L' ')+L"cells";
+        out+=inQuotes(cell.text)+tones[static_cast<size_t>(cell.tone)]+(cell.strong?L" strong":L"")+(last?L"\n":L"");
+    }
     for(const auto& child:node.children)describe(child,depth+1,out);
 }
 }

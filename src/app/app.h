@@ -29,6 +29,7 @@
 #include "app/panels/control_rows.h"
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
+#include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -439,6 +440,8 @@ private:
         ViewLayout layout;                     // Points into view.
         std::wstring message;                  // Shown instead of the view: loading, or why it stopped.
         std::wstring hover,pressed;            // Ids of the parts under the pointer and being pressed.
+        ViewDrafts drafts;                     // Typed in its fields and not entered yet.
+        std::wstring wanted;                   // The field pressed last, until openWidgetFieldLater arrives.
         uint64_t generation{},sent{},reflected{}; // The process, the last input given it and the one drawn.
         bool moving{},sizing{};                // Being dragged while the widgets are arranged.
         POINT dragFrom{};                      // Where the drag began, on screen.
@@ -490,7 +493,7 @@ private:
     void layoutDeskWidget(DeskWidget& widget);
     // Widgets on displays of another scale are measured and drawn with that scale. app/panels/plugin_widgets.cpp.
     struct DeskFonts {                     // The fonts of one such scale, made like those of the primary display.
-        static constexpr size_t count=11;
+        static constexpr size_t count=12;
         UINT scale{};
         std::array<LOGFONTW,count> from{}; // The primary display's, to tell when they have changed.
         std::array<HFONT,count> fonts{};
@@ -526,6 +529,50 @@ private:
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
     static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
     LRESULT deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    // Hands an input to the plugin, after the text of a live field of the widget that still waits. False when it is
+    // not taken; the widget then shows what the plugin drew last.
+    bool giveDeskWidget(DeskWidget& widget,PluginPanelInput input);
+    // Fields of a plugin's view (app/panels/plugin_field.cpp). The window over a field of a widget is open while the
+    // user types in it; a panel has the controls in its view.
+    struct WidgetField {
+        HWND window{},edit{};
+        DeskWidget* widget{};                  // Its window closes this one before it goes.
+        std::wstring id;
+        HWND previous{};                       // The window that had the keyboard before.
+        std::wstring opened;                   // What the field held then, for Esc.
+        LiveTyping live;                       // What the plugin has not been told of a live field.
+        HFONT font{};                          // Of the control alone, so that none it still uses is deleted.
+        bool typed{};
+        bool filling{};                        // The text is being set by the app and not typed.
+    } widgetField;
+    void openWidgetField(DeskWidget& widget,ViewNode node); // A copy: closing the one before may replace the view.
+    void placeWidgetField();
+    // Where the window goes, on screen, and what it looks like at the scale of the widget's display. Nothing when the
+    // field is gone or out of sight.
+    struct WidgetFieldPlace { RECT face{},line{}; int radius{}; LOGFONTW font{}; };
+    std::optional<WidgetFieldPlace> widgetFieldPlace();
+    void closeWidgetField();
+    void finishWidgetField(bool enter);
+    bool widgetFieldKey(HWND edit,UINT msg,WPARAM w,LPARAM l);
+    static LRESULT CALLBACK widgetFieldProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    LRESULT widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
+    HWND createField(HWND parent,const ViewNode& node,int id);
+    void updateField(HWND edit,const ViewNode& node,HFONT face);
+    static std::wstring fieldText(HWND edit);
+    // Puts a text of the view into its field; during a composition it waits for settleField(). fieldTyped(): the user
+    // changed the text. settleField(): the composition is over, and the field and the view are to hold the same.
+    static void showTyped(HWND edit,const std::wstring& text,bool& filling);
+    static void fieldTyped(HWND edit);
+    void settleField(HWND edit);
+    // Whether a field of the panel has the keyboard and this point is on a window of an input method, such as its
+    // candidates. Pressing there is part of typing.
+    bool pressedInputMethod(POINT at) const;
+    RECT fieldLine(RECT face) const;
+    COLORREF fieldFace(bool enabled) const;
+    LRESULT fieldColors(HDC dc,HWND edit) const;
+    void drawFieldFace(HDC dc,RECT face,bool enabled,bool focused) const;
+    void drawFieldHint(HDC dc,std::wstring_view hint,RECT area,COLORREF ink,COLORREF face) const;
+    static LRESULT CALLBACK fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void drawViewRow(HDC dc,const ViewNode& node,size_t index,RECT area,COLORREF back,bool chosen,bool focused) const;
     // What each plugin button shows. The buttons are created once a plugin has something to show.
     struct PluginSlot {
@@ -727,7 +774,7 @@ private:
     ui::CapsuleMotion motion;
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
-    Notice newest;
+    NoticeBanner banner;
     std::wstring status,video,clock;
     std::wstring firstVideo; // Of the start, until its device is ready or another wallpaper is chosen.
     ShellSnapshot explorer;
@@ -1357,12 +1404,14 @@ private:
     std::wstring noticeCloseLabel(const NoticeCell& cell) const;
     std::wstring noticeName(const NoticeCell& cell) const;
     void dismissNotices(const std::vector<size_t>& rows);
-    void openNotice(const NoticeCell& cell);
+    void openNotice(const std::wstring& source,int x,int y);
     void pressNotice(HWND control);
     bool noticeKey(const MSG& msg);
     bool noticeMenu(HWND control,LPARAM position);
     void updateNoticeHover();
-    void requestNoticeIcons();
+    void requestNoticeIcons(const std::vector<Notice>& notices);
+    bool toggleQuiet(const Notice& notice);
+    void drawNoticeBanner(HDC dc);
     void releaseNoticeIcons();
     void drawNoticeIcon(HDC dc,RECT area,const std::wstring& source) const;
     void drawNoticeCell(HDC dc,RECT r,size_t at) const;
@@ -1470,7 +1519,7 @@ private:
         RECT anchor{};                        // The button that opened it.
         uint64_t generation{};
         // A value the user set and the plugin has not drawn yet, with the number of that input.
-        struct Held { uint64_t input; ViewType type; double number; bool on; std::wstring item; };
+        struct Held { uint64_t input; ViewType type; double number; bool on; std::wstring item,text; };
         std::map<std::wstring,Held> held;
         bool open{};                          // The manager has been told that it is open.
     } pluginPanel;
@@ -1490,9 +1539,24 @@ private:
     // Views plugins describe (app/panels/plugin_view_pane.cpp).
     COLORREF viewBackground(HWND pane) const;
     ViewMetrics viewMetrics() const;
-    void drawViewPart(HDC dc,const ViewNode& node,RECT area,const ViewPartState& state) const;
+    void drawViewPart(HDC dc,const ViewNode& node,RECT area,const ViewPartState& state);
+    void drawViewGrid(HDC dc,const ViewNode& node,RECT area) const;
+    void drawViewChart(HDC dc,const ViewNode& node,RECT area) const;
+    void viewArtworkChanged(); // Draws the images on screen again; the plugins are not asked.
+    // The art as large as the views on screen show it, the size used last at the end. Scaling a large picture down
+    // takes too long to do for every drawing. Dropped with the art and when no view shows it.
+    struct ViewArtwork { int side; std::unique_ptr<Gdiplus::Bitmap> image; };
+    std::vector<ViewArtwork> viewArt;
+    void drawViewArtwork(HDC dc,RECT r);
+    void trimViewArtwork();
+    // Hands what the user did in a pane to its owner, after the text of a live field that still waits. The owner may
+    // show a new view, so this comes last.
+    void sendViewEvent(PluginViewPane& pane,ViewEvent event);
+    static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);
+    bool updateView(PluginViewPane& pane,ViewNode root); // The same, but false and nothing when both look alike.
+    void fillView(PluginViewPane& pane,ViewNode root);   // Of these two: the root has the drafts already.
     void layoutViewPane(PluginViewPane& pane);
     void scrollViewPane(PluginViewPane& pane,int to);
     void revealViewControl(PluginViewPane& pane,HWND control);
@@ -1506,7 +1570,7 @@ private:
     bool debugViewContrast{};
     double debugViewLevel{40},debugViewSeconds{15};
     bool debugViewOn{true};
-    std::wstring debugViewChosen{L"notes"},debugViewNote;
+    std::wstring debugViewChosen{L"notes"},debugViewNote,debugViewTyped;
     void showDebugViews();
     void rebuildDebugViews();
     static LRESULT CALLBACK debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
@@ -1528,6 +1592,7 @@ private:
     void refreshDebugFonts();
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
+    static void drawArtwork(HDC dc,RECT r,Gdiplus::Bitmap& image);
     void showTool(Tool type);
     void dropTool();
     // Where a window of this kind opens, for the present scale and work area.

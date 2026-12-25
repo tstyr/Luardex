@@ -24,8 +24,11 @@ void App::loadArtwork() {
 }
 
 void App::drawArtwork(HDC dc,RECT r) {
-    if(!art||!RectVisible(dc,&r))return;
-    const auto w=art->GetWidth(),h=art->GetHeight();
+    if(art)drawArtwork(dc,r,*art);
+}
+void App::drawArtwork(HDC dc,RECT r,Gdiplus::Bitmap& image) {
+    if(!RectVisible(dc,&r))return;
+    const auto w=image.GetWidth(),h=image.GetHeight();
     if(!w||!h)return;
     Gdiplus::Graphics graphics(dc);
     graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
@@ -40,7 +43,7 @@ void App::drawArtwork(HDC dc,RECT r) {
     const float x=left+(width(r)-w*scale)*.5f,y=top+(height(r)-h*scale)*.5f;
     Gdiplus::ImageAttributes attributes;
     attributes.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
-    Gdiplus::TextureBrush texture(art.get(),Gdiplus::Rect(0,0,static_cast<int>(w),static_cast<int>(h)),&attributes);
+    Gdiplus::TextureBrush texture(&image,Gdiplus::Rect(0,0,static_cast<int>(w),static_cast<int>(h)),&attributes);
     Gdiplus::Matrix transform(scale,0,0,scale,x,y);
     texture.SetTransform(&transform);
     graphics.FillPath(&texture,&mask);

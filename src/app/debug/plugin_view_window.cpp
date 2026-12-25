@@ -22,6 +22,14 @@ void App::rebuildDebugViews() {
     numbers.slider(L"interval",L"更新の間隔（秒）",debugViewSeconds,5,95,10);
     numbers.toggle(L"sync",L"自動で同期する",debugViewOn);
     numbers.toggle(L"locked",L"変更できない項目",false,true);
+    auto media=view.row();
+    media.image(L"media.artwork",64,L"再生中の曲の画像")
+        .field(L"entry",L"入力（Enter で確定）",debugViewTyped,L"入力して Enter",true).field(L"shut",L"無効な入力",L"変更できません",{},false,true);
+    std::vector<luardex::Cell> days{{L"日",L"danger"},{L"月"},{L"火"},{L"水"},{L"木"},{L"金"},{L"土",L"warning"},{},{}};
+    for(int day=1;day<=30;++day)days.push_back({std::to_wstring(day),day==17?L"accent":L"",day==17});
+    auto figures=view.card();
+    figures.grid(7,days).chart({.2,.35,.3,.6,.55,.8,.4,debugViewLevel/100},L"推移",{},64)
+        .chart({0,1,.5,.75},{},L"#20C060",24);
     view.separator();
     auto group=view.group(L"ファイル");
     group.list(L"files",L"ファイル",{{L"notes",L"メモ.txt",L"1 KB",L'\uE8A5'},{L"photo",L"写真.png",L"2 MB",L'\uEB9F'},
@@ -69,7 +77,10 @@ void App::showDebugViews() {
         else if(event.id==L"files")debugViewChosen=event.item;
         else if(event.id==L"reset"){debugViewLevel=40;debugViewSeconds=15;debugViewOn=true;debugViewChosen=L"notes";}
         debugViewNote=L"最後の操作: "+event.id+(event.number?L" = "+std::to_wstring(std::lround(*event.number)):
-            event.on?std::wstring(*event.on?L" = オン":L" = オフ"):event.item.empty()?std::wstring{}:L" = "+event.item);
+            event.on?std::wstring(*event.on?L" = オン":L" = オフ"):
+            event.text?(event.committed?L" 確定 ":L" 入力中 ")+std::to_wstring(event.text->size())+L" 文字":
+            event.item.empty()?std::wstring{}:L" = "+event.item);
+        if(event.text&&event.committed)debugViewTyped=*event.text;
         rebuildDebugViews();
     };
     RECT client{};GetClientRect(debugViews,&client);

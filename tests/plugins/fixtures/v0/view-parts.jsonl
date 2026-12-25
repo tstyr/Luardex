@@ -1,0 +1,9 @@
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.parts","hostVersion":"0.1.0.9","features":["widget","view-image","view-field","view-grid","view-chart","widget-size"]}}
+{"jsonrpc":"2.0","id":1,"result":{"apiVersion":0,"sdkVersion":"0.10.0-preview.1"}}
+{"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board","size":{"width":332,"height":232}}}
+{"jsonrpc":"2.0","id":2,"result":{"view":{"type":"column","children":[{"type":"text","text":"332 x 232"},{"type":"image","source":"media.artwork","size":96,"label":"アルバムアート"},{"type":"field","id":"entry","label":"新しい項目","value":"牛乳","placeholder":"入力して Enter","live":true},{"type":"grid","columns":7,"cells":[{"text":""},{"text":"1","tone":"accent","strong":true},{"text":"2","tone":"danger"}]},{"type":"chart","values":[0,0.5,1],"label":"CPU","color":"#20C060","height":64}]}}}
+{"jsonrpc":"2.0","method":"action","params":{"id":"entry","widget":"board","text":"牛","committed":false}}
+{"jsonrpc":"2.0","method":"action","params":{"id":"entry","widget":"board","text":"","committed":true}}
+{"jsonrpc":"2.0","id":3,"method":"render","params":{"target":"widget","widget":"board"}}
+{"jsonrpc":"2.0","id":3,"result":{"view":{"type":"column","children":[{"type":"text","text":"no size"},{"type":"image","source":"media.artwork"},{"type":"field","id":"entry","label":"新しい項目"},{"type":"grid","columns":1,"cells":[]},{"type":"chart","values":[0.25,0.75]}]}}}
+{"jsonrpc":"2.0","method":"shutdown"}

@@ -67,6 +67,9 @@ inline constexpr UINT launcherAheadPause=7000; // Milliseconds after a window ha
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
+inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
+inline constexpr UINT fieldComposed=WM_APP+56; // To a field: the input method has ended its composition.
+inline constexpr UINT fieldPause=250; // Milliseconds without typing after which a plugin is given the text of a live field.
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
 inline constexpr UINT_PTR updateTimer=40, updateStartTimer=41, updateNoticeTimer=42;
 // On a segment: the first segment of its row, its place and the row's size. On the first: the choice.
@@ -97,6 +100,8 @@ inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.
 inline constexpr int debugHideSetting=250, debugAnimationSetting=251, debugComponentsSetting=252, debugAppearanceSetting=253;
 inline constexpr int debugViewsSetting=254;
+// Settings commands of the notifications page; quietNoticeFirst: one for each app of Config::quietNotices.
+inline constexpr int noticeTextSetting=272, quietNoticeFirst=1060;
 // Settings commands of the updates part of the about page, updateFirstSetting..updateLastSetting.
 inline constexpr int updateCheckSetting=260, updateDownloadSetting=261, updateApplySetting=262,
     updateCancelSetting=263, updateRollbackSetting=264, updatePageSetting=265, updateChannelChoice=266,
