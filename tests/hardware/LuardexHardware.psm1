@@ -149,9 +149,11 @@ function Get-LuardexProcess {
         $_.ExecutablePath -eq $app -and ($All -or $_.CommandLine -notlike '*--guard*') } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
 }
 
-# Windows of the program under test. Class is what follows "DesktopExtension.", such as Bar, Dock, Widget or DeskWidget.
+# Windows of the program under test. Class is what follows "DesktopExtension."; a name the program does not use is an
+# error, as finding nothing would look like no change. Widget is a built-in one, PluginWidget one of a plugin.
 function Get-LuardexWindow {
-    param([string]$Class = '', [switch]$Visible)
+    param([ValidateSet('', 'Bar', 'Dock', 'DockIndicator', 'Dropdown', 'Panel', 'PluginWidget', 'Preview', 'Reserve', 'Video', 'Widget', 'WidgetToolbar')][string]$Class = '',
+        [switch]$Visible)
     $ids = @(Get-LuardexProcess | ForEach-Object Id)
     @([LuardexHardware.Native]::Windows('DesktopExtension.') | Where-Object {
         $_.ProcessId -in $ids -and (-not $Class -or $_.Class -eq "DesktopExtension.$Class") -and (-not $Visible -or $_.Visible) })
