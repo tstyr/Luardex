@@ -23,8 +23,14 @@ bool keepsItsFigure(dx::PluginProcess& plugin,const std::wstring& widget) {
     if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false))return false;
     Sleep(500); // The readings have stopped.
     if(!plugin.sendWidgetState(widget,true))return false;
-    view=plugin.renderWidget(widget);
-    return view&&!waiting(*view);
+    // Before and after the first reading since its return, which has no figure to give. Opening the counters of the
+    // GPU takes longer than reading the processor.
+    for(const DWORD wait:{150u,1100u}){
+        Sleep(wait);
+        view=plugin.renderWidget(widget);
+        if(!view||waiting(*view))return false;
+    }
+    return true;
 }
 }
 
