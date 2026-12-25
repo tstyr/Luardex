@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "plugins/plugin_reason.h"
 
 // The dropdown a plugin's button opens: a header the app draws, then the view the plugin describes, or why
 // there is none yet. The plugin is only asked to draw while this is open.
@@ -187,7 +188,7 @@ void App::drawPluginPanel(HDC dc,RECT area) {
         return;
     }
     ui::label(dc,L"プラグインが停止しました",{p(20),p(headerHigh+6),area.right-p(20),p(headerHigh+32)},bold,c.text,line);
-    ui::label(dc,pluginPanel.error,{p(20),p(headerHigh+36),area.right-p(20),p(headerHigh+90)},smallFont,c.quiet,
+    ui::label(dc,describePluginReason(pluginPanel.error),{p(20),p(headerHigh+36),area.right-p(20),p(headerHigh+90)},smallFont,c.quiet,
         DT_WORDBREAK|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
 }
 } // namespace dx

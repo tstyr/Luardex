@@ -4,6 +4,7 @@
 // window the user is working in.
 #include "app/app.h"
 #include "app/panels/plugin_widgets.h"
+#include "plugins/plugin_reason.h"
 #include "plugins/widget_place.h"
 #include <windowsx.h>
 
@@ -163,7 +164,7 @@ void App::updateDeskWidgets() {
             if(each.id!=widget->plugin)continue;
             // A new process has not been sent the inputs the old one was.
             if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
-            if(each.state==PluginState::failed)failed=L"停止しました\n"+each.error;
+            if(each.state==PluginState::failed)failed=L"停止しました\n"+describePluginReason(each.error);
             for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
         bool changed=false;

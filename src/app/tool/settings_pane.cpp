@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "plugins/plugin_reason.h"
 #include "app/tool/settings_choices.h"
 #include "luardex_version.h"
 
@@ -543,7 +544,7 @@ struct App::SettingsPageBuilder {
                     if(plugin.state==PluginState::idle)state=L"待機中（操作すると起動します）";
                     stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
                     if(plugin.state==PluginState::failed)
-                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+plugin.error;
+                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+describePluginReason(plugin.error);
                 }
             }
             card();
@@ -584,7 +585,7 @@ struct App::SettingsPageBuilder {
         }
         if(std::any_of(found.begin(),found.end(),[](const PluginManifestResult& result){return !result.manifest;}))card();
         for(const auto& result:found)
-            if(!result.manifest)text(result.folder.filename().wstring(),result.error);
+            if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error));
         if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
         group(L"追加と削除");

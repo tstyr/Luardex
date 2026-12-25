@@ -3,6 +3,7 @@
 #include "../sdk/cpp/luardex_plugin.h"
 #include <sstream>
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_reason.h"
 #include "core/data_profile.h"
 #include "luardex_version.h"
 
@@ -279,7 +280,22 @@ void checkWellBehaved(const Fixture& fixture) {
     require(asks.start() && asks.render(L"topbar") && asks.running(), "a request from the plugin is declined");
 }
 
+// What the app shows for a failure: a known one in Japanese alone, the rest with the author's words behind it.
+void explained(const PluginProcess& plugin, const wchar_t* known, const std::string& mode) {
+    const auto reason = plugin.error();
+    const auto shown = describePluginReason(reason);
+    const bool words = shown.find(reason) != std::wstring::npos;
+    require(shown != reason && (known ? shown == known : words), "the reason shown for " + mode);
+}
+void checkReasons() {
+    for (const auto* reason : {L"", L"再承認が必要です。オフにしてからオンにしてください。"})
+        require(describePluginReason(reason) == reason, "a reason for the user was changed");
+    require(describePluginReason(L"invalid id") == L"プラグインに誤りがあります（invalid id）" &&
+        describePluginReason(L"the plugin could not be started (error 5)") == L"起動できませんでした（the plugin could not be started (error 5)）",
+        "an author's reason lost its words");
+}
 void checkFailures(const Fixture& fixture) {
+    checkReasons();
     {
         PluginProcess plugin(fixture.make("render-error"), quick());
         require(plugin.start() && !plugin.render(L"topbar") && plugin.errorCode() == PluginError::rpc &&
@@ -288,6 +304,10 @@ void checkFailures(const Fixture& fixture) {
     for (const auto* mode : {"crash", "wrong-api", "init-error", "init-type"}) {
         PluginProcess plugin(fixture.make(mode), quick());
         require(!plugin.start() && !plugin.error().empty(), std::string("started: ") + mode);
+        const std::string which = mode;
+        if (which == "crash") explained(plugin, L"プラグインのプログラムが終了しました。", which);
+        else if (which == "wrong-api" || which == "init-type") explained(plugin, L"この版の Luardex に対応していません。", which);
+        else explained(plugin, nullptr, which);
         require(eventually([&] { return !plugin.running(); }), std::string("still running: ") + mode);
     }
     {
@@ -312,6 +332,10 @@ void checkFailures(const Fixture& fixture) {
         const DWORD pid = plugin.processId();
         const ULONGLONG before = ticks();
         require(!plugin.render(L"topbar") && !plugin.error().empty(), std::string("rendered: ") + mode);
+        const std::string which = mode;
+        if (which == "exit-mid") explained(plugin, L"プラグインのプログラムが終了しました。", which);
+        else if (which == "hang") explained(plugin, L"時間内に応答がありませんでした。", which);
+        else if (which == "garbage" || which == "bad-id" || which == "bad-items") explained(plugin, nullptr, which);
         require(ticks() - before < 5000, std::string("the host waited too long: ") + mode);
         require(gone(pid), std::string("still running: ") + mode);
     }
