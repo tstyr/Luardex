@@ -1,0 +1,33 @@
+{
+  "id": "io.github.example.clock",
+  "name": "合成の時計",
+  "author": "Example Author",
+  "summary": "試験用の合成データです。実在するプラグインではありません。",
+  "description": "一覧の検査と読み取りを確かめるための項目です。\"引用符\" と \\ 記号も含みます。",
+  "category": "information",
+  "tags": ["clock", "時計"],
+  "homepage": "https://example.com/clock",
+  "license": "MIT",
+  "versions": [
+    {
+      "version": "1.10.0",
+      "minHostVersion": "0.1.0.8",
+      "requires": ["widget", "native-ui"],
+      "permissions": ["events:theme"],
+      "contributes": ["widget"],
+      "packageUrl": "https://github.com/example/synthetic-clock/releases/download/v1.10.0/clock-1.10.0.luardex-plugin",
+      "size": 12345,
+      "sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "publishedAt": "2026-03-01T00:00:00Z"
+    },
+    {
+      "version": "1.9.0",
+      "permissions": [],
+      "contributes": ["widget"],
+      "packageUrl": "https://github.com/example/synthetic-clock/releases/download/v1.9.0/clock-1.9.0.luardex-plugin",
+      "size": 12000,
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "publishedAt": "2026-02-01T00:00:00Z"
+    }
+  ]
+}
