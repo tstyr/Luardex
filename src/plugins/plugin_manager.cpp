@@ -603,6 +603,10 @@ void PluginManager::run() {
                     panel_.reset();
                     inputs_.clear();
                 }
+                // The view kept of a widget that left goes with its plugin: it can hold what the user plays or reads.
+                std::erase_if(leftWidgets_,[&](const LeftWidget& left){
+                    return std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==left.plugin;});
+                });
                 // Turned off and on again is counted from zero too.
                 for(auto& [id,record]:records_)
                     if(std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==id;}))

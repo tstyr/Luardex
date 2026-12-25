@@ -1028,6 +1028,28 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         shown(only, L"counter")->children.at(1).text == std::to_wstring(std::stoi(last) + 1); }),
         "a press right after a return is not lost");
     manager.setWidgets({});
+    { // The view kept for a widget that left goes with its plugin. Nothing but the manager holds these.
+        const auto back = [&] {
+            manager.setEnabled({only});
+            require(settled([&] { return find(only).state == PluginState::running; }), "it runs again");
+            manager.setWidgets({{only, L"counter"}});
+            require(settled([&] { return shown(only, L"counter") != nullptr; }), "its widget is drawn");
+        };
+        back();
+        const std::weak_ptr<const ViewNode> left = shown(only, L"counter");
+        manager.setWidgets({});
+        require(settled([&] { return find(only).widgets.empty(); }) && !left.expired(), "kept for its return");
+        manager.setEnabled({});
+        require(settled([&] { return left.expired(); }), "the view goes when the plugin is turned off");
+        back();
+        // As the app does it: turned off first, then its widgets are taken off, perhaps before the worker looked.
+        const std::weak_ptr<const ViewNode> last = shown(only, L"counter");
+        manager.setEnabled({});
+        manager.setWidgets({});
+        require(settled([&] { return last.expired(); }), "also when the widgets are taken off right after");
+        manager.setEnabled({only});
+        require(settled([&] { return find(only).state == PluginState::running; }), "on again");
+    }
 
     // However often it asks, a widget is drawn at most about once a second.
     const std::wstring busy = L"test.widgets.widgets-busy";
@@ -1078,6 +1100,26 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return shown(busy, L"counter") != nullptr; }), "it is drawn again when seen again");
         require(widgetViewDue(reflected(busy, L"counter"), counter.sent, true, counter.reflected),
             "the view after its return is taken over, though it was used before it was hidden");
+    }
+    { // A window is named when it becomes why a widget is left out, also after the desktop could not be shown.
+        struct Marked { bool hidden{}; HWND coveredBy{}; } widget;
+        const HWND one = reinterpret_cast<HWND>(1), other = reinterpret_cast<HWND>(2);
+        const auto mark = [&](bool hidden, HWND behind) { return markWidget(widget, hidden, behind); };
+        auto found = mark(true, nullptr);
+        require(found.changed && !found.named, "a desktop that cannot be shown names no window");
+        found = mark(true, one);
+        require(!found.changed && found.named, "the window found on the way back is named, though nothing else changed");
+        found = mark(true, one);
+        require(!found.changed && !found.named, "and only then");
+        found = mark(true, other);
+        require(!found.changed && found.named, "the window that turns out to cover it, once the list is read again");
+        found = mark(false, nullptr);
+        require(found.changed && !found.named, "seen again");
+        found = mark(true, other);
+        require(found.changed && found.named, "hidden anew");
+        widget.hidden = false; // As when the pointer reaches it.
+        found = mark(true, other);
+        require(found.named, "hidden after the pointer reached it");
     }
     static_assert(widgetHidden(true, false, false, false, true) && !widgetHidden(true, false, false, false, false) &&
         !widgetHidden(true, false, true, false, true) && !widgetHidden(true, false, false, true, true) &&

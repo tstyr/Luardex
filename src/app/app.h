@@ -459,6 +459,7 @@ private:
         RECT placedWork{};                     // That display's work area then, which its place is counted from.
         PluginWidgetRequest request;           // What the plugin is asked for while the widget can be seen.
         bool hidden{};                         // It cannot be: nothing is asked for.
+        HWND coveredBy{};                      // While hidden: the window that is why; null for the desktop as a whole.
         HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
