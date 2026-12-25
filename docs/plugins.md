@@ -107,6 +107,8 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin
 | 圧縮・暗号化・リンク | 扱いません |
 | 対応 | `minHostVersion` と `requires` を満たし、この版で表示できる場所があること |
 
+公開したパッケージを探す静的な一覧の仕組みは [プラグインの一覧](plugin-registry.md) にあります（本体の画面はまだありません）。
+
 ### 設定画面からの追加と削除
 
 設定の「プラグイン」で操作します。
