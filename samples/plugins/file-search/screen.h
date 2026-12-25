@@ -19,6 +19,7 @@ inline constexpr std::wstring_view fieldId = L"q", listId = L"found", showId = L
 // The words above the reasons: how the list was found, or what keeps it from being there.
 inline std::wstring statusText(const Searcher::Shown& shown) {
     if (shown.searching) return progressText(shown);
+    if (shown.unstarted) return L"検索を始められませんでした。Enter を押すと、もう一度試します";
     if (shown.impossible) return L"ファイル名に使えない文字（\\ / : * ? \" < > |）が含まれています";
     if (shown.answered) return sourceText(shown.answer);
     return L"ファイル名の一部を入力してください";

@@ -472,6 +472,46 @@ void checkEnterWhileSearching() {
     require(until([&] { return changes == 2; }) && started == 2, "once answered, Enter searches again");
 }
 
+// Without a thread to search on, nothing is left as under way, and Enter tries again.
+void checkNoThread() {
+    std::atomic<int> searched = 0, changes = 0;
+    int tried = 0;
+    bool none = true;
+    Searcher searcher([&](const std::vector<std::wstring>& words, HANDLE) {
+        ++searched;
+        Answer answer;
+        answer.everything = EverythingState::used;
+        answer.items = {{L"C:", words.front()}};
+        return answer;
+    }, [&] { ++changes; }, [&](std::function<void()> body) {
+        ++tried;
+        if (none) throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+        return std::thread(std::move(body));
+    });
+    const auto ask = [&](bool again) {
+        try {
+            searcher.ask(L"word", again);
+        } catch (...) {
+            require(false, "a thread that cannot be made is not thrown at the caller");
+        }
+    };
+    ask(false);
+    auto shown = searcher.shown();
+    require(tried == 1 && !shown.searching && !shown.answered && shown.unstarted, "nothing is under way");
+    require(progressText(shown).empty() && statusText(shown).starts_with(L"検索を始められませんでした"),
+        "and the screen says so");
+    ask(false);
+    require(tried == 1, "the same words alone try no more");
+    ask(true);
+    require(tried == 2 && searcher.shown().unstarted && !searcher.shown().searching, "Enter tries again");
+    none = false;
+    ask(true);
+    require(until([&] { return changes == 1; }), "and searches once there is a thread");
+    shown = searcher.shown();
+    require(shown.answered && !shown.unstarted && !shown.searching && searched == 1 &&
+        shown.answer.items.front().name == L"word", "with its answer on screen");
+}
+
 // A search that cannot be given up, as a query of the index cannot while the provider runs it.
 void checkUnstoppable() {
     static_assert(Searcher::patience <= std::chrono::milliseconds(200), "well inside the 500 ms the host gives");
@@ -1269,6 +1309,7 @@ int main(int argc, char** argv) {
         checkChoice();
         checkSearcher();
         checkEnterWhileSearching();
+        checkNoThread();
         checkUnstoppable();
         checkProcessEnds();
         checkPresses();

@@ -86,16 +86,20 @@ public:
         bool searching = false, answered = false, impossible = false;
         Answer answer;
         bool behind = false; // The search of an older question has not returned, so this one has not begun.
+        bool unstarted = false; // No thread could be made to search on, so nothing is under way.
     };
     // The search is asked to give up through cancel, an event that is set when its answer is no longer wanted.
     using Search = std::function<Answer(const std::vector<std::wstring>& words, HANDLE cancel)>;
+    // Makes the thread that searches; it throws when there is none to be had.
+    using Start = std::function<std::thread(std::function<void()>)>;
     // How long the end waits for the search thread. The host gives a plugin 500 ms to end.
     static constexpr std::chrono::milliseconds patience{100};
 
     // changed is called on the search thread when there is something to draw. Neither function may use what
     // belongs to the owner of the Searcher: a search that does not return outlives it.
-    Searcher(Search search, std::function<void()> changed)
-        : state_(std::make_shared<State>(std::move(search), std::move(changed))) {}
+    Searcher(Search search, std::function<void()> changed,
+        Start start = [](std::function<void()> body) { return std::thread(std::move(body)); })
+        : state_(std::make_shared<State>(std::move(search), std::move(changed))), start_(std::move(start)) {}
     // Some calls cannot be given up, such as the index while it runs a query or a message to a window that
     // hangs. Such a search is not waited for: its thread keeps what it uses, and the end of the process takes it.
     ~Searcher() {
@@ -129,8 +133,17 @@ public:
             }
             state.shown.searching = true;
             state.shown.impossible = false;
+            state.shown.unstarted = false;
             state.pending = std::move(query.words);
-            if (!thread_.joinable()) thread_ = std::thread(run, state_);
+            if (!thread_.joinable()) {
+                try {
+                    thread_ = start_([shared = state_] { run(shared); });
+                } catch (...) { // Left waiting, the screen would say for ever that it searches.
+                    state.pending.reset();
+                    state.shown = Shown{state.asked, false, false, false, {}, false, true};
+                    return; // Enter asks again.
+                }
+            }
         }
         state.wake.notify_all();
     }
@@ -219,6 +232,7 @@ private:
         }
     }
     const std::shared_ptr<State> state_;
+    const Start start_;
     std::thread thread_;
 };
 
