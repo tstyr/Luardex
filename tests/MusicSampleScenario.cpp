@@ -304,7 +304,7 @@ void checkSchedule() {
 // What the host would draw: parsed by its checks and laid out with sizes close to its own, which depend on the
 // chosen fonts. textHeight is a line of the body face: 19 for Segoe UI, 21 for Noto Sans JP.
 struct Drawn {
-    dx::ViewNode root;
+    std::shared_ptr<const dx::ViewNode> root; // The layout points into it, so it must not move with this.
     dx::ViewLayout layout;
     Shown shown;
 };
@@ -322,7 +322,7 @@ Drawn hostDraws(const Playing& playing, Surface surface, luardex::Size room, int
     const auto parsed = dx::parsePluginView(view.result(), error);
     if (!parsed) std::fprintf(stderr, "%ls\n", error.c_str());
     require(parsed.has_value(), "the host accepts the view");
-    result.root = *parsed;
+    result.root = std::make_shared<const dx::ViewNode>(*parsed);
     dx::ViewMetrics metrics;
     metrics.control = 34;
     metrics.slider = 30;
@@ -336,7 +336,7 @@ Drawn hostDraws(const Playing& playing, Surface surface, luardex::Size room, int
         const int lines = std::max(1, (wide + width - 1) / std::max(1, width));
         return SIZE{std::min(wide, width), lines * line};
     };
-    result.layout = dx::layoutPluginView(result.root, room.width, metrics);
+    result.layout = dx::layoutPluginView(*result.root, room.width, metrics);
     return result;
 }
 

@@ -289,12 +289,15 @@ private:
         }
     }
     static void read(const Session& session, Playing& next, Timeline& track) {
-        // A closing player may give neither; calling into nothing would end the process.
+        // A closing player may give none of these; calling into nothing would end the process.
         const auto information = session.GetPlaybackInfo();
         const auto time = session.GetTimelineProperties();
-        if (!information || !time) return;
-        const auto controls = information.Controls();
-        if (!controls) return;
+        const auto controls = information ? information.Controls() : nullptr;
+        if (!controls || !time) { // Nothing is known of it, so nothing is left counting.
+            track = {};
+            next.playing = next.previous = next.toggle = next.next = next.seek = false;
+            return;
+        }
         Reported said;
         said.playing = information.PlaybackStatus() == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
         if (const auto rate = information.PlaybackRate()) said.rate = rate.Value();
