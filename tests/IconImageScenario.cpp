@@ -68,7 +68,11 @@ int loadTogether(const std::wstring& folder) {
     std::printf("loading together: %zu files, %zu pictures, %d wrong; %.2f MB more after one round, %.2f MB if the shell kept them; %u not let go\n",
         files.size(),kinds.size(),wrong.load(),grown,kept,dx::DockImages::listFailures());
     if(wrong||dx::DockImages::listFailures())return 1;
+#ifdef __SANITIZE_ADDRESS__
+    return 0; // It holds on to what is given back for a while, so the growth says nothing.
+#else
     return kinds.size()>=12&&grown>kept*.5?1:0;
+#endif
 }
 }
 
