@@ -37,7 +37,6 @@
 | --- | --- | --- |
 | 通知の遅れ | ポータブル版で 15 秒以上遅れることがあり、alpha.7 で読む間隔と読み方を見直した（[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)）。残りは、Windows 11 の実機で遅れが縮んだかを確かめること | [#156](https://github.com/tstyr/Luardex/issues/156) |
 | 更新とインストーラー | 仕組みはあるが、本番の署名鍵がなく、公開していない | [#253](https://github.com/tstyr/Luardex/issues/253) |
-| 開くたびに残る UI Automation の部品 | 1 周（29 画面）あたり数十 KB。長く使うほど積み重なる | [#394](https://github.com/tstyr/Luardex/issues/394) |
 | 公開ライセンスの決定 | 決まるまで、再配布と改変版の配布を許可できない。権利者全員の同意が要る | [PR 294](https://github.com/tstyr/Luardex/pull/294) |
 
 ## その後の候補
@@ -49,5 +48,6 @@
 - **複数画面** — トップバーと Dock を画面ごとに出すかを選べるようにする。
 - **プラグインのクイックアクションをコントロールセンターにも並べる** — ランチャーからは実行できます（[#220](https://github.com/tstyr/Luardex/issues/220)）。
 - **壁紙を切り替えるときのクロスフェード**
+- **画面が閉じたあとに残る UI Automation の部品を減らす** — 人が操作する速さでは増えなかったため、後回しにしています。試した方法と理由は [UI Automation での検証](ui-automation.md#切り離しを入れていない理由) にあります（[#394](https://github.com/tstyr/Luardex/issues/394)）。
 
 終えたものは [変更履歴](../CHANGELOG.md)、要求ごとの実装と確認の状況は [要求・検証台帳](requirements.md) にあります。
