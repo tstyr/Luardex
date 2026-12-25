@@ -558,6 +558,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
     measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
+    sendPluginWeather(); // Also when the weather was just turned off.
     // display() also rebuilds the tool window and reserves the work area.
     if(id==47||id==52||change.effects.display){display();layoutSettings();}
     else{

@@ -26,6 +26,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | 画面の構成 | `permissions: ["events:display"]` | display.changed | 起動後と変化時（毎秒 4 回まで） |
 | ネットワーク | `permissions: ["events:network"]` | network.changed | 起動後と変化時（毎秒 4 回まで） |
 | 開いているアプリ | `permissions: ["events:apps"]` | apps.changed | 起動後と一覧の変化時（毎秒 4 回まで） |
+| 天気 | `permissions: ["events:weather"]` | weather.changed | 起動後と予報の変化時（毎秒 4 回まで） |
 
 権限はホストが渡すイベント情報を制御します。プラグインは OS 上で利用者の権限で動きます。
 
@@ -37,7 +38,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -293,6 +294,7 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 | `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |
 | `network.changed` | `connectivity`（`none`、`local`、`constrained`、`internet`、`unknown`）、`metered`（従量制、上限超過、ローミング） |
 | `apps.changed` | `apps`。実行ファイル名の配列。名前順で重複はなく、64 件まで（各 128 UTF-16 コード単位まで） |
+| `weather.changed` | `available`。`true` のときは `city`、`stale`、`updated`、`fetched`、`temperature`、`code`、`days`、`hours`（下を参照） |
 | `power.changed` | `source`（`ac`、`battery`、`unknown`）、`percent`（0～100。バッテリーがないか読めないときは省略）、`resumes`（本体の起動後にスリープから復帰した回数） |
 | `display.changed` | `count`（画面の数）、`width` と `height`（主画面のピクセル数）、`scale`（主画面の拡大率、%） |
 
@@ -304,6 +306,15 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 - `apps` は、切り替えられるウィンドウを持つアプリの実行ファイル名の一覧です。最小化中と別の仮想デスクトップも含み、ウィンドウの題名、フォルダー、プロセス ID は渡しません。これは利用者が何を使っているかを示す情報です。
 - アプリの開始と終了は、前後の一覧の差で分かります。ウィンドウを持たないプロセスは含みません。ウィンドウの変化が落ち着いてから調べるため、短い間に開いて閉じたアプリは届かないことがあります。閉じたアプリが、次のウィンドウの変化まで一覧に残ることもあります。ストアアプリの一部は `ApplicationFrameHost.exe` になります。
 - 古い本体は送りません。必要な場合は `requires` に `network-events` や `app-events` を書きます。
+
+`weather.changed` は、権限を宣言した個体にだけ、本体が持っている天気を最新の 1 件として毎秒 4 回まで送ります。本体が自分の表示のために取得した値をそのまま渡し、プラグインのために通信することはありません。表示を変える場合はプラグインが `invalidate` を送ります。
+
+- 本体が天気を使っていないとき（トップバーとデスクトップの天気がどちらもオフ、または都市が未設定）と、まだ取得できていないときは `{"available": false}` だけです。
+- `city` は本体が表示する地名（100 UTF-16 コード単位まで）で、**利用者のおおよその場所が分かります**。起動の許可を求める画面にもそう表示します。本体はこの名前を `diagnostics.log` と `plugins.log` に書きません。プラグインも記録や外部への送信に使う場合は、その旨を利用者に示してください。
+- `updated` は観測時刻（都市の現地時刻、`YYYY-MM-DD HH:MM`）、`fetched` は本体が受け取った時刻（1970 年からの秒、UTC）、`stale` は直近の取得に失敗して前の値を持ち続けていることを表します。
+- `temperature`（摂氏の整数、-100～100）と `code`（[Open-Meteo の WMO 天気コード](https://open-meteo.com/en/docs)、0～99）は、値がないか範囲外なら省きます。
+- `days` は今日から 7 日まで（`date`、`high`、`low`、`code`）、`hours` はこれからの 8 時間まで（`time` は `HH:MM`、`temperature`、`code`）です。
+- 古い本体はこの権限を知らないため、宣言した manifest を読み込みません。
 
 `media.changed` と `window.foreground` は、それぞれの権限を宣言した個体にだけ送ります。起動後に今の値を送り、変化は最新の 1 件だけを持って毎秒 4 回まで送ります。途中の値は届かないことがあります。テーマと違い、この 2 つの後に本体から render は要求しません。表示を変える場合はプラグインが `invalidate` を送ります。
 

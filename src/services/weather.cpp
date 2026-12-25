@@ -5,6 +5,7 @@
 #include <winrt/base.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Data.Json.h>
+#include <chrono>
 #include <mutex>
 
 namespace dx {
@@ -189,6 +190,8 @@ void Weather::update(const std::wstring& city,bool force) {
             log(L"Weather provider lookup or request failed");
         } else {
             data->forecast=std::move(next);data->failures=0;
+            data->forecast.fetched=std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
             log(L"Weather provider current and forecast available; days="+std::to_wstring(data->forecast.days.size())+
                 L", future hours="+std::to_wstring(data->forecast.hours.size()));
         }

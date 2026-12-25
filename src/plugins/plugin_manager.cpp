@@ -174,6 +174,16 @@ void PluginManager::setApps(std::vector<std::wstring> paths) {
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::setWeather(PluginWeather weather) {
+    {
+        std::lock_guard lock(mutex_);
+        if(weather_==weather)return;
+        weather_=std::move(weather);
+        if(!weatherListeners_)return; // A plugin that starts later reads it then.
+        eventsDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
 bool PluginManager::wantsNetwork() const {
     std::lock_guard lock(mutex_);
     return networkListeners_>0;
@@ -701,6 +711,9 @@ void PluginManager::run() {
                         std::optional<PluginNetwork> previousNetwork;
                         std::optional<std::vector<std::wstring>> previousApps;
                         ULONGLONG networkSent=0,appsSent=0;
+                        const bool weathers=manifest.has(L"events:weather");
+                        std::optional<PluginWeather> previousWeather;
+                        ULONGLONG weatherSent=0;
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -747,6 +760,14 @@ void PluginManager::run() {
                                 }
                                 deliver(L"network.changed",network,previousNetwork,networkSent,pluginNetworkEvent);
                                 deliver(L"apps.changed",apps,previousApps,appsSent,pluginAppsEvent);
+                            }
+                            if(weathers){
+                                std::optional<PluginWeather> weather;
+                                {
+                                    std::lock_guard lock(mutex_);
+                                    weather=weather_;
+                                }
+                                deliver(L"weather.changed",weather,previousWeather,weatherSent,pluginWeatherEvent);
                             }
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
@@ -820,9 +841,10 @@ void PluginManager::run() {
                             // While this runs, the newest media and foreground are kept for it.
                             struct Listening {
                                 PluginManager& manager;
-                                const bool media,window,system,network,apps;
+                                const bool media,window,system,network,apps,weather;
                                 ~Listening() {
                                     std::lock_guard lock(manager.mutex_);
+                                    manager.weatherListeners_-=weather;
                                     manager.mediaListeners_-=media;
                                     manager.windowListeners_-=window;
                                     manager.systemListeners_-=system;
@@ -843,8 +865,9 @@ void PluginManager::run() {
                                 systemListeners_+=powers||screens;
                                 networkListeners_+=networks;
                                 appListeners_+=lists;
+                                weatherListeners_+=weathers;
                             }
-                            const Listening listening{*this,hears,sees,powers||screens,networks,lists};
+                            const Listening listening{*this,hears,sees,powers||screens,networks,lists,weathers};
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");

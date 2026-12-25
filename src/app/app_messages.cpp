@@ -21,6 +21,7 @@ ULONGLONG inputRest() {
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
         forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
+        sendPluginWeather();
         if(panel==Panel::weather)layoutDropdown();
         if(tool&&toolType==Tool::settings&&page==8&&GetFocus()!=cityEdit)buildTool();
         return;

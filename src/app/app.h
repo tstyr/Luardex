@@ -419,6 +419,7 @@ private:
     void sendPluginMedia();
     void sendPluginPower();   // For events:power, at start and when Windows reports a change.
     void sendPluginDisplay(); // For events:display.
+    void sendPluginWeather(); // For events:weather: what the application holds, never a request of its own.
     void sendPluginApps();    // For events:apps; only while a running plugin asks for it.
     // Windows is asked to report network changes only while a running plugin declares events:network.
     void watchPluginNetwork();

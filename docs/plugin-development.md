@@ -149,6 +149,7 @@ plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
 | `display` | `Display{count, width, height, scale}` | `events:display` |
 | `network` | `Network{reach, metered}` | `events:network` |
 | `apps` | `Apps{names}` | `events:apps` |
+| `weather` | `Weather{available, stale, city, updated, fetched, temperature, code, days, hours}` | `events:weather` |
 | `other` | 名前と JSON | この SDK が知らないイベント |
 
 CTest の `plugin-authoring` が、本体の作るイベントをこの型で読み、権限の一覧、schema、仕様の表と一致することを確かめます。

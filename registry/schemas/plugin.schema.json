@@ -47,7 +47,8 @@
           "items": {
             "enum": [
               "launcher:query", "events:theme", "events:media", "events:window", "events:power",
-              "events:display", "events:network", "events:apps"
+              "events:display", "events:network", "events:apps",
+              "events:weather"
             ]
           }
         },

@@ -53,6 +53,7 @@ struct Forecast {
     std::vector<HourlyWeather> hours;
     std::vector<DailyWeather> days;
     bool stale{}, busy{};
+    long long fetched{}; // When the values were received, in seconds since 1970.
 };
 class Weather {
 public:

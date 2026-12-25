@@ -14,7 +14,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 - 有効にしたプラグインだけを作業スレッドで動かすこと、有効の一覧の保存
 - C++ 用 SDK（`sdk/cpp`、`sdk/cmake`）、[雛形 4 つ](plugin-development.md#新しいプラグインを作る)、公式サンプル（`samples/plugins`、SDK では `sdk/samples`）。どれも CLI で起動して確かめます
 
-アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)、[クイックアクション](plugin-protocol.md#クイックアクション)、[メディア・前面のアプリ・電源・画面・ネットワーク・開いているアプリのイベント](plugin-protocol.md)を組み込んでいます。まだ実装していないもの:
+アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)、[クイックアクション](plugin-protocol.md#クイックアクション)、[メディア・前面のアプリ・電源・画面・ネットワーク・開いているアプリ・天気のイベント](plugin-protocol.md)を組み込んでいます。まだ実装していないもの:
 
 - 旧形式（items）のウィジェットの表示。`topbar`、`widgets`、`search`、`quickActions` のどれもない個体は起動せず、設定に理由を表示します。
 - コントロールセンターとトップバーからのクイックアクションの実行
@@ -112,7 +112,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `version` | `1.0.0` の形の 3 つの数字 |
 | `entry` | フォルダー内の `.exe` への相対パス。絶対パス、`..`、フォルダーの外を指すリンクは拒否します |
 | `contributes` | `topbar`、`widget`、`panel`（`topbar` が必要。ボタンから開く画面）、`search`（`launcher:query` 権限が必要。ランチャー検索の候補） |
-| `permissions` | `events:theme`、`events:media`、`events:window`、`events:power`、`events:display`、`events:network`、`events:apps`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。知らない値があると読み込みません |
+| `permissions` | `events:theme`、`events:media`、`events:window`、`events:power`、`events:display`、`events:network`、`events:apps`、`events:weather`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。`events:weather` は本体に設定した都市の名前を渡すため、おおよその場所が分かります。知らない値があると読み込みません |
 | `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `quickActions` | 省略可。押して実行する操作（4 件まで）。[クイックアクション](plugin-protocol.md#クイックアクション) |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |

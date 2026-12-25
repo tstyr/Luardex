@@ -117,6 +117,8 @@ public:
     // while none of them runs.
     void setNetwork(PluginNetwork network);
     void setApps(std::vector<std::wstring> paths);
+    // For running plugins that declare events:weather. Only the newest is kept.
+    void setWeather(PluginWeather weather);
     bool wantsNetwork() const;
     bool wantsApps() const;
     // Asked for, and no value held yet: the only time a change of the plugins themselves needs a reading.
@@ -216,6 +218,8 @@ private:
     std::optional<PluginDisplay> display_;
     std::optional<PluginNetwork> network_;
     std::optional<std::vector<std::wstring>> apps_;
+    std::optional<PluginWeather> weather_;
+    unsigned weatherListeners_{}; // Running plugins that receive it.
     unsigned networkListeners_{},appListeners_{};
     unsigned mediaListeners_{},windowListeners_{}; // Running plugins that receive each.
     unsigned systemListeners_{}; // Those that receive power or display events.

@@ -5,6 +5,7 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/widget_idle.h"
+#include "services/weather.h"
 #include "core/data_profile.h"
 #include "luardex_version.h"
 
@@ -1494,7 +1495,7 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(loaded.manifest.has_value(), "events: manifest");
         return *loaded.manifest;
     };
-    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display","events:network","events:apps"])");
+    const auto hears = prepare("test.events.both", R"(,"permissions":["events:media","events:window","events:power","events:display","events:network","events:apps","events:weather"])");
     const auto deaf = prepare("test.events.none", "");
     const auto powered = prepare("test.events.power", R"(,"permissions":["events:power"])");
     const auto hash = PluginEntryFile(hears.entry).sha256();
@@ -1516,6 +1517,15 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     write(record, old);
     require(!pluginApproved(profile, hears, hash), "events: an earlier approval does not cover delivery");
     require(approvePlugin(profile, hears, hash) && pluginApproved(profile, hears, hash), "events: approved again");
+    { // The weather tells roughly where the user is: it is asked for by name, and adding it asks again.
+        require(describePluginDeclaration(hears).find(L"都市の名前") != std::wstring::npos,
+            "events: the confirmation says what the weather tells");
+        auto without = hears;
+        std::erase(without.permissions, L"events:weather");
+        const auto other = root / "weather-approval";
+        require(approvePlugin(other, without, hash) && pluginApproved(other, without, hash) &&
+            !pluginApproved(other, hears, hash), "events: the weather added to an approved plugin asks again");
+    }
 
     std::mutex mutex;
     std::vector<std::pair<std::wstring, std::wstring>> lines;
@@ -1539,6 +1549,13 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     manager.setMedia({true, L"Song", L"Singer"});
     manager.setPower({L"battery", 80, 0});
     manager.setDisplay({2, 1920, 1080, 150});
+    PluginWeather weather;
+    weather.available = true;
+    weather.city = L"Testville";
+    weather.temperature = 20;
+    weather.days = {{L"2000-01-01", 23, 15, 1}};
+    weather.hours = {{L"13:00", 21, 2}, {L"14:00", 22, 3}};
+    manager.setWeather(weather);
     manager.setEnabled({L"test.events.both", L"test.events.none", L"test.events.power"});
     require(eventually([&] { return got(L"media playing Song / Singer") && manager.wantsForeground(); }),
         "events: a plugin that starts is told what is playing");
@@ -1548,6 +1565,12 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     require(eventually([&] { return got(L"power ac -1 1"); }), "events: a resume is not missed");
     manager.setDisplay({1, 2560, 1440, 100});
     require(eventually([&] { return got(L"screens 1 2560x1440 100"); }), "events: the screens changed");
+    require(eventually([&] { return got(L"weather Testville 20 1+2"); }), "events: a plugin that starts is told the weather");
+    weather.stale = true;
+    manager.setWeather(weather);
+    require(eventually([&] { return got(L"weather Testville 20 1+2 stale"); }), "events: the weather changed");
+    manager.setWeather({});
+    require(eventually([&] { return got(L"weather none"); }), "events: no weather");
 
     require(manager.wantsNetwork() && manager.wantsApps() && count(L"net ") == 0 && count(L"programs ") == 0,
         "events: the network and programs from before are not kept");
@@ -1608,6 +1631,51 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     const auto media = pluginMediaEvent({true, std::wstring(199, L'a') + L"\xD83C\xDFB5", L"line\r\nbreak"});
     require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
         "events: long text is cut between characters, without control characters");
+}
+// What a plugin gets of the forecast the application holds.
+void checkWeather() {
+    Forecast forecast;
+    require(!pluginWeather(true, forecast).available, "weather: nothing has arrived");
+    forecast.place = L"Test city\r\n";
+    forecast.current = L"20°";
+    forecast.updated = L"2000-01-02 03:04";
+    forecast.fetched = 946782240;
+    forecast.observation.temperature = 20;
+    forecast.observation.code = 3;
+    for (int i = 0; i < 10; ++i) forecast.days.push_back({L"2000-01-0" + std::to_wstring(i), 25, 15, 1, 0});
+    for (int i = 0; i < 10; ++i) forecast.hours.push_back({L"0" + std::to_wstring(i) + L":00", {21, 2}});
+    const auto unused = pluginWeatherEvent(pluginWeather(false, forecast));
+    require(!unused.GetNamedBoolean(L"available") && unused.Size() == 1, "weather: not in use, so nothing but that");
+
+    const auto sent = pluginWeatherEvent(pluginWeather(true, forecast));
+    require(sent.GetNamedBoolean(L"available") && !sent.GetNamedBoolean(L"stale") &&
+        sent.GetNamedString(L"city") == L"Test city  " && sent.GetNamedString(L"updated") == L"2000-01-02 03:04" &&
+        sent.GetNamedNumber(L"fetched") == 946782240 && sent.GetNamedNumber(L"temperature") == 20 &&
+        sent.GetNamedNumber(L"code") == 3, "weather: the reading");
+    require(sent.GetNamedArray(L"days").Size() == 7 && sent.GetNamedArray(L"hours").Size() == 8 &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedString(L"date") == L"2000-01-00" &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedNumber(L"high") == 25 &&
+        sent.GetNamedArray(L"days").GetObjectAt(0).GetNamedNumber(L"low") == 15 &&
+        sent.GetNamedArray(L"hours").GetObjectAt(1).GetNamedString(L"time") == L"01:00" &&
+        sent.GetNamedArray(L"hours").GetObjectAt(1).GetNamedNumber(L"temperature") == 21,
+        "weather: at most a week and eight hours");
+
+    // What no place has, or what is not a time, is left out.
+    forecast.place = std::wstring(99, L'a') + L"\xD83C\xDFB5";
+    forecast.updated = L"yesterday";
+    forecast.fetched = -5;
+    forecast.observation.temperature = 101;
+    forecast.observation.code = 100;
+    forecast.days = {{L"2000-01-02", -101, -100, -1, 0}, {L"2000/01/03", 1, 1, 1, 0}};
+    forecast.hours = {{L"1:00", {5, 1}}, {L"23:00", {100, 99}}};
+    forecast.stale = true;
+    const auto odd = pluginWeatherEvent(pluginWeather(true, forecast));
+    require(odd.GetNamedString(L"city").size() == 99 && odd.GetNamedBoolean(L"stale") && !odd.HasKey(L"updated") &&
+        !odd.HasKey(L"fetched") && !odd.HasKey(L"temperature") && !odd.HasKey(L"code"), "weather: unfit values");
+    const auto days = odd.GetNamedArray(L"days"), hours = odd.GetNamedArray(L"hours");
+    require(days.Size() == 1 && !days.GetObjectAt(0).HasKey(L"high") && days.GetObjectAt(0).GetNamedNumber(L"low") == -100 &&
+        !days.GetObjectAt(0).HasKey(L"code") && hours.Size() == 1 &&
+        hours.GetObjectAt(0).GetNamedNumber(L"temperature") == 100, "weather: unfit days and hours");
 }
 // A plugin that only has quick actions runs when one is used, says how it went and is ended afterwards.
 void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
@@ -1960,7 +2028,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
             std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
-                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size"},
+                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");
@@ -2037,6 +2105,7 @@ int wmain(int argc, wchar_t** argv) {
     checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
+    checkWeather();
     checkEvents(argv[1], scratch / L"events");
     checkQuickActions(argv[1], scratch / L"quick");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],

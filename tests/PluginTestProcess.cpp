@@ -368,6 +368,12 @@ int main(int argc, char** argv) {
                 std::to_wstring(static_cast<int>(data.GetNamedNumber(L"resumes"))));
             if (name==L"network.changed") luardex::log(L"net "+std::wstring(data.GetNamedString(L"connectivity"))+L" "+
                 (data.GetNamedBoolean(L"metered")?L"metered":L"free"));
+            if (name==L"weather.changed") luardex::log(!data.GetNamedBoolean(L"available")?std::wstring(L"weather none"):
+                L"weather "+std::wstring(data.GetNamedString(L"city"))+L" "+
+                std::to_wstring(static_cast<int>(data.GetNamedNumber(L"temperature",-999)))+L" "+
+                std::to_wstring(data.GetNamedArray(L"days").Size())+L"+"+
+                std::to_wstring(data.GetNamedArray(L"hours").Size())+
+                (data.GetNamedBoolean(L"stale")?L" stale":L""));
             if (name==L"apps.changed") {
                 std::wstring names;
                 for (const auto& app : data.GetNamedArray(L"apps")) names += std::wstring(app.GetString()) + L";";

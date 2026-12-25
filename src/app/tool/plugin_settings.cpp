@@ -18,6 +18,7 @@ void App::syncPlugins() {
         sendPluginMedia();
         sendPluginPower();
         sendPluginDisplay();
+        sendPluginWeather();
     }
     plugins->setEnabled(cfg.plugins);
     deskPlugins.reset();
@@ -44,6 +45,12 @@ void App::sendPluginDisplay() {
     if(!plugins)return;
     plugins->setDisplay({GetSystemMetrics(SM_CMONITORS),static_cast<int>(screen.rcMonitor.right-screen.rcMonitor.left),
         static_cast<int>(screen.rcMonitor.bottom-screen.rcMonitor.top),MulDiv(dpi,100,96)});
+}
+
+void App::sendPluginWeather() {
+    if(!plugins)return;
+    const bool inUse=weather&&(cfg.weatherBar||cfg.weatherWidget)&&!cfg.city.empty();
+    plugins->setWeather(pluginWeather(inUse,inUse?weather->values():Forecast{}));
 }
 
 void App::sendPluginApps() {
