@@ -11,7 +11,10 @@ struct StartupPlatform {
     // The taskbar is back and everything is saved. A call that Windows or a server has not answered by now is
     // not waited for: the process ends around it, without taking apart what its thread may still use.
     static void endThreads(int result){
-        endAroundBackground(result,500,[]{log(L"Ended while a background call was still running: "+runningInBackground());});
+        endAroundBackground(result,500,[]{
+            const auto names=runningInBackground();
+            log(L"Ended while a background call was still running: "+(names.empty()?L"see the lines above":names));
+        });
     }
     static void stopGraphics(ULONG_PTR token){Gdiplus::GdiplusShutdown(token);}
     static void closeHandle(HANDLE handle){CloseHandle(handle);}

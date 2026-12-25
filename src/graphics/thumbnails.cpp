@@ -5,7 +5,6 @@
 #include <cmath>
 #include <deque>
 #include <mutex>
-
 #include <unordered_map>
 #include <unordered_set>
 #include <winrt/base.h>

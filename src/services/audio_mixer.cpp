@@ -9,7 +9,6 @@
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <shlwapi.h>
-
 #include <wrl/implements.h>
 
 namespace dx {

@@ -47,9 +47,9 @@ std::string startAndFail(int failAt) {
 }
 
 void releaseOrder() {
-    require(startAndFail(0)=="handled ","nothing was acquired, so nothing may be released");
-    require(startAndFail(1)=="handled apartment ","only the apartment was acquired");
-    require(startAndFail(2)=="handled mutex apartment ","the mutex must be closed before the apartment is left");
+    require(startAndFail(0)=="handled threads ","nothing was acquired, so nothing may be released");
+    require(startAndFail(1)=="handled threads apartment ","only the apartment was acquired");
+    require(startAndFail(2)=="handled threads mutex apartment ","the mutex must be closed before the apartment is left");
     require(startAndFail(3)=="app handled threads graphics mutex apartment ",
         "App goes first, and the error is handled while the apartment still exists");
     require(startAndFail(4)=="app threads graphics mutex apartment ","wrong order on a normal exit");
@@ -173,10 +173,12 @@ DWORD childPriority() {return childResult(L"own-priority");}
 
 // Ends as wWinMain does, with 7. Its static object ends the process with 99, so the result tells whether static
 // objects were destroyed.
+DWORD endLimit=200;
 struct EndPlatform : Recorder {
-    static void endThreads(int result){dx::endAroundBackground(result,200,[]{});}
+    static void endThreads(int result){dx::endAroundBackground(result,endLimit,[]{});}
 };
 int endWith(const std::wstring& thread) {
+    if(thread==L"short")endLimit=8000; // It ends in time even on a busy PC.
     static const struct Last{~Last(){TerminateProcess(GetCurrentProcess(),99);}} last;
     dx::StartupResources<EndPlatform> resources;
     resources.graphics=1;

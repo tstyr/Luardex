@@ -11,7 +11,6 @@
 #include <cstring>
 #include <mutex>
 
-
 namespace dx {
 namespace {
 constexpr DWORD sampleInterval=33;

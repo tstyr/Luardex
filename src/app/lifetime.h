@@ -17,7 +17,7 @@ template<class Platform> struct StartupResources {
     StartupResources(const StartupResources&)=delete;
     StartupResources& operator=(const StartupResources&)=delete;
     ~StartupResources() {
-        if(graphics)Platform::endThreads(result);
+        Platform::endThreads(result);
         if(graphics)Platform::stopGraphics(graphics);
         if(single)Platform::closeHandle(single);
         if(apartment)Platform::leaveApartment();

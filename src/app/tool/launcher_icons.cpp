@@ -4,7 +4,6 @@
 #include <deque>
 #include <mutex>
 
-
 namespace dx::launcher {
 std::vector<BYTE> IconPacker::pack(const DockImages::Image& image) {
     const auto bytes = DockImages::bytes(image);

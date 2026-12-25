@@ -8,7 +8,6 @@
 #include <condition_variable>
 #include <mutex>
 #include <optional>
-
 #include <winrt/base.h>
 
 namespace dx::launcher {

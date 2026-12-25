@@ -7,7 +7,6 @@
 #include <deque>
 #include <mutex>
 #include <optional>
-
 #include <utility>
 
 namespace dx {
