@@ -35,7 +35,9 @@ cmake --install build --config Release --prefix dist
 
 使うプラグインのフォルダーを、設定の「プラグイン」の「フォルダーを開く」で開く場所へコピーし、「再読み込み」の後で有効にします。
 
-`ctest --test-dir build -C Release` は、全サンプルを起動して一通り描かせます。`clock`、`pomodoro`、`hydration` では、`test.json` に書いた操作と期待も確かめます。`file-search` の `test.json` は、検索を実行しない操作だけを確かめます。
+`ctest --test-dir build -C Release` は、全サンプルを起動して一通り描かせます。`clock`、`pomodoro`、`hydration` では、`test.json` に書いた操作と期待も確かめます。
+
+`file-search` にも `test.json` があり、検索を実行しない操作だけを確かめます。
 
 ## 利用者の情報
 

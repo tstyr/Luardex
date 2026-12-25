@@ -231,7 +231,10 @@ void checkReply() {
         auto bytes = good;
         for (int change = 0; change < 3; ++change) {
             const size_t at = random() % (bytes.size() - 3);
-            put(bytes, at, random() % 2 ? static_cast<DWORD>(random()) : static_cast<DWORD>(random() % 200));
+            // A number of any size, from two draws, or a small one.
+            const unsigned high = random(), low = random();
+            put(bytes, at,
+                random() % 2 ? static_cast<DWORD>(high << 16 | (low & 0xFFFF)) : static_cast<DWORD>(low % 200));
         }
         const auto read = readGuarded(bytes);
         if (read)
@@ -300,7 +303,7 @@ void checkUrls() {
     require(foundFromUrl(L"FILE:///C:/x.txt") == Found{L"C:", L"x.txt"}, "extra slashes before a drive");
     require(foundFromUrl(L"file://server/share/x") == Found{L"\\\\server\\share", L"x"}, "a share");
     for (const wchar_t* url : {L"", L"file:", L"mapi://x/y", L"https://example/a", L"file:x.txt", L"file:C:/a/../b",
-            L"file:C:", L"file://?/C:/x", L"file:shell:startup/x", L"mapi://server/share/x", L"https:C:/x"})
+            L"file:C:", L"file://?/C:/x", L"file:shell:startup/x", L"mapi://server/share/x", L"mapi:C:/x"})
         require(!foundFromUrl(url), "nothing but a full path of a sound name");
 }
 
