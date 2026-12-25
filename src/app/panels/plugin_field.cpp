@@ -42,6 +42,7 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
         return 0;
     }
     if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION){
+        if(msg==WM_IME_STARTCOMPOSITION)app.beginViewComposition(edit); // Before anything is written.
         const auto result=composeOverCue(edit,msg,w,l);
         if(msg==WM_IME_ENDCOMPOSITION)PostMessageW(edit,fieldComposed,0,0); // After the characters it leaves behind.
         return result;

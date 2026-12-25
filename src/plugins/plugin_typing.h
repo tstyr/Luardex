@@ -36,6 +36,14 @@ public:
     }
     // The user took the text back or the field is gone.
     void drop() { waiting_={}; }
+    // An input method begins to write into a field: what waits for it now is all that is confirmed there.
+    void composes() { confirmed_=waiting_; }
+    // The view goes away. While an input method is composing, only what was confirmed before is still told.
+    std::optional<PluginPanelInput> leave(bool composing) {
+        if(composing)waiting_=confirmed_.id==waiting_.id?confirmed_:PluginPanelInput{};
+        confirmed_={};
+        return take();
+    }
     // What to send for next, in order. Its own field's older text would only repeat it.
     std::vector<PluginPanelInput> before(PluginPanelInput next) {
         std::vector<PluginPanelInput> inputs;
@@ -45,6 +53,6 @@ public:
         return inputs;
     }
 private:
-    PluginPanelInput waiting_;
+    PluginPanelInput waiting_,confirmed_;
 };
 }

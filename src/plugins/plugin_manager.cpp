@@ -279,8 +279,8 @@ void PluginManager::openPanel(std::wstring id,std::wstring panel) {
     if(!luardex::wire::buttonId(panel))return;
     {
         std::lock_guard lock(mutex_);
+        leavePanel();
         panel_=PanelRequest{std::move(id),std::move(panel),++sequence_};
-        inputs_.clear();
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
@@ -289,11 +289,20 @@ void PluginManager::closePanel() {
     {
         std::lock_guard lock(mutex_);
         if(!panel_)return;
+        leavePanel();
         panel_.reset();
-        inputs_.clear();
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
+}
+void PluginManager::leavePanel() {
+    // What was typed still goes to the plugin. Presses, switches and sliders go with the panel.
+    if(panel_)for(auto& waiting:inputs_){
+        if(!waiting.input.text)continue;
+        if(leftInputs_.size()>=panelInputLimit)leftInputs_.erase(leftInputs_.begin());
+        leftInputs_.push_back({panel_->plugin,panel_->panel,std::move(waiting.input)});
+    }
+    inputs_.clear();
 }
 uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input) {
     uint64_t number=0;
@@ -544,6 +553,7 @@ void PluginManager::run() {
                     if(std::find(stopping.begin(),stopping.end(),id)!=stopping.end()&&next.size()<pluginMaxRunning){
                         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
                         if(panel_&&panel_->plugin==id)inputs_.clear();
+                        std::erase_if(leftInputs_,[&](const LeftInput& waiting){return waiting.plugin==id;});
                         PluginStatus stopped;
                         stopped.id=std::move(id);
                         if(old!=status_.end())stopped.name=old->name;
@@ -562,6 +572,7 @@ void PluginManager::run() {
                         next.push_back(*old);
                     }else{
                         if(panel_&&panel_->plugin==id)inputs_.clear(); // They were for the previous process.
+                        std::erase_if(leftInputs_,[&](const LeftInput& waiting){return waiting.plugin==id;});
                         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
                         std::erase_if(chosen_,[&](const Chosen& waiting){return waiting.plugin==id;});
                         std::erase_if(actions_,[&](const auto& each){return each.first.first==id;});
@@ -582,6 +593,9 @@ void PluginManager::run() {
                     panel_.reset();
                     inputs_.clear();
                 }
+                std::erase_if(leftInputs_,[&](const LeftInput& waiting){
+                    return std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==waiting.plugin;});
+                });
                 // The view kept of a widget that left goes with its plugin: it can hold what the user plays or reads.
                 std::erase_if(leftWidgets_,[&](const LeftWidget& left){
                     return std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==left.plugin;});
@@ -993,6 +1007,15 @@ void PluginManager::run() {
                                         if(panel_&&panel_->plugin==status.id)wanted=panel_;
                                     }
                                     if((wanted?wanted->sequence:0)!=opened){
+                                        std::vector<PluginPanelInput> left;
+                                        {
+                                            std::lock_guard lock(mutex_);
+                                            for(auto& waiting:leftInputs_)
+                                                if(waiting.plugin==status.id&&waiting.panel==openedPanel)
+                                                    left.push_back(std::move(waiting.input));
+                                            std::erase_if(leftInputs_,[&](const LeftInput& waiting){return waiting.plugin==status.id;});
+                                        }
+                                        for(const auto& input:left)process.sendPanelInput(openedPanel,input);
                                         if(!openedPanel.empty())process.sendPanelState(openedPanel,false);
                                         opened=wanted?wanted->sequence:0;
                                         openedPanel=wanted?wanted->panel:std::wstring{};

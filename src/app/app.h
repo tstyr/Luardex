@@ -1544,6 +1544,7 @@ private:
     PluginViewPane pluginPane;
     void openPluginPanel(int slot);
     void closePluginPanel();
+    void tellPluginPanelTyping(); // The last of what was typed there, before the plugin hears that it is gone.
     void updatePluginPanel();
     void invalidatePluginButtons();
     RECT pluginPanelAnchor() const;
@@ -1570,6 +1571,9 @@ private:
     // Hands what the user did in a pane to its owner, after the text of a live field that still waits. The owner may
     // show a new view, so this comes last.
     void sendViewEvent(PluginViewPane& pane,ViewEvent event);
+    void beginViewComposition(HWND edit); // An input method begins to write into a field of the plugin panel.
+    // What a live field of the view still holds back, taken as the view goes away. Empty when nothing is to be told.
+    std::optional<ViewEvent> leaveViewTyping(PluginViewPane& pane);
     static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);
