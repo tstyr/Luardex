@@ -1,4 +1,4 @@
-Luardex v0.1.0-alpha.7 (プレリリース) — Windows 11 x64
+Luardex v0.1.0-alpha.8 (プレリリース) — Windows 11 x64
 English guide: https://github.com/tstyr/Luardex/blob/main/README.en.md
 
 ■ はじめる前に

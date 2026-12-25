@@ -1,6 +1,6 @@
 # The one place the version is written. The executables, their version resources and the update
 # manifest all follow it. A prerelease ends in a number, which becomes the fourth file version field.
-set(written "0.1.0-alpha.7")
+set(written "0.1.0-alpha.8")
 # A build folder keeps the version it was made with. One that nobody chose follows this file.
 if("$CACHE{LUARDEX_VERSION}" STREQUAL "$CACHE{LUARDEX_VERSION_WRITTEN}")
   unset(LUARDEX_VERSION CACHE)

@@ -99,6 +99,7 @@ LuardexSetup.exe [--dev-profile] --uninstall [--silent] [--delete-data] [--dir <
 `Windows Release` は PR と main で次を行います。
 
 - Release と Debug のビルドと CTest。更新とロールバックの失敗系（改ざん、不正な署名、期限切れ、ダウングレード、パスの細工、ジャンクション、途中の打ち切り、起動できない版）は CTest に含みます。
+- 同じ CTest を AddressSanitizer 付きでも実行します（`sanitize-x64`）。ここで作ったものは配布しません。
 - [packaging/Build-Distribution.ps1](../packaging/Build-Distribution.ps1): インストーラー、アップデーター、更新パッケージ、ポータブル ZIP、SDK ZIP、テスト結果、CycloneDX の SBOM、`SHA256SUMS`。
 - [packaging/Test-Distribution.ps1](../packaging/Test-Distribution.ps1): 実行ごとに作る鍵で署名し、正しい組は受け入れ、別の鍵、書き換えたマニフェスト、壊れたパッケージは拒否することと、開発版プロファイルでの導入・起動・削除。
 
