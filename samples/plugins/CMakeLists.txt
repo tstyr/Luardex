@@ -36,6 +36,8 @@ function(luardex_sample folder program)
 endfunction()
 
 luardex_sample(clock LuardexClockPlugin)
+luardex_sample(weather LuardexWeatherPlugin)
+luardex_sample(calendar LuardexCalendarPlugin)
 luardex_sample(system-monitor LuardexSystemMonitorPlugin)
 luardex_sample(gpu-monitor LuardexGpuMonitorPlugin pdh)
 luardex_sample(media-control LuardexMediaControlPlugin)

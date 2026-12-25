@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.calendar",
+  "name": "カレンダー",
+  "version": "1.0.0",
+  "entry": "LuardexCalendarPlugin.exe",
+  "contributes": ["widget"],
+  "requires": ["widget", "native-ui", "view-grid"],
+  "permissions": [],
+  "widgets": [
+    {
+      "id": "calendar",
+      "name": "カレンダー",
+      "width": 312,
+      "height": 280,
+      "settings": {
+        "schemaVersion": 1,
+        "fields": [
+          {"key": "week-start", "label": "週の始まり", "type": "enum", "choices": ["日曜", "月曜"], "default": "日曜"}
+        ]
+      }
+    }
+  ]
+}

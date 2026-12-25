@@ -1,15 +1,14 @@
-// A desktop clock. It wakes once a minute, or once a second with seconds shown, and only while it is on screen.
+// A desktop clock. It wakes once a minute, or once a second while seconds are shown, and only while it is on
+// screen. What it shows at each size, and the times of other cities, are in face.h.
+#include "face.h"
 #include "luardex_data.h"
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
-#include <windows.h>
-
-namespace {
-std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
-}
+#include <map>
 
 int main() {
-    bool shown = false, seconds = false;
+    bool shown = false, seconds = false, grid = false;
+    std::map<std::wstring, std::optional<DYNAMIC_TIME_ZONE_INFORMATION>> zones; // By the name that was typed.
     luardex::Refresher clock;
     const auto tick = [&] {
         clock.start([fine = seconds] {
@@ -21,29 +20,38 @@ int main() {
     };
 
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) { grid = host.has(L"view-grid"); };
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
         const luardex::Settings chosen(settings);
-        const bool wanted = chosen.flag(L"seconds");
-        if (wanted != seconds) {
-            seconds = wanted;
+        clockface::Options options;
+        options.seconds = chosen.flag(L"seconds");
+        options.hour24 = chosen.flag(L"hour24", true);
+        options.date = chosen.flag(L"date", true);
+        options.detail = chosen.flag(L"detail", true);
+        for (const auto* key : {L"city1", L"city2"}) {
+            clockface::City city{chosen.text(key), {}};
+            if (!city.name.empty()) {
+                auto found = zones.find(city.name);
+                if (found == zones.end()) {
+                    if (zones.size() > 16) zones.clear(); // Names that were typed and replaced.
+                    found = zones.emplace(city.name, clockface::findZone(city.name)).first;
+                }
+                city.zone = found->second;
+            }
+            options.cities.push_back(std::move(city));
+        }
+        SYSTEMTIME utc{}, now{};
+        GetSystemTime(&utc);
+        if (!SystemTimeToTzSpecificLocalTimeEx(nullptr, &utc, &now)) GetLocalTime(&now);
+        wchar_t date[64]{};
+        if (!GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &now, nullptr, date, 64, nullptr)) date[0] = 0;
+        const auto room = luardex::widgetSize().value_or(luardex::Size{212, 84}); // The declared size.
+        auto face = clockface::draw(now, utc, date, options, room, grid);
+        if (face.seconds != seconds) {
+            seconds = face.seconds;
             if (shown) tick();
         }
-        SYSTEMTIME now{};
-        GetLocalTime(&now);
-        const bool day = chosen.flag(L"hour24", true);
-        const int hour = day ? now.wHour : (now.wHour % 12 ? now.wHour % 12 : 12);
-        auto text = two(hour) + L":" + two(now.wMinute);
-        if (seconds) text += L":" + two(now.wSecond);
-        luardex::View view;
-        auto line = view.row();
-        line.text(text, L"title");
-        if (!day) line.label(now.wHour < 12 ? L"午前" : L"午後");
-        if (chosen.flag(L"date", true)) {
-            wchar_t date[64]{};
-            if (GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &now, nullptr, date, 64, nullptr))
-                view.label(date);
-        }
-        return view;
+        return face.view;
     };
     plugin.widgetState = [&](std::wstring_view, bool visible) {
         shown = visible;
