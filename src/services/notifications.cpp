@@ -114,6 +114,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 std::erase_if(state->probed,[&](const S::Probed& found){return found.at<listTick;});
                 std::sort(list.begin(), list.end(), [](const Notice& a, const Notice& b) { return a.time > b.time; });
                 if (list.size() > 500) list.resize(500);
+                const auto returned=state->dismissed.reconcile(list,listTick);
                 const unsigned probeBefore=state->probeFrom;
                 unsigned newestId=0;
                 for(const auto& notice:list)newestId=std::max(newestId,notice.id);
@@ -126,7 +127,8 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 unsigned newestArrivalId=0;
                 for(const auto& notice:list) {
                     auto exists=[&](const Notice& item){return sameNotice(item,notice);};
-                    if(state->synced&&std::none_of(state->values.notices.begin(),state->values.notices.end(),exists)){
+                    if(state->synced&&std::none_of(state->values.notices.begin(),state->values.notices.end(),exists)&&
+                        std::find(returned.begin(),returned.end(),keyOf(notice))==returned.end()){
                         ++arrival;newest=std::max(newest,notice.time);newestArrivalId=std::max(newestArrivalId,notice.id);
                     }
                     kept=collect(*state,notice)||kept;
@@ -140,7 +142,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 state->history.prune(); state->values.recent=state->history.entries;
                 // Saving encrypts and flushes the file, so it happens after the UI has been told.
                 if(kept)state->writer.changed();
-                const bool changed=!state->synced||arrival||list.size()!=state->values.notices.size()||state->values.access!=status;
+                const bool changed=!state->synced||arrival||!returned.empty()||list.size()!=state->values.notices.size()||state->values.access!=status;
                 state->synced=true;state->values.notices=std::move(list);
                 state->values.unread=std::min<size_t>(500,state->values.unread+arrival);
                 state->values.access=status;
@@ -167,6 +169,24 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
         }
     }
     if (retry) syncNotices(state);
+}
+
+// Every call crosses processes, so a long list is removed off the UI thread and read again once, at the end.
+fire_and_forget removeNotices(std::shared_ptr<S> state, std::vector<NoticeKey> keys) {
+    co_await resume_background();
+    HRESULT failure{};
+    size_t failed{};
+    for (const auto& key : keys) {
+        try {
+            const auto listener = UserNotificationListener::Current();
+            if (listener.GetAccessStatus() == UserNotificationListenerAccessStatus::Allowed) listener.RemoveNotification(key.first);
+        } catch (const hresult_error& e) { failure = static_cast<HRESULT>(e.code()); ++failed; }
+        std::lock_guard guard(state->lock);
+        if (!state->owner) co_return;
+        state->dismissed.asked(key, ticks());
+    }
+    if (failed) log(L"Remove notification failed " + errorHex(failure) + L"; count=" + std::to_wstring(failed));
+    syncNotices(state);
 }
 
 // Reads the few IDs after the newest known notification. It runs beside a list read, never beside itself.
@@ -220,6 +240,7 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
         for (auto& notice : found) {
             const auto same = [&](const Notice& item) { return sameNotice(item, notice); };
             if (std::any_of(state->values.notices.begin(), state->values.notices.end(), same)) continue;
+            if (state->dismissed.hides(keyOf(notice))) continue;
             ++arrival; newest = std::max(newest, notice.time);
             state->probed.push_back({notice.id, notice.time, now});
             kept = collect(*state, notice) || kept;
@@ -325,7 +346,7 @@ void Services::stopNotifications() {
         state_->values.notificationEnabled = false; state_->values.access = -1;
         state_->values.notices.clear(); state_->values.recent.clear();
         state_->synced = false; state_->accessRunning = false; state_->lastPoll = 0; ++state_->noticeGeneration;
-        state_->probed.clear();
+        state_->probed.clear(); state_->dismissed.clear();
         state_->changed(2);
     }
     try { if (listener && event.value) listener.NotificationChanged(event); } catch (...) {}
@@ -413,15 +434,15 @@ int Services::probeNotifications() {
         return 7;
     }
 }
-void Services::removeNotification(unsigned id) {
-    try {
-        UserNotificationListener listener{nullptr};
-        { std::lock_guard guard(state_->lock); listener = state_->listener; }
-        if (listener && listener.GetAccessStatus() == UserNotificationListenerAccessStatus::Allowed)
-            listener.RemoveNotification(id);
-    } catch (const hresult_error& e) { log(L"Remove notification failed " + errorHex(e.code())); }
-    // Also after a failure: the notification may already be gone, and the list still shows it.
-    syncNotices(state_);
+void Services::closeNotifications(const std::vector<NoticeKey>& keys) {
+    if (keys.empty()) return;
+    {
+        std::lock_guard guard(state_->lock);
+        for (const auto& key : keys) state_->dismissed.add(key);
+        std::erase_if(state_->values.notices, [&](const Notice& notice) { return state_->dismissed.hides(keyOf(notice)); });
+        state_->changed(2);
+    }
+    removeNotices(state_, keys);
 }
 void Services::persistHistory(bool enabled) {
     std::lock_guard lock(state_->lock);
