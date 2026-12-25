@@ -101,7 +101,7 @@ inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleV
 // and galleryGet take pluginGalleryPageSize rows each, pluginUpdate and pluginSizeText pluginListLimit rows.
 inline constexpr int pluginViewInstalled=1260, pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
     galleryQueryApply=1264, galleryCategoryChoice=1265, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
-    galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryProgressHint=1272, galleryOpen=1280,
+    galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryProgress=1272, galleryProgressHint=1273, galleryOpen=1280,
     galleryGet=1300,
     pluginUpdate=1320, pluginSizeText=1360;
 static_assert(pluginSampleView<pluginViewInstalled&&galleryProgressHint<galleryOpen&&galleryOpen+20<=galleryGet&&

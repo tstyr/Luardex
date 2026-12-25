@@ -10,7 +10,7 @@ bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty
 bool App::galleryOffered() const { return galleryAvailable()&&pluginGalleryUsable(); }
 void App::clearGalleryProgress() {
     if(!settingsOpen()||page!=pluginsPage||!gallery.shown||!settingsBody.window)return;
-    for(const int id:{pluginAddNote,galleryProgressHint})
+    for(const int id:{galleryProgress,galleryProgressHint})
         if(const auto text=GetDlgItem(settingsBody.window,setting+id)){
             SetWindowTextW(text,L"");
             InvalidateRect(text,nullptr,TRUE);

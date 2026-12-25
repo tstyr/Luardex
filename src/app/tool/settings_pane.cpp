@@ -546,9 +546,9 @@ struct App::SettingsPageBuilder {
         const bool loading=view.fetch.loading();
         const auto notice=pluginGalleryNotice(view.list,loading);
         card();
-        // While a listed plugin is fetched. The first line follows notePackageWork.
+        // While a listed plugin is fetched. Its own ids: what notePackageWork says later is not written here.
         if(const auto [doing,hint]=pluginGalleryProgress(view.fetch,app.packageNote());!doing.empty()){
-            const auto first=label(doing,SettingsText::body,setting+pluginAddNote);
+            const auto first=label(doing,SettingsText::body,setting+galleryProgress);
             add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
         }
         if(!notice.title.empty())text(notice.title,notice.next,setting+galleryStatus);
