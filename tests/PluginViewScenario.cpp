@@ -364,6 +364,18 @@ void checkLiveTyping() {
     live.composes();
     const auto first = live.typed(L"b", L"k");
     require(first && first->text == L"one" && !live.leave(true), "what one field confirmed is not given for another");
+    // What is kept of a composition goes with what is sent or dropped: it is not told later.
+    const auto keptAfter = [&](auto sendOrDrop) {
+        live.typed(L"a", L"old");
+        live.composes();
+        sendOrDrop();
+        const bool held = live.holdsText();
+        live.typed(L"a", L"k");
+        return live.leave(true).has_value() || held;
+    };
+    require(!keptAfter([&] { live.take(); }), "not after a send");
+    require(!keptAfter([&] { live.drop(); }), "not after a drop");
+    require(!keptAfter([&] { live.before({L"go"}); }), "not after another part was used");
 
     // The same order in the queue of what the process has not been sent yet.
     struct Waiting { PluginPanelInput input; bool here = true; };

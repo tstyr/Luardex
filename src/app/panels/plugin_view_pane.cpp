@@ -496,8 +496,9 @@ void App::sendViewEvent(PluginViewPane& pane,ViewEvent event) {
         if(const auto act=pane.act)act(each);
 }
 
-void App::beginViewComposition(HWND edit) {
-    if(std::find(pluginPane.controls.begin(),pluginPane.controls.end(),edit)!=pluginPane.controls.end())
+void App::beginFieldComposition(HWND edit) {
+    if(edit==widgetField.edit)widgetField.live.composes();
+    else if(std::find(pluginPane.controls.begin(),pluginPane.controls.end(),edit)!=pluginPane.controls.end())
         pluginPane.live.composes();
 }
 

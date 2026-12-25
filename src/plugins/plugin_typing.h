@@ -31,17 +31,18 @@ public:
     }
     // Typing has paused, or the field closes.
     std::optional<PluginPanelInput> take() {
+        confirmed_={}; // What was kept of a composition goes with what it was kept of.
         if(waiting_.id.empty())return std::nullopt;
         return std::exchange(waiting_,{});
     }
     // The user took the text back or the field is gone.
-    void drop() { waiting_={}; }
+    void drop() { waiting_={};confirmed_={}; }
+    bool holdsText() const { return waiting_.text||confirmed_.text; } // Something typed is still kept here.
     // An input method begins to write into a field: what waits for it now is all that is confirmed there.
     void composes() { confirmed_=waiting_; }
     // The view goes away. While an input method is composing, only what was confirmed before is still told.
     std::optional<PluginPanelInput> leave(bool composing) {
         if(composing)waiting_=confirmed_.id==waiting_.id?confirmed_:PluginPanelInput{};
-        confirmed_={};
         return take();
     }
     // What to send for next, in order. Its own field's older text would only repeat it.
