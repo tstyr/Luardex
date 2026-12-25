@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "plugins/plugin_reason.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -116,9 +117,18 @@ void App::pluginsChanged() {
     watchPluginNetwork();
     auto next=plugins->status();
     for(const auto& plugin:next)
-        if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&
+        if((plugin.state==PluginState::failed||plugin.state==PluginState::recovering)&&
+            plugin.phase!=pluginStoppedPhase&&
             std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
-            log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
+            log(L"Plugin "+plugin.id+L" stopped: "+plugin.error+
+                (plugin.state==PluginState::recovering?
+                    L"; starting it again in "+std::to_wstring(plugin.restartDelayMs/1000)+L" s":
+                    plugin.restartLimited?L"; not started again on its own":L""));
+    // The wait ended, by itself or by the user.
+    for(const auto& before:pluginSeen)if(before.state==PluginState::recovering)
+        for(const auto& plugin:next)
+            if(plugin.id==before.id&&plugin.generation!=before.generation&&plugin.state!=PluginState::failed)
+                log(L"Plugin "+plugin.id+L" is being started again");
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
@@ -139,16 +149,33 @@ void App::updatePluginUsage() {
         if(plugins)plugins->setMonitoring(false);
         return;
     }
+    bool resized=false; // A text now takes more or fewer lines than it was given room for.
     for(const auto& usage:plugins->usage()){
         const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
         if(row==pluginRows.end())continue;
-        const HWND text=GetDlgItem(settingsBody.window,
-            setting+pluginUsageText+static_cast<int>(row-pluginRows.begin()));
-        const auto value=describePluginUsage(usage);
-        if(!text||windowText(text)==value)continue; // Unchanged figures are not drawn again.
-        SetWindowTextW(text,value.c_str());
-        InvalidateRect(text,nullptr,TRUE);
+        const auto show=[&](int first,const std::wstring& value){
+            const HWND text=GetDlgItem(settingsBody.window,
+                setting+first+static_cast<int>(row-pluginRows.begin()));
+            if(!text)return;
+            const auto before=windowText(text);
+            if(before==value)return; // Unchanged figures are not drawn again.
+            RECT area{};
+            GetClientRect(text,&area);
+            const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
+                return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
+            };
+            resized|=tall(before)!=tall(value);
+            SetWindowTextW(text,value.c_str());
+            InvalidateRect(text,nullptr,TRUE);
+        };
+        show(pluginUsageText,describePluginUsage(usage));
+        show(pluginFailureText,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
+            std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& plugin){
+                return plugin.id==usage.id&&plugin.restartLimited;
+            })));
     }
+    // Placed again without building the page anew, which keeps what is being typed and how far it is scrolled.
+    if(resized)layoutSettings();
 }
 bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginOpenFolder){

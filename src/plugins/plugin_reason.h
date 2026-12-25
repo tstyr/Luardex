@@ -1,5 +1,7 @@
 #pragma once
+#include "plugins/plugin_recovery.h"
 #include <algorithm>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -35,5 +37,14 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
         reason==L"process attributes unavailable"||reason==L"the plugin worker could not be started"||
         reason==L"the plugin could not be watched"||reason==L"the plugins could not be run")return L"起動できませんでした（"+words+L"）";
     return L"プラグインに誤りがあります（"+words+L"）";
+}
+// The line under a plugin's figures on the settings page: how often it failed since the app started and the last
+// reason. Empty while it has not failed.
+inline std::wstring describePluginFailures(uint64_t count,std::wstring_view last,bool limited) {
+    if(last.empty())return {};
+    auto line=L"異常 "+std::to_wstring(count)+L" 回 · 直近: "+describePluginReason(last);
+    if(limited)line+=L"\n10 分の間に "+std::to_wstring(pluginRestartDelaysMs.size())+
+        L" 回まで再開しました。「再起動」を押すまで止めたままにします。";
+    return line;
 }
 }
