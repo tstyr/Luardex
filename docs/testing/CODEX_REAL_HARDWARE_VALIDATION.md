@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `253a889`（2026-12-25。`v0.1.0-alpha.8` に、通知センターの作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `6f97457`（2026-12-25。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -805,12 +805,12 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-F01 Windows の通知との連携
 
-- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4)、[#5](https://github.com/tstyr/Luardex/issues/5)、[#156](https://github.com/tstyr/Luardex/issues/156)、PR 58、144、157、[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)。手順 7-1、7-2
+- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4)、[#5](https://github.com/tstyr/Luardex/issues/5)、[#156](https://github.com/tstyr/Luardex/issues/156)、[#417](https://github.com/tstyr/Luardex/issues/417)、PR 58、144、157、422（`6f97457`）、[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)。手順 7-1、7-2
 - **目的**: 新着の表示が 2 秒以内に出て、アクセスの取り消しと拒否でも正しく案内することを確かめる。
 - **これまで**: 通知の取得は alpha.2（45 件）。**実際の通知で新着が出る演出は、Windows 11 で確かめていない。** ポータブル版の 15 秒以上の遅れは直した後の計測がない。
-- **未確認**: 遅れの実測、最初からの「拒否」（取り消しとは別）、続けて届いたとき、標準のバナーとの重なり、応答不可（集中モード）。
+- **未確認**: 遅れの実測、最初からの「拒否」（取り消しとは別）、続けて届いたとき（同じアプリは 1 枚にまとめて「ほか N 件」）、標準のバナーとの重なり、応答不可（集中モード）。まとめ方、「本文を隠す」、「表示に戻す」は、Windows 11（26300、125%、200 Hz）で**合成した新着**だけを PR 422 の作者が確認した。
 - **機材・権限**: Windows の設定で、通知へのアクセスを許可できること。許可は利用者の了承を得る。
-- **操作**（操作＋目視）: 1) 「Windows の通知と連携」をオンにし、許可する。2) <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> の切り取りで、10 秒おきに 10 回、続けて 1 秒おきに 5 回出す。3) パネルを開いている間、全画面のアプリの上でも出す。4) アクセスを取り消し、許可し直す。5) 新しいプロファイル（R4）で、最初に「拒否」を選ぶ。6) 応答不可をオンにする。
+- **操作**（操作＋目視）: 1) 「Windows の通知と連携」をオンにし、許可する。2) <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> の切り取りで、10 秒おきに 10 回、続けて 1 秒おきに 5 回出す。3) パネルを開いている間、全画面のアプリの上でも出す。4) アクセスを取り消し、許可し直す。5) 新しいプロファイル（R4）で、最初に「拒否」を選ぶ。6) 応答不可をオンにする。7) 設定の「通知」の「本文を隠す」をオンにして通知を出す。8) 通知センターのカードを右クリックして「このアプリの新着を表示しない」を選び、同じアプリと別のアプリの通知を出す。設定の「表示に戻す」で戻し、もう一度出す。起動し直しても同じかを見る。
 - **コマンド**:
 
   ```powershell
@@ -819,8 +819,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   Get-LuardexLog 'Notification' -Last 5 -After $from
   ```
 
-- **期待**: 新着がトップバーに出る。`median` 2000 ms 以下、`max` を記録する。取り消しと拒否では、それぞれに合う案内が出る。標準のバナーと重ならない。
-- **合否**: 合格 = 10 回すべてが出て、中央値 2 秒以内、4〜6 が 3/3。不合格 = 出ない回がある、中央値 2 秒超、案内が出ない。
+- **期待**: 新着がトップバーに出る。`median` 2000 ms 以下、`max` を記録する。取り消しと拒否では、それぞれに合う案内が出る。標準のバナーと重ならない。1 秒おきの 5 回は 1 枚にまとまり、件数が合う。「本文を隠す」では題名だけが出る。止めたアプリは新着に出ず、一覧と未読の数には残る。
+- **合否**: 合格 = 10 回すべてが出て、中央値 2 秒以内、4〜8 が 3/3。不合格 = 出ない回がある、中央値 2 秒超、案内が出ない、隠したはずの本文が一瞬でも見える、件数が合わない。
 - **証跡**: E1 の `Notice latency` の行だけ。E3 は切り取りの通知だけを写す。**通知の本文を残さない。**
 - **復旧**: 連携をオフにする。Windows のアクセスを元に戻す。
 - **再現性**: S2。
@@ -1372,7 +1372,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#251](https://github.com/tstyr/Luardex/issues/251) ウィジェット | B05、D01、F04、G03、G05 | [#393](https://github.com/tstyr/Luardex/issues/393) 揺れるテスト | CI だけ。実機の対象外 |
 | [#253](https://github.com/tstyr/Luardex/issues/253) 配布と更新 | U03 | [#394](https://github.com/tstyr/Luardex/issues/394) 増えるメモリ | P05 |
 | [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
-| [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | | |
+| [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
