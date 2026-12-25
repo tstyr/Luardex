@@ -551,7 +551,7 @@ RegistryLoad refreshPluginRegistry(const RegistryEnvironment& environment) {
             load.failure=RegistryFailure::storage;
             return load;
         }
-        if(!record->highest[0].sequence){
+        if(!record->highest[0].sequence&&record->revokedKeys.empty()){
             load.error=notPublished;
             load.failure=RegistryFailure::notPrepared;
             return load;

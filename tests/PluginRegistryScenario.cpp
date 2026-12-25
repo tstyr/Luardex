@@ -637,6 +637,11 @@ void unpublished(const fs::path& root, const Keys& keys) {
     auto load = refreshPluginRegistry(damaged.environment);
     CHECK(!load.index && load.failure == RegistryFailure::storage && load.error.find(L"記録") != std::wstring::npos);
 
+    // A revocation that was taken in is a record too, even with no number beside it.
+    spill(damaged.folder() / L"trust.state", "luardex-update-trust 1\nrevoked previous\nend\n");
+    load = refreshPluginRegistry(damaged.environment);
+    CHECK(!load.index && load.failure == RegistryFailure::network && load.error.find(L"404") != std::wstring::npos);
+
     Profile copy(root, "gone-copy", keys);
     fs::create_directories(copy.folder());
     plant(copy.folder(), index, signatureFile(index, {&keys.stranger}));
@@ -1293,6 +1298,15 @@ void redirects(const fs::path& root, const Keys& keys) {
     CHECK(!allowedRequestUrl(indexUrl, packageHosts));
     CHECK(!allowedRequestUrl(L"https://api.github.com/a", packageHosts));
     CHECK(!allowedRequestUrl(L"https://raw.githubusercontent.com/a", packageHosts));
+
+    // The real transport looks at the address before it connects, so the two cannot be swapped unseen.
+    for (const auto& [options, url] : {std::pair{packageHosts, indexUrl},
+             std::pair{indexHosts, std::wstring(L"https://github.com/a")}}) {
+        bool given = false;
+        const auto result = update::WinHttpTransport(options).get({url},
+            [&](const char*, size_t, unsigned long long) { return given = true; }, nullptr);
+        CHECK(result.failure == HttpFailure::redirect && !given);
+    }
 
     WSADATA data{};
     CHECK(!WSAStartup(MAKEWORD(2, 2), &data));
