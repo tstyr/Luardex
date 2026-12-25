@@ -610,7 +610,7 @@ void questions(const fs::path& root, const Keys& keys) {
     CHECK(found(L"three", L"information").empty());
     CHECK(found(L"description").empty());
 
-    const PluginHostInfo host{L"0.1.0.8", {L"topbar"}};
+    const PluginHostInfo host{luardexPluginHost().version, {L"topbar"}};
     const auto& plain = index.plugins[0];
     auto status = registryPluginStatus(plain, L"", host);
     CHECK(status.availability == RegistryAvailability::notInstalled && status.version == &plain.versions[0]);
@@ -749,7 +749,7 @@ void redirects(const fs::path& root, const Keys& keys) {
     const auto index = indexOf(1, {Entry{}.json()});
     std::thread server(serve, listener, std::map<std::string, std::string>{
         {"/file", reply("200 OK", "", package)}, {"/within", to(base + "/file")},
-        {"/elsewhere", to("http://example.invalid/x")}, {"/pages", to("https://tstyr.github.io/x")},
+        {"/elsewhere", to("https://example.invalid/x")}, {"/pages", to("https://tstyr.github.io/x")},
         {"/api", to("https://api.github.com/x")}, {"/github", to("https://github.com/x")},
         {"/index", reply("200 OK", "", index)}, {"/signature", reply("200 OK", "", signatureFile(index, {&keys.current}))}});
 

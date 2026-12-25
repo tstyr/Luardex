@@ -110,3 +110,10 @@ function ConvertTo-CompactJson($Value) {
     if ($Value -is [int] -or $Value -is [long]) { return $Value.ToString([Globalization.CultureInfo]::InvariantCulture) }
     throw 'Unexpected value.'
 }
+
+# The rule for package addresses. The page and the application hold the same one; tests/registry/urls.txt has examples.
+function Test-PackageUrl([string]$Url) {
+    return $Url.Length -le 512 -and
+        $Url -cmatch '\Ahttps://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+\z' -and
+        !$Url.Contains('..') -and @($Url.Split('/') | Where-Object { $_ -ceq '.' }).Count -eq 0
+}

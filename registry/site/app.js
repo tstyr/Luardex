@@ -129,4 +129,4 @@ async function start() {
     status.textContent = "一覧を読み込めませんでした。";
   }
 }
-start();
+void start();

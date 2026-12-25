@@ -155,10 +155,7 @@ foreach ($expected in 'io.github.example.a.json: id is missing', 'io.github.exam
 }
 
 # The rule for package addresses, which the application checks with the same list.
-$source = [IO.File]::ReadAllText($builder, $utf8)
-$rule = [regex]::Match($source, '(?s)function Test-PackageUrl\(\[string\]\$Url\) \{.*?\r?\n\}').Value
-Check ($rule.Length -gt 0) 'Test-PackageUrl was not found'
-Invoke-Expression $rule
+. (Join-Path $repo 'registry/Registry.Common.ps1')
 $checked = 0
 foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), $utf8)) {
     if (!$line -or $line.StartsWith('#')) { continue }
@@ -166,6 +163,13 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), 
     $checked++
 }
 Check ($checked -gt 20) 'the URL examples were not read'
+# The schema holds the rule too, without the limit of length.
+$form = (Read-JsonFile (Join-Path $repo 'registry/schemas/plugin.schema.json'))['$defs']['version']['properties']['packageUrl']['pattern']
+Check ([bool]$form) 'the rule of the schema was not found'
+foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), $utf8)) {
+    if (!$line -or $line.StartsWith('#') -or $line.Length -gt 515) { continue }
+    Check (($line.Substring(3) -cmatch $form) -eq $line.StartsWith('ok ')) "URL rule of the schema: $line"
+}
 # The page holds its own copy of the rule; its pattern is one that .NET reads the same way.
 $script = [IO.File]::ReadAllText((Join-Path $repo 'registry/site/app.js'), $utf8)
 $pattern = [regex]::Match($script, '(?s)function packageUrl\(value\) \{\s*const form = /(.*?)/;').Groups[1].Value.Replace('\/', '/')

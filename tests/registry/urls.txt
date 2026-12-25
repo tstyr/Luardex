@@ -16,6 +16,7 @@ no https://github.com/owner/repository/raw/main/releases/download/v1/a.luardex-p
 no https://github.com//repository/releases/download/v1/a.luardex-plugin
 no https://github.com/owner/repository/releases/download/../a.luardex-plugin
 no https://github.com/owner/repository/releases/download/./a.luardex-plugin
+no https://github.com/owner/repository/releases/download/v1/.
 no https://github.com/owner/../releases/download/v1/a.luardex-plugin
 no https://github.com/owner/repository/releases/download/v1/a.luardex-plugin?x=1
 no https://github.com/owner/repository/releases/download/v1/a.luardex-plugin#x
