@@ -1,5 +1,6 @@
 #pragma once
 #include "plugins/plugin_host.h"
+#include "plugins/plugin_recovery.h"
 #include <atomic>
 #include <functional>
 #include <map>
@@ -13,7 +14,8 @@ inline constexpr size_t pluginWidgetsShown=8; // Across all plugins.
 // The phase of a plugin that the user stopped: it is not running, and that is not a failure.
 inline constexpr wchar_t pluginStoppedPhase[]=L"stopped";
 
-enum class PluginState { starting, running, failed, idle }; // idle: started when a quick action is used.
+// idle: started when a quick action is used. recovering: it stopped on its own and is started again shortly.
+enum class PluginState { starting, running, failed, idle, recovering };
 // A quick action of an enabled plugin, for whatever offers it to the user.
 enum class PluginQuickActionState { ready, running, failed };
 struct PluginQuickAction {
@@ -66,6 +68,10 @@ struct PluginStatus {
     std::vector<PluginWidgetState> widgets; // The requested ones it declares, in the order requested.
     std::optional<PluginSearchState> search; // Its answer to the query now in the launcher, once there.
     std::vector<PluginQuickAction> actions;  // What it declares, once its manifest was approved.
+    // While recovering: when it is started again, by the manager's clock, and how long that wait was set to.
+    ULONGLONG restartAt{};
+    DWORD restartDelayMs{};
+    bool restartLimited{}; // Failed for good: it was started again as often as one window allows.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -88,8 +94,9 @@ class PluginManager {
 public:
     // changed may run on an owner or the coordinator after status() would answer differently; it must only post
     // a message or signal, not call back into the manager. logged calls are serialized.
+    // clock counts milliseconds and times the automatic restarts; it is GetTickCount64 unless a test gives one.
     PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits={},PluginLogSink logged={},fs::path profile={},
-        PluginHostInfo host=luardexPluginHost());
+        PluginHostInfo host=luardexPluginHost(),std::function<ULONGLONG()> clock={});
     ~PluginManager(); // Stops every plugin and waits for the worker.
     PluginManager(const PluginManager&)=delete;
     PluginManager& operator=(const PluginManager&)=delete;
@@ -153,12 +160,17 @@ public:
 private:
     void run();
     void publish(const PluginStatus& status);
+    void publishLocked(const PluginStatus& status); // With mutex_ held.
+    // A process ended on its own: decides whether it is started again and publishes that.
+    void publishStopped(PluginStatus& status,std::optional<ULONGLONG> ranFrom);
 
     const fs::path root_;
     const PluginLimits limits_;
     const fs::path profile_;
     const PluginHostInfo host_;
     const PluginLogSink logged_;
+    const std::function<ULONGLONG()> clock_;
+    std::atomic<bool> mitigationsNoted_{};
     HANDLE wake_{};
     mutable std::mutex mutex_;
     std::mutex logMutex_;
@@ -169,7 +181,7 @@ private:
     std::vector<Press> pressed_;
     std::vector<std::wstring> restart_,stop_;
     // What is counted for an id across its restarts, and the newest measurement of it.
-    struct Record { PluginUsage usage; uint64_t messagesBefore{}; ULONGLONG startedAt{}; };
+    struct Record { PluginUsage usage; uint64_t messagesBefore{}; ULONGLONG startedAt{}; PluginRestartRule restarts; };
     std::map<std::wstring,Record> records_;
     bool monitoring_{},monitoringDirty_{};
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };

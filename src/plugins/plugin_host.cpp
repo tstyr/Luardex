@@ -128,26 +128,46 @@ bool PluginProcess::start() {
         // Refused in some environments; the plugin still runs, and cpuLimited() says it is not capped.
         cpuLimited_=SetInformationJobObject(job.value,JobObjectCpuRateControlInformation,&rate,sizeof(rate))!=FALSE;
     }
+    // Likewise refused in some environments; uiRestrictions() then says so.
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui{pluginUiRestrictions};
+    bool restricted=SetInformationJobObject(job.value,JobObjectBasicUIRestrictions,&ui,sizeof(ui))!=FALSE;
     // The child inherits these three handles and nothing else, and is in the job from its first instruction.
     HANDLE inherited[]{childInput.value,childOutput.value,childError.value};
-    AttributeList attributes;
-    if(!attributes.create(2)||
-        !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)||
-        !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,&job.value,sizeof(job.value),nullptr,nullptr)){
-        fail(L"process attributes unavailable");return false;
-    }
-    STARTUPINFOEXW startup{};
-    startup.StartupInfo.cb=sizeof(startup);
-    startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput=childInput.value;
-    startup.StartupInfo.hStdOutput=childOutput.value;
-    startup.StartupInfo.hStdError=childError.value;
-    startup.lpAttributeList=attributes.list;
-    std::wstring command=L"\""+manifest_.entry.native()+L"\"";
+    DWORD64 mitigations=limits_.mitigations; // Has to outlive the attribute list.
     PROCESS_INFORMATION child{};
-    if(!CreateProcessW(manifest_.entry.c_str(),command.data(),nullptr,nullptr,TRUE,
-        CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,manifest_.folder.c_str(),&startup.StartupInfo,&child)){
-        fail(L"the plugin could not be started (error "+std::to_wstring(GetLastError())+L")");return false;
+    for(;;){
+        AttributeList attributes;
+        if(!attributes.create(mitigations?3:2)||
+            !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr)||
+            !UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,&job.value,sizeof(job.value),nullptr,nullptr)){
+            fail(L"process attributes unavailable");return false;
+        }
+        STARTUPINFOEXW startup{};
+        startup.StartupInfo.cb=sizeof(startup);
+        startup.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput=childInput.value;
+        startup.StartupInfo.hStdOutput=childOutput.value;
+        startup.StartupInfo.hStdError=childError.value;
+        startup.lpAttributeList=attributes.list;
+        std::wstring command=L"\""+manifest_.entry.native()+L"\""; // Windows may write into it.
+        DWORD refused=ERROR_SUCCESS;
+        if((mitigations&&!UpdateProcThreadAttribute(attributes.list,0,PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
+                &mitigations,sizeof(mitigations),nullptr,nullptr))||
+            !CreateProcessW(manifest_.entry.c_str(),command.data(),nullptr,nullptr,TRUE,
+                CREATE_NO_WINDOW|EXTENDED_STARTUPINFO_PRESENT,nullptr,manifest_.folder.c_str(),&startup.StartupInfo,&child))
+            refused=GetLastError();
+        if(refused==ERROR_SUCCESS)break;
+        // A Windows that does not know a protection refuses the whole start. Only that is tried without them.
+        if(mitigations&&(refused==ERROR_INVALID_PARAMETER||refused==ERROR_NOT_SUPPORTED)){
+            mitigations=0;mitigationsRefused_=true;continue;
+        }
+        // Where jobs with UI limits cannot be nested, a host that is in a job itself is refused this way.
+        if(restricted&&refused==ERROR_ACCESS_DENIED){
+            ui.UIRestrictionsClass=0;
+            restricted=false;
+            if(SetInformationJobObject(job.value,JobObjectBasicUIRestrictions,&ui,sizeof(ui)))continue;
+        }
+        fail(L"the plugin could not be started (error "+std::to_wstring(refused)+L")");return false;
     }
     CloseHandle(child.hThread);
     process_=child.hProcess;
@@ -531,6 +551,11 @@ std::vector<std::wstring> PluginProcess::takeLog() {
     return std::exchange(log_,{});
 }
 
+DWORD PluginProcess::uiRestrictions() const {
+    JOBOBJECT_BASIC_UI_RESTRICTIONS ui{};
+    if(!job_||!QueryInformationJobObject(job_,JobObjectBasicUIRestrictions,&ui,sizeof(ui),nullptr))return 0;
+    return ui.UIRestrictionsClass;
+}
 std::optional<PluginResources> PluginProcess::resources() const {
     if(!job_||!running())return std::nullopt;
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION times{};

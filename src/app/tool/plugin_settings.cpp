@@ -116,9 +116,18 @@ void App::pluginsChanged() {
     watchPluginNetwork();
     auto next=plugins->status();
     for(const auto& plugin:next)
-        if(plugin.state==PluginState::failed&&plugin.phase!=pluginStoppedPhase&&
+        if((plugin.state==PluginState::failed||plugin.state==PluginState::recovering)&&
+            plugin.phase!=pluginStoppedPhase&&
             std::find(pluginSeen.begin(),pluginSeen.end(),plugin)==pluginSeen.end())
-            log(L"Plugin "+plugin.id+L" stopped: "+plugin.error);
+            log(L"Plugin "+plugin.id+L" stopped: "+plugin.error+
+                (plugin.state==PluginState::recovering?
+                    L"; starting it again in "+std::to_wstring(plugin.restartDelayMs/1000)+L" s":
+                    plugin.restartLimited?L"; not started again on its own":L""));
+    // The wait ended, by itself or by the user.
+    for(const auto& before:pluginSeen)if(before.state==PluginState::recovering)
+        for(const auto& plugin:next)
+            if(plugin.id==before.id&&plugin.generation!=before.generation&&plugin.state!=PluginState::failed)
+                log(L"Plugin "+plugin.id+L" is being started again");
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});

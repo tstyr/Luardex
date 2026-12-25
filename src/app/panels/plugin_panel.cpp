@@ -138,7 +138,8 @@ void App::updatePluginPanel() {
     std::shared_ptr<const ViewNode> view;
     std::wstring error;
     uint64_t answered=0;
-    if(found->state==PluginState::failed)error=found->error.empty()?std::wstring(L"停止しました"):found->error;
+    if(found->state==PluginState::failed||found->state==PluginState::recovering)
+        error=found->error.empty()?std::wstring(L"停止しました"):found->error;
     else if(found->panel&&found->panel->id==pluginPanel.panel){
         view=found->panel->view;
         answered=found->panel->inputs;
@@ -187,7 +188,11 @@ void App::drawPluginPanel(HDC dc,RECT area) {
         ui::label(dc,L"読み込み中…",{p(20),p(headerHigh+30),area.right-p(20),p(headerHigh+64)},font,c.quiet,line);
         return;
     }
-    ui::label(dc,L"プラグインが停止しました",{p(20),p(headerHigh+6),area.right-p(20),p(headerHigh+32)},bold,c.text,line);
+    const bool recovering=std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& status){
+        return status.id==pluginPanel.plugin&&status.state==PluginState::recovering;
+    });
+    ui::label(dc,recovering?L"まもなく再開します":L"プラグインが停止しました",
+        {p(20),p(headerHigh+6),area.right-p(20),p(headerHigh+32)},bold,c.text,line);
     ui::label(dc,describePluginReason(pluginPanel.error),{p(20),p(headerHigh+36),area.right-p(20),p(headerHigh+90)},smallFont,c.quiet,
         DT_WORDBREAK|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
 }
