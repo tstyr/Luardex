@@ -986,7 +986,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G04 プラグインの異常と終了
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 276、390（`33a0669`）、423（`@@423@@`）。手順 8-4、8-6
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 276、390（`33a0669`）、423（`6a03829`）。手順 8-4、8-6
 - **目的**: 1 つのプラグインの異常が、ほかと本体に及ばず、終了とセーフモードで何も残らないことを確かめる。
 - **これまで**: CTest `plugin-host` と Windows Server 2025。
 - **未確認**: Windows 11 での子プロセスの後始末、保護機能が実行を止めたときの表示。
@@ -1257,7 +1257,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W01 | ウィジェットの配置の編集（元に戻す、やり直す、スナップ、画面ごとの倍率） | [#398](https://github.com/tstyr/Luardex/issues/398) | 取り込み済み（`6c6360d`） |
 | HW-W02 | プラグインの画面の部品（画像、入力欄、表、グラフ、ウィジェットの大きさ） | [#399](https://github.com/tstyr/Luardex/issues/399) | 取り込み済み（`2067835`） |
 | HW-W03 | 静的なプラグインの一覧とパッケージ | [#400](https://github.com/tstyr/Luardex/issues/400) | 取り込み済み（`3f63437`） |
-| HW-W04 | 落ちたプラグインの自動再開と起動時の保護 | [#402](https://github.com/tstyr/Luardex/issues/402) | 取り込み済み（`@@423@@`） |
+| HW-W04 | 落ちたプラグインの自動再開と起動時の保護 | [#402](https://github.com/tstyr/Luardex/issues/402) | 取り込み済み（`6a03829`） |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1356,7 +1356,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-W04 落ちたプラグインの自動再開と起動時の保護
 
-- **関連**: [#402](https://github.com/tstyr/Luardex/issues/402)、[#271](https://github.com/tstyr/Luardex/issues/271)、PR 423（`@@423@@`）。手順 8-4、8-6
+- **関連**: [#402](https://github.com/tstyr/Luardex/issues/402)、[#271](https://github.com/tstyr/Luardex/issues/271)、PR 423（`6a03829`）。手順 8-4、8-6
 - **目的**: 落ちたプラグインだけが決めた間隔で戻り、落ち続けるものは止まり、起動時の保護を付けても公式サンプルが動くことを確かめる。
 - **これまで**: 再開の規則、取り消し、上限、保護と制限の値は CTest `plugin-recovery`。PC-W（2026-12-25、RDP、2560×1600・150%、本体は `e18b5c0` の Release）で 1)〜8) を行い、約 2.0・10.1・60.0 秒で戻り、4 回目で止まり、停止・無効化・終了の後は起動しなかった。公式サンプル 7 つの値と操作（メディアを除く）、明暗の文言、セーフモードも確かめた。
 - **未確認**: Windows 11 のすべて。どの環境でも、100% と 200% の文言、サインアウト中の動き、自分の窓や子のプログラムを持つプラグイン、再生中のメディアの操作、ファイル サーバーに置いたプラグイン。
