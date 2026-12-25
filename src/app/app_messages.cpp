@@ -949,10 +949,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
             if(IsEqualGUID(data->PowerSetting,GUID_SESSION_DISPLAY_STATUS)&&data->DataLength>=sizeof(DWORD))
                 screenOff=*reinterpret_cast<const DWORD*>(data->Data)==PowerMonitorOff;
-            if(IsEqualGUID(data->PowerSetting,GUID_POWER_SAVING_STATUS)&&data->DataLength>=sizeof(DWORD)){
-                batterySaver=*reinterpret_cast<const DWORD*>(data->Data)!=0;
-                paceDeskWidgets();
-            }
+            if(data->DataLength>=sizeof(DWORD)&&
+                powerSaving.note(data->PowerSetting,*reinterpret_cast<const DWORD*>(data->Data)))paceDeskWidgets();
         }
         policy();return TRUE;
     case appbarMessage:

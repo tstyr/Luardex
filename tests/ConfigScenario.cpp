@@ -46,6 +46,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(!legacy.dockWorkArea, "previous settings must keep the Dock overlaid");
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.widgetSaver, "previous settings should save battery on the widgets of plugins");
+    require(legacy.widgetPause, "previous settings should leave hidden widgets undrawn");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
     require(!legacy.hideNoticeText && legacy.quietNotices.empty(), "previous settings must show every arrival with its text");
@@ -81,6 +82,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.dockWorkArea = true;
     legacy.dockIndicator = false;
     legacy.widgetSaver = false;
+    legacy.widgetPause = false;
     legacy.city = L"テスト";
     require(legacy.exportTo(exported), "could not export settings");
 
@@ -104,6 +106,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.hideNoticeText && roundTrip.quietNotices == legacy.quietNotices, "the arrival settings changed during export and import");
     require(roundTrip.remoteMotion, "motion over Remote Desktop changed during export and import");
     require(!roundTrip.widgetSaver, "saving battery on widgets changed during export and import");
+    require(!roundTrip.widgetPause, "pausing hidden widgets changed during export and import");
     writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7,"launcherStyle":5})");
     dx::Config wild;
     require(dx::Config::importFrom(fixture, wild) && wild.launcherDensity == 2 && !wild.launcherOrder &&

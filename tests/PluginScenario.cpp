@@ -1051,10 +1051,24 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(widgetViewDue(reflected(busy, L"counter"), counter.sent, true, counter.reflected),
             "the view after its return is taken over, though it was used before it was hidden");
     }
-    static_assert(widgetHidden(false, false, false, true) && !widgetHidden(false, false, false, false) &&
-        !widgetHidden(false, true, false, true) && !widgetHidden(false, false, true, true) &&
-        widgetHidden(true, false, false, false) && widgetHidden(true, false, true, false),
+    static_assert(widgetHidden(true, false, false, false, true) && !widgetHidden(true, false, false, false, false) &&
+        !widgetHidden(true, false, true, false, true) && !widgetHidden(true, false, false, true, true) &&
+        widgetHidden(true, true, false, false, false) && widgetHidden(true, true, false, true, false),
         "arranging and typing keep a widget drawn, a covered desktop does not");
+    static_assert(!widgetHidden(false, false, false, false, true) && widgetHidden(false, true, false, false, false),
+        "with the setting off a window hides nothing, a covered desktop still does");
+    { // Either of the two savings of Windows is enough, and other power settings say nothing.
+        PowerSaving power;
+        require(!power.on() && !power.note(GUID_SESSION_DISPLAY_STATUS, 1) && !power.on(), "nothing saves at first");
+        require(power.note(GUID_POWER_SAVING_STATUS, 1) && power.on(), "the battery saver");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_OFF) && power.on(),
+            "the battery saver where the energy saver says it is off");
+        require(power.note(GUID_POWER_SAVING_STATUS, 0) && !power.on(), "neither");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_STANDARD) && power.on(), "the energy saver");
+        require(power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_HIGH_SAVINGS) && power.on(), "its stronger form");
+        require(power.note(GUID_POWER_SAVING_STATUS, 0) && power.on() &&
+            power.note(GUID_ENERGY_SAVER_STATUS, ENERGY_SAVER_OFF) && !power.on(), "each is kept by itself");
+    }
     { // While Windows saves battery: less often, but not right after a use and not on the way back.
         static_assert(widgetRedrawMs(false, 10000, 9999, 1000, 5000) == 1000 &&
             widgetRedrawMs(true, 10000, 0, 1000, 5000) == 5000 &&

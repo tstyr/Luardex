@@ -439,6 +439,7 @@ bool App::handleWallpaperSettings(int id,SettingsChange& change) {
 bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     switch(id){
     case widgetSaverSetting:cfg.widgetSaver=!cfg.widgetSaver;change.changed=true;break;
+    case widgetPauseSetting:cfg.widgetPause=!cfg.widgetPause;change.changed=true;break;
     case 32:cfg.clockWidget=!cfg.clockWidget;change.changed=true;break;
     case 33:cfg.statsWidget=!cfg.statsWidget;change.changed=true;break;
     case 34:cfg.weatherWidget=!cfg.weatherWidget;change.changed=true;break;

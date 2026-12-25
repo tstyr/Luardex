@@ -34,6 +34,7 @@ struct Config {
     bool remoteMotion{}; // Animate in a Remote Desktop session too, where Windows turns animations off.
     bool showAdditionalClocks{true}, showTrayApps{true};
     bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
+    bool widgetPause{true}; // Do not draw the widgets of plugins that a maximized or full-screen window hides.
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
     bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};

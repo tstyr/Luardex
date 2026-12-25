@@ -27,15 +27,17 @@ public:
     const std::vector<WindowEntry>& entries() const { return entries_; }
     // The windows that hide what is under them, as of the last refresh. None below the desktop: while it is shown
     // in front of the windows, nothing is hidden.
-    const std::vector<CoverWindow>& covers() const { return covers_; }
+    const std::vector<CoverWindow>& covers() const { return covers_.windows; }
     ~WindowTracker() { stop(); }
 private:
     std::vector<WindowEntry> entries_;
-    std::vector<CoverWindow> covers_;
+    CoverList covers_;
     ComPtr<IVirtualDesktopManager> desktops_;
     std::vector<HWINEVENTHOOK> hooks_;
 };
 // What windowHides() looks at. bounds: what is drawn of the window, without its shadow.
 CoverWindow coverWindow(HWND window, const RECT& bounds);
+// Whether this window holds the icons of the desktop.
+bool holdsDesktopIcons(HWND window, std::wstring_view className);
 bool knownGame(HWND foreground, const std::wstring& include, const std::wstring& exclude);
 }

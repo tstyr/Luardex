@@ -166,11 +166,80 @@ void checkRead() {
     for (const HWND window : {plain, zoomed, layered, through}) DestroyWindow(window);
 }
 
+// From the window of the desktop icons on, a window is behind the desktop, also while that is shown in front of the
+// windows. The windows are message-only ones named as those of Explorer, which no walk over the windows meets.
+void checkUnderDesktop() {
+    const auto hidden = [](const wchar_t* type, HWND parent) {
+        WNDCLASSW kind{};
+        kind.lpfnWndProc = DefWindowProcW;
+        kind.hInstance = GetModuleHandleW(nullptr);
+        kind.lpszClassName = type;
+        RegisterClassW(&kind); // Again is refused, which is as good.
+        const HWND window = CreateWindowExW(0, type, L"", parent == HWND_MESSAGE ? 0 : WS_CHILD, 0, 0, 0, 0,
+            parent, nullptr, kind.hInstance, nullptr);
+        require(window != nullptr, "could not create a window of the desktop");
+        return window;
+    };
+    const HWND icons = hidden(L"WorkerW", HWND_MESSAGE), empty = hidden(L"WorkerW", HWND_MESSAGE);
+    const HWND other = hidden(L"LuardexNotTheDesktop", HWND_MESSAGE);
+    hidden(L"SHELLDLL_DefView", icons);
+    hidden(L"SHELLDLL_DefView", other);
+    require(dx::holdsDesktopIcons(icons, L"WorkerW") && dx::holdsDesktopIcons(icons, L"Progman"),
+        "the window of the desktop icons");
+    require(!dx::holdsDesktopIcons(empty, L"WorkerW") && !dx::holdsDesktopIcons(other, L"LuardexNotTheDesktop"),
+        "a window without the icons, or with another name");
+    for (const HWND window : {icons, empty, other}) DestroyWindow(window);
+
+    dx::CoverWindow maximized;
+    maximized.bounds = {0, 0, 1920, 1040};
+    maximized.maximized = true;
+    auto snapped = maximized;
+    snapped.maximized = false;
+    dx::CoverList list;
+    list.add(maximized);
+    list.add(snapped);
+    require(list.windows.size() == 1, "only windows that hide are gathered");
+    list.underDesktop = true;
+    list.add(maximized);
+    require(list.windows.size() == 1, "a window behind the desktop was taken to hide");
+}
+
+// A widget the pointer reached is seen, and a window is named to the log once.
+void checkCoverMarks() {
+    const RECT widget{100, 100, 340, 220};
+    dx::CoverWindow front;
+    front.bounds = {0, 0, 1920, 1040};
+    front.maximized = true;
+    front.window = reinterpret_cast<HWND>(1);
+    auto behind = front;
+    behind.window = reinterpret_cast<HWND>(2);
+    const std::vector<dx::CoverWindow> both{front, behind}, second{behind}, none;
+    HWND seenUnder = front.window;
+    require(!dx::widgetCover(widget, both, seenUnder) && seenUnder == front.window,
+        "a widget reached under a window stays seen, whatever lies behind that window");
+    require(dx::widgetCover(widget, second, seenUnder) && !seenUnder,
+        "another window in front hides it, and the mark goes");
+    require(dx::widgetCover(widget, both, seenUnder) != nullptr, "the first window hides it again after that");
+    seenUnder = front.window;
+    require(!dx::widgetCover(widget, none, seenUnder) && !seenUnder, "nothing covers it, and the mark goes");
+
+    require(dx::coverName(L"C:\\Folder\\tool.exe", L"SomeClass") == L"tool.exe" &&
+        dx::coverName(L"tool.exe", L"SomeClass") == L"tool.exe" && dx::coverName(L"", L"SomeClass") == L"SomeClass",
+        "the log takes the file name alone, or else the class");
+    std::vector<HWND> named;
+    require(dx::firstCover(named, front.window) && !dx::firstCover(named, front.window) &&
+        dx::firstCover(named, behind.window) && !dx::firstCover(named, front.window), "each window is named once");
+    for (int i = 3; i < 40; ++i) require(dx::firstCover(named, reinterpret_cast<HWND>(static_cast<INT_PTR>(i))), "new");
+    require(named.size() == 32, "the names kept are not without end");
+}
+
 int wmain(int argc, wchar_t** argv) {
     // As the app: the edges of windows and of monitors are compared in pixels.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc == 3 && std::wstring_view(argv[1]) == L"--show") return show(argv[2]);
     checkRule();
+    checkUnderDesktop();
+    checkCoverMarks();
     checkRead();
     checkKinds();
     checkListed();

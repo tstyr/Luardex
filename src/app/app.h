@@ -40,6 +40,7 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_package.h"
 #include "plugins/plugin_package_work.h"
+#include "plugins/widget_idle.h"
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include "graphics/design.h"
@@ -236,7 +237,7 @@ private:
     void unreserveDock();
     LONG dockEdge() const;
     void layoutDockIndicator();
-    HPOWERNOTIFY displayNotice{},savingNotice{};
+    HPOWERNOTIFY displayNotice{},savingNotice{},energyNotice{};
     HWND dropdownHover{};
     Tooltip dockTip,trayTip;
     std::array<AdditionalClock,2> additionalClocks;
@@ -454,6 +455,7 @@ private:
         RECT placedWork{};                     // That display's work area then, which its place is counted from.
         PluginWidgetRequest request;           // What the plugin is asked for while the widget can be seen.
         bool hidden{};                         // It cannot be: nothing is asked for.
+        HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
@@ -494,7 +496,9 @@ private:
     void updateDeskWidgets(); // Their views, after the plugins changed.
     // A widget that a maximized or full-screen window hides is not asked for. checkDeskCover() is for a change of
     // the windows: it moves and draws nothing.
-    bool deskWidgetHidden(const DeskWidget& widget) const;
+    bool markDeskWidget(DeskWidget& widget); // Sets whether it is hidden; true when that changed.
+    void deskWidgetSeen(DeskWidget& widget); // The pointer reached one that was taken to be hidden.
+    std::vector<HWND> namedCovers;           // Windows the log has named for hiding a widget.
     void checkDeskCover();
     void requestDeskWidgets();
     void paceDeskWidgets(); // Fewer drawings while Windows saves battery, unless the settings say not to.
@@ -1099,7 +1103,7 @@ private:
     std::vector<std::wstring> galleryDisplayed;
     ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
-    bool batterySaver{}; // The battery saver of Windows is on.
+    PowerSaving powerSaving; // The battery saver or the energy saver of Windows.
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.

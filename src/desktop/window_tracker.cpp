@@ -74,6 +74,7 @@ std::vector<std::wstring> WindowTracker::programs() const {
 }
 CoverWindow coverWindow(HWND window, const RECT& bounds) {
     CoverWindow cover;
+    cover.window = window;
     cover.bounds = bounds;
     cover.maximized = IsZoomed(window) != FALSE;
     MONITORINFO monitor{sizeof(monitor)};
@@ -93,20 +94,20 @@ CoverWindow coverWindow(HWND window, const RECT& bounds) {
     cover.minimized = IsIconic(window) != FALSE;
     return cover;
 }
+bool holdsDesktopIcons(HWND window, std::wstring_view className) {
+    return (className == L"Progman" || className == L"WorkerW") &&
+        FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr);
+}
 void WindowTracker::refresh() {
     entries_.clear();
-    covers_.clear();
-    struct Search { WindowTracker& self; bool underDesktop{}; } search{*this};
+    covers_ = {};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
-        auto& search = *reinterpret_cast<Search*>(data);
-        auto& self = search.self;
+        auto& self = *reinterpret_cast<WindowTracker*>(data);
         if (!IsWindowVisible(window) || IsIconic(window)) return TRUE;
         DWORD pid{}; GetWindowThreadProcessId(window, &pid);
         if (!pid || pid == GetCurrentProcessId()) return TRUE;
         const auto name = windowClassName(window);
-        // Top to bottom: from the window of the desktop icons on, a window is behind the desktop.
-        if ((name == L"Progman" || name == L"WorkerW") && FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr))
-            search.underDesktop = true;
+        if (holdsDesktopIcons(window, name)) self.covers_.underDesktop = true; // EnumWindows goes top to bottom.
         if (name == L"Progman" || name == L"WorkerW" || name == L"Shell_TrayWnd" || name == L"Shell_SecondaryTrayWnd") return TRUE;
         if (!switchable(window) || cloaked(window)) return TRUE;
         BOOL current = TRUE;
@@ -114,14 +115,13 @@ void WindowTracker::refresh() {
         RECT bounds{};
         if (!frameBounds(window, bounds)) return TRUE;
         // A window without a title hides as well as one with it.
-        if (!search.underDesktop)
-            if (const auto cover = coverWindow(window, bounds); windowHides(cover)) self.covers_.push_back(cover);
+        if (!self.covers_.underDesktop) self.covers_.add(coverWindow(window, bounds));
         auto title = windowText(window);
         if (title.empty()) return TRUE;
         self.entries_.push_back({window, std::move(title), processPath(window), bounds,
             IsZoomed(window) || IsWindowArranged(window)});
         return TRUE;
-    }, reinterpret_cast<LPARAM>(&search));
+    }, reinterpret_cast<LPARAM>(this));
 }
 bool WindowTracker::overlaps(RECT area, bool ignoreFollowing) const {
     return std::any_of(entries_.begin(), entries_.end(), [&](const auto& e) {

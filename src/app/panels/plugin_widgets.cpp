@@ -223,7 +223,7 @@ void App::syncDeskWidgets() {
     dropUnusedDeskFonts();
     if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
     // Once they are where they will be.
-    for(const auto& widget:deskWidgets)widget->hidden=deskWidgetHidden(*widget);
+    for(const auto& widget:deskWidgets)markDeskWidget(*widget);
     requestDeskWidgets();
     paceDeskWidgets();
     updateDeskWidgets();
@@ -231,10 +231,28 @@ void App::syncDeskWidgets() {
     trimViewArtwork();
 }
 
-bool App::deskWidgetHidden(const DeskWidget& widget) const {
+bool App::markDeskWidget(DeskWidget& widget) {
     RECT area{};
-    return widgetHidden(full,widgetToolbar!=nullptr,widgetField.widget==&widget,
-        widget.window&&GetWindowRect(widget.window,&area)&&areaHidden(area,tracker.covers()));
+    const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
+        widgetCover(area,tracker.covers(),widget.seenUnder):nullptr;
+    const bool hidden=widgetHidden(cfg.widgetPause,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
+        cover!=nullptr);
+    if(hidden==widget.hidden)return false;
+    widget.hidden=hidden;
+    // For finding out why a widget stood still, such as one behind a window that shows it through.
+    if(hidden&&!full&&firstCover(namedCovers,cover->window))
+        log(L"Widget updates paused behind "+coverName(processPath(cover->window),windowClassName(cover->window)));
+    return true;
+}
+
+// Windows gives the pointer to the window in front, so what it reaches can be seen. It is asked for at once, so that
+// what is pressed on it arrives.
+void App::deskWidgetSeen(DeskWidget& widget) {
+    RECT area{};
+    if(GetWindowRect(widget.window,&area))
+        if(const auto* cover=areaCover(area,tracker.covers()))widget.seenUnder=cover->window;
+    widget.hidden=false;
+    requestDeskWidgets();
 }
 
 // No window is touched here: placing a widget again could take the desktop down with it while Windows shows it in
@@ -242,11 +260,7 @@ bool App::deskWidgetHidden(const DeskWidget& widget) const {
 void App::checkDeskCover() {
     if(full)return; // None is asked for.
     bool changed=false;
-    for(const auto& widget:deskWidgets){
-        const bool hidden=deskWidgetHidden(*widget);
-        changed=changed||hidden!=widget->hidden;
-        widget->hidden=hidden;
-    }
+    for(const auto& widget:deskWidgets)changed=markDeskWidget(*widget)||changed;
     if(changed)requestDeskWidgets();
 }
 
@@ -255,7 +269,7 @@ void App::requestDeskWidgets() {
 }
 
 void App::paceDeskWidgets() {
-    if(plugins)plugins->setWidgetSaving(cfg.widgetSaver&&batterySaver);
+    if(plugins)plugins->setWidgetSaving(cfg.widgetSaver&&powerSaving.on());
 }
 
 void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner) {
@@ -501,6 +515,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     // While arranging, the pointer moves and sizes the widget instead of using it.
     if(widgetToolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
         return arrangeDeskWidget(widget,hwnd,msg,w,l);
+    if(widget.hidden&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)deskWidgetSeen(widget); // Before it is handled.
     switch(msg){
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
     case WM_ERASEBKGND:return 1;
