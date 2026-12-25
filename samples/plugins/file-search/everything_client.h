@@ -4,6 +4,7 @@
 #include "everything.h"
 #include "query.h"
 #include "search.h"
+#include <atomic>
 
 struct EverythingWait {
     UINT send = 1000;  // For one message to be taken, in milliseconds.
@@ -99,7 +100,7 @@ inline EverythingAnswer askEverything(const std::vector<std::wstring>& words, HA
     // Without an index of the dates, sorting by them would read every match from the disk.
     if (!send(WM_USER, everythingIndexed, everythingModifiedIndexed, dated)) return {failure, {}};
 
-    static DWORD number = 0;
+    static std::atomic<DWORD> number{0}; // The panel and the widget may ask at the same time.
     const DWORD replyData = 0x4C460000u | (++number & 0xFFFF); // Told apart from the reply to an earlier query.
     EverythingReply reply(owner, replyData);
     if (!reply.window()) return {State::refused, {}};

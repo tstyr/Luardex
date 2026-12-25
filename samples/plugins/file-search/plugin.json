@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.file-search",
+  "name": "ファイル検索",
+  "version": "1.0.0",
+  "entry": "LuardexFileSearchPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "native-ui", "widget", "view-field", "widget-size"],
+  "permissions": [],
+  "widgets": [{"id": "search", "name": "ファイル検索", "width": 320, "height": 360}]
+}

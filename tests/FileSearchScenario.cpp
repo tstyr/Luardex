@@ -4,7 +4,8 @@
 #include "../samples/plugins/file-search/everything_client.h"
 #include "../samples/plugins/file-search/open.h" // Compiled here, never called: it would open windows.
 #include "../samples/plugins/file-search/windows_search.h"
-#include "../sdk/cpp/luardex_view.h"
+#include "../samples/plugins/file-search/screen.h"
+#include "plugins/plugin_view.h"
 
 #include <atomic>
 #include <comutil.h>
@@ -753,6 +754,303 @@ void checkRows() {
     }
     CoUninitialize();
 }
+
+// A screen of the sample, with a search and an opening that do nothing but answer. What it draws is read by the
+// host's own reader and laid out with sizes like the app's.
+struct Desk {
+    std::mutex mutex;
+    Answer answer;                                    // What the next search returns.
+    std::vector<std::pair<bool, std::wstring>> acted; // Open or not, and the path.
+    std::atomic<int> changes = 0, searches = 0;
+    std::atomic<bool> holdSearch = false, holdAct = false, actFails = false;
+
+    Searcher::Search search() {
+        return [this](const std::vector<std::wstring>&, HANDLE) {
+            ++searches;
+            until([this] { return !holdSearch.load(); });
+            const std::lock_guard lock(mutex);
+            return answer;
+        };
+    }
+    Opener::Act act() {
+        return [this](bool open, const std::wstring& path) {
+            APTTYPE apartment{};
+            APTTYPEQUALIFIER qualifier{};
+            require(CoGetApartmentType(&apartment, &qualifier) == S_OK &&
+                (apartment == APTTYPE_STA || apartment == APTTYPE_MAINSTA),
+                "the shell is asked from a thread of a single-threaded apartment");
+            {
+                const std::lock_guard lock(mutex);
+                acted.emplace_back(open, path);
+            }
+            until([this] { return !holdAct.load(); });
+            return !actFails.load();
+        };
+    }
+    std::function<void()> changed() { return [this] { ++changes; }; }
+    size_t actCount() {
+        const std::lock_guard lock(mutex);
+        return acted.size();
+    }
+};
+
+dx::ViewNode hostRead(const luardex::View& view) {
+    std::wstring error;
+    const auto result = view.result();
+    auto read = dx::parsePluginView(result, error);
+    require(read.has_value(), "the host takes the view");
+    require(winrt::to_string(result.Stringify()).size() < luardex::wire::lineBytes - 4096, "the view fits in one line");
+    return *read;
+}
+void walk(const dx::ViewNode& node, std::vector<const dx::ViewNode*>& all) {
+    all.push_back(&node);
+    for (const auto& child : node.children) walk(child, all);
+}
+std::vector<std::wstring> labelsOf(const dx::ViewNode& view) {
+    std::vector<const dx::ViewNode*> all;
+    walk(view, all);
+    std::vector<std::wstring> labels;
+    for (const auto* node : all)
+        if (node->type == dx::ViewType::label) labels.push_back(node->text);
+    return labels;
+}
+const dx::ViewNode* partOf(const dx::ViewNode& view, dx::ViewType type, std::wstring_view id = {}) {
+    std::vector<const dx::ViewNode*> all;
+    walk(view, all);
+    for (const auto* node : all)
+        if (node->type == type && (id.empty() || node->id == id)) return node;
+    return nullptr;
+}
+bool says(const dx::ViewNode& view, std::wstring_view text) {
+    const auto labels = labelsOf(view);
+    return std::find(labels.begin(), labels.end(), text) != labels.end();
+}
+int laidOut(const dx::ViewNode& view, int width) {
+    dx::ViewMetrics sizes;
+    sizes.control = 34;
+    sizes.slider = 30;
+    sizes.cell = 26;
+    sizes.measure = [](const dx::ViewNode& node, int width) {
+        const int across = static_cast<int>(node.text.size()) * 13;
+        if (node.type == dx::ViewType::button) return SIZE{across + 28 + (node.glyph ? 24 : 0), 34};
+        return SIZE{std::min(across, width), 18 * std::max(1, (across + width - 1) / std::max(1, width))};
+    };
+    return dx::layoutPluginView(view, width, sizes).height;
+}
+
+luardex::Input typedInput(std::wstring text, bool committed = false) {
+    luardex::Input input;
+    input.id = L"q";
+    input.text = std::move(text);
+    input.committed = committed;
+    return input;
+}
+luardex::Input pressed(std::wstring_view id, std::wstring_view item = {}) {
+    luardex::Input input;
+    input.id = id;
+    input.item = item;
+    return input;
+}
+Answer everythingFound(size_t count) {
+    Answer answer;
+    answer.everything = EverythingState::used;
+    for (size_t i = 0; i < count; ++i)
+        answer.items.push_back({L"C:\\work", L"item" + std::to_wstring(i), i == 1, 10, 133000000000000000ull});
+    return answer;
+}
+// Uses a part and waits until the search it began, if it did, has answered.
+void ask(Screen& screen, std::wstring text, bool committed = false) {
+    screen.use(typedInput(std::move(text), committed));
+    require(until([&] { return !screen.searching(); }), "the search answers");
+}
+
+void checkScreen() {
+    using dx::ViewType;
+    {
+        Desk desk;
+        Screen screen(desk.search(), desk.act(), desk.changed());
+        auto view = hostRead(screen.draw());
+        const auto* field = partOf(view, ViewType::field, L"q");
+        require(field && field->live && field->typed.empty() && says(view, L"ファイル名の一部を入力してください"),
+            "an untouched screen asks for a name");
+        require(!partOf(view, ViewType::list) && !partOf(view, ViewType::button), "and has nothing to choose");
+        require(screen.use(pressed(L"show")) == Redraw::none && screen.use(pressed(L"found", L"g1-0")) == Redraw::none &&
+            screen.use(pressed(L"other")) == Redraw::none, "parts that are not there do nothing");
+
+        desk.answer = everythingFound(3);
+        desk.holdSearch = true;
+        require(screen.use(typedInput(L"item ")) == Redraw::later, "a search has begun and nothing new to draw");
+        view = hostRead(screen.draw());
+        require(says(view, L"検索中") && partOf(view, ViewType::field)->typed == L"item " &&
+            !partOf(view, ViewType::list), "under way, with the text as it was typed");
+        desk.holdSearch = false;
+        require(until([&] { return desk.changes == 1; }), "the answer asks for a redraw");
+
+        view = hostRead(screen.draw());
+        const auto* list = partOf(view, ViewType::list, L"found");
+        require(says(view, L"Everything で検索") && labelsOf(view).size() == 1, "which way was used, and no more");
+        require(list && list->entries.size() == 3 && list->text == L"3 件" && list->selected.empty(), "the results");
+        require(list->entries[0].title == L"item0" && list->entries[0].detail.starts_with(L"C:\\work") &&
+            list->entries[0].glyph == L'\uE7C3' && list->entries[1].glyph == L'\uE8B7', "a file and a folder");
+        require(partOf(view, ViewType::button, L"show")->disabled && partOf(view, ViewType::button, L"open")->disabled,
+            "nothing is chosen yet");
+        require(partOf(view, ViewType::button, L"show")->text == L"フォルダーで表示" &&
+            view.children[2].children.front().id == L"show", "showing comes first");
+        require(screen.use(pressed(L"open")) == Redraw::none && !desk.actCount(), "nothing chosen, nothing opened");
+
+        const auto second = list->entries[1].id;
+        require(screen.use(pressed(L"found", second)) == Redraw::now, "a row is chosen");
+        view = hostRead(screen.draw());
+        require(partOf(view, ViewType::list)->selected == second && !partOf(view, ViewType::button, L"show")->disabled &&
+            !partOf(view, ViewType::button, L"open")->disabled, "and the buttons work");
+        require(!desk.actCount(), "choosing a row opens nothing");
+        require(screen.use(pressed(L"show")) == Redraw::now && screen.opener().wait(5s), "show");
+        require(screen.use(pressed(L"open")) == Redraw::now && screen.opener().wait(5s), "open");
+        {
+            const std::lock_guard lock(desk.mutex);
+            require(desk.acted == std::vector<std::pair<bool, std::wstring>>{{false, L"C:\\work\\item1"},
+                {true, L"C:\\work\\item1"}}, "the chosen row, shown and then opened");
+        }
+        require(desk.changes == 1 && screen.opener().notice().empty(), "nothing to say when it worked");
+
+        desk.actFails = true;
+        screen.use(pressed(L"show"));
+        require(until([&] { return desk.changes == 2; }), "a failure asks for a redraw");
+        require(says(hostRead(screen.draw()), L"フォルダーで表示できませんでした"), "and is said");
+        screen.use(pressed(L"found", second));
+        require(!says(hostRead(screen.draw()), L"フォルダーで表示できませんでした"), "until something else is done");
+        screen.use(pressed(L"open"));
+        require(until([&] { return desk.changes == 3; }), "another failure");
+        require(says(hostRead(screen.draw()), L"開けませんでした"), "of opening");
+        desk.actFails = false;
+
+        desk.holdAct = true;
+        const size_t before = desk.actCount();
+        screen.use(pressed(L"show"));
+        require(until([&] { return desk.actCount() == before + 1; }), "under way");
+        require(screen.use(pressed(L"open")) == Redraw::now && desk.actCount() == before + 1, "one at a time");
+        require(says(hostRead(screen.draw()), L"前の操作の終わりを待っています"), "said when pressed again");
+        desk.holdAct = false;
+        require(until([&] { return desk.changes == 4; }), "the notice goes away");
+        require(!says(hostRead(screen.draw()), L"前の操作の終わりを待っています") && desk.actCount() == before + 1,
+            "and the passed-over press is not run later");
+
+        require(screen.use(typedInput(L"item")) == Redraw::now && desk.searches == 1, "the same words search no more");
+        require(screen.use(typedInput(L"a\nb")) == Redraw::none &&
+            partOf(hostRead(screen.draw()), ViewType::field)->typed == L"item", "no such text comes from a field");
+        ask(screen, L"item", true);
+        require(until([&] { return desk.searches == 2 && desk.changes == 5; }), "Enter searches again");
+        view = hostRead(screen.draw());
+        require(partOf(view, ViewType::list)->selected.empty() && partOf(view, ViewType::button, L"open")->disabled,
+            "a newer list has nothing chosen");
+        const size_t done = desk.actCount();
+        require(screen.use(pressed(L"open")) == Redraw::none && screen.use(pressed(L"found", second)) == Redraw::none &&
+            desk.actCount() == done, "a row of the older list opens nothing");
+
+        require(screen.use(typedInput(L"a|b")) == Redraw::now, "what cannot match is drawn at once");
+        view = hostRead(screen.draw());
+        require(says(view, L"ファイル名に使えない文字（\\ / : * ? \" < > |）が含まれています") &&
+            !partOf(view, ViewType::list), "and says why");
+
+        // The next search waits for one that does not return.
+        desk.holdSearch = true;
+        screen.use(typedInput(L"one"));
+        require(until([&] { return desk.searches == 3; }), "under way");
+        screen.use(typedInput(L"two"));
+        require(says(hostRead(screen.draw()), L"前の検索の終わりを待っています"), "the wait is said");
+        desk.holdSearch = false;
+        require(until([&] { return !screen.searching(); }), "both return");
+    }
+    // A widget holds what fits in its room, six rows at most; the panel all of them.
+    {
+        Desk desk;
+        Screen screen(desk.search(), desk.act(), desk.changed());
+        desk.answer = everythingFound(10);
+        ask(screen, L"item");
+        require(partOf(hostRead(screen.draw()), ViewType::list)->entries.size() == 10, "the panel");
+        const auto rows = [&](int width, int height) {
+            const auto view = hostRead(screen.draw(luardex::Size{width, height}));
+            const auto* list = partOf(view, ViewType::list);
+            return list ? list->entries.size() : 0;
+        };
+        require(rows(292, 332) == 4 && rows(292, 452) == 6 && rows(292, 2000) == 6 && rows(292, 200) == 1,
+            "rows by the room");
+        require(partOf(hostRead(screen.draw(luardex::Size{292, 332})), ViewType::list)->text == L"10 件のうち 4 件",
+            "how many are not in the widget is said");
+        auto view = hostRead(screen.draw(luardex::Size{292, 120}));
+        require(!partOf(view, ViewType::list) && !partOf(view, ViewType::button) &&
+            says(view, L"一覧を出すにはウィジェットを大きくしてください"), "too small for a list");
+
+        const auto third = partOf(hostRead(screen.draw()), ViewType::list)->entries[2].id;
+        screen.use(pressed(L"found", third));
+        view = hostRead(screen.draw(luardex::Size{292, 332}));
+        require(partOf(view, ViewType::list)->selected == third && !partOf(view, ViewType::button, L"open")->disabled,
+            "a chosen row in sight");
+        view = hostRead(screen.draw(luardex::Size{292, 240}));
+        require(partOf(view, ViewType::list)->entries.size() == 2 && partOf(view, ViewType::list)->selected.empty() &&
+            partOf(view, ViewType::button, L"open")->disabled, "a row no longer in sight cannot be opened");
+
+        // With room to spare below, whatever is said above the list: a reason, and a failure to show.
+        for (const size_t found : {1u, 6u, 50u})
+            for (const int said : {0, 1, 2}) {
+                desk.answer = everythingFound(found);
+                if (said) {
+                    desk.answer.everything = EverythingState::denied;
+                    desk.answer.index = IndexState::used;
+                }
+                ask(screen, L"item", true);
+                if (said == 2) {
+                    desk.actFails = true;
+                    screen.use(pressed(L"found", partOf(hostRead(screen.draw()), ViewType::list)->entries[0].id));
+                    screen.use(pressed(L"show"));
+                    require(screen.opener().wait(5s) && says(hostRead(screen.draw()), L"フォルダーで表示できませんでした"),
+                        "a failure on screen");
+                }
+                for (const int width : {92, 200, 292, 452})
+                    for (int height = 220; height <= 452; ++height) {
+                        view = hostRead(screen.draw(luardex::Size{width, height}));
+                        if (partOf(view, ViewType::list))
+                            require(laidOut(view, width) <= height - 8, "the list ends above the bottom");
+                    }
+            }
+    }
+    // Every way the two searches can end.
+    {
+        Desk desk;
+        Screen screen(desk.search(), desk.act(), desk.changed());
+        const EverythingState first[]{EverythingState::used, EverythingState::notRunning,
+            EverythingState::notResponding, EverythingState::denied, EverythingState::tooOld, EverythingState::loading,
+            EverythingState::refused, EverythingState::noReply, EverythingState::badReply, EverythingState::cancelled};
+        const IndexState second[]{IndexState::used, IndexState::stopped, IndexState::failed, IndexState::cancelled,
+            IndexState::notAsked};
+        for (const auto everything : first)
+            for (const auto index : second)
+                for (const size_t found : {0u, 50u}) {
+                    Answer answer = everythingFound(found);
+                    answer.everything = everything;
+                    answer.index = index;
+                    for (auto& item : answer.items) {
+                        item.folder = L"C:\\" + std::wstring(200, L'\u3042');
+                        item.name = std::wstring(200, L'\u3044');
+                    }
+                    desk.answer = answer;
+                    ask(screen, L"x", true);
+                    const auto view = hostRead(screen.draw());
+                    hostRead(screen.draw(luardex::Size{292, 332}));
+                    const bool available = answer.fromEverything() || answer.fromIndex();
+                    require(says(view, sourceText(answer)), "which way, or that there is none");
+                    require(everythingReason(everything).empty() || says(view, everythingReason(everything)),
+                        "why not Everything");
+                    require(indexReason(index).empty() || says(view, indexReason(index)), "why not the index");
+                    require(says(view, unavailableAdvice()) != available, "what can be done when there is neither");
+                    require(says(view, L"該当するファイルやフォルダーはありません") == (available && !found),
+                        "an empty list is said to be one");
+                    if (found)
+                        require(partOf(view, ViewType::list)->entries.size() == 50 &&
+                            partOf(view, ViewType::list)->text == L"50 件まで表示", "fifty, and there may be more");
+                }
+    }
+}
 }
 
 int main(int argc, char** argv) {
@@ -767,6 +1065,7 @@ int main(int argc, char** argv) {
         checkSearcher();
         checkUnstoppable();
         checkProcessEnds();
+        checkScreen();
     } else if (part == "end-while-searching") {
         return endWhileSearching();
     } else if (part == "backends") {
