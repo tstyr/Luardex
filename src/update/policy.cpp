@@ -61,17 +61,28 @@ Offer evaluateOffer(std::string_view bytes, std::string_view signatureFile, cons
     if (compareVersions(manifest.version, request.installed) <= 0) return refuse(Refusal::notNewer);
     return refuse(Refusal::none);
 }
+bool rememberRevocations(const Offer& offer, std::span<const PublicKey> keys, TrustState& state) {
+    if (!offer.manifest || offer.refusal == Refusal::untrusted || offer.refusal == Refusal::malformed) return false;
+    bool learned = false;
+    for (const auto& id : offer.manifest->revokedKeyIds) {
+        const auto key = std::find_if(keys.begin(), keys.end(), [&](const PublicKey& k) { return k.id == id; });
+        // Only an earlier key can be revoked, so that a leaked old one cannot revoke its successors.
+        if (key == keys.end() || key->generation >= offer.generation) continue;
+        if (std::find(state.revokedKeys.begin(), state.revokedKeys.end(), id) != state.revokedKeys.end()) continue;
+        state.revokedKeys.push_back(id);
+        learned = true;
+    }
+    // As far back as the manifest that told of it, not to nothing: a genuine older one must stay refused.
+    if (learned) for (auto& seen : state.highest)
+        if (seen.sequence >= offer.manifest->sequence) seen = {offer.manifest->sequence, offer.digest};
+    return learned;
+}
 void rememberOffer(const Offer& offer, std::span<const PublicKey> keys, TrustState& state) {
     // A manifest that verified and was merely not newer still moves the record forward.
     if (!offer.manifest || (offer.refusal != Refusal::none && offer.refusal != Refusal::notNewer)) return;
+    rememberRevocations(offer, keys, state);
     Seen& seen = state.highest[static_cast<size_t>(offer.manifest->channel)];
     if (offer.manifest->sequence > seen.sequence) seen = {offer.manifest->sequence, offer.digest};
-    for (const auto& id : offer.manifest->revokedKeyIds) {
-        const auto key = std::find_if(keys.begin(), keys.end(), [&](const PublicKey& k) { return k.id == id; });
-        if (key == keys.end() || key->generation >= offer.generation) continue;
-        if (std::find(state.revokedKeys.begin(), state.revokedKeys.end(), id) == state.revokedKeys.end())
-            state.revokedKeys.push_back(id);
-    }
 }
 std::wstring refusalText(Refusal refusal) {
     switch (refusal) {

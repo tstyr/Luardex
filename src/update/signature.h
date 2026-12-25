@@ -32,6 +32,8 @@ struct PublicKey {
     std::wstring id;
     unsigned generation{}; // A manifest signed by a later generation may revoke an earlier one, not the reverse.
     std::array<std::uint8_t, 32> x{}, y{};
+    // A leaked key keeps its id and generation, so that its revocation is still understood, and loses its value.
+    bool retired() const { return x == decltype(x){} && y == decltype(y){}; }
 };
 struct Verification {
     bool valid{};

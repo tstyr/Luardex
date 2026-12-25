@@ -7,6 +7,9 @@
 #include "plugins/plugin_reason.h"
 #include "plugins/widget_place.h"
 #include <windowsx.h>
+#include <shellscalingapi.h>
+
+#pragma comment(lib,"shcore.lib")
 
 namespace dx {
 std::wstring displayDevicePath(HMONITOR monitor) {
@@ -17,17 +20,21 @@ std::wstring displayDevicePath(HMONITOR monitor) {
         return {};
     return device.DeviceID;
 }
-// The work area of the display with this device path, or the fallback while it is not connected.
-RECT widgetWork(const std::wstring& path,const RECT& fallback) {
-    struct Search { const std::wstring* path; RECT work; } search{&path,fallback};
+WidgetDisplay widgetDisplay(const std::wstring& path,const RECT& primaryWork) {
+    struct Search { const std::wstring* path; WidgetDisplay display; } search{&path,{primaryWork,0,path.empty()}};
     if(!path.empty())EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR monitor,HDC,LPRECT,LPARAM context)->BOOL{
         auto& wanted=*reinterpret_cast<Search*>(context);
         MONITORINFO info{sizeof(info)};
         if(displayDevicePath(monitor)!=*wanted.path||!GetMonitorInfoW(monitor,&info))return TRUE;
-        wanted.work=info.rcWork;
+        wanted.display={info.rcWork,0,true};
+        if(!(info.dwFlags&MONITORINFOF_PRIMARY)){
+            UINT across=0,down=0;
+            // Without an answer the widget is drawn at the scale of the primary display, as it used to be.
+            if(SUCCEEDED(GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&across,&down)))wanted.display.dpi=across;
+        }
         return FALSE;
     },reinterpret_cast<LPARAM>(&search));
-    return search.work;
+    return search.display;
 }
 namespace {
 constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
@@ -52,14 +59,100 @@ const PluginWidget* declaredWidget(const std::vector<PluginManifestResult>& foun
 }
 }
 
+// Every font the widgets are drawn with, each beside the height display() gives it, so that a member and its
+// size cannot drift apart. Faces and weights are taken from the primary display's fonts.
+std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
+    const auto table=std::to_array<DeskFontSlot>({
+        {&App::font,typeStyle(1).size},{&App::bold,typeStyle(2).size},{&App::smallFont,typeStyle(0).size},
+        {&App::heading,typeStyle(3).size},{&App::hero,typeStyle(4).size},{&App::plainHeading,typeStyle(3).size},
+        {&App::headline,ui::type::headline.size},{&App::batteryFont,10},
+        {&App::weatherTemperatureFont,typeStyle(5).size},{&App::mono,typeStyle(6).size},
+        {&App::pluginIconFont,17}});
+    static_assert(std::tuple_size_v<decltype(table)> ==DeskFonts::count,"Every slot needs a font and a size");
+    return table;
+}
+
+// The faces and weights are those display() made for the primary display; only the heights differ.
+const App::DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
+    const UINT scale=deskScale(monitorDpi);
+    const auto table=deskFontTable();
+    std::array<LOGFONTW,DeskFonts::count> from{};
+    for(size_t i=0;i<DeskFonts::count;++i)
+        if(const HFONT handle=this->*table[i].font)GetObjectW(handle,sizeof(from[i]),&from[i]);
+    auto found=std::find_if(deskFonts.begin(),deskFonts.end(),[&](const auto& set){return set->scale==scale;});
+    // Compared by what they are: a new font may be given the handle of a deleted one.
+    if(found!=deskFonts.end()&&std::memcmp((*found)->from.data(),from.data(),sizeof(from))==0)return **found;
+    auto made=std::make_unique<DeskFonts>();
+    made->scale=scale;
+    made->from=from;
+    bool complete=true;
+    for(size_t i=0;i<DeskFonts::count;++i){
+        if(!(this->*table[i].font))continue;
+        LOGFONTW wanted=from[i];
+        wanted.lfHeight=-dip(table[i].size,scale);
+        made->fonts[i]=CreateFontIndirectW(&wanted);
+        complete=complete&&made->fonts[i];
+    }
+    if(!complete)log(L"Widget fonts for another scale unavailable; the primary ones are used");
+    if(found!=deskFonts.end()){*found=std::move(made);return **found;}
+    deskFonts.push_back(std::move(made));
+    return *deskFonts.back();
+}
+
+void App::dropUnusedDeskFonts() {
+    std::erase_if(deskFonts,[&](const auto& set){
+        return std::none_of(deskWidgets.begin(),deskWidgets.end(),
+            [&](const auto& widget){return widget->dpi&&deskScale(widget->dpi)==set->scale;});
+    });
+}
+
+App::DeskScale::DeskScale(App& owner,const DeskWidget& widget):app(owner),dpi(owner.dpi) {
+    // The primary display, or one scaled like it: nothing changes at all.
+    if(!widget.dpi||app.deskScale(widget.dpi)==app.deskScale(0))return;
+    const auto& set=app.fontsForDisplay(widget.dpi);
+    const auto table=app.deskFontTable();
+    for(size_t i=0;i<DeskFonts::count;++i){
+        fonts[i]=app.*table[i].font;
+        if(set.fonts[i])app.*table[i].font=set.fonts[i];
+    }
+    app.dpi=widget.dpi;
+    swapped=true;
+}
+
+App::DeskScale::~DeskScale() {
+    if(!swapped)return;
+    const auto table=app.deskFontTable();
+    for(size_t i=0;i<DeskFonts::count;++i)app.*table[i].font=fonts[i];
+    app.dpi=dpi;
+}
+
+void App::queueDeskPlacement(HWND window) {
+    if(widgetDisplayChange.pending()||exiting)return;
+    if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetDisplayChange.ask();
+}
+
+void App::replaceDeskWidgets(HWND window) {
+    KillTimer(window,deskPlacementTimer);
+    // Not when another placement has answered the change meanwhile.
+    if(widgetDisplayChange.pending())syncDeskWidgets();
+}
+
 void App::closeDeskWidgets() {
     if(widgetToolbar)DestroyWindow(std::exchange(widgetToolbar,nullptr));
+    closeWidgetArrangeParts();
     for(const auto& widget:deskWidgets)if(widget->window)DestroyWindow(widget->window);
     deskWidgets.clear();
+    deskFonts.clear();
 }
 
 void App::syncDeskWidgets() {
     if(exiting)return;
+    // Whichever placement comes first after a change of the displays answers it, for the bar and a drag too.
+    if(widgetDisplayChange.take()&&widgetToolbar){
+        endWidgetDrags(); // The display under it may be gone, or another size.
+        layoutWidgetToolbar();
+    }
+    hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
     if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
@@ -98,22 +191,36 @@ void App::syncDeskWidgets() {
             next.push_back(std::move(widget));
         }
     }
-    for(const auto& widget:deskWidgets)if(widget&&widget->window)DestroyWindow(widget->window);
+    for(const auto& widget:deskWidgets)if(widget&&widget->window){
+        endWidgetDrag(*widget); // Taken off while being dragged.
+        DestroyWindow(widget->window);
+    }
     deskWidgets=std::move(next);
+    dropUnusedDeskFonts();
     if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
     if(plugins)plugins->setWidgets(std::move(requests));
     updateDeskWidgets();
 }
 
 void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner) {
-    if(widget.window&&GetWindow(widget.window,GW_OWNER)!=owner){ DestroyWindow(widget.window); widget.window=nullptr; }
+    if(widget.window&&GetWindow(widget.window,GW_OWNER)!=owner){
+        endWidgetDrag(widget);
+        DestroyWindow(widget.window);
+        widget.window=nullptr;
+    }
     if(!owner)return; // Explorer is not there; reconnect() tries again.
-    const RECT work=widgetWork(placed.monitor,screen.rcWork);
-    const int scale=std::max(1,p(96));
-    const SIZE room{MulDiv(static_cast<int>(width(work)),96,scale),MulDiv(static_cast<int>(height(work)),96,scale)};
-    const RECT spot=keepWidgetInside(room,{placed.x,placed.y,placed.x+placed.width,placed.y+placed.height});
-    const RECT box{work.left+p(spot.left),work.top+p(spot.top),work.left+p(spot.right),work.top+p(spot.bottom)};
+    // Without its display the widget is shown on the primary one; what is saved stays as it is.
+    const auto display=widgetDisplay(placed.monitor,screen.rcWork);
+    const UINT scale=std::max(1u,deskScale(display.dpi));
+    const RECT spot=keepWidgetInside(widgetRoom(display.work,scale),
+        {placed.x,placed.y,placed.x+placed.width,placed.y+placed.height});
+    const RECT box=widgetPixels(display.work,spot,scale);
+    const bool rescaled=widget.dpi!=display.dpi;
+    widget.dpi=display.dpi;
+    widget.placedDpi=display.dpi?display.dpi:dpi;
+    RECT before{};
     if(!widget.window){
+        endWidgetDrag(widget); // A drag of a window that is gone ends with it.
         static bool classReady=false;
         if(!classReady){
             WNDCLASSW type{};
@@ -131,6 +238,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
         widget.shown.reset();
         widget.layout={};
     }
+    GetWindowRect(widget.window,&before);
     SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
     // Below every other window the owner has; applications are above the owner itself. Above them all while
     // being arranged.
@@ -138,14 +246,17 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
         static_cast<int>(height(box)),SWP_NOACTIVATE);
     // The arranging bar stays above, so that a widget put over it does not take its buttons.
     if(widgetToolbar)SetWindowPos(widgetToolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
-    crop(widget.window,static_cast<int>(width(box)),static_cast<int>(height(box)),p(widgetRadius));
+    crop(widget.window,static_cast<int>(width(box)),static_cast<int>(height(box)),dip(widgetRadius,scale));
     layoutDeskWidget(widget);
+    // The class does not redraw by itself when the window shrinks, and the scale changes every part.
+    if(rescaled||width(before)!=width(box)||height(before)!=height(box))InvalidateRect(widget.window,nullptr,FALSE);
     ShowWindow(widget.window,full?SW_HIDE:SW_SHOWNOACTIVATE);
 }
 
 void App::layoutDeskWidget(DeskWidget& widget) {
     widget.layout={};
     if(!widget.window||!widget.shown)return;
+    const DeskScale scale(*this,widget);
     RECT client{};
     GetClientRect(widget.window,&client);
     widget.layout=layoutPluginView(widget.view,std::max(0,static_cast<int>(width(client))-2*p(widgetPadding)),
@@ -260,7 +371,19 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // Explorer takes the windows it owns with it.
         if(widget&&widget->window==hwnd){widget->window=nullptr;widget->shown.reset();widget->layout={};}
     }
-    return self&&widget?self->deskWidgetMessage(*widget,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
+    // A display added, removed or given another scale; display() only reaches the widgets when the desktop as a
+    // whole changes its size. Moving a widget to another scale reports that scale too: it was placed for it.
+    if(self&&(msg==WM_DISPLAYCHANGE||(msg==WM_DPICHANGED&&widget&&HIWORD(w)!=widget->placedDpi))){
+        self->queueDeskPlacement(hwnd);return 0;
+    }
+    if(self&&msg==WM_TIMER&&w==deskPlacementTimer){self->replaceDeskWidgets(hwnd);return 0;} // May destroy it.
+    if(!self||!widget)return DefWindowProcW(hwnd,msg,w,l);
+    // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer
+    // moves the window instead, which must not happen under another scale.
+    std::optional<DeskScale> scale;
+    if(msg==WM_PAINT||(!self->widgetToolbar&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP)))
+        scale.emplace(*self,*widget);
+    return self->deskWidgetMessage(*widget,hwnd,msg,w,l);
 }
 
 LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
