@@ -2,9 +2,11 @@
 // on the desktop. The windows are real ones; another process shows those that have to be seen by the tracker, as a
 // program's own windows never are.
 #include "desktop/window_tracker.h"
+#include "plugins/widget_place.h"
 
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace {
 void require(bool condition, const char* message) {
@@ -215,13 +217,13 @@ void checkCoverMarks() {
     behind.window = reinterpret_cast<HWND>(2);
     const std::vector<dx::CoverWindow> both{front, behind}, second{behind}, none;
     HWND seenUnder = front.window;
-    require(!dx::widgetCover(widget, both, seenUnder) && seenUnder == front.window,
+    require(!dx::widgetCover(widget, 96, both, seenUnder) && seenUnder == front.window,
         "a widget reached under a window stays seen, whatever lies behind that window");
-    require(dx::widgetCover(widget, second, seenUnder) && !seenUnder,
+    require(dx::widgetCover(widget, 96, second, seenUnder) && !seenUnder,
         "another window in front hides it, and the mark goes");
-    require(dx::widgetCover(widget, both, seenUnder) != nullptr, "the first window hides it again after that");
+    require(dx::widgetCover(widget, 96, both, seenUnder) != nullptr, "the first window hides it again after that");
     seenUnder = front.window;
-    require(!dx::widgetCover(widget, none, seenUnder) && !seenUnder, "nothing covers it, and the mark goes");
+    require(!dx::widgetCover(widget, 96, none, seenUnder) && !seenUnder, "nothing covers it, and the mark goes");
 
     require(dx::coverName(L"C:\\Folder\\tool.exe", L"SomeClass") == L"tool.exe" &&
         dx::coverName(L"tool.exe", L"SomeClass") == L"tool.exe" && dx::coverName(L"", L"SomeClass") == L"SomeClass",
@@ -233,6 +235,40 @@ void checkCoverMarks() {
     require(named.size() == 32, "the names kept are not without end");
 }
 
+// A widget put against the right or lower edge is rounded from DIP, which can take it a pixel past the work area
+// that a maximized window fills. It is hidden all the same.
+void checkWidgetRounding() {
+    const auto maximized = [](const RECT& work) {
+        dx::CoverWindow window;
+        window.bounds = work;
+        window.maximized = true;
+        return std::vector<dx::CoverWindow>{window};
+    };
+    HWND seen{};
+    // A 2560 by 1528 work area at 150% takes it to 2561 and 1529.
+    const RECT screen{0, 0, 2560, 1528};
+    const SIZE whole = dx::widgetRoom(screen, 144);
+    const RECT corner = dx::widgetPixels(screen, {whole.cx - 240, whole.cy - 112, whole.cx, whole.cy}, 144);
+    require(corner.right == 2561 && corner.bottom == 1529, "the rounding this is about");
+    require(dx::widgetCover(corner, 144, maximized(screen), seen) != nullptr,
+        "a widget in the corner at 150% is hidden by a maximized window");
+    for (const UINT scale : {96u, 120u, 144u, 168u, 192u, 250u, 288u}) {
+        for (LONG extent = 799; extent <= 2600; ++extent) {
+            const RECT work{-extent, 40, 0, 40 + extent}; // Also on a display left of the primary one.
+            const SIZE room = dx::widgetRoom(work, scale);
+            const RECT box = dx::widgetPixels(work, {room.cx - 240, room.cy - 112, room.cx, room.cy}, scale);
+            require(dx::widgetCover(box, scale, maximized(work), seen) != nullptr,
+                ("at the lower right corner: " + std::to_string(extent) + " at " + std::to_string(scale)).c_str());
+        }
+    }
+    // No more than the rounding is let through, and only at those two edges.
+    const RECT work{0, 0, 2560, 1528};
+    const auto hidden = [&](const RECT& box) { return dx::widgetCover(box, 144, maximized(work), seen) != nullptr; };
+    require(!hidden({2201, 100, 2562, 220}) && !hidden({100, 1361, 340, 1530}),
+        "two pixels past the right or lower edge shows");
+    require(!hidden({-1, 100, 239, 220}) && !hidden({100, -1, 340, 119}), "a pixel past the left or upper edge shows");
+}
+
 int wmain(int argc, wchar_t** argv) {
     // As the app: the edges of windows and of monitors are compared in pixels.
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -240,6 +276,7 @@ int wmain(int argc, wchar_t** argv) {
     checkRule();
     checkUnderDesktop();
     checkCoverMarks();
+    checkWidgetRounding();
     checkRead();
     checkKinds();
     checkListed();

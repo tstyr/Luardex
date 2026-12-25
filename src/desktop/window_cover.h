@@ -37,11 +37,18 @@ inline const CoverWindow* areaCover(const RECT& area,std::span<const CoverWindow
 inline bool areaHidden(const RECT& area,std::span<const CoverWindow> windows) {
     return areaCover(area,windows)!=nullptr;
 }
-// As areaCover, for a widget. seenUnder is the window in front when the pointer last reached it: that the pointer
-// did shows that it can be seen, so nothing counts until another window is the first one to cover it.
-inline const CoverWindow* widgetCover(const RECT& area,std::span<const CoverWindow> windows,HWND& seenUnder) {
+// As areaCover, for the window of a widget drawn at this scale. seenUnder is the window in front when the pointer
+// last reached it: that the pointer did shows that it can be seen, so nothing counts until another window is the
+// first one to cover it.
+// A widget at the right or lower edge of the work area can reach past it, and so past a maximized window: its place
+// is in whole DIP and widgetRoom rounds the area to the nearest one, up to half a DIP too far. That many pixels, one
+// below 300%, need not be covered. The scale is in dots per inch, 96 being 100%.
+inline const CoverWindow* widgetCover(RECT area,UINT scale,std::span<const CoverWindow> windows,HWND& seenUnder) {
+    const LONG slack=static_cast<LONG>((scale+96)/192);
+    area.right-=slack;
+    area.bottom-=slack;
     const auto* cover=areaCover(area,windows);
-    if(cover&&cover->window==seenUnder)return nullptr;
+    if(cover&&seenUnder&&cover->window==seenUnder)return nullptr;
     seenUnder=nullptr;
     return cover;
 }

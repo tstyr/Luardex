@@ -234,7 +234,7 @@ void App::syncDeskWidgets() {
 bool App::markDeskWidget(DeskWidget& widget) {
     RECT area{};
     const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
-        widgetCover(area,tracker.covers(),widget.seenUnder):nullptr;
+        widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
     const bool hidden=widgetHidden(cfg.widgetPause,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
         cover!=nullptr);
     if(hidden==widget.hidden)return false;
@@ -249,8 +249,10 @@ bool App::markDeskWidget(DeskWidget& widget) {
 // what is pressed on it arrives.
 void App::deskWidgetSeen(DeskWidget& widget) {
     RECT area{};
+    HWND none{};
     if(GetWindowRect(widget.window,&area))
-        if(const auto* cover=areaCover(area,tracker.covers()))widget.seenUnder=cover->window;
+        if(const auto* cover=widgetCover(area,deskScale(widget.dpi),tracker.covers(),none))
+            widget.seenUnder=cover->window;
     widget.hidden=false;
     requestDeskWidgets();
 }
