@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `b9cfcfb`（`v0.1.0-alpha.8` の公開後）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `f9cc142`（2026-12-25。`v0.1.0-alpha.8` に、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -1229,9 +1229,69 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 | 項目 | 内容 | Issue | `main` |
 | --- | --- | --- | --- |
-| HW-W01 | ウィジェットの配置の編集（元に戻す、やり直す、スナップ、画面ごとの倍率） | [#398](https://github.com/tstyr/Luardex/issues/398) | 未取り込み |
+| HW-W01 | ウィジェットの配置の編集（元に戻す、やり直す、スナップ、画面ごとの倍率） | [#398](https://github.com/tstyr/Luardex/issues/398) | 取り込み済み（`6c6360d`） |
 | HW-W02 | プラグインの画面の部品（画像、入力欄、表、グラフ、ウィジェットの大きさ） | [#399](https://github.com/tstyr/Luardex/issues/399) | 未取り込み |
-| HW-W03 | 静的なプラグインの一覧とパッケージ | [#400](https://github.com/tstyr/Luardex/issues/400) | 未取り込み |
+| HW-W03 | 静的なプラグインの一覧とパッケージ | [#400](https://github.com/tstyr/Luardex/issues/400) | 取り込み済み（`3f63437`） |
+
+### HW-W01 ウィジェットの配置の編集
+
+- **関連**: [#398](https://github.com/tstyr/Luardex/issues/398)、[#251](https://github.com/tstyr/Luardex/issues/251)、PR 410（`6c6360d`）
+- **目的**: 元に戻す、やり直す、スナップ、画面ごとの倍率が、実際のマウス、キー、複数の画面で正しく働き、配置を失わないことを確かめる。
+- **これまで**: 計算と履歴は CTest `widget-arrange`。PC-W（2026-12-25、RDP、2560×1600・150%、1 画面、ダーク、本体は `3189bfa` の Release）で、キー、履歴、確定、取り消し、起動し直し、ドラッグと線、編集の出入り 30 周（GDI 141 のまま）、編集中の終了を確かめた。キーは編集バーへの投函で、実際のキーボードではない。その後の直し（押していない向き、続けた <kbd>Enter</kbd>、画面の変化の後の編集バー）は CTest だけ。
+- **未確認**: Windows 11 のすべて。倍率の違う 2 画面、画面の抜き差し、明暗とコントラスト テーマでの線の見え方。
+- **機材・権限**: 公式サンプルのウィジェット 3 個以上。4)〜6) は倍率の違う 2 枚の画面。
+- **操作**（操作＋目視）: 設定の「ウィジェット」の「配置を編集」から始める。
+  1) ドラッグ、右下の角、矢印、<kbd>Shift</kbd>+矢印、「既定に戻す」を行い、そのたびにボタンと <kbd>Ctrl</kbd>+<kbd>Z</kbd>、<kbd>Ctrl</kbd>+<kbd>Y</kbd>、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> で戻し、進める。クリックだけでは動かないことも見る。
+  2) ほかのウィジェットの端と中心、16 DIP 隣、画面の端と中心へ寄せる。<kbd>Alt</kbd> を押しながらでも行う。
+  3) <kbd>Esc</kbd>、「キャンセル」、「確定」で終え、起動し直す。「元に戻す」にフォーカスを置いて <kbd>Enter</kbd> を押し続ける。
+  4) 100% と 150%（または 200%）の画面の境目をまたいでドラッグし、移した先でボタン、スライダー、一覧の行を押す。
+  5) 副画面に置いたまま、編集中と、そうでないときに、副画面を外して戻す。
+  6) 副画面だけ、続けて主画面だけの倍率を変える。編集中に解像度も変える（5 回）。
+  7) 1280×720・150% などの狭い画面で編集する。
+- **コマンド**: 操作の前後で比べる。
+
+  ```powershell
+  function Get-WidgetPlace { $all = @(Get-LuardexWindow -Class PluginWidget); if (-not $all.Count) { throw 'ウィジェットがありません。' }
+      $all | Select-Object Left, Top, Width, Height, Dpi, Visible | Sort-Object Left, Top }
+  $before = Get-WidgetPlace
+  Compare-Object $before (Get-WidgetPlace) -Property Left, Top, Width, Height, Visible   # キャンセルの後と、戻した後。何も出なければ同じ
+  'WidgetToolbar', 'WidgetGuide' | ForEach-Object { Get-LuardexWindow -Class $_ }   # 編集を終えた後は、何も出ない
+  (Get-Content "$env:LOCALAPPDATA\DesktopExtension.Dev\settings.json" -Raw -Encoding UTF8 | ConvertFrom-Json).pluginWidgets | Select-Object monitor, x, y, width, height
+  ```
+
+- **期待**: 1 操作（続けた同じ矢印はまとめて 1 回）ずつ戻り、進む。できないときはボタンが無効になり、キーは効き続ける。そろった位置に線が出て、離すと消え、クリックを妨げない。<kbd>Alt</kbd> の間はそろわず 1 DIP ずつ動く。押していない向きには動かない。境目をまたぐと、移った先の倍率の大きさになり、つかんだ位置がずれない。副画面を外すと主画面に出て、戻すと元の場所へ戻る。
+- **合否**: 合格 = 1)〜3) が 3/3、4)〜6) が 3/3、7) でボタン 5 つと説明が読める。不合格 = 「確定」していないのに保存される、保存した場所が失われる、編集バーかウィジェットが画面の外に残る、押した場所と反応する場所がずれる、押し続けた <kbd>Enter</kbd> で確定する。
+- **証跡**: E3 でドラッグと線、E2 で編集バー（明・暗・コントラスト）、E4 で位置の一覧、E5。
+- **復旧**: <kbd>Esc</kbd>、R2。見えない場所に残ったら、「配置を編集」の「既定に戻す」。
+- **再現性**: S1。5) と 6) は時機で変わるので S2。
+- **再検証**: V1 と HW-B05、HW-G03。
+
+### HW-W03 プラグインの静的な一覧
+
+- **関連**: [#400](https://github.com/tstyr/Luardex/issues/400)、PR 409（`3f63437`）
+- **目的**: 一覧の読み取り、作成のスクリプト、閲覧のページが、Windows 11 の実際の環境でも同じ結果になることを確かめる。
+- **これまで**: CTest `plugin-registry`、`registry-build`（CI は PowerShell 7 の `registry-build-pwsh` も）。ページは、PC-W の内蔵ブラウザーで、合成した項目を使って明暗、幅 375 px、検索、分類を見た。
+- **未確認**: Windows 11 のすべて。Edge での表示、200%、キーボードだけの操作。**本物の公開先、本番の鍵、公開のジョブは、まだ存在しないため確かめられない。**
+- **機材・権限**: ビルドの環境（P2）。一覧はアプリの画面につながっていないので、本体では確かめられない（#404 で行う）。
+- **操作**（コマンド＋目視）:
+  1) 下のコマンドで、CTest と、PowerShell 5.1・7 のそれぞれからの検査を通す。
+  2) `registry/site` のファイルと、`index.json` という名前にした `tests/registry/expected-index.json` を、リポジトリの外の空のフォルダーに置く。そのフォルダーを 127.0.0.1 だけで配信し、Edge で開く（`file://` では読めない）。
+  3) 明・暗、100・200%、幅 375 px と全画面で見る。検索、分類、<kbd>Tab</kbd> と <kbd>Enter</kbd> だけの操作、開発者ツールのコンソール。
+- **コマンド**:
+
+  ```powershell
+  ctest --test-dir work/ninja -C Release -R 'plugin-registry|registry-build' --no-tests=error --output-on-failure
+  ctest --test-dir work/ninja -C Debug -R 'plugin-registry|registry-build' --no-tests=error --output-on-failure
+  powershell -NoProfile -ExecutionPolicy Bypass -File registry\Build-Registry.ps1 -CheckOnly; "5.1: $LASTEXITCODE"
+  pwsh -NoProfile -File registry\Build-Registry.ps1 -CheckOnly; "7: $LASTEXITCODE"
+  ```
+
+- **期待**: テストがすべて成功し、終了コードは 0。ページには 2 件が出て、検索と分類が効き、明暗が Windows の設定に従う。横のスクロールは出ない。入手のリンクは `github.com` の Releases だけを指す。
+- **合否**: 合格 = 1) が 5.1 と 7 の両方で成功し、3) の全部の組で読めて操作できる。不合格 = 文字の欠け、読めない配色、キーボードで届かない部品、コンソールのエラー、別の場所へのリンク。
+- **証跡**: E4、E2 で 3) の全部の組。
+- **復旧**: 作ったフォルダーを消し、配信のプログラムを止める。本体の設定は変わらない。
+- **再現性**: S1。
+- **再検証**: V1。公開先と鍵ができたら、取得から導入までを新しい項目にする。
 
 ## 7. 過去の合格の扱い
 
@@ -1264,7 +1324,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ## 8. Issue との対応
 
-2026-12-25 に開いている、この作業より前からの 37 件です。1 件を閉じるには、その Issue の完了条件も読み、この表の項目だけで足りるかを確かめます。
+2026-12-25 に開いている、この作業より前からの 37 件と、6 節の機能のうち実機の確認が残る Issue です。1 件を閉じるには、その Issue の完了条件も読み、この表の項目だけで足りるかを確かめます。
 
 | Issue | 項目 | Issue | 項目 |
 | --- | --- | --- | --- |
@@ -1286,7 +1346,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#241](https://github.com/tstyr/Luardex/issues/241) プラグインのパネル | B01、F04、G02、G05 | [#346](https://github.com/tstyr/Luardex/issues/346) 検索欄と設定の見た目 | C01、D01、D02、D08 |
 | [#251](https://github.com/tstyr/Luardex/issues/251) ウィジェット | B05、D01、F04、G03、G05 | [#393](https://github.com/tstyr/Luardex/issues/393) 揺れるテスト | CI だけ。実機の対象外 |
 | [#253](https://github.com/tstyr/Luardex/issues/253) 配布と更新 | U03 | [#394](https://github.com/tstyr/Luardex/issues/394) 増えるメモリ | P05 |
-| [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | | |
+| [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
