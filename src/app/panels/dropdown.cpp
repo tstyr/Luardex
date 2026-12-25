@@ -291,6 +291,7 @@ void App::changePanel(bool changingTab) {
     else KillTimer(bar,mediaTimer);
     if(panel!=Panel::monitor)telemetry.update(false);
     panelWidgets();
+    if(!noticePane.window&&panel!=Panel::fresh)releaseNoticeIcons();
     refreshDockVisibility();
     if(panel!=Panel::closed){layoutDropdown();startDropdown(true,changingTab);}
     updateWaveActivity();

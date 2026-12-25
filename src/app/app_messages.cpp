@@ -26,6 +26,8 @@ void App::serviceChanged(WPARAM reason) {
         return;
     }
     if(!services)return;
+    // Before the snapshot, so that it holds every one of them.
+    const auto arrived=reason==3?services->takeArrivals():std::vector<NoticeKey>{};
     auto next=services->snapshot();
     const bool playbackChanged=next.media.playing!=snapshot.media.playing;
     const bool titleChanged=next.media.title!=snapshot.media.title;
@@ -51,15 +53,21 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
-    // A notice that arrives while the previous one is still shown replaces it.
+    // A notice that arrives while the previous one is still shown replaces it, and counts it when it is of the same app.
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
-    if(reason==3&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!snapshot.notices.empty()){
-        newest=snapshot.notices.front();
+    // Those that come behind a panel or a game are counted by the bell and not shown afterwards.
+    std::optional<NoticeBanner> arrival;
+    if(!arrived.empty()&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications){
+        const bool shown=panel==Panel::fresh&&requestedPanel==Panel::fresh;
+        arrival=nextBanner(shown?std::optional(banner):std::nullopt,snapshot.notices,arrived,cfg.quietNotices);
+    }
+    if(arrival){
+        banner=std::move(*arrival);
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
         noticeUntil=ticks()+static_cast<ULONGLONG>(std::max(5UL,length))*1000;
         setPanel(Panel::fresh);
-        if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+        if(panel==Panel::fresh){requestNoticeIcons({banner.notice});InvalidateRect(dropdown,nullptr,FALSE);}
     }
     if(panel==Panel::media){
         updateMediaControls();
@@ -812,7 +820,11 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
-    case noticeIconsReady:if(hwnd==bar&&!exiting&&noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);return 0;
+    case noticeIconsReady:
+        if(hwnd!=bar||exiting)return 0;
+        if(noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);
+        else if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+        return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;

@@ -67,6 +67,8 @@ public:
     void persistHistory(bool enabled);
     // For an end of the process without this object's destructor. False: history may not be on disk.
     bool waitForHistory(std::chrono::milliseconds limit);
+    // The notices that came since the last call. Several arrivals can wait in one message.
+    std::vector<NoticeKey> takeArrivals();
     void markRead();
     void selectMedia(const std::wstring& source);
     void transport(int command);
