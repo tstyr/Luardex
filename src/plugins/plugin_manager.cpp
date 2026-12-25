@@ -123,6 +123,11 @@ void PluginManager::setStops(std::vector<std::wstring> stops) {
     {
         std::lock_guard lock(mutex_);
         if(stops_==stops)return;
+        // What is in the search box now was there while these were stopped. A plugin that is busy would otherwise
+        // be asked about it when one is stopped and allowed again before it looks.
+        const auto query=pluginStopKey({},L"launcher:query");
+        for(const auto& stop:stops_)if(stop.ends_with(query))
+            queryStopped_[stop.substr(0,stop.size()-query.size())]=searchGeneration_;
         stops_=std::move(stops);
         eventsDirty_=true; // Wakes the owners, each of which reads its own again.
     }
@@ -1137,7 +1142,8 @@ void PluginManager::run() {
                                         wanted=searchGeneration_;
                                         // Looked at again with the text: a stop may have come since states(), while
                                         // the plugin was drawing or running an action.
-                                        if(wanted!=searchAsked&&
+                                        const auto held=queryStopped_.find(status.id);
+                                        if(wanted!=searchAsked&&(held==queryStopped_.end()||wanted>held->second)&&
                                             pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query)
                                             query=searchQuery_;
                                         for(auto at=chosen_.begin();at!=chosen_.end();){

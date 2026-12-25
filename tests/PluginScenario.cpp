@@ -1431,6 +1431,24 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return logged(L"poked") == 5; }) && logged(L"asked 6") == 0,
             "drawing: what was typed while it drew, after being stopped, did not reach it");
         manager.setSearch(L"");
+        // Stopped, typed into and allowed again, all while it draws: it has seen none of the three.
+        add("again", "search-drawing", "[\"topbar\",\"search\"]");
+        const std::wstring again = L"test.search.again";
+        manager.setEnabled({again});
+        require(settled([&] { return fs::exists(root / "again" / "drawing.txt"); }), "again: it draws");
+        manager.setStops({pluginStopKey(again, L"launcher:query")});
+        manager.setSearch(L"hidden!"); // 7 characters, as one above: count from here.
+        manager.setStops({});
+        const auto earlier = logged(L"asked 7");
+        require(settled([&] { return find(again).state == PluginState::running; }), "again: drawn");
+        manager.press(again, L"poke");
+        require(settled([&] { return logged(L"poked") == 6; }), "again: a turn has passed");
+        const auto fresh = manager.setSearch(L"abc");
+        require(settled([&] { return title(again, fresh) == L"3"; }), "again: what is typed afterwards is asked");
+        manager.press(again, L"poke");
+        require(settled([&] { return logged(L"poked") == 7; }) && logged(L"asked 7") == earlier,
+            "again: what was typed while stopped did not reach it");
+        manager.setSearch(L"");
         manager.setEnabled({both, only, failing});
         require(settled([&] { return find(failing).state == PluginState::running; }), "told: the others as before");
     }

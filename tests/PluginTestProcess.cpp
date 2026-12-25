@@ -171,7 +171,7 @@ int serveSearch(const std::string& mode) {
     plugin.render = [&](std::wstring_view) {
         if (mode == "search-drawing") {
             std::ofstream("drawing.txt") << 1; // Says that it is being drawn, before the host has the drawing.
-            Sleep(1000); // Within requestMs.
+            Sleep(500); // Well within requestMs.
         }
         Items items;
         items.button(L"poke", L"Poke");

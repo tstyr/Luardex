@@ -236,6 +236,8 @@ private:
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
     std::vector<std::wstring> stops_;
+    // By plugin, the search that was there when its launcher:query was last found stopped.
+    std::map<std::wstring,uint64_t> queryStopped_;
     std::atomic<bool> quit_{};
     std::thread worker_;
 };
