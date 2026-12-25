@@ -236,7 +236,7 @@ private:
     void unreserveDock();
     LONG dockEdge() const;
     void layoutDockIndicator();
-    HPOWERNOTIFY displayNotice{};
+    HPOWERNOTIFY displayNotice{},savingNotice{};
     HWND dropdownHover{};
     Tooltip dockTip,trayTip;
     std::array<AdditionalClock,2> additionalClocks;
@@ -450,6 +450,8 @@ private:
         bool dragged{};                        // The pointer has moved since.
         UINT dpi{};                            // Of its display when that is another than the primary one; else 0.
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
+        PluginWidgetRequest request;           // What the plugin is asked for while the widget can be seen.
+        bool hidden{};                         // It cannot be: nothing is asked for.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
@@ -488,6 +490,12 @@ private:
     static LRESULT CALLBACK widgetToolbarProc(HWND,UINT,WPARAM,LPARAM);
     void syncDeskWidgets();   // Which are on screen and where, after a change of settings, display or cover.
     void updateDeskWidgets(); // Their views, after the plugins changed.
+    // A widget that a maximized or full-screen window hides is not asked for. checkDeskCover() is for a change of
+    // the windows: it moves and draws nothing.
+    bool deskWidgetCovered(const DeskWidget& widget) const;
+    void checkDeskCover();
+    void requestDeskWidgets();
+    void paceDeskWidgets(); // Fewer drawings while Windows saves battery, unless the settings say not to.
     void closeDeskWidgets();
     void placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner);
     void layoutDeskWidget(DeskWidget& widget);
@@ -1087,6 +1095,7 @@ private:
     std::vector<std::wstring> galleryDisplayed;
     ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
+    bool batterySaver{}; // The battery saver of Windows is on.
     bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.

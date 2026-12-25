@@ -33,6 +33,7 @@ struct Config {
     std::vector<std::wstring> quietNotices;
     bool remoteMotion{}; // Animate in a Remote Desktop session too, where Windows turns animations off.
     bool showAdditionalClocks{true}, showTrayApps{true};
+    bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
     bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};

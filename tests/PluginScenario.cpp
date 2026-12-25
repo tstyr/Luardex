@@ -4,6 +4,7 @@
 #include <sstream>
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/widget_idle.h"
 #include "core/data_profile.h"
 #include "luardex_version.h"
 
@@ -908,7 +909,9 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
             "a host without widgets asks nothing about them");
     }
 
-    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+    auto limits = quick();
+    limits.widgetSavingMs = 3000; // Shorter than the app's, and only used while saving is on.
+    PluginManager manager(root, [] {}, limits, [&](const std::wstring&, const std::wstring& line) {
         std::lock_guard lock(mutex);
         lines.push_back(line);
     }, {}, host);
@@ -999,6 +1002,75 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     const auto drawn = logged(L"widget-render clock") - start;
     const auto most = static_cast<long long>((GetTickCount64() - since) / 1000) + 2;
     require(drawn >= 1 && drawn <= most, "redraws are held to the interval: " + std::to_string(drawn));
+
+    { // A widget that a window hides is not asked for, while the others go on. busy asks again at once.
+        struct Placed {
+            PluginWidgetRequest request;
+            bool hidden{};
+            uint64_t sent{}, reflected{};
+        };
+        std::vector<std::unique_ptr<Placed>> desk;
+        for (const auto* widget : {L"counter", L"clock"})
+            desk.push_back(std::make_unique<Placed>(Placed{{busy, widget}}));
+        const auto ask = [&] { manager.setWidgets(askedWidgets<PluginWidgetRequest>(desk)); };
+        ask();
+        require(settled([&] { return shown(busy, L"counter") && shown(busy, L"clock"); }), "both are asked for");
+        Placed& counter = *desk.front();
+        counter.sent = manager.widgetInput(busy, L"counter", {L"add"});
+        require(counter.sent && settled([&] { return reflected(busy, L"counter") >= counter.sent; }),
+            "a press before it is hidden");
+        counter.reflected = reflected(busy, L"counter");
+        const auto before = find(busy);
+        const auto told = logged(L"hidden counter");
+
+        counter.hidden = true;
+        ask();
+        require(settled([&] { return !shown(busy, L"counter") && logged(L"hidden counter") == told + 1; }),
+            "a hidden widget leaves");
+        const auto held = logged(L"widget-render counter"), other = logged(L"widget-render clock");
+        Sleep(2500);
+        require(logged(L"widget-render counter") == held && logged(L"widget-render clock") > other,
+            "only the hidden one stops being drawn");
+        require(find(busy).state == PluginState::running && find(busy).pid == before.pid && find(busy).error.empty(),
+            "a hidden widget is no failure of its plugin");
+
+        counter.hidden = false;
+        ask();
+        require(settled([&] { return shown(busy, L"counter") != nullptr; }), "it is drawn again when seen again");
+        require(widgetViewDue(reflected(busy, L"counter"), counter.sent, true, counter.reflected),
+            "the view after its return is taken over, though it was used before it was hidden");
+    }
+    { // While Windows saves battery: less often, but not right after a use and not on the way back.
+        static_assert(widgetRedrawMs(false, 10000, 9999, 1000, 5000) == 1000 &&
+            widgetRedrawMs(true, 10000, 0, 1000, 5000) == 5000 &&
+            widgetRedrawMs(true, 10000, 5001, 1000, 5000) == 1000 &&
+            widgetRedrawMs(true, 10000, 5000, 1000, 5000) == 5000);
+        manager.setWidgets({{busy, L"clock"}});
+        require(settled([&] { return find(busy).widgets.size() == 1; }), "the clock alone");
+        manager.setWidgetSaving(true);
+        Sleep(200);
+        const auto from = logged(L"widget-render clock");
+        const auto began = GetTickCount64();
+        Sleep(6200);
+        const auto paced = logged(L"widget-render clock") - from;
+        const auto allowed = static_cast<long long>((GetTickCount64() - began) / 3000) + 1;
+        require(paced >= 1 && paced <= allowed, "redraws while saving battery: " + std::to_string(paced));
+
+        const auto back = GetTickCount64();
+        manager.setWidgets({{busy, L"counter"}});
+        require(settled([&] { return shown(busy, L"counter") != nullptr; }) && GetTickCount64() - back < 2500,
+            "one that comes back is drawn without waiting");
+        const auto unused = logged(L"widget-render counter");
+        const auto press = manager.widgetInput(busy, L"counter", {L"add"});
+        Sleep(2600);
+        require(press && reflected(busy, L"counter") >= press && logged(L"widget-render counter") - unused >= 2,
+            "what follows a use is not held back: " + std::to_string(logged(L"widget-render counter") - unused));
+        Sleep(600);
+        manager.setWidgetSaving(false);
+        const auto normal = logged(L"widget-render counter");
+        Sleep(2600);
+        require(logged(L"widget-render counter") - normal >= 2, "the usual interval comes back");
+    }
 
     manager.setEnabled({only});
     manager.setWidgets({{only, L"counter"}});

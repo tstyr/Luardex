@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "desktop/window_cover.h"
 #include <shobjidl.h>
 
 namespace dx {
@@ -24,11 +25,17 @@ public:
     // included. Unlike entries(), a program stays here until its last window is gone.
     std::vector<std::wstring> programs() const;
     const std::vector<WindowEntry>& entries() const { return entries_; }
+    // The windows that hide what is under them, as of the last refresh. None below the desktop: while it is shown
+    // in front of the windows, nothing is hidden.
+    const std::vector<CoverWindow>& covers() const { return covers_; }
     ~WindowTracker() { stop(); }
 private:
     std::vector<WindowEntry> entries_;
+    std::vector<CoverWindow> covers_;
     ComPtr<IVirtualDesktopManager> desktops_;
     std::vector<HWINEVENTHOOK> hooks_;
 };
+// What windowHides() looks at. bounds: what is drawn of the window, without its shadow.
+CoverWindow coverWindow(HWND window, const RECT& bounds);
 bool knownGame(HWND foreground, const std::wstring& include, const std::wstring& exclude);
 }

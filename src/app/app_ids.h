@@ -97,6 +97,8 @@ inline constexpr int pluginStop=960, pluginUsageText=992;
 inline constexpr int pluginFailureText=1140;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
+// On the performance page: fewer drawings of the widgets of plugins while Windows saves battery.
+inline constexpr int widgetSaverSetting=275;
 // The Dock's height, its distance from the edge it stands on, and how far its shadow reaches, in DIP.
 inline constexpr int dockHeight=67, dockMargin=8, dockFringe=11;
 // Settings commands of the debug page.

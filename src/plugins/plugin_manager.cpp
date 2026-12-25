@@ -1,5 +1,6 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_typing.h"
+#include "plugins/widget_idle.h"
 
 namespace dx {
 namespace {
@@ -320,6 +321,15 @@ void PluginManager::setWidgets(std::vector<PluginWidgetRequest> widgets) {
                 [&](const PluginWidgetRequest& request){return same(request,waiting);});
         });
         panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setWidgetSaving(bool on) {
+    {
+        std::lock_guard lock(mutex_);
+        if(widgetSaving_==on)return;
+        widgetSaving_=on;
+        panelDirty_=true; // A widget that waits is due at another time now.
     }
     if(wake_)SetEvent(wake_);
 }
@@ -850,6 +860,7 @@ void PluginManager::run() {
                                 uint64_t delivered{},reflected{};
                                 ULONGLONG rendered{};
                                 bool stale{true};
+                                ULONGLONG used{}; // When the user last did something that changes what it shows.
                             };
                             // Candidates go only to a plugin that declares it receives what is typed.
                             const bool searches=manifest.offers(L"search")&&manifest.has(L"launcher:query")&&
@@ -869,6 +880,7 @@ void PluginManager::run() {
                                 if(states(slot.settingsDirty.exchange(false))){
                                     stale=panelStale=true;
                                     redrawWidgets();
+                                    for(auto& widget:widgets)widget.used=now; // The settings or the theme.
                                 }
                                 if(!process.running()||!process.connected()||!process.error().empty())break;
                                 bool monitored=false;
@@ -927,7 +939,12 @@ void PluginManager::run() {
                                     }
                                     if(!process.error().empty())break;
                                 }
-                                bool sliderWaiting=false;
+                                bool sliderWaiting=false,saving=false;
+                                // When a widget that is to be drawn again is due, seen at a time.
+                                const auto redrawAt=[&](const ShownWidget& widget,ULONGLONG at)->ULONGLONG{
+                                    return widget.rendered?widget.rendered+
+                                        widgetRedrawMs(saving,at,widget.used,widgetRenderMs,limits_.widgetSavingMs):0;
+                                };
                                 if(manifest.offers(L"panel")){
                                     std::optional<PanelRequest> wanted;
                                     {
@@ -978,6 +995,7 @@ void PluginManager::run() {
                                     std::vector<PluginWidgetRequest> wanted;
                                     {
                                         std::lock_guard lock(mutex_);
+                                        saving=widgetSaving_;
                                         for(const auto& request:widgets_)
                                             if(request.plugin==status.id)wanted.push_back(request);
                                     }
@@ -995,6 +1013,7 @@ void PluginManager::run() {
                                             old->values=std::move(request.values);
                                             old->room=request.room;
                                             old->stale=true;
+                                            old->used=now;
                                         }
                                         next.push_back(std::move(*old));
                                         widgets.erase(old);
@@ -1020,10 +1039,11 @@ void PluginManager::run() {
                                         if(widget==widgets.end()||!process.sendWidgetInput(widget->id,sent.input))continue;
                                         widget->delivered=sent.sequence;
                                         widget->rendered=0; // The redraw the plugin asks for is not held back.
+                                        widget->used=now;
                                     }
                                     bool failed=false;
                                     for(auto& widget:widgets){
-                                        if(!widget.stale||(widget.rendered&&now<widget.rendered+widgetRenderMs))continue;
+                                        if(!widget.stale||now<redrawAt(widget,now))continue;
                                         widget.rendered=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
@@ -1098,7 +1118,7 @@ void PluginManager::run() {
                                 };
                                 DWORD timeout=stale&&topbar?timeoutAt(rendered+renderMs):INFINITE;
                                 for(const auto& widget:widgets)if(widget.stale)
-                                    timeout=std::min(timeout,timeoutAt(widget.rendered?widget.rendered+widgetRenderMs:0));
+                                    timeout=std::min(timeout,timeoutAt(redrawAt(widget,GetTickCount64())));
                                 if(arrived)timeout=std::min(timeout,timeoutAt(drained+drainMs));
                                 if(panelStale&&!openedPanel.empty())
                                     timeout=std::min(timeout,timeoutAt(panelRendered+panelRenderMs));

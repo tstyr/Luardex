@@ -58,6 +58,10 @@ void App::init() {
     if(!RegisterHotKey(bar,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE))log(L"Launcher hotkey unavailable; use bar");
     WTSRegisterSessionNotification(bar,NOTIFY_FOR_THIS_SESSION);
     displayNotice=RegisterPowerSettingNotification(bar,&GUID_SESSION_DISPLAY_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
+    // The battery saver, for the widgets of plugins. Without the notification its state at the start stays.
+    if(SYSTEM_POWER_STATUS power{};GetSystemPowerStatus(&power))batterySaver=power.SystemStatusFlag==1;
+    savingNotice=RegisterPowerSettingNotification(bar,&GUID_POWER_SAVING_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
+    if(!savingNotice)log(L"Battery saver changes are not watched: "+std::to_wstring(GetLastError()));
     if(cfg.hideTaskbar)taskbar(true);
     wallpaper=std::make_unique<Wallpaper>(bar);
     if(!safe){
@@ -120,6 +124,7 @@ void App::shutdown() {
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
     if(displayNotice)UnregisterPowerSettingNotification(displayNotice);
+    if(savingNotice)UnregisterPowerSettingNotification(savingNotice);
     WTSUnRegisterSessionNotification(bar);
     UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);UnregisterHotKey(bar,3);
     // Destroying these waits without a limit, for the history write and for the graphics driver, so that is left

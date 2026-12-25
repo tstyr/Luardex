@@ -332,6 +332,10 @@ struct App::SettingsPageBuilder {
         group(L"動画壁紙");
         toggle(L"動画の省電力モード",20,app.cfg.saver);
         footnote(L"停止中はフレーム転送を止めます。省電力モードでは最大化中も停止します。");
+        group(L"プラグインのウィジェット");
+        toggle(L"節約機能中は更新を減らす",widgetSaverSetting,app.cfg.widgetSaver);
+        footnote(L"Windows のバッテリー節約機能がオンの間は、描き直しを 5 秒に 1 回までにします。操作した直後は待ちません。"
+            L"最大化か全画面のウィンドウに隠れたウィジェットは、この設定に関係なく更新を止めます。");
     }
 
     void recovery() {

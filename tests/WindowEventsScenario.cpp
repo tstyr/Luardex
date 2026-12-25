@@ -1,5 +1,6 @@
-// Which events of other programs' windows make Luardex look at all windows again. The windows are real ones;
-// another process shows the one that has to be in the list, as a program's own windows never are.
+// Which events of other programs' windows make Luardex look at all windows again, and which windows hide what lies
+// on the desktop. The windows are real ones; another process shows those that have to be seen by the tracker, as a
+// program's own windows never are.
 #include "desktop/window_tracker.h"
 
 #include <cstdio>
@@ -22,12 +23,21 @@ void pump() {
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
 }
 constexpr wchar_t listedTitle[] = L"Luardex window events";
+RECT primaryScreen() {
+    MONITORINFO monitor{sizeof(monitor)};
+    require(GetMonitorInfoW(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY), &monitor) != FALSE, "no monitor");
+    return monitor.rcMonitor;
+}
 
-// The other program: shows one titled window until its event is set.
+// The other program: shows one titled window, and one without a title over the whole screen, until its event is set.
 int show(const wchar_t* eventName) {
     const HANDLE done = OpenEventW(SYNCHRONIZE, FALSE, eventName);
     if (!done) return 2;
     make(listedTitle, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    const HWND full = make(L"", WS_POPUP);
+    const RECT screen = primaryScreen();
+    SetWindowPos(full, HWND_TOP, screen.left, screen.top, screen.right - screen.left, screen.bottom - screen.top,
+        SWP_NOACTIVATE | SWP_SHOWWINDOW);
     for (int i = 0; i < 1500 && WaitForSingleObject(done, 20) == WAIT_TIMEOUT; ++i) pump();
     return 0;
 }
@@ -70,10 +80,13 @@ void checkListed() {
         "could not start the other program");
     dx::WindowTracker tracker;
     HWND listed{};
-    for (int i = 0; i < 500 && !listed; ++i) {
+    const RECT screen = primaryScreen();
+    bool covering = false;
+    for (int i = 0; i < 500 && !(listed && covering); ++i) {
         Sleep(20);
         tracker.refresh();
         for (const auto& entry : tracker.entries()) if (entry.title == listedTitle) listed = entry.hwnd;
+        for (const auto& cover : tracker.covers()) covering = covering || EqualRect(&cover.bounds, &screen);
     }
     const bool renamed = listed && tracker.concerns(EVENT_OBJECT_NAMECHANGE, listed);
     const bool hidden = listed && tracker.concerns(EVENT_OBJECT_HIDE, listed);
@@ -81,13 +94,84 @@ void checkListed() {
     WaitForSingleObject(other.hProcess, 10000);
     CloseHandle(other.hThread); CloseHandle(other.hProcess); CloseHandle(done);
     require(listed != nullptr, "the window of another program was not listed");
+    require(covering, "a window of another program over the whole screen, without a title, was not taken to hide");
     require(!renamed, "a listed window that changes its title made the list be built again");
     require(hidden, "a listed window that went was missed");
 }
 }
 
+// Which windows hide, from what they are: the rule alone, without any window.
+void checkRule() {
+    const RECT work{0, 0, 1920, 1040}, screen{0, 0, 1920, 1080}, widget{100, 100, 340, 220};
+    const auto hidden = [](const RECT& area, std::vector<dx::CoverWindow> windows) { return dx::areaHidden(area, windows); };
+    dx::CoverWindow maximized;
+    maximized.bounds = work;
+    maximized.maximized = true;
+    auto fullScreen = maximized;
+    fullScreen.bounds = screen;
+    fullScreen.maximized = false;
+    fullScreen.fillsScreen = true;
+    require(hidden(widget, {maximized}) && hidden(widget, {fullScreen}), "a maximized or full-screen window hides");
+    // A maximized window leaves out the taskbar: what reaches under it is still seen.
+    const RECT low{100, 1000, 340, 1080}, edge{1680, 920, 1920, 1040};
+    require(!hidden(low, {maximized}) && hidden(low, {fullScreen}) && hidden(edge, {maximized}),
+        "what reaches outside the window is seen");
+    require(!hidden({2000, 100, 2240, 220}, {maximized, fullScreen}), "another screen is not covered");
+    require(!hidden({}, {maximized}) && !hidden(widget, {}), "nothing to hide, or nothing that hides");
+    auto snapped = maximized;
+    snapped.maximized = false;
+    require(!hidden(widget, {snapped}), "any other window is not counted, however large");
+    for (const auto change : {&dx::CoverWindow::translucent, &dx::CoverWindow::shaped, &dx::CoverWindow::cloaked,
+        &dx::CoverWindow::minimized}) {
+        auto through = maximized, through2 = fullScreen;
+        through.*change = true;
+        through2.*change = true;
+        require(!hidden(widget, {through, through2}), "a window that may show something hides nothing");
+        require(hidden(widget, {through, maximized}), "another one behind it still does");
+    }
+    // Two windows that only cover it together are not added up.
+    auto left = maximized, right = maximized;
+    left.bounds = {0, 0, 200, 1040};
+    right.bounds = {200, 0, 1920, 1040};
+    require(!hidden(widget, {left, right}), "parts of two windows were added up");
+}
+
+// What is read of real windows. None of them is shown, apart from the one that is minimized.
+void checkRead() {
+    const RECT screen = primaryScreen(), inside{screen.left + 40, screen.top + 40, screen.left + 240, screen.top + 160};
+    const HWND plain = make(L"plain", WS_POPUP);
+    const auto read = [&](const RECT& bounds) { return dx::coverWindow(plain, bounds); };
+    require(dx::windowHides(read(screen)) && read(screen).fillsScreen, "a window over the whole screen");
+    require(!dx::windowHides(read(inside)), "a small window");
+    const HWND zoomed = make(L"zoomed", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE);
+    require(dx::coverWindow(zoomed, inside).maximized && dx::windowHides(dx::coverWindow(zoomed, inside)),
+        "a maximized window");
+    const HWND layered = make(L"layered", WS_POPUP, WS_EX_LAYERED);
+    const auto layeredHides = [&] { return dx::windowHides(dx::coverWindow(layered, screen)); };
+    require(!layeredHides(), "a layered window that draws itself may show what is behind it");
+    SetLayeredWindowAttributes(layered, 0, 200, LWA_ALPHA);
+    require(!layeredHides(), "a window that is partly clear");
+    SetLayeredWindowAttributes(layered, RGB(255, 0, 255), 255, LWA_COLORKEY);
+    require(!layeredHides(), "a window with a clear colour");
+    SetLayeredWindowAttributes(layered, 0, 255, LWA_ALPHA);
+    require(layeredHides(), "a layered window that is opaque");
+    const HWND through = make(L"through", WS_POPUP, WS_EX_TRANSPARENT);
+    require(!dx::windowHides(dx::coverWindow(through, screen)), "a window the pointer goes through");
+    SetWindowRgn(plain, CreateRectRgn(0, 0, 100, 100), FALSE);
+    require(read(screen).shaped && !dx::windowHides(read(screen)), "a window cut to a region");
+    SetWindowRgn(plain, nullptr, FALSE);
+    require(dx::windowHides(read(screen)), "the region was taken off");
+    ShowWindow(zoomed, SW_SHOWMINNOACTIVE);
+    require(!dx::windowHides(dx::coverWindow(zoomed, screen)), "a minimized window");
+    for (const HWND window : {plain, zoomed, layered, through}) DestroyWindow(window);
+}
+
 int wmain(int argc, wchar_t** argv) {
+    // As the app: the edges of windows and of monitors are compared in pixels.
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     if (argc == 3 && std::wstring_view(argv[1]) == L"--show") return show(argv[2]);
+    checkRule();
+    checkRead();
     checkKinds();
     checkListed();
     std::puts("window event checks passed");

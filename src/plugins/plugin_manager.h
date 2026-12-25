@@ -145,6 +145,9 @@ public:
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
+    // While Windows saves battery: each widget is drawn at most once in PluginLimits::widgetSavingMs, except for
+    // that long after it was used.
+    void setWidgetSaving(bool on);
     // The text in the launcher search; empty when it is cleared or closed. Running plugins that offer search and
     // declare launcher:query are asked for candidates without being waited for. Returns the number their
     // answers carry. The text is kept out of status() and logs.
@@ -201,6 +204,7 @@ private:
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
     std::vector<WidgetInput> widgetInputs_; // Oldest first.
+    bool widgetSaving_{};
     std::wstring searchQuery_;
     uint64_t searchGeneration_{};
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
