@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"ファイル検索\" opens search"},
+    {"do": "panel", "id": "search", "contains": ["field q \"ファイル名\" \"\"", "live", "label \"ファイル名の一部を入力してください\""], "lacks": ["list found", "button show"]},
+    {"do": "use", "panel": "search", "id": "q", "text": "a|b", "committed": false, "redraw": true},
+    {"do": "panel", "id": "search", "contains": ["field q \"ファイル名\" \"a|b\"", "ファイル名に使えない文字"], "lacks": "list found", "changes": true},
+    {"do": "close-panel", "id": "search"},
+    {"do": "widget", "id": "search", "contains": ["field q \"ファイル名\" \"\"", "ファイル名の一部を入力してください"]},
+    {"do": "use", "widget": "search", "id": "q", "text": "?", "redraw": true},
+    {"do": "widget", "id": "search", "contains": ["field q \"ファイル名\" \"?\"", "ファイル名に使えない文字"], "changes": true},
+    {"do": "use", "widget": "search", "id": "q", "text": "  ", "redraw": true},
+    {"do": "widget", "id": "search", "contains": ["field q \"ファイル名\" \"  \"", "ファイル名の一部を入力してください"], "changes": true},
+    {"do": "hide-widget", "id": "search"}
+  ]
+}

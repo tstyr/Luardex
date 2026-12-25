@@ -11,6 +11,7 @@
 | [pomodoro](pomodoro/main.cpp) | 25 分と 5 分のタイマー。長さは個別設定 | 同上 | 停止中はなし。実行中は 1 分ごと、パネルかウィジェットの表示中は 1 秒ごと |
 | [hydration](hydration/main.cpp) | 飲んだ水の数。slider、button、progress の例 | ウィジェット | なし |
 | [pc-status](pc-status/main.cpp) | ディスクの空き、電源、ネットワーク。本体の通知（`events:power`、`events:network`）を受け取る例 | ウィジェット | ディスクだけ。表示中だけ 30 秒ごと |
+| [file-search](file-search/main.cpp) | 名前の一部でファイルを探し、「フォルダーで表示」か「開く」 | トップバー、パネル、ウィジェット | ウィジェットで検索が終わるのを待つ間だけ 1 秒ごと |
 
 `hello` と `counter` は、通信層の確認に使う最小の例です。
 
@@ -36,9 +37,13 @@ cmake --install build --config Release --prefix dist
 
 `ctest --test-dir build -C Release` は、全サンプルを起動して一通り描かせます。`clock`、`pomodoro`、`hydration` では、`test.json` に書いた操作と期待も確かめます。
 
+`file-search` にも `test.json` があり、検索を実行しない操作だけを確かめます。
+
 ## 利用者の情報
 
 `media-control` は、再生中の曲名と演者を Windows から直接読みます。manifest の `permissions` は本体が渡す情報だけを制限するため、この読み取りは有効化の確認画面に出ません。プラグインは利用者の権限で動くので、信頼できるものだけを有効にしてください。
+
+`file-search` は、`permissions` が空のまま、Everything か Windows Search からこの PC のファイル名、場所、大きさ、更新日時を読みます。この読み取りも確認画面に出ません。
 
 ## 制約
 
