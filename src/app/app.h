@@ -1452,7 +1452,7 @@ private:
     static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);
-    void updateView(PluginViewPane& pane,ViewNode root); // The same, but nothing when it looks like the one shown.
+    bool updateView(PluginViewPane& pane,ViewNode root); // The same, but false and nothing when both look alike.
     void fillView(PluginViewPane& pane,ViewNode root);   // Of these two: the root has the drafts already.
     void layoutViewPane(PluginViewPane& pane);
     void scrollViewPane(PluginViewPane& pane,int to);

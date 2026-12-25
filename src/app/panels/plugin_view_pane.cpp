@@ -398,8 +398,10 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
     refreshView(pane.root,root,pane.drafts,typedField(pane));
     fillView(pane,std::move(root));
 }
-void App::updateView(PluginViewPane& pane,ViewNode root) {
-    if(pane.window&&refreshView(pane.root,root,pane.drafts,typedField(pane)))fillView(pane,std::move(root));
+bool App::updateView(PluginViewPane& pane,ViewNode root) {
+    if(!pane.window||!refreshView(pane.root,root,pane.drafts,typedField(pane)))return false;
+    fillView(pane,std::move(root));
+    return true;
 }
 
 void App::fillView(PluginViewPane& pane,ViewNode root) {

@@ -223,7 +223,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) { if (!shown) stopTimer(
 
 ```cpp
 plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
-    const auto room = luardex::widgetSize().value_or(luardex::Size{212, 92});
+    const auto room = luardex::widgetSize().value_or(luardex::Size{200, 80}); // 伝えない本体での仮の値
     luardex::View view;
     view.text(now(), L"title");
     if (room.height >= 160) view.grid(7, month()); // 低いウィジェットでは時刻だけ

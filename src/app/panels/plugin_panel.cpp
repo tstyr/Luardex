@@ -165,9 +165,8 @@ void App::updatePluginPanel() {
         layoutDropdown();
         InvalidateRect(dropdown,nullptr,FALSE);
     }else if(pluginPanel.view){
-        updateView(pluginPane,pluginPanelRoot());
         // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
-        if(pluginPanelSize().cy!=before.cy)layoutDropdown();
+        if(updateView(pluginPane,pluginPanelRoot())&&pluginPanelSize().cy!=before.cy)layoutDropdown();
     }else InvalidateRect(dropdown,nullptr,FALSE);
 }
 
