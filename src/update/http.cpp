@@ -124,8 +124,19 @@ HttpResult WinHttpTransport::get(const HttpRequest& input, const HttpSink& sink,
         unsigned long long received = 0;
         for (;;) {
             if (cancelled(cancel)) { result.failure = HttpFailure::cancelled; return result; }
-            DWORD read{};
-            if (!WinHttpReadData(request.value, chunk.data(), static_cast<DWORD>(chunk.size()), &read)) {
+            DWORD read{}, wanted = static_cast<DWORD>(chunk.size());
+            if (options_.readAsItArrives) {
+                // Asking for no more than is there keeps the read from waiting to fill the buffer.
+                DWORD available{};
+                if (!WinHttpQueryDataAvailable(request.value, &available)) {
+                    result.failure = failureOf(GetLastError());
+                    if (result.failure == HttpFailure::offline) result.failure = HttpFailure::truncated;
+                    return result;
+                }
+                if (!available) break;
+                if (available < wanted) wanted = available;
+            }
+            if (!WinHttpReadData(request.value, chunk.data(), wanted, &read)) {
                 result.failure = failureOf(GetLastError());
                 if (result.failure == HttpFailure::offline) result.failure = HttpFailure::truncated;
                 return result;
