@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include <optional>
+#include <utility>
 
 // Where a plugin's widget goes on a work area. Everything is in DIP from its top left corner.
 namespace dx {
@@ -50,6 +51,28 @@ inline RECT keepWidgetInside(SIZE work,RECT box) {
     return {x,y,x+wide,y+tall};
 }
 
+// Moves a window back inside a work area, both on screen. One that fits stays where it is.
+inline RECT keepWidgetWithin(const RECT& work,RECT box) {
+    OffsetRect(&box,-work.left,-work.top);
+    RECT inside=keepWidgetInside({work.right-work.left,work.bottom-work.top},box);
+    OffsetRect(&inside,work.left,work.top);
+    return inside;
+}
+
+// A change of the displays asks for a new placement. Whichever placement comes first answers it, and only that
+// one: the one the timer was set for, or another that got there before it.
+class WidgetDisplayChange {
+public:
+    void ask(){asked=true;}
+    bool pending() const {return asked;}
+    bool take(){return std::exchange(asked,false);}
+private:
+    bool asked{};
+};
+
+// Which way an arrangement was asked for. The other one keeps the value it has.
+struct WidgetAxes { bool across{true},down{true}; };
+
 // Lining up with the other widgets and the work area while arranging. The nearest mark within this distance
 // wins over the grid.
 inline constexpr int widgetSnapReach=8;
@@ -83,9 +106,10 @@ inline std::vector<LONG> lines(const std::vector<Mark>& marks,LONG value) {
 // A place for a widget of this size: its edges and centre line up with those of the others and of the work
 // area, or it stands widgetMargin beside another one; otherwise on the grid. Loose takes the place as it is.
 inline WidgetSpotSnap alignWidgetSpot(SIZE work,SIZE size,POINT wanted,const std::vector<RECT>& others,
-    bool loose=false) {
+    bool loose=false,WidgetAxes axes={}) {
     const LONG right=std::max<LONG>(0,work.cx-size.cx),bottom=std::max<LONG>(0,work.cy-size.cy);
-    if(loose)return {{std::clamp<LONG>(wanted.x,0,right),std::clamp<LONG>(wanted.y,0,bottom)},{},{}};
+    const POINT inside{std::clamp<LONG>(wanted.x,0,right),std::clamp<LONG>(wanted.y,0,bottom)};
+    if(loose)return {inside,{},{}};
     const auto axis=[&](LONG RECT::* low,LONG RECT::* high,LONG extent,LONG room){
         std::vector<widget_snap::Mark> marks;
         for(const auto& other:others){
@@ -105,21 +129,21 @@ inline WidgetSpotSnap alignWidgetSpot(SIZE work,SIZE size,POINT wanted,const std
     const auto rows=axis(&RECT::top,&RECT::bottom,size.cy,work.cy);
     const POINT grid=snapWidgetSpot(work,size,wanted);
     WidgetSpotSnap result;
-    result.spot={widget_snap::nearest(columns,wanted.x,0,right).value_or(grid.x),
-        widget_snap::nearest(rows,wanted.y,0,bottom).value_or(grid.y)};
-    result.columns=widget_snap::lines(columns,result.spot.x);
-    result.rows=widget_snap::lines(rows,result.spot.y);
+    result.spot={axes.across?widget_snap::nearest(columns,wanted.x,0,right).value_or(grid.x):inside.x,
+        axes.down?widget_snap::nearest(rows,wanted.y,0,bottom).value_or(grid.y):inside.y};
+    if(axes.across)result.columns=widget_snap::lines(columns,result.spot.x);
+    if(axes.down)result.rows=widget_snap::lines(rows,result.spot.y);
     return result;
 }
 
 // The same for the right and lower edge of a widget that is sized from its upper left corner.
 inline WidgetSizeSnap alignWidgetSize(SIZE work,POINT corner,SIZE wanted,const std::vector<RECT>& others,
-    bool loose=false) {
+    bool loose=false,WidgetAxes axes={}) {
     const SIZE room{work.cx-corner.x,work.cy-corner.y};
     const auto most=[](LONG low,LONG left){return std::max(low,std::min<LONG>(widgetLargest,left));};
     const LONG widest=most(widgetNarrowest,room.cx),tallest=most(widgetShortest,room.cy);
-    if(loose)return {{std::clamp<LONG>(wanted.cx,widgetNarrowest,widest),
-        std::clamp<LONG>(wanted.cy,widgetShortest,tallest)},{},{}};
+    if(loose)return {{axes.across?std::clamp<LONG>(wanted.cx,widgetNarrowest,widest):wanted.cx,
+        axes.down?std::clamp<LONG>(wanted.cy,widgetShortest,tallest):wanted.cy},{},{}};
     const auto axis=[&](LONG RECT::* low,LONG RECT::* high,LONG start,LONG edge){
         std::vector<widget_snap::Mark> marks;
         const auto add=[&](LONG line){marks.push_back({line-start,line});};
@@ -136,11 +160,34 @@ inline WidgetSizeSnap alignWidgetSize(SIZE work,POINT corner,SIZE wanted,const s
     const auto rows=axis(&RECT::top,&RECT::bottom,corner.y,work.cy);
     const SIZE grid=snapWidgetSize(wanted,room);
     WidgetSizeSnap result;
-    result.size={widget_snap::nearest(columns,wanted.cx,widgetNarrowest,widest).value_or(grid.cx),
-        widget_snap::nearest(rows,wanted.cy,widgetShortest,tallest).value_or(grid.cy)};
-    result.columns=widget_snap::lines(columns,result.size.cx);
-    result.rows=widget_snap::lines(rows,result.size.cy);
+    result.size={axes.across?widget_snap::nearest(columns,wanted.cx,widgetNarrowest,widest).value_or(grid.cx):wanted.cx,
+        axes.down?widget_snap::nearest(rows,wanted.cy,widgetShortest,tallest).value_or(grid.cy):wanted.cy};
+    if(axes.across)result.columns=widget_snap::lines(columns,result.size.cx);
+    if(axes.down)result.rows=widget_snap::lines(rows,result.size.cy);
     return result;
+}
+
+// Writing an arrangement into a saved place: anything with monitor, x, y, width and height.
+// On the same display an axis that was not asked for keeps what is saved.
+template<class Placement>
+void moveWidgetPlace(Placement& placed,const std::wstring& monitor,POINT spot,WidgetAxes axes={}) {
+    const bool elsewhere=placed.monitor!=monitor;
+    placed.monitor=monitor;
+    if(axes.across||elsewhere)placed.x=spot.x;
+    if(axes.down||elsewhere)placed.y=spot.y;
+}
+// shown is where the widget is on screen. That becomes the place along the asked axes, unless the widget is only
+// here while its display is away (connected false): then only the size is changed.
+template<class Placement>
+void sizeWidgetPlace(Placement& placed,const RECT& shown,SIZE size,WidgetAxes axes,bool connected) {
+    const bool wider=axes.across&&size.cx!=placed.width,taller=axes.down&&size.cy!=placed.height;
+    if(!wider&&!taller)return;
+    if(connected){
+        if(axes.across)placed.x=shown.left;
+        if(axes.down)placed.y=shown.top;
+    }
+    if(wider)placed.width=size.cx;
+    if(taller)placed.height=size.cy;
 }
 
 // Between the pixels of a work area and DIP from its upper left corner. The scale is in dots per inch, 96

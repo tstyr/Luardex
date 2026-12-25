@@ -59,19 +59,26 @@ const PluginWidget* declaredWidget(const std::vector<PluginManifestResult>& foun
 }
 }
 
-const std::array<HFONT App::*,App::DeskFonts::count> App::deskFontSlots{
-    &App::font,&App::bold,&App::smallFont,&App::heading,&App::hero,&App::plainHeading,&App::headline,
-    &App::batteryFont,&App::weatherTemperatureFont,&App::mono,&App::pluginIconFont};
+// Every font the widgets are drawn with, each beside the height display() gives it, so that a member and its
+// size cannot drift apart. Faces and weights are taken from the primary display's fonts.
+std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
+    const auto table=std::to_array<DeskFontSlot>({
+        {&App::font,typeStyle(1).size},{&App::bold,typeStyle(2).size},{&App::smallFont,typeStyle(0).size},
+        {&App::heading,typeStyle(3).size},{&App::hero,typeStyle(4).size},{&App::plainHeading,typeStyle(3).size},
+        {&App::headline,ui::type::headline.size},{&App::batteryFont,10},
+        {&App::weatherTemperatureFont,typeStyle(5).size},{&App::mono,typeStyle(6).size},
+        {&App::pluginIconFont,17}});
+    static_assert(std::tuple_size_v<decltype(table)> ==DeskFonts::count,"Every slot needs a font and a size");
+    return table;
+}
 
 // The faces and weights are those display() made for the primary display; only the heights differ.
 const App::DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
     const UINT scale=deskScale(monitorDpi);
-    // In the order of deskFontSlots, in DIP as display() makes them.
-    const int sizes[DeskFonts::count]{typeStyle(1).size,typeStyle(2).size,typeStyle(0).size,typeStyle(3).size,
-        typeStyle(4).size,typeStyle(3).size,ui::type::headline.size,10,typeStyle(5).size,typeStyle(6).size,17};
+    const auto table=deskFontTable();
     std::array<LOGFONTW,DeskFonts::count> from{};
     for(size_t i=0;i<DeskFonts::count;++i)
-        if(const HFONT handle=this->*deskFontSlots[i])GetObjectW(handle,sizeof(from[i]),&from[i]);
+        if(const HFONT handle=this->*table[i].font)GetObjectW(handle,sizeof(from[i]),&from[i]);
     auto found=std::find_if(deskFonts.begin(),deskFonts.end(),[&](const auto& set){return set->scale==scale;});
     // Compared by what they are: a new font may be given the handle of a deleted one.
     if(found!=deskFonts.end()&&std::memcmp((*found)->from.data(),from.data(),sizeof(from))==0)return **found;
@@ -80,9 +87,9 @@ const App::DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
     made->from=from;
     bool complete=true;
     for(size_t i=0;i<DeskFonts::count;++i){
-        if(!(this->*deskFontSlots[i]))continue;
+        if(!(this->*table[i].font))continue;
         LOGFONTW wanted=from[i];
-        wanted.lfHeight=-dip(sizes[i],scale);
+        wanted.lfHeight=-dip(table[i].size,scale);
         made->fonts[i]=CreateFontIndirectW(&wanted);
         complete=complete&&made->fonts[i];
     }
@@ -103,9 +110,10 @@ App::DeskScale::DeskScale(App& owner,const DeskWidget& widget):app(owner),dpi(ow
     // The primary display, or one scaled like it: nothing changes at all.
     if(!widget.dpi||app.deskScale(widget.dpi)==app.deskScale(0))return;
     const auto& set=app.fontsForDisplay(widget.dpi);
+    const auto table=app.deskFontTable();
     for(size_t i=0;i<DeskFonts::count;++i){
-        fonts[i]=app.*deskFontSlots[i];
-        if(set.fonts[i])app.*deskFontSlots[i]=set.fonts[i];
+        fonts[i]=app.*table[i].font;
+        if(set.fonts[i])app.*table[i].font=set.fonts[i];
     }
     app.dpi=widget.dpi;
     swapped=true;
@@ -113,24 +121,20 @@ App::DeskScale::DeskScale(App& owner,const DeskWidget& widget):app(owner),dpi(ow
 
 App::DeskScale::~DeskScale() {
     if(!swapped)return;
-    for(size_t i=0;i<DeskFonts::count;++i)app.*deskFontSlots[i]=fonts[i];
+    const auto table=app.deskFontTable();
+    for(size_t i=0;i<DeskFonts::count;++i)app.*table[i].font=fonts[i];
     app.dpi=dpi;
 }
 
 void App::queueDeskPlacement(HWND window) {
-    if(widgetsMoved||exiting)return;
-    widgetsMoved=SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr)!=0;
+    if(widgetDisplayChange.pending()||exiting)return;
+    if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetDisplayChange.ask();
 }
 
 void App::replaceDeskWidgets(HWND window) {
     KillTimer(window,deskPlacementTimer);
-    if(!widgetsMoved||exiting)return;
-    widgetsMoved=false;
-    if(widgetToolbar){
-        endWidgetDrags(); // The display under it may be gone, or another size.
-        layoutWidgetToolbar();
-    }
-    syncDeskWidgets();
+    // Not when another placement has answered the change meanwhile.
+    if(widgetDisplayChange.pending())syncDeskWidgets();
 }
 
 void App::closeDeskWidgets() {
@@ -143,7 +147,11 @@ void App::closeDeskWidgets() {
 
 void App::syncDeskWidgets() {
     if(exiting)return;
-    widgetsMoved=false; // Whatever asked for a new placement is answered here.
+    // Whichever placement comes first after a change of the displays answers it, for the bar and a drag too.
+    if(widgetDisplayChange.take()&&widgetToolbar){
+        endWidgetDrags(); // The display under it may be gone, or another size.
+        layoutWidgetToolbar();
+    }
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
@@ -212,6 +220,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     widget.placedDpi=display.dpi?display.dpi:dpi;
     RECT before{};
     if(!widget.window){
+        endWidgetDrag(widget); // A drag of a window that is gone ends with it.
         static bool classReady=false;
         if(!classReady){
             WNDCLASSW type{};

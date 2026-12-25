@@ -280,7 +280,100 @@ void checkHistory() {
 }
 }
 
+// An arrow moves or sizes along its own axis: the other one keeps its value, even off the grid or near a mark.
+void checkHeldAxis() {
+    const dx::WidgetAxes across{true, false}, down{false, true};
+    const SIZE widget{200, 100};
+    const std::vector<RECT> below{{600, 405, 800, 505}}; // Its top is two DIP under the widget's.
+
+    // Right from y = 403. Asked for both axes, the grid or the partner would pull y along.
+    require(dx::alignWidgetSpot(work, widget, {116, 403}, {}).spot.y == 400, "control: the grid moves y");
+    require(dx::alignWidgetSpot(work, widget, {116, 403}, below).spot.y == 405, "control: the partner moves y");
+    for (const auto& others : {std::vector<RECT>{}, below}) {
+        const auto snap = dx::alignWidgetSpot(work, widget, {116, 403}, others, false, across);
+        require(snap.spot.x == 112 && snap.spot.y == 403, "right keeps y");
+        require(snap.rows.empty(), "no line for the axis that was not asked for");
+    }
+    const auto lower = dx::alignWidgetSpot(work, widget, {103, 419}, {}, false, down);
+    require(lower.spot.x == 103 && lower.spot.y == 416 && lower.columns.empty(), "down keeps x");
+
+    dx::WidgetPlace placed{L"p", L"w", L"", 100, 900, 200, 100}; // Saved lower than it can be shown.
+    dx::moveWidgetPlace(placed, L"", {112, 500}, across);
+    require(placed.x == 112 && placed.y == 900, "the saved y stays with a move to the side");
+    dx::moveWidgetPlace(placed, L"", {112, 480}, down);
+    require(placed.x == 112 && placed.y == 480, "and is written by a move up or down");
+    dx::moveWidgetPlace(placed, L"other", {20, 30}, across);
+    require(placed.monitor == L"other" && placed.x == 20 && placed.y == 30, "another display takes both");
+
+    // The same for Shift with an arrow. 103 high: the grid would make it 96, the partner's bottom 105.
+    const std::vector<RECT> beside{{600, 145, 800, 205}};
+    require(dx::alignWidgetSize(work, {100, 100}, {216, 103}, {}).size.cy == 96, "control: the grid sizes y");
+    require(dx::alignWidgetSize(work, {100, 100}, {216, 103}, beside).size.cy == 105,
+        "control: the partner sizes y");
+    const auto wider = dx::alignWidgetSize(work, {100, 100}, {216, 103}, beside, false, across);
+    require(wider.size.cx == 224 && wider.size.cy == 103 && wider.rows.empty(), "wider keeps the height");
+    const auto taller = dx::alignWidgetSize(work, {100, 100}, {203, 119}, {}, false, down);
+    require(taller.size.cx == 203 && taller.size.cy == 112 && taller.columns.empty(), "taller keeps the width");
+    const auto fine = dx::alignWidgetSize(work, {100, 100}, {201, 40}, {}, true, across);
+    require(fine.size.cx == 201 && fine.size.cy == 40, "one DIP steps keep the other side too");
+
+    dx::WidgetPlace sized{L"p", L"w", L"", 100, 900, 200, 640}; // Shown shorter and higher than it is saved.
+    dx::sizeWidgetPlace(sized, RECT{100, 120, 300, 600}, SIZE{224, 480}, across, true);
+    require(sized.x == 100 && sized.y == 900 && sized.width == 224 && sized.height == 640,
+        "a wider widget keeps the saved y and height");
+}
+
+// The place of a widget shown on the primary display because its own is away.
+void checkSizeWhileAway() {
+    const RECT shown{800, 500, 1000, 600};
+    dx::WidgetPlace placed{L"p", L"w", L"gone", 900, 700, 200, 100};
+    dx::sizeWidgetPlace(placed, shown, SIZE{160, 80}, {}, false);
+    require(placed.monitor == L"gone" && placed.x == 900 && placed.y == 700, "resizing keeps the saved place");
+    require(placed.width == 160 && placed.height == 80, "and takes the size");
+    dx::sizeWidgetPlace(placed, shown, SIZE{160, 80}, {}, true);
+    require(placed.x == 900 && placed.y == 700, "a size that stays moves nothing");
+    dx::sizeWidgetPlace(placed, shown, SIZE{176, 80}, {}, true);
+    require(placed.x == 800 && placed.y == 500 && placed.width == 176, "on screen, what is seen becomes the place");
+}
+
+void checkWithinWorkArea() {
+    const auto same = [](const RECT& a, const RECT& b) { return EqualRect(&a, &b) != FALSE; };
+    const RECT primary{0, 0, 1920, 1040}, left{-1920, -200, 0, 840};
+    require(same(dx::keepWidgetWithin(primary, {300, 300, 860, 390}), {300, 300, 860, 390}), "one that fits stays");
+    require(same(dx::keepWidgetWithin(primary, {1600, 1000, 2160, 1090}), {1360, 950, 1920, 1040}),
+        "over the lower right corner");
+    require(same(dx::keepWidgetWithin(left, {-2000, -250, -1440, -160}), {-1920, -200, -1360, -110}),
+        "over the upper left corner of a display left of the primary one");
+}
+
+// What queueDeskPlacement, its timer and syncDeskWidgets do with the mark. The bar and a drag are seen to by
+// whichever placement takes it.
+void checkDisplayChange() {
+    dx::WidgetDisplayChange change;
+    int seenTo = 0;
+    const auto placement = [&] { if (change.take()) ++seenTo; };
+    const auto timer = [&] { if (change.pending()) placement(); };
+    placement();
+    require(seenTo == 0, "a placement without a change leaves the bar alone");
+    change.ask();
+    timer();
+    require(seenTo == 1, "the timer's placement sees to it");
+    change.ask();
+    placement(); // Another one got there first.
+    timer();
+    require(seenTo == 2, "once, by whichever came first");
+    change.ask();
+    change.ask();
+    timer();
+    timer();
+    require(seenTo == 3, "two reports of one change are answered once");
+}
+
 int main() {
+    checkHeldAxis();
+    checkSizeWhileAway();
+    checkWithinWorkArea();
+    checkDisplayChange();
     checkMoveMarks();
     checkMoveReach();
     checkSizeMarks();

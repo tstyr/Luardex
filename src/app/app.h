@@ -40,6 +40,7 @@
 #include "plugins/plugin_package.h"
 #include "plugins/plugin_package_work.h"
 #include "plugins/widget_history.h"
+#include "plugins/widget_place.h"
 #include "graphics/design.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
@@ -461,7 +462,8 @@ private:
     bool widgetArrangeKey(const MSG& msg);
     LRESULT arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     void dragDeskWidget(DeskWidget& widget,POINT cursor);
-    void arrangeWidgetAt(DeskWidget& widget,const std::wstring& monitor,const RECT& wanted,bool sizing,bool loose);
+    void arrangeWidgetAt(DeskWidget& widget,const std::wstring& monitor,const RECT& wanted,bool sizing,bool loose,
+        WidgetAxes axes={});
     void endWidgetDrag(DeskWidget& widget);
     void endWidgetDrags();
     WidgetPlaces widgetPlaces() const;     // Of the draft.
@@ -493,7 +495,8 @@ private:
         DeskFonts& operator=(const DeskFonts&)=delete;
         ~DeskFonts(){for(const auto handle:fonts)if(handle)DeleteObject(handle);}
     };
-    static const std::array<HFONT App::*,DeskFonts::count> deskFontSlots;
+    struct DeskFontSlot { HFONT App::*font; int size; }; // The member that holds it, and its height in DIP.
+    std::array<DeskFontSlot,DeskFonts::count> deskFontTable() const;
     std::vector<std::unique_ptr<DeskFonts>> deskFonts;
     const DeskFonts& fontsForDisplay(UINT monitorDpi);
     void dropUnusedDeskFonts();
@@ -513,7 +516,7 @@ private:
     };
     // The dots per inch a widget is drawn at, the interface scale included; 0 stands for the primary display.
     UINT deskScale(UINT monitorDpi) const { return scaledDpi(monitorDpi?monitorDpi:dpi,cfg.uiScale); }
-    bool widgetsMoved{};                   // A new placement after a change of the displays is on its way.
+    WidgetDisplayChange widgetDisplayChange; // Set while a new placement for other displays is on its way.
     void queueDeskPlacement(HWND window);
     void replaceDeskWidgets(HWND window);
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
