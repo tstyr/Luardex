@@ -42,6 +42,7 @@ luardex_sample(media-control LuardexMediaControlPlugin shell32 ole32)
 luardex_sample(pomodoro LuardexPomodoroPlugin)
 luardex_sample(hydration LuardexHydrationPlugin)
 luardex_sample(pc-status LuardexPcStatusPlugin)
+luardex_sample(file-search LuardexFileSearchPlugin)
 
 # A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
 if(BUILD_TESTING AND TARGET LuardexPluginTool)
