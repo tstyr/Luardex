@@ -46,10 +46,12 @@ struct Config {
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};
-    // Not saved: the settings that kept their default because the file had a value of another kind for them.
+    // Not saved: the settings for which the file had a value of another kind, in whole or inside a list. They
+    // keep their default, or the rest of the list.
     std::vector<std::wstring> ignored;
-    // Files that are still there although nothing of them is in this Config: another program held them all the
-    // time, or the damaged file could not be set aside. They may hold settings that are nowhere else.
+    void logIgnored() const; // The names only.
+    // Files that are still there although not everything in them is in this Config: another program held them all
+    // the time, or the damaged file could not be set aside. They may hold settings that are nowhere else.
     struct Unread {
         bool settings{},backup{};
         explicit operator bool() const { return settings||backup; }
@@ -63,7 +65,7 @@ struct Config {
     bool saveTo(const fs::path& directory, Unread& unread) const;
     // backup keeps the file being replaced as path + .bak; a file the user exports to gets none.
     bool exportTo(const fs::path& path,bool backup=true) const;
-    // userFile: a file picked by the user must contain at least one settings key.
+    // userFile: a file picked by the user must contain at least one setting that can be used.
     static bool importFrom(const fs::path& path, Config& config, bool userFile=false);
     // For safe mode, where load() does not read the file. stored() is the file, else its .bak.
     static Config stored(const fs::path& path);

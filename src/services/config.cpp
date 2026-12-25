@@ -18,10 +18,11 @@ JsonArray strings(const std::vector<std::wstring>& input) {
 bool holds(const JsonObject& json, const wchar_t* key, JsonValueType type) {
     return json.HasKey(key) && json.GetNamedValue(key).ValueType() == type;
 }
-std::vector<std::wstring> readStrings(const JsonObject& json, const wchar_t* key, size_t max) {
+// whole becomes false when something in the list is not text and is left out.
+std::vector<std::wstring> readStrings(const JsonObject& json, const wchar_t* key, size_t max, bool& whole) {
     std::vector<std::wstring> result;
     for (auto value : json.GetNamedArray(key)) {
-        if (value.ValueType() != JsonValueType::String) continue;
+        if (value.ValueType() != JsonValueType::String) { whole = false; continue; }
         auto text = value.GetString();
         if (!text.empty() && text.size() < 32768) result.emplace_back(text);
         if (result.size() == max) break;
@@ -108,7 +109,15 @@ Config interpret(const JsonObject& json) {
         if (usable(key, JsonValueType::String)) setting = json.GetNamedString(key);
     };
     const auto list = [&](const wchar_t* key, std::vector<std::wstring>& setting, size_t most) {
-        if (usable(key, JsonValueType::Array)) setting = readStrings(json, key, most);
+        if (!usable(key, JsonValueType::Array)) return;
+        bool whole = true;
+        setting = readStrings(json, key, most, whole);
+        if (!whole) c.ignored.emplace_back(key);
+    };
+    // What cannot be read must not take the taskbar or a part of the screen, as in loadFrom().
+    const auto cautious = [&](const wchar_t* key, bool& setting) {
+        flag(key, setting);
+        if (json.HasKey(key) && !holds(json, key, JsonValueType::Boolean)) setting = false;
     };
     flag(L"persistNotices", c.persistNotices);
     flag(L"notificationAccess", c.notificationAccess);
@@ -119,9 +128,9 @@ Config interpret(const JsonObject& json) {
     flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
-    flag(L"hideTaskbar", c.hideTaskbar);
+    cautious(L"hideTaskbar", c.hideTaskbar);
     flag(L"powerSaver", c.saver);
-    flag(L"reserveTop", c.reserveTop);
+    cautious(L"reserveTop", c.reserveTop);
     flag(L"reduceMotion", c.reduceMotion);
     flag(L"remoteMotion", c.remoteMotion);
     flag(L"weatherBar", c.weatherBar);
@@ -176,13 +185,15 @@ Config interpret(const JsonObject& json) {
     flag(L"debugMenu", c.debugMenu);
     if (usable(L"modules", JsonValueType::Array)) {
         c.modules.clear();
+        bool whole = true;
         for (auto value : json.GetNamedArray(L"modules")) {
-            if (value.ValueType() != JsonValueType::Number) continue;
+            if (value.ValueType() != JsonValueType::Number) { whole = false; continue; }
             double num = value.GetNumber();
             if (num < 1 || num > 9 || num == retiredWallpaperModule || std::floor(num) != num) continue;
             int item = static_cast<int>(num);
             if (std::find(c.modules.begin(), c.modules.end(), item) == c.modules.end()) c.modules.push_back(item);
         }
+        if (!whole) c.ignored.emplace_back(L"modules");
     }
     return c;
 }
@@ -238,16 +249,23 @@ std::string serialize(const Config& c) {
     flag(L"debugMenu", c.debugMenu);
     return to_string(json.Stringify()) + "\n";
 }
+// A file of another program may use the same name for something else, so the kind counts as well.
 bool hasSettingsKey(const JsonObject& json) {
     const auto known = JsonObject::Parse(to_hstring(serialize(Config{})));
     for (const auto& member : json)
-        if (known.HasKey(member.Key())) return true;
+        if (holds(known, member.Key().c_str(), member.Value().ValueType())) return true;
     return false;
 }
 // Preserve the unreadable file without replacing the valid backup.
 bool moveAside(const fs::path& path) {
-    auto damaged = path; damaged += L".invalid-" + std::to_wstring(ticks());
-    return MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;
+    // Another one may have the same name: from a moment ago, or from an earlier start of Windows.
+    const auto now = ticks();
+    for (auto stamp = now; stamp < now + 100; ++stamp) {
+        auto damaged = path; damaged += L".invalid-" + std::to_wstring(stamp);
+        if (MoveFileExW(path.c_str(), damaged.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+        if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    }
+    return false;
 }
 }
 std::vector<std::wstring> defaultPins() {
@@ -298,6 +316,11 @@ Loaded readPatiently(const fs::path& path, Config& config) {
 bool Config::importFrom(const fs::path& path, Config& config, bool userFile) {
     return read(path, config, userFile) == Loaded::yes;
 }
+void Config::logIgnored() const {
+    std::wstring names;
+    for (const auto& key : ignored) names += (names.empty() ? L"" : L", ") + key;
+    if (!names.empty()) log(L"Settings of an unexpected kind left out: " + names);
+}
 Config Config::load(bool safe,std::wstring_view* problem,Unread* unread) {
     if (safe || dataPath().empty()) {
         Config config;
@@ -307,9 +330,7 @@ Config Config::load(bool safe,std::wstring_view* problem,Unread* unread) {
     std::wstring_view found;
     auto config = loadFrom(dataPath(), &found, unread);
     if (!found.empty()) log(found);
-    std::wstring ignored;
-    for (const auto& key : config.ignored) ignored += (ignored.empty() ? L"" : L", ") + key;
-    if (!ignored.empty()) log(L"Settings of an unexpected kind left at their default: " + ignored);
+    config.logIgnored();
     if (problem) *problem = found;
     return config;
 }
@@ -321,6 +342,7 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         // An interrupted replace can leave only the backup; the next save keeps it.
         if (const auto result = readPatiently(backup, config); result == Loaded::yes) {
             if (problem) *problem = L"Configuration missing; loaded backup";
+            if (unread) unread->backup = !config.ignored.empty();
         } else if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES) {
             if (problem) *problem = L"Configuration missing; backup unreadable";
             config.hideTaskbar = false; config.reserveTop = false;
@@ -338,7 +360,13 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         // while the backup may hold the settings: the save after them would push it out.
         const bool wait = held || spare == Loaded::held;
         const bool replaced = !wait && moveAside(path) && config.exportTo(path);
-        if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES, spare == Loaded::held};
+        if (unread) *unread = {!replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES,
+            spare == Loaded::held || !config.ignored.empty()};
+    } else if (!config.ignored.empty()) {
+        // The rest is used, but the file goes on existing as it was: two saves would push out what was left out.
+        if (problem) *problem = L"Configuration partly unusable; the rest was kept";
+        const bool replaced = moveAside(path) && config.exportTo(path);
+        if (unread) unread->settings = !replaced && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
     }
     return config;
 }
@@ -351,8 +379,8 @@ Config Config::stored(const fs::path& path) {
 bool Config::replaceFile(const fs::path& path) const {
     if (path.parent_path().empty()) return false;
     Config current;
-    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES && !importFrom(path, current) && !moveAside(path))
-        return false;
+    if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES &&
+        (!importFrom(path, current) || !current.ignored.empty()) && !moveAside(path)) return false;
     return exportTo(path);
 }
 bool Config::save(Unread& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
