@@ -17,6 +17,11 @@ std::vector<Request> askedWidgets(Widgets& widgets) {
     }
     return asked;
 }
+// Whether a widget is to be left out. All of them while the desktop cannot be shown. Otherwise the one a window
+// hides, but not while they are arranged, which puts them above every window, nor the one being typed into.
+constexpr bool widgetHidden(bool desktopCovered,bool arranging,bool typedInto,bool behindWindow) {
+    return desktopCovered||(behindWindow&&!arranging&&!typedInto);
+}
 // Whether a view is to be taken over: not one drawn before the last input, which would undo on screen what the
 // user did. answered and reflected are the input it, and the one on screen, were drawn after.
 constexpr bool widgetViewDue(uint64_t answered,uint64_t sent,bool otherView,uint64_t reflected) {

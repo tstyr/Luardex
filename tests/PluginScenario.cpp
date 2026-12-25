@@ -1041,6 +1041,10 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(widgetViewDue(reflected(busy, L"counter"), counter.sent, true, counter.reflected),
             "the view after its return is taken over, though it was used before it was hidden");
     }
+    static_assert(widgetHidden(false, false, false, true) && !widgetHidden(false, false, false, false) &&
+        !widgetHidden(false, true, false, true) && !widgetHidden(false, false, true, true) &&
+        widgetHidden(true, false, false, false) && widgetHidden(true, false, true, false),
+        "arranging and typing keep a widget drawn, a covered desktop does not");
     { // While Windows saves battery: less often, but not right after a use and not on the way back.
         static_assert(widgetRedrawMs(false, 10000, 9999, 1000, 5000) == 1000 &&
             widgetRedrawMs(true, 10000, 0, 1000, 5000) == 5000 &&

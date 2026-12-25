@@ -493,7 +493,7 @@ private:
     void updateDeskWidgets(); // Their views, after the plugins changed.
     // A widget that a maximized or full-screen window hides is not asked for. checkDeskCover() is for a change of
     // the windows: it moves and draws nothing.
-    bool deskWidgetCovered(const DeskWidget& widget) const;
+    bool deskWidgetHidden(const DeskWidget& widget) const;
     void checkDeskCover();
     void requestDeskWidgets();
     void paceDeskWidgets(); // Fewer drawings while Windows saves battery, unless the settings say not to.

@@ -213,8 +213,8 @@ void App::syncDeskWidgets() {
     deskWidgets=std::move(next);
     dropUnusedDeskFonts();
     if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
-    // Once they are where they will be. All of them while the whole desktop is covered.
-    for(const auto& widget:deskWidgets)widget->hidden=full||deskWidgetCovered(*widget);
+    // Once they are where they will be.
+    for(const auto& widget:deskWidgets)widget->hidden=deskWidgetHidden(*widget);
     requestDeskWidgets();
     paceDeskWidgets();
     updateDeskWidgets();
@@ -222,11 +222,10 @@ void App::syncDeskWidgets() {
     trimViewArtwork();
 }
 
-bool App::deskWidgetCovered(const DeskWidget& widget) const {
-    // Those being arranged are above every window, and one that is typed into stays as it is.
-    if(!widget.window||widgetToolbar||widgetField.widget==&widget)return false;
+bool App::deskWidgetHidden(const DeskWidget& widget) const {
     RECT area{};
-    return GetWindowRect(widget.window,&area)&&areaHidden(area,tracker.covers());
+    return widgetHidden(full,widgetToolbar!=nullptr,widgetField.widget==&widget,
+        widget.window&&GetWindowRect(widget.window,&area)&&areaHidden(area,tracker.covers()));
 }
 
 // No window is touched here: placing a widget again could take the desktop down with it while Windows shows it in
@@ -235,9 +234,9 @@ void App::checkDeskCover() {
     if(full)return; // None is asked for.
     bool changed=false;
     for(const auto& widget:deskWidgets){
-        const bool covered=deskWidgetCovered(*widget);
-        changed=changed||covered!=widget->hidden;
-        widget->hidden=covered;
+        const bool hidden=deskWidgetHidden(*widget);
+        changed=changed||hidden!=widget->hidden;
+        widget->hidden=hidden;
     }
     if(changed)requestDeskWidgets();
 }
