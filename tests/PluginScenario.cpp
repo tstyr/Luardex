@@ -254,12 +254,14 @@ bool gone(DWORD pid, DWORD wait = 3000) {
     return ended;
 }
 // Longer than a start and an answer may take together with quick(): a use can begin with starting the program.
+// Shorter than the 12 s that checkIndependent gives its slow plugin, which must not hold up the others.
 template <class Done> bool eventually(Done done) {
-    for (int i = 0; i < 1000; ++i) {
-        if (done()) return true;
+    const auto until = GetTickCount64() + 10000;
+    while (!done()) {
+        if (GetTickCount64() >= until) return false;
         Sleep(10);
     }
-    return false;
+    return true;
 }
 
 void checkWellBehaved(const Fixture& fixture) {
@@ -1403,7 +1405,15 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
     require(action(L"slow").state == PluginQuickActionState::running && action(L"slow").message.empty(),
         "quick: shown as running at once");
     manager.runQuickAction(L"test.quick", L"slow"); // Ignored while it runs.
-    require(eventually([&] { return action(L"slow").state == PluginQuickActionState::ready; }), "quick: done");
+    if (!eventually([&] { return action(L"slow").state == PluginQuickActionState::ready; })) {
+        // It failed once on CI without saying whether the action was late or had been refused.
+        const auto now = action(L"slow");
+        const auto plugin = manager.status().front();
+        std::fprintf(stderr, "plugins: action %d \"%s\", plugin %d \"%s\" in \"%s\"\n", static_cast<int>(now.state),
+            winrt::to_string(now.message).c_str(), static_cast<int>(plugin.state),
+            winrt::to_string(plugin.error).c_str(), winrt::to_string(plugin.phase).c_str());
+        require(false, "quick: done");
+    }
     require(action(L"slow").message == L"done 1" && state() == PluginState::running, "quick: the plugin says how");
     manager.runQuickAction(L"test.quick", L"no");
     require(eventually([&] { return action(L"no").state == PluginQuickActionState::failed; }) &&
