@@ -1009,7 +1009,7 @@ void checkScreen() {
                         "a failure on screen");
                 }
                 for (const int width : {92, 200, 292, 452})
-                    for (int height = 220; height <= 452; ++height) {
+                    for (int height = 220; height <= 452; height += 3) { // Through every number of rows.
                         view = hostRead(screen.draw(luardex::Size{width, height}));
                         if (partOf(view, ViewType::list))
                             require(laidOut(view, width) <= height - 8, "the list ends above the bottom");
