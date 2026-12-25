@@ -245,6 +245,8 @@ CPU の上限は Job Object の rate control（hard cap）です。超えた分�
 
 Windows が指定を受け付けない場合は指定なしで起動し、アプリの起動ごとに 1 回だけ `plugins.log` に記録します。
 
+`the plugin could not be started (error 5)` で起動しないときは、実行ファイルに低い整合性のラベルが付いていること（`icacls plugin.exe` に `Mandatory Label\Low Mandatory Level` と出ます）、実行の権限がないこと、セキュリティ対策ソフトによる停止がよくある原因です。ラベルが原因なら、移動ではなくコピーでフォルダーに入れ直します（移動ではラベルが残ります）。内容が同じなら再承認は要りません。
+
 あわせて、プラグインの Job Object で次の 4 つを禁じます。プラグインが起動したプロセスにも及びます。クリップボード、ほかのウィンドウの操作、入力は禁じません。
 
 | 禁じるもの | 主な API |

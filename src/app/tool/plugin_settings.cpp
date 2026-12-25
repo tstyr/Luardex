@@ -149,13 +149,22 @@ void App::updatePluginUsage() {
         if(plugins)plugins->setMonitoring(false);
         return;
     }
+    bool resized=false; // A text now takes more or fewer lines than it was given room for.
     for(const auto& usage:plugins->usage()){
         const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
         if(row==pluginRows.end())continue;
         const auto show=[&](int first,const std::wstring& value){
             const HWND text=GetDlgItem(settingsBody.window,
                 setting+first+static_cast<int>(row-pluginRows.begin()));
-            if(!text||windowText(text)==value)return; // Unchanged figures are not drawn again.
+            if(!text)return;
+            const auto before=windowText(text);
+            if(before==value)return; // Unchanged figures are not drawn again.
+            RECT area{};
+            GetClientRect(text,&area);
+            const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
+                return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
+            };
+            resized|=tall(before)!=tall(value);
             SetWindowTextW(text,value.c_str());
             InvalidateRect(text,nullptr,TRUE);
         };
@@ -165,6 +174,8 @@ void App::updatePluginUsage() {
                 return plugin.id==usage.id&&plugin.restartLimited;
             })));
     }
+    // Placed again without building the page anew, which keeps what is being typed and how far it is scrolled.
+    if(resized)layoutSettings();
 }
 bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginOpenFolder){
