@@ -927,6 +927,37 @@ void checkPresses() {
     RemoveDirectoryW(root.c_str());
 }
 
+// Without a thread to open on, the next press is not told to wait for one that never began.
+void checkNoThreadToOpen() {
+    std::atomic<int> acted = 0, changes = 0;
+    int tried = 0;
+    bool none = true;
+    Opener opener([&](bool, const std::wstring&) {
+        ++acted;
+        return true;
+    }, [&] { ++changes; }, [&](std::function<void()> body) {
+        ++tried;
+        if (none) throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+        return std::thread(std::move(body));
+    });
+    const auto press = [&] {
+        try {
+            return opener.start(true, L"C:\\x.txt");
+        } catch (...) {
+            require(false, "a thread that cannot be made is not thrown at the one who pressed");
+            return false;
+        }
+    };
+    for (int attempt = 1; attempt <= 2; ++attempt) {
+        require(!press() && tried == attempt && acted == 0, "nothing is done, and each press tries again");
+        require(opener.wait(0ms), "and nothing is under way");
+        require(opener.notice().starts_with(L"操作を始められませんでした"), "and why is said");
+    }
+    none = false;
+    require(press() && opener.wait(5s) && acted == 1 && opener.notice().empty() && changes == 0,
+        "it is done once there is a thread");
+}
+
 // A screen of the sample, with a search and an opening that do nothing but answer. What it draws is read by the
 // host's own reader and laid out with sizes like the app's.
 struct Desk : std::enable_shared_from_this<Desk> {
@@ -1313,6 +1344,7 @@ int main(int argc, char** argv) {
         checkUnstoppable();
         checkProcessEnds();
         checkPresses();
+        checkNoThreadToOpen();
         checkScreen();
     } else if (part == "end-while-searching") {
         return endWhileSearching();
