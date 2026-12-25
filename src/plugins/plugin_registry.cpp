@@ -363,7 +363,8 @@ Cached readCache(const RegistryEnvironment& environment) {
             cached.etag=update::wide(record->substr(end+1));
     }
     return cached;
-}bool writeCopy(const RegistryEnvironment& environment,const std::wstring& recorded,const std::string& list,
+}
+bool writeCopy(const RegistryEnvironment& environment,const std::wstring& recorded,const std::string& list,
     const std::string& signature) {
     const auto folder=folderOf(environment);
     if(!makeFolder(environment,folder))return false;
