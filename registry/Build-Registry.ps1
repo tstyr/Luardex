@@ -228,6 +228,7 @@ foreach ($key in $revoked) {
     if ($key -cnotmatch '\A[a-z0-9][a-z0-9.-]{0,31}\z') { Add-Problem 'RevokedKeyIds' "$key is not a key id" }
 }
 if ($revoked.Count -gt 16) { Add-Problem 'RevokedKeyIds' 'more than 16 keys' }
+if (@($revoked | Select-Object -Unique).Count -ne $revoked.Count) { Add-Problem 'RevokedKeyIds' 'a key is named twice' }
 
 $index = ''
 if (!$problems.Count) {

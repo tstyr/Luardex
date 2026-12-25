@@ -74,6 +74,8 @@ $run = Invoke-Script $builder @('-Source', $valid, '-Output', (Join-Path $out 't
 $timed = [IO.File]::ReadAllText((Join-Path $out 'timed.json'), $utf8)
 Check ($run.code -eq 0 -and $timed.Contains('"generatedAt":"2027-01-01T00:00:00Z"') -and
     $timed.Contains('"revokedKeyIds":["registry-2027","registry-2028"]')) 'generatedAt or revokedKeyIds is wrong'
+$run = Invoke-Builder @{ Source = $valid; CheckOnly = $true; RevokedKeyIds = 'registry-2027,registry-2027' }
+Check ($run.code -eq 1 -and $run.output.Contains('named twice')) 'a key revoked twice was taken'
 $empty = New-Folder 'empty'
 $run = Build $empty (Join-Path $out 'empty.json')
 Check ($run.code -eq 0 -and [IO.File]::ReadAllText((Join-Path $out 'empty.json'), $utf8) -ceq
@@ -164,6 +166,17 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), 
     $checked++
 }
 Check ($checked -gt 20) 'the URL examples were not read'
+# The page holds its own copy of the rule; its pattern is one that .NET reads the same way.
+$script = [IO.File]::ReadAllText((Join-Path $repo 'registry/site/app.js'), $utf8)
+$pattern = [regex]::Match($script, '(?s)function packageUrl\(value\) \{\s*const form = /(.*?)/;').Groups[1].Value.Replace('\/', '/')
+Check ($pattern.Length -gt 0 -and $script.Contains('!value.includes("..") &&') -and
+    $script.Contains('!value.split("/").includes(".")')) 'the rule of the page was not found'
+foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'urls.txt'), $utf8)) {
+    if (!$line -or $line.StartsWith('#')) { continue }
+    $url = $line.Substring(3)
+    $taken = $url.Length -le 512 -and $url -cmatch $pattern -and !$url.Contains('..') -and @($url.Split('/') | Where-Object { $_ -ceq '.' }).Count -eq 0
+    Check ($taken -eq $line.StartsWith('ok ')) "URL rule of the page: $line"
+}
 
 # The page puts text of the list in as text only, loads nothing from elsewhere, and says what a listing is not.
 $site = Join-Path $repo 'registry/site'

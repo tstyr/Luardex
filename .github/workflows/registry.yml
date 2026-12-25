@@ -66,17 +66,17 @@ jobs:
           foreach ($file in 'registry/published/index.json', 'registry/published/index.json.sig') {
             if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "$file is missing: build and sign the list first." }
           }
-          $signed = Get-Content -LiteralPath registry/published/index.json -Raw -Encoding UTF8 | ConvertFrom-Json
-          $signature = Get-Content -LiteralPath registry/published/index.json.sig -Raw | ConvertFrom-Json
-          if (!@($signature.signatures).Count) { throw 'The signature file names no signature.' }
-          $header = [IO.File]::ReadAllText((Resolve-Path -LiteralPath registry/published/index.json).Path)
-          if ($header -cnotmatch '\A\{"registryVersion":1,"sequence":[0-9]+,"generatedAt":"([0-9TZ:-]{20})"') {
-            throw 'index.json was not written by Build-Registry.ps1.'
-          }
-          $generatedAt = $Matches[1]
+          . ./registry/Registry.Common.ps1
+          $index = (Resolve-Path -LiteralPath registry/published/index.json).Path
+          $signature = Read-JsonFile (Resolve-Path -LiteralPath registry/published/index.json.sig).Path
+          if (!$signature['signatures'].Count) { throw 'The signature file names no signature.' }
+          $header = '\A\{"registryVersion":1,"sequence":([0-9]{1,16}),"generatedAt":"([0-9TZ:-]{20})"'
+          if ([IO.File]::ReadAllText($index) -cnotmatch $header) { throw 'index.json was not written by Build-Registry.ps1.' }
+          $sequence = [long]$Matches[1]
+          $generatedAt = $Matches[2]
           $rebuilt = Join-Path $env:RUNNER_TEMP 'index.json'
-          $revoked = @($signed.revokedKeyIds | Where-Object { $_ }) -join ','
-          ./registry/Build-Registry.ps1 -Sequence $signed.sequence -GeneratedAt $generatedAt -RevokedKeyIds $revoked `
+          $revoked = @((Read-JsonFile $index -Limit 2097152)['revokedKeyIds']) -join ','
+          ./registry/Build-Registry.ps1 -Sequence $sequence -GeneratedAt $generatedAt -RevokedKeyIds $revoked `
             -Output $rebuilt
           if ($LASTEXITCODE -ne 0) { throw 'The entries do not pass.' }
           if ((Get-FileHash -LiteralPath $rebuilt).Hash -ne (Get-FileHash -LiteralPath registry/published/index.json).Hash) {

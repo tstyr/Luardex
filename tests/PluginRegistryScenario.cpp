@@ -602,7 +602,7 @@ void questions(const fs::path& root, const Keys& keys) {
     CHECK(found(L"THREE") == L"three ");                 // Name and id, without regard to case.
     CHECK(found(L"someone") == L"two ");                 // Author.
     CHECK(found(L"forecast DESKTOP") == L"two ");        // Summary, every word.
-    CHECK(found(L"forecast　missing").empty());          // An ideographic space separates words too.
+    CHECK(found(L"desktop　forecast") == L"two ");       // An ideographic space separates words too.
     CHECK(found(L"天気") == L"two ");
     CHECK(found(L"weather") == L"two ");                 // Tag.
     CHECK(found(L"example.one") == L"one ");             // Id.

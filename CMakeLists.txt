@@ -84,6 +84,10 @@ if(LUARDEX_BUILD_PLUGIN_TOOL)
   luardex_use_precompiled(LuardexPluginTool)
 endif()
 
+# The list of published plugins (docs/plugin-registry.md). The application does not show it yet; when it does, it
+# takes these sources with target_sources.
+set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(SettingsLayoutScenario tests/SettingsLayoutScenario.cpp src/app/tool/settings_layout.cpp)
@@ -473,9 +477,7 @@ if(BUILD_TESTING)
   add_test(NAME plugin-package COMMAND PluginPackageScenario
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
   set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
-  # The list of published plugins (docs/plugin-registry.md). Nothing goes to the network. The application takes
-  # these sources with target_sources when it shows the list.
-  set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp)
+  # The list of published plugins (docs/plugin-registry.md). Nothing goes to the network.
   add_executable(PluginRegistryScenario tests/PluginRegistryScenario.cpp ${LUARDEX_PLUGIN_REGISTRY_SOURCES}
     src/plugins/plugin_package.cpp src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp
     src/plugins/plugin_values.cpp)
