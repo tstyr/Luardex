@@ -319,15 +319,13 @@ void App::dismissNotices(const std::vector<size_t>& rows) {
     else services->closeNotifications(keys);
 }
 
-void App::openNotice(const NoticeCell& cell) {
-    const auto source=visibleNotices[cell.members.front()].source;
+// x, y: where to say that it did not work, in pixels of the screen.
+void App::openNotice(const std::wstring& source,int x,int y) {
     if(source.empty())return;
     // Windows gives no way to what the notice is about, only to the app. The notice stays for that reason.
     if(showMediaSource(source,L"")){setPanel(Panel::closed);return;}
-    auto area=noticeCellArea(cell);
-    MapWindowPoints(noticePane.window,nullptr,reinterpret_cast<POINT*>(&area),2);
     trayTip.lines[0]=L"アプリを開けませんでした";trayTip.lines[1].clear();
-    placeTip(trayTip,(area.left+area.right)/2,area.bottom-p(4),p(290));
+    placeTip(trayTip,x,y,p(290));
 }
 
 void App::pressNotice(HWND control) {
@@ -343,7 +341,12 @@ void App::pressNotice(HWND control) {
         dismissNotices(cell.members);
         return;
     }
-    if(cell.kind==NoticeCell::Kind::card){openNotice(cell);return;}
+    if(cell.kind==NoticeCell::Kind::card){
+        auto area=noticeCellArea(cell);
+        MapWindowPoints(pane.window,nullptr,reinterpret_cast<POINT*>(&area),2);
+        openNotice(visibleNotices[cell.members.front()].source,(area.left+area.right)/2,area.bottom-p(4));
+        return;
+    }
     const bool opening=cell.kind==NoticeCell::Kind::stack;
     if(opening)pane.expanded.insert(cell.group);
     else pane.expanded.erase(cell.group);
@@ -416,10 +419,7 @@ bool App::noticeMenu(HWND control,LPARAM position) {
     const auto owner=pane.window;
     SetForegroundWindow(dropdown);
     const UINT choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,owner,nullptr);
-    if(choice==open){
-        if(showMediaSource(notice.source,L""))setPanel(Panel::closed);
-        else log(L"App of a notice could not be opened");
-    }
+    if(choice==open)openNotice(notice.source,point.x,point.y);
     if(choice==close&&services){if(past)services->removeFromHistory(keys);else services->closeNotifications(keys);}
     if(choice==quiet&&!toggleQuiet(notice))
         MessageBoxW(dropdown,L"新着を表示しないアプリは 32 個までです。",L"通知センター",MB_OK|MB_ICONINFORMATION);

@@ -1358,7 +1358,7 @@ private:
     std::wstring noticeCloseLabel(const NoticeCell& cell) const;
     std::wstring noticeName(const NoticeCell& cell) const;
     void dismissNotices(const std::vector<size_t>& rows);
-    void openNotice(const NoticeCell& cell);
+    void openNotice(const std::wstring& source,int x,int y);
     void pressNotice(HWND control);
     bool noticeKey(const MSG& msg);
     bool noticeMenu(HWND control,LPARAM position);
