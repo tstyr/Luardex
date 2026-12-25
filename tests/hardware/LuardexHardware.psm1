@@ -38,12 +38,16 @@ namespace LuardexHardware {
         [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr window);
         [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetPropW(IntPtr window, string name);
         [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
         [DllImport("user32.dll")] static extern uint GetGuiResources(IntPtr process, uint kind);
         [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor, int kind, out uint x, out uint y);
         [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint message, ref BarData data);
         static readonly IntPtr perMonitor = new IntPtr(-4);
         public static bool HasForeground() { return GetForegroundWindow() != IntPtr.Zero; }
+        public static bool IsRemote() { return GetSystemMetrics(0x1000) != 0; }
+        public static bool UsesDevelopmentProfile(IntPtr window) { return GetPropW(window, "DesktopExtension.DevelopmentProfile") != IntPtr.Zero; }
         public static uint GuiObjects(IntPtr process, uint kind) { return GetGuiResources(process, kind); }
         public static bool TaskbarAutoHides() {
             var data = new BarData(); data.Size = Marshal.SizeOf(typeof(BarData));
@@ -96,81 +100,99 @@ function Get-HardwareEnvironment {
         gpu = @(Get-CimInstance Win32_VideoController | ForEach-Object Name)
         memoryGiB = [math]::Round($system.TotalVisibleMemorySize / 1MB, 1)
         battery = [bool](Get-CimInstance Win32_Battery)
-        remote = [bool]$env:SESSIONNAME -and $env:SESSIONNAME -like 'RDP*'
+        remote = [LuardexHardware.Native]::IsRemote()
         lightApps = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue).AppsUseLightTheme -ne 0
         displays = @($displays | ForEach-Object { [pscustomobject]@{ primary = $_.Primary; size = '{0}x{1}' -f $_.Width, $_.Height
             scale = [math]::Round($_.Dpi * 100 / 96); hz = $_.Hz; at = '{0},{1}' -f $_.Left, $_.Top } })
     }
 }
 
-# Checks where this runs and starts a record. Commit: the main commit the program was built from.
+# Checks where this runs and starts a record. Commit: the main commit the program was built from. Evidence: an earlier
+# folder to go on with. Attach: go on with the copy that already runs, such as after signing in again.
 function Initialize-HardwareRun {
     param([Parameter(Mandatory)][string]$App, [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{7,40}$')][string]$Commit,
-        [string]$Evidence, [switch]$AllowOtherWindows)
+        [string]$Evidence, [switch]$Attach, [switch]$AllowOtherWindows)
     $program = (Resolve-Path -LiteralPath $App).Path
     if ((Get-Process -Id $PID).SessionId -eq 0) { throw 'This is session 0 (for example SSH). Use the signed-in desktop.' }
     if (-not [LuardexHardware.Native]::HasForeground()) { throw 'No window is in front: the desktop is locked or disconnected.' }
     $others = @(Get-Process -Name Luardex, DesktopExtension -ErrorAction SilentlyContinue)
-    if ($others.Count) { throw 'Luardex is running. Ask its user, close it from its menu, and start again.' }
+    if ($Attach) {
+        if (-not $others.Count) { throw 'Nothing to attach to: Luardex is not running.' }
+        if (@($others | Where-Object { $_.Path -ne $program }).Count) { throw 'Another copy of Luardex is running.' }
+        $bars = @([LuardexHardware.Native]::Windows('DesktopExtension.Bar'))
+        if (-not $bars.Count -or -not [LuardexHardware.Native]::UsesDevelopmentProfile($bars[0].Handle)) { throw 'The running copy does not use the development profile.' }
+    } elseif ($others.Count) { throw 'Luardex is running. Ask its user, close it from its menu, and start again.' }
     $about = Get-HardwareEnvironment
     if (-not $about.windows11 -and -not $AllowOtherWindows) { throw "Not Windows 11: $($about.windows). Results would not count." }
     if (-not $Evidence) { $Evidence = Join-Path (Get-Location) ('work/hardware/{0:yyyyMMdd-HHmmss}-{1}' -f (Get-Date), $Commit.Substring(0, 7)) }
     New-Item -ItemType Directory -Force -Path $Evidence | Out-Null
-    $script:run = [pscustomobject]@{ app = $program; commit = $Commit; evidence = (Resolve-Path -LiteralPath $Evidence).Path
-        log = Join-Path $env:LOCALAPPDATA 'DesktopExtension.Dev\diagnostics.log'; windows11 = $about.windows11 }
+    $since = if ($Attach) { ($others | Sort-Object StartTime | Select-Object -First 1).StartTime } else { Get-Date }
+    $script:run = [pscustomobject]@{ app = $program; commit = $Commit; evidence = (Resolve-Path -LiteralPath $Evidence).Path; since = $since
+        logs = Join-Path $env:LOCALAPPDATA 'DesktopExtension.Dev'; counts = $about.windows11 -and -not $about.remote }
     [pscustomobject]@{ commit = $Commit; program = (Get-FileHash -LiteralPath $program -Algorithm SHA256).Hash.ToLowerInvariant()
         version = (Get-Item -LiteralPath $program).VersionInfo.FileVersion; started = (Get-Date).ToString('s'); environment = $about } |
-        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $script:run.evidence 'environment.json') -Encoding UTF8
+        ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $script:run.evidence ('environment-{0:yyyyMMdd-HHmmss}.json' -f (Get-Date))) -Encoding UTF8
     $script:run.evidence
 }
 
 # Runs a command of Luardex with the development profile and gives its exit code.
 function Invoke-Luardex {
     param([Parameter(Mandatory)][string[]]$Arguments)
-    $run = Get-Run
-    # Recovery belongs to both profiles and takes no other argument.
-    $all = if ($Arguments[0] -eq '--restore-windows') { $Arguments } else { @('--dev-profile') + $Arguments }
-    (Start-Process -FilePath $run.app -ArgumentList $all -Wait -PassThru).ExitCode
+    (Start-Process -FilePath (Get-Run).app -ArgumentList (@('--dev-profile') + $Arguments) -Wait -PassThru).ExitCode
+}
+
+# Processes of the program under test, without its guard unless -All.
+function Get-LuardexProcess {
+    param([switch]$All)
+    $app = (Get-Run).app
+    @(Get-CimInstance Win32_Process -Filter "Name='Luardex.exe'" | Where-Object {
+        $_.ExecutablePath -eq $app -and ($All -or $_.CommandLine -notlike '*--guard*') } | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
 }
 
 # Windows of the program under test. Class is what follows "DesktopExtension.", such as Bar, Dock, Widget or DeskWidget.
 function Get-LuardexWindow {
     param([string]$Class = '', [switch]$Visible)
-    $run = Get-Run
-    $ids = @(Get-Process -Name Luardex -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $run.app } | ForEach-Object Id)
+    $ids = @(Get-LuardexProcess | ForEach-Object Id)
     @([LuardexHardware.Native]::Windows('DesktopExtension.') | Where-Object {
         $_.ProcessId -in $ids -and (-not $Class -or $_.Class -eq "DesktopExtension.$Class") -and (-not $Visible -or $_.Visible) })
 }
 
+# Starts the program and waits for its top bar. NoWait returns at once, to stop it while it starts.
 function Start-Luardex {
-    param([string[]]$Arguments = @())
+    param([string[]]$Arguments = @(), [switch]$NoWait)
     $run = Get-Run
+    # A second copy ends at once, and the windows of the first would pass for its own.
+    if (@(Get-LuardexProcess -All).Count) { throw 'Luardex is already running. Use Stop-Luardex first.' }
+    $run.since = Get-Date
     $process = Start-Process -FilePath $run.app -ArgumentList (@('--dev-profile') + $Arguments) -PassThru
+    if ($NoWait) { return $process }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt 15) {
         if ($process.HasExited) { throw "Luardex ended at once with exit code $($process.ExitCode)." }
-        if ((Get-LuardexWindow -Class Bar -Visible).Count) { return $process }
+        if (@(Get-LuardexWindow -Class Bar -Visible | Where-Object ProcessId -eq $process.Id).Count) { return $process }
         Start-Sleep -Milliseconds 100
     }
     throw 'The top bar did not appear within 15 seconds.'
 }
 
+# Asks the program to end and checks that nothing of it is left. That it had already ended is an error: it crashed.
 function Stop-Luardex {
+    if (-not @(Get-LuardexProcess).Count) { throw 'Luardex was not running any more: it ended by itself.' }
     $code = Invoke-Luardex '--exit'
     if ($code) { throw "--exit gave $code. See docs/recovery.md." }
-    $left = @(Get-Process -Name Luardex -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Get-Run).app })
-    if ($left.Count) { Start-Sleep -Seconds 3; $left = @($left | Where-Object { -not $_.HasExited }) }
-    if ($left.Count) { throw "$($left.Count) process(es) remain after --exit." }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (@(Get-LuardexProcess -All).Count) {
+        if ($clock.Elapsed.TotalSeconds -gt 5) { throw "$(@(Get-LuardexProcess -All).Count) process(es) remain after --exit." }
+        Start-Sleep -Milliseconds 100
+    }
 }
 
-# Ends the main process of the program under test the hard way; its guard stays unless -Guard.
+# Ends the main process of the program under test the hard way; its guard stays unless -Guard. Gives how many were ended.
 function Stop-LuardexHard {
     param([switch]$Guard)
-    $run = Get-Run
-    $found = @(Get-CimInstance Win32_Process -Filter "Name='Luardex.exe'" | Where-Object {
-        $_.ExecutablePath -eq $run.app -and ($Guard -or $_.CommandLine -notlike '*--guard*') })
+    $found = @(Get-LuardexProcess -All:$Guard)
     if (-not $found.Count) { throw 'No process of the program under test was found.' }
-    $found | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    $found | Stop-Process -Force
     $found.Count
 }
 
@@ -178,7 +200,7 @@ function Stop-LuardexHard {
 function Open-LuardexRoute {
     param([Parameter(Mandatory)][string]$Route, [double]$Seconds = 1.5)
     # Without a running copy, --open would start one and wait for it.
-    if (-not (Get-LuardexWindow -Class Bar).Count) { throw 'Luardex is not running.' }
+    if (-not @(Get-LuardexWindow -Class Bar).Count) { throw 'Luardex is not running.' }
     $code = Invoke-Luardex '--open', $Route
     if ($code) { throw "--open $Route gave $code." }
     Start-Sleep -Milliseconds ([int]($Seconds * 1000))
@@ -187,7 +209,7 @@ function Open-LuardexRoute {
     $shown
 }
 
-# The standard taskbar and the work area of each display, as Windows reports them now.
+# The standard taskbar of every display and the work areas, as Windows reports them now.
 function Get-TaskbarState {
     $bars = @([LuardexHardware.Native]::Windows('Shell_TrayWnd')) + @([LuardexHardware.Native]::Windows('Shell_SecondaryTrayWnd'))
     if (-not $bars.Count) { throw 'Explorer has no taskbar window now.' }
@@ -196,61 +218,94 @@ function Get-TaskbarState {
         work = @([LuardexHardware.Native]::Displays() | ForEach-Object { '{0},{1} {2}x{3}' -f $_.WorkLeft, $_.WorkTop, $_.WorkWidth, $_.WorkHeight }) -join ' / ' }
 }
 
-# Waits for the taskbar to be shown or hidden and gives how long it took.
+# Whether a state is all shown or all hidden. With two displays, one taskbar that came back is not enough.
+function Test-Taskbar {
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][bool]$Visible)
+    if ($Visible) { $State.taskbars -gt 0 -and $State.visible -eq $State.taskbars } else { $State.visible -eq 0 }
+}
+
+# Waits for every taskbar to be shown or hidden and gives how many seconds it took.
 function Wait-Taskbar {
     param([Parameter(Mandatory)][bool]$Visible, [double]$Seconds = 15)
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $now = $null
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         try { $now = Get-TaskbarState } catch { $now = $null } # Explorer may be starting.
-        if ($now -and (($now.visible -gt 0) -eq $Visible)) { return [math]::Round($clock.Elapsed.TotalSeconds, 2) }
+        if ($now -and (Test-Taskbar $now $Visible)) { return [math]::Round($clock.Elapsed.TotalSeconds, 2) }
         Start-Sleep -Milliseconds 50
     }
-    throw "The taskbar was not $(if ($Visible) { 'shown' } else { 'hidden' }) within $Seconds seconds."
+    throw "Not every taskbar was $(if ($Visible) { 'shown' } else { 'hidden' }) within $Seconds seconds ($($now.visible) of $($now.taskbars) visible)."
 }
 
-# Lines of the diagnostic log with this text, newest last. None is an error.
+# The lines of the diagnostic log since a time: by default since the last start, so that an earlier run cannot answer.
+function Read-LuardexLog {
+    param([datetime]$After = (Get-Run).since)
+    $culture = [Globalization.CultureInfo]::InvariantCulture
+    foreach ($name in 'diagnostics.previous.log', 'diagnostics.log') { # The log is moved aside when it is full.
+        $file = Join-Path (Get-Run).logs $name
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        foreach ($line in Get-Content -LiteralPath $file -Encoding UTF8) {
+            $time = [datetime]::MinValue
+            if ($line.Length -gt 23 -and [datetime]::TryParseExact($line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', $culture, 'None', [ref]$time) -and $time -ge $After) { $line }
+        }
+    }
+}
+
+# Lines with this text since the last start, newest last. None is an error.
 function Get-LuardexLog {
-    param([Parameter(Mandatory)][string]$Text, [int]$Last = 3)
-    $lines = @(Get-Content -LiteralPath (Get-Run).log -Encoding UTF8 | Select-String -SimpleMatch $Text | Select-Object -Last $Last | ForEach-Object Line)
-    if (-not $lines.Count) { throw "The log has no '$Text'." }
+    param([Parameter(Mandatory)][string]$Text, [int]$Last = 3, [datetime]$After = (Get-Run).since)
+    $lines = @(Read-LuardexLog -After $After | Where-Object { $_.Contains($Text) } | Select-Object -Last $Last)
+    if (-not $lines.Count) { throw "The log has no '$Text' since $($After.ToString('HH:mm:ss'))." }
     $lines
+}
+
+# Keeps the log since a time as evidence, without the names of the user and the computer. Read it before sharing.
+function Save-LuardexLog {
+    param([Parameter(Mandatory)][string]$Name, [datetime]$After = (Get-Run).since)
+    $lines = @(Read-LuardexLog -After $After)
+    if (-not $lines.Count) { throw "The log has nothing since $($After.ToString('HH:mm:ss'))." }
+    foreach ($private in $env:USERNAME, $env:COMPUTERNAME) {
+        if ($private) { $lines = @($lines | ForEach-Object { [regex]::Replace($_, [regex]::Escape($private), '***', 'IgnoreCase') }) }
+    }
+    Set-Content -LiteralPath (Join-Path (Get-Run).evidence "$Name.log") -Value $lines -Encoding UTF8
+    "$($lines.Count) lines in $Name.log"
 }
 
 # Main process, guard and plugins together. Do not touch the PC while it runs.
 function Measure-LuardexIdle {
     param([ValidateRange(10, 600)][int]$Seconds = 60)
+    $app = (Get-Run).app
     $read = {
         $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, ExecutablePath)
-        $ids = @($all | Where-Object ExecutablePath -eq (Get-Run).app | ForEach-Object ProcessId)
+        $ids = @($all | Where-Object ExecutablePath -eq $app | ForEach-Object ProcessId)
         if (-not $ids.Count) { throw 'Luardex is not running.' }
         do { $more = @($all | Where-Object { $_.ParentProcessId -in $ids -and $_.ProcessId -notin $ids } | ForEach-Object ProcessId); $ids += $more } while ($more.Count)
         $rows = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process | Where-Object { $_.IDProcess -in $ids })
-        [pscustomobject]@{ count = $rows.Count; time = [double]$rows[0].Timestamp_Sys100NS
+        [pscustomobject]@{ ids = (@($rows | ForEach-Object IDProcess) | Sort-Object) -join ','; count = $rows.Count; time = [double]$rows[0].Timestamp_Sys100NS
             cpu = ($rows | Measure-Object PercentProcessorTime -Sum).Sum; mib = ($rows | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB }
     }
     $first = & $read; Start-Sleep -Seconds $Seconds; $second = & $read
-    if ($first.count -ne $second.count) { throw 'A process started or ended while measuring. Measure again.' }
+    if ($first.ids -ne $second.ids) { throw 'A process started or ended while measuring. Measure again.' }
     [pscustomobject]@{ processes = $second.count; seconds = $Seconds; privateWorkingSetMiB = [math]::Round($second.mib, 1)
         cpuPercent = [math]::Round(100 * ($second.cpu - $first.cpu) / ($second.time - $first.time) / [Environment]::ProcessorCount, 3) }
 }
 
 function Get-LuardexObjects {
-    $run = Get-Run
-    $main = @(Get-CimInstance Win32_Process -Filter "Name='Luardex.exe'" | Where-Object { $_.ExecutablePath -eq $run.app -and $_.CommandLine -notlike '*--guard*' })
+    $main = @(Get-LuardexProcess)
     if ($main.Count -ne 1) { throw "Expected one main process, found $($main.Count)." }
-    $process = Get-Process -Id $main[0].ProcessId
+    $process = $main[0]
     [pscustomobject]@{ gdi = [LuardexHardware.Native]::GuiObjects($process.Handle, 0); user = [LuardexHardware.Native]::GuiObjects($process.Handle, 1)
         handles = $process.HandleCount; threads = $process.Threads.Count; privateMiB = [math]::Round($process.PrivateMemorySize64 / 1MB, 1) }
 }
 
-# Records one item. A pass needs Windows 11, what was seen, and a file or figure that shows it.
+# Records one item. A pass needs Windows 11 at its own screen, what was seen, and a file that shows it.
 function Write-HardwareResult {
     param([Parameter(Mandatory)][ValidatePattern('^HW-[A-Z]\d{2}$')][string]$Id,
         [Parameter(Mandatory)][ValidateSet('pass', 'fail', 'partial', 'blocked')][string]$Result,
         [Parameter(Mandatory)][ValidatePattern('^\d+/\d+$')][string]$Attempts, [Parameter(Mandatory)][string]$Seen,
         [string[]]$Evidence = @(), [string]$Conditions = '')
     $run = Get-Run
-    if ($Result -eq 'pass' -and -not $run.windows11) { throw 'A result from another Windows is not a pass.' }
+    if ($Result -eq 'pass' -and -not $run.counts) { throw 'A result from another Windows or over remote desktop is not a pass.' }
     if ($Result -eq 'pass' -and -not $Evidence.Count) { throw 'A pass needs evidence.' }
     $good, $tried = $Attempts -split '/' | ForEach-Object { [int]$_ }
     if ($tried -lt 1 -or $good -gt $tried) { throw 'Attempts is <times it worked>/<times tried>.' }
@@ -270,13 +325,13 @@ function Export-HardwareReport {
     $file = Join-Path $run.evidence 'results.jsonl'
     $records = @(if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } })
     $names = @{ pass = '合格'; fail = '不合格'; partial = '一部'; blocked = '実行できない' }
-    $lines = @('| 項目 | 結果 | 成功/試行 | 見たこと | 証跡 |', '| --- | --- | --- | --- | --- |')
+    $lines = @('| 項目 | 結果 | 成功/試行 | 見たこと | 証跡 | コミット |', '| --- | --- | --- | --- | --- | --- |')
     foreach ($item in $items) {
         $id = $item.Matches[0].Groups[1].Value
         $last = $records | Where-Object id -eq $id | Select-Object -Last 1
         $title = "$id $($item.Matches[0].Groups[2].Value)"
-        $lines += if ($last) { "| $title | $($names[$last.result]) | $($last.attempts) | $(($last.seen -replace '\|', '/') -replace '\s+', ' ') | $($last.evidence -join '、') |" }
-            else { "| $title | 未実施 | - | - | - |" }
+        $lines += if ($last) { "| $title | $($names[$last.result]) | $($last.attempts) | $(($last.seen -replace '\|', '/') -replace '\s+', ' ') | $($last.evidence -join '、') | $($last.commit.Substring(0, 7)) |" }
+            else { "| $title | 未実施 | - | - | - | - |" }
     }
     $text = $lines -join "`r`n"
     foreach ($private in $env:USERNAME, $env:COMPUTERNAME, $env:USERPROFILE) {
@@ -287,6 +342,6 @@ function Export-HardwareReport {
     $report
 }
 
-Export-ModuleMember -Function Initialize-HardwareRun, Get-HardwareEnvironment, Invoke-Luardex, Get-LuardexWindow, Start-Luardex,
-    Stop-Luardex, Stop-LuardexHard, Open-LuardexRoute, Get-TaskbarState, Wait-Taskbar, Get-LuardexLog, Measure-LuardexIdle,
-    Get-LuardexObjects, Write-HardwareResult, Export-HardwareReport
+Export-ModuleMember -Function Initialize-HardwareRun, Get-HardwareEnvironment, Invoke-Luardex, Get-LuardexProcess, Get-LuardexWindow,
+    Start-Luardex, Stop-Luardex, Stop-LuardexHard, Open-LuardexRoute, Get-TaskbarState, Test-Taskbar, Wait-Taskbar, Read-LuardexLog,
+    Get-LuardexLog, Save-LuardexLog, Measure-LuardexIdle, Get-LuardexObjects, Write-HardwareResult, Export-HardwareReport

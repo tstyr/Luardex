@@ -10,9 +10,9 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 
 ## 1. 守ること
 
-1. **実行していない項目を合格と書かない。** 途中までなら「一部」、機材や権限がなければ「実行できない」と理由を書きます。Windows Server、仮想マシン、リモート デスクトップで得た結果は、そうと書いて別に残します。
+1. **実行していない項目を合格と書かない。** 途中までなら「一部」、機材や権限がなければ「実行できない」と理由を書きます。Windows Server、仮想マシン、リモート デスクトップで得た結果は、そうと書いて別に残します。`Write-HardwareResult` は、Windows Server とリモート デスクトップからの `pass` を受け付けません。仮想マシンは見分けないので、自分で書きます。
 2. **対話デスクトップで動かす。** SSH などのセッション 0 では画面も入力も使えません。画面のロックと切断も避けます。`Initialize-HardwareRun` は、セッション 0、前面のウィンドウがない状態、Windows 11 以外では始まりません。
-3. **利用者の環境を守る。** ふだん使いの Luardex が動いていたら、利用者に尋ねてから終了します。操作は `--dev-profile` で行い、`%LOCALAPPDATA%\DesktopExtension`（ふだんの設定）は読むだけにします。例外は `HW-A01` の最後の起動だけです。
+3. **利用者の環境を守る。** ふだん使いの Luardex が動いていたら、利用者に尋ねてから終了します。本体は必ず `--dev-profile` を付けて起動し、`%LOCALAPPDATA%\DesktopExtension`（ふだんの設定）のファイルは変えません。`Luardex.exe` をそのままダブルクリックすると、ふだんの設定で動きます。例外は `HW-A01` の最後の起動だけです。標準タスクバーの復旧の記録（`taskbar-*.state` など）は両方で共通なので、開発プロファイルで動かしても、このフォルダーに書かれ、終わると消えます。手で触れません。
 4. **止める前に確かめる。** エクスプローラーの再起動、サインアウト、スリープ、表示設定の変更は、作業中のファイルを保存してもらい、利用者の了承を得てから行います。始める前の値を控え、終わったら戻します。
 5. **保護機能を弱めない。** Windows Defender、SmartScreen、メモリ整合性などが止めたら、無効化や除外の追加をせず、「実行できない（保護機能が止めた）」と記録します。
 6. **見えたものだけを書く。** ウィンドウが見つからない、ログの行がない、スクリプトがエラーになった、はどれも合格ではありません。`FindWindow` に PowerShell の `$null` を渡すと空の題名の検索になり、見つからないまま先へ進むので使いません。
@@ -46,7 +46,7 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 | タッチパッド、タッチ画面 | HW-C02、HW-G03 |
 | 実際のゲーム 1 本 | HW-F03 |
 | Spotify、Apple Music などの再生アプリ | HW-E01 |
-| Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake | HW-U01、HW-P02 |
+| Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake 4.2 以上、Ninja | HW-U01、HW-U03 |
 
 ### 版の入手
 
@@ -75,19 +75,21 @@ Import-Module ./tests/hardware/LuardexHardware.psm1 -Force
 Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $commit
 ```
 
-最後の行が出したフォルダーが証跡の置き場です（以下「証跡フォルダー」）。`environment.json` に OS のビルド、CPU、GPU、画面ごとの解像度・倍率・Hz を書きます。利用者名、PC 名、機器名は書きません。PowerShell を開き直したら、同じ 2 行を `-Evidence <そのフォルダー>` を付けて実行します。
+最後の行が出したフォルダーが証跡の置き場です（以下「証跡フォルダー」）。`environment-<日時>.json` に OS のビルド、CPU、GPU、画面ごとの解像度・倍率・Hz、リモート デスクトップかどうかを書きます。利用者名、PC 名、機器名は書きません。PowerShell を開き直したら、同じ 2 行を `-Evidence <そのフォルダー>` を付けて実行します。Luardex を動かしたまま続けるとき（サインインし直した後など）は、`-Attach` も付けます。
 
 `Show-All`、`Show-Log`、`Show-NormalHash`、`Show-Blocker` は [既存の手順書の準備](../windows11-check.md#準備)のものです。使う項目では、展開したフォルダーで先に貼り付けます。
 
 | 関数 | すること |
 | --- | --- |
-| `Start-Luardex [-Arguments …]` | `--dev-profile` を付けて起動し、トップバーが出るまで待つ（15 秒で失敗） |
-| `Stop-Luardex` | `--exit` で終え、プロセスが残らないことを確かめる |
+| `Start-Luardex [-Arguments …] [-NoWait]` | `--dev-profile` を付けて起動し、そのプロセスのトップバーが出るまで待つ（15 秒で失敗）。もう動いていれば失敗。`-NoWait` は待たずに返す |
+| `Stop-Luardex` | `--exit` で終え、プロセスが残らないことを確かめる。先に本体が落ちていたら失敗 |
+| `Invoke-Luardex <引数>` | `--dev-profile` を付けて命令を 1 つ送り、終了コードを返す |
 | `Stop-LuardexHard [-Guard]` | 本体を強制終了する。`-Guard` ではガードも |
 | `Open-LuardexRoute <名前>` | 画面を開き、出たウィンドウを返す。何も出なければ失敗 |
 | `Get-LuardexWindow [-Class …] [-Visible]` | 検証中の版のウィンドウだけを、位置、大きさ、DPI 付きで返す |
-| `Get-TaskbarState`、`Wait-Taskbar -Visible $true` | 標準タスクバーの表示、「自動的に隠す」、作業領域を読む。待ち時間の秒を返す |
-| `Get-LuardexLog <語>` | 開発プロファイルの `diagnostics.log` から、その語の最後の 3 行を返す |
+| `Get-TaskbarState`、`Wait-Taskbar -Visible $true` | 標準タスクバーの表示、「自動的に隠す」、作業領域を読む。`Wait-Taskbar` は全画面のタスクバーがそろうまで待ち、秒を返す |
+| `Get-LuardexLog <語> [-After <時刻>]` | 最後の `Start-Luardex` から後（または、その時刻から後）の診断ログで、その語の最後の 3 行を返す。なければ失敗 |
+| `Save-LuardexLog <名前> [-After <時刻>]` | 同じ範囲のログを `<名前>.log` として証跡フォルダーに残す。利用者名と PC 名は `***` にする |
 | `Measure-LuardexIdle [-Seconds 60]` | 本体、ガード、プラグインの合計のメモリと CPU |
 | `Get-LuardexObjects` | 本体の GDI、USER、ハンドル、スレッド、プライベート メモリ |
 | `Write-HardwareResult`、`Export-HardwareReport` | 結果の記録と、全項目の表の書き出し |
@@ -100,12 +102,11 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### 証跡の取り方
 
-- **E1 ログ**: 操作の直前に印を付け、終わったら差分だけを保存する。保存する前に、曲名、都市名、フォルダー名が入っていないかを読む。
+- **E1 ログ**: 操作の直前の時刻を控え、終わったら、そこからの行だけを保存する。共有する前に、曲名、都市名、フォルダー名が入っていないかを読む。ログは 512 KiB で `diagnostics.previous.log` に切り替わり、次の切り替えで古い行が消えるので、長い項目では途中でも保存する。
 
   ```powershell
-  $log = "$env:LOCALAPPDATA\DesktopExtension.Dev\diagnostics.log"
-  $mark = @(Get-Content $log -Encoding UTF8).Count              # 操作の前
-  Get-Content $log -Encoding UTF8 | Select-Object -Skip $mark | Set-Content "<証跡フォルダー>\HW-A03.log" -Encoding UTF8
+  $from = Get-Date                             # 操作の前
+  Save-LuardexLog 'HW-A03' -After $from        # 操作の後。1 行もなければ失敗する
   ```
 
 - **E2 画像**: <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> の「ウィンドウ」か、画面操作の道具で対象だけを撮り、`HW-A03-1.png` のように番号を付ける。画面全体の画像は残さない。Luardex のパネルは「ウィンドウ」では後ろが写るので、「四角形」で囲む。
@@ -115,7 +116,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### 復旧
 
-- **R1 標準タスクバーを戻す**: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F12</kbd>。効かなければ `Invoke-Luardex --restore-windows`（0 で成功、3 は確認できず）。
+- **R1 標準タスクバーを戻す**: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F12</kbd>。効かなければ `Invoke-Luardex --restore-windows`（0 で成功、3 は確認できず）。補助スクリプトを読み込んでいなければ `.\Luardex.exe --dev-profile --restore-windows`。
 - **R2 終了する**: `Stop-Luardex`。10 秒で終わらなければ `Stop-LuardexHard`、続けて R1。それでもタスクバーが出なければ、タスク マネージャーで「エクスプローラー」を再起動し、もう一度 R1。
 - **R3 「自動的に隠す」が残った**: Windows の「設定」→「個人用設定」→「タスク バー」→「タスク バーの動作」でオフにする。元の値は `HW-A02` の前に控えたものを使う。
 - **R4 設定をやり直す**: `Stop-Luardex` の後、`%LOCALAPPDATA%\DesktopExtension.Dev` を**別の名前に変えて**から起動する。消さない。壊れた設定は証跡になる。
@@ -139,9 +140,9 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 | 段 | 項目 | 理由 |
 | --- | --- | --- |
-| 1 | HW-U02、HW-A01〜A07 | 標準タスクバーが戻らない不具合は、ほかのすべてより重い。ここで不合格なら止める |
+| 1 | HW-U02、HW-A01〜A08 | 標準タスクバーが戻らない不具合は、ほかのすべてより重い。ここで不合格なら止める |
 | 2 | HW-B01〜B05 | 倍率と画面の構成は、残りの全項目の見た目に関わる |
-| 3 | HW-F01〜F04、HW-P01 | [ベータの条件](../backlog.md#ベータの条件)に残る項目 |
+| 3 | HW-F01〜F05、HW-P01 | [ベータの条件](../backlog.md#ベータの条件)に残る項目 |
 | 4 | HW-C、HW-D、HW-E | ふだん使う画面 |
 | 5 | HW-G、HW-W | プラグインと、今回追加した機能 |
 | 6 | HW-P02〜P06、HW-U01、HW-U03 | 時間のかかる計測、ビルド、配布 |
@@ -159,23 +160,27 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **これまで**: Windows 11 では alpha.4（2026-12-17、26300、150%、120 Hz）まで。以後は Windows Server 2025 と CTest（`config-profile-isolation`）。
 - **未確認**: alpha.5 以降の版での分離、`settings.json.bak` とログの分離、設定の「一般」のいちばん下にある「終了」。
 - **機材・権限**: 標準の利用者権限。ふだんの設定を持つ PC が望ましい。
-- **操作**（操作）: 1) `Show-NormalHash` を控える。2) 起動し、設定の「外観」でカラーモードを変える。3) 終了して起動し直し、変更が残ることを見る。4) 設定の「一般」のいちばん下の「終了」で終える。5) `Show-NormalHash` をもう一度取り、比べる。6) 最後にだけ、`.\Luardex.exe` でふだんの設定のまま起動し、`--dev-profile --exit` では終わらないこと、トップバーの右クリックの「終了」で終わることを見る。
+- **操作**（操作）: 1) `Show-NormalHash` を控える。2) 起動し、設定の「外観」でカラーモードを変える。3) 終了して起動し直し、変更が残ることを見る。4) 設定の「一般」のいちばん下の「終了」で終える。5) `Show-NormalHash` をもう一度取り、比べる。6) 利用者の了承を得て、ふだんの設定のフォルダーを別名で写す（中身は開かない、共有しない）。7) 最後にだけ、展開した `Luardex.exe` をふだんの設定のまま起動し、何も変えずに、`--dev-profile --exit` では終わらないこと、トップバーの右クリックの「終了」で終わることを見る。8) もう一度比べ、差があれば、どのファイルかを記録する。
 - **コマンド**:
 
   ```powershell
-  $before = Show-NormalHash
+  $before = @(Show-NormalHash); if (-not $before.Count) { Write-Warning 'ふだんの設定がない PC です。分離は確かめられないので「一部」と書きます。' }
   Start-Luardex -Arguments '--keep-taskbar','--settings' | Select-Object Id
   Stop-Luardex
-  Compare-Object @($before) @(Show-NormalHash)   # 何も出なければ同じ
+  Compare-Object $before @(Show-NormalHash)   # 何も出なければ同じ
   Get-ChildItem "$env:LOCALAPPDATA\DesktopExtension.Dev" | Select-Object Name, Length, LastWriteTime
+  # 6) から先。了承を得てから
+  Copy-Item "$env:LOCALAPPDATA\DesktopExtension" "$env:LOCALAPPDATA\DesktopExtension.hw-copy" -Recurse
+  Start-Process "work/hardware/app-$commit/Luardex.exe"; Start-Sleep 5
+  Invoke-Luardex '--exit'                     # 4。相手は動いたまま
   ```
 
 - **期待**: 起動から 15 秒以内にトップバーが出る。ふだんの設定、バックアップ、履歴のハッシュは変わらない。違うプロファイルの `--exit` は終了コード 4 で、相手を終わらせない。
-- **合否**: 合格 = 3 回とも、ハッシュの差がなく、変えた設定が残り、終了後に `Luardex` のプロセスが 0。不合格 = 差がある、設定が戻る、プロセスが残る、違うプロファイルで終わる。
+- **合否**: 合格 = 開発プロファイルでの 3 回とも、ふだんの設定のハッシュがあって差がなく、変えた設定が残り、終了後に `Luardex` のプロセスが 0。7) は 1 回でよく、設定の値が変わっていないこと。不合格 = 差がある、設定が戻る、プロセスが残る、違うプロファイルで終わる。
 - **証跡**: E4 で比較の結果と終了コード。E1 で起動から終了まで。
-- **復旧**: R2。ふだんの設定が変わっていたら、それ以上起動せず、`DesktopExtension` フォルダーの写しを利用者に取ってもらう。
+- **復旧**: R2。ふだんの設定が変わっていたら、それ以上起動せず、`DesktopExtension.hw-copy` があることを利用者に伝え、戻すかどうかを決めてもらう。写しは、終わったら利用者に消してもらう。
 - **再現性**: S1。
-- **再検証**: V2。設定の保存に触る修正では、`--safe-mode` でも行う。
+- **再検証**: V2。設定の保存に触る修正では、`--safe-mode` で変えた値が保存され**ない**ことも見る。
 
 ### HW-A02 標準タスクバーを隠す、戻す、隠し直す
 
@@ -210,18 +215,25 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **これまで**: Windows 11 では alpha.4 まで。以後は CTest（`recovery-guard-restart`、`recovery-journal`）と Windows Server 2025。
 - **未確認**: いまの版での復旧の時間、ガードだけが止まったとき、起動の途中での強制終了。
 - **機材・権限**: 標準の利用者権限。作業中のファイルを保存しておく。
-- **操作**（自動）: 1) 本体だけを止める。2) 本体とガードを止める。3) 起動して 0.5 秒後に止める。それぞれ起動し直してから行う。
+- **操作**（自動）: 1) 本体だけを止める。2) 本体とガードを止める。3) 起動して 0.5 秒後に本体を止める。それぞれ起動し直してから行う。本体はタスクバーを先に見せ、「自動的に隠す」をその後で戻すので、状態は 3 秒待ってから読む。
 - **コマンド**:
 
   ```powershell
   1..10 | ForEach-Object {
       Start-Luardex | Out-Null; Wait-Taskbar -Visible $false | Out-Null
-      Stop-LuardexHard | Out-Null
-      [pscustomobject]@{ try = $_; seconds = Wait-Taskbar -Visible $true; state = Get-TaskbarState }
-      Start-Sleep 3
+      Stop-LuardexHard | Out-Null; $seconds = Wait-Taskbar -Visible $true; Start-Sleep 3
+      [pscustomobject]@{ step = 1; try = $_; seconds = $seconds; state = Get-TaskbarState }
   }
-  Start-Luardex | Out-Null; Wait-Taskbar -Visible $false; Stop-LuardexHard -Guard
-  try { Wait-Taskbar -Visible $true -Seconds 5 } catch { Invoke-Luardex '--restore-windows'; Wait-Taskbar -Visible $true }
+  1..3 | ForEach-Object {
+      Start-Luardex | Out-Null; Wait-Taskbar -Visible $false | Out-Null; Stop-LuardexHard -Guard | Out-Null
+      $code = 'なし'; try { $seconds = Wait-Taskbar -Visible $true -Seconds 5 } catch { $code = Invoke-Luardex '--restore-windows'; $seconds = Wait-Taskbar -Visible $true }
+      Start-Sleep 3; [pscustomobject]@{ step = 2; try = $_; restore = $code; seconds = $seconds; state = Get-TaskbarState }
+  }
+  1..3 | ForEach-Object {
+      Start-Luardex -NoWait | Out-Null; Start-Sleep -Milliseconds 500; Stop-LuardexHard | Out-Null
+      $seconds = Wait-Taskbar -Visible $true; Start-Sleep 3
+      [pscustomobject]@{ step = 3; try = $_; seconds = $seconds; state = Get-TaskbarState }
+  }
   ```
 
 - **期待**: 本体だけなら、数秒でガードが戻す。両方を止めたときは、戻るか、`--restore-windows` で戻る。
@@ -233,7 +245,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-A04 エクスプローラーの再起動
 
-- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6)、[#2](https://github.com/tstyr/Luardex/issues/2)、PR 143（`7d1efec`）、328（`30235c2`）。手順 2-3
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6)、[#2](https://github.com/tstyr/Luardex/issues/2)、PR 143（`7d1c43d`）、328（`30235c2`）。手順 2-3
 - **目的**: エクスプローラーが落ちて戻った後も、タスクバー、壁紙、ウィジェット、Dock が元の状態になることを確かめる。
 - **これまで**: `main` の版では Windows 11 の記録なし。Windows Server 2025 では模擬だけ。
 - **未確認**: 実際の再起動、2 画面、動画の壁紙とプラグインのウィジェットを出したまま、復旧の途中での再起動、画面の抜き差しを再起動と取り違えないこと。
@@ -251,7 +263,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   ```
 
 - **期待**: 標準タスクバーは隠れ直す（4 では、復旧を優先して見えたまま）。動画、ウィジェット、Dock、トップバーが同じ場所に戻る。
-- **合否**: 合格 = 2 と 4 が 3/3 で、位置の差がなく、動画が動く。不合格 = 二重に出る、消えたまま、タスクバーが見えたり隠れたりを繰り返す、抜き差しで `Explorer restarted` が出る。
+- **合否**: 合格 = 2 が 3/3、4 が 10/10 で、位置の差がなく、動画が動く。不合格 = 二重に出る、消えたまま、タスクバーが見えたり隠れたりを繰り返す、抜き差しで `Explorer restarted` が出る。
 - **証跡**: E5 の前後の比較、E2 を前後 1 枚ずつ、E1。
 - **復旧**: エクスプローラーが戻らなければ、<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Esc</kbd> →「新しいタスクを実行する」→ `explorer.exe`。続けて R1。
 - **再現性**: S1。4 は S2。
@@ -281,7 +293,14 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **未確認**: 項目のすべて。自動起動、Dock のアイコンが欠けずに出ること、再起動後の初回。
 - **機材・権限**: 標準の利用者権限。サインインし直せること。
 - **操作**（操作＋目視）: 1) `Luardex.exe` のショートカットを作り、リンク先の最後に ` --dev-profile` を足す。2) 動かしたままサインアウトし、入り直す。3) 何も起動する前に標準タスクバーを見る。4) 入り直してから 5 秒以内にショートカットを開き、すぐに Dock のアイコンとトップバーを押す。5) PC の再起動の直後にも行う。
-- **コマンド**: 落ち着いた後に準備の `Import-Module` と `Initialize-HardwareRun` はせず（起動中のため）、`Show-Log 'Input answered'`、`Show-Log 'Start-up'`、`Show-Log 'Taskbar'`。
+- **コマンド**: 落ち着いた後に、動いているものへつなぎ直してから読む。`-Attach` は、そのプロセスが始まった時刻から後の行だけを見る。
+
+  ```powershell
+  Import-Module ./tests/hardware/LuardexHardware.psm1 -Force
+  Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $commit -Evidence <証跡フォルダー> -Attach
+  Get-LuardexLog 'Input answered'; Get-LuardexLog 'input ready after'; Get-TaskbarState
+  ```
+
 - **期待**: 3) では標準タスクバーが見え、「自動的に隠す」が元の値。4) では `Input answered` が 1000 ms 以内で、Dock のアイコンが白い四角や空白のまま残らない。
 - **合否**: 合格 = サインアウト 3/3、起動 3/3 が 1000 ms 以内。不合格 = タスクバーがない、1000 ms を超える、アイコンが 10 秒たっても欠けている。
 - **証跡**: E1、E4 で毎回の `Input answered` の 2 つの数値。E2 で Dock。
@@ -291,20 +310,21 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-A07 壊れた設定、開けない記録
 
-- **関連**: PR 53（`630c5c0`）、56（`f6e519f`）、326（`6e15fbc`）、363（`5772be7`）、364（`2212c4d`）
+- **関連**: PR 53（`630c5c0`）、56（`f6e519f`）、326（`6e15fbc`）、363（`5772be7`）、364（`2212c4d`）、385（`aee5d8d`）
 - **目的**: 設定や復旧の記録が壊れても、読めなくても、標準タスクバーと元のファイルを失わないことを確かめる。
 - **これまで**: CTest（`config-data`、`recovery-journal` ほか）と合成データだけ。
 - **未確認**: Windows 11 での実際のファイルのロック、ウイルス対策ソフトが開いているとき、壊れた記録での実際のタスクバーの復旧。
 - **機材・権限**: 標準の利用者権限。開発プロファイルだけで行う。
-- **操作**（自動）: 1) 終了した状態で、開発プロファイルの `settings.json` を別名で写す。2) 壊れた内容に置き換えて起動する。3) 別のプロセスがファイルを開いたまま起動する。4) 終わったら写しを戻す。復旧の記録（`taskbar-*.state`）はふだんの版と共通なので、手で作らない。
+- **操作**（自動）: 1) 終了した状態で、開発プロファイルの `settings.json` を別名で写す。2) 壊れた内容に置き換えて起動する。3) 別のプロセスがファイルを開いたまま起動する。4) 値の 1 つだけを違う型（`"theme": []` など）にして起動し、ほかの値が残ることを見る。5) 終わったら写しを戻す。復旧の記録（`taskbar-*.state`）はふだんの版と共通なので、手で作らない。
 - **コマンド**:
 
   ```powershell
   $settings = "$env:LOCALAPPDATA\DesktopExtension.Dev\settings.json"
   Copy-Item $settings "$settings.hw-copy"
+  $old = @(Get-ChildItem "$settings.invalid-*").Count
   Set-Content $settings '{ "broken": ' -Encoding UTF8
   Start-Luardex -Arguments '--keep-taskbar' | Out-Null; Stop-Luardex
-  Get-ChildItem "$settings*" | Select-Object Name, Length      # settings.json.invalid-* が残る
+  @(Get-ChildItem "$settings.invalid-*").Count - $old          # 1。前の回のものを数えない
   Copy-Item "$settings.hw-copy" $settings -Force
   $lock = [IO.File]::Open($settings, 'Open', 'Read', 'None')
   try { Start-Luardex -Arguments '--keep-taskbar' | Out-Null; Stop-Luardex } finally { $lock.Dispose() }
@@ -320,12 +340,12 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-A08 応答しない相手がいる終了
 
-- **関連**: PR 323（`fa45f66`）、332（`6aa1068`）、333（`f2a37fe`）、379（`1ba95cf`）
+- **関連**: PR 323（`fa45f66`）、332（`6aa1068`）、333（`f2a37fe`）、379（`1ba95cf`）、388（`889c14b`）
 - **目的**: Wi-Fi の問い合わせ、アイコンの読み込み、履歴の保存が終わらなくても、本体が決めた時間で終わることを確かめる。
 - **これまで**: 模擬の停滞と合成データだけ。2026-12-23 に所有者が、Wi-Fi と Bluetooth の画面を開いた直後の終了を各 3 回試して問題なし（`66ac8e3`、OS のビルドの記録なし）。
 - **未確認**: 応答の遅いネットワーク ドライブやシェル拡張がある PC、標準タスクバーを隠した状態からの終了、いまの版。
 - **機材・権限**: Wi-Fi アダプター。つながらないネットワーク ドライブのショートカットがあれば使う。
-- **操作**（自動＋操作）: 1) 隠した状態で起動する。2) Wi-Fi、Bluetooth、ランチャー、壁紙の画面をそれぞれ開いた直後（1 秒以内）に終了する。3) オフラインの共有へのショートカットをスタート メニューに置いた状態でも行う。
+- **操作**（自動＋操作）: 1) 隠した状態で起動する。2) Wi-Fi、Bluetooth、ランチャー、壁紙の画面をそれぞれ開いた直後（1 秒以内）に終了する。3) オフラインの共有へのショートカットをスタート メニューに置いた状態でも行う。Wi-Fi と Bluetooth の画面は `--open` に名前がないので、コントロールセンターから手で開き、すぐに `Stop-Luardex` を実行する。
 - **コマンド**:
 
   ```powershell
@@ -358,7 +378,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   $pages = 'control','mixer','media','notifications','wallpaper','weather','calendar','monitor','apps','search','gallery'
   $pages += 'general','appearance','bar','dock','wallpaper','widgets','media','notifications','weather','monitor','shortcuts',
       'performance','recovery','about','plugins','launcher' | ForEach-Object { "settings-$_" }
-  foreach ($page in $pages) { Open-LuardexRoute $page | Select-Object Class, Width, Height, Dpi; Read-Host "$page を撮ったら Enter" }
+  # 1 画面ずつ、8 秒のあいだに撮る。キーを待つ作りにしない: 開いた画面が入力を受け取り、Enter でアプリを開くことがある
+  foreach ($page in $pages) { "$page"; Open-LuardexRoute $page | Select-Object Class, Width, Height, Dpi; Start-Sleep 8 }
   ```
 
 - **期待**: どの倍率でも同じ配置で、読める大きさ。`Dpi` が選んだ倍率（96×倍率）と一致する。
@@ -418,7 +439,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-B05 倍率の違う 2 枚の画面
 
-- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3)、[#251](https://github.com/tstyr/Luardex/issues/251)、[#257](https://github.com/tstyr/Luardex/issues/257)、[#296](https://github.com/tstyr/Luardex/issues/296)、PR 143（`7d1efec`）。手順 3-6
+- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3)、[#251](https://github.com/tstyr/Luardex/issues/251)、[#257](https://github.com/tstyr/Luardex/issues/257)、[#296](https://github.com/tstyr/Luardex/issues/296)、PR 143（`7d1c43d`）。手順 3-6
 - **目的**: 主画面の入れ替え、画面の抜き差し、倍率の違いで、位置と大きさが正しいことを確かめる。
 - **これまで**: 339 の一部だけが 2 画面の Windows 11。混在 DPI の記録はない。
 - **未確認**: 項目のほぼすべて。左や上（座標が負になる側）に置いた画面、縦向きの画面。
@@ -440,7 +461,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-C01 ランチャーの開閉と最初のアイコン
 
-- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142)、[#273](https://github.com/tstyr/Luardex/issues/273)、[#346](https://github.com/tstyr/Luardex/issues/346)、PR 350（`4d0e77c`）、355（`5d79d1c`）、360（`e7e2d66`）、361（`b109905`）、362（`dfc2a7c`）。手順 4-1、4-2
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142)、[#273](https://github.com/tstyr/Luardex/issues/273)、[#346](https://github.com/tstyr/Luardex/issues/346)、PR 350（`4d0e77c`）、355（`5d79d1c`）、360（`e7e2d66`）、362（`dfc2a7c`）。手順 4-1、4-2
 - **目的**: 起動してから何秒後でも、アイコンが欠けずに、すぐ滑らかに開くことを確かめる。
 - **これまで**: Windows Server 2025（RDP、動きオフ）と計測用プログラムだけ。
 - **未確認**: 60 Hz 以上での動き、起動直後・10 秒後・30 秒後の最初の 1 回、4K・200%、電池での動作。
@@ -481,7 +502,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-C03 お気に入り、並べ替え、絞り込み、見出し
 
-- **関連**: [#191](https://github.com/tstyr/Luardex/issues/191)、[#265](https://github.com/tstyr/Luardex/issues/265)、[#340](https://github.com/tstyr/Luardex/issues/340)、PR 126（`20598c4`）。手順 4-5
+- **関連**: [#191](https://github.com/tstyr/Luardex/issues/191)、[#265](https://github.com/tstyr/Luardex/issues/265)、[#340](https://github.com/tstyr/Luardex/issues/340)、PR 266（`86aa20b`）、305（`9df6f0c`）。手順 4-5
 - **目的**: アプリの一覧の内容と順序、利用者が付けた印が、再起動の後も変わらないことを確かめる。
 - **これまで**: 合成データの CTest と、Windows Server 2025。
 - **未確認**: 数百件のアプリがある PC、見出しの折りたたみの保存、右クリックの各項目。
@@ -537,7 +558,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-D01 Windows のテーマ、コントラスト、透明効果、動き
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251)、[#346](https://github.com/tstyr/Luardex/issues/346)、PR 242〜248、342〜345、348（`ee75cd8`）。手順 5-1、5-8
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251)、[#346](https://github.com/tstyr/Luardex/issues/346)、PR 235、342〜345、348（`ee75cd8`）。手順 5-1、5-8
 - **目的**: Windows の表示の設定を変えたとき、開いたままの画面も読める状態で付いてくることを確かめる。
 - **これまで**: ハイコントラストは CTest の色の計算だけ。本物のコントラスト テーマは一度も試していない。
 - **未確認**: 4 つのコントラスト テーマ、透明効果オフ、アニメーション効果オフ、アクセント色の変更（プラグインの画面を含む）。
@@ -561,7 +582,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **操作**（操作＋目視）: 1) 設定をいちばん小さくする。2) 全ページをホイールで最後まで送る。3) <kbd>Tab</kbd>、矢印、<kbd>Space</kbd>、<kbd>Enter</kbd> だけで、各ページの全部品に届くことを見る。4) 各ページで 1 つずつ値を変え、起動し直して残ることを見る。5) 検索欄で「たすくばー」を変換して探す。6) 同じ名前へ 2 回エクスポートする。
 - **コマンド**: 4) の前後で `Get-FileHash "$env:LOCALAPPDATA\DesktopExtension.Dev\settings.json"`。
 - **期待**: 切れ、重なり、届かない部品がない。変えた値だけが変わる。
-- **合否**: 合格 = 17 ページすべて。不合格 = ページごとに記録する。
+- **合否**: 合格 = 17 ページ（ふだんの 16 と、HW-P03 の方法で出した「デバッグ」）すべて。不合格 = ページごとに記録する。
 - **証跡**: E2 を最小の幅で全ページ。
 - **復旧**: R4。
 - **再現性**: S1。
@@ -575,7 +596,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **未確認**: 項目のほぼすべて。書体の削除の後、日本語を持たない書体、`Esc`。
 - **機材・権限**: 試験用に入れて消せる書体を 1 つ（利用者が用意したもの）。
 - **操作**（操作＋目視）: 1) 「表示フォント」で「読み込む…」を選ぶ。2) 一覧を最後まで送り、別の書体にする。3) 日本語を持たない書体にする。4) 試験用の書体を選んで終了し、書体を削除してから起動する。5) 一覧を開いて <kbd>Esc</kbd>。
-- **コマンド**: `(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts').PSObject.Properties.Count`（件数の目安）。
+- **コマンド**: `@((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts').PSObject.Properties).Count`（件数の目安）。
 - **期待**: 送りが引っかからない。日本語は別の書体で補われる。消した書体では既定の書体で表示する。
 - **合否**: 合格 = 5 つとも 3/3。不合格 = 固まる、四角の文字だけになる、起動しない。
 - **証跡**: E2、E1。
@@ -649,7 +670,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**: Windows SDK の Accessibility Insights か Inspect があれば、名前のない要素の数を数える。
 - **期待**: 項目の名前と状態を読む。変えた値を読む。フォーカスが消えない。
 - **合否**: 合格 = 名前のない操作部品が 0、読まれない状態が 0。不合格 = 部品ごとに記録する。
-- **証跡**: ナレーターの「音声の要約」（<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>X</kbd> などで写せる版のみ）か、読まれた言葉の書き起こし。
+- **証跡**: ナレーターの「音声の要約」か、読まれた言葉の書き起こし。要約を開くキーは版で違うので、ナレーターの設定のコマンドの一覧で確かめる。
 - **復旧**: ナレーターを同じキーで止める。
 - **再現性**: S1。
 - **再検証**: V1。
@@ -714,7 +735,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-E03 オーディオ出力の一覧
 
-- **関連**: [#311](https://github.com/tstyr/Luardex/issues/311)、PR 318。手順 6-2
+- **関連**: [#311](https://github.com/tstyr/Luardex/issues/311)、PR 317、337。手順 6-2
 - **目的**: 出力の抜き差し、既定の変更、消音が、開いたままの一覧に正しく出ることを確かめる。
 - **これまで**: 模擬の CTest `audio-output` だけ。
 - **未確認**: 項目のすべて。出力ごとの消音、長い名前、取得の失敗。
@@ -723,7 +744,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**: `Start-Process ms-settings:sound`。
 - **期待**: 2 秒以内に一覧と「既定の出力」の印が変わる。長い名前は省略される。出力がないときは、その旨を示す。
 - **合否**: 合格 = 5 つとも 3/3。不合格 = 消えた機器が残る、違う機器が消音される、固まる。
-- **証跡**: E2（機器名を塗る）、E1（`Core Audio read`）。
+- **証跡**: E2（機器名を塗る）。失敗したときは E1（`Audio outputs unavailable`、`Audio output changes are not reported`）。
 - **復旧**: 出力を有効に戻し、既定と名前を戻す。
 - **再現性**: S1。
 - **再検証**: V1。
@@ -746,7 +767,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-E05 Bluetooth の一覧とペアリング
 
-- **関連**: [#295](https://github.com/tstyr/Luardex/issues/295)、PR 329。手順 6-4
+- **関連**: [#295](https://github.com/tstyr/Luardex/issues/295)、PR 318、337。手順 6-4
 - **目的**: 実際の機器で、追加、番号の確認、中止、切断の表示が正しいことを確かめる。
 - **これまで**: 模擬の CTest `bluetooth` だけ。所有者が画面を開いた直後の終了を確認。
 - **未確認**: 項目のほぼすべて。番号の確認、中止、Bluetooth がない PC、閉じたときに探すのを止めること。
@@ -762,7 +783,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-E06 明るさと電池
 
-- **関連**: [#314](https://github.com/tstyr/Luardex/issues/314)、PR 338（`ceca8aa`）、361（`b109905`）。手順 6-5
+- **関連**: [#314](https://github.com/tstyr/Luardex/issues/314)、PR 320（`250f582`）、338（`ceca8aa`）。手順 6-5
 - **目的**: 実際の画面の明るさが変わり、電池の表示と、電池のときの動きの設定が正しいことを確かめる。
 - **これまで**: 2026-12-23 に所有者が、残量と、充電器の抜き差しでの印の変化を確認（`66ac8e3`）。明るさの記録はない。
 - **未確認**: DDC/CI の外部画面、ノート PC の内蔵画面、複数の画面、非対応の画面、読み上げ。
@@ -787,8 +808,9 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**:
 
   ```powershell
-  Get-LuardexLog 'Notice latency ms' -Last 1
-  Get-LuardexLog 'Notification' -Last 5
+  $from = Get-Date                                       # 切り取りを始める前
+  Get-LuardexLog 'Notice latency ms' -Last 1 -After $from  # 終わった後
+  Get-LuardexLog 'Notification' -Last 5 -After $from
   ```
 
 - **期待**: 新着がトップバーに出る。`median` 2000 ms 以下、`max` を記録する。取り消しと拒否では、それぞれに合う案内が出る。標準のバナーと重ならない。
@@ -816,7 +838,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-F03 動画の壁紙と実際のゲーム
 
-- **関連**: [#5](https://github.com/tstyr/Luardex/issues/5)、PR 44、74、115、287、370（`1984ddc`）。手順 7-4、7-5
+- **関連**: [#5](https://github.com/tstyr/Luardex/issues/5)、PR 74、115、287、370（`1984ddc`）。手順 7-4、7-5
 - **目的**: ゲームの間は動画が止まり、トップバーと Dock が邪魔をせず、終わると戻ることを確かめる。
 - **これまで**: 試験用 EXE の全画面（alpha.4、Windows 11）。実際のゲームは一度も試していない。
 - **未確認**: 排他的な全画面とボーダーレス、ゲーム中の通知とランチャーのキー、古い GPU と GPU なし、GPU の復帰（ドライバーの更新）。
@@ -825,7 +847,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**:
 
   ```powershell
-  Get-LuardexLog 'Wallpaper paused' -Last 2; Get-LuardexLog 'Wallpaper playing' -Last 2
+  $from = Get-Date                                       # ゲームを始める前
+  Get-LuardexLog 'Wallpaper paused' -Last 2 -After $from; Get-LuardexLog 'Wallpaper playing' -Last 2 -After $from
   Get-LuardexLog 'Wallpaper D3D11 adapter' -Last 1
   ```
 
@@ -860,7 +883,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **未確認**: いまの版の表示、オフラインからの復帰、30 秒の上限、時差のある都市。
 - **機材・権限**: ネットワークを切れること。
 - **操作**（操作＋目視）: 1) 大きな都市の名前を入れて取得する。2) 切断して起動し直す。3) つなぎ直す。4) 開いている間に切る。5) 取得の途中で終了する。
-- **コマンド**: `Get-LuardexLog 'Weather' -Last 3`。
+- **コマンド**: 操作ごとに `$from = Get-Date` を取り直し、`Get-LuardexLog 'Weather' -Last 3 -After $from`。
 - **期待**: 切断中は、前の値か、取得できないことを示す。つなぐと自動か「更新」で戻る。30 秒を超えて待たない。終了は遅れない。
 - **合否**: 合格 = 5 つとも 3/3。不合格 = 画面が固まる、古い値を今の値として示す、終わらない。
 - **証跡**: E1（都市名を伏せる）、E2。
@@ -870,7 +893,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G01 プラグインの導入、承認、更新
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 280、282、301〜303（`2b8b101`）、358、385（`aee5d8d`）、388（`889c14b`）。手順 8-1
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 230、232、280、303（`2b8b101`）、358（`e226a4c`）、379（`1ba95cf`）。手順 8-1
 - **目的**: 導入の前に中身と権限を示し、承認したものだけが動き、変わったら承認をやり直すことを確かめる。
 - **これまで**: CTest（`plugin-package`、`plugin-host` ほか）と Windows Server 2025。
 - **未確認**: Windows 11 での `.dxplugin` のダブルクリックと取り込み、実行ファイルを差し替えたとき、古い SDK で作ったものとの同時利用、入れ替えの途中での強制終了、保護機能が止めたとき。
@@ -879,7 +902,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**:
 
   ```powershell
-  LuardexPluginTool.exe validate --plugin-dir dist\clock
+  <SDK のフォルダー>\bin\LuardexPluginTool.exe validate --plugin-dir <サンプルのフォルダー>\dist\clock
   Get-Content "$env:LOCALAPPDATA\DesktopExtension.Dev\plugins.log" -Encoding UTF8 -Tail 20
   ```
 
@@ -892,7 +915,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G02 プラグインのパネル
 
-- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241)、PR 229〜237、243、267（`54a7ea9`）、298。手順 8-2
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241)、PR 233、236、237、243。手順 8-2
 - **目的**: パネルの全部品が、どの倍率、配色、入力でも崩れず動くことを確かめる。
 - **これまで**: CTest `plugin-view` と Windows Server 2025（150%）。
 - **未確認**: 175%、全画面のアプリが出たときに閉じること、開いたままのテーマと倍率の変更、ガラスの上のスクロールバー、日本語入力、クリップボード。
@@ -908,7 +931,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G03 ウィジェットとデスクトップ
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251)、PR 221、252、262、276、298。手順 8-3
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251)、PR 244、247、252、262。手順 8-3
 - **目的**: ウィジェットがデスクトップに落ち着き、アイコン、壁紙、ほかのアプリの操作を妨げないことを確かめる。
 - **これまで**: alpha.3 の時計だけが Windows 11。プラグインのウィジェットは Windows Server 2025。
 - **未確認**: アイコンの名前の変更中、<kbd>Win</kbd>+<kbd>D</kbd> の後、タッチ、複数画面への移動、スライダー、コントラスト テーマ、アイコンの自動整列との重なり。
@@ -924,7 +947,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G04 プラグインの異常と終了
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 226、385（`aee5d8d`）。手順 8-4、8-6
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 276、390（`33a0669`）。手順 8-4、8-6
 - **目的**: 1 つのプラグインの異常が、ほかと本体に及ばず、終了とセーフモードで何も残らないことを確かめる。
 - **これまで**: CTest `plugin-host` と Windows Server 2025。
 - **未確認**: Windows 11 での子プロセスの後始末、保護機能が実行を止めたときの表示。
@@ -1020,7 +1043,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
   ```powershell
   Start-Luardex -Arguments '--keep-taskbar','--exercise-capsule','--trace-capsule' | Out-Null; Start-Sleep 60; Stop-Luardex
-  ./tests/Read-CapsuleTrace.ps1 -Path "$env:LOCALAPPDATA\DesktopExtension.Dev\diagnostics.log"
+  Save-LuardexLog 'HW-P03-120Hz'               # この起動の分だけ。前の Hz の記録を混ぜない
+  ./tests/Read-CapsuleTrace.ps1 -Path "<証跡フォルダー>\HW-P03-120Hz.log"
   ```
 
 - **期待**: 平均間隔が 1000/Hz ms とほぼ同じ（差 10% 以内）。最大間隔は 2 フレーム以内。
@@ -1032,7 +1056,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-P04 100 回の開閉とハンドル
 
-- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149)、PR 148
+- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149)、[alpha.8 の計測](../alpha8-performance.md)
 - **目的**: 開閉をくり返しても、GDI、USER、ハンドルが増え続けないことを確かめる。
 - **これまで**: Windows Server 2025 で GDI は 146〜149 のまま（alpha.8）。
 - **未確認**: Windows 11。動きがオンの状態。
@@ -1101,7 +1125,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 - **期待**: 1 時間後と 8 時間後の差が、メモリ 5 MB 以内、ハンドル 50 以内。アプリケーション エラー（1000、1002）が 0。
 - **合否**: 合格 = 期待どおり。不合格 = 増え続ける、エラーがある、固まる。
-- **証跡**: E4、E1。
+- **証跡**: E4、E1（2 時間ごとに保存する）。
 - **復旧**: R2。
 - **再現性**: 別の日にもう 1 回。
 - **再検証**: V1。
@@ -1112,7 +1136,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **目的**: きれいな Windows 11 で、説明どおりにビルドでき、CTest が対話デスクトップで全部通ることを確かめる。
 - **これまで**: Windows 11 26H2 の別の PC で、`175744e` の Release のビルドは成功、CTest は 59/61。残る 2 件（`control-input`、`accessibility`）は SSH（セッション 0）で動かしたため失敗。**合格ではなく、対話デスクトップでのやり直しが必要。** この PC の記録はリポジトリの外のもので、いまの `main` ではない。
 - **未確認**: いまの `main` の Release と Debug の全 CTest。
-- **機材・権限**: Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake 3.28 以上。
+- **機材・権限**: Visual Studio 2022 Build Tools（MSVC v143）、Windows SDK 10.0.26100、CMake 4.2 以上、Ninja（Visual Studio の「Windows 用 C++ CMake ツール」に入っている）。
 - **操作**（自動）: サインインした画面の PowerShell で実行する。CTest の間は PC に触らない。
 - **コマンド**:
 
@@ -1130,13 +1154,25 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-U02 携帯版の展開と最初の起動
 
-- **関連**: [#1](https://github.com/tstyr/Luardex/issues/1)、PR 366（`ad20b61`）、367（`11e163a`）、368（`7ae687b`）。手順の準備
+- **関連**: [#1](https://github.com/tstyr/Luardex/issues/1)、PR 367（`11e163a`）。手順の準備
 - **目的**: ビルドの道具がない PC で、展開しただけで動くことを確かめる。
 - **これまで**: CI の Windows Server と、開発機だけ。
 - **未確認**: Visual C++ ランタイムのない PC、日本語と空白を含むフォルダー、公開ページから取った ZIP での Windows の警告。
 - **機材・権限**: Visual Studio のない Windows 11 が望ましい。
-- **操作**（操作）: 1) 公開中の版の ZIP をブラウザーで取り、ハッシュを公開の値と比べる。2) `試験 用` という名前のフォルダーに展開する。3) 起動する。Windows の警告が出たら文面を記録し、進むかどうかを利用者に決めてもらう。4) 同じ場所に、名前だけ同じ空の `version.dll` を置いて起動し、読まれないことを見る。
-- **コマンド**: `Get-FileHash Luardex-win-x64.zip -Algorithm SHA256`、`(Get-Process Luardex).Modules | Where-Object FileName -notlike "$env:SystemRoot*" | Select-Object ModuleName`。
+- **操作**（操作）: 1) 公開中の版の ZIP をブラウザーで取り、ハッシュを公開の値と比べる。2) `試験 用` という名前のフォルダーに展開する。3) `Luardex.exe` をそのまま開くと、ふだんの設定で動いてしまう。下のコマンドで `--dev-profile` を付けたショートカットを作り、エクスプローラーからそれを開く。Windows の警告が出たら文面を記録し、進むかどうかを利用者に決めてもらう。出なければ「出ない」と書く。4) `--exit` で終え、同じ場所に、名前だけ同じ空の `version.dll` を置いて起動し、読まれないことを見る。
+- **コマンド**:
+
+  ```powershell
+  Get-FileHash Luardex-win-x64.zip -Algorithm SHA256
+  Set-Location '<展開したフォルダー>'                       # 「試験 用」
+  $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$PWD\start-dev.lnk")
+  $link.TargetPath = "$PWD\Luardex.exe"; $link.Arguments = '--dev-profile'; $link.Save()
+  # start-dev.lnk をエクスプローラーから開いた後
+  $own = @(Get-Process Luardex | Where-Object Path -eq "$PWD\Luardex.exe"); if (-not $own.Count) { throw '動いていません。' }
+  $own.Modules | Where-Object FileName -notlike "$env:SystemRoot*" | Select-Object ModuleName, FileName -Unique
+  .\Luardex.exe --dev-profile --exit
+  ```
+
 - **期待**: 起動する。Windows の外から読むのは `Luardex.exe` だけ（入力方式やオーバーレイの DLL は除く）。
 - **合否**: 合格 = 起動し、ハッシュが一致し、隣の DLL を読まない。不合格 = 足りない DLL の案内が出る、隣の DLL を読む。
 - **証跡**: E2 で警告の画面、E4 で DLL の名前。
@@ -1146,24 +1182,30 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-U03 インストーラー、更新、修復、戻す
 
-- **関連**: [#253](https://github.com/tstyr/Luardex/issues/253)、PR 255、275（`dce0082`）、289、293（`8bb70d1`）、324〜327、325（`77bdea0`）、335（`867410c`）、357、[配布と更新](../distribution.md)
+- **関連**: [#253](https://github.com/tstyr/Luardex/issues/253)、PR 255、275（`dce0082`）、289、293（`8bb70d1`）、324、325（`77bdea0`）、326（`6e15fbc`）、335（`867410c`）、[配布と更新](../distribution.md)
 - **目的**: 導入、修復、更新、自動で戻る動作、削除が、Windows 11 で利用者の設定を失わずに動くことを確かめる。
 - **これまで**: CTest（`setup-install`、`update-engine` ほか）、CI の導入・起動・削除、Windows Server 2025 での画面からのロールバック。275 は、Windows 11 で未確認のまま取り込むことを所有者が決めた。
 - **未確認**: Windows 11 のすべて。**本番の署名鍵がまだないため、公開の更新元からの実際の更新は確かめられない。** 鍵を作る、公開のビルドに試験の鍵を入れる、署名の検査を外す、のどれも行わない。
-- **機材・権限**: 開発プロファイルだけ。CI の `distribution-x64-<コミット>`。
-- **操作**（操作）: 1) `--dev-profile` で導入し、スタート メニュー、自動起動、「インストールされているアプリ」を見る。2) 起動し、もう一度実行して「修復」。3) 版のフォルダーの `Luardex.exe` を別名にしてから、起動用の `Luardex.exe` を開き、修復の案内を見る。4) 削除する（設定を残す、消すの両方）。5) 更新と戻す動作は CTest を対話デスクトップで通す。画面からの更新は、鍵が用意されるまで「実行できない」。
+- **機材・権限**: 開発プロファイルだけ。HW-U01 の Release ビルド。`Test-Distribution.ps1` は、配布物の中身を手元のビルドと照合するので、CI の `distribution-x64-<コミット>` には使えない。CI のものは 1)〜4) の手の操作に使ってよい。
+- **操作**（操作）: 0) 4) の「設定を消す」は、開発プロファイルのフォルダーを丸ごと消す。始める前に、証跡を保存し、フォルダーを別名へ移す。全部終わったら戻す。1) `--dev-profile` で導入し、スタート メニュー、自動起動、「インストールされているアプリ」を見る。2) 起動し、もう一度実行して「修復」。3) 版のフォルダーの `Luardex.exe` を別名にしてから、起動用の `Luardex.exe` を開き、修復の案内を見る。4) 削除する（設定を残す、消すの両方）。5) 更新と戻す動作は CTest を対話デスクトップで通す。画面からの更新は、鍵が用意されるまで「実行できない」。
 - **コマンド**:
 
   ```powershell
-  .\LuardexSetup.exe --dev-profile
-  ./packaging/Test-Distribution.ps1 -Distribution <配布物のフォルダー> -Installer
+  $data = "$env:LOCALAPPDATA\DesktopExtension.Dev"; $kept = "$data.hw-kept"
+  if (Test-Path $kept) { throw '前の回の控えが残っています。先に戻します。' }
+  if (Test-Path $data) { Rename-Item $data $kept }
+  ./packaging/Build-Distribution.ps1 -Output work/hardware/distribution
+  ./packaging/Test-Distribution.ps1 -Distribution work/hardware/distribution -Installer
+  & (Get-Item work/hardware/distribution/Luardex-*-setup-x64.exe).FullName --dev-profile      # 1)〜4) はここから
   ctest --test-dir work/ninja -C Release -R 'update|setup' --no-tests=error --output-on-failure
+  # 全部終わった後。試験で作られたフォルダーは消さずに別名で残す
+  if (Test-Path $data) { Rename-Item $data "$data.hw-U03" }; if (Test-Path $kept) { Rename-Item $kept $data }
   ```
 
 - **期待**: 管理者権限を求めない。削除の後、置いたものだけが消え、設定は選んだとおりになる。標準タスクバーが戻っている。
 - **合否**: 合格 = 1〜4 が 3/3、CTest が全件。5 の画面からの更新は別に「実行できない」と書く。不合格 = 設定が消える、ふだんの版を巻き込む、削除の後に自動起動が残る。
 - **証跡**: E2、E1、CTest のログ。
-- **復旧**: `LuardexSetup.exe --dev-profile --uninstall`。
+- **復旧**: 導入に使った `Luardex-<版>-setup-x64.exe` に `--dev-profile --uninstall` を付けて実行する。設定は `.hw-kept` から戻す。
 - **再現性**: S1。
 - **再検証**: V1 と V2。
 
@@ -1249,7 +1291,7 @@ Issue のない、マージ済みで実機が未確認の変更は、各項目�
    Export-HardwareReport docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md
    ```
 
-3. `report.md` と `environment.json` を読み直し、個人の情報がないことを確かめてから、新しい Issue に貼ります。画像と録画は、共有してよいものだけを添えます。
+3. `report.md` と `environment-<日時>.json` を読み直し、個人の情報がないことを確かめてから、新しい Issue に貼ります。画像と録画は、共有してよいものだけを添えます。
 4. 不合格は 1 件ずつ Issue にします。題名は `[実機] HW-B04 最大化したウィンドウが Dock の下に入る` のようにし、コミット、環境、操作、期待、結果、`成功/試行`、証跡、試した復旧を書きます。同じ内容の Issue があれば、そこへ足します。
 5. 合格した項目は、[要求・検証台帳](../requirements.md)の該当行に、版、OS のビルド、倍率、Hz、日付を添えて反映します。1 つの PR に、同じ日の結果をまとめてかまいません。
 6. 途中で終えるときは、最後の項目、残りの項目、戻していない Windows の設定、起動したままのものを書きます。[引き継ぎ手順](../melo-handoff.md)
