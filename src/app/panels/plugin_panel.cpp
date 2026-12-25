@@ -121,8 +121,7 @@ void App::pluginPanelInput(const ViewEvent& event) {
     const auto* part=viewPart(pluginPane.root,event.id);
     if(!part)return;
     const auto type=part->type;
-    const auto number=plugins->panelInput(pluginPanel.plugin,
-        {event.id,event.number,event.on,event.item,event.text,event.committed});
+    const auto number=plugins->panelInput(pluginPanel.plugin,event);
     if(!number){
         // An entry that was not taken stays in its field, to be entered again.
         if(const auto* given=viewPart(*pluginPanel.view,event.id);given&&event.committed)
@@ -166,12 +165,9 @@ void App::updatePluginPanel() {
         layoutDropdown();
         InvalidateRect(dropdown,nullptr,FALSE);
     }else if(pluginPanel.view){
-        ViewNode next=pluginPanelRoot();
-        if(next!=pluginPane.root){
-            showView(pluginPane,std::move(next));
-            // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
-            if(pluginPanelSize().cy!=before.cy)layoutDropdown();
-        }
+        updateView(pluginPane,pluginPanelRoot());
+        // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
+        if(pluginPanelSize().cy!=before.cy)layoutDropdown();
     }else InvalidateRect(dropdown,nullptr,FALSE);
 }
 

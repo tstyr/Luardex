@@ -154,7 +154,7 @@ int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Repor
     }
     for(const auto& widget:manifest.widgets){
         if(!plugin.sendWidgetState(widget.id,true))return failure(L"widget");
-        const auto view=plugin.renderWidget(widget.id,{},widgetRoom(widget.width,widget.height));
+        const auto view=plugin.renderWidget(widget.id,{},widgetPartsRoom(widget.width,widget.height));
         if(!view)return failure(L"widget");
         report.step(L"widget",L"ok",L"Widget \""+widget.id+L"\" drawn with "+std::to_wstring(parts(*view))+L" parts.",
             run.shown(describeDrawing(*view)));
@@ -246,7 +246,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             if(!views.contains(name)&&!(widget?plugin.sendWidgetState(id,true):plugin.sendPanelState(id,true)))return false;
             if(widget){
                 const auto* declared=manifest.widget(id); // Placed as large as it asks to be.
-                view=plugin.renderWidget(id,settings[id],widgetRoom(declared->width,declared->height));
+                view=plugin.renderWidget(id,settings[id],widgetPartsRoom(declared->width,declared->height));
             }else view=plugin.renderPanel(id);
         }
         if(!items&&!view)return false;

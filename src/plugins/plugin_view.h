@@ -85,6 +85,9 @@ void typeInField(ViewNode& field,ViewDrafts& drafts,std::wstring text); // The u
 // typed. A draft ends when its field is gone, or when the plugin puts another value there than before, as to clear
 // it or to offer something to edit; not while the user is typing in it, which typing names.
 void keepViewDrafts(ViewNode& root,ViewDrafts& drafts,std::wstring_view typing);
+// The same for a view that takes the place of the one shown. False when both look alike. The drafts have then still
+// learned what the plugin put there, which may be the very text that was typed.
+bool refreshView(const ViewNode& shown,ViewNode& next,ViewDrafts& drafts,std::wstring_view typing);
 
 // The room for the parts of a widget whose place is this large, both in DIP.
 inline constexpr int widgetPadding=14;
@@ -92,7 +95,7 @@ struct WidgetRoom {
     int width{},height{};
     bool operator==(const WidgetRoom&) const=default;
 };
-constexpr WidgetRoom widgetRoom(int width,int height) {
+constexpr WidgetRoom widgetPartsRoom(int width,int height) {
     return {std::max(0,width-2*widgetPadding),std::max(0,height-2*widgetPadding)};
 }
 

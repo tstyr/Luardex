@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luardex v0 view",
-  "description": "A render result for a surface that draws views. The host also checks that ids are unique, that there are at most 64 nodes, 100 list rows and 168 grid cells, a depth of at most 6, and that values are within their ranges.",
+  "description": "A render result for a surface that draws views. The host also checks that ids are unique, that there are at most 64 nodes, 100 list rows, 168 grid cells and 4 images, a depth of at most 6, and that values are within their ranges.",
   "type": "object",
   "properties": {"view": {"$ref": "#/$defs/node"}},
   "required": ["view"],

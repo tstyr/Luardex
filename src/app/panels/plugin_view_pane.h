@@ -3,17 +3,11 @@
 // controls, so that Tab, Space, the arrow keys and screen readers work as they do elsewhere; all of them are
 // drawn by App::drawViewPart from the part and its state alone, which other surfaces can use without controls.
 #include "core/common.h"
+#include "plugins/plugin_typing.h"
 #include "plugins/plugin_view.h"
 
 namespace dx {
-struct ViewEvent {                    // What the user did with a part.
-    std::wstring id;
-    std::optional<double> number;     // slider
-    std::optional<bool> on;           // toggle
-    std::wstring item;                // list: the chosen row
-    std::optional<std::wstring> text; // field: all of it
-    bool committed{};                 // field: Enter was pressed; otherwise the typing in a live one paused
-};
+using ViewEvent=PluginPanelInput;     // What the user did with a part.
 struct ViewPartState { bool hover{},pressed{},focused{}; };
 
 struct PluginViewPane {
@@ -24,7 +18,7 @@ struct PluginViewPane {
     std::function<void(const ViewEvent&)> act;
     int scroll{};
     ViewDrafts drafts;                // Typed in its fields and not entered yet.
-    std::wstring typing;              // The live field whose text goes to the plugin once typing pauses.
+    LiveTyping live;                  // The text of a live field, until typing pauses.
     bool filling{};                   // The text of a field is being set by the app and not typed.
     bool arranging{};
     bool contrast{};                  // The gallery of the debug menu previews the high contrast drawing.

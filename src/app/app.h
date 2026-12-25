@@ -434,6 +434,7 @@ private:
         std::wstring message;                  // Shown instead of the view: loading, or why it stopped.
         std::wstring hover,pressed;            // Ids of the parts under the pointer and being pressed.
         ViewDrafts drafts;                     // Typed in its fields and not entered yet.
+        std::wstring wanted;                   // The field pressed last, until openWidgetFieldLater arrives.
         uint64_t generation{},sent{},reflected{}; // The process, the last input given it and the one drawn.
         bool moving{},sizing{};                // Being dragged while the widgets are arranged.
         POINT dragFrom{};                      // Where the drag began, on screen.
@@ -467,7 +468,8 @@ private:
     void paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client);
     static LRESULT CALLBACK deskWidgetProc(HWND,UINT,WPARAM,LPARAM);
     LRESULT deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
-    // Hands an input to the plugin. False when it is not taken; the widget then shows what the plugin drew last.
+    // Hands an input to the plugin, after the text of a live field of the widget that still waits. False when it is
+    // not taken; the widget then shows what the plugin drew last.
     bool giveDeskWidget(DeskWidget& widget,PluginPanelInput input);
     // Fields of a plugin's view (app/panels/plugin_field.cpp). The window over a field of a widget is open while the
     // user types in it; a panel has the controls in its view.
@@ -476,6 +478,9 @@ private:
         DeskWidget* widget{};                  // Its window closes this one before it goes.
         std::wstring id;
         HWND previous{};                       // The window that had the keyboard before.
+        std::wstring opened;                   // What the field held then, for Esc.
+        LiveTyping live;                       // What the plugin has not been told of a live field.
+        bool typed{};
         bool filling{};                        // The text is being set by the app and not typed.
     } widgetField;
     void openWidgetField(DeskWidget& widget,const ViewNode& node);
@@ -488,6 +493,9 @@ private:
     HWND createField(HWND parent,const ViewNode& node,int id);
     void updateField(HWND edit,const ViewNode& node);
     static std::wstring fieldText(HWND edit);
+    // Whether a field of the panel has the keyboard and this point is on a window of an input method, such as its
+    // candidates. Pressing there is part of typing.
+    bool pressedInputMethod(POINT at) const;
     RECT fieldLine(RECT face) const;
     COLORREF fieldFace(bool enabled) const;
     LRESULT fieldColors(HDC dc,HWND edit) const;
@@ -1432,8 +1440,20 @@ private:
     void drawViewGrid(HDC dc,const ViewNode& node,RECT area) const;
     void drawViewChart(HDC dc,const ViewNode& node,RECT area) const;
     void viewArtworkChanged(); // Draws the images on screen again; the plugins are not asked.
+    // The art as large as the views on screen show it, the size used last at the end. Scaling a large picture down
+    // takes too long to do for every drawing. Dropped with the art and when no view shows it.
+    struct ViewArtwork { int side; std::unique_ptr<Gdiplus::Bitmap> image; };
+    std::vector<ViewArtwork> viewArt;
+    void drawViewArtwork(HDC dc,RECT r);
+    void trimViewArtwork();
+    // Hands what the user did in a pane to its owner, after the text of a live field that still waits. The owner may
+    // show a new view, so this comes last.
+    void sendViewEvent(PluginViewPane& pane,ViewEvent event);
+    static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);
+    void updateView(PluginViewPane& pane,ViewNode root); // The same, but nothing when it looks like the one shown.
+    void fillView(PluginViewPane& pane,ViewNode root);   // Of these two: the root has the drafts already.
     void layoutViewPane(PluginViewPane& pane);
     void scrollViewPane(PluginViewPane& pane,int to);
     void revealViewControl(PluginViewPane& pane,HWND control);
@@ -1469,6 +1489,7 @@ private:
     void refreshDebugFonts();
     int listItemHeight(int id) const;
     void drawArtwork(HDC dc,RECT r);
+    static void drawArtwork(HDC dc,RECT r,Gdiplus::Bitmap& image);
     void showTool(Tool type);
     void dropTool();
     // Where a window of this kind opens, for the present scale and work area.

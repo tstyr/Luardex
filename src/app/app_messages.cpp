@@ -213,7 +213,7 @@ void App::timer(UINT_PTR id) {
             const bool menu=GetGUIThreadInfo(GetCurrentThreadId(),&gui)&&(gui.flags&GUI_INMENUMODE);
             if(now>dismissAfter&&(left||pressed)&&!menu&&!GetCapture()){
                 RECT bounds{};GetWindowRect(bar,&bounds);
-                if((left||!PtInRect(&bounds,mouse)&&!overDropdown(mouse))&&IsWindowEnabled(dropdown))
+                if((left||!PtInRect(&bounds,mouse)&&!overDropdown(mouse)&&!pressedInputMethod(mouse))&&IsWindowEnabled(dropdown))
                     setPanel(Panel::closed);
             }
         }

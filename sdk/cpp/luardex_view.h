@@ -15,7 +15,7 @@ struct Row {
 // One cell of a grid. The text may be empty; tone is as for a badge.
 struct Cell {
     std::wstring text;
-    std::wstring_view tone = {};
+    std::wstring tone = {};
     bool strong = false;
 };
 
@@ -161,19 +161,23 @@ public:
     // feature named with each, or name it in "requires".
 
     // "view-image". source: L"media.artwork", the art of what plays; a note is drawn while there is none. The host
-    // draws it and tells the plugin nothing about it. A square of size, 16 to 320. label: as with icon().
+    // draws it and tells the plugin nothing about it. A square of size, 16 to 320. label: as with icon(). At most 4 in
+    // a view.
     View& image(std::wstring_view source = wire::artworkSource, int size = wire::imageSize, std::wstring_view label = {}) {
         require(source == wire::artworkSource, "unknown image source");
         require(size >= wire::imageLow && size <= wire::imageHigh, "invalid image size");
         require(label.empty() || wire::itemText(label, wire::labelUnits), "invalid image label");
+        require(shared_->images < wire::viewImages, "too many images");
         auto node = add(L"image");
+        ++shared_->images;
         set(node, L"source", source);
         set(node, L"size", static_cast<double>(size));
         if (!label.empty()) set(node, L"label", label);
         return *this;
     }
     // "view-field". A line to type in. Input has the text once Enter is pressed, and with live also each time the
-    // typing pauses. value: what it holds; give an empty one to clear it once an entry has been taken.
+    // typing pauses. value: what it holds; an empty one clears it once an entry has been taken. What is typed and not
+    // entered stays until value changes, so to clear a live field give back the text of Input first, then an empty one.
     View& field(std::wstring_view id, std::wstring_view label, std::wstring_view value = {},
         std::wstring_view placeholder = {}, bool live = false, bool disabled = false) {
         require(wire::plainText(value, wire::fieldUnits), "invalid field value");
@@ -235,7 +239,7 @@ private:
     struct Shared {
         Json root{nullptr};
         std::set<std::wstring> ids;
-        size_t nodes{}, entries{}, cells{};
+        size_t nodes{}, entries{}, cells{}, images{};
     };
     View(std::shared_ptr<Shared> shared, List children, int depth)
         : shared_(std::move(shared)), children_(std::move(children)), depth_(depth) {}

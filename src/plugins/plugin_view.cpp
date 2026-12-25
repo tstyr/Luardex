@@ -88,7 +88,7 @@ JsonObject objectValue(const IJsonValue& value) {
 
 struct Reader {
     std::set<std::wstring> ids;
-    size_t nodes{},entries{},cells{};
+    size_t nodes{},entries{},cells{},images{};
 
     ViewNode node(const JsonObject& object,int depth) {
         if(depth>wire::viewDepth)refuse(L"the view is nested too deeply");
@@ -186,6 +186,7 @@ struct Reader {
             break;
         }
         case ViewType::image: {
+            if(++images>wire::viewImages)refuse(L"too many images");
             const auto source=textField(object,L"source",wire::labelUnits,true);
             if(source!=wire::artworkSource)refuse(L"unknown image source: "+source);
             result.value=wholeField(object,L"size",wire::imageLow,wire::imageHigh,wire::imageSize);
@@ -389,6 +390,11 @@ void keepViewDrafts(ViewNode& root,ViewDrafts& drafts,std::wstring_view typing) 
         draft.given=std::exchange(part->typed,draft.text);
         return false;
     });
+}
+
+bool refreshView(const ViewNode& shown,ViewNode& next,ViewDrafts& drafts,std::wstring_view typing) {
+    keepViewDrafts(next,drafts,typing);
+    return next!=shown;
 }
 
 const ViewPlacement* viewHit(const ViewLayout& layout,POINT point) {

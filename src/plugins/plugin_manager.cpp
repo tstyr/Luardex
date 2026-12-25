@@ -1,4 +1,5 @@
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_typing.h"
 
 namespace dx {
 namespace {
@@ -27,11 +28,6 @@ bool viewTakes(const ViewNode& view,const PluginPanelInput& input) {
         [&](const ViewEntry& entry){return entry.id==input.item;});
     default: return false;
     }
-}
-// Whether this input makes one that still waits pointless: the values a slider went through and the text of a field
-// before it was finished. A finished text is always sent.
-bool overtakes(const PluginPanelInput& input,const PluginPanelInput& waiting) {
-    return input.id==waiting.id&&((input.number&&waiting.number)||(input.text&&waiting.text&&!waiting.committed));
 }
 
 struct Owner {
@@ -295,9 +291,7 @@ uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input
             current->panel->id!=panel_->panel||!current->panel->view)return 0;
         if(!viewTakes(*current->panel->view,input))return 0;
         // A newer value takes the place of one not yet sent, at the end so that the numbers stay in order.
-        std::erase_if(inputs_,[&](const PanelInput& waiting){
-            return overtakes(input,waiting.input);
-        });
+        dropOvertaken(inputs_,input,[](const PanelInput&){return true;});
         if(inputs_.size()>=panelInputLimit)return 0;
         number=++sequence_;
         inputs_.push_back({number,std::move(input)});
@@ -338,8 +332,8 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
         const auto shown=std::find_if(current->widgets.begin(),current->widgets.end(),
             [&](const PluginWidgetState& state){return state.id==widget;});
         if(shown==current->widgets.end()||!shown->view||!viewTakes(*shown->view,input))return 0;
-        std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
-            return waiting.plugin==id&&waiting.widget==widget&&overtakes(input,waiting.input);
+        dropOvertaken(widgetInputs_,input,[&](const WidgetInput& waiting){
+            return waiting.plugin==id&&waiting.widget==widget;
         });
         if(static_cast<size_t>(std::count_if(widgetInputs_.begin(),widgetInputs_.end(),
             [&](const WidgetInput& waiting){return waiting.plugin==id;}))>=panelInputLimit)return 0;

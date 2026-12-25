@@ -1,5 +1,6 @@
 // The view a plugin describes: what the host accepts and refuses, what the SDK builds, and where parts go.
 #include "../sdk/cpp/luardex_view.h"
+#include "plugins/plugin_typing.h"
 #include "plugins/plugin_view.h"
 #include "plugins/widget_place.h"
 
@@ -162,7 +163,10 @@ void checkLaterParts() {
         !viewHit(layout, {square.left + 1, square.top + 1}), "a point on a field and on an image");
     const auto narrow = layoutPluginView(parse(column(L"{\"type\":\"image\",\"source\":\"media.artwork\",\"size\":320}")).value(), 100, sizes);
     require(narrow.height == 100, "an image is no wider than its place");
-    require(widgetRoom(200, 64) == WidgetRoom{172, 36} && widgetRoom(20, 0) == WidgetRoom{0, 0}, "the room of a widget");
+    require(widgetPartsRoom(200, 64) == WidgetRoom{172, 36} && widgetPartsRoom(20, 0) == WidgetRoom{0, 0}, "the room of a widget");
+    // Saved larger than the screen: the parts get the room of the size it is shown at.
+    const RECT fitted = keepWidgetInside({400, 300}, {10, 10, 490, 490});
+    require(widgetPartsRoom(fitted.right - fitted.left, fitted.bottom - fitted.top) == WidgetRoom{372, 272}, "a widget made to fit");
 }
 
 void checkLaterLimits() {
@@ -240,6 +244,21 @@ void checkLaterLimits() {
         thrown = true;
     }
     require(thrown && parse(std::wstring(full.result().Stringify())).has_value(), "168 cells in a view");
+
+    // Images count wherever they are nested.
+    const auto images = [&](size_t size) { return L"{\"type\":\"row\",\"children\":[" + repeated(image(L""), size) + L"]}"; };
+    require(parse(column(images(4))) && parse(column(images(2) + L"," + image(L"") + L"," + image(L""))), "4 images in a view");
+    require(!parse(column(images(5))) && !parse(column(images(4) + L"," + image(L""))), "5 images in a view");
+    luardex::View pictures;
+    pictures.row().image().image();
+    pictures.card().image().image();
+    thrown = false;
+    try {
+        pictures.column().image();
+    } catch (const std::invalid_argument&) {
+        thrown = true;
+    }
+    require(thrown && parse(std::wstring(pictures.result().Stringify())).has_value(), "the SDK stops at 4 images");
 }
 
 // A redraw by the plugin and what the user is typing.
@@ -269,11 +288,96 @@ void checkDrafts() {
     view = drawn(L"");
     keepViewDrafts(view, drafts, {});
     require(shown(view).empty() && drafts.empty(), "the plugin can clear a field that is not typed in");
+    // A live field whose text the plugin gives back: the view looks the same then, and the draft has to learn it.
+    view = drawn(L"");
+    typeInField(const_cast<ViewNode&>(*viewPart(view, L"a")), drafts, L"abc");
+    auto next = drawn(L"abc");
+    require(!refreshView(view, next, drafts, L"a") && drafts.at(L"a").given == L"abc", "the same text given back changes nothing");
+    next = drawn(L"");
+    require(refreshView(view, next, drafts, {}) && shown(next).empty() && drafts.empty(), "a live field can be cleared");
+    // One that never was given back is not cleared by the empty value it had all along.
+    view = drawn(L"");
+    typeInField(const_cast<ViewNode&>(*viewPart(view, L"a")), drafts, L"abc");
+    next = drawn(L"");
+    require(!refreshView(view, next, drafts, {}) && shown(next) == L"abc", "an unchanged empty value clears nothing");
+    // Esc puts back what was there when typing began, over an echo the plugin has given since.
+    next = drawn(L"abc");
+    keepViewDrafts(next, drafts, L"a");
+    typeInField(const_cast<ViewNode&>(*viewPart(next, L"a")), drafts, L"before");
+    require(shown(next) == L"before", "typing can be taken back");
+    next = drawn(L"before");
+    keepViewDrafts(next, drafts, {});
+    require(shown(next) == L"before" && drafts.empty(), "the plugin follows");
     drafts = {{L"gone", {L"x", L""}}};
     keepViewDrafts(view, drafts, L"gone");
     require(drafts.empty(), "a draft goes with its field");
 }
 
+void checkLiveTyping() {
+    const auto told = [](const std::vector<PluginPanelInput>& inputs) {
+        std::wstring all;
+        for (const auto& input : inputs)
+            all += input.id + (input.text ? L"=" + *input.text : std::wstring()) + (input.committed ? L"!" : L"") + L" ";
+        return all;
+    };
+    const auto entry = [](std::wstring text) {
+        PluginPanelInput input{L"a"};
+        input.text = std::move(text);
+        input.committed = true;
+        return input;
+    };
+    LiveTyping live;
+    require(!live.take() && live.field().empty() && told(live.before({L"go"})) == L"go ", "nothing waits");
+    require(!live.typed(L"a", L"ab") && !live.typed(L"a", L"abc") && live.field() == L"a", "text waits for a pause");
+    require(told(live.before({L"go"})) == L"a=abc go ", "a button pressed before the pause comes after the text");
+    require(!live.take(), "the text is sent once");
+    live.typed(L"a", L"abcd");
+    require(told(live.before(entry(L"abcd"))) == L"a=abcd! " && !live.take(), "an entry replaces its own waiting text");
+    live.typed(L"a", L"one");
+    const auto other = live.typed(L"b", L"two");
+    require(other && told({*other}) == L"a=one " && told({live.take().value()}) == L"b=two ", "another field sends the first one");
+    live.typed(L"a", L"");
+    const auto last = live.take();
+    require(last && last->text == L"" && !last->committed, "an emptied field is told as it closes");
+    live.typed(L"a", L"x");
+    live.drop();
+    require(!live.take(), "text taken back is not sent");
+
+    // The same order in the queue of what the process has not been sent yet.
+    struct Waiting { PluginPanelInput input; bool here = true; };
+    std::vector<Waiting> queue;
+    const auto put = [&](PluginPanelInput input) {
+        dropOvertaken(queue, input, [](const Waiting& each) { return each.here; });
+        queue.push_back({std::move(input)});
+    };
+    const auto text = [](std::wstring value) {
+        PluginPanelInput input{L"a"};
+        input.text = std::move(value);
+        return input;
+    };
+    const auto queued = [&] {
+        std::vector<PluginPanelInput> inputs;
+        for (const auto& each : queue) inputs.push_back(each.input);
+        return told(inputs);
+    };
+    put(text(L"x"));
+    put(text(L"xy"));
+    put({L"go"});
+    put(text(L"xyz"));
+    put(text(L"new"));
+    require(queued() == L"a=xy go a=new ", "text before a button stays before it");
+    put(entry(L"done"));
+    put(text(L"next"));
+    require(queued() == L"a=xy go a=done! a=next ", "an entry is kept");
+    queue.assign(1, {text(L"x"), false});
+    put(text(L"y"));
+    require(queued() == L"a=x a=y ", "another surface is left alone");
+    queue.clear();
+    put({L"s", 1.0});
+    put({L"go"});
+    put({L"s", 2.0});
+    require(queued() == L"go s ", "a slider keeps its last value only");
+}
 void checkRefusals() {
     const wchar_t* parts[] = {
         L"1", L"null", L"[]", L"{}", L"{\"type\":1}", L"{\"type\":\"window\"}",
@@ -523,6 +627,7 @@ int main() {
     checkLaterParts();
     checkLaterLimits();
     checkDrafts();
+    checkLiveTyping();
     checkLayout();
     checkSliderSteps();
     checkDamaged();

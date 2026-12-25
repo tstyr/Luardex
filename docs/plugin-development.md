@@ -200,6 +200,8 @@ plugin.input = [&](const luardex::Input& input) {
 };
 ```
 
+`live` を付けた欄では、受け取った `input.text` を次のビューの `value` に返してください。そうしておくと、消すボタンなどで `value` を空にしたときに、書きかけも消えます。`image` は 1 つのビューに 4 個までです。
+
 SDK 0.10 で加えた部品（`image`、`field`、`grid`、`chart`）は、対応しない本体ではビュー全体が拒否されます。上のように `host.has` で確かめるか、`requires` に `view-field` などの機能名を書いてください。
 
 `panelState` は、開いている間だけ必要な処理（値の監視など）の開始と停止に使います。`input` はすぐに返し、時間のかかる処理は別のスレッドで行います。

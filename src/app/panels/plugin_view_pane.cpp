@@ -163,18 +163,50 @@ void App::drawViewChart(HDC dc,const ViewNode& node,RECT area) const {
     graphics.DrawLines(&pen,line.data(),static_cast<int>(line.size()));
 }
 
+void App::drawViewArtwork(HDC dc,RECT r) {
+    const int side=static_cast<int>(width(r));
+    if(!art||side<=0||!RectVisible(dc,&r))return;
+    auto found=std::find_if(viewArt.begin(),viewArt.end(),[&](const ViewArtwork& each){return each.side==side;});
+    if(found==viewArt.end()){
+        auto image=std::make_unique<Gdiplus::Bitmap>(side,side,PixelFormat32bppPARGB);
+        const int wide=static_cast<int>(art->GetWidth()),high=static_cast<int>(art->GetHeight()),square=std::min(wide,high);
+        Gdiplus::Graphics graphics(image.get());
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+        Gdiplus::ImageAttributes attributes;
+        attributes.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+        if(!square||graphics.DrawImage(art.get(),Gdiplus::Rect(0,0,side,side),(wide-square)/2,(high-square)/2,square,square,
+            Gdiplus::UnitPixel,&attributes)!=Gdiplus::Ok){drawArtwork(dc,r);return;}
+        constexpr size_t kept=4;
+        if(viewArt.size()>=kept)viewArt.erase(viewArt.begin());
+        viewArt.push_back({side,std::move(image)});
+    }else std::rotate(found,found+1,viewArt.end());
+    drawArtwork(dc,r,*viewArt.back().image);
+}
+
+void App::trimViewArtwork() {
+    if(viewArt.empty())return;
+    const auto shows=[](const ViewLayout& layout){
+        return std::any_of(layout.parts.begin(),layout.parts.end(),
+            [](const ViewPlacement& part){return part.node->type==ViewType::image;});
+    };
+    for(const auto* pane:{&pluginPane,&debugViewPane})if(pane->window&&shows(pane->layout))return;
+    for(const auto& widget:deskWidgets)
+        if(widget->window&&IsWindowVisible(widget->window)&&shows(widget->layout))return;
+    viewArt.clear();
+}
+
 void App::viewArtworkChanged() {
+    viewArt.clear();
     for(const auto* pane:{&pluginPane,&debugViewPane})
         for(size_t i=0;pane->window&&i<pane->controls.size();++i)
             if(pane->controls[i]&&pane->layout.parts[i].node->type==ViewType::image)
                 InvalidateRect(pane->controls[i],nullptr,FALSE);
+    // All of a widget: where its parts are in pixels depends on the display it is on.
     for(const auto& widget:deskWidgets)
-        for(const auto& part:widget->layout.parts){
-            if(!widget->window||part.node->type!=ViewType::image)continue;
-            RECT box=part.box;
-            OffsetRect(&box,p(widgetPadding),p(widgetPadding));
-            InvalidateRect(widget->window,&box,FALSE);
-        }
+        if(widget->window&&std::any_of(widget->layout.parts.begin(),widget->layout.parts.end(),
+            [](const ViewPlacement& part){return part.node->type==ViewType::image;}))
+            InvalidateRect(widget->window,nullptr,FALSE);
 }
 
 void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& state) {
@@ -263,7 +295,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     case ViewType::list: // The label above the rows; the rows belong to the list box.
         ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
     case ViewType::image: {
-        if(art){drawArtwork(dc,r);break;}
+        if(art){drawViewArtwork(dc,r);break;}
         const int side=static_cast<int>(width(r)),mark=side*2/5;
         ui::card(dc,r,std::max(1,MulDiv(side,23,200)),c.raised,highContrast()?c.line:CLR_INVALID); // Rounded as the art is.
         ui::icon(dc,Glyph::music,symbolAt(r.left+(side-mark)/2,r.top+(side-mark)/2,mark),c.accent);
@@ -354,8 +386,23 @@ void fillList(HWND list,const ViewNode& node,int top) {
 }
 }
 
+std::wstring App::typedField(const PluginViewPane& pane) {
+    const HWND focus=GetFocus();
+    for(size_t i=0;focus&&i<pane.controls.size();++i)
+        if(pane.controls[i]==focus&&pane.layout.parts[i].node->type==ViewType::field)return pane.layout.parts[i].node->id;
+    return {};
+}
+
 void App::showView(PluginViewPane& pane,ViewNode root) {
     if(!pane.window)return;
+    refreshView(pane.root,root,pane.drafts,typedField(pane));
+    fillView(pane,std::move(root));
+}
+void App::updateView(PluginViewPane& pane,ViewNode root) {
+    if(pane.window&&refreshView(pane.root,root,pane.drafts,typedField(pane)))fillView(pane,std::move(root));
+}
+
+void App::fillView(PluginViewPane& pane,ViewNode root) {
     // Controls are kept by their part's type and id, so that a part added or removed elsewhere in the view
     // does not take the focus, a drag or a list's scroll position with it.
     struct Previous { ViewType type; std::wstring id,selected; HWND control; std::vector<ViewEntry> entries; double value; };
@@ -367,19 +414,9 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         }
     const HWND focus=GetFocus(),capture=GetCapture();
     const bool focusInside=focus&&GetParent(focus)==pane.window;
-    // The field being typed in keeps its text whatever the plugin puts there, also while an input method composes.
-    std::wstring typing;
-    for(size_t i=0;i<pane.controls.size();++i){
-        if(!pane.controls[i]||pane.controls[i]!=focus)continue;
-        const auto& node=*pane.layout.parts[i].node;
-        if(node.type!=ViewType::field)continue;
-        typing=node.id;
-        if(composingLauncherText(focus))pane.drafts.try_emplace(node.id,ViewDraft{node.typed,node.typed});
-    }
     pane.layout={};
     pane.controls.clear();
     pane.root=std::move(root);
-    keepViewDrafts(pane.root,pane.drafts,typing);
     const auto sizes=viewMetrics();
     pane.layout=layoutPluginView(pane.root,1,sizes); // For the parts; layoutViewPane() gives them places.
     pane.controls.assign(pane.layout.parts.size(),nullptr);
@@ -421,7 +458,8 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
         if(node.type==ViewType::field){
             if(!made){
                 updateField(control,node);
-                if(fieldText(control)!=node.typed){ // Setting it moves the caret.
+                // Setting it moves the caret, and would end a composition.
+                if(fieldText(control)!=node.typed&&!composingLauncherText(control)){
                     pane.filling=true;
                     SetWindowTextW(control,node.typed.c_str());
                     pane.filling=false;
@@ -452,6 +490,13 @@ void App::showView(PluginViewPane& pane,ViewNode root) {
     for(const auto& fill:lists)fillList(pane.controls[fill.part],*pane.layout.parts[fill.part].node,fill.top);
     // A focused part that is gone or disabled would leave the keyboard with nowhere to go.
     if(focusInside&&(!IsWindow(focus)||!IsWindowEnabled(focus)))SetFocus(pane.window);
+    trimViewArtwork();
+}
+
+void App::sendViewEvent(PluginViewPane& pane,ViewEvent event) {
+    KillTimer(pane.window,typingTimer);
+    for(const auto& each:pane.live.before(std::move(event)))
+        if(const auto act=pane.act)act(each);
 }
 
 void App::layoutViewPane(PluginViewPane& pane) {
@@ -544,8 +589,8 @@ bool App::viewPaneKey(PluginViewPane& pane,const MSG& msg) {
         event.text=node.typed=fieldText(msg.hwnd);
         event.committed=true;
         pane.drafts.erase(node.id);
-        if(pane.typing==node.id){KillTimer(pane.window,typingTimer);pane.typing.clear();}
-        if(const auto act=pane.act)act(event); // Last: it may show a new view.
+        SendMessageW(msg.hwnd,EM_SETSEL,0,-1); // What is typed next takes its place, also before the plugin answers.
+        sendViewEvent(pane,std::move(event));
     }
     return true;
 }
@@ -561,7 +606,8 @@ LRESULT CALLBACK App::viewPaneProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         RemovePropW(hwnd,ui::surfaceWheelControl);
         if(pane){
             pane->window=nullptr;pane->controls.clear();pane->layout={};pane->scroll=0;
-            pane->drafts.clear();pane->typing.clear();
+            pane->drafts.clear();pane->live.drop();
+            if(self)self->trimViewArtwork();
         }
     }
     return self&&pane?self->viewPaneMessage(*pane,hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
@@ -620,19 +666,7 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         for(size_t i=0;i<pane.controls.size();++i)if(pane.controls[i]==control)return static_cast<int>(i);
         return -1;
     };
-    const auto emit=[&](ViewEvent event){
-        // The receiver may show a new view, which changes the pane; so this comes last.
-        if(const auto act=pane.act)act(event);
-    };
-    // The text of the live field typed in last.
-    const auto emitTyped=[&]{
-        KillTimer(hwnd,typingTimer);
-        const auto* part=viewPart(pane.root,std::exchange(pane.typing,{}));
-        if(!part||part->type!=ViewType::field||!part->live||part->disabled)return;
-        ViewEvent event{part->id};
-        event.text=part->typed;
-        emit(std::move(event));
-    };
+    const auto emit=[&](ViewEvent event){sendViewEvent(pane,std::move(event));}; // Last, as it may show a new view.
     switch(msg){
     case WM_GETOBJECT:return answerAutomation(hwnd,w,l).value_or(0);
     case WM_ERASEBKGND:return 1;
@@ -713,10 +747,10 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
     }
     case WM_TIMER:{
         if(w!=typingTimer)break;
-        for(size_t i=0;i<pane.controls.size();++i) // Asked again until the composition ends.
-            if(pane.controls[i]&&pane.layout.parts[i].node->type==ViewType::field&&
-                pane.layout.parts[i].node->id==pane.typing&&composingLauncherText(pane.controls[i]))return 0;
-        emitTyped();
+        // Asked again until the composition ends.
+        if(!pane.live.field().empty()&&typedField(pane)==pane.live.field()&&composingLauncherText(GetFocus()))return 0;
+        KillTimer(hwnd,typingTimer);
+        if(auto text=pane.live.take())emit(std::move(*text));
         return 0;
     }
     case WM_LBUTTONDOWN:{ // Beside the text of a field.
@@ -741,10 +775,9 @@ LRESULT App::viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LP
         if(node.type==ViewType::field&&HIWORD(w)==EN_CHANGE&&!pane.filling){
             typeInField(node,pane.drafts,fieldText(reinterpret_cast<HWND>(l)));
             if(!node.live)return 0;
-            const auto id=node.id;
-            if(!pane.typing.empty()&&pane.typing!=id)emitTyped(); // The one before does not wait for this one.
-            pane.typing=id;
             SetTimer(hwnd,typingTimer,fieldPause,nullptr);
+            if(const auto other=pane.live.typed(node.id,node.typed))
+                if(const auto act=pane.act)act(*other); // Last, as above.
             return 0;
         }
         if((node.type==ViewType::button||node.type==ViewType::toggle)&&buttonPressed(HIWORD(w))){
