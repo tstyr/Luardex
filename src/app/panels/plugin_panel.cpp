@@ -87,6 +87,7 @@ ViewNode App::pluginPanelRoot() const {
         auto* part=editablePart(root,id);
         if(!part||part->type!=held.type)continue;
         if(held.type==ViewType::toggle)part->on=held.on;
+        else if(held.type==ViewType::field)part->typed=held.text;
         else if(held.type==ViewType::slider)part->value=std::clamp(held.number,part->minimum,part->maximum);
         else if(held.type==ViewType::list&&std::any_of(part->entries.begin(),part->entries.end(),
             [&](const ViewEntry& entry){return entry.id==held.item;}))part->selected=held.item;
@@ -120,13 +121,17 @@ void App::pluginPanelInput(const ViewEvent& event) {
     const auto* part=viewPart(pluginPane.root,event.id);
     if(!part)return;
     const auto type=part->type;
-    const auto number=plugins->panelInput(pluginPanel.plugin,{event.id,event.number,event.on,event.item});
+    const auto number=plugins->panelInput(pluginPanel.plugin,event);
     if(!number){
+        // An entry that was not taken stays in its field, to be entered again.
+        if(const auto* given=viewPart(*pluginPanel.view,event.id);given&&event.committed)
+            pluginPane.drafts[event.id]={*event.text,given->typed};
         showView(pluginPane,pluginPanelRoot()); // Not taken: show what the plugin last said again.
         return;
     }
+    if(event.text&&!event.committed)return; // The pane keeps what is still being typed.
     if(type!=ViewType::button)pluginPanel.held[event.id]={number,type,event.number.value_or(0),
-        event.on.value_or(false),event.item};
+        event.on.value_or(false),event.item,event.text.value_or(std::wstring{})};
 }
 
 // Called whenever the manager's status changed.
@@ -161,12 +166,8 @@ void App::updatePluginPanel() {
         layoutDropdown();
         InvalidateRect(dropdown,nullptr,FALSE);
     }else if(pluginPanel.view){
-        ViewNode next=pluginPanelRoot();
-        if(next!=pluginPane.root){
-            showView(pluginPane,std::move(next));
-            // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
-            if(pluginPanelSize().cy!=before.cy)layoutDropdown();
-        }
+        // The height follows the view. Laying out the dropdown repaints all of it, so only when it moved.
+        if(updateView(pluginPane,pluginPanelRoot())&&pluginPanelSize().cy!=before.cy)layoutDropdown();
     }else InvalidateRect(dropdown,nullptr,FALSE);
 }
 

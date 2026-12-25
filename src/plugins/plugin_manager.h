@@ -32,13 +32,14 @@ struct PluginQuickAction {
 struct PluginWidgetRequest {
     std::wstring plugin,widget;
     std::vector<PluginValue> values; // Its settings, in the order the manifest declares them.
+    std::optional<WidgetRoom> room;  // The space for its parts. A change asks the plugin to draw it again.
     bool operator==(const PluginWidgetRequest&) const=default;
 };
 // A widget of a plugin while it is on screen.
 struct PluginWidgetState {
     std::wstring id;
     std::shared_ptr<const ViewNode> view; // Null until the plugin has answered.
-    uint64_t inputs{};                    // The number of the last input this view reflects.
+    uint64_t inputs{};                    // The number of the last input this view reflects; 0 again once it left the screen.
     bool operator==(const PluginWidgetState&) const=default;
 };
 // The panel of a plugin while it is open.
@@ -136,7 +137,8 @@ public:
     void openPanel(std::wstring id,std::wstring panel);
     void closePanel();
     // A part of the shown panel was used. Returns a number that PluginPanelState::inputs reaches once a view
-    // reflects it, or 0 if the view does not take this input. Only the newest waiting value of a slider is sent.
+    // reflects it, or 0 if the view does not take this input. Only the newest waiting value of a slider is sent,
+    // and only the newest waiting text of a field that is being typed in.
     uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
     // The widgets on screen now, at most pluginWidgetsShown; pass none of those that are covered or the
     // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used.

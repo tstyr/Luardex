@@ -11,7 +11,11 @@
   ],
   "requires": [
     "panel",
-    "native-ui"
+    "native-ui",
+    "view-image",
+    "view-field",
+    "view-grid",
+    "view-chart"
   ],
   "permissions": []
 }

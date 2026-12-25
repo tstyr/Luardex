@@ -463,13 +463,20 @@ std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
     params.SetNamedValue(L"panel",JsonValue::CreateStringValue(winrt::hstring(panel)));
     return renderView(params,L"panel");
 }
-std::optional<ViewNode> PluginProcess::renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values) {
+std::optional<ViewNode> PluginProcess::renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values,
+    std::optional<WidgetRoom> room) {
     const auto* declared=manifest_.widget(widget);
     if(!declared)return std::nullopt;
     JsonObject params;
     params.SetNamedValue(L"target",JsonValue::CreateStringValue(L"widget"));
     params.SetNamedValue(L"widget",JsonValue::CreateStringValue(winrt::hstring(widget)));
     if(declared->settings)params.SetNamedValue(L"settings",pluginSettingsData(*declared->settings,values));
+    if(room&&std::find(host_.features.begin(),host_.features.end(),L"widget-size")!=host_.features.end()){
+        JsonObject size;
+        size.SetNamedValue(L"width",JsonValue::CreateNumberValue(room->width));
+        size.SetNamedValue(L"height",JsonValue::CreateNumberValue(room->height));
+        params.SetNamedValue(L"size",size);
+    }
     return renderView(params,L"widget");
 }
 std::optional<ViewNode> PluginProcess::renderView(const JsonObject& params,const wchar_t* what) {
@@ -495,6 +502,10 @@ bool PluginProcess::sendInput(const wchar_t* target,std::wstring_view name,const
     if(input.number)params.SetNamedValue(L"value",JsonValue::CreateNumberValue(*input.number));
     if(input.on)params.SetNamedValue(L"value",JsonValue::CreateBooleanValue(*input.on));
     if(!input.item.empty())params.SetNamedValue(L"item",JsonValue::CreateStringValue(winrt::hstring(input.item)));
+    if(input.text){
+        params.SetNamedValue(L"text",JsonValue::CreateStringValue(winrt::hstring(*input.text)));
+        params.SetNamedValue(L"committed",JsonValue::CreateBooleanValue(input.committed));
+    }
     return send(pluginNotification(L"action",params));
 }
 bool PluginProcess::sendPanelState(std::wstring_view panel,bool open) {

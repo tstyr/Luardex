@@ -39,13 +39,18 @@ WidgetDisplay widgetDisplay(const std::wstring& path,const RECT& primaryWork) {
 namespace {
 constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
 constexpr wchar_t deskWidgetProp[]=L"DesktopExtension.DeskWidget";
-constexpr int widgetPadding=14,widgetRadius=ui::widgetRadius; // DIP.
+constexpr int widgetRadius=ui::widgetRadius; // DIP, as widgetPadding.
 
 // sliderTrack() answers inside a control; a widget paints its slider where it is.
 RECT sliderLine(RECT area,int pad,int line) {
     RECT track=sliderTrack({0,0,static_cast<LONG>(width(area)),static_cast<LONG>(height(area))},pad,line);
     OffsetRect(&track,area.left,area.top);
     return track;
+}
+
+// Where a widget is shown on its display, in DIP of the display's scale: one saved for a larger screen is made to fit.
+RECT shownSpot(const RECT& work,UINT scale,const PluginWidgetPlacement& placed) {
+    return keepWidgetInside(widgetRoom(work,scale),{placed.x,placed.y,placed.x+placed.width,placed.y+placed.height});
 }
 
 // Null unless exactly one installed plugin has this id and declares this widget.
@@ -67,7 +72,7 @@ std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
         {&App::heading,typeStyle(3).size},{&App::hero,typeStyle(4).size},{&App::plainHeading,typeStyle(3).size},
         {&App::headline,ui::type::headline.size},{&App::batteryFont,10},
         {&App::weatherTemperatureFont,typeStyle(5).size},{&App::mono,typeStyle(6).size},
-        {&App::pluginIconFont,17}});
+        {&App::pluginIconFont,17},{&App::editFont,typeStyle(1).size}});
     static_assert(std::tuple_size_v<decltype(table)> ==DeskFonts::count,"Every slot needs a font and a size");
     return table;
 }
@@ -90,7 +95,9 @@ const App::DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
         if(!(this->*table[i].font))continue;
         LOGFONTW wanted=from[i];
         wanted.lfHeight=-dip(table[i].size,scale);
-        made->fonts[i]=CreateFontIndirectW(&wanted);
+        // How the text of an EDIT control is smoothed depends on its size, too.
+        made->fonts[i]=table[i].font==&App::editFont?
+            ui::createInputFont(from[i].lfFaceName,dip(table[i].size,scale),from[i].lfWeight):CreateFontIndirectW(&wanted);
         complete=complete&&made->fonts[i];
     }
     if(!complete)log(L"Widget fonts for another scale unavailable; the primary ones are used");
@@ -138,10 +145,12 @@ void App::replaceDeskWidgets(HWND window) {
 }
 
 void App::closeDeskWidgets() {
+    closeWidgetField();
     if(widgetToolbar)DestroyWindow(std::exchange(widgetToolbar,nullptr));
     closeWidgetArrangeParts();
     for(const auto& widget:deskWidgets)if(widget->window)DestroyWindow(widget->window);
     deskWidgets.clear();
+    viewArt.clear();
     deskFonts.clear();
 }
 
@@ -155,6 +164,7 @@ void App::syncDeskWidgets() {
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
+    if(none||full||widgetToolbar)closeWidgetField();
     if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<PluginWidgetRequest> requests;
     std::vector<std::unique_ptr<DeskWidget>> next;
@@ -179,7 +189,12 @@ void App::syncDeskWidgets() {
                 if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
                 values=pluginValuesFrom(*declared->settings,stored);
             }
-            if(!full)requests.push_back({placed.plugin,placed.widget,std::move(values)});
+            if(!full){
+                // The saved place and not the one being tried out: a drag asks the plugin for nothing.
+                const auto display=widgetDisplay(placed.monitor,screen.rcWork);
+                const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
+                requests.push_back({placed.plugin,placed.widget,std::move(values),widgetPartsRoom(width(spot),height(spot))});
+            }
             const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
                 return widget&&widget->plugin==placed.plugin&&widget->widget==placed.widget;
             });
@@ -187,6 +202,8 @@ void App::syncDeskWidgets() {
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
             widget->name=declared->name;
+            // Its inputs are counted from the start when it is asked for again, and those still waiting are dropped.
+            if(full)widget->sent=widget->reflected=0;
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
         }
@@ -200,6 +217,8 @@ void App::syncDeskWidgets() {
     if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
     if(plugins)plugins->setWidgets(std::move(requests));
     updateDeskWidgets();
+    placeWidgetField(); // Its widget may have moved, or the fonts changed.
+    trimViewArtwork();
 }
 
 void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner) {
@@ -212,8 +231,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     // Without its display the widget is shown on the primary one; what is saved stays as it is.
     const auto display=widgetDisplay(placed.monitor,screen.rcWork);
     const UINT scale=std::max(1u,deskScale(display.dpi));
-    const RECT spot=keepWidgetInside(widgetRoom(display.work,scale),
-        {placed.x,placed.y,placed.x+placed.width,placed.y+placed.height});
+    const RECT spot=shownSpot(display.work,scale,placed);
     const RECT box=widgetPixels(display.work,spot,scale);
     const bool rescaled=widget.dpi!=display.dpi;
     widget.dpi=display.dpi;
@@ -295,6 +313,7 @@ void App::updateDeskWidgets() {
             if(dragged&&dragged->type==ViewType::slider)kept=dragged->value;
             widget->shown=view;
             widget->view=*view;
+            keepViewDrafts(widget->view,widget->drafts,widgetField.widget==widget.get()?widgetField.id:std::wstring{});
             widget->message.clear();
             if(kept)if(auto* part=const_cast<ViewNode*>(viewPart(widget->view,widget->pressed));
                 part&&part->type==ViewType::slider)part->value=std::clamp(*kept,part->minimum,part->maximum);
@@ -313,7 +332,29 @@ void App::updateDeskWidgets() {
         const auto wanted=usable?style&~static_cast<LONG_PTR>(WS_EX_TRANSPARENT):style|WS_EX_TRANSPARENT;
         if(wanted!=style)SetWindowLongPtrW(widget->window,GWL_EXSTYLE,wanted);
         if(changed)InvalidateRect(widget->window,nullptr,FALSE);
+        if(changed&&widgetField.widget==widget.get())placeWidgetField();
     }
+    trimViewArtwork();
+}
+
+bool App::giveDeskWidget(DeskWidget& widget,PluginPanelInput input) {
+    std::vector<PluginPanelInput> inputs;
+    if(widgetField.widget==&widget)inputs=widgetField.live.before(std::move(input));
+    else inputs.push_back(std::move(input));
+    bool taken=false;
+    for(auto& each:inputs){
+        const auto number=plugins?plugins->widgetInput(widget.plugin,widget.widget,std::move(each)):0;
+        if(number)widget.sent=number;
+        taken=number!=0; // Of the last one, which is what was asked for.
+    }
+    if(taken)return true;
+    if(widget.shown){
+        widget.view=*widget.shown;
+        keepViewDrafts(widget.view,widget.drafts,widgetField.widget==&widget?widgetField.id:std::wstring{});
+        layoutDeskWidget(widget);
+        if(widget.window)InvalidateRect(widget.window,nullptr,FALSE);
+    }
+    return false;
 }
 
 void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
@@ -369,7 +410,10 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_NCDESTROY){
         RemovePropW(hwnd,deskWidgetProp);
         // Explorer takes the windows it owns with it.
-        if(widget&&widget->window==hwnd){widget->window=nullptr;widget->shown.reset();widget->layout={};}
+        if(widget&&widget->window==hwnd){
+            widget->window=nullptr;widget->shown.reset();widget->layout={};
+            if(self&&self->widgetField.widget==widget)self->closeWidgetField();
+        }
     }
     // A display added, removed or given another scale; display() only reaches the widgets when the desktop as a
     // whole changes its size. Moving a widget to another scale reports that scale too: it was placed for it.
@@ -394,15 +438,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return nullptr;
     };
     // Last in whatever calls it: a refused input puts the view back, so parts of the old one are gone.
-    const auto send=[&](PluginPanelInput input){
-        if(const auto number=plugins?plugins->widgetInput(widget.plugin,widget.widget,std::move(input)):0){
-            widget.sent=number;
-        }else if(widget.shown){
-            widget.view=*widget.shown;
-            layoutDeskWidget(widget);
-            InvalidateRect(hwnd,nullptr,FALSE);
-        }
-    };
+    const auto send=[&](PluginPanelInput input){giveDeskWidget(widget,std::move(input));};
     // The layout hands out const parts; the widget owns the view they are in and records the user's input there.
     const auto slide=[&](const ViewPlacement& placement){
         auto& node=const_cast<ViewNode&>(*placement.node);
@@ -444,20 +480,22 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return 0;
     case WM_LBUTTONDOWN:{
         const auto* under=viewHit(widget.layout,at);
+        if(!under&&!widgetField.window)return 0;
+        SetCapture(hwnd); // Beside the parts, too: an open field closes once it is lost.
         if(!under)return 0;
         widget.pressed=under->node->id;
-        SetCapture(hwnd);
         if(under->node->type==ViewType::slider)slide(*under);
         InvalidateRect(hwnd,nullptr,FALSE);
         return 0;
     }
     case WM_LBUTTONUP:{
         const auto pressed=std::exchange(widget.pressed,{});
-        if(GetCapture()==hwnd)ReleaseCapture();
+        if(GetCapture()==hwnd)ReleaseCapture(); // Asks an open field to close, before another one is asked to open.
         const auto* under=viewHit(widget.layout,at);
         if(under&&!pressed.empty()&&under->node->id==pressed){
             auto& node=const_cast<ViewNode&>(*under->node);
             if(node.type==ViewType::button)send({node.id});
+            else if(node.type==ViewType::field){widget.wanted=node.id;PostMessageW(hwnd,openWidgetFieldLater,0,0);}
             else if(node.type==ViewType::toggle){ node.on=!node.on; send({node.id,{},node.on}); }
             else if(node.type==ViewType::list){
                 const auto sizes=viewMetrics();
@@ -473,8 +511,16 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return 0;
     }
     case WM_CAPTURECHANGED:
+        // A widget does not become active, which would close the field. Not before the press is over: closing changes
+        // the active window, and that would take the capture away. Posted, so that the press is handled first.
+        if(widgetField.window)PostMessageW(widgetField.window,WM_CLOSE,0,0);
         if(!widget.pressed.empty()){widget.pressed.clear();InvalidateRect(hwnd,nullptr,FALSE);}
         return 0;
+    case openWidgetFieldLater:{
+        const auto* node=viewPart(widget.view,std::exchange(widget.wanted,{}));
+        if(node&&node->type==ViewType::field&&!node->disabled&&!widgetToolbar&&!full)openWidgetField(widget,*node);
+        return 0;
+    }
     }
     return DefWindowProcW(hwnd,msg,w,l);
 }

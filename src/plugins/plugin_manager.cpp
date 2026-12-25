@@ -1,4 +1,5 @@
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_typing.h"
 
 namespace dx {
 namespace {
@@ -14,6 +15,9 @@ constexpr DWORD sampleMs=1000;
 bool viewTakes(const ViewNode& view,const PluginPanelInput& input) {
     const auto* part=viewPart(view,input.id);
     if(!part||part->disabled)return false;
+    if(part->type==ViewType::field)return input.text&&!input.number&&!input.on&&input.item.empty()&&
+        (input.committed||part->live)&&luardex::wire::plainText(*input.text,luardex::wire::fieldUnits);
+    if(input.text||input.committed)return false;
     const bool plain=!input.number&&!input.on&&input.item.empty();
     switch(part->type){
     case ViewType::button: return plain;
@@ -290,9 +294,7 @@ uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input
             current->panel->id!=panel_->panel||!current->panel->view)return 0;
         if(!viewTakes(*current->panel->view,input))return 0;
         // A newer value takes the place of one not yet sent, at the end so that the numbers stay in order.
-        if(input.number)std::erase_if(inputs_,[&](const PanelInput& waiting){
-            return waiting.input.number&&waiting.input.id==input.id;
-        });
+        dropOvertaken(inputs_,input,[](const PanelInput&){return true;});
         if(inputs_.size()>=panelInputLimit)return 0;
         number=++sequence_;
         inputs_.push_back({number,std::move(input)});
@@ -333,8 +335,8 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
         const auto shown=std::find_if(current->widgets.begin(),current->widgets.end(),
             [&](const PluginWidgetState& state){return state.id==widget;});
         if(shown==current->widgets.end()||!shown->view||!viewTakes(*shown->view,input))return 0;
-        if(input.number)std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
-            return waiting.plugin==id&&waiting.widget==widget&&waiting.input.number&&waiting.input.id==input.id;
+        dropOvertaken(widgetInputs_,input,[&](const WidgetInput& waiting){
+            return waiting.plugin==id&&waiting.widget==widget;
         });
         if(static_cast<size_t>(std::count_if(widgetInputs_.begin(),widgetInputs_.end(),
             [&](const WidgetInput& waiting){return waiting.plugin==id;}))>=panelInputLimit)return 0;
@@ -843,6 +845,7 @@ void PluginManager::run() {
                             struct ShownWidget {
                                 std::wstring id;
                                 std::vector<PluginValue> values;
+                                std::optional<WidgetRoom> room;
                                 std::shared_ptr<const ViewNode> view;
                                 uint64_t delivered{},reflected{};
                                 ULONGLONG rendered{};
@@ -985,11 +988,12 @@ void PluginManager::run() {
                                             [&](const ShownWidget& widget){return widget.id==request.widget;});
                                         if(old==widgets.end()){
                                             process.sendWidgetState(request.widget,true);
-                                            next.push_back({std::move(request.widget),std::move(request.values)});
+                                            next.push_back({std::move(request.widget),std::move(request.values),request.room});
                                             continue;
                                         }
-                                        if(old->values!=request.values){
+                                        if(old->values!=request.values||old->room!=request.room){
                                             old->values=std::move(request.values);
+                                            old->room=request.room;
                                             old->stale=true;
                                         }
                                         next.push_back(std::move(*old));
@@ -1023,7 +1027,7 @@ void PluginManager::run() {
                                         widget.rendered=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
-                                        auto view=process.renderWidget(widget.id,widget.values);
+                                        auto view=process.renderWidget(widget.id,widget.values,widget.room);
                                         if(!view||slot.cancel.stop_requested()){failed=true;break;}
                                         if(!widget.view||*widget.view!=*view)
                                             widget.view=std::make_shared<const ViewNode>(std::move(*view));
