@@ -122,25 +122,22 @@ HttpResult WinHttpTransport::get(const HttpRequest& input, const HttpSink& sink,
         if (total > input.limit) { result.failure = HttpFailure::tooLarge; return result; }
         std::vector<char> chunk(64 * 1024);
         unsigned long long received = 0;
+        // A read that fails. One that was still waiting when the transfer was given up counts as cancelled.
+        const auto broken = [&] {
+            result.failure = failureOf(GetLastError());
+            if (result.failure == HttpFailure::offline) result.failure = HttpFailure::truncated;
+            if (cancelled(cancel)) result.failure = HttpFailure::cancelled;
+            return result;
+        };
         for (;;) {
             if (cancelled(cancel)) { result.failure = HttpFailure::cancelled; return result; }
-            DWORD read{}, wanted = static_cast<DWORD>(chunk.size());
-            if (options_.readAsItArrives) {
-                // Asking for no more than is there keeps the read from waiting to fill the buffer.
-                DWORD available{};
-                if (!WinHttpQueryDataAvailable(request.value, &available)) {
-                    result.failure = failureOf(GetLastError());
-                    if (result.failure == HttpFailure::offline) result.failure = HttpFailure::truncated;
-                    return result;
-                }
-                if (!available) break;
-                if (available < wanted) wanted = available;
-            }
-            if (!WinHttpReadData(request.value, chunk.data(), wanted, &read)) {
-                result.failure = failureOf(GetLastError());
-                if (result.failure == HttpFailure::offline) result.failure = HttpFailure::truncated;
-                return result;
-            }
+            // Asking for no more than is there keeps a read from waiting to fill the buffer, so that a cancel, or
+            // a limit kept by the sink, is looked at while a slow body comes.
+            DWORD available{}, read{};
+            if (!WinHttpQueryDataAvailable(request.value, &available)) return broken();
+            if (!available) break;
+            const DWORD wanted = std::min(available, static_cast<DWORD>(chunk.size()));
+            if (!WinHttpReadData(request.value, chunk.data(), wanted, &read)) return broken();
             if (!read) break;
             received += read;
             if (received > input.limit) { result.failure = HttpFailure::tooLarge; return result; }

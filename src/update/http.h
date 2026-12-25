@@ -34,9 +34,6 @@ struct HttpOptions {
         L"release-assets.githubusercontent.com"};
     bool loopbackHttp{}; // For tests only: plain http to 127.0.0.1.
     int connectTimeout{10000}, receiveTimeout{15000};
-    // Hand each piece to the sink when it comes, instead of when 64 KiB of it have come. For a caller that
-    // ends a transfer from the sink, as for a limit on the whole time.
-    bool readAsItArrives{};
 };
 class WinHttpTransport : public Transport {
 public:

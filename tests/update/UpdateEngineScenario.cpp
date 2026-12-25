@@ -850,6 +850,21 @@ void startingFromTheRoot() {
 }
 }
 
+// The package comes in many small pieces; what the application is told stays at a few reports a second.
+void progressReports() {
+    World world("progress");
+    world.publishRelease(L"0.2.0", "healthy");
+    CHECK(world.check().installable);
+    world.statuses.clear();
+    const auto begun = GetTickCount64();
+    CHECK(world.download().state == State::ready);
+    const auto elapsed = GetTickCount64() - begun;
+    const auto told = std::count(world.statuses.begin(), world.statuses.end(), "downloading");
+    const auto pieces = world.server.bodies[downloads + L"v0.2.0/Luardex.zip"].size() / 1000;
+    CHECK(pieces > 100);
+    CHECK(told >= 1 && static_cast<unsigned long long>(told) <= 2 + elapsed / 200);
+}
+
 int wmain(int argc, wchar_t** argv) {
     if (argc != 4) return 2;
     SetEnvironmentVariableW(L"LUARDEX_UPDATE_TEST", runId.c_str());
@@ -869,6 +884,7 @@ int wmain(int argc, wchar_t** argv) {
     blockedRollbackRecord();
     checkingAgainWhenReady();
     failedDownloads();
+    progressReports();
     refusedApplies();
     hostileFiles();
     incompleteSnapshots();

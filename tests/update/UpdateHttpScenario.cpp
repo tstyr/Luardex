@@ -11,6 +11,9 @@ using namespace dx::update;
 
 namespace {
 std::atomic<int> requests{};
+// What "/drip" sent before the other end went away: 100 bytes each time, under 64 KiB in all.
+constexpr int dripPieces = 200;
+std::atomic<int> dripped{};
 std::string reply(const std::string& status, const std::string& headers, const std::string& body) {
     return "HTTP/1.1 " + status + "\r\n" + headers + "Content-Length: " + std::to_string(body.size()) +
         "\r\nConnection: close\r\n\r\n" + body;
@@ -46,6 +49,25 @@ void serve(SOCKET listener, const std::string& base) {
             response = reply("403 Forbidden", "x-ratelimit-remaining: 0\r\nx-ratelimit-reset: 4000000000\r\n", "");
         else if (path == "/forbidden") response = reply("403 Forbidden", "x-ratelimit-remaining: 10\r\n", "");
         else if (path == "/silent") Sleep(5000);
+        else if (path == "/chunked-cut")
+            response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n5\r\nshort\r\n";
+        else if (path == "/drip") {
+            const std::string head = "HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\nConnection: close\r\n\r\n";
+            const std::string piece(100, 'x');
+            send(client, head.data(), static_cast<int>(head.size()), 0);
+            while (dripped < dripPieces && send(client, piece.data(), static_cast<int>(piece.size()), 0) > 0) {
+                ++dripped;
+                Sleep(50);
+            }
+        } else if (path == "/stall-body") {
+            // Some of the body, then nothing until the other end goes away.
+            const std::string part = "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n" +
+                std::string(1000, 'x');
+            send(client, part.data(), static_cast<int>(part.size()), 0);
+            const DWORD longest = 10000;
+            setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&longest), sizeof(longest));
+            while (recv(client, buffer, sizeof(buffer), 0) > 0) {}
+        }
         else response = reply("404 Not Found", "", "");
         send(client, response.data(), static_cast<int>(response.size()), 0);
         shutdown(client, SD_SEND);
@@ -89,6 +111,7 @@ int wmain() {
     CHECK(get("/big").failure == HttpFailure::tooLarge && body.empty());
     CHECK(get("/endless").failure == HttpFailure::tooLarge && body.size() <= 1000);
     CHECK(get("/short").failure == HttpFailure::truncated);
+    CHECK(get("/chunked-cut").failure == HttpFailure::truncated);
     result = get("/limited");
     CHECK(result.failure == HttpFailure::rateLimited && result.retryAt == 4000000000);
     CHECK(get("/forbidden").failure == HttpFailure::status);
@@ -98,6 +121,30 @@ int wmain() {
     const HANDLE cancel = CreateEventW(nullptr, TRUE, TRUE, nullptr);
     CHECK(get("/ok", 1000, L"", cancel).failure == HttpFailure::cancelled);
     CloseHandle(cancel);
+    // A cancel is seen as the pieces come, not when 64 KiB of them have: these options are the updater's.
+    const HANDLE stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    CHECK(transport.get({test::widen(base + "/drip"), {}, 1000000},
+        [&](const char*, size_t, unsigned long long) { SetEvent(stop); return true; }, stop).failure ==
+        HttpFailure::cancelled);
+    // And while nothing more comes: the wait is not cut short, but it ends as cancelled. A longer wait, so that the
+    // cancel comes first on a busy PC too.
+    auto patient = options;
+    patient.receiveTimeout = 3000;
+    WinHttpTransport waiting(patient);
+    ResetEvent(stop);
+    const HANDLE some = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    std::thread stopper([&] {
+        WaitForSingleObject(some, 5000);
+        Sleep(100); // By now the transfer waits for the next piece.
+        SetEvent(stop);
+    });
+    CHECK(waiting.get({test::widen(base + "/stall-body"), {}, 100000},
+        [&](const char*, size_t, unsigned long long) { SetEvent(some); return true; }, stop).failure ==
+        HttpFailure::cancelled);
+    stopper.join();
+    CloseHandle(some);
+    CloseHandle(stop);
+    CHECK(get("/stall-body", 100000).failure == HttpFailure::timeout && body.size() == 1000); // In the body.
     // Last: the server answers nothing else while it stays silent. WinHTTP rounds the limit up by
     // a second or two.
     CHECK(get("/silent").failure == HttpFailure::timeout);
@@ -116,7 +163,9 @@ int wmain() {
 
     closesocket(listener);
     server.join();
-    CHECK(requests >= 14);
+    CHECK(requests >= 18);
+    // The server was given up long before it had sent what it had.
+    CHECK(dripped > 0 && dripped < dripPieces);
     // Nothing listens any more.
     CHECK(get("/ok").failure != HttpFailure::none);
     WSACleanup();
