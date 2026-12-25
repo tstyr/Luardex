@@ -529,7 +529,10 @@ struct App::SettingsPageBuilder {
         if(manifest.preview.empty())return;
         std::wstring problem; // LuardexPluginTool tells it to the author.
         app.pluginSample=parsePluginPreview(manifest.preview,problem);
-        if(!app.pluginSample)return;
+        if(!app.pluginSample){
+            text(L"見本を表示できません",L"プラグインが用意した見本に誤りがあります。動作には関係しません。");
+            return;
+        }
         text(L"見本",L"プラグインが用意した例です。実際の値ではなく、押しても何も起きません。");
         app.pluginSampleWindow=app.child(body,L"STATIC",L"見本",setting+pluginSampleView,0,0,1,1,0);
         if(app.pluginSampleWindow)SetWindowSubclass(app.pluginSampleWindow,App::pluginSampleSkin,0,

@@ -190,10 +190,48 @@ void checkConfig(const dx::fs::path& directory) {
     dx::Config crowded;
     require(dx::Config::importFrom(fixture, crowded) && crowded.plugins.empty(),
         "plugins ran although not every stopped permission was kept");
+    require(crowded.ignored == std::vector<std::wstring>{L"stoppedPluginPermissions"},
+        "too many stopped permissions were not named, so nothing would tell of it");
     writeFixture(fixture, R"({"enabledPlugins":["test.plugin.one"],"stoppedPluginPermissions":[]})");
     dx::Config clear;
     require(dx::Config::importFrom(fixture, clear) && clear.plugins.size() == 1 && clear.ignored.empty(),
         "an empty list of stopped permissions turned a plugin off");
+
+    // The settings before a stop do not come back with it undone when the file is lost or damaged.
+    {
+        const auto folder = directory / L"stops-kept";
+        dx::fs::create_directories(folder);
+        const auto file = folder / L"settings.json", spare = folder / L"settings.json.bak";
+        dx::Config saved;
+        saved.plugins = {L"test.plugin.one"};
+        saved.light = false;
+        dx::Config::Unread unread;
+        require(saved.saveTo(folder, unread), "could not save");
+        saved.light = true;
+        require(saved.saveTo(folder, unread), "could not save again");
+        dx::Config older;
+        require(dx::Config::importFrom(spare, older) && !older.light, "the .bak is the settings before this save");
+        saved.pluginStops = {L"test.plugin.one/events:media"};
+        require(saved.saveTo(folder, unread), "could not save a stop");
+        require(dx::Config::importFrom(spare, older) && older.pluginStops == saved.pluginStops,
+            "the .bak would give back what was stopped");
+        writeFixture(file, "not settings");
+        const auto restored = dx::Config::loadFrom(folder);
+        require(restored.plugins == saved.plugins && restored.pluginStops == saved.pluginStops,
+            "a damaged file undid a stop");
+        // Taking a stop away, or saving something else, leaves the settings before it in the .bak as usual.
+        saved.light = false;
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) && older.light,
+            "an ordinary save wrote over the .bak");
+        saved.pluginStops.clear();
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) && older.pluginStops.size() == 1,
+            "the .bak was not left as it was");
+        // Only the .bak is left, from an interrupted replace: the next save with a stop mends it.
+        dx::fs::remove(file);
+        saved.pluginStops = {L"test.plugin.one/events:theme"};
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) &&
+            older.pluginStops == saved.pluginStops, "a stale .bak was left behind");
+    }
 
     // Neither an import nor a reset gives back what the user stopped, and a change of it is applied.
     {

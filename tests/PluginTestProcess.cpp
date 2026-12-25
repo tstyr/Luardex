@@ -168,16 +168,22 @@ int serveParts() {
 int serveSearch(const std::string& mode) {
     using namespace luardex;
     Plugin plugin;
-    plugin.render = [](std::wstring_view) {
+    plugin.render = [&](std::wstring_view) {
+        if (mode == "search-drawing") {
+            std::ofstream("drawing.txt") << 1; // Says that it is being drawn, before the host has the drawing.
+            Sleep(1000); // Within requestMs.
+        }
         Items items;
         items.button(L"poke", L"Poke");
         return items;
     };
+    plugin.action = [](std::wstring_view) { log(L"poked"); };
     plugin.search = [&](std::wstring_view query) {
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
         if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
-        if (mode == "search-told") log(L"asked " + std::to_wstring(query.size())); // Only how long it was.
+        if (mode == "search-told" || mode == "search-drawing")
+            log(L"asked " + std::to_wstring(query.size())); // Only how long it was.
         if (mode == "search-crash") std::exit(3);
         if (mode == "search-error") throw std::runtime_error("no");
         Results results;

@@ -1135,7 +1135,11 @@ void PluginManager::run() {
                                     {
                                         std::lock_guard lock(mutex_);
                                         wanted=searchGeneration_;
-                                        if(wanted!=searchAsked)query=searchQuery_;
+                                        // Looked at again with the text: a stop may have come since states(), while
+                                        // the plugin was drawing or running an action.
+                                        if(wanted!=searchAsked&&
+                                            pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query)
+                                            query=searchQuery_;
                                         for(auto at=chosen_.begin();at!=chosen_.end();){
                                             if(at->plugin!=status.id){++at;continue;}
                                             picked.push_back(std::move(*at));

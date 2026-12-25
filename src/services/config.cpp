@@ -195,7 +195,12 @@ Config interpret(const JsonObject& json) {
     list(L"stoppedPluginPermissions", c.pluginStops, pluginStopLimit);
     if (json.HasKey(L"stoppedPluginPermissions") &&
         (!holds(json, L"stoppedPluginPermissions", JsonValueType::Array) ||
-            json.GetNamedArray(L"stoppedPluginPermissions").Size() != c.pluginStops.size())) c.plugins.clear();
+            json.GetNamedArray(L"stoppedPluginPermissions").Size() != c.pluginStops.size())) {
+        c.plugins.clear();
+        // Also named when only the number of entries is wrong, so that it is told and the file is kept.
+        if (std::find(c.ignored.begin(), c.ignored.end(), L"stoppedPluginPermissions") == c.ignored.end())
+            c.ignored.emplace_back(L"stoppedPluginPermissions");
+    }
     flag(L"debugMenu", c.debugMenu);
     if (usable(L"modules", JsonValueType::Array)) {
         c.modules.clear();
@@ -418,6 +423,18 @@ bool Config::saveTo(const fs::path& directory, Unread& unread) const {
     return keep(backup, unread.backup) && keep(path, unread.settings) && exportTo(path);
 }
 bool Config::exportTo(const fs::path& path, bool backup) const {
-    try { return atomicWrite(path, serialize(*this), backup); } catch (...) { return false; }
+    try {
+        const auto text = serialize(*this);
+        if (!atomicWrite(path, text, backup)) return false;
+        if (!backup || pluginStops.empty()) return true;
+        // .bak is read when the file cannot be, so it must not give back what has just been stopped. Where it
+        // would, a second write puts these settings there too.
+        auto spare = path; spare += L".bak";
+        Config kept;
+        if (!importFrom(spare, kept) || std::all_of(pluginStops.begin(), pluginStops.end(), [&](const std::wstring& stop) {
+                return std::find(kept.pluginStops.begin(), kept.pluginStops.end(), stop) != kept.pluginStops.end();
+            })) return true;
+        return atomicWrite(path, text, true);
+    } catch (...) { return false; }
 }
 }

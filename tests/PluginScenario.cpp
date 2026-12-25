@@ -964,7 +964,14 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         return view ? view->children.at(0).text : std::wstring{};
     };
     manager.setEnabled({only});
-    require(settled([&] { return find(only).state == PluginState::running; }), "a widget-only plugin runs");
+    const bool ran = settled([&] { return find(only).state == PluginState::running; });
+    if (!ran) { // It has failed now and then, and the reason is not known.
+        const auto status = find(only);
+        std::fprintf(stderr, "  %s: state %d, code %d, phase [%s], error [%s]\n", winrt::to_string(only).c_str(),
+            static_cast<int>(status.state), static_cast<int>(status.code), winrt::to_string(status.phase).c_str(),
+            winrt::to_string(status.error).c_str());
+    }
+    require(ran, "a widget-only plugin runs");
     Sleep(300);
     require(find(only).widgets.empty() && !logged(L"widget-render") && !logged(L"shown"),
         "nothing is drawn before a widget is on screen");
@@ -1371,7 +1378,7 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
     require(manager.setSearch(L"   ") == closed, "blank is closed");
 
     { // A stopped query: the plugin is not asked, not even about what was typed before it was allowed again.
-        add("told", "search-told", "[\"search\"]");
+        add("told", "search-told", "[\"topbar\",\"search\"]");
         const std::wstring told = L"test.search.told";
         const auto stop = std::vector<std::wstring>{pluginStopKey(told, L"launcher:query")};
         manager.setStops(stop);
@@ -1393,6 +1400,36 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         const auto last = manager.setSearch(L"abcdefg");
         require(settled([&] { return title(told, last) == L"7" && logged(L"asked 7") == 1; }) && logged(L"asked 6") == 0,
             "told: nor after it was stopped again");
+        // Allowed again while the query stays as it was typed. A press of its button, once logged, shows that the
+        // plugin's turn has passed; a question sent before the press would be in the log too.
+        const auto pressed = [&](int times) {
+            manager.press(told, L"poke");
+            return settled([&] { return logged(L"poked") == times; });
+        };
+        require(settled([&] { return !find(told).items.empty(); }), "told: its button is there");
+        manager.setStops(stop);
+        manager.setSearch(L"unchanged"); // 9 characters.
+        require(pressed(1), "told: a turn while stopped");
+        manager.setStops({});
+        require(pressed(2) && pressed(3) && logged(L"asked 9") == 0,
+            "told: the query that was there while stopped is not asked about later");
+        manager.setSearch(L"");
+        // Stopped, and typed into, while the plugin is busy drawing: the turn that was under way asks for nothing.
+        add("drawing", "search-drawing", "[\"topbar\",\"search\"]");
+        const std::wstring drawing = L"test.search.drawing";
+        manager.setEnabled({drawing});
+        require(settled([&] { return fs::exists(root / "drawing" / "drawing.txt"); }), "drawing: it draws");
+        manager.setStops({pluginStopKey(drawing, L"launcher:query")});
+        manager.setSearch(L"secret"); // 6 characters.
+        require(settled([&] { return find(drawing).state == PluginState::running; }), "drawing: drawn");
+        manager.press(drawing, L"poke");
+        require(settled([&] { return logged(L"poked") == 4; }), "drawing: a turn has passed");
+        manager.setStops({});
+        const auto after = manager.setSearch(L"ab");
+        require(settled([&] { return title(drawing, after) == L"2"; }), "drawing: asked once allowed");
+        manager.press(drawing, L"poke"); // Logs come in order: an earlier question would be in by now.
+        require(settled([&] { return logged(L"poked") == 5; }) && logged(L"asked 6") == 0,
+            "drawing: what was typed while it drew, after being stopped, did not reach it");
         manager.setSearch(L"");
         manager.setEnabled({both, only, failing});
         require(settled([&] { return find(failing).state == PluginState::running; }), "told: the others as before");
@@ -1821,6 +1858,17 @@ void checkStops(const fs::path& testPlugin, const fs::path& root) {
     }
     require(pluginStoppedPermissions(stops, ids[1]) == std::vector<std::wstring>{std::wstring(kinds[1].permission)} &&
         pluginStoppedPermissions(stops, L"test.stop.k").empty(), "stops: each is of its own plugin");
+
+    { // The process on its own, without the manager in front of it: each kind, by the name of its event.
+        PluginProcess plugin(manifests.front(), quick());
+        require(plugin.start(), "stops: the process starts");
+        for (const auto& stopped : pluginEventKinds()) {
+            plugin.withhold({std::wstring(stopped.permission)});
+            for (const auto& kind : pluginEventKinds())
+                require(plugin.sendEvent(kind.event, JsonObject{}) == (kind.permission != stopped.permission),
+                    "stops: the process withholds exactly " + winrt::to_string(stopped.permission));
+        }
+    }
 
     std::mutex mutex;
     std::vector<std::pair<std::wstring, std::wstring>> lines;
