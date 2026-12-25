@@ -86,9 +86,11 @@ public:
             rows.push_back({ids[index], titles[index], details[index], folder ? L'\uE8B7' : L'\uE7C3'});
             if (ids[index] == selected_) chosen = ids[index];
         }
-        // Above the list: in the panel they stay in sight however long it is.
+        // Above the list: in the panel they stay in sight however long it is. Off while a search is under way:
+        // the list is still that of the one before, maybe for other words than those in the field.
+        const bool off = chosen.empty() || shown.searching;
         auto buttons = view.row();
-        buttons.button(showId, L"フォルダーで表示", 0, chosen.empty()).button(openId, L"開く", 0, chosen.empty());
+        buttons.button(showId, L"フォルダーで表示", 0, off).button(openId, L"開く", 0, off);
         if (!notice.empty()) view.label(notice);
         // The answers hold 50 at most, so there may be more than that.
         const auto total = std::to_wstring(found) + (found >= foundLimit ? L" 件以上" : L" 件");
@@ -103,7 +105,7 @@ public:
             if (!luardex::wire::plainText(*input.text, luardex::wire::fieldUnits)) return Redraw::none;
             typed_ = *input.text;
             opener_.forget();
-            searcher_.ask(typed_, input.committed); // Enter asks again even for the same words.
+            searcher_.ask(typed_, input.committed); // Enter asks again for words that were answered.
             return searching() ? Redraw::later : Redraw::now;
         }
         if (input.id == listId) {
@@ -116,6 +118,8 @@ public:
             // Only a row of the list as it is now has a path.
             const auto path = searcher_.pick(selected_);
             if (!path) return Redraw::none;
+            // The buttons are off while a search is under way, but a widget may not have been drawn since it began.
+            if (searching()) return Redraw::now;
             opener_.start(input.id == openId, *path);
             return Redraw::now;
         }

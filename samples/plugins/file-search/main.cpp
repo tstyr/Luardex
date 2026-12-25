@@ -10,13 +10,9 @@
 namespace {
 // Both run on threads of their own that may outlive main(), so neither uses anything of it.
 Answer search(const std::vector<std::wstring>& words, HANDLE cancel) {
-    return choose(askEverything(words, cancel), [&] { return askWindowsSearch(words, cancel); });
+    return choose(askEverything(words, cancel), cancel, [&] { return askWindowsSearch(words, cancel); });
 }
-bool act(bool open, const std::wstring& path) {
-    // Gone since it was found: said here, so that Explorer does not bring up its own dialog.
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
-    return open ? openItem(path) : showInFolder(path);
-}
+bool act(bool open, const std::wstring& path) { return actOn(open, path); }
 }
 
 int main() {

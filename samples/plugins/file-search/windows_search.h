@@ -107,6 +107,14 @@ inline IndexAnswer readRows(IRowset* rows, HANDLE cancel) {
     return answer;
 }
 
+// The last moment a search can be given up: the provider cannot be interrupted while execute runs the query.
+inline IndexAnswer runQuery(HANDLE cancel, const std::function<HRESULT(Microsoft::WRL::ComPtr<IRowset>&)>& execute) {
+    if (WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0) return {IndexState::cancelled, {}};
+    Microsoft::WRL::ComPtr<IRowset> rows;
+    if (FAILED(execute(rows)) || !rows) return {IndexState::failed, {}};
+    return readRows(rows.Get(), cancel);
+}
+
 // True only when the service is known not to run. Asked before a search, so that nothing waits on a stopped one.
 inline bool searchServiceStopped() {
     const SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
@@ -160,8 +168,8 @@ inline IndexAnswer askWindowsSearch(const std::vector<std::wstring>& words, HAND
         DBPROPSET rowset{&timeout, 1, DBPROPSET_ROWSET};
         limits->SetProperties(1, &rowset);
     }
-    DBROWCOUNT affected = 0;
-    ComPtr<IRowset> rows;
-    if (FAILED(command->Execute(nullptr, __uuidof(IRowset), nullptr, &affected, &rows)) || !rows) return failed;
-    return readRows(rows.Get(), cancel);
+    return runQuery(cancel, [&](ComPtr<IRowset>& rows) {
+        DBROWCOUNT affected = 0;
+        return command->Execute(nullptr, __uuidof(IRowset), nullptr, &affected, &rows);
+    });
 }

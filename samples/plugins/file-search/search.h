@@ -32,13 +32,14 @@ struct Answer {
     bool cancelled() const { return everything == EverythingState::cancelled || index == IndexState::cancelled; }
 };
 
-// Everything when it can answer, and Windows Search otherwise. A search that was given up is not passed on.
-inline Answer choose(EverythingAnswer first, const std::function<IndexAnswer()>& index) {
+// Everything when it can answer, and Windows Search otherwise. A search that was given up, which cancel says, is not
+// passed on, also when Everything failed for another reason.
+inline Answer choose(EverythingAnswer first, HANDLE cancel, const std::function<IndexAnswer()>& index) {
     Answer answer;
     answer.everything = first.state;
     if (first.state == EverythingState::used) answer.items = std::move(first.items);
     else if (first.state != EverythingState::cancelled) {
-        auto second = index();
+        auto second = WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0 ? IndexAnswer{IndexState::cancelled, {}} : index();
         answer.index = second.state;
         if (second.state == IndexState::used) answer.items = std::move(second.items);
     }
@@ -75,7 +76,7 @@ inline std::wstring unavailableAdvice() {
     return L"Windows Search のサービスを開始するか、Everything を使っている場合は起動してから、Enter を押してください";
 }
 
-// Searches on its own thread. Only the newest question is answered: asking again gives up the search under way,
+// Searches on its own thread. Only the newest question is answered: a newer one gives up the search under way,
 // and what arrives for an older question is dropped. It sleeps with no timer while there is nothing to ask.
 // The words and the results are held only here, in memory.
 class Searcher {
@@ -109,14 +110,15 @@ public:
     Searcher(const Searcher&) = delete;
     Searcher& operator=(const Searcher&) = delete;
 
-    // again: also when it is the question that was asked last, as for Enter. No wait of its own for more typing:
+    // again: also when it is the question that was asked last, as for Enter, unless its answer is still awaited:
+    // giving that search up to begin the same one anew would only delay it. No wait of its own for more typing:
     // the host already sends what is typed only once it stops for 250 ms. Returns at once.
     void ask(std::wstring_view typed, bool again = false) {
         auto query = readQuery(typed);
         State& state = *state_;
         {
             const std::lock_guard lock(state.mutex);
-            if (!again && query == state.query) return;
+            if (query == state.query && (!again || state.shown.searching)) return;
             state.query = query;
             ++state.asked;
             SetEvent(state.cancel);

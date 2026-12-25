@@ -2,7 +2,7 @@
 // against stand-ins: a window of this process in the place of Everything, and rows made in memory in the place of
 // the index. Neither Everything nor the Windows Search service is asked, so neither is proved to answer this way.
 #include "../samples/plugins/file-search/everything_client.h"
-#include "../samples/plugins/file-search/open.h" // Compiled here, never called: it would open windows.
+#include "../samples/plugins/file-search/open.h" // The shell itself is never asked here: it would open windows.
 #include "../samples/plugins/file-search/windows_search.h"
 #include "../samples/plugins/file-search/screen.h"
 #include "plugins/plugin_view.h"
@@ -308,6 +308,7 @@ void checkUrls() {
 }
 
 void checkChoice() {
+    const HANDLE wanted = CreateEventW(nullptr, TRUE, FALSE, nullptr), givenUp = CreateEventW(nullptr, TRUE, TRUE, nullptr);
     const auto files = std::vector<Found>{{L"C:", L"old", false, {}, 1}, {L"C:", L"new", false, {}, 2}};
     int asked = 0;
     const auto index = [&](IndexState state) {
@@ -316,16 +317,19 @@ void checkChoice() {
             return IndexAnswer{state, files};
         };
     };
-    const auto first = choose({EverythingState::used, files}, index(IndexState::used));
+    const auto first = choose({EverythingState::used, files}, wanted, index(IndexState::used));
     require(asked == 0 && first.fromEverything() && !first.fromIndex() && first.items.front().name == L"new",
         "Everything answers and the index is left alone");
-    const auto cancelled = choose({EverythingState::cancelled, {}}, index(IndexState::used));
+    const auto cancelled = choose({EverythingState::cancelled, {}}, wanted, index(IndexState::used));
     require(asked == 0 && cancelled.cancelled() && cancelled.items.empty(), "a search given up goes no further");
     for (const auto state : {EverythingState::notRunning, EverythingState::notResponding, EverythingState::denied,
             EverythingState::tooOld, EverythingState::loading, EverythingState::refused, EverythingState::noReply,
             EverythingState::badReply}) {
         const int before = asked;
-        const auto second = choose({state, files}, index(IndexState::used));
+        const auto late = choose({state, files}, givenUp, index(IndexState::used));
+        require(asked == before && late.cancelled() && late.items.empty(),
+            "a search given up while Everything was asked does not go on to the index");
+        const auto second = choose({state, files}, wanted, index(IndexState::used));
         require(asked == before + 1 && second.fromIndex() && !second.fromEverything() && second.items.size() == 2 &&
             second.items.front().name == L"new", "the index answers when Everything cannot");
         const auto reason = everythingReason(state);
@@ -333,14 +337,16 @@ void checkChoice() {
             "a reason is given for an Everything that runs and was not used");
     }
     for (const auto state : {IndexState::stopped, IndexState::failed}) {
-        const auto none = choose({EverythingState::notRunning, {}}, index(state));
+        const auto none = choose({EverythingState::notRunning, {}}, wanted, index(state));
         require(!none.fromIndex() && none.items.empty() && !indexReason(state).empty() &&
             indexReason(state).size() <= 128, "neither answers, and why");
         require(sourceText(none) == L"いまは検索できません", "and the screen says so");
     }
-    require(sourceText(first) == L"Everything で検索" && sourceText(choose({}, index(IndexState::used))) ==
+    require(sourceText(first) == L"Everything で検索" && sourceText(choose({}, wanted, index(IndexState::used))) ==
         L"Windows Search で検索（索引のある場所だけ）", "which way is shown");
     require(unavailableAdvice().size() <= 128, "what can be done fits a line");
+    CloseHandle(wanted);
+    CloseHandle(givenUp);
 }
 
 // Waits for a condition of another thread, with a limit so that a failure does not hang the test.
@@ -439,6 +445,30 @@ void checkSearcher() {
         require(until([&] { return started == 5; }), "searching again");
     } // Ending while a search is under way gives it up and returns.
     require(until([&] { return gaveUp == 2; }) && changes == 4, "nothing is drawn after the end");
+}
+
+// Enter on the words that are being searched for waits for that answer instead of starting over.
+void checkEnterWhileSearching() {
+    std::atomic<int> started = 0, changes = 0, gaveUp = 0;
+    std::atomic<bool> release = false;
+    Searcher searcher([&](const std::vector<std::wstring>& words, HANDLE cancel) {
+        ++started;
+        until([&] { return release.load(); });
+        if (WaitForSingleObject(cancel, 0) == WAIT_OBJECT_0) ++gaveUp;
+        Answer answer;
+        answer.everything = EverythingState::used;
+        answer.items = {{L"C:", words.front()}};
+        return answer;
+    }, [&] { ++changes; });
+    searcher.ask(L"word");
+    require(until([&] { return started == 1; }), "the search is under way");
+    searcher.ask(L"word", true);
+    searcher.ask(L" word ", true);
+    release = true;
+    require(until([&] { return !searcher.shown().searching; }), "the answer arrives");
+    require(started == 1 && gaveUp == 0 && changes == 1, "and it is that of the one search");
+    searcher.ask(L"word", true);
+    require(until([&] { return changes == 2; }) && started == 2, "once answered, Enter searches again");
 }
 
 // A search that cannot be given up, as a query of the index cannot while the provider runs it.
@@ -763,9 +793,97 @@ void checkRows() {
         SetEvent(cancel);
         const auto cancelled = readRows(rows.Get(), cancel);
         require(cancelled.state == IndexState::cancelled && cancelled.items.empty(), "a search given up");
+
+        // The query is the step that cannot be interrupted: it is not begun for a search already given up.
+        int executed = 0;
+        const auto execute = [&](ComPtr<IRowset>& result) {
+            ++executed;
+            result = rows;
+            return S_OK;
+        };
+        require(SUCCEEDED(rows->RestartPosition(DB_NULL_HCHAPTER)), "once more");
+        require(runQuery(cancel, execute).state == IndexState::cancelled && executed == 0,
+            "no query for a search given up");
+        ResetEvent(cancel);
+        const auto ran = runQuery(cancel, execute);
+        require(ran.state == IndexState::used && ran.items.size() == 3 && executed == 1, "otherwise it is run and read");
+        require(runQuery(cancel, [](ComPtr<IRowset>&) { return E_FAIL; }).state == IndexState::failed &&
+            runQuery(cancel, [](ComPtr<IRowset>&) { return S_OK; }).state == IndexState::failed, "a query without rows");
         CloseHandle(cancel);
     }
     CoUninitialize();
+}
+
+// Which way a press goes to the shell, with stand-ins for it: nothing is shown or opened. The files are real, as
+// what is there decides too.
+void checkPresses() {
+    using Show = bool (*)(const std::wstring&);
+    using Open = bool (*)(const std::wstring&, const std::wstring&);
+    const ShellWays real;
+    require(real.show.target<Show>() && *real.show.target<Show>() == &showInFolder &&
+        real.byPath.target<Open>() && *real.byPath.target<Open>() == &openByPath &&
+        real.itself.target<Open>() && *real.itself.target<Open>() == &openItself,
+        "showing and opening are what their names say");
+    require(folderOf(L"C:\\a\\b.txt") == L"C:\\a" && folderOf(L"C:\\b.txt") == L"C:\\" &&
+        folderOf(L"\\\\server\\share\\b") == L"\\\\server\\share", "the folder an item is in");
+    for (const wchar_t* name : {L"a.txt", L"a.tar.gz", L".conf", L"v1 beta.exe", L"data.xyz"})
+        require(hasExtension(name), "a name with an extension");
+    for (const wchar_t* name : {L"setup", L"a.b c", L"v1.2 beta", L"my tool"})
+        require(!hasExtension(name), "a name the shell would complete into another");
+
+    wchar_t temporary[MAX_PATH]{};
+    require(GetTempPathW(MAX_PATH, temporary) != 0, "a place for files");
+    const std::wstring root = std::wstring(temporary) + L"luardex-file-search-" + std::to_wstring(GetCurrentProcessId());
+    require(CreateDirectoryW(root.c_str(), nullptr) != 0, "a folder of this run");
+    const std::wstring files[]{root + L"\\tool.exe", root + L"\\my notes.txt", root + L"\\setup", root + L"\\a.b c"};
+    const std::wstring folders[]{root + L"\\plain", root + L"\\v1.2"};
+    for (const auto& file : files) { // Empty: nothing here is ever run.
+        const HANDLE handle = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+        require(handle != INVALID_HANDLE_VALUE, "a file of this run");
+        CloseHandle(handle);
+    }
+    for (const auto& folder : folders) require(CreateDirectoryW(folder.c_str(), nullptr) != 0, "a folder in it");
+
+    std::vector<std::wstring> asked;
+    bool answer = true;
+    const ShellWays shell{
+        [&](const std::wstring& path) { asked.push_back(L"show " + path); return answer; },
+        [&](const std::wstring& path, const std::wstring& folder) {
+            asked.push_back(L"path " + path + L" in " + folder);
+            return answer;
+        },
+        [&](const std::wstring& folder, const std::wstring& name) {
+            asked.push_back(L"item " + name + L" in " + folder);
+            return answer;
+        }};
+    const auto does = [&](bool open, const std::wstring& path, const std::wstring& expected) {
+        asked.clear();
+        return actOn(open, path, shell) && asked == std::vector<std::wstring>{expected};
+    };
+    for (const auto& file : files) require(does(false, file, L"show " + file), "showing only shows a file");
+    for (const auto& folder : folders) require(does(false, folder, L"show " + folder), "and only shows a folder");
+    for (const wchar_t* name : {L"tool.exe", L"my notes.txt"})
+        require(does(true, root + L"\\" + name, L"path " + root + L"\\" + name + L" in " + root),
+            "opening starts in the folder of the item");
+    for (const wchar_t* name : {L"setup", L"a.b c", L"plain", L"v1.2"})
+        require(does(true, root + L"\\" + name, L"item " + std::wstring(name) + L" in " + root),
+            "a folder or a name without an extension is not handed over as a path");
+    wchar_t windows[MAX_PATH]{};
+    require(GetWindowsDirectoryW(windows, MAX_PATH) != 0, "a folder at the root of a drive");
+    const std::wstring system = windows;
+    require(does(true, system, L"item " + system.substr(3) + L" in " + system.substr(0, 3)), "a root keeps its slash");
+
+    answer = false;
+    require(!actOn(false, files[0], shell) && !actOn(true, files[0], shell) && !actOn(true, folders[0], shell),
+        "a failure of the shell is passed on");
+    answer = true;
+    asked.clear();
+    require(!actOn(true, root + L"\\gone.exe", shell) && !actOn(false, root + L"\\gone.exe", shell) && asked.empty(),
+        "what is no longer there is not asked for");
+
+    for (const auto& file : files) DeleteFileW(file.c_str());
+    for (const auto& folder : folders) RemoveDirectoryW(folder.c_str());
+    RemoveDirectoryW(root.c_str());
 }
 
 // A screen of the sample, with a search and an opening that do nothing but answer. What it draws is read by the
@@ -1066,6 +1184,31 @@ void checkScreen() {
                             partOf(view, ViewType::list)->text == L"50 件まで表示", "fifty, and there may be more");
                 }
     }
+    // While other words are searched for, the list is still that of the earlier ones: nothing of it is opened.
+    {
+        const auto held = std::make_shared<Desk>();
+        Desk& desk = *held;
+        Screen screen(desk.search(), desk.act(), desk.changed());
+        desk.answer = everythingFound(3);
+        ask(screen, L"item");
+        const auto row = partOf(hostRead(screen.draw()), ViewType::list)->entries[0].id;
+        screen.use(pressed(L"found", row));
+        desk.holdSearch = true;
+        screen.use(typedInput(L"other"));
+        for (const auto& view : {hostRead(screen.draw()), hostRead(screen.draw(luardex::Size{292, 332}))})
+            require(partOf(view, ViewType::list) && partOf(view, ViewType::button, L"show")->disabled &&
+                partOf(view, ViewType::button, L"open")->disabled, "the buttons are off until the answer arrives");
+        // A widget may not have been drawn again yet, so a press can still come. It is answered with a redraw.
+        const auto opened = screen.use(pressed(L"open")), shownThere = screen.use(pressed(L"show"));
+        require(screen.opener().wait(5s) && !desk.actCount(), "and a press opens nothing");
+        require(opened == Redraw::now && shownThere == Redraw::now, "and the screen is brought up to date");
+        desk.holdSearch = false;
+        require(until([&] { return !screen.searching(); }), "the answer arrives");
+        screen.use(pressed(L"found", partOf(hostRead(screen.draw()), ViewType::list)->entries[0].id));
+        require(!partOf(hostRead(screen.draw()), ViewType::button, L"open")->disabled &&
+            screen.use(pressed(L"open")) == Redraw::now && screen.opener().wait(5s) && desk.actCount() == 1,
+            "a row of the new list is opened");
+    }
     // The two screens of the plugin, and when the host is told.
     {
         const auto held = std::make_shared<Desk>();
@@ -1124,8 +1267,10 @@ int main(int argc, char** argv) {
         checkUrls();
         checkChoice();
         checkSearcher();
+        checkEnterWhileSearching();
         checkUnstoppable();
         checkProcessEnds();
+        checkPresses();
         checkScreen();
     } else if (part == "end-while-searching") {
         return endWhileSearching();
