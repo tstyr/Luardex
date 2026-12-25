@@ -2,6 +2,7 @@
 // Runs the rounds of a Monitor on a thread of their own while the panel or the widget is on screen. Nothing wakes
 // while neither is. The thread is never waited for: a request may take far longer than the host allows a plugin for
 // closing, so the Refresher is not destroyed, and the end of the process is what stops a request under way.
+#include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include "monitor.h"
 #include <algorithm>
@@ -48,4 +49,10 @@ private:
     luardex::Refresher* const ticking_;
     bool panel_ = false, widget_ = false;
 };
+
+// The panel and the widget tell the watch when they come onto the screen and when they leave it.
+inline void follow(luardex::Plugin& plugin, Watch& watch) {
+    plugin.panelState = [&watch](std::wstring_view, bool open) { watch.panel(open); };
+    plugin.widgetState = [&watch](std::wstring_view, bool shown) { watch.widget(shown); };
+}
 }

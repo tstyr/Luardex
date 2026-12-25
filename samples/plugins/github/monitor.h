@@ -52,6 +52,7 @@ public:
         // The figures of another repository are not shown under this name.
         if (chosen_ && name != figuresOf_) {
             figures_ = {};
+            openIssues_.reset();
             etags_ = {};
             figuresOf_ = name;
         }
@@ -186,6 +187,7 @@ private:
                 return true;
             }
             figures_ = {};
+            openIssues_.reset();
             etags_ = {};
             return failed(Problem::notFound);
         }

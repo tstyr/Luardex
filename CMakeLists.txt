@@ -640,6 +640,16 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}")
     set_tests_properties(desk-sample-${part} PROPERTIES TIMEOUT 60)
   endforeach()
+  # The requests of the GitHub sample against a stand-in on the loopback address.
+  add_executable(GitHubHttpScenario tests/GitHubHttpScenario.cpp)
+  target_compile_features(GitHubHttpScenario PRIVATE cxx_std_20)
+  target_compile_definitions(GitHubHttpScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(GitHubHttpScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET GitHubHttpScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(GitHubHttpScenario PRIVATE windowsapp winhttp ws2_32)
+  target_include_directories(GitHubHttpScenario PRIVATE sdk/cpp)
+  add_test(NAME desk-sample-github-http COMMAND GitHubHttpScenario)
+  set_tests_properties(desk-sample-github-http PROPERTIES TIMEOUT 60)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.

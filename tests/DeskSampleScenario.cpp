@@ -378,9 +378,13 @@ void checkTodo(const fs::path& root) {
         require(titlesOf(hostRead(lists.widget(L"list", room)), L"list.items") == Titles{L"two", L"one", L"three"},
             "two is first");
         require(lists.use(pressed(L"list.done", L"list")), "marked");
+        require(!lists.use(pressed(L"list.done", L"list")), "a second press before the next drawing does not undo it");
         view = hostRead(lists.widget(L"list", room));
-        require(part(view, L"list.items")->entries[0].detail == L"完了" && part(view, L"list.done")->text == L"戻す" &&
-            part(view, L"list.items")->text == L"残り 2 件", "and said");
+        require(part(view, L"list.items")->entries[0].detail == L"完了" && part(view, L"list.undo")->text == L"戻す" &&
+            !part(view, L"list.done") && part(view, L"list.items")->text == L"残り 2 件", "and said");
+        require(lists.use(pressed(L"list.undo", L"list")) && !lists.use(pressed(L"list.undo", L"list")),
+            "taken back, once");
+        require(lists.use(pressed(L"list.done", L"list")), "marked again");
 
         require(lists.use(switched(L"list.hide", true, L"list")), "done ones are hidden");
         view = hostRead(lists.widget(L"list", room));
@@ -431,6 +435,11 @@ void checkTodo(const fs::path& root) {
         require(says(hostRead(lists.widget(L"list", {92, 20})), L"満杯"), "in a few letters where the sentence cannot fit");
         for (int height = 20; height <= 452; ++height)
             fits(hostRead(lists.widget(L"list", {92, height})), {92, height}, "with the reason as well");
+        require(lists.use(typed(L"list.add", L" ", L"list", true)), "the field is emptied and entered");
+        view = hostRead(lists.widget(L"list", room));
+        require(part(view, L"list.add")->typed.empty() && !says(view, L"これ以上は加えられません"), "what was kept is let go");
+        require(!lists.use(typed(L"list.add", L"", L"list", true)), "and nothing is left to let go");
+        require(lists.use(typed(L"list.add", L"one too many", L"list", true)), "typed again");
         require(lists.use(pressed(L"list.items", L"list", L"i2")) && lists.use(pressed(L"list.remove", L"list")), "removed");
         require(!says(hostRead(lists.widget(L"list", room)), L"これ以上は加えられません"), "no longer said once there is room");
         require(lists.use(typed(L"list.add", L"one too many", L"list", true)), "room again");
@@ -821,6 +830,44 @@ void checkRounds(const fs::path& root) {
         require(server.round(*monitor) == 1 && !monitor->shown().stars, "nothing of the old one is taken");
         server.other = {};
     }
+    // The open issues of one repository are not counted with the pull requests of another.
+    {
+        auto monitor = server.monitor(fresh(root, L"github-issues"));
+        const auto unreadable = [](const std::wstring& name) {
+            return [name](const std::wstring& path, const std::wstring&) -> std::optional<gh::Reply> {
+                if (path == L"/repos/example/" + name) return answer(200, "{}");
+                return std::nullopt;
+            };
+        };
+        monitor->choose(L"example/sample");
+        require(server.round(*monitor) == 4 && monitor->shown().issues, "counted");
+        server.other = unreadable(L"another");
+        monitor->choose(L"example/another");
+        server.now += 60;
+        require(server.round(*monitor) == 4 && monitor->shown().pulls && !monitor->shown().issues,
+            "not with the number of the repository before");
+        server.other = {};
+        server.now += 900;
+        require(server.round(*monitor) == 4 && monitor->shown().issues, "counted again");
+        server.other = [](const std::wstring& path, const std::wstring&) -> std::optional<gh::Reply> {
+            if (path == L"/repos/example/another") return answer(404);
+            return std::nullopt;
+        };
+        server.now += 900;
+        require(server.round(*monitor) == 1 && !monitor->shown().stars, "gone");
+        server.other = unreadable(L"another");
+        server.now += 900;
+        require(server.round(*monitor) == 4 && !monitor->shown().issues, "nor with the number from before it was gone");
+        // An answer that was too large to be read arrives as one with nothing in it.
+        server.other = [](const std::wstring& path, const std::wstring&) -> std::optional<gh::Reply> {
+            if (path.find(L"/check-runs") != std::wstring::npos) return answer(200);
+            return std::nullopt;
+        };
+        server.now += 900;
+        require(server.round(*monitor) == 4 && monitor->shown().problem == gh::Problem::unreadable,
+            "said to be unreadable, not unreachable");
+        server.other = {};
+    }
     // The time of a round is on disk before the first request goes out: an end on the way asks no sooner.
     {
         const auto at = fresh(root, L"github-early");
@@ -929,7 +976,27 @@ gh::Reply never(const std::wstring&, const std::wstring&) {
     for (;;) Sleep(1000);
 }
 
+// The panel and the widget, as the plugin is told of them, start and stop the rounds.
+void checkFollowing(const fs::path& root) {
+    const auto monitor = std::make_shared<gh::Monitor>(fresh(root, L"github-follow"),
+        [](const std::wstring&, const std::wstring&) { return gh::Reply{}; }, [] { return 1'800'000'000ll; }, [] {});
+    monitor->choose(L"example/sample");
+    gh::Watch watch(monitor);
+    luardex::Plugin plugin;
+    gh::follow(plugin, watch);
+    require(!watch.running(), "nothing on screen");
+    plugin.panelState(L"repo", true);
+    require(watch.running(), "the panel starts them");
+    plugin.panelState(L"repo", false);
+    require(!watch.running(), "and stops them");
+    plugin.widgetState(L"repo", true);
+    require(watch.running(), "so does the widget");
+    plugin.widgetState(L"repo", false);
+    require(!watch.running(), "and stops them");
+}
+
 int endWhileRequesting(const fs::path& root) {
+    checkFollowing(root); // Its thread may still be saving, so it is checked where the process ends without waiting.
     const auto began = GetTickCount64();
     const auto monitor = std::make_shared<gh::Monitor>(fresh(root, L"github-end"), never, [] { return 1'800'000'000ll; },
         [] {});

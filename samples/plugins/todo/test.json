@@ -1,5 +1,6 @@
 {
   "steps": [
+    {"do": "panel", "id": "todo", "contains": "何もありません", "lacks": ["list list.items", "list list2.items", "終わり "]},
     {"do": "topbar", "contains": "button open \"やること\" opens todo"},
     {"do": "widget", "id": "list", "contains": ["field list.add \"加える\" \"\"", "何もありません"], "lacks": "list list.items"},
     {"do": "use", "widget": "list", "id": "list.add", "text": "synthetic task one", "redraw": true},
@@ -11,7 +12,7 @@
     {"do": "use", "widget": "list", "id": "list.up", "redraw": true},
     {"do": "widget", "id": "list", "changes": true},
     {"do": "use", "widget": "list", "id": "list.done", "redraw": true},
-    {"do": "widget", "id": "list", "contains": ["button list.done \"戻す\"", "残り 1 件"], "changes": true},
+    {"do": "widget", "id": "list", "contains": ["button list.undo \"戻す\"", "残り 1 件"], "changes": true},
     {"do": "widget", "id": "list2", "lacks": "synthetic"},
     {"do": "use", "widget": "list", "id": "list.hide", "value": true, "redraw": true},
     {"do": "widget", "id": "list", "contains": "entry i1", "lacks": "entry i2", "changes": true},

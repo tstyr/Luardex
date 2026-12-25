@@ -22,51 +22,74 @@ inline std::wstring header(HINTERNET request, const wchar_t* name) {
 inline bool set(HINTERNET handle, DWORD option, DWORD value) {
     return WinHttpSetOption(handle, option, &value, sizeof(value)) != FALSE;
 }
-}
 
-inline Reply request(const std::wstring& path, const std::wstring& etag) {
+// Where to ask and how long to wait. The program only ever asks what these start as; other values are for the test,
+// which asks a stand-in on this computer.
+struct Target {
+    const wchar_t* host = gh::host;
+    INTERNET_PORT port = INTERNET_DEFAULT_HTTPS_PORT;
+    bool secure = true;
+    DWORD receive = 10000; // Milliseconds without anything arriving.
+    DWORD body = 20000;    // Milliseconds for the whole body.
+};
+
+inline Reply get(const Target& target, const std::wstring& path, const std::wstring& etag) {
     Reply reply;
     if (!allowedPath(path) || etag.find_first_of(L"\r\n") != std::wstring::npos) return reply;
-    detail::Handle session{WinHttpOpen(L"Luardex-GitHub-Sample/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    Handle session{WinHttpOpen(L"Luardex-GitHub-Sample/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
-    if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 5000, 5000, 10000)) return reply;
-    detail::Handle connection{WinHttpConnect(session.value, host, INTERNET_DEFAULT_HTTPS_PORT, 0)};
+    const int receive = static_cast<int>(target.receive);
+    if (!session.value || !WinHttpSetTimeouts(session.value, 5000, 5000, 5000, receive)) return reply;
+    Handle connection{WinHttpConnect(session.value, target.host, target.port, 0)};
     if (!connection.value) return reply;
-    detail::Handle request{WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)};
+    Handle call{WinHttpOpenRequest(connection.value, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES, target.secure ? WINHTTP_FLAG_SECURE : 0)};
     // Without any of these the request is not sent.
-    if (!request.value ||
-        !detail::set(request.value, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER) ||
-        !detail::set(request.value, WINHTTP_OPTION_DISABLE_FEATURE,
+    if (!call.value ||
+        !set(call.value, WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_NEVER) ||
+        !set(call.value, WINHTTP_OPTION_DISABLE_FEATURE,
             WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION) ||
-        !detail::set(request.value, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH) ||
-        !detail::set(request.value, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, 10000)) return reply;
+        !set(call.value, WINHTTP_OPTION_AUTOLOGON_POLICY, WINHTTP_AUTOLOGON_SECURITY_LEVEL_HIGH) ||
+        !set(call.value, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, target.receive)) return reply;
     std::wstring headers = L"Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
     if (!etag.empty()) headers += L"If-None-Match: " + etag + L"\r\n";
-    if (!WinHttpSendRequest(request.value, headers.c_str(), static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA,
-            0, 0, 0) || !WinHttpReceiveResponse(request.value, nullptr)) return reply;
+    if (!WinHttpSendRequest(call.value, headers.c_str(), static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA,
+            0, 0, 0) || !WinHttpReceiveResponse(call.value, nullptr)) return reply;
     DWORD status = 0, size = sizeof(status);
-    if (!WinHttpQueryHeaders(request.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+    if (!WinHttpQueryHeaders(call.value, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX, &status, &size, WINHTTP_NO_HEADER_INDEX)) return reply;
     const ULONGLONG began = GetTickCount64();
     std::string body;
-    // The body matters with 200 only.
+    // The body matters with 200 only. Only what has arrived is asked for: a read of a whole block waits until the
+    // block is full, however slowly it comes, and the time is not looked at meanwhile. Headers that arrive bit by
+    // bit are not cut off by this.
     while (status == 200) {
+        DWORD waiting = 0;
+        if (GetTickCount64() - began > target.body || !WinHttpQueryDataAvailable(call.value, &waiting)) return reply;
+        if (!waiting) break;
         char chunk[16 * 1024];
         DWORD read = 0;
-        if (GetTickCount64() - began > 20000 || !WinHttpReadData(request.value, chunk, sizeof(chunk), &read)) return reply;
+        if (!WinHttpReadData(call.value, chunk, std::min<DWORD>(waiting, sizeof(chunk)), &read)) return reply;
         if (!read) break;
-        if (body.size() + read > replyLimit) return reply;
+        if (body.size() + read > replyLimit) {
+            body.clear(); // An answer with nothing in it, which is then said to be unreadable and not unreachable.
+            break;
+        }
         body.append(chunk, read);
     }
     reply.reached = true;
     reply.status = static_cast<int>(status);
     reply.body = std::move(body);
-    reply.etag = detail::header(request.value, L"etag");
-    reply.link = detail::header(request.value, L"link");
-    reply.remaining = detail::header(request.value, L"x-ratelimit-remaining");
-    reply.reset = detail::header(request.value, L"x-ratelimit-reset");
-    reply.retryAfter = detail::header(request.value, L"retry-after");
+    reply.etag = header(call.value, L"etag");
+    reply.link = header(call.value, L"link");
+    reply.remaining = header(call.value, L"x-ratelimit-remaining");
+    reply.reset = header(call.value, L"x-ratelimit-reset");
+    reply.retryAfter = header(call.value, L"retry-after");
     return reply;
+}
+}
+
+inline Reply request(const std::wstring& path, const std::wstring& etag) {
+    return detail::get(detail::Target{}, path, etag);
 }
 }

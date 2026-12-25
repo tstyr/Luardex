@@ -26,8 +26,7 @@ int main() {
         // A host without "widget-size" does not start this (plugin.json); the declared size stands in all the same.
         return gh::draw(monitor->shown(), luardex::widgetSize().value_or(luardex::Size{252, 172}));
     };
-    plugin.panelState = [&](std::wstring_view, bool open) { watch.panel(open); };
-    plugin.widgetState = [&](std::wstring_view, bool shown) { watch.widget(shown); };
+    gh::follow(plugin, watch);
     // The host draws again after the settings, so there is nothing to ask it for here.
     plugin.event = luardex::onEvents({.settings = [&](const luardex::Settings& values) {
         if (monitor->choose(values.text(L"repo"))) watch.repoChanged();
