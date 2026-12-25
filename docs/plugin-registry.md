@@ -1,0 +1,133 @@
+# プラグインの一覧（レジストリ）
+
+GitHub Releases に置いたプラグインのパッケージを、GitHub Pages の静的な一覧から探す仕組みです。サーバーは持ちません。 [Issue #400](https://github.com/tstyr/Luardex/issues/400)
+
+**一覧に載っていることは、安全の保証ではありません。** プラグインは利用者の権限で動きます（[セキュリティ](plugins.md#セキュリティ)）。
+
+## 今の状態
+
+| 部分 | 状況 |
+| --- | --- |
+| 一覧の形式、検査と作成のスクリプト、PR での検査、静的なページ | 実装済み。CTest `registry-build` |
+| 本体側の読み取り（`src/plugins/plugin_registry.h`） | 実装済み。CTest `plugin-registry`。アプリにはまだ組み込んでいない |
+| 設定画面のギャラリー | 未実装（後の Issue） |
+| 一覧の署名の鍵 | 未発行。このソースから作るビルドは、一覧を使わない |
+| GitHub Pages | 未公開。有効化と公開は管理者が行う |
+| 載っているプラグイン | なし |
+
+Windows 11 の実機と、実際の GitHub Pages・Releases に対しては確認していません。
+
+## 仕組み
+
+```text
+registry/plugins/<id>.json          一覧の元。1 プラグイン 1 ファイル
+  └ registry/Build-Registry.ps1     検査して index.json を作る（同じ入力から同じバイト列）
+registry/published/index.json       署名する一覧と index.json.sig（管理者が作ってコミットする）
+  └ Plugin Registry ワークフロー    手動で GitHub Pages へ公開する
+https://tstyr.github.io/Luardex/    index.json、index.json.sig、一覧のページ
+GitHub Releases                     パッケージ（.luardex-plugin）
+```
+
+`index.json` は `registryVersion`（1）、`sequence`、`generatedAt`、`plugins` を持ちます。鍵を失効させるときだけ `revokedKeyIds` が加わります。形式は [index](../registry/schemas/index.schema.json) と [項目](../registry/schemas/plugin.schema.json) の schema にあります。署名ファイルの形式と計算は [更新のマニフェスト](distribution.md#マニフェスト) と同じです（ECDSA P-256、ファイルのバイト列そのままに署名）。鍵は更新用と分け、[src/plugins/registry_keys.h](../src/plugins/registry_keys.h) に置きます。
+
+### 本体の扱い
+
+- 信頼する鍵が 1 つもないビルドは、通信せずに「一覧はまだ使えません」という結果を返します。
+- 署名を確かめるまで中身を読みません。大きさ（一覧は 2 MiB、500 件まで）、署名、形式、`sequence` の順に確かめ、どれかで失敗した一覧は使いません。
+- `sequence` が前に受け付けた値より小さい一覧と、同じ値で内容の違う一覧は拒否します。受け付けた値と失効した鍵は `plugin-registry\trust.state` に保存し、保存できない一覧は使いません。記録が壊れている場合も使いません。
+- 1 件の誤りは、その 1 件を外して理由ごとに数えます。知らないキーは読み飛ばします。同じ `id` が複数ある場合は、どれも外します。
+- 通信先は、一覧が `tstyr.github.io`、パッケージが `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` の HTTPS だけです。転送のたびに確かめます。
+- 取得した一覧は控えを残し、次からは ETag で確認します。何も受け取れない場合（接続できない、時間切れ、エラー応答など）は、控えをもう一度検証して、理由と一緒に返します。受け取った内容を信頼できない場合は、控えも返しません（控えは別に読めます）。
+- パッケージは `plugin-registry\downloads` の一時ファイルへ書きながら大きさを数え、一覧の大きさか SHA-256 と違えば消します。
+- 取得しただけでは導入しません。`openPluginPackage` で開いたあと、`registryPackageMismatch` で `id`、版、SHA-256、権限、表示先が一覧と同じことを確かめ、いつもの確認画面を通します。導入しても有効にはなりません。
+
+ギャラリーを作るときの順序は、`refreshPluginRegistry`（利用者が押したときだけ）→ `searchPluginRegistry` / `registryPluginStatus` → `downloadRegistryPackage` → `openPluginPackage` → `registryPackageMismatch` → `describePluginPackage` の確認 → `installPluginPackage` → ダウンロードしたファイルの削除です。通信する関数は呼び出し元を止めるため、作業スレッドから 1 件ずつ呼びます。
+
+## 一覧に載せる（作者）
+
+1. `LuardexPluginTool pack` でパッケージを作り、自分のリポジトリの GitHub Releases に添付します。公開したファイルは差し替えません（直すときは版を上げます）。
+2. `registry/plugins/<id>.json` を書きます。`<id>` は `plugin.json` の `id` と同じで、ファイル名も同じにします。
+3. `powershell -ExecutionPolicy Bypass -File registry\Build-Registry.ps1 -CheckOnly` で確かめます。
+4. Pull Request を作ります。CI が同じ検査を Windows PowerShell と PowerShell 7 で実行します。
+
+| キー | 条件 |
+| --- | --- |
+| `id` | a-z、0-9、内側の `-` からなる部分を `.` で 2 つ以上つないだもの。64 文字まで |
+| `name`、`author` | 64 文字まで |
+| `summary` / `description` | 160 文字まで / 1000 文字まで |
+| `category` | `productivity`、`system`、`media`、`search`、`information`、`developer`、`fun` のどれか |
+| `tags` | 省略可。8 個まで、各 32 文字まで |
+| `homepage` | 省略可。`https://` のみ |
+| `license` | 64 文字まで |
+| `versions` | 新しい順に 32 個まで |
+
+版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも制御文字（改行を含む）と、文字の並びを入れ替える記号は使えません。
+
+`permissions` と `contributes` はパッケージの `plugin.json` と同じにします。違うパッケージは、本体が導入しません。
+
+公式サンプルは、ビルドのあとに次のコマンドでパッケージと項目の下書きを作れます。下書きの `author`、`summary`、`description`、`category`、`license` は空で、書くまで検査を通りません。`registry/` には何も書きません。
+
+```powershell
+.\packaging\Build-PluginPackages.ps1 -BaseUrl https://github.com/<owner>/<repo>/releases/download/<tag>/
+```
+
+## 管理者の手順
+
+### 鍵の作成と保管（最初の 1 回）
+
+1. `packaging\New-UpdateSigningKey.ps1 -PrivateKeyPath <リポジトリの外のパス> -KeyId registry-<年>` で鍵を作ります。更新用の鍵は使い回しません。
+2. 表示された公開鍵の行を、`src/update/trusted_keys.h` ではなく **`src/plugins/registry_keys.h`** の一覧に加えます（形は更新用と同じです）。世代は既存の最新より 1 つ上にします。
+3. 秘密鍵はリポジトリ、ログ、CI に入れず、保護した場所に保管します。公開の手順は秘密鍵を CI に渡しません。
+4. 鍵を含む版の本体を配布します。それより前の版は、一覧を使いません。
+
+### GitHub Pages の有効化（最初の 1 回）
+
+リポジトリの Settings の Pages で、Source を「GitHub Actions」にします。`github-pages` の Environment は main からだけ使えるようにし、必要なら承認者を設定します。
+
+### 署名と公開
+
+載せる内容を main へマージしたあと、次を行います。
+
+```powershell
+.\registry\Build-Registry.ps1 -Sequence ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Output registry\published\index.json
+$env:LUARDEX_REGISTRY_SIGNING_KEY = Get-Content -Raw <秘密鍵のファイル>
+.\packaging\Sign-UpdateManifest.ps1 -Manifest registry\published\index.json -KeyId <鍵の ID> `
+    -Output registry\published\index.json.sig -KeyVariable LUARDEX_REGISTRY_SIGNING_KEY
+Remove-Item Env:\LUARDEX_REGISTRY_SIGNING_KEY
+```
+
+1. `registry/published/` の 2 ファイルを Pull Request でマージします。`index.json` はバイト列に署名しているため、編集しないでください。
+2. Actions の「Plugin Registry」を main で手動実行します。署名ファイルがない場合と、`index.json` が今の項目から作ったものと違う場合は失敗します。署名が正しいかはこのジョブでは確かめません。公開後に本体で読めることを確かめてください。
+
+`sequence` は公開のたびに大きくします。下げると、前の一覧を受け付けた PC は拒否します。大きすぎる値を一度公開すると、その後も同じかそれより大きい値が必要です。
+
+項目を消すときは、ファイルを削除して同じ手順で公開します。取得済みのプラグインと、GitHub Releases に残るパッケージには影響しません。
+
+### 鍵の交換と失効
+
+1. 世代を 1 つ上げた新しい鍵を `registry_keys.h` に加えた版の本体を配布します。
+2. 一覧を新しい鍵で署名し、漏れた鍵や使わない鍵は `-RevokedKeyIds <古い鍵の ID>` で失効させます。失効できるのは、署名した鍵より前の世代の鍵だけです。
+3. 失効を受け取った PC は、以後その鍵を使いません。一覧を一度も取得し直していない PC には届きません。
+
+古い版の本体は新しい鍵を知らないため、新しい鍵だけで署名した一覧を使えなくなります。新旧の両方の署名を付ける手順は、まだ用意していません。最新の世代の鍵が漏れた場合は、失効できません。新しい鍵を入れた版を配布します。
+
+### 記録が壊れたとき
+
+本体が「一覧の確認の記録を読めない」と表示する場合は、本体を終了して、データフォルダー（`%LOCALAPPDATA%\DesktopExtension`、開発版は `.Dev`）の `plugin-registry\trust.state` を削除します。受け付けた `sequence` と失効した鍵の記録も消えます。
+
+## 守れることと守れないこと
+
+守れること:
+
+- Pages や経路で一覧が書き換えられても、署名が合わないため使いません。
+- 一度受け付けた一覧より古い一覧へは戻りません。
+- Releases のファイルが差し替えられても、大きさか SHA-256 が合わないため取得に失敗します。
+- 許可していないホストへの転送、大きすぎる一覧とパッケージは途中で打ち切ります。
+
+守れないこと:
+
+- **プラグインが安全かどうか。** 署名は「この一覧に載せた」こと、SHA-256 は「同じファイルである」ことを示すだけです。作者の本人確認も、コードの審査の保証もありません。
+- 一覧には期限がありません。配信側が古いままの一覧を出し続けても、新しい一覧を見ていない PC は気付きません。初めて取得する PC は、正しく署名された古い一覧を受け付けます。
+- 署名の秘密鍵が漏れた場合、失効を受け取るまで、その鍵で作った一覧は受け付けられます。
+- 同じ利用者の権限で動くプログラムは、記録、控え、取得したファイルを書き換えられます。
+- 静的なページは署名を確かめません。

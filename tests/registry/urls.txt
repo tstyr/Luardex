@@ -1,0 +1,23 @@
+# One rule for packageUrl, checked by Build-Registry.ps1 and by the application: "ok" or "no", a space, the URL.
+ok https://github.com/owner/repository/releases/download/v1.0.0/name-1.0.0.luardex-plugin
+ok https://github.com/a-b/c.d_e/releases/download/plugins+1/file_1.0.0+build.luardex-plugin
+no http://github.com/owner/repository/releases/download/v1/a.luardex-plugin
+no https://github.com.example.com/owner/repository/releases/download/v1/a.luardex-plugin
+no https://example.com/owner/repository/releases/download/v1/a.luardex-plugin
+no https://user@github.com/owner/repository/releases/download/v1/a.luardex-plugin
+no https://github.com:443/owner/repository/releases/download/v1/a.luardex-plugin
+no https://GitHub.com/owner/repository/releases/download/v1/a.luardex-plugin
+no https://github.com/owner/repository/releases/download/v1
+no https://github.com/owner/repository/releases/download/v1/
+no https://github.com/owner/repository/releases/download/v1/a/b
+no https://github.com/owner/repository/releases/latest/download/a.luardex-plugin
+no https://github.com/owner/repository/archive/download/v1/a.luardex-plugin
+no https://github.com/owner/repository/raw/main/releases/download/v1/a.luardex-plugin
+no https://github.com//repository/releases/download/v1/a.luardex-plugin
+no https://github.com/owner/repository/releases/download/../a.luardex-plugin
+no https://github.com/owner/repository/releases/download/./a.luardex-plugin
+no https://github.com/owner/../releases/download/v1/a.luardex-plugin
+no https://github.com/owner/repository/releases/download/v1/a.luardex-plugin?x=1
+no https://github.com/owner/repository/releases/download/v1/a.luardex-plugin#x
+no https://github.com/owner/repository/releases/download/v1/a%2fb
+no https://github.com/o_w/repository/releases/download/v1/a.luardex-plugin

@@ -1,0 +1,112 @@
+# Shared by Build-Registry.ps1 and packaging/Build-PluginPackages.ps1: reading and writing the JSON of the plugin
+# list. ConvertFrom-Json and ConvertTo-Json differ between Windows PowerShell and PowerShell 7 (spacing,
+# escapes, text that looks like a date), and accept what a list must not have, so neither is used.
+# ASCII only: Windows PowerShell reads a script without a byte order mark in the code page of the system.
+
+$utf8Strict = New-Object Text.UTF8Encoding($false, $true)
+$jsonToken = [regex]('\G[ \t\r\n]*(?:(?<p>[\{\}\[\]:,])|(?<s>"(?:[^"\\\x00-\x1f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*")' +
+    '|(?<n>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|(?<w>true|false|null))')
+
+function Expand-JsonText([string]$Raw) {
+    $inner = $Raw.Substring(1, $Raw.Length - 2)
+    if ($inner.IndexOf('\') -lt 0) { return $inner }
+    return [regex]::Replace($inner, '\\(u[0-9a-fA-F]{4}|.)', {
+        param($match)
+        $escape = $match.Groups[1].Value
+        switch -CaseSensitive ($escape.Substring(0, 1)) {
+            'u' { [string][char][Convert]::ToInt32($escape.Substring(1), 16) }
+            'b' { [string][char]8 }
+            'f' { [string][char]12 }
+            'n' { [string][char]10 }
+            'r' { [string][char]13 }
+            't' { [string][char]9 }
+            default { $escape }
+        }
+    })
+}
+
+# One value from the tokens. Objects keep the order and the case of their keys and may not repeat one.
+function Read-JsonValue($Tokens, [ref]$At, [int]$Depth) {
+    if ($Depth -gt 16) { throw 'nested too deeply' }
+    if ($At.Value -ge $Tokens.Count) { throw 'ends too early' }
+    $token = $Tokens[$At.Value]
+    $At.Value++
+    if ($token.Groups['s'].Success) { return (Expand-JsonText $token.Groups['s'].Value) }
+    if ($token.Groups['n'].Success) {
+        $number = [long]0
+        if ([long]::TryParse($token.Groups['n'].Value, [ref]$number)) { return $number }
+        return [double]::Parse($token.Groups['n'].Value, [Globalization.CultureInfo]::InvariantCulture)
+    }
+    if ($token.Groups['w'].Success) {
+        if ($token.Groups['w'].Value -ceq 'null') { return $null }
+        return ($token.Groups['w'].Value -ceq 'true')
+    }
+    $mark = $token.Groups['p'].Value
+    $next = { if ($At.Value -lt $Tokens.Count) { $Tokens[$At.Value].Groups['p'].Value } }
+    if ($mark -eq '[') {
+        $items = New-Object Collections.ArrayList
+        if ((& $next) -eq ']') { $At.Value++; return , $items }
+        while ($true) {
+            [void]$items.Add((Read-JsonValue $Tokens $At ($Depth + 1)))
+            $separator = & $next
+            $At.Value++
+            if ($separator -eq ']') { return , $items }
+            if ($separator -ne ',') { throw 'a list is not closed' }
+        }
+    }
+    if ($mark -eq '{') {
+        $object = New-Object Collections.Specialized.OrderedDictionary([StringComparer]::Ordinal)
+        if ((& $next) -eq '}') { $At.Value++; return , $object }
+        while ($true) {
+            if ($At.Value -ge $Tokens.Count -or !$Tokens[$At.Value].Groups['s'].Success) { throw 'a key is not text' }
+            $key = Expand-JsonText $Tokens[$At.Value].Groups['s'].Value
+            $At.Value++
+            if ((& $next) -ne ':') { throw 'a key has no value' }
+            $At.Value++
+            if ($object.Contains($key)) { throw "the key $key is written twice" }
+            $object.Add($key, (Read-JsonValue $Tokens $At ($Depth + 1)))
+            $separator = & $next
+            $At.Value++
+            if ($separator -eq '}') { return , $object }
+            if ($separator -ne ',') { throw 'an object is not closed' }
+        }
+    }
+    throw "unexpected $mark"
+}
+
+# Strict JSON from a UTF-8 file. Throws with the reason.
+function Read-JsonFile([string]$Path, [int]$Limit = 65536) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -gt $Limit) { throw "the file is larger than $Limit bytes" }
+    try { $text = $utf8Strict.GetString($bytes) } catch { throw 'the file is not UTF-8' }
+    if ($text.Length -and $text[0] -eq [char]0xfeff) { $text = $text.Substring(1) }
+    $tokens = New-Object Collections.ArrayList
+    $end = 0
+    for ($match = $jsonToken.Match($text); $match.Success; $match = $match.NextMatch()) {
+        [void]$tokens.Add($match)
+        $end = $match.Index + $match.Length
+    }
+    if ($text.Substring($end).Trim(" `t`r`n".ToCharArray()).Length) { throw 'the file is not JSON' }
+    $at = 0
+    $value = Read-JsonValue $tokens ([ref]$at) 0
+    if ($at -ne $tokens.Count) { throw 'something follows the JSON' }
+    return , $value
+}
+
+# Compact JSON with the keys in the order they were added. The text holds no control characters (the callers
+# check), so only the quote and the backslash are escaped.
+function ConvertTo-CompactJson($Value) {
+    if ($Value -is [string]) { return '"' + $Value.Replace('\', '\\').Replace('"', '\"') + '"' }
+    if ($Value -is [Collections.IDictionary]) {
+        $members = foreach ($key in $Value.Keys) {
+            (ConvertTo-CompactJson ([string]$key)) + ':' + (ConvertTo-CompactJson $Value[$key])
+        }
+        return '{' + (@($members) -join ',') + '}'
+    }
+    if ($Value -is [Collections.IEnumerable]) {
+        $items = foreach ($item in $Value) { ConvertTo-CompactJson $item }
+        return '[' + (@($items) -join ',') + ']'
+    }
+    if ($Value -is [int] -or $Value -is [long]) { return $Value.ToString([Globalization.CultureInfo]::InvariantCulture) }
+    throw 'Unexpected value.'
+}

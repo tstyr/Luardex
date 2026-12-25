@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <!-- Everything comes from this site; nothing from elsewhere is loaded or run. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Luardex プラグイン一覧</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Luardex プラグイン一覧</h1>
+    <p id="no-guarantee" class="notice">ここに載っていることは安全の保証ではありません。プラグインはあなたの権限で動き、ファイルを読み書きし、通信できます。作者を信頼できるものだけを使ってください。このページは一覧の署名を確かめません。SHA-256 は同じファイルかを確かめる値で、安全や作者を示すものではありません。</p>
+  </header>
+  <main>
+    <form id="filters" role="search">
+      <label for="query">検索</label>
+      <input id="query" type="search" placeholder="名前、作者、要約、タグ、ID" autocomplete="off">
+      <label for="category">分類</label>
+      <select id="category">
+        <option value="">すべて</option>
+        <option value="productivity">仕事効率化</option>
+        <option value="system">システム</option>
+        <option value="media">メディア</option>
+        <option value="search">検索</option>
+        <option value="information">情報</option>
+        <option value="developer">開発</option>
+        <option value="fun">たのしみ</option>
+      </select>
+    </form>
+    <p id="status" role="status">読み込んでいます…</p>
+    <ul id="plugins"></ul>
+  </main>
+  <noscript><p class="notice">一覧の表示には JavaScript が必要です。</p></noscript>
+  <script src="app.js" defer></script>
+</body>
+</html>
