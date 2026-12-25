@@ -33,9 +33,9 @@ inline constexpr DWORD64 pluginMitigations=PROCESS_CREATION_MITIGATION_POLICY_DE
     PROCESS_CREATION_MITIGATION_POLICY_EXTENSION_POINT_DISABLE_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_REMOTE_ALWAYS_ON|
     PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_NO_LOW_LABEL_ALWAYS_ON;
-// Windows also applies the two bans on images to the program itself, and counts a file on a share as of low
-// integrity, so a plugin installed on one is given neither and keeps the others. driveType is what GetDriveTypeW
-// says of the root of the path.
+// Windows also applies the two bans on images to the program itself, and each of them alone refused a program on a
+// share, so a plugin installed on one is given neither and keeps the others. driveType is what GetDriveTypeW says
+// of the root of the path.
 constexpr bool pluginPathOnNetwork(std::wstring_view path,UINT driveType) {
     if(driveType==DRIVE_REMOTE)return true;
     if(!path.starts_with(L"\\\\"))return false;

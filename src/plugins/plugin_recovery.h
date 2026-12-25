@@ -28,8 +28,8 @@ struct PluginRestartDecision {
 // The restarts of one plugin. Once over the limit it says no until reset(), however much later it is asked.
 class PluginRestartRule {
 public:
-    // ranMs is how long the process had been running; empty if it never got that far, which is a failed start
-    // and not something to repeat.
+    // ran says whether the process had been shown as running. One that never got that far failed to start, which
+    // is not something to repeat.
     PluginRestartDecision stopped(PluginError why,bool ran,ULONGLONG now) {
         if(!ran||!pluginRestartable(why))return {};
         if(!limited_){
