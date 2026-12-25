@@ -966,6 +966,14 @@ void questions(const fs::path& root, const Keys& keys) {
     CHECK(order(L"  weather ") == L"weather|Weather Map|Weather Now|Daily Weather|Calendar|Sky|");
     CHECK(order(L"weather map") == L"Weather Map|");
     CHECK(order(L"") == L"Daily Weather|Weather Map|Calendar|Sky|weather|Weather Now|");
+    // All that was typed counts for the order, not only its first word.
+    named.plugins.clear();
+    for (const auto* name : {L"Big Clock Face", L"Clock Facelift", L"Clock Face"}) {
+        RegistryPlugin plugin;
+        plugin.name = name;
+        named.plugins.push_back(plugin);
+    }
+    CHECK(order(L" clock face ") == L"Clock Face|Clock Facelift|Big Clock Face|");
 }
 
 // The rules that the script and the application share.
