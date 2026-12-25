@@ -34,6 +34,7 @@ inline constexpr UINT backdropReady=WM_APP+49; // The picture behind the launche
 inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the launcher that covers the screen.
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
+inline constexpr UINT noticeIconsReady=WM_APP+54; // Icons for the cards of the notification panel.
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
 // videoDeviceReady: the video wallpaper of the start can open now.
 inline constexpr UINT videoDeviceReady=WM_APP+52;
@@ -116,6 +117,7 @@ inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 // The first tiles of the plugins' quick actions on the overview, and the way to all of them.
 inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
+inline constexpr int noticeNow=6,noticePast=7,noticeCloseAll=24; // The two lists of the notification panel, and closing all of one.
 inline constexpr int weatherEarlier=28,weatherLater=29;
 inline constexpr int mediaSourceButton=22,mediaOpenSource=37; // Choose the app to follow; bring that app forward.
 inline constexpr wchar_t buttonHover[] = L"DesktopExtension.ButtonHover";
