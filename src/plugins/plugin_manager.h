@@ -206,6 +206,9 @@ private:
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
     std::vector<WidgetInput> widgetInputs_; // Oldest first.
+    // The last view of each widget that is no longer asked for, from the process it came from.
+    struct LeftWidget { std::wstring plugin,widget; uint64_t generation; std::shared_ptr<const ViewNode> view; };
+    std::vector<LeftWidget> leftWidgets_;
     bool widgetSaving_{};
     std::wstring searchQuery_;
     uint64_t searchGeneration_{};

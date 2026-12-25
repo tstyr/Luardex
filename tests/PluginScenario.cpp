@@ -989,6 +989,16 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     manager.setWidgets({{only, L"counter"}});
     require(settled([&] { return shown(only, L"counter") != nullptr; }) && reflected(only, L"counter") == 0,
         "the last press before it left does not count either");
+    // The pointer can reach a widget that was taken for hidden. It is asked for again and what was pressed is sent
+    // at once, before the plugin has drawn it anew.
+    const auto last = shown(only, L"counter")->children.at(1).text;
+    manager.setWidgets({});
+    require(settled([&] { return find(only).widgets.empty(); }), "it is taken for hidden");
+    manager.setWidgets({{only, L"counter"}});
+    const auto early = manager.widgetInput(only, L"counter", {L"add"});
+    require(early && settled([&] { return reflected(only, L"counter") == early &&
+        shown(only, L"counter")->children.at(1).text == std::to_wstring(std::stoi(last) + 1); }),
+        "a press right after a return is not lost");
     manager.setWidgets({});
 
     // However often it asks, a widget is drawn at most about once a second.
@@ -1062,9 +1072,17 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(paced >= 1 && paced <= allowed, "redraws while saving battery: " + std::to_string(paced));
 
         const auto back = GetTickCount64();
+        const auto counted = logged(L"widget-render counter");
         manager.setWidgets({{busy, L"counter"}});
         require(settled([&] { return shown(busy, L"counter") != nullptr; }) && GetTickCount64() - back < 2500,
             "one that comes back is drawn without waiting");
+        // A plugin draws what it has at once and the new figure a moment later: that is not held back either.
+        const bool twice = settled([&] { return logged(L"widget-render counter") - counted >= 2; });
+        const auto second = GetTickCount64() - back;
+        std::printf("while saving battery, the second drawing after a return: %llu ms\n",
+            static_cast<unsigned long long>(second));
+        require(twice && second < 2500, "the second drawing after a return took " + std::to_string(second) + " ms");
+        Sleep(static_cast<DWORD>(3300 - second)); // Past the time in which a return counts as a use.
         const auto unused = logged(L"widget-render counter");
         const auto press = manager.widgetInput(busy, L"counter", {L"add"});
         Sleep(2600);

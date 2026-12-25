@@ -325,6 +325,16 @@ void PluginManager::setWidgets(std::vector<PluginWidgetRequest> widgets) {
     {
         std::lock_guard lock(mutex_);
         if(next==widgets_)return;
+        // What a widget that leaves showed is kept, for what is pressed on it right after it returns.
+        for(const auto& old:widgets_){
+            if(std::any_of(next.begin(),next.end(),[&](const PluginWidgetRequest& request){return same(request,old);}))
+                continue;
+            for(const auto& status:status_)if(status.id==old.plugin)for(const auto& state:status.widgets){
+                if(state.id!=old.widget||!state.view)continue;
+                std::erase_if(leftWidgets_,[&](const LeftWidget& left){return same(left,old);});
+                leftWidgets_.push_back({old.plugin,old.widget,status.generation,state.view});
+            }
+        }
         widgets_=std::move(next);
         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){
             return std::none_of(widgets_.begin(),widgets_.end(),
@@ -354,7 +364,11 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
         if(current==status_.end()||current->state!=PluginState::running)return 0;
         const auto shown=std::find_if(current->widgets.begin(),current->widgets.end(),
             [&](const PluginWidgetState& state){return state.id==widget;});
-        if(shown==current->widgets.end()||!shown->view||!viewTakes(*shown->view,input))return 0;
+        auto view=shown!=current->widgets.end()?shown->view:nullptr;
+        // Just asked for again and not drawn yet: the user still sees what it showed when it left.
+        if(!view)for(const auto& left:leftWidgets_)
+            if(left.plugin==id&&left.widget==widget&&left.generation==current->generation)view=left.view;
+        if(!view||!viewTakes(*view,input))return 0;
         dropOvertaken(widgetInputs_,input,[&](const WidgetInput& waiting){
             return waiting.plugin==id&&waiting.widget==widget;
         });
@@ -1030,6 +1044,9 @@ void PluginManager::run() {
                                         if(old==widgets.end()){
                                             process.sendWidgetState(request.widget,true);
                                             next.push_back({std::move(request.widget),std::move(request.values),request.room});
+                                            // A plugin draws what it has and, a moment later, what it has read
+                                            // since it came back: that drawing is not held back while saving.
+                                            next.back().used=now;
                                             continue;
                                         }
                                         if(old->values!=request.values||old->room!=request.room){
@@ -1047,7 +1064,9 @@ void PluginManager::run() {
                                     {
                                         std::lock_guard lock(mutex_);
                                         for(auto at=widgetInputs_.begin();at!=widgetInputs_.end();){
-                                            if(at->plugin!=status.id){++at;continue;}
+                                            // One for a widget asked for after the list above was read waits.
+                                            if(at->plugin!=status.id||std::none_of(widgets.begin(),widgets.end(),
+                                                [&](const ShownWidget& each){return each.id==at->widget;})){++at;continue;}
                                             if(at->input.number){
                                                 if(sliderSent&&now<sliderSent+sliderMs){sliderWaiting=true;break;}
                                                 sliderSent=now;

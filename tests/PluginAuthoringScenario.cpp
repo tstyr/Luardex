@@ -167,6 +167,10 @@ void names(const fs::path& repository) {
         .GetNamedObject(L"properties").GetNamedObject(L"do").GetNamedArray(L"enum"))steps.emplace_back(value.GetString());
     const auto wanted=tools::scriptStepNames();
     CHECK(std::equal(wanted.begin(),wanted.end(),steps.begin(),steps.end()));
+
+    // The page of the published list says what every permission gives, before a plugin is downloaded.
+    const auto site=get(repository/L"registry/site/app.js");
+    for(const auto& permission:known)CHECK(site.find("\""+winrt::to_string(permission)+"\": ")!=std::string::npos);
 }
 
 void drawings() {

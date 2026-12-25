@@ -15,6 +15,7 @@ const permissions = {
   "events:display": "画面の構成",
   "events:network": "ネットワークの状態",
   "events:apps": "開いているアプリの一覧（実行ファイル名）",
+  "events:weather": "本体に設定した都市の天気（都市の名前から、おおよその場所が分かります）",
 };
 const places = { topbar: "トップバー", widget: "デスクトップウィジェット", panel: "展開パネル", search: "ランチャー検索" };
 

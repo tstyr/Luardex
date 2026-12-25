@@ -2,7 +2,31 @@
 // The application closes without hiding them first; the CLI's smoke hides them, so it cannot show this.
 #include "plugins/plugin_host.h"
 
+#include <algorithm>
 #include <cstdio>
+
+namespace {
+// What the monitors show in place of a figure they do not have yet.
+bool waiting(const dx::ViewNode& node) {
+    return node.text==L"計測中"||std::any_of(node.children.begin(),node.children.end(),waiting);
+}
+// A widget that was hidden behind a window and is seen again shows what it showed, not that it has nothing yet.
+bool keepsItsFigure(dx::PluginProcess& plugin,const std::wstring& widget) {
+    if(!plugin.sendWidgetState(widget,true))return false;
+    std::optional<dx::ViewNode> view;
+    // The first figure needs two readings, and opening the counters of the GPU can take a while.
+    for(int attempt=0;attempt<75;++attempt){
+        view=plugin.renderWidget(widget);
+        if(!view||!waiting(*view))break;
+        Sleep(200);
+    }
+    if(!view||waiting(*view)||!plugin.sendWidgetState(widget,false))return false;
+    Sleep(500); // The readings have stopped.
+    if(!plugin.sendWidgetState(widget,true))return false;
+    view=plugin.renderWidget(widget);
+    return view&&!waiting(*view);
+}
+}
 
 int wmain(int argc,wchar_t** argv) {
     using namespace dx;
@@ -25,6 +49,10 @@ int wmain(int argc,wchar_t** argv) {
             fail("did not start");
             continue;
         }
+        // Before the panel, which keeps the readings going while the widget is hidden.
+        if(manifest.id.ends_with(L".system-monitor")||manifest.id.ends_with(L".gpu-monitor"))
+            if(manifest.widgets.empty()||!keepsItsFigure(plugin,manifest.widgets.front().id))
+                fail("lost its figure while it was hidden");
         bool shown=true;
         for(const auto& widget:manifest.widgets)
             shown=shown&&plugin.sendWidgetState(widget.id,true)&&plugin.renderWidget(widget.id);
