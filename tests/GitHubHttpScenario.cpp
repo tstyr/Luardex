@@ -200,7 +200,7 @@ int main() {
         require(refused && server.handshakes() > 0 && server.heads().size() == clear, "with TLS, nothing is said in the clear");
 
         const auto before = server.heads().size();
-        require(!gh::detail::get(here, L"/user", {}).reached && !ask("plain", here, L"a\r\nb").reached &&
+        require(!gh::detail::get(here, L"/user", {}).reached && !ask("plain", here, L"a\r\nX-Added: yes").reached &&
             server.heads().size() == before, "only paths of a repository, and no header through an ETag");
     }
     WSACleanup();
