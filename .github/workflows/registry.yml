@@ -1,0 +1,93 @@
+name: Plugin Registry
+
+# Checks the entries, scripts and page of the plugin list on pull requests. Publishing to GitHub Pages is started by
+# hand only, from main, and publishes the index that a maintainer built and signed (docs/plugin-registry.md). No
+# job here holds a signing key.
+on:
+  pull_request:
+    paths:
+      - 'registry/**'
+      - 'tests/registry/**'
+      - 'packaging/Build-PluginPackages.ps1'
+      - '.github/workflows/registry.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check the list and its scripts in Windows PowerShell
+        shell: powershell
+        run: |
+          ./tests/registry/Test-Registry.ps1 -Work "$env:RUNNER_TEMP/registry-powershell"
+          if ($LASTEXITCODE -ne 0) { throw 'The registry checks failed.' }
+
+      - name: Check the list and its scripts in PowerShell 7
+        shell: pwsh
+        run: |
+          ./tests/registry/Test-Registry.ps1 -Work "$env:RUNNER_TEMP/registry-pwsh"
+          if ($LASTEXITCODE -ne 0) { throw 'The registry checks failed.' }
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      # The files in registry/published are the ones that were signed: they go out byte for byte. What is checked
+      # here is that there is a signature and that the index is the one the entries and revoked keys of this commit
+      # build; not that the signature is right, nor that the sequence rose.
+      - name: Assemble the signed list and the page
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($file in 'registry/published/index.json', 'registry/published/index.json.sig') {
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "$file is missing: build and sign the list first." }
+          }
+          . ./registry/Registry.Common.ps1
+          $index = (Resolve-Path -LiteralPath registry/published/index.json).Path
+          $signature = Read-JsonFile (Resolve-Path -LiteralPath registry/published/index.json.sig).Path
+          if (!$signature['signatures'].Count) { throw 'The signature file names no signature.' }
+          $header = '\A\{"registryVersion":1,"sequence":([0-9]{1,16}),"generatedAt":"([0-9TZ:-]{20})"'
+          if ([IO.File]::ReadAllText($index) -cnotmatch $header) { throw 'index.json was not written by Build-Registry.ps1.' }
+          $sequence = [long]$Matches[1]
+          $generatedAt = $Matches[2]
+          $rebuilt = Join-Path $env:RUNNER_TEMP 'index.json'
+          ./registry/Build-Registry.ps1 -Sequence $sequence -GeneratedAt $generatedAt -Output $rebuilt
+          if ($LASTEXITCODE -ne 0) { throw 'The entries do not pass.' }
+          if ((Get-Sha256 $rebuilt) -ne (Get-Sha256 registry/published/index.json)) {
+            throw 'index.json is not what the entries build: build and sign it again.'
+          }
+          New-Item -ItemType Directory -Path work/pages | Out-Null
+          Copy-Item -LiteralPath registry/site/index.html, registry/site/style.css, registry/site/app.js, `
+            registry/published/index.json, registry/published/index.json.sig -Destination work/pages
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: work/pages
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

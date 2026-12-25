@@ -84,6 +84,10 @@ if(LUARDEX_BUILD_PLUGIN_TOOL)
   luardex_use_precompiled(LuardexPluginTool)
 endif()
 
+# The list of published plugins (docs/plugin-registry.md). The application does not show it yet; when it does, it
+# takes these sources with target_sources.
+set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp)
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(SettingsLayoutScenario tests/SettingsLayoutScenario.cpp src/app/tool/settings_layout.cpp)
@@ -473,6 +477,32 @@ if(BUILD_TESTING)
   add_test(NAME plugin-package COMMAND PluginPackageScenario
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
   set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
+  # The list of published plugins (docs/plugin-registry.md). Nothing goes to the network.
+  add_executable(PluginRegistryScenario tests/PluginRegistryScenario.cpp ${LUARDEX_PLUGIN_REGISTRY_SOURCES}
+    src/plugins/plugin_package.cpp src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp
+    src/plugins/plugin_values.cpp)
+  target_link_libraries(PluginRegistryScenario PRIVATE LuardexUpdateCore bcrypt ws2_32)
+  add_test(NAME plugin-registry COMMAND PluginRegistryScenario
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginRegistry/$<CONFIG>" "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_tests_properties(plugin-registry PROPERTIES TIMEOUT 120)
+  # The scripts that build the list, in Windows PowerShell and, where there is one, in PowerShell 7 as well. The
+  # packaging of the official samples is tried too, where the plugin tool is built.
+  set(registry_packaging)
+  if(TARGET LuardexPluginTool)
+    set(registry_packaging -BuildDirectory "${CMAKE_CURRENT_BINARY_DIR}" -Configuration $<CONFIG>)
+  endif()
+  find_program(LUARDEX_PWSH pwsh)
+  set(registry_shells registry-build powershell)
+  if(LUARDEX_PWSH)
+    list(APPEND registry_shells registry-build-pwsh "${LUARDEX_PWSH}")
+  endif()
+  while(registry_shells)
+    list(POP_FRONT registry_shells registry_test registry_shell)
+    add_test(NAME ${registry_test} COMMAND ${registry_shell} -NoProfile -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/registry/Test-Registry.ps1"
+      -Work "${CMAKE_CURRENT_BINARY_DIR}/Testing/${registry_test}/$<CONFIG>" ${registry_packaging})
+    set_tests_properties(${registry_test} PROPERTIES TIMEOUT 300)
+  endwhile()
   # The views plugins describe: parsing, limits, the SDK builder and layout.
   add_executable(PluginViewScenario tests/PluginViewScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -514,7 +544,8 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthoring/$<CONFIG>")
   # Like the checks of the samples, it holds plugins to the time limits of the app.
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
-  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginViewScenario PluginAuthoringScenario
+  foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
+      PluginAuthoringScenario
       WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
@@ -574,7 +605,7 @@ if(BUILD_TESTING)
   luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginSamplesScenario
+    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginSamplesScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
     AccessibilityScenario WidgetArrangeScenario)
 endif()
