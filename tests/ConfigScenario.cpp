@@ -47,6 +47,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.dockIndicator, "previous settings should show the Dock indicator");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
+    require(!legacy.hideNoticeText && legacy.quietNotices.empty(), "previous settings must show every arrival with its text");
     require(!legacy.remoteMotion, "previous settings must stay still over Remote Desktop");
     require(legacy.wallpaperHistory.empty(), "a history of wallpapers came from nowhere");
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
@@ -68,6 +69,8 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherPosition = 0;
     legacy.launcherStyle = 1;
     legacy.remoteMotion = true;
+    legacy.hideNoticeText = true;
+    legacy.quietNotices = {L"test.app\nテスト", L"\nID なし"};
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
     legacy.debugMenu = true;
@@ -96,6 +99,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.launcherDensity == 2 && roundTrip.launcherOrder == 3 && roundTrip.launcherPosition == 0,
         "launcher spacing, order or position changed during export and import");
     require(roundTrip.launcherStyle == 1, "the launcher's window style changed during export and import");
+    require(roundTrip.hideNoticeText && roundTrip.quietNotices == legacy.quietNotices, "the arrival settings changed during export and import");
     require(roundTrip.remoteMotion, "motion over Remote Desktop changed during export and import");
     writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7,"launcherStyle":5})");
     dx::Config wild;

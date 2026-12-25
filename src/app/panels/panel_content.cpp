@@ -212,11 +212,7 @@ void App::drawPanelContent(HDC dc,RECT area) {
         drawWallpaperPanel(dc,area);
     }
     if(panel==Panel::fresh){
-        ui::card(dc,{p(12),p(12),p(45),p(45)},p(ui::rowRadius),chipColor(),chipEdge());
-        ui::icon(dc,Glyph::bell,symbolAt(p(20),p(20),p(17)),c.accent);
-        text(newest.app,55,9,255,20,smallFont,c.accent);
-        text(newest.title,55,29,255,24,bold,c.text);
-        text(newest.body,55,54,255,25,font,c.quiet);
+        drawNoticeBanner(dc);
         if(bannerArrival.sequence&&!ui::LabelLog::current()){
             // First paint of this arrival. Numbers only: notification text is never logged.
             const auto paintMs=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-bannerArrival.posted).count();

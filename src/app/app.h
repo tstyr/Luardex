@@ -29,6 +29,7 @@
 #include "app/panels/control_rows.h"
 #include "app/panels/list_pane.h"
 #include "app/panels/mixer_panel.h"
+#include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
@@ -727,7 +728,7 @@ private:
     ui::CapsuleMotion motion;
     std::unique_ptr<ui::CapsuleTrace> capsuleTrace,dropdownTrace;
     ULONGLONG motionTickStarted{};
-    Notice newest;
+    NoticeBanner banner;
     std::wstring status,video,clock;
     std::wstring firstVideo; // Of the start, until its device is ready or another wallpaper is chosen.
     ShellSnapshot explorer;
@@ -1357,12 +1358,14 @@ private:
     std::wstring noticeCloseLabel(const NoticeCell& cell) const;
     std::wstring noticeName(const NoticeCell& cell) const;
     void dismissNotices(const std::vector<size_t>& rows);
-    void openNotice(const NoticeCell& cell);
+    void openNotice(const std::wstring& source,int x,int y);
     void pressNotice(HWND control);
     bool noticeKey(const MSG& msg);
     bool noticeMenu(HWND control,LPARAM position);
     void updateNoticeHover();
-    void requestNoticeIcons();
+    void requestNoticeIcons(const std::vector<Notice>& notices);
+    bool toggleQuiet(const Notice& notice);
+    void drawNoticeBanner(HDC dc);
     void releaseNoticeIcons();
     void drawNoticeIcon(HDC dc,RECT area,const std::wstring& source) const;
     void drawNoticeCell(HDC dc,RECT r,size_t at) const;

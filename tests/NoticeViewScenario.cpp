@@ -1,4 +1,4 @@
-#include "app/panels/notice_view.h"
+#include "app/panels/notice_banner.h"
 #include "services/notice_dismissal.h"
 
 #include <algorithm>
@@ -121,6 +121,34 @@ void checkTexts() {
     require(dx::noticeText(L"  a \r\n\n b\tc ") == L"a b c" && dx::noticeText(L"\n").empty(), "line breaks must become single spaces");
 }
 
+void checkBanner() {
+    const dx::Notice a1{1, 10, L"Chat", L"", L"", L"chat"}, a2{2, 20, L"Chat", L"", L"", L"chat"}, b{3, 30, L"Mail", L"", L"", L"mail"},
+        bare{4, 40, L"Tool"}, old{9, 5, L"Chat", L"", L"", L"chat"};
+    const auto keys = [](std::initializer_list<dx::Notice> list) {
+        std::vector<dx::NoticeKey> result;
+        for (const auto& notice : list) result.push_back(dx::keyOf(notice));
+        return result;
+    };
+    auto next = dx::nextBanner({}, {a2, a1, old}, keys({a1, a2}), {});
+    require(next && next->notice.id == 2 && next->more == 1, "arrivals of one app must share a banner; earlier notices do not count");
+    next = dx::nextBanner(dx::NoticeBanner{a1, 2}, {a2, a1}, keys({a2}), {});
+    require(next && next->notice.id == 2 && next->more == 3, "a further arrival must be added to the banner on screen");
+    next = dx::nextBanner(dx::NoticeBanner{a1, 2}, {b, a1}, keys({b}), {});
+    require(next && next->notice.id == 3 && next->more == 0, "another app must start its own banner");
+    require(!dx::nextBanner({}, {a1}, {}, {}) && !dx::nextBanner({}, {a1}, keys({b}), {}), "without an arrival in the list there is no banner");
+
+    const std::vector<std::wstring> quiet{dx::quietEntry(b), dx::quietEntry(bare)};
+    require(!dx::nextBanner(dx::NoticeBanner{a1}, {bare, b, a1}, keys({b, bare}), quiet), "a quiet app must not change what is shown");
+    next = dx::nextBanner({}, {b, a1}, keys({b, a1}), quiet);
+    require(next && next->notice.id == 1, "a quiet app must not hide the arrival of another");
+    auto renamed = b;
+    renamed.app = L"Mail 2";
+    require(dx::noticeQuiet(quiet, renamed), "an app must stay quiet when its name changes");
+    require(!dx::noticeQuiet(quiet, {5, 1, L"Other"}) && !dx::noticeQuiet(quiet, {5, 1, L"Mail"}), "apps without an ID are told apart by name");
+    require(dx::quietName(quiet[0]) == L"Mail" && dx::quietName(quiet[1]) == L"Tool" && dx::quietName(L"id") == L"id" &&
+        dx::quietName(L"id\n") == L"id", "the settings need a name for every entry");
+}
+
 void checkDoublePress() {
     require(!dx::noticeDismissRepeated({}, 1000, 500), "the first press must act");
     require(dx::noticeDismissRepeated(1000, 1000, 500), "a press in the same tick acted on the neighbour");
@@ -196,6 +224,7 @@ int main() {
         checkFocus();
         checkScroll();
         checkTexts();
+        checkBanner();
         checkDoublePress();
         checkRebuild();
         checkDismissal();
