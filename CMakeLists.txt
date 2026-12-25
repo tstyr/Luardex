@@ -508,6 +508,10 @@ if(BUILD_TESTING)
     src/plugins/plugin_protocol.cpp)
   add_test(NAME plugin-view COMMAND PluginViewScenario)
   set_tests_properties(plugin-view PROPERTIES TIMEOUT 60)
+  # Arranging the widgets: snapping, undo and redo, and displays of other scales. It has no window.
+  add_executable(WidgetArrangeScenario tests/WidgetArrangeScenario.cpp)
+  add_test(NAME widget-arrange COMMAND WidgetArrangeScenario)
+  set_tests_properties(widget-arrange PROPERTIES TIMEOUT 60)
   add_executable(LuardexHelloPlugin samples/plugins/hello/main.cpp)
   add_executable(LuardexCounterPlugin samples/plugins/counter/main.cpp)
   # The templates of the SDK, built with its CMake helper and run by the plugin tool as their authors would do it:
@@ -542,7 +546,7 @@ if(BUILD_TESTING)
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
       PluginAuthoringScenario
-      PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
+      WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
     target_compile_definitions(${plugin_target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(${plugin_target} PRIVATE /W4 /permissive- /utf-8 /EHsc)
@@ -603,7 +607,7 @@ if(BUILD_TESTING)
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginSamplesScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
-    AccessibilityScenario)
+    AccessibilityScenario WidgetArrangeScenario)
 endif()
 
 

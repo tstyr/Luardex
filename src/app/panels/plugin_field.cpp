@@ -31,6 +31,9 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
             if(composingLauncherText(edit))return;
             RECT text=area;
             text.left+=LOWORD(SendMessageW(edit,EM_GETMARGINS,0,0));
+            // Nothing is sent from here on.
+            std::optional<DeskScale> scale;
+            if(edit==app.widgetField.edit)scale.emplace(app,*app.widgetField.widget);
             if(typed.empty())app.drawFieldHint(out,hint.data(),text,ink,face);
             else ui::label(out,typed,text,app.editFont,ink,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
         });
@@ -86,12 +89,12 @@ HWND App::createField(HWND parent,const ViewNode& node,int id) {
     if(!edit){log(L"Plugin field could not be created");return nullptr;}
     SendMessageW(edit,EM_LIMITTEXT,luardex::wire::fieldUnits,0);
     SetWindowSubclass(edit,fieldSkin,0,reinterpret_cast<DWORD_PTR>(this));
-    updateField(edit,node);
+    updateField(edit,node,editFont);
     return edit;
 }
-void App::updateField(HWND edit,const ViewNode& node) {
+void App::updateField(HWND edit,const ViewNode& node,HFONT face) {
     SendMessageW(edit,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(node.hint.c_str()));
-    SendMessageW(edit,WM_SETFONT,reinterpret_cast<WPARAM>(editFont),FALSE);
+    SendMessageW(edit,WM_SETFONT,reinterpret_cast<WPARAM>(face),FALSE);
     nameControl(edit,node.text);
 }
 // What it holds, as a plugin may be given it: a tab can be pasted.
@@ -155,33 +158,50 @@ void App::openWidgetField(DeskWidget& widget,const ViewNode& node) {
     SendMessageW(widgetField.edit,EM_SETSEL,static_cast<WPARAM>(GetWindowTextLengthW(widgetField.edit)),-1);
 }
 
+std::optional<App::WidgetFieldPlace> App::widgetFieldPlace() {
+    const auto& widget=*widgetField.widget;
+    const auto part=std::find_if(widget.layout.parts.begin(),widget.layout.parts.end(),[&](const ViewPlacement& each){
+        return each.node->type==ViewType::field&&each.node->id==widgetField.id;});
+    if(!widget.window||part==widget.layout.parts.end()||part->node->disabled)return std::nullopt;
+    RECT client{};
+    GetClientRect(widget.window,&client);
+    WidgetFieldPlace place;
+    { // Only sizes: a window must not be sent anything under another scale.
+        const DeskScale scale(*this,widget);
+        place.face=part->box;
+        place.face.top+=viewMetrics().caption;
+        OffsetRect(&place.face,p(widgetPadding),p(widgetPadding));
+        if(!IntersectRect(&place.face,&place.face,&client))return std::nullopt;
+        place.line=fieldLine({0,0,width(place.face),height(place.face)});
+        place.radius=p(ui::controlRadius);
+        GetObjectW(editFont,sizeof(place.font),&place.font);
+    }
+    MapWindowPoints(widget.window,nullptr,reinterpret_cast<POINT*>(&place.face),2);
+    return place;
+}
+
 // Over its field, wherever a new view or a new place of the widget has put that.
 void App::placeWidgetField() {
     if(!widgetField.window)return;
-    auto& widget=*widgetField.widget;
-    const auto part=std::find_if(widget.layout.parts.begin(),widget.layout.parts.end(),[&](const ViewPlacement& each){
-        return each.node->type==ViewType::field&&each.node->id==widgetField.id;});
-    RECT face{},client{};
-    if(part!=widget.layout.parts.end()&&!part->node->disabled&&widget.window){
-        face=part->box;
-        face.top+=viewMetrics().caption;
-        OffsetRect(&face,p(widgetPadding),p(widgetPadding));
-        GetClientRect(widget.window,&client);
-    }
-    if(!IntersectRect(&face,&face,&client)){closeWidgetField();return;} // Gone, or out of sight.
-    if(const auto text=part->node->typed;text!=fieldText(widgetField.edit)&&!composingLauncherText(widgetField.edit)){
+    const auto place=widgetFieldPlace();
+    const auto* node=viewPart(widgetField.widget->view,widgetField.id);
+    if(!place||!node){closeWidgetField();return;}
+    if(node->typed!=fieldText(widgetField.edit)&&!composingLauncherText(widgetField.edit)){
         widgetField.filling=true;
-        SetWindowTextW(widgetField.edit,text.c_str());
+        SetWindowTextW(widgetField.edit,node->typed.c_str());
         widgetField.filling=false;
     }
-    updateField(widgetField.edit,*part->node);
-    const int wide=static_cast<int>(width(face)),high=static_cast<int>(height(face));
-    MapWindowPoints(widget.window,nullptr,reinterpret_cast<POINT*>(&face),2);
-    SetWindowPos(widgetField.window,nullptr,face.left,face.top,wide,high,SWP_NOZORDER|SWP_NOACTIVATE);
-    crop(widgetField.window,wide,high,p(ui::controlRadius));
-    const RECT line=fieldLine({0,0,wide,high});
-    SetWindowPos(widgetField.edit,nullptr,line.left,line.top,static_cast<int>(width(line)),static_cast<int>(height(line)),
-        SWP_NOZORDER|SWP_NOACTIVATE);
+    LOGFONTW used{};
+    if(widgetField.font)GetObjectW(widgetField.font,sizeof(used),&used);
+    const HFONT replaced=widgetField.font;
+    const bool renewed=!replaced||std::memcmp(&used,&place->font,sizeof(used));
+    if(renewed)if(const HFONT made=CreateFontIndirectW(&place->font))widgetField.font=made;
+    updateField(widgetField.edit,*node,widgetField.font);
+    if(replaced&&replaced!=widgetField.font)DeleteObject(replaced);
+    const RECT &face=place->face,&line=place->line;
+    SetWindowPos(widgetField.window,nullptr,face.left,face.top,width(face),height(face),SWP_NOZORDER|SWP_NOACTIVATE);
+    crop(widgetField.window,width(face),height(face),place->radius);
+    SetWindowPos(widgetField.edit,nullptr,line.left,line.top,width(line),height(line),SWP_NOZORDER|SWP_NOACTIVATE);
     InvalidateRect(widgetField.window,nullptr,TRUE);
 }
 
@@ -192,6 +212,7 @@ void App::closeWidgetField() {
     // The keyboard goes back to where it was, unless the user has already taken it elsewhere.
     if(GetForegroundWindow()==closing.window&&IsWindow(closing.previous))SetForegroundWindow(closing.previous);
     DestroyWindow(closing.window);
+    if(closing.font)DeleteObject(closing.font);
     if(auto text=closing.live.take())giveDeskWidget(*closing.widget,std::move(*text));
     if(closing.widget->window)InvalidateRect(closing.widget->window,nullptr,FALSE);
 }
@@ -245,6 +266,7 @@ LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
+            const DeskScale scale(*this,*widgetField.widget);
             ui::fill(out,client,fieldFace(true));
             drawFieldFace(out,client,true,true);
         });

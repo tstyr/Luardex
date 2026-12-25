@@ -193,6 +193,112 @@ void replayAndRevocation(Fixture& f) {
     CHECK(evaluateOffer(json, signatureFile(json, {&f.previous}), f.request(), f.host, f.state).refusal ==
         Refusal::untrusted);
 }
+// A leaked key can sign the highest number there is. Its revocation must still arrive.
+void revocationAfterLeak(const Fixture& f) {
+    const auto preview = static_cast<size_t>(Channel::preview), stable = static_cast<size_t>(Channel::stable);
+    const auto signedBy = [&](const ManifestText& text, const SigningKey& key, const TrustState& state) {
+        const auto json = text.json();
+        return evaluateOffer(json, signatureFile(json, {&key}), f.request(), f.host, state);
+    };
+    TrustState state;
+    ManifestText leaked;
+    leaked.sequence = "9007199254740991";
+    leaked.signingKeyId = "\"previous\"";
+    for (const char* channel : {"\"preview\"", "\"stable\""}) {
+        leaked.channel = channel;
+        const auto offer = signedBy(leaked, f.previous, state);
+        CHECK(offer.accepted());
+        rememberOffer(offer, f.keys, state);
+    }
+    CHECK(state.highest[preview].sequence == 9007199254740991 && state.highest[stable].sequence == 9007199254740991);
+
+    // Without a revocation, or by a key that may not revoke, the record holds.
+    ManifestText plain;
+    CHECK(signedBy(plain, f.current, state).refusal == Refusal::replayed);
+    CHECK(!rememberRevocations(signedBy(plain, f.current, state), f.keys, state));
+    ManifestText backwards = leaked;
+    backwards.extra = ",\"revokedKeyIds\":[\"current\",\"previous\"]";
+    CHECK(!rememberRevocations(signedBy(backwards, f.previous, state), f.keys, state));
+    ManifestText revoking;
+    revoking.extra = ",\"revokedKeyIds\":[\"previous\"]";
+    const auto json = revoking.json();
+    CHECK(!rememberRevocations(evaluateOffer(json, signatureFile(json, {&f.stranger}), f.request(), f.host, state),
+        f.keys, state));
+    CHECK(state.revokedKeys.empty() && state.highest[preview].sequence == 9007199254740991);
+
+    // Refused by its number, it still revokes; then it is judged again and taken.
+    const auto refused = signedBy(revoking, f.current, state);
+    CHECK(refused.refusal == Refusal::replayed);
+    CHECK(rememberRevocations(refused, f.keys, state));
+    CHECK(state.revokedKeys == std::vector<std::wstring>{L"previous"});
+    CHECK(state.highest[preview].sequence == 100 && state.highest[stable].sequence == 100);
+    const auto taken = signedBy(revoking, f.current, state);
+    CHECK(taken.accepted());
+    rememberOffer(taken, f.keys, state);
+    CHECK(state.highest[preview].sequence == 100);
+
+    // The leaked key is out, an older manifest is refused again, and the same revocation forgets nothing more.
+    CHECK(signedBy(leaked, f.previous, state).refusal == Refusal::untrusted);
+    ManifestText older = revoking;
+    older.sequence = "99";
+    CHECK(signedBy(older, f.current, state).refusal == Refusal::replayed);
+    CHECK(!rememberRevocations(signedBy(older, f.current, state), f.keys, state));
+    CHECK(state.highest[preview].sequence == 100);
+
+    // An expired manifest installs nothing, and its revocation counts all the same. Whoever shows it holds no key,
+    // so it must not open the way for manifests older than itself, on its own channel or another one.
+    TrustState fresh;
+    fresh.highest[preview] = fresh.highest[stable] = {3000, L"another"};
+    fresh.highest[static_cast<size_t>(Channel::nightly)] = {50, L"lower"};
+    ManifestText expired = revoking;
+    expired.sequence = "2000";
+    expired.expiresAt = "\"2026-12-21T00:00:00Z\"";
+    const auto late = signedBy(expired, f.current, fresh);
+    CHECK(late.refusal == Refusal::expired && rememberRevocations(late, f.keys, fresh));
+    CHECK(fresh.highest[preview].sequence == 2000 && fresh.highest[stable].sequence == 2000);
+    CHECK(fresh.highest[static_cast<size_t>(Channel::nightly)].sequence == 50); // Never raised.
+    ManifestText genuine;
+    genuine.sequence = "1000";
+    CHECK(signedBy(genuine, f.current, fresh).refusal == Refusal::replayed);
+    genuine.channel = "\"stable\"";
+    CHECK(signedBy(genuine, f.current, fresh).refusal == Refusal::replayed);
+
+    // The leaked key may have used the very number of the manifest that revokes it.
+    TrustState same;
+    same.highest[preview] = {100, L"another"};
+    const auto equal = signedBy(revoking, f.current, same);
+    CHECK(equal.refusal == Refusal::replayed && rememberRevocations(equal, f.keys, same));
+    CHECK(signedBy(revoking, f.current, same).accepted());
+
+    // Signed by the right key, but naming one that did not sign: nothing of it is believed.
+    TrustState untouched;
+    untouched.highest[preview] = {3000, L"another"};
+    ManifestText misnamed = revoking;
+    misnamed.signingKeyId = "\"next\"";
+    const auto misled = signedBy(misnamed, f.current, untouched);
+    CHECK(misled.manifest && misled.refusal == Refusal::untrusted);
+    CHECK(!rememberRevocations(misled, f.keys, untouched));
+    CHECK(untouched.revokedKeys.empty() && untouched.highest[preview].sequence == 3000);
+}
+// A leaked key leaves the list of trusted keys as its id and generation, without its value.
+void retiredKey(const Fixture& f) {
+    auto keys = f.keys;
+    for (auto& key : keys) if (key.id == L"previous") key.x = key.y = {};
+    auto request = f.request();
+    request.keys = keys;
+    TrustState state;
+    state.highest[static_cast<size_t>(Channel::preview)] = {9007199254740991, L"leaked"};
+    ManifestText leaked;
+    leaked.signingKeyId = "\"previous\"";
+    auto json = leaked.json();
+    CHECK(evaluateOffer(json, signatureFile(json, {&f.previous}), request, f.host, {}).refusal == Refusal::untrusted);
+    ManifestText revoking;
+    revoking.extra = ",\"revokedKeyIds\":[\"previous\"]";
+    json = revoking.json();
+    const auto offer = evaluateOffer(json, signatureFile(json, {&f.current}), request, f.host, state);
+    CHECK(offer.refusal == Refusal::replayed && rememberRevocations(offer, keys, state));
+    CHECK(evaluateOffer(json, signatureFile(json, {&f.current}), request, f.host, state).accepted());
+}
 void stored(const test::fs::path& root, const Fixture& f) {
     const auto folder = test::freshDirectory(root, "trust");
     const auto file = folder / L"trust.state";
@@ -221,6 +327,8 @@ int wmain(int argc, wchar_t** argv) {
     signatures(fixture);
     rules(fixture);
     replayAndRevocation(fixture);
+    revocationAfterLeak(fixture);
+    retiredKey(fixture);
     stored(argv[1], fixture);
     std::printf("%d failure(s)\n", test::failures);
     return test::failures ? 1 : 0;

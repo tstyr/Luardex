@@ -1,6 +1,8 @@
 // Arranging the plugin widgets on screen: they come above the windows, are dragged to move and by their lower
-// right corner to resize, on a grid, and a small bar keeps or cancels the result. Nothing reaches the plugins
-// while arranging.
+// right corner to resize, and a small bar undoes, keeps or cancels the result. They line up with each other and
+// with the screen, or with a grid; Alt leaves them where they are put. Nothing reaches the plugins while
+// arranging.
+
 #include "app/app.h"
 #include "app/panels/plugin_widgets.h"
 #include "plugins/widget_place.h"
@@ -9,8 +11,12 @@
 namespace dx {
 namespace {
 constexpr wchar_t toolbarClass[]=L"DesktopExtension.WidgetToolbar";
-constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3;
-constexpr int cornerSize=24,toolbarWide=420,toolbarHigh=96; // DIP.
+constexpr wchar_t guideClass[]=L"DesktopExtension.WidgetGuide";
+constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3,arrangeUndo=4,arrangeRedo=5;
+constexpr int cornerSize=24,toolbarWide=560,toolbarHigh=96; // DIP.
+// The buttons of the bar, from the left.
+constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},
+    {arrangeKeep,L"確定"},{arrangeCancel,L"キャンセル"},{arrangeReset,L"既定に戻す"}};
 }
 
 // The entry being arranged, taken from the settings on first use.
@@ -45,23 +51,19 @@ void App::startWidgetArrange() {
         classReady=true;
     }
     closeTool(); // The settings window would cover what is being arranged.
-    const int wide=p(toolbarWide),high=p(toolbarHigh);
-    const RECT& work=screen.rcWork;
     widgetToolbar=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST,toolbarClass,L"ウィジェットの配置",WS_POPUP,
-        work.left+(static_cast<int>(width(work))-wide)/2,work.bottom-high-p(120),wide,high,nullptr,nullptr,instance(),this);
+        0,0,0,0,nullptr,nullptr,instance(),this);
     if(!widgetToolbar){log(L"Widget toolbar could not be created");return;}
-    crop(widgetToolbar,wide,high,p(14));
-    const std::pair<const wchar_t*,int> buttons[]{{L"確定",arrangeKeep},{L"キャンセル",arrangeCancel},
-        {L"既定に戻す",arrangeReset}};
-    const int each=(toolbarWide-32)/3;
-    int x=16;
-    for(const auto& [caption,id]:buttons){
-        const auto handle=button(widgetToolbar,caption,id,x,50,each-8);
+    closeWidgetField();
+    for(const auto& [id,caption]:arrangeButtons){
+        const auto handle=button(widgetToolbar,caption,id,0,0,0);
         if(handle)SendMessageW(handle,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-        x+=each;
     }
+    layoutWidgetToolbar();
     widgetDraft=cfg.pluginWidgets;
     widgetSelected=0;
+    widgetHistory.clear();
+    updateWidgetHistoryButtons();
     for(const auto& widget:deskWidgets){
         if(!widget->window)continue;
         widget->hover.clear();widget->pressed.clear();
@@ -75,10 +77,60 @@ void App::startWidgetArrange() {
     SetFocus(GetDlgItem(widgetToolbar,arrangeKeep));
 }
 
+// The bar stays where the user dragged it while it fits there. It goes back to its default place when its size
+// has changed or no display is under it, and one that reaches over an edge is moved inside the work area.
+void App::layoutWidgetToolbar() {
+    if(!widgetToolbar)return;
+    const int wide=p(toolbarWide),high=p(toolbarHigh);
+    RECT now{};GetWindowRect(widgetToolbar,&now);
+    const bool sized=width(now)==wide&&height(now)==high;
+    RECT box{now.left,now.top,now.left+wide,now.top+high};
+    if(!sized||!MonitorFromRect(&now,MONITOR_DEFAULTTONULL)){
+        const RECT& work=screen.rcWork;
+        box.left=work.left+(static_cast<int>(width(work))-wide)/2;
+        box.top=work.bottom-high-p(120);
+        box.right=box.left+wide;box.bottom=box.top+high;
+    }
+    MONITORINFO info{sizeof(info)};
+    if(GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info))box=keepWidgetWithin(info.rcWork,box);
+    if(!sized||box.left!=now.left||box.top!=now.top)
+        SetWindowPos(widgetToolbar,HWND_TOPMOST,box.left,box.top,wide,high,SWP_NOACTIVATE);
+    crop(widgetToolbar,wide,high,p(14));
+    constexpr int count=static_cast<int>(std::size(arrangeButtons)),each=(toolbarWide-32)/count;
+    for(int i=0;i<count;++i)
+        SetWindowPos(GetDlgItem(widgetToolbar,arrangeButtons[i].first),nullptr,p(16+i*each),p(50),p(each-8),p(33),
+            SWP_NOZORDER|SWP_NOACTIVATE);
+    InvalidateRect(widgetToolbar,nullptr,FALSE);
+}
+
+void App::updateWidgetHistoryButtons() {
+    if(!widgetToolbar)return;
+    const bool canUndo=widgetHistory.canUndo(),canRedo=widgetHistory.canRedo();
+    const HWND undo=GetDlgItem(widgetToolbar,arrangeUndo),redo=GetDlgItem(widgetToolbar,arrangeRedo);
+    const HWND focused=GetFocus(); // Before the buttons change: disabling one may take the focus away.
+    const std::pair<HWND,bool> states[]{{undo,canUndo},{redo,canRedo}};
+    for(const auto& [handle,usable]:states){
+        if(!handle||(IsWindowEnabled(handle)!=FALSE)==usable)continue;
+        EnableWindow(handle,usable);
+        InvalidateRect(handle,nullptr,FALSE);
+    }
+    // A disabled button that kept the focus would take the keys and do nothing with them. It does not go to
+    // the button that keeps: the next Enter, meant for this one, would end the arranging.
+    if(focused&&((focused==undo&&!canUndo)||(focused==redo&&!canRedo)))
+        SetFocus(canUndo?undo:canRedo?redo:GetDlgItem(widgetToolbar,arrangeCancel));
+}
+
+void App::closeWidgetArrangeParts() {
+    for(const HWND line:std::exchange(widgetGuides,{}))DestroyWindow(line);
+    widgetHistory.clear();
+    widgetDragBefore.clear();
+}
+
 void App::finishWidgetArrange(bool keep) {
     if(!widgetToolbar)return;
     const HWND toolbar=std::exchange(widgetToolbar,nullptr);
     DestroyWindow(toolbar);
+    closeWidgetArrangeParts();
     if(keep){
         // Only the places: whether a widget is there, shown, and its settings are not arranged here.
         for(auto& placed:cfg.pluginWidgets)
@@ -97,6 +149,33 @@ void App::finishWidgetArrange(bool keep) {
         InvalidateRect(widget->window,nullptr,FALSE);
     }
     syncDeskWidgets(); // Back behind the windows, at the kept places.
+}
+
+WidgetPlaces App::widgetPlaces() const {
+    WidgetPlaces places;
+    for(const auto& each:widgetDraft)
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height});
+    return places;
+}
+
+void App::stepWidgetHistory(bool redo) {
+    if(!widgetToolbar)return;
+    endWidgetDrags();
+    auto places=widgetPlaces();
+    if(!(redo?widgetHistory.redo(places):widgetHistory.undo(places)))return;
+    // Only the places, as when they are kept. A widget taken off meanwhile is not brought back.
+    for(auto& draft:widgetDraft)
+        for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
+            draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
+            draft.width=place.width;draft.height=place.height;
+        }
+    for(const auto& widget:deskWidgets){
+        if(!widget->window)continue;
+        if(const auto* placed=draftOf(*widget))placeDeskWidget(*widget,*placed,GetWindow(widget->window,GW_OWNER));
+        InvalidateRect(widget->window,nullptr,FALSE);
+    }
+    hideWidgetGuides();
+    updateWidgetHistoryButtons();
 }
 
 POINT App::defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>& others) const {
@@ -120,6 +199,9 @@ POINT App::defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>&
 // Every widget on screen goes back to its declared size, down from the top right.
 void App::resetWidgetPlaces() {
     if(!deskPlugins)return;
+    endWidgetDrags();
+    for(const auto& widget:deskWidgets)draftOf(*widget); // So that both states list the same widgets.
+    const auto before=widgetPlaces();
     std::vector<PluginWidgetPlacement> placedSoFar;
     for(const auto& widget:deskWidgets){
         auto* placed=draftOf(*widget);
@@ -135,45 +217,101 @@ void App::resetWidgetPlaces() {
         placeDeskWidget(*widget,*placed,GetWindow(widget->window,GW_OWNER));
         InvalidateRect(widget->window,nullptr,FALSE);
     }
+    widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces());
+    hideWidgetGuides();
+    updateWidgetHistoryButtons();
 }
 
-// Puts a widget where box is on screen, snapped to the grid. A move picks the display most of the box is on;
-// a resize stays on the widget's own.
-void App::moveDeskWidget(DeskWidget& widget,RECT box,bool sizing) {
-    auto* placed=draftOf(widget);
-    if(!placed||!widget.window)return;
+// Puts the widget at a place, or gives it a size, wanted in DIP of the work area of a display. It lines up with
+// what is there, or with the grid, unless loose.
+void App::arrangeWidgetAt(DeskWidget& widget,const std::wstring& path,const RECT& wanted,bool sizing,bool loose,
+    WidgetAxes axes) {
+    if(!draftOf(widget)||!widget.window)return;
+    const auto display=widgetDisplay(path,screen.rcWork);
+    const UINT scale=std::max(1u,deskScale(display.dpi));
+    const SIZE room=widgetRoom(display.work,scale);
+    const auto shownIn=[&](const PluginWidgetPlacement& each){
+        return keepWidgetInside(room,{each.x,each.y,each.x+each.width,each.y+each.height});
+    };
+    // The other widgets on that display, where they are shown rather than where they are saved.
+    const HMONITOR target=MonitorFromRect(&display.work,MONITOR_DEFAULTTONEAREST);
+    std::vector<RECT> others;
+    for(const auto& other:deskWidgets)
+        if(other.get()!=&widget&&other->window&&MonitorFromWindow(other->window,MONITOR_DEFAULTTONEAREST)==target)
+            if(const auto* each=draftOf(*other))others.push_back(shownIn(*each));
+    auto* placed=draftOf(widget); // After the others: taking one of them in may move the draft.
     const PluginWidgetPlacement before=*placed;
-    if(!sizing){
-        // No path stands for the bar's display, as in placeDeskWidget().
-        const HMONITOR target=MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST);
-        placed->monitor=target==MonitorFromRect(&screen.rcMonitor,MONITOR_DEFAULTTONEAREST)?
-            std::wstring{}:displayDevicePath(target);
-    }
-    const RECT area=widgetWork(placed->monitor,screen.rcWork);
-    const int scale=std::max(1,p(96));
-    const auto dip=[&](LONG pixels){return static_cast<LONG>(MulDiv(static_cast<int>(pixels),96,scale));};
-    const SIZE work{dip(static_cast<LONG>(width(area))),dip(static_cast<LONG>(height(area)))};
+    std::vector<LONG> columns,rows;
     if(sizing){
-        // The upper left corner stays; only the size follows the pointer.
-        const SIZE size=snapWidgetSize({dip(static_cast<LONG>(width(box))),dip(static_cast<LONG>(height(box)))},
-            {work.cx-placed->x,work.cy-placed->y});
-        placed->width=size.cx;placed->height=size.cy;
+        // The upper left corner stays; only the size changes.
+        const RECT shown=shownIn(*placed);
+        const auto snap=alignWidgetSize(room,{shown.left,shown.top},
+            {wanted.right-wanted.left,wanted.bottom-wanted.top},others,loose,axes);
+        sizeWidgetPlace(*placed,shown,snap.size,axes,display.found);
+        columns=snap.columns;rows=snap.rows;
     }else{
-        const POINT spot=snapWidgetSpot(work,{placed->width,placed->height},
-            {dip(box.left-area.left),dip(box.top-area.top)});
-        placed->x=spot.x;placed->y=spot.y;
+        const SIZE size{std::min<LONG>(placed->width,room.cx),std::min<LONG>(placed->height,room.cy)};
+        const auto snap=alignWidgetSpot(room,size,{wanted.left,wanted.top},others,loose,axes);
+        moveWidgetPlace(*placed,path,snap.spot,axes);
+        columns=snap.columns;rows=snap.rows;
     }
-    if(placed->monitor==before.monitor&&placed->x==before.x&&placed->y==before.y&&
-        placed->width==before.width&&placed->height==before.height)return;
-    placeDeskWidget(widget,*placed,GetWindow(widget.window,GW_OWNER));
-    InvalidateRect(widget.window,nullptr,FALSE);
+    if(*placed!=before){
+        placeDeskWidget(widget,*placed,GetWindow(widget.window,GW_OWNER));
+        InvalidateRect(widget.window,nullptr,FALSE);
+    }
+    // After the placement, which brings the widget and the bar to the front.
+    showWidgetGuides(display.work,scale,columns,rows);
+}
+
+// Follows the pointer. A move picks the display most of the box is on; a resize stays on the widget's own.
+void App::dragDeskWidget(DeskWidget& widget,POINT cursor) {
+    const auto* placed=draftOf(widget);
+    if(!placed||!widget.window)return;
+    const bool loose=GetKeyState(VK_MENU)<0;
+    const LONG across=cursor.x-widget.dragFrom.x,down=cursor.y-widget.dragFrom.y;
+    RECT box=widget.dragBox;
+    if(widget.sizing){
+        const auto dip=[&](LONG pixels){
+            return static_cast<LONG>(MulDiv(static_cast<int>(pixels),96,static_cast<int>(widget.dragScale)));
+        };
+        const RECT size{0,0,dip(box.right+across-box.left),dip(box.bottom+down-box.top)};
+        arrangeWidgetAt(widget,std::wstring(placed->monitor),size,true,loose);
+        return;
+    }
+    OffsetRect(&box,across,down);
+    // No path stands for the bar's display, as in placeDeskWidget().
+    const HMONITOR target=MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST);
+    const std::wstring path=target==MonitorFromRect(&screen.rcMonitor,MONITOR_DEFAULTTONEAREST)?
+        std::wstring{}:displayDevicePath(target);
+    const auto display=widgetDisplay(path,screen.rcWork);
+    const UINT scale=std::max(1u,deskScale(display.dpi));
+    const POINT at=widgetDip(display.work,
+        widgetDragOrigin(cursor,widget.dragFrom,widget.dragBox,widget.dragScale,scale),scale);
+    arrangeWidgetAt(widget,path,{at.x,at.y,at.x,at.y},false,loose);
+}
+
+// A drag is one step, however it ends: the button released, the capture lost, or the widget or display gone.
+void App::endWidgetDrag(DeskWidget& widget) {
+    if(!widget.moving&&!widget.sizing)return;
+    widget.moving=widget.sizing=false;
+    if(GetCapture()==widget.window)ReleaseCapture();
+    hideWidgetGuides();
+    if(!widgetToolbar)return;
+    widgetHistory.record(widgetDragBefore,widgetPlaces());
+    updateWidgetHistoryButtons();
+}
+
+void App::endWidgetDrags() {
+    for(const auto& widget:deskWidgets)if(widget)endWidgetDrag(*widget);
 }
 
 LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
     const auto onCorner=[&](POINT point){
         RECT client{};GetClientRect(hwnd,&client);
-        return point.x>=client.right-p(cornerSize)&&point.y>=client.bottom-p(cornerSize);
+        const int corner=dip(cornerSize,deskScale(widget.dpi));
+        return point.x>=client.right-corner&&point.y>=client.bottom-corner;
     };
     switch(msg){
     case WM_SETCURSOR:{
@@ -182,12 +320,19 @@ LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return TRUE;
     }
     case WM_LBUTTONDOWN:{
+        endWidgetDrags();
         for(size_t i=0;i<deskWidgets.size();++i){
             if(deskWidgets[i].get()==&widget)widgetSelected=i;
             if(deskWidgets[i]->window)InvalidateRect(deskWidgets[i]->window,nullptr,FALSE);
+            draftOf(*deskWidgets[i]); // So that the state before the drag lists every widget.
         }
+        widgetHistory.endRun();
+        hideWidgetGuides();
+        widgetDragBefore=widgetPlaces();
         GetCursorPos(&widget.dragFrom);
         GetWindowRect(hwnd,&widget.dragBox);
+        widget.dragScale=std::max(1u,deskScale(widget.dpi));
+        widget.dragged=false;
         widget.sizing=onCorner(at);
         widget.moving=!widget.sizing;
         SetForegroundWindow(widgetToolbar); // The keys keep working, and the drag is followed everywhere.
@@ -197,21 +342,74 @@ LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_MOUSEMOVE:{
         if(!widget.moving&&!widget.sizing)return 0;
         POINT cursor{};GetCursorPos(&cursor);
-        const LONG dx=cursor.x-widget.dragFrom.x,dy=cursor.y-widget.dragFrom.y;
-        RECT box=widget.dragBox;
-        if(widget.sizing){box.right+=dx;box.bottom+=dy;}
-        else OffsetRect(&box,dx,dy);
-        moveDeskWidget(widget,box,widget.sizing);
+        // A press that only selects must not move the widget onto the grid.
+        if(!widget.dragged&&cursor.x==widget.dragFrom.x&&cursor.y==widget.dragFrom.y)return 0;
+        widget.dragged=true;
+        dragDeskWidget(widget,cursor);
         return 0;
     }
     case WM_LBUTTONUP:
-        widget.moving=widget.sizing=false;
-        if(GetCapture()==hwnd)ReleaseCapture();
-        return 0;
     case WM_CAPTURECHANGED:
-        widget.moving=widget.sizing=false;
+        endWidgetDrag(widget);
         return 0;
     }
+    return DefWindowProcW(hwnd,msg,w,l);
+}
+
+// Lines across the work area of the display, at what the arranged widget lines up with. Clicks pass through.
+void App::showWidgetGuides(const RECT& work,UINT scale,const std::vector<LONG>& columns,
+    const std::vector<LONG>& rows) {
+    if(!widgetToolbar)return;
+    static bool classReady=false;
+    if(!classReady){
+        WNDCLASSW type{};
+        type.hInstance=instance();
+        type.lpszClassName=guideClass;
+        type.lpfnWndProc=widgetGuideProc;
+        if(!RegisterClassW(&type)){log(L"Widget guide class unavailable");return;}
+        classReady=true;
+    }
+    const int thick=std::max(1,dip(1,scale));
+    size_t used=0;
+    const auto show=[&](int x,int y,int wide,int high){
+        if(used==widgetGuides.size()){
+            const HWND made=CreateWindowExW(
+                WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW|WS_EX_TOPMOST,guideClass,L"",
+                WS_POPUP,x,y,wide,high,nullptr,nullptr,instance(),this);
+            if(!made){log(L"Widget guide could not be created");return;}
+            SetLayeredWindowAttributes(made,0,255,LWA_ALPHA);
+            widgetGuides.push_back(made);
+        }
+        const HWND line=widgetGuides[used++];
+        SetWindowPos(line,HWND_TOPMOST,x,y,wide,high,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+        InvalidateRect(line,nullptr,FALSE);
+    };
+    // A line at the far edge of the work area stays on this side of it.
+    const auto along=[&](LONG from,LONG to,LONG value){
+        return static_cast<int>(std::clamp<LONG>(from+MulDiv(static_cast<int>(value),static_cast<int>(scale),96),
+            from,std::max<LONG>(from,to-thick)));
+    };
+    for(const LONG column:columns)show(along(work.left,work.right,column),work.top,thick,height(work));
+    for(const LONG row:rows)show(work.left,along(work.top,work.bottom,row),width(work),thick);
+    for(size_t i=used;i<widgetGuides.size();++i)ShowWindow(widgetGuides[i],SW_HIDE);
+}
+
+void App::hideWidgetGuides() {
+    for(const HWND line:widgetGuides)ShowWindow(line,SW_HIDE);
+}
+
+LRESULT CALLBACK App::widgetGuideProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(msg==WM_NCCREATE)
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    const auto* self=reinterpret_cast<const App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+    if(self&&msg==WM_PAINT){
+        PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
+        const auto c=self->palette();
+        ui::fill(dc,ps.rcPaint,self->highContrast()?c.text:c.accent);
+        EndPaint(hwnd,&ps);return 0;
+    }
+    if(msg==WM_ERASEBKGND)return 1;
+    if(msg==WM_NCHITTEST)return HTTRANSPARENT;
     return DefWindowProcW(hwnd,msg,w,l);
 }
 
@@ -228,32 +426,72 @@ void App::paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) 
     ui::card(dc,corner,p(3),c.accent);
 }
 
-// Esc cancels and Enter keeps; the arrows move the selected widget a step, with Shift they resize it, and F6
-// picks the next one.
+// Esc cancels and Enter keeps; Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo; the arrows move the selected widget
+// a step, with Shift they resize it, and F6 picks the next one. With Alt the step is one DIP and nothing lines
+// up; those arrows arrive as system keys.
 bool App::widgetArrangeKey(const MSG& msg) {
-    if(!widgetToolbar||msg.message!=WM_KEYDOWN||(msg.hwnd!=widgetToolbar&&!IsChild(widgetToolbar,msg.hwnd)))
+    if(!widgetToolbar||(msg.hwnd!=widgetToolbar&&!IsChild(widgetToolbar,msg.hwnd)))return false;
+    // The lines that an arrow showed go when it is let go. The release itself is left to the controls.
+    if((msg.message==WM_KEYUP||msg.message==WM_SYSKEYUP)&&msg.wParam>=VK_LEFT&&msg.wParam<=VK_DOWN){
+        hideWidgetGuides();
         return false;
+    }
+    const bool alt=msg.message==WM_SYSKEYDOWN;
+    if(msg.message!=WM_KEYDOWN&&!alt)return false;
+    const LONG x=msg.wParam==VK_LEFT?-1:msg.wParam==VK_RIGHT?1:0,y=msg.wParam==VK_UP?-1:msg.wParam==VK_DOWN?1:0;
+    if(alt&&!x&&!y)return false; // Alt+F4 and the like.
     if(msg.wParam==VK_ESCAPE){finishWidgetArrange(false);return true;}
     if(msg.wParam==VK_RETURN){
+        // A held Enter presses once: it must not go on from undo or redo to keeping.
+        if(HIWORD(msg.lParam)&KF_REPEAT)return true;
         const int id=GetDlgCtrlID(GetFocus());
-        SendMessageW(widgetToolbar,WM_COMMAND,MAKEWPARAM(id==arrangeCancel||id==arrangeReset?id:arrangeKeep,BN_CLICKED),0);
+        const bool other=id==arrangeCancel||id==arrangeReset||id==arrangeUndo||id==arrangeRedo;
+        SendMessageW(widgetToolbar,WM_COMMAND,MAKEWPARAM(other?id:arrangeKeep,BN_CLICKED),0);
+        return true;
+    }
+    if(!alt&&(msg.wParam=='Z'||msg.wParam=='Y')&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0){
+        stepWidgetHistory(msg.wParam=='Y'||GetKeyState(VK_SHIFT)<0);
         return true;
     }
     if(deskWidgets.empty())return false;
     if(msg.wParam==VK_F6){
+        endWidgetDrags();
         widgetSelected=(widgetSelected+1)%deskWidgets.size();
+        widgetHistory.endRun();
+        hideWidgetGuides();
         for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
         return true;
     }
-    const LONG x=msg.wParam==VK_LEFT?-1:msg.wParam==VK_RIGHT?1:0,y=msg.wParam==VK_UP?-1:msg.wParam==VK_DOWN?1:0;
     if(!x&&!y)return false;
     auto& widget=*deskWidgets[std::min(widgetSelected,deskWidgets.size()-1)];
     if(!widget.window)return true;
-    RECT box{};GetWindowRect(widget.window,&box);
+    endWidgetDrags();
+    for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    const auto* placed=draftOf(widget);
+    if(!placed)return true;
+    // The keys work in DIP: a step through pixels would be lost to rounding at some scales.
     const bool sizing=GetKeyState(VK_SHIFT)<0;
-    if(sizing){box.right+=x*p(widgetGrid);box.bottom+=y*p(widgetGrid);}
-    else OffsetRect(&box,x*p(widgetGrid),y*p(widgetGrid));
-    moveDeskWidget(widget,box,sizing);
+    const auto display=widgetDisplay(placed->monitor,screen.rcWork);
+    const SIZE room=widgetRoom(display.work,std::max(1u,deskScale(display.dpi)));
+    const RECT shown=keepWidgetInside(room,
+        {placed->x,placed->y,placed->x+placed->width,placed->y+placed->height});
+    const LONG step=alt?1:widgetGrid;
+    RECT wanted=shown;
+    std::wstring path=placed->monitor;
+    if(sizing){wanted.right+=x*step;wanted.bottom+=y*step;}
+    else{
+        OffsetRect(&wanted,x*step,y*step);
+        const RECT stopped=keepWidgetInside(room,wanted);
+        if(EqualRect(&stopped,&shown))return true; // Against the edge: the saved place is left as it is.
+        // Shown on the primary display, a moved widget is saved there, as when it is dragged.
+        if(!display.found||MonitorFromRect(&display.work,MONITOR_DEFAULTTONEAREST)==
+            MonitorFromRect(&screen.rcMonitor,MONITOR_DEFAULTTONEAREST))path.clear();
+    }
+    const auto before=widgetPlaces();
+    arrangeWidgetAt(widget,path,wanted,sizing,alt,{x!=0,y!=0}); // The axis that was not pressed stays.
+    // Keys that follow each other on one widget, moving or sizing, are one step.
+    widgetHistory.record(before,widgetPlaces(),widget.plugin+L'\n'+widget.widget+(sizing?L"\nsize":L"\nmove"));
+    updateWidgetHistoryButtons();
     return true;
 }
 
@@ -268,8 +506,21 @@ LRESULT CALLBACK App::widgetToolbarProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(LOWORD(w)==arrangeKeep)self->finishWidgetArrange(true);
         else if(LOWORD(w)==arrangeCancel)self->finishWidgetArrange(false);
         else if(LOWORD(w)==arrangeReset)self->resetWidgetPlaces();
+        else if(LOWORD(w)==arrangeUndo)self->stepWidgetHistory(false);
+        else if(LOWORD(w)==arrangeRedo)self->stepWidgetHistory(true);
         return 0;
     case WM_CLOSE:self->finishWidgetArrange(false);return 0;
+    case WM_ACTIVATE:
+        if(LOWORD(w)==WA_INACTIVE)self->hideWidgetGuides(); // Its key releases go elsewhere now.
+        break;
+    case WM_SYSCOMMAND:
+        // Letting go of Alt must not start a menu that is not there and swallow the next key.
+        if((w&0xFFF0)==SC_KEYMENU)return 0;
+        break;
+    case WM_DISPLAYCHANGE:self->queueDeskPlacement(hwnd);return 0;
+    case WM_TIMER:
+        if(w!=deskPlacementTimer)break;
+        self->replaceDeskWidgets(hwnd);return 0;
     case WM_NCHITTEST:return HTCAPTION; // Dragged out of the way by its background.
     case WM_DRAWITEM:{
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
@@ -284,7 +535,7 @@ LRESULT CALLBACK App::widgetToolbarProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const auto c=self->palette();
             ui::fill(out,client,c.base);
             ui::card(out,client,self->p(14),CLR_INVALID,c.line);
-            ui::label(out,L"ドラッグで移動、右下の角で大きさを変更。Esc で元に戻します。",
+            ui::label(out,L"ドラッグで移動、右下の角で大きさを変更。Alt でそろえずに置き、Esc で取りやめます。",
                 {self->p(16),self->p(12),client.right-self->p(16),self->p(40)},self->smallFont,c.quiet,
                 DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
         });

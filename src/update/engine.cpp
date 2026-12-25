@@ -84,7 +84,15 @@ void offer(Environment& environment, const Release& release, Status& status) {
         status.message = L"更新の記録が壊れています。インストーラーの修復を実行してください";
         return;
     }
-    const auto verified = evaluateOffer(manifest.body, signature.body, requestOf(environment), environment.host, *trust);
+    auto verified = evaluateOffer(manifest.body, signature.body, requestOf(environment), environment.host, *trust);
+    if (rememberRevocations(verified, environment.keys, *trust)) {
+        // Kept whatever becomes of this offer, which is then judged by the new record.
+        if (!saveTrustState(trustFile(environment), *trust)) {
+            status.message = L"更新情報を保存できません";
+            return;
+        }
+        verified = evaluateOffer(manifest.body, signature.body, requestOf(environment), environment.host, *trust);
+    }
     if (!verified.accepted()) {
         status.message = refusalText(verified.refusal);
         return;

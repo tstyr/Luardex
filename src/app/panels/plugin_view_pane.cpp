@@ -459,7 +459,7 @@ void App::fillView(PluginViewPane& pane,ViewNode root) {
         if(!control)continue;
         if(node.type==ViewType::field){
             if(!made){
-                updateField(control,node);
+                updateField(control,node,editFont);
                 // Setting it moves the caret, and would end a composition.
                 if(fieldText(control)!=node.typed&&!composingLauncherText(control)){
                     pane.filling=true;
