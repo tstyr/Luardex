@@ -33,7 +33,7 @@
 
 | 内容 | 理由 | Issue |
 | --- | --- | --- |
-| 通知の遅れ | ポータブル版で 15 秒以上遅れることがあり、読む間隔と読み方を見直した。残りは、Windows 11 の実機で遅れが縮んだかを確かめること | [#156](https://github.com/tstyr/Luardex/issues/156) |
+| 通知の遅れ | ポータブル版で 15 秒以上遅れることがあり、alpha.7 で読む間隔と読み方を見直した（[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)）。残りは、Windows 11 の実機で遅れが縮んだかを確かめること | [#156](https://github.com/tstyr/Luardex/issues/156) |
 | 更新とインストーラー | 仕組みはあるが、本番の署名鍵がなく、公開していない | [#253](https://github.com/tstyr/Luardex/issues/253) |
 | 公開ライセンスの決定 | 決まるまで、再配布と改変版の配布を許可できない。権利者全員の同意が要る | [PR 294](https://github.com/tstyr/Luardex/pull/294) |
 
