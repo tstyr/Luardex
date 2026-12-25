@@ -42,7 +42,6 @@ void App::requestRadios() {
 }
 
 int App::listItemHeight(int id) const {
-    if(id==detail+40)return 76;
     if(id==setting+93)return 56;
     if(id==setting+91)return launcher::searchRowHeight;
     return 34;
@@ -53,26 +52,14 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
     RECT r=item.rcItem;
     const bool selected=(item.itemState&ODS_SELECTED)!=0;
     const auto id=static_cast<int>(item.CtlID);
-    const bool notification=id==detail+40,wall=id==setting+93,order=id==setting+92;
+    const bool wall=id==setting+93,order=id==setting+92;
     ui::fill(item.hDC,r,parent==dropdown?(dropdownGlass?paintKey:c.base):
         parent==tool&&toolType==Tool::settings?c.card:c.base);
     if(item.itemID==static_cast<UINT>(-1))return;
     std::wstring name,secondary;
     ui::Glyph glyph=ui::Glyph::folder;
-    HICON iconValue=nullptr;
     auto at=static_cast<size_t>(item.itemID);
-    if(notification&&at<visibleNotices.size()){
-        const auto& notice=visibleNotices[at];name=notice.app;
-        secondary=notice.title;
-        glyph=Glyph::bell;
-        if(!notice.source.empty())iconValue=icon(L"shell:AppsFolder\\"+notice.source);
-        FILETIME utc{static_cast<DWORD>(notice.time),static_cast<DWORD>(static_cast<unsigned long long>(notice.time)>>32)},local{};
-        SYSTEMTIME value{};
-        if(FileTimeToLocalFileTime(&utc,&local)&&FileTimeToSystemTime(&local,&value)){
-            wchar_t time[24]{};swprintf_s(time,L"%02u:%02u",value.wHour,value.wMinute);
-            name+=L"   ·   ";name+=time;
-        }
-    } else if(wall&&at<cfg.gallery.size()){
+    if(wall&&at<cfg.gallery.size()){
         const auto& path=cfg.gallery[at];name=filename(path);
         secondary=isVideo(path)?L"動画":L"静止画";glyph=isVideo(path)?Glyph::play:Glyph::wallpaper;
         if(thumbs)thumbs->request(path);
@@ -88,33 +75,26 @@ void App::drawList(const DRAWITEMSTRUCT& item,HWND parent) {
         const auto module=std::find(modules.begin(),modules.end(),name);
         glyph=module==modules.end()?Glyph::controls:moduleGlyphs[static_cast<size_t>(module-modules.begin())];
     }
-    InflateRect(&r,notification?0:-p(3),-p(3));
-    const bool cardRow=selected||notification||wall;
+    InflateRect(&r,-p(3),-p(3));
+    const bool cardRow=selected||wall;
     if(cardRow&&order)ui::card(item.hDC,r,p(ui::rowRadius),highContrast()?c.hover:settingsInset(c.card,1.3),
         highContrast()||(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
-    else if(cardRow)ui::card(item.hDC,r,p(ui::groupRadius),selected?c.hover:notification&&!lightTheme()?c.raised:c.card,
-       selected?c.focus:notification?chipEdge():CLR_INVALID);
+    else if(cardRow)ui::card(item.hDC,r,p(ui::groupRadius),selected?c.hover:c.card,selected?c.focus:CLR_INVALID);
     const int ix=r.left+p(12),iy=r.top+(height(r)-p(22))/2;
     bool thumb=false;
     if(wall&&thumbs&&at<cfg.gallery.size()){
         thumb=thumbs->draw(item.hDC,{r.left+p(6),r.top+p(5),r.left+p(81),r.bottom-p(5)},cfg.gallery[at]);
     }
     if(thumb){}
-    else if(iconValue)DrawIconEx(item.hDC,ix,iy,iconValue,p(22),p(22),0,nullptr,DI_NORMAL);
     else if(order)ui::icon(item.hDC,glyph,symbolAt(r.left+p(10),iy+p(2),p(18)),c.text);
     else ui::icon(item.hDC,glyph,symbolAt(ix,iy,p(22)),c.accent);
     RECT headingBox{r.left+p(thumb?93:order?38:45),r.top,r.right-p(15),r.bottom};
     if(secondary.empty())surfaceText(item.hDC,name,headingBox,font,c.text);
     else {
-        headingBox.top+=p(notification?3:4);headingBox.bottom=headingBox.top+p(23);
+        headingBox.top+=p(4);headingBox.bottom=headingBox.top+p(23);
         surfaceText(item.hDC,name,headingBox,bold,c.text);
         RECT meta{headingBox.left,headingBox.bottom,r.right-p(26),headingBox.bottom+p(17)};
         surfaceText(item.hDC,secondary,meta,smallFont,c.quiet);
-        if(notification){
-            const auto& notice=visibleNotices[at];
-            RECT body{meta.left,meta.bottom,r.right-p(12),r.bottom};
-            surfaceText(item.hDC,notice.body,body,smallFont,c.quiet);
-        }
     }
 }
 
@@ -222,12 +202,11 @@ void App::drawPanelContent(HDC dc,RECT area) {
     }
     if(panel==Panel::notice){
         drawPanelTitle(dc,L"通知センター",area.right-p(20));
-        text(snapshot.notificationEnabled&&snapshot.access==1?
-            std::to_wstring(history?snapshot.recent.size():snapshot.notices.size())+L" 件":L"通知の表示はオンにしたときに始まります。",
-            ui::panelInset,70,426,24,smallFont,c.quiet);
-        if(!snapshot.notificationEnabled)text(L"許可した Windows 通知をこのデバイスで表示します。",ui::panelInset,104,426,28,font,c.text);
-        else if(snapshot.access!=1)text(L"Windows の通知アクセスを確認してください。",ui::panelInset,104,426,28,font,c.text);
-        else if(visibleNotices.empty())text(L"ここに表示する通知はありません。",ui::panelInset,129,426,30,font,c.quiet);
+        if(shownNoticeMode!=NoticeMode::list){
+            text(L"通知の表示はオンにしたときに始まります。",ui::panelInset,70,390,24,smallFont,c.quiet);
+            text(snapshot.notificationEnabled?L"Windows の通知アクセスを確認してください。":L"許可した Windows 通知をこのデバイスで表示します。",
+                ui::panelInset,104,390,28,font,c.text);
+        }
     }
     if(panel==Panel::wallpaper){
         drawWallpaperPanel(dc,area);
@@ -254,26 +233,9 @@ void App::drawPanelContent(HDC dc,RECT area) {
 }
 
 void App::panelWidgets(bool refresh) {
-    const auto rowShown=[&](LRESULT at) {
-        RECT item{},view{};
-        return GetClientRect(list,&view)&&SendMessageW(list,LB_GETITEMRECT,at,reinterpret_cast<LPARAM>(&item))!=LB_ERR&&
-            item.top>=0&&item.top<view.bottom;
-    };
-    // A refresh of the open notification list reads its state before the controls are destroyed.
-    const bool refreshList=refresh&&panel==Panel::notice&&list&&GetDlgCtrlID(list)==detail+40;
     const int focusId=refresh&&GetParent(GetFocus())==dropdown?GetDlgCtrlID(GetFocus()):0;
-    std::optional<NoticeKey> selected;
-    int top{},selectedRow{-1}; // selectedRow: rows below the top, only while the selection is in view
-    if(refreshList){
-        top=static_cast<int>(SendMessageW(list,LB_GETTOPINDEX,0,0));
-        const auto at=SendMessageW(list,LB_GETCURSEL,0,0);
-        if(at>=0&&static_cast<size_t>(at)<visibleNotices.size()){
-            selected=NoticeKey{visibleNotices[at].id,visibleNotices[at].time};
-            if(rowShown(at))selectedRow=static_cast<int>(at)-top;
-        }
-    }
     for(auto ctrl:panelChildren)DestroyWindow(ctrl);
-    panelChildren.clear();list=nullptr;slider=nullptr;
+    panelChildren.clear();slider=nullptr;
     dropdownVisual.restingControls.clear();
     dropdownVisual.contentOffset=0;
     if(!mixerPage())closeMixer();
@@ -287,13 +249,6 @@ void App::panelWidgets(bool refresh) {
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
     };
-    const auto selection=[&](int id,int x,int y,int w,int h,const wchar_t* title) {
-        list=child(dropdown,L"LISTBOX",title,detail+id,x,y-inset,w,h,WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
-        SetWindowSubclass(list,scrollSkin,0,0);
-        nameControl(list,title);
-        panelChildren.push_back(list);
-        SendMessageW(list,LB_SETITEMHEIGHT,0,p(listItemHeight(detail+id)));
-    };
     const auto range=[&](int id,const wchar_t* title,int x,int y,int w,int maximum,int value) {
         auto handle=child(dropdown,TRACKBAR_CLASSW,title,detail+id,x,y-inset,w,31,WS_TABSTOP|TBS_NOTICKS);
         SetWindowSubclass(handle,sliderSkin,0,reinterpret_cast<DWORD_PTR>(this));
@@ -303,7 +258,6 @@ void App::panelWidgets(bool refresh) {
         if(id!=33)slider=handle;
         return handle;
     };
-    const auto row=[&](const std::wstring& value){SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(value.c_str()));};
     switch(panel){
     case Panel::plugin:pluginPanelWidgets();break;
     case Panel::tray:
@@ -328,27 +282,20 @@ void App::panelWidgets(bool refresh) {
         break;
     }
     case Panel::notice:{
-        visibleNotices.clear(); noticeIds.clear();
+        visibleNotices.clear();
         shownNoticeMode=noticeMode(snapshot);
         if(shownNoticeMode!=NoticeMode::list){
             // The step that is needed takes the whole width; the two ways into Windows share the line below.
-            add(snapshot.notificationEnabled?L"再接続":L"通知連携を有効にする",4,18,144,430,36);
-            add(L"Windows の通知設定",5,18,184,213,36);
-            add(L"通知アクセスの設定",18,235,184,213,36);
+            add(snapshot.notificationEnabled?L"再接続":L"通知連携を有効にする",4,18,144,394,36);
+            add(L"Windows の通知設定",5,18,184,195,36);
+            add(L"通知アクセスの設定",18,217,184,195,36);
             break;
         }
-        visibleNotices=noticeRows(snapshot,history);
-        selection(40,ui::panelInset,102,426,217,L"通知の一覧");
-        for(const auto& notice:visibleNotices){row(notice.app+L" "+notice.title);noticeIds.push_back(notice.id);}
-        const int at=noticeSelection(visibleNotices,refresh,refreshList,selected);
-        SendMessageW(list,LB_SETCURSEL,at,0);
-        // The saved scroll position wins, unless other rows pushed a selection that was in view out of it.
-        SendMessageW(list,LB_SETTOPINDEX,std::min(top,static_cast<int>(visibleNotices.size())-1),0);
-        if(at>=0&&selectedRow>=0&&!rowShown(at))SendMessageW(list,LB_SETTOPINDEX,std::max(0,at-selectedRow),0);
-        // 2 wider than the visible buttons on both sides, which leaves 8 between them.
-        add(history?L"現在の通知":L"履歴",6,18,329,141,36);
-        EnableWindow(add(history?L"履歴から除く":L"通知を閉じる",7,163,329,140,36),at>=0);
-        EnableWindow(add(history?L"履歴を消去":L"表示分を閉じる",24,307,329,141,36),!visibleNotices.empty());
+        add(L"現在の通知",noticeNow,0,0,1);
+        add(L"履歴",noticePast,0,0,1);
+        add(L"Windows の通知設定",5,0,0,1);
+        add(L"",noticeCloseAll,0,0,1);
+        noticeWidgets();
         break;
     }
     case Panel::control:{
@@ -400,8 +347,11 @@ void App::panelWidgets(bool refresh) {
         break;
     default:break;
     }
-    // A disabled button cannot take the focus back; the list keeps the keyboard inside the panel.
-    if(focusId)if(const auto control=GetDlgItem(dropdown,focusId))SetFocus(list&&!IsWindowEnabled(control)?list:control);
+    // Without its control the focus stays inside the panel.
+    if(focusId){
+        const auto control=GetDlgItem(dropdown,focusId);
+        SetFocus(control&&IsWindowEnabled(control)&&IsWindowVisible(control)?control:dropdown);
+    }
 }
 
 void App::panelCommand(int id,int event) {
@@ -424,27 +374,15 @@ void App::panelCommand(int id,int event) {
     if(id==4&&services){cfg.notificationAccess=true;services->requestNotifications();dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
     if(id==5)launchTarget(L"ms-settings:notifications");
     if(id==18)launchTarget(L"ms-settings:privacy-notifications");
-    if(id==6){history=!history;panelWidgets();layoutDropdown();}
-    if((id==7||id==24)&&services&&list){
-        if(id==7){
-            const auto now=ticks();
-            if(noticeDismissRepeated(noticeDismissedAt,now,GetDoubleClickTime()))return;
-            noticeDismissedAt=now;
-        }
-        const auto at=SendMessageW(list,LB_GETCURSEL,0,0);
-        // Closing one row moves to its neighbour first, without scrolling; the refresh then keeps that notice.
-        if(id==7&&at>=0){
-            const auto top=SendMessageW(list,LB_GETTOPINDEX,0,0);
-            SendMessageW(list,LB_SETCURSEL,noticeNeighbour(static_cast<int>(at),static_cast<int>(visibleNotices.size())),0);
-            SendMessageW(list,LB_SETTOPINDEX,top,0);
-        }
-        std::vector<NoticeKey> chosen;
-        for(size_t i=0;i<visibleNotices.size();++i){
-            if(id!=24&&static_cast<LRESULT>(i)!=at)continue;
-            chosen.push_back(keyOf(visibleNotices[i]));
-        }
-        if(!history)services->closeNotifications(chosen);
-        else if(!chosen.empty())services->removeFromHistory(chosen);
+    if((id==noticeNow||id==noticePast)&&buttonPressed(event)&&history!=(id==noticePast)){
+        history=id==noticePast;
+        noticePane.cells.clear();noticePane.hover=-1;noticePane.scroll=0; // Another list, from its top.
+        showNotices();
+    }
+    if(id==noticeCloseAll&&noticePane.window){
+        std::vector<size_t> all(visibleNotices.size());
+        for(size_t i=0;i<all.size();++i)all[i]=i;
+        dismissNotices(all);
     }
     if(id==8){
         float volume{};bool mute{};
@@ -494,8 +432,6 @@ void App::panelCommand(int id,int event) {
         else if(item>=2&&static_cast<size_t>(item-2)<sources.size())services->selectMedia(sources[item-2]);
     }
     if(id==mixerLink)launchTarget(L"ms-settings:apps-volume");
-    if(id==40&&event==LBN_SELCHANGE&&list)
-        EnableWindow(GetDlgItem(dropdown,detail+7),SendMessageW(list,LB_GETCURSEL,0,0)>=0);
 }
 
 void App::drawDropdown(HDC dc,RECT area,int contentOffset) {
@@ -589,11 +525,17 @@ bool App::drawPanelButton(const ButtonPaint& paint) {
         ui::label(dc,paint.caption,cardBox,font,disabled?c.quiet:ink,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
         return true;
     }
-    if((listPage()&&choice==19)||(mixerPage()&&choice==mixerLink)){
+    if(noticePane.window&&(choice==noticeNow||choice==noticePast)){
+        const bool chosen=history==(choice==noticePast),hot=isHover||pressed;
+        if(chosen||hot||focused)ui::card(dc,cardBox,p(ui::rowRadius),chosen?chipColor(hot):hot?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
+        ui::label(dc,choice==noticeNow?L"現在":L"履歴",cardBox,font,chosen?c.text:c.quiet,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+        return true;
+    }
+    if((listPage()&&choice==19)||(mixerPage()&&choice==mixerLink)||(noticePane.window&&choice==5)){
         drawPanelLink(dc,cardBox,paint.caption,isHover||pressed,focused);
         return true;
     }
-    if(listPage()&&choice==listRefresh){
+    if((listPage()&&choice==listRefresh)||(noticePane.window&&choice==noticeCloseAll)){
         if(isHover||pressed||focused)ui::card(dc,cardBox,p(ui::rowRadius),isHover||pressed?c.hover:CLR_INVALID,focused?c.focus:CLR_INVALID);
         ui::label(dc,paint.caption,{cardBox.left+p(6),cardBox.top,cardBox.right-p(6),cardBox.bottom},smallFont,
             disabled?c.quiet:c.accent,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_RIGHT);

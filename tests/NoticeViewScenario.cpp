@@ -3,40 +3,122 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <set>
 #include <stdexcept>
+#include <tuple>
 
 namespace {
 void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-void checkSelection() {
-    const dx::Notice first{1, 100, L"a", L"first", L"", L""}, picked{2, 200, L"b", L"picked", L"", L""},
-        last{3, 300, L"c", L"last", L"", L""}, arrived{4, 400, L"a", L"arrived", L"", L""};
-    const dx::NoticeKey key{picked.id, picked.time};
+std::vector<dx::NoticeCell> cellsOf(const std::vector<dx::Notice>& rows, const std::set<std::wstring>& expanded = {},
+    bool sections = false, long long freshAfter = 0) {
+    return dx::noticeCells(rows, expanded, sections, freshAfter, {}, [](const dx::Notice& notice) { return static_cast<int>(notice.body.size()); });
+}
+std::wstring keyAt(const std::vector<dx::NoticeCell>& cells, int at) { return at < 0 ? L"" : cells[static_cast<size_t>(at)].key; }
 
-    require(dx::noticeSelection({first, picked, last}, false, false, {}) == 0, "a newly opened list must select its first row");
-    require(dx::noticeSelection({}, false, false, {}) == -1, "an empty list cannot have a selection");
-    require(dx::noticeSelection({first, arrived, picked, last}, true, true, key) == 2, "an insert above moved the selection");
-    require(dx::noticeSelection({first, last}, true, true, key) == -1, "a vanished notice must not hand its selection to another");
-    require(dx::noticeSelection({}, true, true, key) == -1, "a refresh into an empty list kept a selection");
-    require(dx::noticeSelection({first, picked, last}, true, true, {}) == -1, "a refresh must not create a selection");
-    require(dx::noticeSelection({first, {picked.id, 201, L"b"}}, true, true, key) == -1, "a reused id is a different notice");
-    require(dx::noticeSelection({first, {5, picked.time, L"b"}}, true, true, key) == -1, "an equal time is a different notice");
+// Newest first, as noticeRows gives them.
+const dx::Notice chat3{3, 900, L"Chat", L"t", L"bb", L"chat"}, mail{2, 800, L"Mail", L"t", L"b", L"mail"},
+    chat1{1, 700, L"Chat", L"t", L"bbbbb", L"chat"}, bare{4, 600, L"Tool", L"", L"", L""};
+const std::vector<dx::Notice> mixed{chat3, mail, chat1, bare};
+
+void checkCells() {
+    using Kind = dx::NoticeCell::Kind;
+    require(cellsOf({}).empty() && dx::noticeContent({}) == 0, "no notices make no cells");
+    const dx::NoticeSizes s;
+    const auto closed = cellsOf(mixed);
+    require(closed.size() == 3 && closed[0].kind == Kind::stack && closed[1].kind == Kind::card && closed[2].kind == Kind::card,
+        "the notices of one app must lie in one stack, placed by the newest");
+    require(closed[0].members == std::vector<size_t>{0, 2}, "a stack must hold every notice of its app, newest first");
+    require(closed[0].lines == 2 && closed[1].lines == 1 && closed[2].lines == 0, "the text takes no line, one or two");
+    const int card = 2 * s.pad + s.meta;
+    require(closed[0].height == card + s.title + 2 * s.line + s.more + s.peek && closed[1].height == card + s.title + s.line &&
+        closed[2].height == card, "a card must be as high as what it shows");
+    require(closed[0].top == 0 && closed[1].top == closed[0].height + s.gap &&
+        dx::noticeContent(closed) == closed[2].top + closed[2].height, "cards must follow one another with a gap");
+
+    const auto open = cellsOf(mixed, {dx::noticeGroup(chat3)});
+    require(open.size() == 5 && open[0].kind == Kind::head && open[1].kind == Kind::card && open[2].kind == Kind::card,
+        "an opened stack must show a head and a card for each notice");
+    require(open[0].members.size() == 2 && open[1].members == std::vector<size_t>{0} && open[2].members == std::vector<size_t>{2},
+        "the head closes all of them, a card only its own");
+    require(open[2].lines == 2, "a long text must stop at two lines");
+    require(cellsOf({chat3, mail}, {dx::noticeGroup(chat3)})[0].kind == Kind::card, "a single notice needs no head");
+
+    require(dx::noticeGroup({1, 1, L"A"}) != dx::noticeGroup({1, 1, L"B"}), "apps without an ID are told apart by name");
+    require(dx::noticeGroup({1, 1, L"A", L"", L"", L"x"}) == dx::noticeGroup({1, 1, L"B", L"", L"", L"x"}), "an ID goes before the name");
 }
 
-void checkRemoval() {
-    const std::vector<dx::Notice> rows{{1, 100, L"a"}, {2, 200, L"b"}, {3, 300, L"c"}};
+void checkSections() {
+    using Kind = dx::NoticeCell::Kind;
+    const auto cells = cellsOf(mixed, {}, true, 750);
+    require(cells.size() == 5 && cells[0].key == L"section\nfresh" && cells[3].key == L"section\nearlier" && cells[4].kind == Kind::card,
+        "new groups must come under their own heading");
+    require(cells[1].members.size() == 2, "a stack with a new notice keeps its earlier ones");
+    require(cellsOf(mixed, {}, true, 900)[0].kind == Kind::stack, "without anything new there must be no headings");
+    require(cellsOf(mixed, {}, true, 100).size() == 4, "with only new ones there must be no second heading");
+    require(cellsOf(mixed, {}, false, 750).size() == 3, "the history has no headings");
+}
+
+void checkFocus() {
+    const auto before = cellsOf({chat3, mail, bare});
+    const auto key = [&](int at) { return keyAt(before, at); };
+    const dx::Notice arrived{9, 999, L"New", L"t", L"b", L"new"};
+    require(dx::noticeFocus(cellsOf({arrived, chat3, mail, bare}), key(1), 1) == 2, "an insert above moved the focus to another notice");
+    // Closing a card takes the focus to the one that follows it, and at the end to the one before.
     for (int at = 0; at < 3; ++at) {
-        // The neighbour is picked while the row is still listed; the refresh without it then keeps that notice.
-        const auto& next = rows[dx::noticeNeighbour(at, 3)];
-        auto left = rows;
+        std::vector<dx::Notice> left{chat3, mail, bare};
         left.erase(left.begin() + at);
-        require(dx::noticeSelection(left, true, true, dx::NoticeKey{next.id, next.time}) == std::min(at, 1),
-            "removing a row must select its neighbour at the same position, clamped to the end");
+        const auto after = cellsOf(left);
+        require(keyAt(after, dx::noticeFocus(after, key(at), at)) == key(at == 2 ? 1 : at + 1),
+            "closing a card must pass the focus to its neighbour");
     }
-    require(dx::noticeNeighbour(0, 1) == 0, "the only row has no neighbour");
-    require(dx::noticeNeighbour(-1, 3) == -1, "removal without a selection must not create one");
+    require(dx::noticeFocus({}, key(0), 0) == -1, "an empty list cannot have the focus");
+    require(dx::noticeFocus(before, L"gone", -1) == -1, "an update must not create a focus");
+    auto reused = mail;
+    reused.time = 801;
+    require(cellsOf({chat3, reused, bare})[1].key != key(1), "a reused id is a different notice");
+
+    const auto cells = cellsOf(mixed, {}, true, 750);
+    require(dx::noticeFocus(cells, L"gone", 3) == 4, "the focus must not rest on a heading");
+    require(dx::noticeStep(cells, 2, 1) == 4 && dx::noticeStep(cells, 4, -1) == 2, "the arrow keys must pass over a heading");
+    require(dx::noticeStep(cells, 1, -1) == 1 && dx::noticeStep(cells, 4, 1) == 4, "the arrow keys must stop at the ends");
+    require(dx::noticeStep(cells, -1, 1) == 1, "the first key must reach the first card");
+}
+
+void checkScroll() {
+    const auto before = cellsOf({mail, bare});
+    const dx::Notice arrived{9, 999, L"New", L"t", L"b", L"new"};
+    const auto after = cellsOf({arrived, mail, bare});
+    require(dx::noticeScrollKept(before, after, before[0].key, 5) == 5 + after[1].top, "an arrival moved the card under the pointer");
+    require(dx::noticeScrollKept(after, before, before[0].key, 5) == 0, "the scroll must not go past the top");
+    require(dx::noticeScrollKept(before, after, L"gone", 5) == 5, "without its card the scroll must stay");
+
+    std::vector<dx::Notice> many;
+    for (unsigned i = 0; i < 500; ++i) many.push_back({500 - i, 5000 - static_cast<long long>(i), L"a", L"t", L"b", std::to_wstring(i)});
+    const auto cells = cellsOf(many);
+    require(cells.size() == 500, "each app must have its card");
+    const int step = cells[1].top;
+    auto [first, last] = dx::noticeWindow(cells, 0, 3 * step);
+    require(first == 0 && last == 4, "controls are needed for what is in sight and one more");
+    std::tie(first, last) = dx::noticeWindow(cells, 100 * step, 3 * step);
+    require(first == 99 && last == 104, "controls must follow the scroll");
+    std::tie(first, last) = dx::noticeWindow(cells, dx::noticeContent(cells) - 3 * step, 3 * step);
+    require(last == 500 && last - first <= 5, "the window must end with the list");
+    std::tie(first, last) = dx::noticeWindow({}, 0, 100);
+    require(first == last, "an empty list needs no controls");
+}
+
+void checkTexts() {
+    constexpr long long second = 10'000'000, minute = 60 * second, hour = 60 * minute, day = 24 * hour;
+    const long long now = 155'000 * day + 15 * hour; // 15:00
+    require(dx::noticeTime(now + minute, now) == L"今" && dx::noticeTime(now - 59 * second, now) == L"今", "a notice of this minute");
+    require(dx::noticeTime(now - 2 * minute, now) == L"2 分前" && dx::noticeTime(now - 59 * minute, now) == L"59 分前", "minutes ago");
+    require(dx::noticeTime(now - 5 * hour - 18 * minute, now) == L"9:42", "a notice of today shows its time");
+    require(dx::noticeTime(now - 16 * hour, now) == L"昨日", "a notice of yesterday");
+    require(dx::noticeTime(now - 3 * day, now).find(L'/') != std::wstring::npos, "an older notice shows its date");
+    require(dx::noticeText(L"  a \r\n\n b\tc ") == L"a b c" && dx::noticeText(L"\n").empty(), "line breaks must become single spaces");
 }
 
 void checkDoublePress() {
@@ -59,11 +141,7 @@ void checkRebuild() {
     require(dx::noticeMode(snapshot) == dx::NoticeMode::list, "allowed access must show the list");
 
     const auto shown = dx::noticeRows(snapshot, false);
-    require(shown.size() == 3 && shown[0].id == 2 && shown[1].id == 3 && shown[2].id == 1,
-        "rows must be grouped by app and keep their order within an app");
-    require(dx::noticeSelection(shown, true, false, {}) == -1, "a refresh from the permission buttons must not select a row");
-    require(dx::noticeSelection(shown, true, false, dx::NoticeKey{shown[0].id, shown[0].time}) == -1,
-        "without a list shown before there is no selection to keep");
+    require(shown.size() == 3 && shown[0].id == 3 && shown[1].id == 2 && shown[2].id == 1, "rows must come newest first");
     const auto history = dx::noticeRows(snapshot, true);
     require(history.size() == 1 && history[0].id == 4, "history mode must list the history");
 
@@ -113,8 +191,11 @@ void checkDismissal() {
 
 int main() {
     try {
-        checkSelection();
-        checkRemoval();
+        checkCells();
+        checkSections();
+        checkFocus();
+        checkScroll();
+        checkTexts();
         checkDoublePress();
         checkRebuild();
         checkDismissal();

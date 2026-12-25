@@ -70,9 +70,9 @@ void App::serviceChanged(WPARAM reason) {
         const bool changed=noticeMode(snapshot)!=shownNoticeMode||!sameNotices(noticeRows(snapshot,history),visibleNotices);
         // Rebuilding would destroy a pressed control; tickTimer does it after the release.
         refreshNoticePanel=changed&&GetCapture();
-        if(changed&&!GetCapture()){
-            panelWidgets(true);layoutDropdown();
-        }else InvalidateRect(dropdown,nullptr,FALSE);
+        if(changed&&!GetCapture())updateNoticePanel();
+        // What arrives in the open panel is seen there.
+        if(snapshot.unread&&noticePane.window&&services){services->markRead();snapshot.unread=0;InvalidateRect(barItems[5].button,nullptr,FALSE);}
     }
     if(reason!=1||titleChanged)measureBar();
 }
@@ -121,7 +121,7 @@ void App::timer(UINT_PTR id) {
         followBattery();
         if(refreshNoticePanel&&!GetCapture()){
             refreshNoticePanel=false;
-            if(panel==Panel::notice){panelWidgets(true);layoutDropdown();}
+            if(panel==Panel::notice)updateNoticePanel();
         }
         if(guard){
             recovery.heartbeat();
@@ -151,6 +151,7 @@ void App::timer(UINT_PTR id) {
         if(minuteChanged)updateCalendarClocks();
         if(secondaryVisible||minuteChanged||panel==Panel::monitor)measureBar();
         if(panel==Panel::calendar&&minuteChanged)InvalidateRect(dropdown,nullptr,FALSE);
+        if(noticePane.window&&minuteChanged&&!GetCapture()){layoutNotices();InvalidateRect(noticePane.window,nullptr,FALSE);} // How long ago.
         if(panel==Panel::monitor)InvalidateRect(dropdown,nullptr,FALSE);
         policy();
         updateSpectrumActivity();
@@ -743,6 +744,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             return SendMessageW(pluginPane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&mixerPane.window)return SendMessageW(mixerPane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&wallPane.window)return SendMessageW(wallPane.window,msg,w,l);
+        if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&noticePane.window)return SendMessageW(noticePane.window,msg,w,l);
         if(hwnd==dropdown&&msg==WM_MOUSEWHEEL&&listPane.window)return SendMessageW(listPane.window,msg,w,l);
         break;
     case WM_COMMAND:
@@ -810,6 +812,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
+    case noticeIconsReady:if(hwnd==bar&&!exiting&&noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
@@ -860,6 +863,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // The buttons outside the list follow below.
         if(mixerPage())updateMixerHover();
         if(listPage())updateListHover();
+        if(noticePane.window)updateNoticeHover();
         auto next=reinterpret_cast<HWND>(w);
         // The controls of a plugin view are one level down.
         const auto holder=next?GetParent(next):nullptr;
