@@ -89,7 +89,7 @@ widget ok Widget "counter" drawn with 6 parts.
 | `press` | トップバーのボタンを押す | `id`、`redraw` |
 | `panel`、`close-panel` | パネルを開いて描く、閉じる | `id`。描くときは `contains`、`lacks`、`changes` も |
 | `widget`、`hide-widget` | ウィジェットを画面に出して描く、外す | `id`。描くときは `settings`（その個体の設定）、`contains`、`lacks`、`changes` も |
-| `use` | パネルかウィジェットの部品を操作する | `panel` か `widget`、`id`、`value`（スライダーは数、切り替えは `true`・`false`）か `item`（一覧の行）、`redraw` |
+| `use` | パネルかウィジェットの部品を操作する | `panel` か `widget`、`id`、`value`（スライダーは数、切り替えは `true`・`false`）か `item`（一覧の行）か `text`（入力欄の文字。`committed` を `false` にすると、Enter の前の入力途中）、`redraw` |
 | `settings` | 個別設定を送る | `values`、`redraw` |
 | `event` | イベントを送る | `name`、`data`（省略時は見本の値）、`redraw` |
 | `search`、`activate` | 検索する、候補を選ぶ | `query`、`contains`、`lacks`。選ぶときは `id`、`redraw` |
@@ -99,6 +99,7 @@ widget ok Widget "counter" drawn with 6 parts.
 - `changes` は、同じ場所を前に描いたときから変わったことを確かめます。
 - `redraw` は、`within` ミリ秒（省略時は 500、最大 10000）以内に `invalidate()` が呼ばれることを確かめます。個別設定とテーマの後は本体が自動で描き直すため、`invalidate()` は必要ありません。
 - 数えるのは、その操作を送った後の要求だけです。前の操作への反応が残っているときは、先に描かせて片付けます。定期処理からの要求は見分けられないので、`redraw` を確かめる間は止めておくか、続けて `changes` でも確かめてください。描く場所のないプラグインでは、前の操作への反応も数えます。`wait` の `redraw` は、まだ描いていない要求があればすぐに終わります。裏で続く処理の完了を待つときは、始める操作のすぐ後に置きます。
+- ウィジェットは、宣言した大きさで置いたものとして `size` を伝えて描かせます。`smoke` も同じです。
 - `press` と `use` は、本体と同じく、描き直しを求められた後の新しい表示に対して操作します。そこにないボタンや部品、無効な部品、トップバーのボタンが開かないパネル、直前の検索にない候補は、失敗になります。
 - 途中で終わる、規約にない行を出す、といった異常は、最後の手順の後に起きても失敗になります。`log()` の行数は常に、内容は `--show` で表示します。callback の例外は SDK が `log()` に書いて続けるので、行数にも気を付けてください。
 - `widget` と `panel` は、出したままになります。`hide-widget` と `close-panel` までは、定期処理も動きます。
@@ -183,6 +184,26 @@ plugin.input = [&](const luardex::Input& input) {
 plugin.panelState = [&](std::wstring_view, bool open) { watching = open; };
 ```
 
+文字の入力には `field` を使います。確定した文字は `input.text` に、Enter を押したかは `input.committed` に入ります。`live` を付けない欄では、常に確定した文字です。
+
+```cpp
+plugin.connected = [&](const luardex::Host& host) { typed = host.has(L"view-field"); };
+plugin.panel = [&](std::wstring_view) {
+    luardex::View view;
+    if (typed) view.field(L"add", L"新しい項目", {}, L"入力して Enter"); // value を空で返すと、確定の後に欄が空になります
+    for (const auto& item : items) view.text(item);
+    return view;
+};
+plugin.input = [&](const luardex::Input& input) {
+    if (input.id == L"add" && input.committed && !input.text->empty()) items.push_back(*input.text);
+    luardex::invalidate();
+};
+```
+
+`live` を付けた欄では、受け取った `input.text` を次のビューの `value` に返してください。そうしておくと、消すボタンなどで `value` を空にしたときに、書きかけも消えます。`image` は 1 つのビューに 4 個までです。
+
+SDK 0.10 で加えた部品（`image`、`field`、`grid`、`chart`）は、対応しない本体ではビュー全体が拒否されます。上のように `host.has` で確かめるか、`requires` に `view-field` などの機能名を書いてください。
+
 `panelState` は、開いている間だけ必要な処理（値の監視など）の開始と停止に使います。`input` はすぐに返し、時間のかかる処理は別のスレッドで行います。
 
 ### ウィジェット
@@ -196,6 +217,18 @@ plugin.widget = [&](std::wstring_view id, const luardex::JsonObject& settings) {
     return view;
 };
 plugin.widgetState = [&](std::wstring_view, bool shown) { if (!shown) stopTimer(); };
+```
+
+置いた大きさに合わせて描き分けるときは、`widget` の中で `luardex::widgetSize()` を呼びます。部品を置ける範囲が DIP で返り、大きさが変わると本体がもう一度描かせます。大きさを伝えない本体と、`widget` の外では空です。
+
+```cpp
+plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
+    const auto room = luardex::widgetSize().value_or(luardex::Size{200, 80}); // 伝えない本体での仮の値
+    luardex::View view;
+    view.text(now(), L"title");
+    if (room.height >= 160) view.grid(7, month()); // 低いウィジェットでは時刻だけ
+    return view;
+};
 ```
 
 ### ランチャー検索

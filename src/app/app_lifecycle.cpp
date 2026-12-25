@@ -375,6 +375,7 @@ bool App::handleInput(const MSG& msg) {
         if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg)||noticeKey(msg))return true;
         if(msg.wParam==VK_ESCAPE){
             if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
+            if(pluginPane.window&&GetParent(msg.hwnd)==pluginPane.window&&composingLauncherText(msg.hwnd))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);
             else if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
             else if(inTool)closeTool();

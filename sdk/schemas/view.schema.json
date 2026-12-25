@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luardex v0 view",
-  "description": "A render result for a surface that draws views. The host also checks that ids are unique, that there are at most 64 nodes and 100 list rows, a depth of at most 6, and that values are within their ranges.",
+  "description": "A render result for a surface that draws views. The host also checks that ids are unique, that there are at most 64 nodes, 100 list rows, 168 grid cells and 4 images, a depth of at most 6, and that values are within their ranges.",
   "type": "object",
   "properties": {"view": {"$ref": "#/$defs/node"}},
   "required": ["view"],
@@ -13,6 +13,12 @@
     "glyph": {"type": "string", "pattern": "^[\\uE000-\\uF8FF]$"},
     "color": {"type": "string", "pattern": "^#[a-fA-F0-9]{6}$"},
     "number": {"type": "number", "minimum": -1000000000, "maximum": 1000000000},
+    "tone": {"enum": ["neutral", "accent", "warning", "danger"]},
+    "cell": {
+      "type": "object",
+      "properties": {"text": {"type": "string", "maxLength": 32, "pattern": "^[^\\u0000-\\u001f\\u007f]*$"}, "tone": {"$ref": "#/$defs/tone"}, "strong": {"type": "boolean"}},
+      "required": ["text"]
+    },
     "children": {"type": "array", "items": {"$ref": "#/$defs/node"}, "maxItems": 63},
     "row": {
       "type": "object",
@@ -27,14 +33,18 @@
         {"type": "object", "properties": {"type": {"const": "label"}, "text": {"$ref": "#/$defs/text"}}, "required": ["type", "text"]},
         {"type": "object", "properties": {"type": {"const": "number"}, "value": {"$ref": "#/$defs/number"}, "unit": {"$ref": "#/$defs/unit"}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "value"]},
         {"type": "object", "properties": {"type": {"const": "icon"}, "glyph": {"$ref": "#/$defs/glyph"}, "label": {"$ref": "#/$defs/short"}, "color": {"$ref": "#/$defs/color"}}, "required": ["type", "glyph"]},
-        {"type": "object", "properties": {"type": {"const": "badge"}, "text": {"$ref": "#/$defs/short"}, "tone": {"enum": ["neutral", "accent", "warning", "danger"]}}, "required": ["type", "text"]},
+        {"type": "object", "properties": {"type": {"const": "badge"}, "text": {"$ref": "#/$defs/short"}, "tone": {"$ref": "#/$defs/tone"}}, "required": ["type", "text"]},
         {"type": "object", "properties": {"type": {"const": "separator"}}, "required": ["type"]},
         {"type": "object", "properties": {"type": {"const": "spacer"}, "size": {"type": "integer", "minimum": 0, "maximum": 64}}, "required": ["type"]},
         {"type": "object", "properties": {"type": {"const": "progress"}, "value": {"type": "number", "minimum": 0, "maximum": 1}, "label": {"$ref": "#/$defs/short"}}, "required": ["type", "value"]},
         {"type": "object", "properties": {"type": {"const": "button"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "glyph": {"$ref": "#/$defs/glyph"}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label"]},
         {"type": "object", "properties": {"type": {"const": "toggle"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "value": {"type": "boolean"}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label", "value"]},
         {"type": "object", "properties": {"type": {"const": "slider"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "value": {"$ref": "#/$defs/number"}, "min": {"$ref": "#/$defs/number"}, "max": {"$ref": "#/$defs/number"}, "step": {"type": "number", "exclusiveMinimum": 0}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label", "value", "min", "max"]},
-        {"type": "object", "properties": {"type": {"const": "list"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/row"}}, "selected": {"$ref": "#/$defs/id"}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label", "items"]}
+        {"type": "object", "properties": {"type": {"const": "list"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/$defs/row"}}, "selected": {"$ref": "#/$defs/id"}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label", "items"]},
+        {"type": "object", "properties": {"type": {"const": "image"}, "source": {"const": "media.artwork"}, "size": {"type": "integer", "minimum": 16, "maximum": 320}, "label": {"$ref": "#/$defs/short"}}, "required": ["type", "source"]},
+        {"type": "object", "properties": {"type": {"const": "field"}, "id": {"$ref": "#/$defs/id"}, "label": {"$ref": "#/$defs/short"}, "value": {"type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f]*$"}, "placeholder": {"type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^\\u0000-\\u001f\\u007f]+$"}, "live": {"type": "boolean"}, "disabled": {"type": "boolean"}}, "required": ["type", "id", "label"]},
+        {"type": "object", "properties": {"type": {"const": "grid"}, "columns": {"type": "integer", "minimum": 1, "maximum": 12}, "cells": {"type": "array", "maxItems": 84, "items": {"$ref": "#/$defs/cell"}}}, "required": ["type", "columns", "cells"]},
+        {"type": "object", "properties": {"type": {"const": "chart"}, "values": {"type": "array", "minItems": 2, "maxItems": 120, "items": {"type": "number", "minimum": 0, "maximum": 1}}, "label": {"$ref": "#/$defs/short"}, "color": {"$ref": "#/$defs/color"}, "height": {"type": "integer", "minimum": 24, "maximum": 160}}, "required": ["type", "values"]}
       ]
     }
   }
