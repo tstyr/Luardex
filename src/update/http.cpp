@@ -131,14 +131,12 @@ HttpResult WinHttpTransport::get(const HttpRequest& input, const HttpSink& sink,
         };
         for (;;) {
             if (cancelled(cancel)) { result.failure = HttpFailure::cancelled; return result; }
-            DWORD read{}, wanted = static_cast<DWORD>(chunk.size());
-            if (options_.readAsItArrives) {
-                // Asking for no more than is there keeps the read from waiting to fill the buffer.
-                DWORD available{};
-                if (!WinHttpQueryDataAvailable(request.value, &available)) return broken();
-                if (!available) break;
-                if (available < wanted) wanted = available;
-            }
+            // Asking for no more than is there keeps a read from waiting to fill the buffer, so that a cancel, or
+            // a limit kept by the sink, is looked at while a slow body comes.
+            DWORD available{}, read{};
+            if (!WinHttpQueryDataAvailable(request.value, &available)) return broken();
+            if (!available) break;
+            const DWORD wanted = std::min(available, static_cast<DWORD>(chunk.size()));
             if (!WinHttpReadData(request.value, chunk.data(), wanted, &read)) return broken();
             if (!read) break;
             received += read;

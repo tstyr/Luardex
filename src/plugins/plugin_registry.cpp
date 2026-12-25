@@ -475,14 +475,12 @@ struct Product {
 update::HttpOptions pluginRegistryIndexHttp() {
     update::HttpOptions options;
     options.hosts={L"tstyr.github.io"};
-    options.readAsItArrives=true; // For the limit on time and for cancel.
     return options;
 }
 update::HttpOptions pluginRegistryPackageHttp() {
     update::HttpOptions options;
     // Where GitHub serves release files from; not the API.
     options.hosts={L"github.com",L"objects.githubusercontent.com",L"release-assets.githubusercontent.com"};
-    options.readAsItArrives=true;
     return options;
 }
 
