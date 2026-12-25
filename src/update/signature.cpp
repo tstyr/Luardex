@@ -113,7 +113,7 @@ Verification verifyManifest(std::string_view manifest, std::string_view signatur
             auto signature = base64Signature(std::wstring{entry.GetNamedString(L"signature")});
             if (!signature || std::find(revoked.begin(), revoked.end(), id) != revoked.end()) continue;
             for (const auto& key : keys) {
-                if (key.id != id || !verifies(key, digest, *signature)) continue;
+                if (key.id != id || key.retired() || !verifies(key, digest, *signature)) continue;
                 result.valid = true;
                 result.generation = std::max(result.generation, key.generation);
             }
