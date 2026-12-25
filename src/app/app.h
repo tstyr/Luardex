@@ -1447,7 +1447,7 @@ private:
     bool debugViewContrast{};
     double debugViewLevel{40},debugViewSeconds{15};
     bool debugViewOn{true};
-    std::wstring debugViewChosen{L"notes"},debugViewNote;
+    std::wstring debugViewChosen{L"notes"},debugViewNote,debugViewTyped;
     void showDebugViews();
     void rebuildDebugViews();
     static LRESULT CALLBACK debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
