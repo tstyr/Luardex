@@ -74,9 +74,9 @@ bool hasButton(const PluginStatus& status,std::wstring_view id) {
 }
 
 PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged,fs::path profile,
-    PluginHostInfo host)
+    PluginHostInfo host,std::function<ULONGLONG()> clock)
     :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),host_(std::move(host)),logged_(std::move(logged)),
-    changed_(std::move(changed)) {
+    clock_(clock?std::move(clock):std::function<ULONGLONG()>([]{return GetTickCount64();})),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     if(wake_)worker_=std::thread([this]{run();});
 }
@@ -201,11 +201,13 @@ std::vector<PluginQuickAction> PluginManager::quickActions() const {
     std::lock_guard lock(mutex_);
     std::vector<PluginQuickAction> result;
     for(const auto& status:status_)for(auto action:status.actions){
-        action.enabled=status.state!=PluginState::failed;
+        action.enabled=status.state!=PluginState::failed&&status.state!=PluginState::recovering;
         if(const auto run=actions_.find({action.plugin,action.id});run!=actions_.end()){
             action.state=run->second.state;
             action.message=run->second.message;
         }
+        // Not to be taken for one that stays unusable.
+        if(status.state==PluginState::recovering&&action.message.empty())action.message=L"まもなく再開します";
         result.push_back(std::move(action));
     }
     return result;
@@ -215,7 +217,8 @@ void PluginManager::runQuickAction(const std::wstring& plugin,const std::wstring
         std::lock_guard lock(mutex_);
         const auto status=std::find_if(status_.begin(),status_.end(),
             [&](const PluginStatus& each){return each.id==plugin;});
-        if(status==status_.end()||status->state==PluginState::failed||std::none_of(status->actions.begin(),
+        if(status==status_.end()||status->state==PluginState::failed||status->state==PluginState::recovering||
+            std::none_of(status->actions.begin(),
             status->actions.end(),[&](const PluginQuickAction& each){return each.id==action;}))return;
         auto& run=actions_[{plugin,action}];
         if(run.state==PluginQuickActionState::running)return;
@@ -416,6 +419,28 @@ std::vector<PluginStatus> PluginManager::status() const {
 }
 void PluginManager::publish(const PluginStatus& status) {
     std::lock_guard lock(mutex_);
+    publishLocked(status);
+}
+void PluginManager::publishStopped(PluginStatus& status,bool ran) {
+    std::lock_guard lock(mutex_);
+    // Replaced meanwhile: it is neither counted nor started again.
+    if(std::none_of(status_.begin(),status_.end(),
+        [&](const PluginStatus& current){return current.generation==status.generation;}))return;
+    auto& record=records_[status.id];
+    record.usage.lastFailure=status.error;
+    if(limits_.restart&&!quit_){
+        const auto now=clock_();
+        const auto decision=record.restarts.stopped(status.code,ran,now);
+        if(decision.delayMs){
+            status.state=PluginState::recovering;
+            status.restartDelayMs=*decision.delayMs;
+            status.restartAt=now+*decision.delayMs;
+        }
+        status.restartLimited=decision.limited;
+    }
+    publishLocked(status);
+}
+void PluginManager::publishLocked(const PluginStatus& status) {
     const auto at=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& current){
         return current.generation==status.generation;
     });
@@ -427,9 +452,10 @@ void PluginManager::publish(const PluginStatus& status) {
         SetEvent(wake_);
     }
     // Whatever keeps the plugin from running also ends what was waiting for it.
-    if(next.state==PluginState::failed)for(auto& [key,run]:actions_)
+    if(next.state==PluginState::failed||next.state==PluginState::recovering)for(auto& [key,run]:actions_)
         if(key.first==next.id&&run.state==PluginQuickActionState::running)
-            run={PluginQuickActionState::failed,L"停止しました",false};
+            run={PluginQuickActionState::failed,next.state==PluginState::failed?L"停止しました":
+                L"停止しました。まもなく再開します",false};
     if(*at!=next){
         *at=std::move(next);
         if(changed_)changed_();
@@ -441,7 +467,17 @@ void PluginManager::run() {
     owners.reserve(pluginMaxRunning);
     uint64_t generation=0;
     while(!quit_){
-        if(WaitForSingleObject(wake_,INFINITE)!=WAIT_OBJECT_0||quit_)break;
+        // Without one that is waiting to be started again, only a signal wakes this.
+        DWORD wait=INFINITE;
+        {
+            std::lock_guard lock(mutex_);
+            for(const auto& status:status_)if(status.state==PluginState::recovering){
+                const auto now=clock_();
+                wait=std::min(wait,status.restartAt>now?static_cast<DWORD>(status.restartAt-now):0);
+            }
+        }
+        const auto woken=WaitForSingleObject(wake_,wait);
+        if((woken!=WAIT_OBJECT_0&&woken!=WAIT_TIMEOUT)||quit_)break;
         std::vector<Press> buttons;
         std::vector<PluginStatus> snapshot;
         std::vector<std::wstring> reload;
@@ -449,8 +485,19 @@ void PluginManager::run() {
         {
             std::lock_guard lock(mutex_);
             const bool again=std::exchange(retry_,false);
-            const auto restart=std::exchange(restart_,{});
+            auto restart=std::exchange(restart_,{});
             const auto stopping=std::exchange(stop_,{});
+            // What the user asks for starts the count of automatic restarts over. A stopped one can only come back
+            // through one of these, so stopping needs nothing of its own.
+            for(const auto& id:restart)
+                if(const auto record=records_.find(id);record!=records_.end())record->second.restarts.reset();
+            if(again)for(const auto& status:status_)
+                if(status.state==PluginState::failed||status.state==PluginState::recovering)
+                    records_[status.id].restarts.reset();
+            // A wait that is over takes the same way as a restart by the user, without counting anew. It is looked
+            // at after what the user asked, which therefore wins when both come at once.
+            for(const auto& status:status_)
+                if(status.state==PluginState::recovering&&clock_()>=status.restartAt)restart.push_back(status.id);
             if(wanted_||again||!restart.empty()||!stopping.empty()){
                 std::vector<PluginStatus> next;
                 std::vector<std::wstring> ids;
@@ -475,7 +522,8 @@ void PluginManager::run() {
                         next.push_back(std::move(stopped));
                         continue;
                     }
-                    if(old!=status_.end()&&!(again&&old->state==PluginState::failed)&&
+                    if(old!=status_.end()&&
+                        !(again&&(old->state==PluginState::failed||old->state==PluginState::recovering))&&
                         std::find(restart.begin(),restart.end(),id)==restart.end()){
                         next.push_back(*old);
                     }else{
@@ -500,6 +548,10 @@ void PluginManager::run() {
                     panel_.reset();
                     inputs_.clear();
                 }
+                // Turned off and on again is counted from zero too.
+                for(auto& [id,record]:records_)
+                    if(std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==id;}))
+                        record.restarts.reset();
                 // What an action said goes with the plugin it belonged to.
                 std::erase_if(actions_,[&](const auto& each){
                     return std::none_of(next.begin(),next.end(),
@@ -619,6 +671,12 @@ void PluginManager::run() {
                                 logged_(status.id,line);
                             }
                         };
+                        bool ran=false; // It has been shown as running, so that it did not just fail to start.
+                        const auto showRunning=[&]{
+                            ran=true;
+                            status.state=PluginState::running;
+                            publish(status);
+                        };
                         std::optional<PluginTheme> previousTheme;
                         std::optional<std::vector<PluginValue>> previousValues;
                         const bool hears=manifest.has(L"events:media"),sees=manifest.has(L"events:window");
@@ -707,6 +765,15 @@ void PluginManager::run() {
                             std::lock_guard lock(logMutex_);
                             logged_(status.id,L"Windows did not accept the CPU limit");
                         }
+                        if(started&&!process.uiRestrictions()&&logged_){
+                            std::lock_guard lock(logMutex_);
+                            logged_(status.id,L"Windows did not accept the UI limits");
+                        }
+                        // A matter of this Windows, not of the plugin: said once.
+                        if(started&&process.mitigationsRefused()&&logged_&&!mitigationsNoted_.exchange(true)){
+                            std::lock_guard lock(logMutex_);
+                            logged_(status.id,L"Windows did not accept the process protections; plugins run without them");
+                        }
                         // Measured only while asked for.
                         ULONGLONG sampled=0;
                         uint64_t sampledCpu=0;
@@ -792,10 +859,7 @@ void PluginManager::run() {
                             bool searching=false;
                             std::vector<ShownWidget> widgets; // Those on screen.
                             const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
-                            if(!topbar){
-                                status.state=PluginState::running;
-                                publish(status);
-                            }
+                            if(!topbar)showRunning();
                             ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
                             ULONGLONG lastUsed=GetTickCount64();
                             uint64_t opened=0,delivered=0; // The open request and the input last passed on.
@@ -822,8 +886,7 @@ void PluginManager::run() {
                                     if(slot.cancel.stop_requested())break;
                                     if(!manifest.offers(L"panel"))for(auto& item:*items)item.panel.clear();
                                     status.items=std::move(*items);
-                                    status.state=PluginState::running;
-                                    publish(status);
+                                    showRunning();
                                 }
                                 std::vector<std::wstring> actions;
                                 {
@@ -1098,7 +1161,7 @@ void PluginManager::run() {
                             status.widgets.clear();
                             status.search.reset();
                             process.stop();
-                            publish(status);
+                            publishStopped(status,ran);
                         }
                     }
                     winrt::uninit_apartment();
@@ -1114,6 +1177,8 @@ void PluginManager::run() {
                 publish(status);
             }
         }
+        workers_=owners.size();
+        ++rounds_;
     }
     // Signal all owners first. Each owner uses this same shutdown deadline before closing its job.
     const auto deadline=GetTickCount64()+limits_.stopMs;
