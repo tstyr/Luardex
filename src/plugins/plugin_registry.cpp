@@ -761,6 +761,11 @@ RegistryPackage getRegistryPackage(const RegistryEnvironment& environment,std::w
     return {std::move(package),RegistryFailure::none,{}};
 }
 
+RegistryLoad keptPluginList(const fs::path& data) {
+    const Product product(data);
+    return loadPluginRegistry(product.environment);
+}
+
 RegistryLoad fetchPluginList(const fs::path& data,std::stop_token stop) {
     const Product product(data);
     return refreshPluginRegistry(product.environment,stop);

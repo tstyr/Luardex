@@ -17,7 +17,7 @@ std::vector<std::wstring> recommendedFaces() {
 
 void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
-    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField?pluginFilterEdit:nullptr;
+    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
@@ -326,6 +326,14 @@ void App::selectSettingChoice(int optionIndex) {
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
+    case galleryCategoryChoice:{ // Not part of settings.json either.
+        const auto categories=pluginRegistryCategories();
+        gallery.category=value.value>0&&static_cast<size_t>(value.value)<=categories.size()?
+            std::wstring(categories[static_cast<size_t>(value.value)-1]):std::wstring{};
+        gallery.page=0;
+        buildTool();
+        return;
+    }
     default:return;
     }
     SettingsChange change;

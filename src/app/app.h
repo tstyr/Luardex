@@ -14,6 +14,7 @@
 #include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
+#include "plugins/plugin_gallery.h"
 #include "core/common.h"
 #include "desktop/video_losses.h"
 #include "desktop/wallpaper.h"
@@ -415,6 +416,23 @@ private:
     std::wstring packageNote() const;
     void packageWorkAnswered();
     bool packageWorkBusy(); // Tells the user, too.
+    // The list of published plugins on the plugin page (app/tool/plugin_gallery_page.cpp). galleryWork reads the
+    // list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
+    PluginPackageWork galleryWork;
+    PluginGalleryState gallery;
+    bool galleryAvailable() const; // Not in safe mode or a review run.
+    void requestGalleryList(PluginGalleryFetch::List list);
+    void startGalleryList();
+    void galleryWorkAnswered();
+    void leaveGallery(); // Stops what is being fetched and forgets what was shown.
+    PluginInstalledMap installedPlugins() const;
+    PluginInstalledMap installedPlugins(const std::vector<PluginManifestResult>& found) const;
+    void keepPluginFocus(int fallback); // After a rebuild that took the pressed button away.
+    std::wstring pluginSizeLine(const std::wstring& id) const;
+    void showPluginSizes(); // Without building the page again.
+    std::wstring listedVersion(const std::wstring& id) const;
+    void getListedPlugin(const std::wstring& id,const std::wstring& version);
+    bool handlePluginGallery(int id);
     void pluginFilesChanged();
     void refreshPluginPage();
     bool pluginPageStale{}; // The plugin page still lists the files from before.

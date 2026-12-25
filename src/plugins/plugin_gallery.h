@@ -1,0 +1,102 @@
+#pragma once
+#include "plugins/plugin_registry.h"
+#include <map>
+
+// What the plugin page says about the list of published plugins, in what order it shows them, and which of the two
+// kinds of fetching may run (docs/plugin-registry.md). No window, thread or request is made here.
+namespace dx {
+inline constexpr size_t pluginGalleryPageSize=20;
+
+// A heading for the state of the list and, under it, what can be done next. An empty title: nothing to say.
+struct PluginGalleryNotice {
+    std::wstring title,next;
+    bool reload{}; // Asking again can help.
+    bool folder{}; // The data folder is the place to look.
+};
+// load: what the last fetch or the kept copy gave; loading: the server is being asked.
+PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,bool loading);
+// Why a listed plugin was not fetched, and what to do.
+std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view error);
+
+std::wstring pluginCategoryLabel(std::wstring_view category);
+std::wstring pluginSizeLabel(unsigned long long bytes);
+// The names of what is handed to a plugin, on one line.
+std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions);
+
+// An installed plugin, or one that is turned on although its files are gone (version empty).
+struct PluginInstalled {
+    std::wstring version;
+    bool on{};
+};
+using PluginInstalledMap=std::map<std::wstring,PluginInstalled,std::less<>>;
+
+// What can be done with a listed plugin. appUpdate: a newer version needs a newer Luardex.
+enum class PluginGalleryAction { none, install, update, appUpdate };
+struct PluginGalleryRow {
+    const RegistryPlugin* plugin{};   // Into the index.
+    const RegistryVersion* version{}; // The one to get, also while the plugin being on keeps it from being got.
+    PluginGalleryAction action{};
+    std::wstring state;               // Empty for one that can simply be installed.
+};
+// installed is null for a plugin that is not there.
+PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInstalled* installed,
+    const PluginHostInfo& host=luardexPluginHost());
+
+struct PluginGalleryPage {
+    std::vector<PluginGalleryRow> rows;
+    size_t total{},page{},pages{1}; // page is the one given, brought into range.
+};
+// The plugins that match, as searchPluginRegistry orders them, one page of them.
+PluginGalleryPage pluginGalleryPage(const RegistryIndex& index,std::wstring_view query,std::wstring_view category,
+    size_t page,const PluginInstalledMap& installed,const PluginHostInfo& host=luardexPluginHost());
+// Names and values for a row that is open.
+std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const PluginGalleryRow& row);
+
+// The bytes of the files below folder. Links are not followed and only so many entries are looked at.
+struct PluginFolderSize {
+    unsigned long long bytes{};
+    bool more{}; // There is more than was counted.
+};
+PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit=1024);
+// By id, for every plugin whose manifest loads.
+std::map<std::wstring,PluginFolderSize> pluginInstalledSizes(const fs::path& plugins);
+
+// Reading the list and fetching a listed plugin use the same folder, so only one of them runs at a time
+// (plugin_registry.h). This says which may start; the threads are the caller's.
+class PluginGalleryFetch {
+public:
+    enum class List { none, disk, server }; // disk: the kept copy and the sizes. server: asks for a new list too.
+    void want(List list);
+    // What to start now, or none. It counts as running until listDone().
+    List start();
+    // The running one ended. False: what it brings is to be dropped.
+    bool listDone();
+    // False while a list is read or waits, or another plugin is being fetched.
+    bool startGet();
+    bool getDone();
+    // The page is left: nothing waits any more, and what runs is to be told to stop.
+    struct Stop { bool list{},get{}; };
+    Stop leave();
+    bool busy() const;    // A list is being read or will be.
+    bool loading() const; // The server is being asked, or will be.
+    bool getting() const { return getting_; }
+private:
+    List wanted_{},running_{};
+    bool listDropped_{},getting_{},getDropped_{};
+};
+
+// What the plugin page remembers while it is open.
+struct PluginGalleryState {
+    bool shown{};                     // The gallery, not the installed plugins.
+    std::wstring query,category,detail;
+    size_t page{};
+    std::vector<std::wstring> rows;   // The ids listed, in the order of their buttons.
+    std::optional<RegistryLoad> list;
+    bool asked{};                     // list is the answer to asking the server, not only the kept copy.
+    bool sized{};                     // sizes are those of the files that are there.
+    std::map<std::wstring,PluginFolderSize> sizes;
+    PluginGalleryFetch fetch;
+    // Leaves what is running to end by itself; the caller stops it.
+    PluginGalleryFetch::Stop leave();
+};
+}

@@ -118,6 +118,7 @@ void App::shutdown() {
     if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
     packageWork.stop();
+    galleryWork.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
@@ -170,6 +171,8 @@ void App::shutdown() {
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
+    // A transfer that waits for the server does not end at once; it touches only its own data and the list.
+    if(!galleryWork.finish(left()))log(L"Plugin list work did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();

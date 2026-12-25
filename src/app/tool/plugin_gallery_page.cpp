@@ -1,0 +1,195 @@
+// The gallery of the plugin page and what the installed list learns from the list of published plugins. The list
+// and the sizes are read on galleryWork, away from this thread; a listed plugin is fetched on packageWork
+// (plugin_packages.cpp). Nothing runs while the plugin page is not open.
+#include "app/app.h"
+#include "plugins/plugin_gallery_source.h"
+
+namespace dx {
+bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty()&&!pluginFolder().empty(); }
+
+void App::requestGalleryList(PluginGalleryFetch::List wanted) {
+    if(exiting||!galleryAvailable())return;
+    gallery.fetch.want(wanted);
+    startGalleryList();
+}
+void App::startGalleryList() {
+    if(exiting)return;
+    const auto job=gallery.fetch.start();
+    if(job==PluginGalleryFetch::List::none)return;
+    const bool server=job==PluginGalleryFetch::List::server;
+    const auto broken=[this,server]{
+        log(L"Plugin list work broke off");
+        RegistryLoad load;
+        load.error=L"一覧を読めませんでした。";
+        load.failure=RegistryFailure::storage;
+        gallery.list=std::move(load);
+        gallery.asked|=server;
+        gallery.sized=true;
+        pluginPageStale=true; // The page can be in the middle of being built: the tick places it.
+    };
+    const auto work=[this,server,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
+        ->PluginPackageWork::Answer{
+        auto load=server?pluginGalleryList(profile,stop):pluginGalleryKept(profile);
+        auto sizes=pluginInstalledSizes(folder);
+        return [this,server,load=std::move(load),sizes=std::move(sizes)]() mutable {
+            // The kept copy does not take the place of what the server was asked for.
+            if(server||!gallery.asked)gallery.list=std::move(load);
+            gallery.asked|=server;
+            gallery.sizes=std::move(sizes);
+            gallery.sized=true;
+            // Without a list only the sizes are new. They are placed as they are: a rebuild here would cut off the
+            // fade of the page that has just been opened.
+            if(!server&&!(gallery.list&&gallery.list->index)){
+                showPluginSizes();
+                return;
+            }
+            pluginPageStale=true;
+            refreshPluginPage();
+        };
+    };
+    const auto failed=[this,broken]{
+        broken();
+        refreshPluginPage();
+    };
+    if(galleryWork.start(bar,pluginGalleryReady,work,failed))return;
+    gallery.fetch.listDone();
+    broken();
+}
+// From the message of the work, which the regular tick sends again if it was lost or came too early.
+void App::galleryWorkAnswered() {
+    if(exiting||!galleryWork.answered())return;
+    if(settingsOpen()&&!IsWindowEnabled(tool))return; // Not under a question.
+    const auto answer=galleryWork.take();
+    if(gallery.fetch.listDone()&&answer)answer();
+    startGalleryList();
+}
+// The settings close, or another page is shown: the transfers are told to stop, and nobody waits for them.
+void App::leaveGallery() {
+    const auto stop=gallery.leave();
+    if(stop.list)galleryWork.stop();
+    if(!stop.get)return;
+    packageWork.stop();
+    notePackageWork(L"取得を取り消しています…");
+}
+PluginInstalledMap App::installedPlugins(const std::vector<PluginManifestResult>& found) const {
+    PluginInstalledMap installed;
+    for(const auto& each:found)if(each.manifest)installed[each.manifest->id].version=each.manifest->version;
+    for(const auto& id:cfg.plugins)installed[id].on=true;
+    return installed;
+}
+PluginInstalledMap App::installedPlugins() const {
+    const auto folder=pluginFolder();
+    return installedPlugins(folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder));
+}
+std::wstring App::pluginSizeLine(const std::wstring& id) const {
+    const auto found=gallery.sizes.find(id);
+    if(found==gallery.sizes.end())return L"容量 確認中";
+    return L"容量 "+pluginSizeLabel(found->second.bytes)+(found->second.more?L" 以上":L"");
+}
+void App::showPluginSizes() {
+    if(!settingsOpen()||page!=pluginsPage||gallery.shown||!settingsBody.window)return;
+    for(size_t row=0;row<pluginRows.size();++row)
+        if(const auto text=GetDlgItem(settingsBody.window,setting+pluginSizeText+static_cast<int>(row))){
+            SetWindowTextW(text,pluginSizeLine(pluginRows[row]).c_str());
+            InvalidateRect(text,nullptr,TRUE);
+        }
+}
+// A rebuild can take away the button that was pressed: the keyboard then goes on from a neighbour.
+void App::keepPluginFocus(int fallback) {
+    if(!tool||!settingsBody.window||IsChild(tool,GetFocus()))return;
+    if(const auto control=GetDlgItem(settingsBody.window,setting+fallback)){
+        SetFocus(control);
+        ensureSettingVisible(control);
+    }
+}
+// The version to get for this id, from the list that is shown now. Empty when there is none.
+std::wstring App::listedVersion(const std::wstring& id) const {
+    if(!gallery.list||!gallery.list->index)return {};
+    const auto installed=installedPlugins();
+    const auto have=installed.find(id);
+    for(const auto& plugin:gallery.list->index->plugins){
+        if(plugin.id!=id)continue;
+        const auto row=pluginGalleryRow(plugin,have==installed.end()?nullptr:&have->second);
+        const bool gets=row.action==PluginGalleryAction::install||row.action==PluginGalleryAction::update;
+        return gets&&row.version?row.version->version:std::wstring{};
+    }
+    return {};
+}
+bool App::handlePluginGallery(int id) {
+    if(id==pluginViewInstalled||id==pluginViewGallery||id==galleryToInstalled){
+        const bool shown=id==pluginViewGallery;
+        if(gallery.shown==shown)return true;
+        gallery.shown=shown;
+        gallery.detail.clear();
+        pluginEditId.clear();
+        pluginEditWidget.clear();
+        settingsBody.scroll=0;
+        buildTool();
+        keepPluginFocus(shown?pluginViewGallery:pluginViewInstalled);
+        return true;
+    }
+    if(id==galleryReload){
+        requestGalleryList(PluginGalleryFetch::List::server);
+        buildTool();
+        keepPluginFocus(pluginViewGallery);
+        return true;
+    }
+    if(id==galleryQueryApply){
+        if(const auto control=GetDlgItem(settingsBody.window,setting+galleryQueryField))
+            gallery.query=windowText(control);
+        gallery.page=0;
+        buildTool();
+        return true;
+    }
+    if(id==galleryCategoryChoice){
+        std::vector<SettingOption> options{{L"すべて",0}};
+        int selected=0;
+        for(const auto category:pluginRegistryCategories()){
+            const int at=static_cast<int>(options.size());
+            if(category==gallery.category)selected=at;
+            options.push_back({pluginCategoryLabel(category),at});
+        }
+        openSettingChoices(id,std::move(options),selected);
+        return true;
+    }
+    if(id==galleryClear){
+        gallery.query.clear();
+        gallery.category.clear();
+        gallery.page=0;
+        buildTool();
+        keepPluginFocus(galleryQueryField);
+        return true;
+    }
+    if(id==galleryPrevious||id==galleryNext){
+        if(id==galleryNext)++gallery.page;
+        else if(gallery.page)--gallery.page;
+        gallery.detail.clear();
+        settingsBody.scroll=0;
+        buildTool();
+        // At the first or last page the button that was pressed is gone.
+        keepPluginFocus(id==galleryNext?galleryPrevious:galleryNext);
+        return true;
+    }
+    if(id==galleryUpdates){
+        page=aboutPage;
+        buildTool();
+        return true;
+    }
+    const auto row=[&](int first,const std::vector<std::wstring>& ids)->std::wstring {
+        const int at=id-first;
+        return at>=0&&at<static_cast<int>(ids.size())?ids[static_cast<size_t>(at)]:std::wstring{};
+    };
+    if(const auto target=row(galleryOpen,gallery.rows);!target.empty()){
+        gallery.detail=gallery.detail==target?std::wstring{}:target;
+        buildTool();
+        return true;
+    }
+    auto target=row(galleryGet,gallery.rows);
+    if(target.empty())target=row(pluginUpdate,pluginRows);
+    if(target.empty())return false;
+    if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version);
+    else buildTool(); // It changed since the page was built.
+    keepPluginFocus(id>=pluginUpdate?pluginToggle+(id-pluginUpdate):galleryOpen+(id-galleryGet));
+    return true;
+}
+} // namespace dx

@@ -125,6 +125,7 @@ RegistryPackage getRegistryPackage(const RegistryEnvironment& environment,std::w
 // What a gallery calls, each only when the user asks. The keys, addresses and hosts are the ones compiled in,
 // and nothing from outside can change them. They block. While no key is compiled in they ask for nothing.
 RegistryLoad fetchPluginList(const fs::path& data,std::stop_token stop={});
+RegistryLoad keptPluginList(const fs::path& data); // loadPluginRegistry with the same: no network.
 RegistryPackage fetchListedPlugin(const fs::path& data,std::wstring_view id,std::wstring_view version,
     const fs::path& plugins,std::stop_token stop={});
 

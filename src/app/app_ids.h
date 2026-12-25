@@ -39,6 +39,7 @@ inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM
 // videoDeviceReady: the video wallpaper of the start can open now.
 inline constexpr UINT videoDeviceReady=WM_APP+52;
 inline constexpr UINT pluginPackageReady=WM_APP+53; // The files of a plugin have been read, put in place or removed.
+inline constexpr UINT pluginGalleryReady=WM_APP+57; // The list of published plugins, or its kept copy, has been read.
 // startedDue: posted at the end of start-up, for the log.
 inline constexpr UINT startedDue=WM_APP+51;
 // healthDue: posted at the end of start-up. updateNoticeMessage: the update notification was used.
@@ -96,6 +97,14 @@ inline constexpr int pluginStop=960, pluginUsageText=992;
 // What a listed plugin is given: opening that (pluginListLimit rows), one toggle for each permission of the open one,
 // and the picture it brings of itself.
 inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleView=1240;
+// The gallery of the plugin page: the two views, what searches and narrows its list, and its buttons; galleryOpen
+// and galleryGet take pluginGalleryPageSize rows each, pluginUpdate and pluginSizeText pluginListLimit rows.
+inline constexpr int pluginViewInstalled=1260, pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
+    galleryQueryApply=1264, galleryCategoryChoice=1265, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
+    galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryOpen=1280, galleryGet=1300,
+    pluginUpdate=1320, pluginSizeText=1360;
+static_assert(pluginSampleView<pluginViewInstalled&&galleryToInstalled<galleryOpen&&galleryOpen+20<=galleryGet&&
+    galleryGet+20<=pluginUpdate&&pluginUpdate+pluginListLimit<=pluginSizeText);
 // How often each failed, under what it uses; pluginListLimit rows.
 inline constexpr int pluginFailureText=1140;
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;

@@ -27,11 +27,11 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
         if(tile!=galleryButtons.end())
             return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
-        // "開く" and "100%" say little without the text in front of them.
-        for(const auto& row:settingsRows)
-            if(row.controls.size()==2&&row.controls[1]==control&&
-                (GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
-                return {windowText(row.controls[0])+L"、"+windowText(control)};
+        // "開く" and "100%" say little without the text in front of them; nor do two such buttons behind one name.
+        if(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice))
+            for(const auto& row:settingsRows)
+                if(row.controls.size()>1&&std::find(row.controls.begin()+1,row.controls.end(),control)!=row.controls.end())
+                    return {windowText(row.controls[0])+L"、"+windowText(control)};
         return {};
     }
     // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.

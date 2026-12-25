@@ -9,8 +9,8 @@ GitHub Releases に置いたプラグインのパッケージを、GitHub Pages 
 | 部分 | 状況 |
 | --- | --- |
 | 一覧の形式、検査と作成のスクリプト、PR での検査、静的なページ | 実装済み。CTest `registry-build` |
-| 本体側の読み取り、検索、更新の判定、取得と展開（`src/plugins/plugin_registry.h`） | 実装済み。CTest `plugin-registry`。アプリにはまだ組み込んでいない |
-| 設定画面のギャラリー | 未実装（後の Issue） |
+| 本体側の読み取り、検索、更新の判定、取得と展開（`src/plugins/plugin_registry.h`） | 実装済み。CTest `plugin-registry` |
+| 設定画面のギャラリーと、導入済みの更新の表示 | 実装済み。状態と並びは CTest `plugin-gallery`。鍵と公開先がないため、製品のビルドでは「一覧はまだ用意されていません」になる。画面の目視は未確認 |
 | 一覧の署名の鍵 | 未発行。このソースから作るビルドは、一覧を使わない |
 | GitHub Pages | 未公開。有効化と公開は管理者が行う |
 | 載っているプラグイン | なし |
@@ -52,6 +52,7 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 | 関数 | 内容 |
 | --- | --- |
 | `fetchPluginList` | 一覧を取得して検証します。利用者が操作したときだけ呼びます |
+| `keptPluginList` | 控えをもう一度検証して返します。通信しません |
 | `searchPluginRegistry` | すべての語を名前、作者、概要、タグ、`id` のどれかに含むものを、分類で絞って返します。入力と同じ名前、入力で始まる名前、そのほかの順（語の間は半角空白 1 つにそろえて比べます）で、それぞれは一覧の順です |
 | `registryPluginStatus` | 未導入、同じ版、更新がある、この版では使えない、判定できない（`unknown`。導入済みの版を読めない場合で、取得は勧めません）、を返します。必要な版や機能が足りない版と、この版が知らない表示先を含む版は勧めず、そういう新しい版があるときは理由を添えます。導入済みの版が一覧のどれよりも新しいときは `installedNewer` を立て、版を戻す取得は勧めません |
 | `fetchListedPlugin` | 検証し直した控えから `id` と版を引き、取得して大きさと SHA-256 を確かめ、展開して一覧と比べます。返した `PluginPackage` は、パッケージファイルから追加するときと同じ `describePluginPackage` の確認と `installPluginPackage` に渡します。導入しないときは `discardPluginPackage` で片付けます |
@@ -72,6 +73,34 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 | `unreadable` | パッケージを開けない（壊れている、`plugin.json` がない、展開の途中の書き込み失敗を含む） |
 
 プラグインを 1 件ずつ失効させる仕組みは、一覧の形式にありません。一覧から項目を消すと、新しく取得できなくなります（導入済みのものはそのままです）。失効できるのは署名の鍵で、失効した鍵が署名した控えは使わないため、そこから更新を勧めることも取得することもありません。
+
+## 設定画面
+
+設定の「プラグイン」で「導入済み」と「ギャラリー」を切り替えます。操作は [プラグイン](plugins.md#ギャラリー) にあります。
+
+| 部品 | 内容 |
+| --- | --- |
+| `src/plugins/plugin_gallery` | 状態ごとの文と次にできること、行の操作と並び、ページ、取得の順番。窓、スレッド、通信を持ちません |
+| `src/plugins/plugin_gallery_source` | 画面が使う 3 つの取得（控え、一覧、パッケージ） |
+| `src/app/tool/plugin_gallery_page.cpp` | 取得の開始と取り消し、ボタンの処理 |
+
+- 一覧と控えと導入済みの容量は専用の作業スレッドで、パッケージの取得と展開はパッケージの追加・削除と同じ作業スレッドで行います。一覧の取得とパッケージの取得は同時に行いません。
+- サーバーへ聞くのは、ギャラリーを開いたときと「再読み込み」を押したときだけです。「導入済み」は控えだけを読みます。定期的な確認はありません。
+- 設定を閉じるか別のページへ移ると、進んでいる取得に中止を伝え、終わりを待ちません。待ちの途中の通信は 20 秒ほど残ることがあり、その間に開き直すと、終わってから取得し直します。導入と削除は中止しません。
+- 取得したパッケージは、ファイルから追加するときと同じ確認を通します。
+- 一覧の形式に見本の項目はないため、導入前の詳細には見本を出しません。
+
+### 画面の確認用のビルド
+
+鍵も公開先もないため、ほかの状態は製品では表示できません。確認用のビルドは `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
+
+```powershell
+.\Build.ps1   # 先に一度ビルドする
+cmake --build work/ninja --config Release --target LuardexGalleryQa
+work\ninja\Release\LuardexGalleryQa.exe --dev-profile --keep-taskbar --open settings-plugins
+```
+
+表示する状態は、開発プロファイルのフォルダーの `gallery-qa.txt` に 1 語で書きます（`ok`、`cached`、`notPrepared`、`network`、`refused`、`storage`、`empty`、`slow`）。開発プロファイル以外では何も返しません。
 
 ## 一覧に載せる（作者）
 

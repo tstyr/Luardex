@@ -84,9 +84,24 @@ if(LUARDEX_BUILD_PLUGIN_TOOL)
   luardex_use_precompiled(LuardexPluginTool)
 endif()
 
-# The list of published plugins (docs/plugin-registry.md). The application does not show it yet; when it does, it
-# takes these sources with target_sources.
+# The list of published plugins (docs/plugin-registry.md) and the gallery that shows it.
 set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp)
+target_sources(DesktopExtension PRIVATE ${LUARDEX_PLUGIN_REGISTRY_SOURCES} src/plugins/plugin_gallery.cpp
+  src/plugins/plugin_gallery_source.cpp src/app/tool/plugin_gallery_page.cpp)
+
+# For checking the screens of the gallery by hand: the same application, with a stand-in in place of the list and
+# the packages (tests/gallery). Built only when asked for by name; nothing that is shipped can reach it.
+get_target_property(gallery_qa_sources DesktopExtension SOURCES)
+list(FILTER gallery_qa_sources EXCLUDE REGEX "plugin_gallery_source\\.cpp$")
+add_executable(LuardexGalleryQa WIN32 EXCLUDE_FROM_ALL ${gallery_qa_sources} tests/gallery/GalleryStandIn.cpp)
+foreach(property COMPILE_FEATURES COMPILE_DEFINITIONS COMPILE_OPTIONS LINK_LIBRARIES LINK_OPTIONS MSVC_RUNTIME_LIBRARY
+    INCLUDE_DIRECTORIES)
+  get_target_property(value DesktopExtension ${property})
+  if(value)
+    set_property(TARGET LuardexGalleryQa PROPERTY ${property} "${value}")
+  endif()
+endforeach()
+luardex_use_precompiled(LuardexGalleryQa)
 
 include(CTest)
 if(BUILD_TESTING)
@@ -494,6 +509,15 @@ if(BUILD_TESTING)
   add_test(NAME plugin-registry COMMAND PluginRegistryScenario
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginRegistry/$<CONFIG>" "${CMAKE_CURRENT_SOURCE_DIR}")
   set_tests_properties(plugin-registry PROPERTIES TIMEOUT 120)
+  # What the plugin page says about the list and in what order, and the stand-in of the screen checks.
+  add_executable(PluginGalleryScenario tests/PluginGalleryScenario.cpp tests/gallery/GalleryStandIn.cpp
+    ${LUARDEX_PLUGIN_REGISTRY_SOURCES} src/plugins/plugin_gallery.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp
+    src/plugins/plugin_view.cpp)
+  target_link_libraries(PluginGalleryScenario PRIVATE LuardexUpdateCore bcrypt)
+  add_test(NAME plugin-gallery COMMAND PluginGalleryScenario
+    "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginGallery/$<CONFIG>")
+  set_tests_properties(plugin-gallery PROPERTIES TIMEOUT 60)
   # The scripts that build the list, in Windows PowerShell and, where there is one, in PowerShell 7 as well. The
   # packaging of the official samples is tried too, where the plugin tool is built.
   set(registry_packaging)
@@ -559,6 +583,7 @@ if(BUILD_TESTING)
   # Like the checks of the samples, it holds plugins to the time limits of the app.
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
+      PluginGalleryScenario
       PluginAuthoringScenario PluginRecoveryScenario
       WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
@@ -645,6 +670,7 @@ if(BUILD_TESTING)
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
     PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginSamplesScenario
+    PluginGalleryScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
     AccessibilityScenario PluginRecoveryScenario WidgetArrangeScenario)
 endif()

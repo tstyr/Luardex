@@ -149,6 +149,7 @@ void App::timer(UINT_PTR id) {
         // Its message did not come, or another question was open. Not from here: a question would hold up the
         // rest of the tick, and the program can end while it is open.
         if(packageWork.answered())PostMessageW(bar,pluginPackageReady,0,0);
+        if(galleryWork.answered())PostMessageW(bar,pluginGalleryReady,0,0);
         refreshPluginPage();
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
@@ -820,6 +821,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
+    case pluginGalleryReady:if(hwnd==bar)galleryWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case noticeIconsReady:
         if(hwnd!=bar||exiting)return 0;
@@ -1018,6 +1020,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
+            leaveGallery(); // Nothing is fetched for a page that is gone.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();

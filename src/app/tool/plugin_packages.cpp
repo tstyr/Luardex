@@ -1,6 +1,7 @@
-// Adding a plugin from a package file and removing one, from the plugin page. Neither turns a plugin on:
-// that stays the toggle and its question. The files are handled by packageWork, away from this thread.
+// Adding a plugin from a package file or from the gallery, and removing one, from the plugin page. None turns a
+// plugin on: that stays the toggle and its question. The files are handled by packageWork, away from this thread.
 #include "app/app.h"
+#include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_reason.h"
 
 namespace dx {
@@ -64,10 +65,40 @@ void App::packageWorkAnswered() {
     if(exiting||!packageWork.answered())return;
     // Another question of the settings is open: that one first.
     if(settingsOpen()&&!IsWindowEnabled(tool))return;
-    const auto answer=packageWork.take();
+    auto answer=packageWork.take();
     notePackageWork({});
     packageChanging.clear();
-    if(answer)answer();
+    const bool got=gallery.fetch.getting();
+    const bool wanted=!got||gallery.fetch.getDone();
+    if(answer){
+        if(wanted)answer();
+        // Given up while it was answering: what it holds is removed away from this thread.
+        else startPackageWork(L"パッケージを片付けています…",[dropped=std::move(answer)](std::stop_token) mutable {
+            dropped=nullptr;
+            return PluginPackageWork::Answer{};
+        });
+    }
+    if(!got)return;
+    startGalleryList(); // One that waited for the fetch.
+    pluginPageStale=true;
+    refreshPluginPage();
+}
+// Fetched and opened on the worker, then asked about like a package that the user picked.
+void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
+    const auto profile=dataPath(),folder=pluginFolder();
+    if(!galleryAvailable()||packageWorkBusy()||!gallery.fetch.startGet())return;
+    startPackageWork(L"プラグインを取得しています…",[this,id,version,profile,folder](std::stop_token stop)
+        ->PluginPackageWork::Answer{
+        auto got=pluginGalleryPackage(profile,id,version,folder,stop);
+        if(!got.package)return [this,id,failure=got.failure,error=got.error]{
+            if(!settingsOpen())log(L"Listed plugin not fetched: "+id);
+            else say(tool,L"取得できませんでした。\n\n"+pluginGalleryFailure(failure,describePluginReason(error)),
+                MB_ICONWARNING);
+        };
+        return [this,package=held(std::move(*got.package))]() mutable {askForPackage(std::move(package));};
+    });
+    if(!packageWork.busy())gallery.fetch.getDone(); // It could not be started.
+    buildTool(); // Without the buttons that start another.
 }
 bool App::packageWorkBusy() {
     if(!packageWork.busy())return false;
@@ -77,6 +108,8 @@ bool App::packageWorkBusy() {
 void App::pluginFilesChanged() {
     deskPlugins.reset();
     syncDeskWidgets();
+    gallery.sized=false; // Counted again, after a count that may be under way.
+    if(gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
     pluginPageStale=true;
     refreshPluginPage();
 }
@@ -88,8 +121,9 @@ void App::refreshPluginPage() {
         pluginPageStale=false;
         return;
     }
-    if(!pluginEditId.empty())return;
-    if(pluginFilterEdit&&GetFocus()==pluginFilterEdit&&windowText(pluginFilterEdit)!=pluginFilter)return;
+    if(!pluginEditId.empty()||settingsChoicePopup.window)return;
+    const auto& applied=gallery.shown?gallery.query:pluginFilter;
+    if(pluginFilterEdit&&GetFocus()==pluginFilterEdit&&windowText(pluginFilterEdit)!=applied)return;
     if(rebuildSettingsPage())pluginPageStale=false;
 }
 
