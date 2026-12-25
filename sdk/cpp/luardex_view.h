@@ -12,6 +12,12 @@ struct Row {
     std::wstring_view id, title, detail = {};
     wchar_t glyph = 0;
 };
+// One cell of a grid. The text may be empty; tone is as for a badge.
+struct Cell {
+    std::wstring text;
+    std::wstring_view tone = {};
+    bool strong = false;
+};
 
 // A container of parts. column(), row(), card() and group() give the container they added, to fill in turn.
 // Every call throws std::invalid_argument for what the host would refuse.
@@ -75,8 +81,7 @@ public:
     // tone: "neutral", "accent", "warning" or "danger".
     View& badge(std::wstring_view value, std::wstring_view tone = {}) {
         require(wire::itemText(value, wire::labelUnits), "invalid badge");
-        require(tone.empty() || tone == L"neutral" || tone == L"accent" || tone == L"warning" || tone == L"danger",
-            "invalid tone");
+        checkTone(tone);
         auto node = add(L"badge");
         set(node, L"text", value);
         if (!tone.empty()) set(node, L"tone", tone);
@@ -152,6 +157,73 @@ public:
         return *this;
     }
 
+    // The parts below came with SDK 0.10. An older host refuses the whole view, so check has() of the Host for the
+    // feature named with each, or name it in "requires".
+
+    // "view-image". source: L"media.artwork", the art of what plays; a note is drawn while there is none. The host
+    // draws it and tells the plugin nothing about it. A square of size, 16 to 320. label: as with icon().
+    View& image(std::wstring_view source = wire::artworkSource, int size = wire::imageSize, std::wstring_view label = {}) {
+        require(source == wire::artworkSource, "unknown image source");
+        require(size >= wire::imageLow && size <= wire::imageHigh, "invalid image size");
+        require(label.empty() || wire::itemText(label, wire::labelUnits), "invalid image label");
+        auto node = add(L"image");
+        set(node, L"source", source);
+        set(node, L"size", static_cast<double>(size));
+        if (!label.empty()) set(node, L"label", label);
+        return *this;
+    }
+    // "view-field". A line to type in. Input has the text once Enter is pressed, and with live also each time the
+    // typing pauses. value: what it holds; give an empty one to clear it once an entry has been taken.
+    View& field(std::wstring_view id, std::wstring_view label, std::wstring_view value = {},
+        std::wstring_view placeholder = {}, bool live = false, bool disabled = false) {
+        require(wire::plainText(value, wire::fieldUnits), "invalid field value");
+        require(placeholder.empty() || wire::itemText(placeholder, wire::placeholderUnits), "invalid field placeholder");
+        auto node = input(L"field", id, label, disabled);
+        if (!value.empty()) set(node, L"value", value);
+        if (!placeholder.empty()) set(node, L"placeholder", placeholder);
+        if (live) node.SetNamedValue(L"live", Value::CreateBooleanValue(true));
+        return *this;
+    }
+    // "view-grid". Cells row by row, in columns of one width, such as the days of a month.
+    View& grid(int columns, const std::vector<Cell>& cells) {
+        require(columns >= 1 && columns <= static_cast<int>(wire::gridColumns), "invalid number of grid columns");
+        require(cells.size() <= wire::gridCells && shared_->cells + cells.size() <= wire::viewCells, "too many grid cells");
+        List items;
+        for (const auto& cell : cells) {
+            require(wire::plainText(cell.text, wire::labelUnits), "invalid cell text");
+            checkTone(cell.tone);
+            Json item;
+            set(item, L"text", cell.text);
+            if (!cell.tone.empty()) set(item, L"tone", cell.tone);
+            if (cell.strong) item.SetNamedValue(L"strong", Value::CreateBooleanValue(true));
+            items.Append(item);
+        }
+        auto node = add(L"grid");
+        set(node, L"columns", static_cast<double>(columns));
+        node.SetNamedValue(L"cells", items);
+        shared_->cells += cells.size();
+        return *this;
+    }
+    // "view-chart". A line through 2 to 120 values of 0 to 1, the oldest first. height: 24 to 160.
+    View& chart(const std::vector<double>& values, std::wstring_view label = {}, std::wstring_view color = {},
+        int height = wire::chartHeight) {
+        require(values.size() >= wire::chartLeast && values.size() <= wire::chartMost, "invalid number of chart values");
+        require(label.empty() || wire::itemText(label, wire::labelUnits), "invalid chart label");
+        require(height >= wire::chartLow && height <= wire::chartHigh, "invalid chart height");
+        checkColor(color);
+        List points;
+        for (const double value : values) {
+            require(std::isfinite(value) && value >= 0 && value <= 1, "a chart value is not between 0 and 1");
+            points.Append(Value::CreateNumberValue(value));
+        }
+        auto node = add(L"chart");
+        node.SetNamedValue(L"values", points);
+        if (!label.empty()) set(node, L"label", label);
+        set(node, L"height", static_cast<double>(height));
+        tint(node, color);
+        return *this;
+    }
+
     // The render result for the whole tree, from any of its containers.
     Json result() const {
         Json result;
@@ -163,7 +235,7 @@ private:
     struct Shared {
         Json root{nullptr};
         std::set<std::wstring> ids;
-        size_t nodes{}, entries{};
+        size_t nodes{}, entries{}, cells{};
     };
     View(std::shared_ptr<Shared> shared, List children, int depth)
         : shared_(std::move(shared)), children_(std::move(children)), depth_(depth) {}
@@ -182,6 +254,10 @@ private:
     // Checked before a part is added, so that a refused call leaves the view as it was.
     static void checkColor(std::wstring_view color) {
         require(color.empty() || wire::color(color).has_value(), "invalid color");
+    }
+    static void checkTone(std::wstring_view tone) {
+        require(tone.empty() || tone == L"neutral" || tone == L"accent" || tone == L"warning" || tone == L"danger",
+            "invalid tone");
     }
     static void tint(Json& node, std::wstring_view color) {
         if (!color.empty()) set(node, L"color", color);

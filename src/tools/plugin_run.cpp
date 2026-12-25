@@ -154,7 +154,7 @@ int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Repor
     }
     for(const auto& widget:manifest.widgets){
         if(!plugin.sendWidgetState(widget.id,true))return failure(L"widget");
-        const auto view=plugin.renderWidget(widget.id);
+        const auto view=plugin.renderWidget(widget.id,{},widgetRoom(widget.width,widget.height));
         if(!view)return failure(L"widget");
         report.step(L"widget",L"ok",L"Widget \""+widget.id+L"\" drawn with "+std::to_wstring(parts(*view))+L" parts.",
             run.shown(describeDrawing(*view)));
@@ -244,7 +244,10 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             const bool widget=name.starts_with(L"widget ");
             const auto id=name.substr(name.find(L' ')+1);
             if(!views.contains(name)&&!(widget?plugin.sendWidgetState(id,true):plugin.sendPanelState(id,true)))return false;
-            view=widget?plugin.renderWidget(id,settings[id]):plugin.renderPanel(id);
+            if(widget){
+                const auto* declared=manifest.widget(id); // Placed as large as it asks to be.
+                view=plugin.renderWidget(id,settings[id],widgetRoom(declared->width,declared->height));
+            }else view=plugin.renderPanel(id);
         }
         if(!items&&!view)return false;
         busy=false;
@@ -373,7 +376,15 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             if(part->disabled)return refuse(L"part_disabled",L"the user could not use it now.",describeDrawing(*view));
             PluginPanelInput input;
             input.id=step.id;
+            if(step.text&&part->type!=ViewType::field)return refuse(L"value",L"only a field takes \"text\".");
             switch(part->type){
+            case ViewType::field:
+                if(!step.text)return refuse(L"value",L"a field takes \"text\".");
+                if(!step.committed&&!part->live)
+                    return refuse(L"value",L"only a live field is sent before Enter is pressed.",describeDrawing(*view));
+                input.text=step.text;
+                input.committed=step.committed;
+                break;
             case ViewType::toggle:
                 if(step.number||!step.item.empty())return refuse(L"value",L"a toggle takes true or false.");
                 input.on=step.on.value_or(!part->on);

@@ -32,7 +32,7 @@ RECT widgetWork(const std::wstring& path,const RECT& fallback) {
 namespace {
 constexpr wchar_t deskWidgetClass[]=L"DesktopExtension.PluginWidget";
 constexpr wchar_t deskWidgetProp[]=L"DesktopExtension.DeskWidget";
-constexpr int widgetPadding=14,widgetRadius=ui::widgetRadius; // DIP.
+constexpr int widgetRadius=ui::widgetRadius; // DIP, as widgetPadding.
 
 // sliderTrack() answers inside a control; a widget paints its slider where it is.
 RECT sliderLine(RECT area,int pad,int line) {

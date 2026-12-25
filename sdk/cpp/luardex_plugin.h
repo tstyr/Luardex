@@ -23,7 +23,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.9.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.10.0-preview.1";
 // The names of the events. luardex_data.h reads each into C++ values and calls one function for each.
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
@@ -135,14 +135,41 @@ struct Host {
 };
 
 // Something the user did with a part of a panel or a widget; one of panel and widget names it. number is set
-// for a slider, on for a toggle and item for a list; none of them for a button.
+// for a slider, on for a toggle, item for a list and text for a field, which may be empty; none of them for a
+// button. committed: Enter was pressed in the field. Without it, the user is still typing in a live one.
 struct Input {
     std::wstring panel, id;
     std::optional<double> number;
     std::optional<bool> on;
     std::wstring item;
     std::wstring widget;
+    std::optional<std::wstring> text;
+    bool committed = false;
 };
+
+// The room for the parts of a widget, in the units of the sizes in a view.
+struct Size {
+    int width = 0, height = 0;
+};
+namespace detail {
+inline thread_local std::optional<Size> widgetSize;
+struct WidgetSizeScope {
+    explicit WidgetSizeScope(const JsonObject& params) {
+        if (!params.HasKey(L"size")) return;
+        const auto size = params.GetNamedObject(L"size");
+        const double width = size.GetNamedNumber(L"width"), height = size.GetNamedNumber(L"height");
+        constexpr int most = 100000;
+        if (wire::integral(width, 0, most) && wire::integral(height, 0, most))
+            widgetSize = Size{static_cast<int>(width), static_cast<int>(height)};
+    }
+    ~WidgetSizeScope() { widgetSize.reset(); }
+    WidgetSizeScope(const WidgetSizeScope&) = delete;
+    WidgetSizeScope& operator=(const WidgetSizeScope&) = delete;
+};
+}
+// The room of the widget that is being drawn: call it from the widget() callback, on its thread. Nothing anywhere
+// else, and from a host without the feature "widget-size". widget() is asked again when the room changes.
+inline std::optional<Size> widgetSize() { return detail::widgetSize; }
 
 // What a quick action did. message is shown to the user in one line.
 struct ActionResult {
@@ -243,8 +270,13 @@ inline int run(const Plugin& plugin) try {
                                 input.on = value.GetBoolean();
                             else input.number = value.GetNumber();
                         }
+                        if (params.HasKey(L"text")) {
+                            input.text = std::wstring(params.GetNamedString(L"text"));
+                            input.committed = params.GetNamedBoolean(L"committed", false);
+                        }
                         plugin.input(input);
-                    } else if (plugin.action && !params.HasKey(L"value") && !params.HasKey(L"item")) {
+                    } else if (plugin.action && !params.HasKey(L"value") && !params.HasKey(L"item") &&
+                        !params.HasKey(L"text")) {
                         plugin.action(std::wstring_view(part));
                     }
                 } else if ((method == L"panel.opened" || method == L"panel.closed") && plugin.panelState) {
@@ -319,6 +351,7 @@ inline int run(const Plugin& plugin) try {
                 if (!initialized || !wire::buttonId(std::wstring_view(widget))) {
                     code = -32602; reason = L"Invalid render state or widget";
                 } else {
+                    const detail::WidgetSizeScope room(params);
                     result = plugin.widget(std::wstring_view(widget), params.GetNamedObject(L"settings", JsonObject{}))
                         .result();
                 }

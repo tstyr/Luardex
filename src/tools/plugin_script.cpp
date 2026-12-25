@@ -19,7 +19,7 @@ constexpr Shape shapes[]{
     {L"close-panel",Kind::closePanel,L"id "},
     {L"widget",Kind::widget,L"id settings contains lacks changes "},
     {L"hide-widget",Kind::hideWidget,L"id "},
-    {L"use",Kind::use,L"panel widget id value item redraw within "},
+    {L"use",Kind::use,L"panel widget id value item text committed redraw within "},
     {L"settings",Kind::settings,L"values redraw within "},
     {L"event",Kind::event,L"name data redraw within "},
     {L"search",Kind::search,L"query contains lacks "},
@@ -147,6 +147,14 @@ ScriptStep readStep(const JsonObject& json,const PluginManifest& manifest) {
             else if(kindOf(json,L"value")==JsonValueType::Number)step.number=json.GetNamedNumber(L"value");
             else refuse(L"\"value\" is a number for a slider, or true or false for a toggle");
         }
+        if(json.HasKey(L"text")){
+            if(json.HasKey(L"value")||json.HasKey(L"item"))refuse(L"\"text\" does not go together with \"value\" or \"item\"");
+            if(kindOf(json,L"text")!=JsonValueType::String||
+                !luardex::wire::plainText(json.GetNamedString(L"text"),luardex::wire::fieldUnits))
+                refuse(L"\"text\" is not a line of up to "+std::to_wstring(luardex::wire::fieldUnits)+L" characters");
+            step.text=json.GetNamedString(L"text");
+        }else if(json.HasKey(L"committed"))refuse(L"\"committed\" needs \"text\"");
+        step.committed=flag(json,L"committed",true);
         break;
     }
     case Kind::settings:

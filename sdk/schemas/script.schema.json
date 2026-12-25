@@ -33,6 +33,8 @@
           "widget": {"type": "string", "pattern": "^[a-z0-9._-]{1,32}$"},
           "item": {"type": "string", "pattern": "^[a-z0-9._-]{1,32}$"},
           "value": {"type": ["boolean", "number"]},
+          "text": {"type": "string", "maxLength": 128, "pattern": "^[^\\u0000-\\u001f\\u007f]*$"},
+          "committed": {"type": "boolean"},
           "values": {"type": "object"},
           "settings": {"type": "object"},
           "name": {"type": "string"},

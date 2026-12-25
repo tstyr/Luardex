@@ -63,6 +63,18 @@ luardex::View everything() {
     return view;
 }
 
+// The parts that came after the first ones.
+luardex::View later() {
+    luardex::View view;
+    auto row = view.row();
+    row.image(L"media.artwork", 96, L"アルバムアート").field(L"entry", L"新しい項目", L"牛乳", L"入力して Enter", true);
+    view.image().field(L"note", L"メモ", {}, {}, false, true);
+    std::vector<luardex::Cell> days(3);
+    for (int day = 1; day <= 30; ++day) days.push_back({std::to_wstring(day), day == 9 ? L"accent" : L"", day == 9});
+    view.card().grid(7, days).chart({0, 0.25, 1}, L"CPU", L"#20C060", 64).chart({1, 0});
+    return view;
+}
+
 size_t count(const ViewNode& node) {
     size_t total = 1;
     for (const auto& child : node.children) total += count(child);
@@ -100,6 +112,166 @@ void checkRoundTrip() {
         "a key this build does not know is skipped");
     const auto plain = parse(column(L"{\"type\":\"slider\",\"id\":\"s\",\"label\":\"l\",\"value\":1,\"min\":0,\"max\":10}"));
     require(plain && plain->children[0].step == 0.1, "the default step is a hundredth of the range");
+}
+
+ViewMetrics metrics();
+
+void checkLaterParts() {
+    std::wstring error;
+    const auto view = parse(std::wstring(later().result().Stringify()), &error);
+    require(view.has_value(), "the host refused a newer part of the SDK: " + winrt::to_string(error));
+    const auto& art = view->children[0].children[0];
+    require(art.type == ViewType::image && art.value == 96 && art.text == L"アルバムアート" && view->children[1].value == 48,
+        "an image and its usual size");
+    const auto* entry = find(*view, L"entry");
+    require(entry && entry->type == ViewType::field && entry->text == L"新しい項目" && entry->typed == L"牛乳" &&
+        entry->hint == L"入力して Enter" && entry->live && !entry->disabled, "a field");
+    const auto* note = find(*view, L"note");
+    require(note && note->typed.empty() && note->hint.empty() && !note->live && note->disabled, "a field without extras");
+    require(viewPart(*view, L"entry") == entry, "a field takes input");
+    const auto& card = view->children[3];
+    const auto& month = card.children[0];
+    require(month.columns == 7 && month.cells.size() == 33 && month.cells[0].text.empty() && month.cells[3].text == L"1" &&
+        month.cells[11].tone == ViewTone::accent && month.cells[11].strong && !month.cells[12].strong, "the cells of a grid");
+    const auto& chart = card.children[1];
+    require(chart.points == std::vector<double>{0, 0.25, 1} && chart.text == L"CPU" && chart.value == 64 &&
+        chart.color == RGB(0x20, 0xC0, 0x60) && card.children[2].value == 48 && !card.children[2].color, "a chart");
+
+    for (const int width : {0, 10, 90, 320, 1200}) {
+        const auto layout = layoutPluginView(*view, width, metrics());
+        for (const auto& part : layout.parts)
+            require(part.box.left >= 0 && part.box.right <= width && part.box.right >= part.box.left &&
+                part.box.bottom <= layout.height && part.box.bottom >= part.box.top,
+                "a newer part is inside the view at width " + std::to_string(width));
+    }
+    const auto sizes = metrics();
+    const auto layout = layoutPluginView(*view, 320, sizes);
+    const auto box = [&](const ViewNode& node) {
+        for (const auto& part : layout.parts) if (part.node == &node) return part.box;
+        require(false, "placed newer part");
+        return RECT{};
+    };
+    const RECT square = box(art), typed = box(*entry), days = box(month), line = box(chart);
+    require(square.right - square.left == 96 && square.bottom - square.top == 96, "an image is a square");
+    require(typed.left == square.right + sizes.gap && typed.right == 320 &&
+        typed.bottom - typed.top == sizes.caption + sizes.control, "a field takes what is left of a row");
+    require(days.bottom - days.top == 5 * sizes.cell && days.right - days.left == 320 - 2 * sizes.cardPadding,
+        "a grid has whole rows and the width of its place");
+    require(line.bottom - line.top == sizes.caption + 64, "a chart has its height below its label");
+    require(viewHit(layout, {(typed.left + typed.right) / 2, (typed.top + typed.bottom) / 2})->node == entry &&
+        !viewHit(layout, {square.left + 1, square.top + 1}), "a point on a field and on an image");
+    const auto narrow = layoutPluginView(parse(column(L"{\"type\":\"image\",\"source\":\"media.artwork\",\"size\":320}")).value(), 100, sizes);
+    require(narrow.height == 100, "an image is no wider than its place");
+    require(widgetRoom(200, 64) == WidgetRoom{172, 36} && widgetRoom(20, 0) == WidgetRoom{0, 0}, "the room of a widget");
+}
+
+void checkLaterLimits() {
+    const auto cells = [](size_t size) { return repeated(L"{\"text\":\"1\"}", size); };
+    const auto grid = [&](size_t size, const std::wstring& columns = L"7") {
+        return L"{\"type\":\"grid\",\"columns\":" + columns + L",\"cells\":[" + cells(size) + L"]}";
+    };
+    const auto chart = [](size_t size) { return L"{\"type\":\"chart\",\"values\":[" + repeated(L"0.5", size) + L"]}"; };
+    const auto image = [](const std::wstring& more) { return L"{\"type\":\"image\",\"source\":\"media.artwork\"" + more + L"}"; };
+    const auto field = [](const std::wstring& more) { return L"{\"type\":\"field\",\"id\":\"a\",\"label\":\"a\"" + more + L"}"; };
+    const std::wstring value128(128, L'a'), hint64(64, L'a'), text32(32, L'a');
+    for (const auto& part : {grid(0), grid(84), grid(12, L"1"), grid(12, L"12"), grid(84) + L"," + grid(84), chart(2), chart(120),
+             image(L""), image(L",\"size\":16"), image(L",\"size\":320"), field(L""), field(L",\"value\":\"\""),
+             field(L",\"value\":\"" + value128 + L"\""), field(L",\"placeholder\":\"" + hint64 + L"\""),
+             L"{\"type\":\"grid\",\"columns\":1,\"cells\":[{\"text\":\"" + text32 + L"\"}]}",
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,1],\"height\":160}")})
+        require(parse(column(part)).has_value(), "refused: " + winrt::to_string(part));
+    for (const auto& part : {grid(85), grid(1, L"0"), grid(1, L"13"), grid(1, L"1.5"), grid(84) + L"," + grid(84) + L"," + grid(1),
+             chart(1), chart(121), image(L",\"size\":15"), image(L",\"size\":321"), image(L",\"size\":48.5"), image(L",\"label\":\"\""),
+             std::wstring(L"{\"type\":\"image\"}"), std::wstring(L"{\"type\":\"image\",\"source\":\"C:/a.png\"}"),
+             std::wstring(L"{\"type\":\"image\",\"source\":\"\"}"),
+             field(L",\"value\":\"" + value128 + L"a\""), field(L",\"value\":\"a\\nb\""), field(L",\"value\":1"),
+             field(L",\"placeholder\":\"" + hint64 + L"a\""), field(L",\"placeholder\":\"\""), field(L",\"live\":1"),
+             std::wstring(L"{\"type\":\"field\",\"id\":\"a\"}"), std::wstring(L"{\"type\":\"field\",\"label\":\"a\"}"),
+             field(L"") + L"," + field(L""),
+             L"{\"type\":\"grid\",\"columns\":1,\"cells\":[{\"text\":\"" + text32 + L"a\"}]}",
+             std::wstring(L"{\"type\":\"grid\",\"columns\":1,\"cells\":[{}]}"), std::wstring(L"{\"type\":\"grid\",\"columns\":1,\"cells\":[1]}"),
+             std::wstring(L"{\"type\":\"grid\",\"columns\":1,\"cells\":[{\"text\":\"1\",\"tone\":\"loud\"}]}"),
+             std::wstring(L"{\"type\":\"grid\",\"columns\":1,\"cells\":[{\"text\":\"1\",\"strong\":1}]}"),
+             std::wstring(L"{\"type\":\"grid\",\"columns\":1}"),
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,1.01]}"), std::wstring(L"{\"type\":\"chart\",\"values\":[0,-0.01]}"),
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,\"1\"]}"), std::wstring(L"{\"type\":\"chart\"}"),
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,1],\"height\":23}"),
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,1],\"height\":161}"),
+             std::wstring(L"{\"type\":\"chart\",\"values\":[0,1],\"color\":\"red\"}")}) {
+        JsonObject object{nullptr};
+        require(read(column(part), object), "test JSON: " + winrt::to_string(part));
+        require(!parse(column(part)), "accepted: " + winrt::to_string(part));
+    }
+
+    // The SDK holds the same limits, and a call that is refused leaves the view as it was.
+    const auto throws = [](const std::function<void(luardex::View&)>& build, const char* what) {
+        luardex::View view;
+        bool thrown = false;
+        try {
+            build(view);
+        } catch (const std::invalid_argument&) {
+            thrown = true;
+        }
+        require(thrown, std::string("the SDK accepted ") + what);
+        require(parse(std::wstring(view.result().Stringify()))->children.empty(), std::string("something was left of ") + what);
+    };
+    throws([](auto& v) { v.image(L"file"); }, "an unknown image");
+    throws([](auto& v) { v.image(L"media.artwork", 15); }, "a small image");
+    throws([](auto& v) { v.image(L"media.artwork", 321); }, "a large image");
+    throws([](auto& v) { v.field(L"a", L""); }, "a field without a label");
+    throws([](auto& v) { v.field(L"a", L"a", std::wstring(129, L'a')); }, "a long value");
+    throws([](auto& v) { v.field(L"a", L"a", L"a\nb"); }, "a value of two lines");
+    throws([](auto& v) { v.field(L"a", L"a", {}, std::wstring(65, L'a')); }, "a long placeholder");
+    throws([](auto& v) { v.grid(0, {{L"1"}}); }, "no columns");
+    throws([](auto& v) { v.grid(13, {{L"1"}}); }, "13 columns");
+    throws([](auto& v) { v.grid(7, std::vector<luardex::Cell>(85)); }, "85 cells");
+    throws([](auto& v) { v.grid(7, {{std::wstring(33, L'a')}}); }, "a long cell");
+    throws([](auto& v) { v.grid(7, {{L"1", L"loud"}}); }, "an unknown tone");
+    throws([](auto& v) { v.chart({1}); }, "a chart of one value");
+    throws([](auto& v) { v.chart(std::vector<double>(121)); }, "a chart of 121 values");
+    throws([](auto& v) { v.chart({0, 1.5}); }, "a chart value above 1");
+    throws([](auto& v) { v.chart({0, 1}, {}, {}, 200); }, "a tall chart");
+    luardex::View full;
+    full.grid(7, std::vector<luardex::Cell>(84)).grid(7, std::vector<luardex::Cell>(84));
+    bool thrown = false;
+    try {
+        full.grid(7, {{L"1"}});
+    } catch (const std::invalid_argument&) {
+        thrown = true;
+    }
+    require(thrown && parse(std::wstring(full.result().Stringify())).has_value(), "168 cells in a view");
+}
+
+// A redraw by the plugin and what the user is typing.
+void checkDrafts() {
+    const auto drawn = [](std::wstring_view value) {
+        luardex::View view;
+        view.field(L"a", L"A", value).field(L"b", L"B", L"kept");
+        return parse(std::wstring(view.result().Stringify())).value();
+    };
+    const auto shown = [](const ViewNode& root) { return viewPart(root, L"a")->typed; };
+    ViewDrafts drafts;
+    auto view = drawn(L"");
+    auto& field = const_cast<ViewNode&>(*viewPart(view, L"a"));
+    typeInField(field, drafts, L"ty");
+    typeInField(field, drafts, L"typed");
+    require(field.typed == L"typed" && drafts.size() == 1 && drafts.at(L"a").text == L"typed" && drafts.at(L"a").given.empty(),
+        "typing is a draft over what the plugin gave");
+    view = drawn(L"");
+    keepViewDrafts(view, drafts, {});
+    require(shown(view) == L"typed" && viewPart(view, L"b")->typed == L"kept", "a redraw keeps what was typed");
+    view = drawn(L"offered");
+    keepViewDrafts(view, drafts, L"a");
+    require(shown(view) == L"typed" && drafts.at(L"a").given == L"offered", "also a new value while typing goes on");
+    view = drawn(L"offered");
+    keepViewDrafts(view, drafts, {});
+    require(shown(view) == L"typed", "the same value again changes nothing");
+    view = drawn(L"");
+    keepViewDrafts(view, drafts, {});
+    require(shown(view).empty() && drafts.empty(), "the plugin can clear a field that is not typed in");
+    drafts = {{L"gone", {L"x", L""}}};
+    keepViewDrafts(view, drafts, L"gone");
+    require(drafts.empty(), "a draft goes with its field");
 }
 
 void checkRefusals() {
@@ -273,15 +445,15 @@ void checkSliderSteps() {
 }
 
 void checkDamaged() {
-    const std::wstring whole{everything().result().Stringify()};
+    const std::wstring wholes[]{std::wstring(everything().result().Stringify()), std::wstring(later().result().Stringify())};
     unsigned seed = 7;
     const auto next = [&](size_t below) {
         seed = seed * 1103515245 + 12345;
         return static_cast<size_t>(seed >> 8) % below;
     };
     const std::wstring pieces = L"{}[],:\"0123456789-.truefalsnullidtypechildren";
-    for (int round = 0; round < 20000; ++round) {
-        std::wstring damaged = whole;
+    for (int round = 0; round < 40000; ++round) {
+        std::wstring damaged = wholes[round % 2];
         for (size_t change = 0; change <= next(3); ++change) {
             const size_t at = next(damaged.size());
             if (next(2)) damaged[at] = pieces[next(pieces.size())];
@@ -348,6 +520,9 @@ int main() {
     checkRoundTrip();
     checkRefusals();
     checkLimits();
+    checkLaterParts();
+    checkLaterLimits();
+    checkDrafts();
     checkLayout();
     checkSliderSteps();
     checkDamaged();

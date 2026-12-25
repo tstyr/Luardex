@@ -135,6 +135,34 @@ int serveWidgets(const std::string& mode) {
     return run(plugin);
 }
 
+// Fields and the room of a widget. The panel "main" and the widget "board" show the same: what was entered last, the
+// room and two fields, one of them live.
+int serveParts() {
+    using namespace luardex;
+    std::wstring entered = L"nothing";
+    Plugin plugin;
+    plugin.render = [](std::wstring_view) {
+        Items items;
+        items.panelButton(L"open", L"Open", L"main");
+        return items;
+    };
+    plugin.input = [&](const Input& input) {
+        entered = input.id + (input.committed ? L" done " : L" typed ") + (input.text ? L"[" + *input.text + L"]" : L"none");
+        log(entered);
+        invalidate();
+    };
+    const auto view = [&] {
+        const auto room = widgetSize();
+        View view;
+        view.text(entered).text(room ? std::to_wstring(room->width) + L" x " + std::to_wstring(room->height) : L"no size")
+            .field(L"entry", L"Entry", {}, L"Type here", true).field(L"note", L"Note").field(L"shut", L"Shut", {}, {}, true, true);
+        return view;
+    };
+    plugin.panel = [&](std::wstring_view) { return view(); };
+    plugin.widget = [&](std::wstring_view, const JsonObject&) { return view(); };
+    return run(plugin);
+}
+
 // Offers one candidate that repeats the query length; the query itself is never logged.
 int serveSearch(const std::string& mode) {
     using namespace luardex;
@@ -185,6 +213,7 @@ int main(int argc, char** argv) {
     const bool brokenPanel = mode == "panel-bad" || mode == "panel-hang" || mode == "panel-crash";
     if (mode.starts_with("panel") && !brokenPanel) return servePanel(mode);
     if (mode.starts_with("widgets")) return serveWidgets(mode);
+    if (mode == "parts") return serveParts();
     if (mode.starts_with("search") && mode != "search-bad") return serveSearch(mode);
     winrt::init_apartment();
     _setmode(_fileno(stdin), _O_BINARY);

@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 
 using namespace dx;
 using winrt::Windows::Data::Json::JsonObject;
@@ -223,6 +224,79 @@ void checkSdkTranscript(const fs::path& folder) {
     }
     require(responses==std::vector<int>{-20,-21,1,2,3,4,-6}&&notifications==1&&
         captions==std::vector<std::wstring>{L"Hello",L"Changed"},"SDK transcript replies and notification handling");
+}
+
+
+// What a plugin of the current SDK answers to the recorded messages about the parts of SDK 0.10: the views it builds
+// read as the recorded ones do, and what is typed and the room of a widget reach it.
+void checkViewPartsFixture(const fs::path& folder) {
+    std::ifstream fixture(folder / L"view-parts.jsonl", std::ios::binary);
+    require(fixture.is_open(), "view parts fixture missing");
+    std::stringstream input, output;
+    std::map<int, ViewNode> recorded;
+    const auto viewOf = [](const PluginMessage& message) {
+        std::wstring error;
+        auto view = parsePluginView(message.body, error);
+        require(view.has_value(), "a view of the fixture or the SDK: " + winrt::to_string(error));
+        return std::move(*view);
+    };
+    for (std::string line; std::getline(fixture, line);) {
+        const auto message = parsePluginMessage(line);
+        require(message.has_value(), "view parts fixture line");
+        if (message->kind != PluginMessage::Kind::response) input << line << '\n';
+        else if (message->body.HasKey(L"view")) recorded.emplace(message->id, viewOf(*message));
+    }
+    std::vector<luardex::Input> inputs;
+    std::vector<std::wstring> pressed;
+    bool offered = false;
+    luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        offered = host.has(L"view-image") && host.has(L"view-field") && host.has(L"view-grid") &&
+            host.has(L"view-chart") && host.has(L"widget-size");
+    };
+    plugin.action = [&](std::wstring_view id) { pressed.emplace_back(id); };
+    plugin.input = [&](const luardex::Input& used) { inputs.push_back(used); };
+    plugin.widget = [&](std::wstring_view, const JsonObject&) {
+        luardex::View view;
+        const auto room = luardex::widgetSize();
+        if (room) view.text(std::to_wstring(room->width) + L" x " + std::to_wstring(room->height))
+            .image(L"media.artwork", 96, L"アルバムアート").field(L"entry", L"新しい項目", L"牛乳", L"入力して Enter", true)
+            .grid(7, {{L""}, {L"1", L"accent", true}, {L"2", L"danger"}}).chart({0, 0.5, 1}, L"CPU", L"#20C060", 64);
+        else view.text(L"no size").image().field(L"entry", L"新しい項目").grid(1, {}).chart({0.25, 0.75});
+        return view;
+    };
+    const auto lines = input.str();
+    const auto play = [&] {
+        input.clear();
+        input.str(lines);
+        const auto tied = std::cin.tie();
+        auto* originalInput = std::cin.rdbuf(input.rdbuf());
+        auto* originalOutput = std::cout.rdbuf(output.rdbuf());
+        const auto exit = luardex::run(plugin);
+        std::cin.rdbuf(originalInput);
+        std::cout.rdbuf(originalOutput);
+        std::cin.tie(tied);
+        require(exit == 0, "the SDK served the view parts fixture");
+    };
+    play();
+    require(offered && !luardex::widgetSize(), "the names of the features, and no size outside the callback");
+    size_t views = 0;
+    for (std::string line; std::getline(output, line);) {
+        const auto message = parsePluginMessage(line);
+        require(message && message->kind == PluginMessage::Kind::response, "an answer to the view parts fixture");
+        if (!message->body.HasKey(L"view")) continue;
+        require(recorded.at(message->id) == viewOf(*message), "the view of the SDK against the recorded one");
+        ++views;
+    }
+    require(views == 2 && recorded.size() == 2, "both views were answered");
+    require(inputs.size() == 2 && inputs[0].id == L"entry" && inputs[0].widget == L"board" && inputs[0].text == L"牛" &&
+        !inputs[0].committed && inputs[1].text == L"" && inputs[1].committed && !inputs[1].number && !inputs[1].on &&
+        pressed.empty(), "text reaches input()");
+    plugin.input = nullptr; // Without it action() has the ids of buttons only, not of a field.
+    output.clear();
+    output.str(std::string{});
+    play();
+    require(pressed.empty(), "text is not taken for a pressed button");
 }
 
 
@@ -622,6 +696,107 @@ void checkPanels(const fs::path& testPlugin, const fs::path& root) {
     write(root / "panel-crash" / "mode.txt", "panel");
     manager.restart(broken);
     require(settled([&] { return shown(broken) != nullptr; }), "a failed panel comes back after a restart");
+}
+
+// Fields in a panel and in a widget, and the room a widget is told about.
+void checkParts(const fs::path& testPlugin, const fs::path& root) {
+    const std::wstring id = L"test.parts.plugin";
+    fs::create_directories(root / "plugin");
+    fs::copy_file(testPlugin, root / "plugin" / "plugin.exe", fs::copy_options::overwrite_existing);
+    write(root / "plugin" / "mode.txt", "parts");
+    auto text = manifest("test.parts.plugin", "plugin.exe", R"(,"widgets":[{"id":"board","name":"Board"}])");
+    text.replace(text.find("[\"topbar\"]"), 10, "[\"topbar\",\"panel\",\"widget\"]");
+    write(root / "plugin" / "plugin.json", text);
+
+    PluginHostInfo host = luardexPluginHost(), older = host;
+    std::erase(older.features, L"widget-size");
+    if (host.features == older.features) host.features.push_back(L"widget-size");
+    const auto told = [&](const PluginHostInfo& as, std::optional<WidgetRoom> room) {
+        const auto loaded = loadPluginManifest(root / "plugin");
+        PluginProcess plugin(*loaded.manifest, quick(), {}, as);
+        require(plugin.start(), "parts: start");
+        const auto view = plugin.renderWidget(L"board", {}, room);
+        require(view.has_value(), "parts: a widget with a room");
+        return view->children.at(1).text;
+    };
+    require(told(host, WidgetRoom{212, 92}) == L"212 x 92", "a widget is told its room");
+    require(told(host, {}) == L"no size" && told(older, WidgetRoom{212, 92}) == L"no size",
+        "nothing is said without a room or by a host that does not offer it");
+
+    std::mutex mutex;
+    std::vector<std::wstring> lines;
+    PluginManager manager(root, [] {}, quick(), [&](const std::wstring&, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.push_back(line);
+    }, {}, host);
+    const auto logged = [&](std::wstring_view line) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(), [&](const std::wstring& each) { return each.starts_with(line); });
+    };
+    const auto settled = [](auto done) {
+        for (int i = 0; i < 2000; ++i) {
+            if (done()) return true;
+            Sleep(10);
+        }
+        return false;
+    };
+    const auto status = [&]() -> PluginStatus {
+        const auto all = manager.status();
+        return all.empty() ? PluginStatus{} : all.front();
+    };
+    const auto shown = [&](size_t part) -> std::wstring {
+        const auto now = status();
+        return now.widgets.empty() || !now.widgets[0].view ? std::wstring{} : now.widgets[0].view->children.at(part).text;
+    };
+    const auto panel = [&]() -> std::wstring {
+        const auto now = status();
+        return !now.panel || !now.panel->view ? std::wstring{} : now.panel->view->children.at(0).text;
+    };
+    const auto typed = [](std::wstring part, std::wstring value, bool committed) {
+        PluginPanelInput input;
+        input.id = std::move(part);
+        input.text = std::move(value);
+        input.committed = committed;
+        return input;
+    };
+    manager.setEnabled({id});
+    manager.setWidgets({{id, L"board", {}, WidgetRoom{212, 92}}});
+    require(settled([&] { return shown(1) == L"212 x 92"; }), "the room reaches a shown widget");
+    // A new room is drawn, and no sooner than once a second however often it changes.
+    const auto resized = GetTickCount64();
+    for (int width = 213; width <= 220; ++width) {
+        manager.setWidgets({{id, L"board", {}, WidgetRoom{width, 92}}});
+        Sleep(20);
+    }
+    require(settled([&] { return shown(1) == L"220 x 92"; }), "the last of several rooms is drawn");
+    manager.setWidgets({{id, L"board", {}, WidgetRoom{300, 92}}});
+    require(settled([&] { return shown(1) == L"300 x 92"; }) && GetTickCount64() - resized >= 900,
+        "a new room does not draw a widget more than once a second");
+
+    require(manager.widgetInput(id, L"board", typed(L"entry", L"牛乳", true)) &&
+        settled([&] { return shown(0) == L"entry done [牛乳]"; }), "an entry of a widget reaches the plugin");
+    require(manager.widgetInput(id, L"board", typed(L"entry", {}, true)) &&
+        settled([&] { return shown(0) == L"entry done []"; }), "an empty entry is one, too");
+    require(manager.widgetInput(id, L"board", typed(L"entry", L"牛", false)) &&
+        settled([&] { return shown(0) == L"entry typed [牛]"; }), "typing in a live field");
+    PluginPanelInput mixed = typed(L"entry", L"a", true), bare, finished;
+    mixed.number = 1.0;
+    bare.id = finished.id = L"entry";
+    finished.committed = true;
+    for (const auto& refused : {typed(L"note", L"a", false), typed(L"shut", L"a", true), typed(L"none", L"a", true),
+             typed(L"entry", std::wstring(129, L'a'), true), typed(L"entry", L"a\nb", true), mixed, bare, finished})
+        require(!manager.widgetInput(id, L"board", refused), "input a field does not take");
+    require(manager.widgetInput(id, L"board", typed(L"note", std::wstring(128, L'a'), true)) != 0, "128 units");
+
+    // Of what is typed only the newest text still waiting is sent; what was entered always is.
+    manager.openPanel(id, L"main");
+    require(settled([&] { return !panel().empty(); }), "the panel is drawn");
+    uint64_t last = 0;
+    for (int i = 1; i <= 60; ++i) last = manager.panelInput(id, typed(L"entry", L"p" + std::to_wstring(i), i % 30 == 0));
+    require(last && settled([&] { return panel() == L"entry done [p60]"; }), "more texts than may wait");
+    require(settled([&] { return logged(L"entry done [p30]") == 1 && logged(L"entry done [p60]") == 1; }),
+        "each entry arrives once");
+    manager.closePanel();
 }
 
 void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
@@ -1747,6 +1922,7 @@ int wmain(int argc, wchar_t** argv) {
     checkProtocol();
     checkWireFixtures(argv[6]);
     checkSdkTranscript(argv[6]);
+    checkViewPartsFixture(argv[6]);
     const Fixture fixture{argv[1], scratch / L"modes"};
     checkWellBehaved(fixture);
     checkFailures(fixture);
@@ -1756,6 +1932,7 @@ int wmain(int argc, wchar_t** argv) {
     checkManagerLog(argv[1], scratch / L"manager-log");
     checkPanels(argv[1], scratch / L"panels");
     checkWidgets(argv[1], scratch / L"widgets");
+    checkParts(argv[1], scratch / L"parts");
     checkSearch(argv[1], scratch / L"search");
     checkIndependent(argv[1], scratch / L"independence");
     checkState(argv[1], scratch / L"state");
