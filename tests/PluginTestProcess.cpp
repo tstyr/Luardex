@@ -128,8 +128,10 @@ int serveWidgets(const std::string& mode) {
         view.text(label).text(std::to_wstring(presses));
         if (widget == L"counter")
             view.button(L"add", L"Add").slider(L"level", L"Level", level, 0, 100, 1);
-        else view.text(mode == "widgets-busy" ? std::to_wstring(++renders) : L"clock");
-        if (mode == "widgets-busy") invalidate(); // Asks again as fast as it is drawn.
+        else view.text(mode == "widgets-busy" || mode == "widgets-art" ? std::to_wstring(++renders) : L"clock");
+        if (mode == "widgets-art") view.image(L"media.artwork", 64, L"Art"); // What the host draws of the track.
+        // Asks again as fast as it is drawn.
+        if (mode == "widgets-busy" || mode == "widgets-art") invalidate();
         return view;
     };
     return run(plugin);

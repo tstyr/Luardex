@@ -10,6 +10,10 @@ constexpr DWORD eventMs=250; // Media and foreground are sent at most this often
 constexpr DWORD panelRenderMs=50,sliderMs=50;
 constexpr size_t panelInputLimit=16; // Also the waiting inputs of one plugin's widgets.
 constexpr DWORD widgetRenderMs=1000;
+// Whether a view has the art of the track, which the host draws.
+bool showsArt(const ViewNode& node) {
+    return node.type==ViewType::image||std::any_of(node.children.begin(),node.children.end(),showsArt);
+}
 constexpr DWORD sampleMs=1000;
 
 // Whether the view has an enabled part that this input can come from.
@@ -120,9 +124,12 @@ void PluginManager::setMedia(PluginMedia media) {
     {
         std::lock_guard lock(mutex_);
         if(media_==media)return;
+        // Another track: a widget that shows its art is soon to draw what belongs with it (widgetDue).
+        const bool track=!widgets_.empty()&&(!media_||media_->title!=media.title||media_->artist!=media.artist);
         media_=std::move(media);
-        if(!mediaListeners_)return; // A plugin that starts later reads it then.
-        eventsDirty_=true;
+        if(track){++tracks_;panelDirty_=true;}
+        if(mediaListeners_)eventsDirty_=true; // A plugin that starts later reads it then.
+        else if(!track)return;
     }
     if(wake_)SetEvent(wake_);
 }
@@ -899,9 +906,11 @@ void PluginManager::run() {
                                 std::optional<WidgetRoom> room;
                                 std::shared_ptr<const ViewNode> view;
                                 uint64_t delivered{},reflected{};
-                                ULONGLONG rendered{};
+                                ULONGLONG rendered{}; // The turn its last drawing took (widgetTurn).
+                                ULONGLONG drawn{}; // When it was last drawn.
                                 bool stale{true};
                                 ULONGLONG used{}; // When the user last did something that changes what it shows.
+                                ULONGLONG soon{}; // Until when it may be drawn before its turn.
                             };
                             // Candidates go only to a plugin that declares it receives what is typed.
                             const bool searches=manifest.offers(L"search")&&manifest.has(L"launcher:query")&&
@@ -910,6 +919,7 @@ void PluginManager::run() {
                             uint64_t searchSeen=0,searchAsked=0;
                             bool searching=false;
                             std::vector<ShownWidget> widgets; // Those on screen.
+                            uint64_t tracked=0; // The changes of the track that have been taken in.
                             const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
                             if(!topbar)showRunning();
                             ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
@@ -983,8 +993,8 @@ void PluginManager::run() {
                                 bool sliderWaiting=false,saving=false;
                                 // When a widget that is to be drawn again is due, seen at a time.
                                 const auto redrawAt=[&](const ShownWidget& widget,ULONGLONG at)->ULONGLONG{
-                                    return widget.rendered?widget.rendered+
-                                        widgetRedrawMs(saving,at,widget.used,widgetRenderMs,limits_.widgetSavingMs):0;
+                                    return widgetDue(saving,at,widget.rendered,widget.drawn,widget.used,widget.soon,
+                                        widgetRenderMs,limits_.widgetSavingMs);
                                 };
                                 if(manifest.offers(L"panel")){
                                     std::optional<PanelRequest> wanted;
@@ -1034,9 +1044,11 @@ void PluginManager::run() {
                                 }
                                 if(showsWidgets){
                                     std::vector<PluginWidgetRequest> wanted;
+                                    uint64_t track=0;
                                     {
                                         std::lock_guard lock(mutex_);
                                         saving=widgetSaving_;
+                                        track=tracks_;
                                         for(const auto& request:widgets_)
                                             if(request.plugin==status.id)wanted.push_back(request);
                                     }
@@ -1064,6 +1076,11 @@ void PluginManager::run() {
                                     }
                                     for(const auto& gone:widgets)process.sendWidgetState(gone.id,false);
                                     widgets=std::move(next);
+                                    if(track!=tracked){
+                                        tracked=track;
+                                        for(auto& widget:widgets)
+                                            if(widget.view&&showsArt(*widget.view))widget.soon=now+widgetRenderMs;
+                                    }
                                     std::vector<WidgetInput> used;
                                     {
                                         std::lock_guard lock(mutex_);
@@ -1090,7 +1107,8 @@ void PluginManager::run() {
                                     bool failed=false;
                                     for(auto& widget:widgets){
                                         if(!widget.stale||now<redrawAt(widget,now))continue;
-                                        widget.rendered=now;
+                                        widget.rendered=widgetTurn(now,widget.rendered,widgetRenderMs);
+                                        widget.drawn=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
                                         auto view=process.renderWidget(widget.id,widget.values,widget.room);
