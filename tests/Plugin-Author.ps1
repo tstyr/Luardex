@@ -73,5 +73,25 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
     $run = Invoke-Program 'powershell' $package
     Assert-That ($run.Code -ne 0 -and $run.Text -match 'Could not identify the source commit') `
         'A checkout that git cannot read was packaged.' $run.Text
+
+    Remove-Item -LiteralPath (Join-Path $source '.git')
+    $run = Invoke-Program 'git' @('-C', $source, 'init', '--quiet')
+    Assert-That ($run.Code -eq 0) 'Cannot initialize the SDK test checkout.' $run.Text
+    $run = Invoke-Program 'git' @('-C', $source, 'add', '.')
+    Assert-That ($run.Code -eq 0) 'Cannot stage the SDK test checkout.' $run.Text
+    $run = Invoke-Program 'git' @('-C', $source, '-c', 'user.name=Luardex Test',
+        '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '--quiet', '-m', 'SDK fixture')
+    Assert-That ($run.Code -eq 0) 'Cannot commit the SDK test checkout.' $run.Text
+    Set-Content -LiteralPath (Join-Path $source 'sdk/templates/cpp-widgets/local-sentinel.txt') -Value 'local SDK file'
+    Set-Content -LiteralPath (Join-Path $source 'samples/plugins/clock/local-sentinel.txt') -Value 'local sample file'
+    $package[-1] = Join-Path $Work 'out/sdk-checkout.zip'
+    $run = Invoke-Program 'powershell' $package
+    Assert-That ($run.Code -eq 0) 'The SDK cannot be packaged from a checkout.' $run.Text
+    $checkout = Join-Path $Work 'unpacked-checkout'
+    Expand-Archive -LiteralPath $package[-1] -DestinationPath $checkout
+    $sentinels = @(Get-ChildItem -LiteralPath $checkout -Filter 'local-sentinel.txt' -File -Recurse)
+    Assert-That (!$sentinels.Count) 'A local file was bundled into the SDK or samples.' $run.Text
+    $clockManifest = Join-Path $checkout 'sdk/samples/clock/plugin.json'
+    Assert-That (Test-Path -LiteralPath $clockManifest) 'The tracked clock sample was missing from the SDK.' $run.Text
 }
 Write-Output 'Plugin authors: nothing checked is not a pass, and a source archive can be packaged.'
