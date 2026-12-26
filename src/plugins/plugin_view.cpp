@@ -166,6 +166,7 @@ struct Reader {
             result.value=numberField(object,L"value");
             if(!(result.minimum<result.maximum)||result.value<result.minimum||result.value>result.maximum)
                 refuse(L"invalid slider range");
+            result.valueShown=flagField(object,L"showValue",true);
             result.step=numberField(object,L"step",(result.maximum-result.minimum)/100);
             if(!(result.step>0)||result.step>result.maximum-result.minimum||
                 (result.maximum-result.minimum)/result.step>wire::sliderSteps)refuse(L"invalid slider step");

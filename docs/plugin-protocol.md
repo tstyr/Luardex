@@ -38,7 +38,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`view-slider-value` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -123,7 +123,7 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 | `progress` | `value`（0〜1）、`label?` |
 | `button` | `id`、`label`、`glyph?`、`disabled?` |
 | `toggle` | `id`、`label`、`value`、`disabled?` |
-| `slider` | `id`、`label`、`value`、`min`、`max`、`step?`（既定は範囲の 1/100）、`disabled?` |
+| `slider` | `id`、`label`、`value`、`min`、`max`、`step?`（既定は範囲の 1/100）、`showValue?`（既定は true）、`disabled?` |
 | `list` | `id`、`label`、`items`（`id`、`title`、`detail?`、`glyph?`）、`selected?`、`disabled?` |
 | `image` | `source`（`media.artwork` だけ）、`size?`（16〜320 DIP の正方形、既定 48）、`label?`（読み上げる名前。ない画像は装飾） |
 | `field` | `id`、`label`、`value?`（空も可）、`placeholder?`、`live?`（入力の途中も届ける）、`disabled?` |
@@ -131,6 +131,8 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 | `chart` | `values`（0〜1 が 2〜120 個、古い順）、`label?`、`color?`、`height?`（24〜160 DIP、既定 48） |
 
 最後の 4 つは SDK 0.10 で加えました。知らない `type` はビュー全体の拒否になるので、`features` に `view-image`、`view-field`、`view-grid`、`view-chart` がある本体にだけ返すか、`requires` に書いてください。
+
+`showValue` を `false` にすると、slider の右端の値を書きません。`label` が同じ内容を示すときに使います。画面読み上げには値を伝えます。この指定を読み飛ばす古い本体は値を書くので、区別が必要なときは `features` の `view-slider-value` を見ます（SDK 0.14）。
 
 - `image` の `media.artwork` は、再生中の曲の画像を本体が描きます。画像のデータも、画像があるかどうかも、プラグインには渡しません。画像がない間は、同じ大きさの面に音符を描きます。曲が変わると本体だけで描き直し、`render` は求めません。
 - `field` は 1 行の入力欄です。Enter で `action` に `{id, text, committed:true}` と、`panel` か `widget` が付いて届きます。空の `text` も届きます。`live` が真なら、入力が 250 ms 止まるごとに `committed:false` でも届きます。送る前の古い文字は捨てて最新だけを送り、IME の変換中は送りません。止まる前に同じ画面のほかの部品を操作したときは、入力した文字を先に送ってから、その操作を送ります。`text` は `value` と同じ上限です。本体は入力した文字を記録しません。

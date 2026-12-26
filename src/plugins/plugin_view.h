@@ -40,6 +40,7 @@ struct ViewNode {
     std::vector<ViewNode> children;
     std::wstring typed,hint;          // field: what it holds, and what it shows while that is empty.
     bool live{};                      // field: the text is sent while it is typed, too.
+    bool valueShown{true};            // slider: its value is written beside the label.
     int columns{};
     std::vector<ViewCell> cells;
     std::vector<double> points;       // chart: from 0 to 1, the oldest first.

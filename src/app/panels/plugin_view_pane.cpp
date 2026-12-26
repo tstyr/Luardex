@@ -289,7 +289,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     case ViewType::slider: {
         // The caption above the track; the track itself belongs to the slider.
         ui::label(dc,node.text,r,smallFont,c.quiet,line);
-        ui::label(dc,viewSliderText(node),r,smallFont,ink,line|DT_RIGHT);
+        if(node.valueShown)ui::label(dc,viewSliderText(node),r,smallFont,ink,line|DT_RIGHT);
         break;
     }
     case ViewType::list: // The label above the rows; the rows belong to the list box.

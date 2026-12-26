@@ -117,9 +117,10 @@ public:
         node.SetNamedValue(L"value", Value::CreateBooleanValue(value));
         return *this;
     }
-    // step 0: a hundredth of the range.
+    // step 0: a hundredth of the range. showValue false leaves out the number beside the label, as where the label
+    // says it already; screen readers are still told the value. "view-slider-value": an older host writes it.
     View& slider(std::wstring_view id, std::wstring_view label, double value, double minimum, double maximum,
-        double step = 0, bool disabled = false) {
+        double step = 0, bool disabled = false, bool showValue = true) {
         require(finite(value) && finite(minimum) && finite(maximum) && minimum < maximum && value >= minimum &&
             value <= maximum, "invalid slider range");
         require(step >= 0 && step <= maximum - minimum && (!step || (maximum - minimum) / step <= wire::sliderSteps),
@@ -129,6 +130,7 @@ public:
         set(node, L"min", minimum);
         set(node, L"max", maximum);
         if (step) set(node, L"step", step);
+        if (!showValue) node.SetNamedValue(L"showValue", Value::CreateBooleanValue(false));
         return *this;
     }
     View& list(std::wstring_view id, std::wstring_view label, const std::vector<Row>& rows,

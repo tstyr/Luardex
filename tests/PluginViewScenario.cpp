@@ -585,6 +585,25 @@ void checkSliderSteps() {
     require(viewSliderValue(uneven, -1) == 0 && viewSliderValue(uneven, 99) == 10, "positions outside are clamped");
 }
 
+// The number beside a slider's label can be left out; nothing else about the slider changes.
+void checkSliderValueShown() {
+    luardex::View view;
+    view.slider(L"a", L"a", 1, 0, 10).slider(L"b", L"b", 1, 0, 10, 0, false, false);
+    const std::wstring text{view.result().Stringify()};
+    const auto read = parse(text);
+    require(read && read->children.size() == 2 && read->children[0].valueShown && !read->children[1].valueShown,
+        "a slider with and without its number");
+    require(text.find(L"showValue") == text.rfind(L"showValue") && text.find(L"showValue") != std::wstring::npos,
+        "only the one without it says so");
+    const std::wstring slider = L"{\"type\":\"slider\",\"id\":\"s\",\"label\":\"l\",\"value\":1,\"min\":0,\"max\":10";
+    require(parse(column(slider + L",\"showValue\":true}"))->children[0].valueShown, "shown when asked");
+    require(!parse(column(slider + L",\"showValue\":0}")), "showValue that is not true or false");
+    const auto sizes = metrics();
+    const auto placed = layoutPluginView(*read, 200, sizes);
+    for (const size_t i : {size_t{1}, size_t{2}})
+        require(placed.parts[i].box.bottom - placed.parts[i].box.top == sizes.caption + sizes.slider, "the same height");
+}
+
 void checkDamaged() {
     const std::wstring wholes[]{std::wstring(everything().result().Stringify()), std::wstring(later().result().Stringify())};
     unsigned seed = 7;
@@ -810,6 +829,7 @@ int main() {
     checkLiveTyping();
     checkLayout();
     checkSliderSteps();
+    checkSliderValueShown();
     checkDamaged();
     checkPreview();
     return 0;
