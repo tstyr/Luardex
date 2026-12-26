@@ -2,6 +2,23 @@
 
 必要なものは Visual Studio 2022（または Build Tools）の C++ x64、Windows SDK、CMake と、展開した SDK です。SDK の `sdk` フォルダーには `cpp`、`cmake`、`schemas`、`templates`、`samples` が、`bin` フォルダーには CLI があります。
 
+## SDK を手に入れる
+
+GitHub の Releases にあるのは本体とソースで、SDK の zip はまだ添付していません。次のどちらかで用意します。
+
+- **ソースから作る。** リポジトリを clone し、[README](../README.md#開発に参加する) の環境（Visual Studio 2022、Windows SDK `10.0.26100.0`、CMake 4.2 以上、Ninja）で次を実行します。
+
+  ```powershell
+  .\Build.ps1
+  .\packaging\Build-PluginSdk.ps1 -Output .\outputs\Luardex-plugin-sdk-win-x64.zip
+  Expand-Archive .\outputs\Luardex-plugin-sdk-win-x64.zip .\work\plugin-sdk
+  ```
+
+  git の情報がないソース（zip で取得したもの）からも作れ、`sdk/VERSION.json` のコミットは `unknown` になります。ただし alpha.8 以前のソースはこの手順の 2 行目に git の情報が必要なので、clone してください。
+- **CI の成果物を使う。** GitHub の Actions の「Windows Release」の実行にある `plugin-sdk-x64-<コミット>` を取得し、中の `Luardex-plugin-sdk-win-x64.zip` を展開します。GitHub へのログインが必要で、14 日で消えます。
+
+展開したフォルダーの `sdk` と `bin` が、以下の例の `C:\用意した SDK\sdk` と `C:\用意した SDK\bin` です。リポジトリの `sdk` フォルダーをそのまま `LUARDEX_SDK` にすると、ビルドはできますが CLI が隣にないため、`ctest` は「Nothing was checked」と示して失敗します。
+
 ## 新しいプラグインを作る
 
 ```powershell
@@ -34,7 +51,27 @@ include("${LUARDEX_SDK}/cmake/LuardexPlugin.cmake")
 luardex_add_plugin(MyClock SOURCES main.cpp clock.cpp LIBRARIES pdh SCRIPT test.json)
 ```
 
-`ctest` は、SDK に付いている CLI で `smoke` と `test.json` を実行します。別の CLI を使うときは `-DLUARDEX_TOOL=<パス>`、テストを登録しないときは `-DLUARDEX_TOOL=OFF` を指定します。0.8.0 までの雛形の `CMakeLists.txt` も、そのまま使えます。
+`ctest` は、SDK に付いている CLI で `smoke` と `test.json` を実行します。CLI が SDK の `bin` にない場合、ビルドは通りますが、`ctest` は何も確かめていないことを示して失敗します。別の CLI を使うときは `-DLUARDEX_TOOL=<パス>`、テストを登録しないときは `-DLUARDEX_TOOL=OFF` を指定します。0.8.0 までの雛形の `CMakeLists.txt` も、そのまま使えます。
+
+## 開発プロファイルに入れる
+
+`cmake --install` が作る `dist` は、そのまま 1 つのプラグインです。開発プロファイルの `plugins` の下にこのプラグインだけのフォルダーを作り、`dist` の**中身**を写します。フォルダーごと写すと、2 回目は中に `dist` ができます。本体はフォルダーの直下の `plugin.json` を読むため、古い内容のままになります。
+
+```powershell
+$to = Join-Path $env:LOCALAPPDATA 'DesktopExtension.Dev\plugins\MyClock'
+New-Item -ItemType Directory -Force $to | Out-Null
+Copy-Item dist\* $to -Recurse -Force
+```
+
+`Luardex.exe --dev-profile` で起動し、設定の「プラグイン」で「再読み込み」の後に有効にします。
+
+作り直して入れ直すとき:
+
+1. 先に設定でこのプラグインをオフにします。動いている間は、実行ファイルを上書きできません。
+2. 上の 3 行をもう一度実行します。同じ名前のファイルは上書きし、`dist` からなくなったファイルは残ります。残したくないときは、フォルダーを消してから写します（プラグインがそのフォルダーに保存したファイルも消えます）。
+3. 「再読み込み」の後にオンにすると、内容の確認がもう一度出ます。
+
+同じ `id` のフォルダーが 2 つ以上あると、どれも読み込みません。以前の雛形の手順で作ったフォルダー（`topbar-hello`、`system-status`、`sample-widgets`、`sample-search`）が残っていれば、プラグインをオフにしてから、そのフォルダーごと消します。自分で足したファイルがあれば、先に移します。[パッケージ](plugins.md#パッケージluardex-plugin)にして設定の「追加」で選ぶと、同じ `id` のフォルダーを入れ替えます。
 
 ## CLI
 
@@ -88,7 +125,7 @@ widget ok Widget "counter" drawn with 6 parts.
 | `topbar` | トップバーを描く | `contains`、`lacks`、`changes` |
 | `press` | トップバーのボタンを押す | `id`、`redraw` |
 | `panel`、`close-panel` | パネルを開いて描く、閉じる | `id`。描くときは `contains`、`lacks`、`changes` も |
-| `widget`、`hide-widget` | ウィジェットを画面に出して描く、外す | `id`。描くときは `settings`（その個体の設定）、`contains`、`lacks`、`changes` も |
+| `widget`、`hide-widget` | ウィジェットを画面に出して描く、外す | `id`。描くときは `settings`（その個体の設定）、`size`（置いた大きさ）、`contains`、`lacks`、`changes` も |
 | `use` | パネルかウィジェットの部品を操作する | `panel` か `widget`、`id`、`value`（スライダーは数、切り替えは `true`・`false`）か `item`（一覧の行）か `text`（入力欄の文字。`committed` を `false` にすると、Enter の前の入力途中）、`redraw` |
 | `settings` | 個別設定を送る | `values`、`redraw` |
 | `event` | イベントを送る | `name`、`data`（省略時は見本の値）、`redraw` |
@@ -99,7 +136,7 @@ widget ok Widget "counter" drawn with 6 parts.
 - `changes` は、同じ場所を前に描いたときから変わったことを確かめます。
 - `redraw` は、`within` ミリ秒（省略時は 500、最大 10000）以内に `invalidate()` が呼ばれることを確かめます。個別設定とテーマの後は本体が自動で描き直すため、`invalidate()` は必要ありません。
 - 数えるのは、その操作を送った後の要求だけです。前の操作への反応が残っているときは、先に描かせて片付けます。定期処理からの要求は見分けられないので、`redraw` を確かめる間は止めておくか、続けて `changes` でも確かめてください。描く場所のないプラグインでは、前の操作への反応も数えます。`wait` の `redraw` は、まだ描いていない要求があればすぐに終わります。裏で続く処理の完了を待つときは、始める操作のすぐ後に置きます。
-- ウィジェットは、宣言した大きさで置いたものとして `size` を伝えて描かせます。`smoke` も同じです。
+- ウィジェットは、宣言した大きさで置いたものとして `size` を伝えて描かせます。`smoke` も同じです。別の大きさは、`widget` の手順の `"size": {"width": 260, "height": 96}` で指定します。幅は 120〜480、高さは 48〜480 の整数（DIP）で、manifest と同じ範囲です。`settings` と同じく、次に指定するまでそのウィジェットはその大きさのままです。
 - `press` と `use` は、本体と同じく、描き直しを求められた後の新しい表示に対して操作します。そこにないボタンや部品、無効な部品、トップバーのボタンが開かないパネル、直前の検索にない候補は、失敗になります。
 - 途中で終わる、規約にない行を出す、といった異常は、最後の手順の後に起きても失敗になります。`log()` の行数は常に、内容は `--show` で表示します。callback の例外は SDK が `log()` に書いて続けるので、行数にも気を付けてください。
 - `widget` と `panel` は、出したままになります。`hide-widget` と `close-panel` までは、定期処理も動きます。
@@ -327,9 +364,9 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ## 配布物
 
-Windows Release CI の `plugin-sdk-x64-<コミット>` artifact を展開すると、SDK、C++ 雛形、CLI、仕様、外部ビルドと実行検証の JSON が揃います。`sdk/VERSION.json` で SDK の版とコミットを確認します。
+Windows Release CI の `plugin-sdk-x64-<コミット>` artifact には、SDK の zip（SDK、C++ 雛形、CLI、仕様）と、外部ビルドと実行検証の JSON があります。`sdk/VERSION.json` で SDK の版とコミットを確認します。
 
-ローカルで生成する場合は、本体の Release をビルドしてから実行します。
+ローカルで[作った SDK](#sdk-を手に入れる) を外部ビルドで確かめるには、次を実行します。
 
 ```powershell
 .\packaging\Build-PluginSdk.ps1 -Output .\outputs\Luardex-plugin-sdk-win-x64.zip

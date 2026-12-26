@@ -16,6 +16,7 @@ struct ScriptStep {
     std::optional<double> number;      // use: slider
     std::optional<bool> on;            // use: toggle
     std::wstring item;                 // use: the row of a list
+    std::optional<SIZE> size;          // widget: it is placed at this size, in DIP.
     std::optional<std::wstring> text;  // use: all that a field holds
     bool committed{true};              // use: Enter is pressed; otherwise the typing in a live field pauses
     std::vector<std::wstring> contains,lacks; // Looked for in the text of the drawing (plugin_drawing.h).
