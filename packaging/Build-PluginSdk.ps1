@@ -41,7 +41,12 @@ try {
     [ordered]@{ sdkVersion = $Matches[1]; apiVersion = 0; manifestVersion = 1; commit = $commit } |
         ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $stage 'sdk/VERSION.json')
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -Force
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+    # Not Get-FileHash: Windows PowerShell that was started from PowerShell 7 through another program inherits its
+    # module path and then does not find that command.
+    $stream = [IO.File]::OpenRead($archive)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose(); $stream.Dispose() }
     "$hash  $([IO.Path]::GetFileName($archive))" | Set-Content -Encoding ascii -LiteralPath ($archive + '.sha256')
 } finally {
     $resolved = [IO.Path]::GetFullPath($stage)
