@@ -27,6 +27,7 @@ struct Item {
 class List {
 public:
     List(const std::filesystem::path& folder, size_t index) : file_(folder, std::wstring(listIds[index])), index_(index) {}
+    void keepIn(const std::filesystem::path& folder) { file_.keepIn(folder); }
 
     // Reads the file once. One that cannot be read is tried again at the next use and is not written over.
     bool ready() {
@@ -293,6 +294,11 @@ public:
         if (part == L"up" || part == L"down") return list.move(choice.chosen, part == L"up");
         if (part == L"remove") return list.remove(choice.chosen);
         return false;
+    }
+
+    // As File::keepIn.
+    void keepIn(const std::filesystem::path& folder) {
+        for (auto& list : lists_) list.keepIn(folder);
     }
 
     void flush() {

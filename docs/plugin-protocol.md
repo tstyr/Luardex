@@ -38,7 +38,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`data-folder` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -54,13 +54,25 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 - 未知の manifest キーと params のキーは読み飛ばします。`contributes` と `permissions` の未知の値は、同意を説明できないため拒否し、新しい版が必要な可能性を表示します。
 - API 0 の間は、既存の型と意味を変えずに追加します。廃止する場合は、少なくとも 1 つの alpha の間、旧い形を受け付けたまま CHANGELOG と本書に非推奨を記載してから削除します。
 
+## データの保存先
+
+`features` に `data-folder` がある本体は、initialize の params の `dataFolder` で、そのプラグインだけのフォルダーを絶対パスの文字列で渡します。
+
+- 場所は、本体のプロファイルの `plugin-data\<id>` です。開発プロファイルは別のフォルダーです。`id` の先頭の部分が Windows の装置の名前（`con`、`prn`、`aux`、`nul`、`com0`〜`com9`、`lpt0`〜`lpt9`）のときは、`_<id>` になります。パスは組み立てず、渡された値を使ってください。
+- 本体はフォルダーを作りません。プラグインが、最初に書くときに作ります。
+- `plugin-data` かそのプラグインのフォルダーが接合点かリンク（再解析ポイント）の場合は、`dataFolder` を渡しません。項目がないときに、どこへ保存するか（保存しないか）はプラグインが決めます。
+- プラグインの更新、削除、本体の更新では消しません。
+- 権限は増えません。プラグインはサンドボックスの中ではなく利用者の権限で動くため、この項目がなくてもほかの場所を読み書きできます。
+- パスには利用者名が入ります。ログや画面、通信に出さないでください。
+- `LuardexPluginTool` は、実際のプロファイルではないフォルダーを渡します。`smoke` と `test` は実行ごとの一時フォルダーを作り、終わると消します。`--data-dir FOLDER` を付けると、そのフォルダーを渡して残します。
+
 ## フレームと順序
 
 LF または CRLF で区切ります。BOM を含む通信行は無効です。空行は読み飛ばし、LF のない末尾断片は破棄します。EOF は接続終了です。ID は数値の整数 1～2147483647 です。ID が省略された method だけが通知です。`params` は省略可能なオブジェクト、`result` はオブジェクト、`error` は符号付き 32-bit 整数の `code` と文字列の `message` を持つオブジェクトです。応答は同じ ID と、result または error の片方を持ちます。待機中の ID と異なる応答は通信失敗です。ホストに要求待ちがないときの応答は捨てます。バッチ、文字列 ID、null ID は無効です。
 
 | 方向 | メソッド | 種別 | 値・順序 |
 | --- | --- | --- | --- |
-| ホスト → 個体 | initialize | 要求 | `{apiVersion,id,hostVersion,features}` → `{apiVersion,sdkVersion?}`。最初の要求 |
+| ホスト → 個体 | initialize | 要求 | `{apiVersion,id,hostVersion,features,dataFolder?}` → `{apiVersion,sdkVersion?}`。最初の要求 |
 | ホスト → 個体 | render | 要求 | `{target}` → `{items}`。初期化成功後。target は topbar（widget の items は旧形式で、アプリは送らない） |
 | ホスト → 個体 | render（パネル） | 要求 | `{target:"panel",panel}` → `{view}`。パネルが開いている間だけ |
 | ホスト → 個体 | action | 通知 | `{id}`。ボタン識別子。パネルからは `{id,panel,value?,item?,text?,committed?}` |

@@ -7,6 +7,7 @@
 #include <io.h>
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <functional>
 #include <iostream>
 #include <mutex>
@@ -23,7 +24,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.12.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.13.0-preview.1";
 // The names of the events. luardex_data.h reads each into C++ values and calls one function for each.
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
@@ -131,6 +132,10 @@ private:
 struct Host {
     std::wstring version;               // Four numbers, such as L"0.1.0.6".
     std::vector<std::wstring> features; // Such as L"topbar", L"theme", L"settings".
+    // With "data-folder": the folder for this plugin's own files, in the profile of the application, which an update
+    // or the removal of the plugin leaves. Make it before the first write. Empty when none is given, and then a
+    // plugin decides for itself where to keep them. Its path holds the name of the user: do not log it.
+    std::filesystem::path dataFolder;
     bool has(std::wstring_view feature) const {
         return std::find(features.begin(), features.end(), feature) != features.end();
     }
@@ -314,6 +319,8 @@ inline int run(const Plugin& plugin) try {
                     if (plugin.connected) {
                         Host host;
                         host.version = params.GetNamedString(L"hostVersion", L"");
+                        const std::filesystem::path folder{std::wstring(params.GetNamedString(L"dataFolder", L""))};
+                        if (folder.is_absolute()) host.dataFolder = folder;
                         for (const auto& value : params.GetNamedArray(L"features", JsonArray{}))
                             if (value.ValueType() == winrt::Windows::Data::Json::JsonValueType::String)
                                 host.features.emplace_back(value.GetString());
