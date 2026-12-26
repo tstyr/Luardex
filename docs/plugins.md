@@ -17,7 +17,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 アプリには、有効・無効の切り替え、状態の表示、トップバーへの表示とボタン操作、ボタンから開く[展開パネル](plugin-protocol.md#展開パネル)、[デスクトップウィジェット](plugin-protocol.md#ウィジェット)、[ランチャー検索の候補](plugin-protocol.md#ランチャー検索)、[クイックアクション](plugin-protocol.md#クイックアクション)、[メディア・前面のアプリ・電源・画面・ネットワーク・開いているアプリ・天気のイベント](plugin-protocol.md)を組み込んでいます。まだ実装していないもの:
 
 - 旧形式（items）のウィジェットの表示。`topbar`、`widgets`、`search`、`quickActions` のどれもない個体は起動せず、設定に理由を表示します。
-- コントロールセンターとトップバーからのクイックアクションの実行
+- トップバーからのクイックアクションの実行
 - C++ 以外の SDK
 
 [独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md) · [ランチャー検索雛形](../sdk/templates/cpp-search/README.md)

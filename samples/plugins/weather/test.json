@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"do": "widget", "id": "weather"},
+    {"do": "event", "name": "weather.changed", "data": {"available": false}, "redraw": true},
+    {"do": "widget", "id": "weather", "contains": ["天気がまだありません", "設定の「天気」"], "lacks": "grid", "changes": true},
+    {"do": "event", "name": "weather.changed", "data": {"available": true, "stale": true, "city": "見本の市", "temperature": 12, "code": 1,
+      "days": [{"date": "2026-12-25", "high": 15, "low": 8, "code": 3}, {"date": "2026-12-26", "high": 9, "low": 2, "code": 61}],
+      "hours": [{"time": "13:00", "temperature": 13, "code": 1}, {"time": "14:00", "temperature": 12, "code": 2}, {"time": "15:00", "temperature": 11, "code": 3}]}, "redraw": true},
+    {"do": "widget", "id": "weather", "contains": ["12°", "古い値", "更新できていません", "26(土)", "13時"], "changes": true},
+    {"do": "hide-widget", "id": "weather"}
+  ]
+}

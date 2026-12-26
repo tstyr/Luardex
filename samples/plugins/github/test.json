@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"GitHub\" opens repo"},
+    {"do": "panel", "id": "repo", "contains": "設定でリポジトリ（owner/name）を入れると確認します"},
+    {"do": "settings", "values": {"repo": "https://example.invalid/not-a-name"}},
+    {"do": "panel", "id": "repo", "contains": "リポジトリ名は owner/name の形で入れてください", "changes": true},
+    {"do": "close-panel", "id": "repo"},
+    {"do": "widget", "id": "repo", "contains": "リポジトリ名は owner/name の形で入れてください"},
+    {"do": "settings", "values": {"repo": ""}},
+    {"do": "widget", "id": "repo", "contains": "設定でリポジトリ（owner/name）を入れると確認します", "changes": true},
+    {"do": "hide-widget", "id": "repo"}
+  ]
+}

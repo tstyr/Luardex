@@ -37,6 +37,15 @@
           "committed": {"type": "boolean"},
           "values": {"type": "object"},
           "settings": {"type": "object"},
+          "size": {
+            "type": "object",
+            "properties": {
+              "width": {"type": "integer", "minimum": 120, "maximum": 480},
+              "height": {"type": "integer", "minimum": 48, "maximum": 480}
+            },
+            "required": ["width", "height"],
+            "additionalProperties": false
+          },
           "name": {"type": "string"},
           "data": {"type": "object"},
           "query": {"type": "string", "minLength": 1},

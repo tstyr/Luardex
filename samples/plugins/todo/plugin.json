@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.todo",
+  "name": "やること",
+  "version": "1.0.0",
+  "entry": "LuardexTodoPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "native-ui", "widget", "view-field", "widget-size"],
+  "permissions": [],
+  "widgets": [
+    {"id": "list", "name": "やること", "width": 280, "height": 360},
+    {"id": "list2", "name": "やること 2", "width": 280, "height": 360}
+  ]
+}
