@@ -10,6 +10,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+# ctest may be started from PowerShell 7, as on CI. Windows PowerShell then inherits the modules of that one, some of
+# which do not work here, so this run and the ones it starts use the modules that come with Windows PowerShell.
+$env:PSModulePath = "$PSHOME\Modules"
 
 # Runs a program and returns its exit code and everything it wrote. ctest writes to stderr where there are no tests.
 function Invoke-Program([string]$Program, [string[]]$Arguments) {
