@@ -79,7 +79,13 @@ PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginL
     :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),host_(std::move(host)),logged_(std::move(logged)),
     clock_(clock?std::move(clock):std::function<ULONGLONG()>([]{return GetTickCount64();})),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if(wake_)worker_=std::thread([this]{run();});
+    if(!wake_)return;
+    try{
+        worker_=std::thread([this]{run();});
+    }catch(const std::system_error&){
+        // setEnabled reports the same failure as when the event could not be created.
+        CloseHandle(std::exchange(wake_,nullptr));
+    }
 }
 PluginManager::~PluginManager() {
     quit();
