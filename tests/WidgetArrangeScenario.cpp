@@ -270,13 +270,30 @@ void checkHistory() {
     // At most 50 steps; the oldest go first.
     history.clear();
     for (int step = 0; step < 60; ++step) history.record(places(step), places(step + 1));
-    now = places(60);
-    int count = 0;
-    while (history.undo(now)) ++count;
-    require(count == static_cast<int>(dx::widgetHistorySteps) && count == 50 && now == places(10), "fifty steps");
-    count = 0;
-    while (history.redo(now)) ++count;
-    require(count == 50 && now == places(60), "fifty steps again");
+    const auto checkFifty = [&](int last) {
+        now = places(last);
+        int count = 0;
+        while (history.undo(now)) ++count;
+        require(count == static_cast<int>(dx::widgetHistorySteps) && count == 50 && now == places(last - 50),
+            "expected fifty steps ending at " + std::to_string(last) + ", got " + std::to_string(count));
+        count = 0;
+        while (history.redo(now)) ++count;
+        require(count == 50 && now == places(last), "fifty steps again");
+    };
+    checkFifty(60);
+    // At the limit, going back to the start of a run still costs no step.
+    history.record(places(60), places(61), L"one move");
+    history.record(places(61), places(60), L"one move");
+    checkFifty(60);
+    history.record(places(60), places(61), L"one move");
+    checkFifty(61); // Undo ends the run.
+    history.record(places(61), places(62), L"one move");
+    history.record(places(62), places(63), L"two move");
+    history.record(places(63), places(62), L"two move");
+    checkFifty(62); // Only the second run came back.
+    history.record(places(62), places(63), L"one move");
+    history.record(places(63), places(64)); // A drag after a run.
+    checkFifty(64);
 }
 }
 
