@@ -167,9 +167,11 @@ void names(const fs::path& repository) {
         .GetNamedObject(L"properties").GetNamedObject(L"do").GetNamedArray(L"enum"))steps.emplace_back(value.GetString());
     const auto wanted=tools::scriptStepNames();
     CHECK(std::equal(wanted.begin(),wanted.end(),steps.begin(),steps.end()));
+    const auto stepProperties=script.GetNamedObject(L"properties").GetNamedObject(L"steps").GetNamedObject(L"items")
+        .GetNamedObject(L"properties");
+    CHECK(stepProperties.GetNamedObject(L"query").GetNamedNumber(L"maxLength")==luardex::wire::searchQueryUnits);
     // The sizes a script may name are those a manifest may declare.
-    const auto size=script.GetNamedObject(L"properties").GetNamedObject(L"steps").GetNamedObject(L"items")
-        .GetNamedObject(L"properties").GetNamedObject(L"size").GetNamedObject(L"properties");
+    const auto size=stepProperties.GetNamedObject(L"size").GetNamedObject(L"properties");
     CHECK(size.GetNamedObject(L"width").GetNamedNumber(L"minimum")==widgetMinWidth&&
         size.GetNamedObject(L"width").GetNamedNumber(L"maximum")==widgetMaxWidth&&
         size.GetNamedObject(L"height").GetNamedNumber(L"minimum")==widgetMinHeight&&
@@ -247,6 +249,17 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
     const auto bar=loadPluginManifest(topbar),desk=loadPluginManifest(widgets);
     const auto board=loadPluginManifest(panels),finder=loadPluginManifest(finders);
     CHECK(bar.manifest&&desk.manifest&&board.manifest&&finder.manifest);
+
+    CHECK(!refused(*finder.manifest,R"({"steps":[{"do":"search"}]})").empty());
+    const auto search=[&](const std::string& query){
+        return refused(*finder.manifest,R"({"steps":[{"do":"search","query":")"+query+R"("}]})");
+    };
+    CHECK(search(std::string(256,'a')).empty());
+    CHECK(!search(std::string(257,'a')).empty());
+    std::string supplementary;
+    for(int i=0;i<128;++i)supplementary+=R"(\uD83D\uDE00)";
+    CHECK(search(supplementary).empty());
+    CHECK(!search(supplementary+"a").empty());
 
     // What the user could not choose is not chosen: a panel that no button opens, a result that is not there.
     CHECK(play(*board.manifest,R"({"do":"panel","id":"typo"})").last==L"panel_missing");
