@@ -1,10 +1,22 @@
 # Issue と PR の棚卸し
 
-[監査に戻る](README.md) · 2026-12-26 UTC、監査 PR 作成前の [Open Issue](https://github.com/tstyr/Luardex/issues?q=is%3Aissue%20is%3Aopen) 55 件、[Open PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr%20is%3Aopen) 5 件。PR は全て main 向け Draft。番号はこのリポジトリ内のもの。分類は P0 が候補選定の停止、P1 が該当機能を出す前に判断、P2 が後続対応可。Issue の変更・終了は行っていない。
+[監査に戻る](README.md) · 2026-12-26 21:53 UTC、監査 PR 作成直前までの [Open Issue](https://github.com/tstyr/Luardex/issues?q=is%3Aissue%20is%3Aopen) 55 件、[Open PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr%20is%3Aopen) 10 件。全て main 向けで、当初の Draft 5 件と並行作業から追加された 5 件。番号はこのリポジトリ内のもの。分類は P0 が候補選定の停止、P1 が該当機能を出す前に判断、P2 が後続対応可。Issue の変更・終了は行っていない。
 
 ## 取り込み順の提案
 
-先に main の Debug 失敗を切り分ける。次に下表の順で、各先頭を最新 main に合わせた後、影響範囲と Windows Release を再確認する。一つ前の PR がまだ受け入れ待ちなら、無関係なものは進められる。
+先に #451 で main の Debug 失敗を切り分ける。次に配布検査、独立した修正、機能変更の順を推奨する。追加 5 件の Windows Release は照合時（21:53 UTC）に進行中。以下の SHA は試算時の値。
+
+| 順 | 追加 PR と先頭 | 根拠・確認すること |
+| --- | --- | --- |
+| A | [#451](https://github.com/tstyr/Luardex/pull/451) `9c0df10` | #393 の直近失敗に直接対応。[Debug を含む CI](https://github.com/tstyr/Luardex/actions/runs/52013911032) と非表示 → 即時再表示 → 入力、子の異常終了 → 再起動を確認。#434 の許可管理から分離して先行可能 |
+| B | [#453](https://github.com/tstyr/Luardex/pull/453) `6ce10e9` | #253。ビルド直後の SHA256SUMS・SBOM・実ファイルの整合性。Windows PowerShell 5.1 で SDK・レポート有無と欠落を検査。署名追加前の配布フォルダーが対象で、公開ポータブル 3 添付の照合も引き続き必要 |
+| C | [#450](https://github.com/tstyr/Luardex/pull/450) `7dff1d3` | #398 の限定修正。HW-W01 でドラッグ 50 回後の矢印 1 往復と、Undo/Redo 50 段の到達点を確認 |
+| D | [#449](https://github.com/tstyr/Luardex/pull/449) `1579338` | #2/#296。明暗、倍率移動後の再表示、ホバー残像と GDI 数を HW-P03/P04 で比較。#394 の UI Automation 参照とは別 |
+| E | [#452](https://github.com/tstyr/Luardex/pull/452) `d0199ef` | #3/#106。HW-B04/B05 で主画面切替・DPI 変更中のプレビュー、メニュー中の対象終了、負座標での作業領域を再確認。#434 と `plugin_widgets.cpp` が重なる |
+
+**重複の実測**　#451 の `2f24705` と #434 の `1cf1821` は `git show <SHA> | git patch-id --stable` がともに `6e66631f70d0a66e28fcf2384bf73f398e33dfdf`。同じ試験修正を二重に取り込まない。#451 にはさらに弱参照の判定分離と子プロセス側の修正があるため、PR 全体は重複しない。#451 は #440・#444 とも管理処理と検査を共有する。
+
+**当初の Draft 5 件**　各先頭を最新 main に合わせた後、影響範囲と Windows Release を再確認する。一つ前の PR がまだ受け入れ待ちなら、無関係なものは進められる。
 
 | 順 | PR と先頭、既存の Windows Release 成功 | 採否の条件 |
 | --- | --- | --- |
@@ -14,7 +26,7 @@
 | 4 | [#444](https://github.com/tstyr/Luardex/pull/444) `fab1c92` · [51908319787](https://github.com/tstyr/Luardex/actions/runs/51908319787) | #437。PR 記載の最大 62 回/60 秒、4 秒未満の連続変更時の遅れ、位置表示の約 1.5 秒間隔を許容するか決める。#434 後はメディア情報停止時、非表示時、省電力時を再測定。未決なら次版へ送る |
 | 保留 | [#294](https://github.com/tstyr/Luardex/pull/294) `148d045` · [51121790914](https://github.com/tstyr/Luardex/actions/runs/51121790914) | 権利者の同意未確認。現 main との競合は `README.md`、`docs/backlog.md`、`docs/licenses.md`、`packaging/Build-PluginSdk.ps1`。同意と配布範囲を決めてから再構成 |
 
-**試算結果**　`git merge-tree` による #434・#440・#444・#448 の全 24 順は競合なし。最終ツリーも全て `6575f2966995fe660d24ef5bddd51f27f7ab4843`。#434・#440・#444 は `plugin_manager.cpp/.h`、`PluginScenario.cpp`、`PluginTestProcess.cpp`、`docs/plugin-protocol.md` を共通に変更する。特に許可、送信キュー、再描画の判定順はテキストの統合だけでは検証できない。#434 と #448 は `CMakeLists.txt` が重なる。統合ビルドは未実施。
+**試算結果**　`git merge-tree` による #434・#440・#444・#448 の全 24 順は競合なし。最終ツリーも全て `6575f2966995fe660d24ef5bddd51f27f7ab4843`。#434・#440・#444 は `plugin_manager.cpp/.h`、`PluginScenario.cpp`、`PluginTestProcess.cpp`、`docs/plugin-protocol.md` を共通に変更する。特に許可、送信キュー、再描画の判定順はテキストの統合だけでは検証できない。#434 と #448 は `CMakeLists.txt` が重なる。追加 A〜E をこの順で先に置いた場合も、続く 4 件は全 24 順が競合なしで同じ `cc8a68244594ebec1c3ad8299363caf2c8a266f6` になった。9 件全順列や統合ビルドは未実施。
 
 ## 55 件の次の作業
 

@@ -13,6 +13,11 @@ HEADS = {
     440: "985a59d8accb40be0546a2583f204cde3d164d0c",
     444: "fab1c92231698696c6fcfe383d5b4afce8ad082d",
     448: "bda2e5b5905b7195894afe8c8ed99ca306f4cd5b",
+    449: "1579338b77a0d92a1bc210a76d9e777fb63ce3ca",
+    450: "7dff1d37eaf4818b8d24c85e5a6c9f8fbaaa5998",
+    451: "9c0df10ff0f0d5e774cb97ed769a422603248935",
+    452: "d0199ef5ac3606215312444d09526f8e078236a2",
+    453: "6ce10e9eb49e9cd3ca1226fb4b23503048a82e24",
 }
 
 
@@ -49,10 +54,13 @@ def run(folder):
         return tree
 
     simulate([294])  # Decision on licensing is independent.
-    trees = [simulate(order) for order in permutations((434, 440, 444, 448))]
-    print(f"{len(trees) - trees.count(None)}/{len(trees)} clean; distinct trees: {set(trees)-{None}}")
-    if None in trees or len(set(trees)) != 1:
-        raise SystemExit(1)
+    # Also try the same four draft PRs on top of the five later fixes.
+    for prefix in ((), (451, 453, 450, 449, 452)):
+        trees = [simulate(prefix + order) for order in permutations((434, 440, 444, 448))]
+        print(f"prefix={prefix}: {len(trees) - trees.count(None)}/{len(trees)} clean")
+        print("distinct trees:", set(trees) - {None})
+        if None in trees or len(set(trees)) != 1:
+            raise SystemExit(1)
 
 
 if __name__ == "__main__":

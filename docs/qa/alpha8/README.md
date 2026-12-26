@@ -4,7 +4,7 @@
 
 **alpha.8 は対象を限定したポータブル試用版として継続可。現 main からの alpha.9 公開は保留を推奨。** 配布物の取り違えは検出しなかった。main には未解決の Debug 失敗があり、旧版で設定を保存すると新しい項目が失われ得る。まず同一候補で CI と Windows 11 の復旧・設定往復を通す。セットアップの公開、署名鍵の運用、ライセンス変更は別に判断する。
 
-- [55 Issue と 5 Draft PR の整理、取り込み順](triage.md)
+- [55 Issue と 10 PR の整理、取り込み順](triage.md)
 - [Windows 11 の受け入れとリリースチェックリスト](windows.md)
 - [Linux で再現する手順と限界](reproduce.md)
 
@@ -31,7 +31,7 @@ ZIP 直下は EXE（3,202,048 バイト、AMD64 GUI、PE 証明書テーブル 0
 
 ### P0　候補の CI が失敗している
 
-[Debug のログ](https://github.com/tstyr/Luardex/actions/runs/51912606627/job/160501137596) に `plugin-host`、15.24 秒、`plugins: kept for its return`。[該当の検査](https://github.com/tstyr/Luardex/blob/a244705430ca27259963c489d262294a750839d5/tests/PluginScenario.cpp#L1002-L1023) は #431 で追加。非表示後の一覧が空になる条件と、直前のビューが生きている条件を一緒に判定している。ログだけではどちらの失敗か特定できない。#393 の既報とは文言も検査も違う。製品障害とは断定しない。検査担当へ、両条件の識別と単独・並列での再現、候補 SHA 全体の成功記録を依頼する。
+[Debug のログ](https://github.com/tstyr/Luardex/actions/runs/51912606627/job/160501137596) に `plugin-host`、15.24 秒、`plugins: kept for its return`。[該当の検査](https://github.com/tstyr/Luardex/blob/a244705430ca27259963c489d262294a750839d5/tests/PluginScenario.cpp#L1002-L1023) は #431 で追加。非表示後の一覧が空になる条件と、直前のビューが生きている条件を一緒に判定している。ログだけではどちらの失敗か特定できない。#393 の既報とは文言も検査も違う。製品障害とは断定しない。監査中に [#451](https://github.com/tstyr/Luardex/pull/451) が両条件を分け、再表示前に非表示の反映を待つ変更を提案した。#434 と一部が重複する。単独・並列での再現と候補 SHA 全体の成功記録を確認する。
 
 ### P1　旧版へ戻すときの設定保全
 

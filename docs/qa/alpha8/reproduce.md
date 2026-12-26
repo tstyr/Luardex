@@ -51,13 +51,13 @@ python3 docs/qa/alpha8/probe.py v0.1.0-alpha.8 "$base"
 ## PR の取り込み順
 
 ```bash
-for n in 294 434 440 444 448; do
+for n in 294 434 440 444 448 449 450 451 452 453; do
   git fetch origin "refs/pull/$n/head"
 done
 python3 docs/qa/alpha8/pr_trees.py
 python3 docs/qa/alpha8/compare.py b05c3f6d7d6286c19e1c5135db300fc006e47135
 ```
 
-[pr_trees.py](pr_trees.py) の先頭に各先頭 SHA を固定。履歴書き換え等でそのオブジェクトが得られない場合、同じ結果として扱わない。共通変更ファイルを列挙し、`git merge-tree --write-tree` の結果を一時オブジェクト領域だけで次の比較に使う。ブランチや作業ファイルを変更しない。#294 は別判定。ほか 4 件で競合またはツリーの差があれば非ゼロ終了。[監査時の結果](triage.md) と意味上の依存関係は別々に確認する。
+[pr_trees.py](pr_trees.py) に各 PR の先頭 SHA を固定。履歴書き換え等でそのオブジェクトが得られない場合、同じ結果として扱わない。共通変更ファイルを列挙し、`git merge-tree --write-tree` の結果を一時オブジェクト領域だけで次の比較に使う。ブランチや作業ファイルを変更しない。#294 は別判定。4 件の順列を、追加の 5 件を先に適用する場合としない場合で比較する。各組で競合またはツリーの差があれば非ゼロ終了。[監査時の結果](triage.md) と意味上の依存関係は別々に確認する。
 
 GitHub の集計を更新するときは `repo:tstyr/Luardex is:open is:issue` と `repo:tstyr/Luardex is:open is:pr` を分け、各 PR の base、head、Draft、Actions の実行 SHA を記録する。main の検査は [対象 SHA の実行一覧](https://api.github.com/repos/tstyr/Luardex/actions/runs?head_sha=a244705430ca27259963c489d262294a750839d5) から各ジョブと失敗ログを確認する。後日の再実行や新しい PR はこのスナップショットに含めない。
