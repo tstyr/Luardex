@@ -350,17 +350,20 @@ void broken(const fs::path& program,const fs::path& work) {
     const char* pause=R"({"do":"use","widget":"board","id":"note","text":"a","committed":false})";
     const char* press=R"({"do":"use","widget":"board","id":"entry"})";
     const char* closed=R"({"do":"use","widget":"board","id":"shut","text":"a"})";
+    // A size is of the widget it was given to: another one is still drawn as large as it asks to be.
+    const char* sized=R"x({"do":"widget","id":"board","size":{"width":200,"height":150},"contains":"text \"172 x 122\""},
+        {"do":"widget","id":"other","contains":"text \"272 x 172\""},{"do":"widget","id":"board","contains":"text \"172 x 122\""})x";
     struct Case { const char* mode; const char* steps; const wchar_t* code; };
     for(const auto& [mode,steps,code]:std::initializer_list<Case>{{"hang",draw,L"timeout"},{"exit-mid",draw,L"exited"},
         {"garbage",draw,L"protocol"},{"logs",draw,L"mismatch"},{"orphan",idle,L"exited"},{"last-words",idle,L"protocol"},
-        {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
+        {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",sized,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
         const auto folder=work/L"broken"/mode;
         fs::create_directories(folder);
         fs::copy_file(program,folder/L"plugin.exe",fs::copy_options::overwrite_existing);
         put(folder/L"mode.txt",mode);
         put(folder/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.broken\",\"name\":\"n\",\"version\":\"1.0.0\","
             "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\",\"search\",\"widget\"],\"permissions\":[\"launcher:query\"],"
-            "\"widgets\":[{\"id\":\"board\",\"name\":\"n\"}]}");
+            "\"widgets\":[{\"id\":\"board\",\"name\":\"n\"},{\"id\":\"other\",\"name\":\"n\",\"width\":300,\"height\":200}]}");
         const auto loaded=loadPluginManifest(folder);
         CHECK(loaded.manifest.has_value());
         const auto outcome=play(*loaded.manifest,steps);

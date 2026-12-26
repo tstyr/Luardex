@@ -62,9 +62,14 @@ Expand-Archive -LiteralPath (Join-Path $Work 'out/sdk.zip') -DestinationPath (Jo
 $version = Get-Content -Raw -LiteralPath (Join-Path $Work 'unpacked/sdk/VERSION.json') | ConvertFrom-Json
 Assert-That ($version.commit -eq 'unknown') "A source archive has no commit to name, not '$($version.commit)'." $run.Text
 
-# With history that git cannot read, packaging still stops.
+# A checkout is not packaged without its commit: neither where git is not found, nor where git cannot read it.
+Set-Content -LiteralPath (Join-Path $source '.git') -Value 'gitdir: missing' -Encoding ascii
+$path = $env:PATH
+$env:PATH = "$env:SystemRoot\System32;$PSHOME"
+try { $run = Invoke-Program 'powershell' $package }
+finally { $env:PATH = $path }
+Assert-That ($run.Code -ne 0 -and $run.Text -match 'git was not found') 'A checkout was packaged without git.' $run.Text
 if (Get-Command git -ErrorAction SilentlyContinue) {
-    Set-Content -LiteralPath (Join-Path $source '.git') -Value 'gitdir: missing' -Encoding ascii
     $run = Invoke-Program 'powershell' $package
     Assert-That ($run.Code -ne 0 -and $run.Text -match 'Could not identify the source commit') `
         'A checkout that git cannot read was packaged.' $run.Text
