@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <utility>
 
@@ -33,14 +34,64 @@ inline std::filesystem::path programPath() {
     }
 }
 
-// The host does not say where a plugin may keep its files, so the place follows from where the program is. The
-// application runs <profile>\plugins\<folder>\<program>; the files then go to <profile>\plugin-data\<id>, beside
-// plugin-settings. There an update or the removal of the plugin, which replace its folder, leaves them, and each
-// profile has its own. Anywhere else, as under LuardexPluginTool on a build, it is "data" beside the program.
+// From a host that gives no folder (without "data-folder"), the place follows from where the program is. The
+// application runs <profile>\plugins\<folder>\<program>; the files then go to <profile>\plugin-data\<id>, the folder
+// such a host would give. Anywhere else, as through a link, it is "data" beside the program.
 inline std::filesystem::path dataFolder(const std::filesystem::path& program, std::wstring_view id) {
     const auto folder = program.parent_path(), root = folder.parent_path();
     if (_wcsicmp(root.filename().c_str(), L"plugins") == 0) return root.parent_path() / L"plugin-data" / id;
     return folder / L"data";
+}
+
+// A copy that is on the disk when this returns true. A read-only source does not make the copy read-only.
+inline bool copied(const std::filesystem::path& from, const std::filesystem::path& to) {
+    if (!CopyFileW(from.c_str(), to.c_str(), TRUE) || !SetFileAttributesW(to.c_str(), FILE_ATTRIBUTE_NORMAL)) return false;
+    const HANDLE file = CreateFileW(to.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    const bool flushed = FlushFileBuffers(file) != FALSE;
+    CloseHandle(file);
+    return flushed;
+}
+
+// Where this run keeps its files: the folder the host gave, or else the one above.
+//
+// What an earlier version kept in "data" beside the program, as it did when installed through a link, is copied into
+// the given folder the first time: only while that folder does not exist, and all of it at once, by copying beside it
+// and renaming. The files beside the program stay. If anything is in the way, this run goes on with them, and the next
+// start tries again. Nothing is copied from a program directly under "plugins": what a package brought along is not
+// the user's.
+inline std::filesystem::path place(const std::filesystem::path& given, const std::filesystem::path& program,
+    std::wstring_view id, std::initializer_list<std::wstring_view> names) {
+    namespace fs = std::filesystem;
+    const auto before = dataFolder(program, id);
+    if (given.empty()) return before;
+    if (before != program.parent_path() / L"data") return given;
+    std::error_code error;
+    if (fs::exists(given, error)) return given;
+    if (error) return before;
+    const auto moving = fs::path(given) += L"~moving"; // No id has a "~".
+    // Also for what an earlier start left, stopped on the way. Only files written here are in it.
+    const auto clear = [&] {
+        std::error_code ignored;
+        for (const auto name : names) fs::remove(moving / name, ignored);
+        fs::remove(moving, ignored);
+    };
+    clear();
+    bool any = false;
+    for (const auto name : names) {
+        const bool there = fs::exists(before / name, error);
+        if (error) return before;
+        if (!there) continue;
+        any = true;
+        fs::create_directories(moving, error);
+        if (error || !copied(before / name, moving / name)) {
+            clear();
+            return before;
+        }
+    }
+    if (!any || MoveFileExW(moving.c_str(), given.c_str(), MOVEFILE_WRITE_THROUGH)) return given;
+    clear();
+    return before;
 }
 
 enum class Load {
@@ -58,6 +109,8 @@ public:
     std::filesystem::path path() const { return folder_ / (name_ + L".json"); }
     std::filesystem::path temporary() const { return folder_ / (name_ + L".json.tmp"); }
     const std::wstring& asideName() const { return aside_; }
+    // Where it is, once that is known. Only before it is first read or written.
+    void keepIn(std::filesystem::path folder) { folder_ = std::move(folder); }
 
     // take: reads the content into its owner. False, or a throw, when it is not what was written here; it must
     // then have changed nothing.

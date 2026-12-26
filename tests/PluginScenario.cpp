@@ -2432,7 +2432,8 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
             std::vector<std::wstring>{L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
-                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather"},
+                L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
+                L"data-folder"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");

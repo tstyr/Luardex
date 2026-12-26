@@ -139,17 +139,22 @@ private:
 void checkEnd(const fs::path& root, const fs::path& built, bool todo) {
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX); // Inherited: a fault of the sample shows no dialog.
     const std::string widget = todo ? "list" : "note", field = todo ? "list.add" : "note.1";
-    for (const bool told : {true, false}) {
-        const auto folder = fresh(root, told ? L"told" : L"closed");
+    // The last one as a host that gives a folder: there the file lies in that folder.
+    for (const auto& [told, given] : {std::pair{true, false}, std::pair{false, false}, std::pair{true, true}}) {
+        const auto folder = fresh(root, given ? L"given" : told ? L"told" : L"closed");
         const auto program = folder / built.filename();
         fs::copy_file(built, program);
-        const auto file = folder / L"data" / (todo ? L"list.json" : L"note.json");
+        const auto file = folder / (given ? L"its own" : L"data") / (todo ? L"list.json" : L"note.json");
         const auto beside = fs::path(file) += L".tmp";
         put(beside, "");
 
         Program sample(program);
-        sample.ask(1, "initialize", R"({"apiVersion":0,"id":"io.github.luardex.)" + std::string(todo ? "todo" : "notes") +
-            R"(","hostVersion":"0.1.0","features":["widget-size"]})");
+        JsonObject hello = JsonObject::Parse(LR"({"apiVersion":0,"hostVersion":"0.1.0","features":["widget-size"]})");
+        hello.SetNamedValue(L"id", winrt::Windows::Data::Json::JsonValue::CreateStringValue(
+            todo ? L"io.github.luardex.todo" : L"io.github.luardex.notes"));
+        if (given) hello.SetNamedValue(L"dataFolder",
+            winrt::Windows::Data::Json::JsonValue::CreateStringValue(file.parent_path().native()));
+        sample.ask(1, "initialize", winrt::to_string(hello.Stringify()));
         const std::string render = R"({"target":"widget","widget":")" + widget + R"(","settings":{}})";
         sample.ask(2, "render", render);
         {
@@ -165,6 +170,7 @@ void checkEnd(const fs::path& root, const fs::path& built, bool todo) {
         if (code) std::fprintf(stderr, "%s: exit code 0x%08lX\n", told ? "told to leave" : "input closed", code);
         require(code == 0, "it ends cleanly");
         require(bytesOf(file).find("kept at the end") != std::string::npos, "what could not be saved is kept");
+        require(!given || !fs::exists(folder / L"data"), "nothing beside the program when a folder is given");
     }
 }
 

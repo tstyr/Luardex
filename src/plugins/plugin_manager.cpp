@@ -721,7 +721,14 @@ void PluginManager::run() {
                         manifest=*fresh.manifest;
                         status.name=manifest.name;
                         status.actions=declaredActions(manifest);
-                        PluginProcess process(manifest,limits_,slot.cancel.get_token(),host_);
+                        // None without a profile, which only the tests leave out. The path holds the name of the user, so
+                        // no line about it gives it.
+                        const auto data=pluginDataFolder(profile_,status.id);
+                        if(data.empty()&&!profile_.empty()&&logged_){
+                            std::lock_guard lock(logMutex_);
+                            logged_(status.id,L"its data folder is a junction or a link, so none is given to it");
+                        }
+                        PluginProcess process(manifest,limits_,slot.cancel.get_token(),host_,data);
                         process.signalOnArrival(slot.arrival);
                         PluginLogBudget budget;
                         const auto forward=[&]{

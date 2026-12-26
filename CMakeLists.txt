@@ -696,6 +696,24 @@ if(BUILD_TESTING)
   add_test(NAME desk-sample-github-http COMMAND GitHubHttpScenario)
   set_tests_properties(desk-sample-github-http PROPERTIES TIMEOUT 60)
 
+  # Where a plugin keeps its files: what the application and LuardexPluginTool give it, and what the samples carry over.
+  add_executable(PluginDataScenario tests/PluginDataScenario.cpp src/plugins/plugin_manifest.cpp
+    src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+    src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  target_compile_features(PluginDataScenario PRIVATE cxx_std_20)
+  target_compile_definitions(PluginDataScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(PluginDataScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET PluginDataScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(PluginDataScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  luardex_use_precompiled(PluginDataScenario)
+  add_dependencies(PluginDataScenario LuardexPluginTool LuardexFrozenPlugin LuardexNotesPluginManifest
+    LuardexTodoPluginManifest LuardexGitHubPluginManifest)
+  add_test(NAME plugin-data COMMAND PluginDataScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginData/$<CONFIG>"
+    $<TARGET_FILE:LuardexPluginTool> $<TARGET_FILE:LuardexFrozenPlugin> $<TARGET_FILE_DIR:LuardexNotesPlugin>
+    $<TARGET_FILE_DIR:LuardexTodoPlugin> $<TARGET_FILE_DIR:LuardexGitHubPlugin>
+    "${CMAKE_CURRENT_SOURCE_DIR}/samples/plugins/notes/test.json")
+  set_tests_properties(plugin-data PROPERTIES TIMEOUT 120)
+
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
   luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario

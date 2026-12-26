@@ -50,6 +50,8 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 
 `pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
+`smoke` と `test` は、プラグインに実行ごとの一時フォルダーを保存先（`dataFolder`）として渡し、終わると消します。実際のプロファイルは使いません。残して中を見る場合や、前の実行の内容を読ませる場合は、`--data-dir FOLDER` を付けます。
+
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
@@ -115,6 +117,26 @@ widget ok Widget "counter" drawn with 6 parts.
 ```cpp
 plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme"); };
 ```
+
+### データの保存先
+
+保存する内容は、`host.dataFolder` のフォルダーに置きます。本体のプロファイルの下の、そのプラグインだけの場所で、更新や削除では消えません。実行ファイルの場所から組み立てないでください。
+
+```cpp
+std::filesystem::path data;
+plugin.connected = [&](const luardex::Host& host) { data = host.dataFolder; };
+// 書くとき
+if (!data.empty()) {
+    std::error_code error;
+    std::filesystem::create_directories(data, error); // 本体は作りません。
+    // ...
+}
+```
+
+- `data-folder` のない本体と、フォルダーがリンクになっている場合は空です。空のときに保存しないか、別の場所を使うかはプラグインで決めます。必ず必要なら、manifest の `requires` に `data-folder` を書きます。
+- `connected` の中で例外を投げると、起動に失敗します。`std::filesystem` は `std::error_code` を受ける形を使ってください。
+- 一時ファイルに書いてから置き換えると、途中で終了しても前の内容が残ります。公式サンプル `notes` の `store.h` が例です。
+- パスには利用者名が入るので、`log()` に書かないでください。通信上の決まりは [プロトコル](plugin-protocol.md#データの保存先) を参照してください。
 
 ### 設定とイベントを受け取る
 

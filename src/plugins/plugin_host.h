@@ -77,9 +77,11 @@ inline constexpr size_t pluginActionMessageUnits=200;
 
 class PluginProcess {
 public:
-    // host is what initialize announces and what the manifest's requirements are checked against.
+    // host is what initialize announces and what the manifest's requirements are checked against. dataFolder is told
+    // with it (pluginDataFolder); without one the plugin is given none.
     explicit PluginProcess(PluginManifest manifest,PluginLimits limits={},std::stop_token cancel={},
-        PluginHostInfo host=luardexPluginHost());
+        PluginHostInfo host=luardexPluginHost(),
+        fs::path dataFolder={});
     ~PluginProcess() { stop(); }
     PluginProcess(const PluginProcess&)=delete;
     PluginProcess& operator=(const PluginProcess&)=delete;
@@ -155,6 +157,7 @@ private:
     PluginLimits limits_;
     std::stop_token cancel_;
     PluginHostInfo host_;
+    fs::path dataFolder_;
     std::wstring sdkVersion_;
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};

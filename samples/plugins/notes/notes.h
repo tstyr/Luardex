@@ -24,6 +24,7 @@ inline size_t linesThatFit(int height) {
 class Sheet {
 public:
     Sheet(const std::filesystem::path& folder, size_t index) : file_(folder, std::wstring(sheetIds[index])), index_(index) {}
+    void keepIn(const std::filesystem::path& folder) { file_.keepIn(folder); }
 
     // Reads the file once. One that cannot be read is tried again at the next use and is not written over.
     bool ready() {
@@ -165,6 +166,11 @@ public:
         for (size_t at = 0; at < lineCount; ++at)
             if (number == std::to_wstring(at)) return sheet->write(at, *input.text);
         return false;
+    }
+
+    // As File::keepIn.
+    void keepIn(const std::filesystem::path& folder) {
+        for (auto& sheet : sheets_) sheet.keepIn(folder);
     }
 
     void flush() {

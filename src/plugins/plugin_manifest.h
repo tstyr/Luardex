@@ -71,7 +71,7 @@ struct PluginHostInfo {
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
 inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.8",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events",
-    L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather"}}; }
+    L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather",L"data-folder"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // The names "contributes" can hold in a plugin.json this build reads.
@@ -83,6 +83,11 @@ bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=lu
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
 // Two or more dot-separated parts of a-z, 0-9 and inner hyphens. Only such an id names a folder or a file.
 bool validPluginId(std::wstring_view id);
+// Where a plugin may keep files of its own: <profile>\plugin-data\<id>, which an update or the removal of the plugin
+// leaves. It is told to the plugin at initialize ("data-folder"), and the plugin makes it when it first writes.
+// Empty without a profile or a valid id, and where either of the two parts is a junction or a link, which could lead
+// anywhere. It keeps no plugin out of other folders: a plugin runs with the rights of the user.
+fs::path pluginDataFolder(const fs::path& profile,std::wstring_view id);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);
 // One result for every folder directly under root, in name order. A second folder with the same id is refused.

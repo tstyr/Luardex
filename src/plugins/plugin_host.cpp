@@ -59,8 +59,10 @@ const char* pluginErrorName(PluginError code) {
     }
     return "unknown";
 }
-PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits,std::stop_token cancel,PluginHostInfo host)
-    :manifest_(std::move(manifest)),limits_(limits),cancel_(std::move(cancel)),host_(std::move(host)) {}
+PluginProcess::PluginProcess(PluginManifest manifest,PluginLimits limits,std::stop_token cancel,PluginHostInfo host,
+    fs::path dataFolder)
+    :manifest_(std::move(manifest)),limits_(limits),cancel_(std::move(cancel)),host_(std::move(host)),
+    dataFolder_(std::move(dataFolder)) {}
 
 PluginError PluginProcess::errorCode() const {
     std::lock_guard lock(mutex_);
@@ -194,6 +196,7 @@ bool PluginProcess::start() {
     JsonArray features;
     for(const auto& name:host_.features)features.Append(JsonValue::CreateStringValue(name));
     params.SetNamedValue(L"features",features);
+    if(!dataFolder_.empty())params.SetNamedValue(L"dataFolder",JsonValue::CreateStringValue(dataFolder_.native()));
     const auto result=request(L"initialize",params,limits_.startMs);
     if(!result)return false;
     if(!result->HasKey(L"apiVersion")||result->GetNamedValue(L"apiVersion").ValueType()!=JsonValueType::Number||

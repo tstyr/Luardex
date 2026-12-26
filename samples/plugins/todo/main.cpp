@@ -4,9 +4,13 @@
 
 int main() {
     const kept::Apartment apartment; // For the flush() after run().
-    todo::Todo lists(kept::dataFolder(kept::programPath(), L"io.github.luardex.todo"));
+    todo::Todo lists({}); // Its folder is set below, before anything asks for a drawing.
 
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        lists.keepIn(kept::place(host.dataFolder, kept::programPath(), L"io.github.luardex.todo",
+            {L"list.json", L"list2.json"}));
+    };
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
         items.panelButton(L"open", L"やること", L"todo");

@@ -56,7 +56,8 @@ if(BUILD_TESTING AND TARGET LuardexPluginTool)
   set_tests_properties(plugin-quick-action-sample PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 endif()
 
-# The scripts of these two write what they type into "data" beside the built program, so each starts from nothing.
+# LuardexPluginTool gives each run a data folder of its own. These two still start without what an earlier build left
+# in "data" beside the built program.
 # The tests of one folder start the same program over that data, so they are not run at the same time.
 foreach(kept_sample notes todo)
   if(TEST plugin-sample-${kept_sample}-script)

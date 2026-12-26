@@ -24,6 +24,10 @@ bool validId(std::wstring_view id) {
     }
     return parts>=2;
 }
+bool deviceName(std::wstring_view name) {
+    if(name==L"con"||name==L"prn"||name==L"aux"||name==L"nul")return true;
+    return name.size()==4&&(name.starts_with(L"com")||name.starts_with(L"lpt"))&&name[3]>=L'0'&&name[3]<=L'9';
+}
 // Dot-separated numbers of up to six digits. A missing fourth number counts as zero.
 std::optional<std::array<unsigned,4>> versionParts(std::wstring_view version,int least,int most) {
     std::array<unsigned,4> numbers{};
@@ -260,6 +264,17 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
 }
 
 bool validPluginId(std::wstring_view id) { return validId(id); }
+fs::path pluginDataFolder(const fs::path& profile,std::wstring_view id) {
+    if(profile.empty()||!validId(id))return {};
+    const auto root=profile/L"plugin-data";
+    // Windows keeps a few names for devices, whatever follows the first dot. No id has a "_".
+    const auto folder=root/((deviceName(id.substr(0,id.find(L'.')))?L"_":L"")+std::wstring(id));
+    for(const auto& part:{root,folder}){
+        const DWORD attributes=GetFileAttributesW(part.c_str());
+        if(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT))return {};
+    }
+    return folder;
+}
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {
     PluginManifestResult result;
     result.folder=folder;

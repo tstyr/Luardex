@@ -22,7 +22,8 @@ size_t parts(const ViewNode& node) {
 // One plugin from its start to its end.
 class Run {
 public:
-    Run(const PluginManifest& manifest,Report& report,bool show) : manifest_(manifest),report_(report),show_(show),plugin(manifest,limits) {}
+    Run(const PluginManifest& manifest,Report& report,bool show,const fs::path& folder)
+        : manifest_(manifest),report_(report),show_(show),plugin(manifest,limits,{},luardexPluginHost(),folder) {}
 
     // Starts it and tells it what the application tells before it asks for a drawing.
     bool begin() {
@@ -132,7 +133,7 @@ JsonObject samplePluginEvent(std::wstring_view event) {
 }
 
 int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Report& report) {
-    Run run(manifest,report,options.show);
+    Run run(manifest,report,options.show,options.data);
     auto& plugin=run.plugin;
     const auto failure=[&](std::wstring_view phase){run.failed(phase);return 4;};
     if(!run.begin())return 4;
@@ -214,9 +215,10 @@ int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Repor
     return run.finish();
 }
 
-int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>& steps,bool show,Report& report) {
+int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>& steps,bool show,Report& report,
+    const fs::path& folder) {
     using Kind=ScriptStep::Kind;
-    Run run(manifest,report,show);
+    Run run(manifest,report,show,folder);
     auto& plugin=run.plugin;
     if(!run.begin())return 4;
     std::map<std::wstring,std::wstring> drawings;            // The last of each surface, as text.

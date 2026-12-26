@@ -13,7 +13,7 @@ using tools::Report;
 
 struct Options {
     std::wstring mode;
-    fs::path folder,out,package,script,sdk;
+    fs::path folder,out,package,script,sdk,data;
     std::wstring action,query,quickAction,kind,id,name;
     bool json{},expectChange{},show{};
 };
@@ -30,6 +30,7 @@ constexpr Argument arguments[]{
     {L"--package",L"inspect ",&Options::package},
     {L"--script",L"test ",&Options::script},
     {L"--sdk",L"new ",&Options::sdk},
+    {L"--data-dir",L"smoke test ",&Options::data},
     {L"--action",L"smoke ",nullptr,&Options::action},
     {L"--quick-action",L"smoke ",nullptr,&Options::quickAction},
     {L"--search",L"smoke ",nullptr,&Options::query},
@@ -45,7 +46,9 @@ constexpr const wchar_t* usage=
     L"  new --template NAME --id ID --out FOLDER [--name NAME] [--sdk FOLDER]\n"
     L"  validate --plugin-dir FOLDER\n"
     L"  smoke --plugin-dir FOLDER [--show] [--action ID [--expect-change]] [--quick-action ID] [--search TEXT]\n"
-    L"  test --plugin-dir FOLDER --script FILE [--show]\n"
+    L"        [--data-dir FOLDER]\n"
+    L"  test --plugin-dir FOLDER --script FILE [--show] [--data-dir FOLDER]\n"
+    L"smoke and test give the plugin a data folder of their own, removed afterwards, unless --data-dir names one.\n"
     L"  pack --plugin-dir FOLDER --out FILE\n"
     L"  inspect --package FILE\n"
     L"Each takes --json.";
@@ -146,6 +149,34 @@ int create(const Options& options,Report& report) {
         L"cmake --install build --config Release --prefix dist\n");
     return 0;
 }
+// Where a plugin that is tried out keeps its files: never in a profile of the application. The folder named, or one of
+// this run, removed with it. It is there before the plugin starts, so that a sample does not copy into it what it kept
+// beside its program.
+class DataFolder {
+public:
+    explicit DataFolder(const fs::path& named) {
+        std::error_code status;
+        if(!named.empty()){
+            path_=fs::absolute(named,status);
+            if(!status)fs::create_directories(path_,status);
+        }else{
+            path_=fs::temp_directory_path(status)/(L"LuardexPluginTool-data-"+std::to_wstring(GetCurrentProcessId())+L"-"+
+                std::to_wstring(GetTickCount64()));
+            temporary_=!status&&fs::create_directory(path_,status); // Never one that was there.
+        }
+        if(status||(named.empty()&&!temporary_))path_.clear();
+    }
+    ~DataFolder() {
+        std::error_code ignored;
+        if(temporary_)fs::remove_all(path_,ignored); // A junction or a link in it goes; what it points to stays.
+    }
+    DataFolder(const DataFolder&)=delete;
+    DataFolder& operator=(const DataFolder&)=delete;
+    const fs::path& path() const { return path_; } // Empty when there is none.
+private:
+    fs::path path_;
+    bool temporary_{};
+};
 int run(const Options& options,Report& report) {
     if(options.mode==L"new")return create(options,report);
     if(options.mode==L"pack")return pack(options,report);
@@ -171,8 +202,14 @@ int run(const Options& options,Report& report) {
     }
     report.step(L"validate",L"ok",L"Manifest, entry path, API and contribution checked.");
     if(options.mode==L"validate")return 0;
+    const DataFolder data(options.data);
+    if(data.path().empty()){
+        report.step(L"data",L"data",L"The data folder could not be made.");
+        return 3;
+    }
     if(options.mode==L"smoke")
-        return tools::smokePlugin(*loaded.manifest,{options.action,options.query,options.quickAction,options.expectChange,options.show},report);
+        return tools::smokePlugin(*loaded.manifest,
+            {options.action,options.query,options.quickAction,options.expectChange,options.show,data.path()},report);
     std::ifstream input(options.script,std::ios::binary);
     std::string bytes(tools::scriptBytes+1,'\0');
     if(!input){
@@ -188,7 +225,7 @@ int run(const Options& options,Report& report) {
         return 3;
     }
     report.step(L"script",L"ok",std::to_wstring(steps->size())+L" steps");
-    return tools::runPluginScript(*loaded.manifest,*steps,options.show,report);
+    return tools::runPluginScript(*loaded.manifest,*steps,options.show,report,data.path());
 }
 int print(const Report& report,int exitCode,bool json) {
     std::cout<<winrt::to_string(json?std::wstring(report.result(exitCode).Stringify())+L"\n":report.text());
