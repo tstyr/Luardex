@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `58228e4`（2026-12-26。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `57539f7`（2026-12-26。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -1261,6 +1261,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W05 | ファイル検索のウィジェット（Everything と Windows Search） | [#406](https://github.com/tstyr/Luardex/issues/406) | 取り込み済み（`f3ed750`） |
 | HW-W06 | 隠れたウィジェットの停止、節約、天気の共有 | [#403](https://github.com/tstyr/Luardex/issues/403) | 取り込み済み（`b40f2cb`） |
 | HW-W07 | 音楽のウィジェット（ジャケット、位置、シーク、歌詞） | [#405](https://github.com/tstyr/Luardex/issues/405) | 取り込み済み（`bcde607`） |
+| HW-W08 | メモ、やること、GitHub のウィジェット | [#408](https://github.com/tstyr/Luardex/issues/408) | 取り込み済み（`8c03edc`） |
+| HW-W09 | 時計、CPU とメモリ、GPU、天気、カレンダー | [#407](https://github.com/tstyr/Luardex/issues/407) | 取り込み済み（`57539f7`） |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1455,6 +1457,52 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。
 - **再検証**: V1、HW-W06、CTest `music-sample`。
 
+### HW-W08 メモ、やること、GitHub
+
+- **関連**: [#408](https://github.com/tstyr/Luardex/issues/408)、PR 429（`8c03edc`）
+- **目的**: 打った内容が失われず、公開リポジトリの状態が、通信できないときも分かる形で出ることを確かめる。
+- **これまで**: CTest `desk-sample-*`、`plugin-sample-{notes,todo}-script`。PC-W の画面（2026-12-26、150%）で、日本語入力（MS-IME）と保存、保存に失敗した後の終了とオフ、起動し直し、並べ替え、明暗、大きさ、リポジトリの値に合格した。
+- **未確認**: Windows 11 のすべて。変換中の見た目、GitHub の通信エラーと回数制限の表示、読めないファイルの案内。
+- **機材・権限**: 開発プロファイル。GitHub は公開のリポジトリ名だけを入れ、サインインもトークンの入力もしない。通信を切る操作は、リモート接続中は行わない。
+- **操作**（操作＋目視）: 0) `plugin-data` に `io.github.luardex.notes`、`.todo`、`.github` があれば、中身に触れず、試験をしない。1) メモに日本語で 2 行打ち、変換中に 5 秒止め、確定して 1 秒待つ。2) ウィジェットで打って 1 秒以内に、全画面のアプリ、<kbd>Win</kbd>+<kbd>L</kbd>、`--exit` をそれぞれ行う。3) やることを 8 件加え、完了、上へ、下へ、消す。4) 下のコマンドでファイルを開いたままにして打ち、失敗の表示を見る。放してから終了する。5) GitHub に、正しい名前、ない名前を入れる。機内モードにして 15 分待ち、戻す。6) 大・中・小と明暗で見る。
+- **コマンド**:
+
+  ```powershell
+  $folder = "$env:LOCALAPPDATA\DesktopExtension.Dev\plugin-data\io.github.luardex.notes"
+  $held = [IO.File]::Open("$folder\note.json.tmp", 'OpenOrCreate', 'ReadWrite', 'None')   # 4) 保存できなくする
+  $held.Dispose()                                                                       # 放す
+  Get-Content "$folder\note.json" -Encoding UTF8                                        # 自分が打った文だけか
+  ```
+
+- **期待**: 確定した文字が残る。変換中の文字は失われてもよい。4) は「保存できませんでした」と出て、放して終了すると内容が残る。ない名前は「見つかりません」、通信できないときは理由と、前の値の時刻が出る。
+- **合否**: 合格 = 1)〜4) が 3/3。不合格 = 確定から 1 秒を過ぎた文字が消える、プラグインが異常終了する、古い値を今の値のように示す、ログに打った文字かリポジトリ名が残る。
+- **証跡**: E1、E2、E4。画像には自分が打った試験の文だけを写す。
+- **復旧**: プラグインを無効にする。0) で空だったことを確かめた場合だけ、試験で作られた 3 つのフォルダーを消す。
+- **再現性**: S1。2) は S2。
+- **再検証**: V1、HW-W02、CTest `desk-sample`。
+
+### HW-W09 時計、CPU とメモリ、GPU、天気、カレンダー
+
+- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407)、PR 433（`57539f7`）
+- **目的**: 大きさに合わせて内容が変わる 5 つのウィジェットが、実機の倍率と書体で読め、日付と時刻の変わり目で正しい値になることを確かめる。
+- **これまで**: 配置と時刻の計算は CTest `widget-sample`（141 の時間帯の計算はレビューで確認）。PC-W の画面（2026-12-26、150%）で、大きさと明暗、書体 3 種、都市の時差、月の移動、天気の取得、オフとオン、前の版からの入れ替えに合格した。
+- **未確認**: Windows 11 のすべて。100・125・175・200%、Roboto + Noto Sans JP、0 時またぎ、スリープからの復帰、夏時間の自動調整を切った PC、GPU のない PC、通信なしの天気。
+- **機材・権限**: 時刻と時間帯の変更は、所有者の同意があるときだけ行い、終わったら「時刻を自動的に設定する」を戻す。同意がなければ、0 時を実際に待つ。
+- **操作**（操作＋目視）: 1) 5 つを小（120×48）、既定、大（480×480）にし、倍率、明暗、書体を変えて見る。2) 時計に都市を 2 つ入れ、時差を確かめる。3) カレンダーで前月と翌月へ移り、今月へ戻る。4) 時計、カレンダー、天気を出したまま 23:59 から 0:01 まで見る。5) 出したままスリープし、翌日か、天気の取得から 1 時間を過ぎてから復帰する。6) 天気を、都市が未設定、保存した直後、通信を切って 1 時間後と 3 時間後で見る。PC と時差のある都市でも見る。7) 表示中と、最大化した窓で隠れた状態で 60 秒ずつ測る。
+- **コマンド**:
+
+  ```powershell
+  Get-Date; Get-TimeZone | Select-Object Id, SupportsDaylightSavingTime
+  Measure-LuardexIdle -Seconds 60
+  ```
+
+- **期待**: 切れと重なりがない。4) は 1 分以内に新しい日になる。5) は復帰から数秒で今の値になる。古い天気には取得した時刻か日付が付き、日ごとの先頭は都市の今日になる。小さい大きさで一部の項目が省かれるのは正しい（260×230 のカレンダーの年月、都市が 2 つの時計の日付など）。
+- **合否**: 合格 = 1) が全部の組、2)〜6) が 3/3（4) と 5) は各 1 回でよい）。不合格 = 前の日のまま残る、時差が違う、前日の値を今日の値として示す、文字が途中で切れる、隠れた状態で CPU を使い続ける。
+- **証跡**: E2 で 1)、E3 で 4)、E1、E4。都市は、利用者の住む場所と関係のないものを使う。
+- **復旧**: 時刻、時間帯、倍率、書体、都市を戻す。R2。
+- **再現性**: S1。
+- **再検証**: V1、HW-W06、CTest `widget-sample`。
+
 ## 7. 過去の合格の扱い
 
 [要求・検証台帳](../requirements.md)の F01〜F20 のうち、F08 を除く 19 件には Windows 11 の記録があります。ただし、大半は alpha.2〜alpha.4（2026-12-16〜17、26300、150%、120 Hz、1 画面）と 2026-12-22 のもので、その後に作り直されています。**いまの版の合格としては使えません。**
@@ -1512,6 +1560,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#399](https://github.com/tstyr/Luardex/issues/399) プラグインの画面の部品 | W02 | [#402](https://github.com/tstyr/Luardex/issues/402) 自動再開と保護 | W04 |
 | [#403](https://github.com/tstyr/Luardex/issues/403) 隠れたウィジェット | W06 | [#406](https://github.com/tstyr/Luardex/issues/406) ファイル検索 | W05 |
 | [#405](https://github.com/tstyr/Luardex/issues/405) 音楽 | W07 | [#436](https://github.com/tstyr/Luardex/issues/436) 更新の取り消し | U03（配布元からの更新ができるまで実行できない） |
+| [#407](https://github.com/tstyr/Luardex/issues/407) 標準ウィジェット | W09 | [#408](https://github.com/tstyr/Luardex/issues/408) メモ、やること、GitHub | W08 |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
