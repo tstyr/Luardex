@@ -53,6 +53,12 @@ bool viewInteractive(ViewType type);
 // so that a mistake is not half drawn. Keys this build does not know are skipped.
 std::optional<ViewNode> parsePluginView(const winrt::Windows::Data::Json::JsonObject& result,std::wstring& error);
 
+// The "preview" of a manifest: a picture of the plugin, drawn before it has ever run. It is a view like any other,
+// held to tighter limits, and nothing in it acts. No image: what one shows is what the user is playing.
+inline constexpr size_t pluginPreviewUnits=4096; // Of its JSON text.
+inline constexpr size_t pluginPreviewParts=24;
+std::optional<ViewNode> parsePluginPreview(std::wstring_view json,std::wstring& error);
+
 // Sizes in the pixels of the surface.
 struct ViewMetrics {
     int dpi{96};                      // Scales the sizes a plugin gives in DIP.
@@ -61,6 +67,7 @@ struct ViewMetrics {
     // Natural size of a text, label, number, icon, badge, button or toggle, at most `width` wide.
     std::function<SIZE(const ViewNode& node,int width)> measure;
     int cell{24};                     // Height of a row of a grid.
+    int listMore{};                   // Below a list with rows left out, the line that says how many; 0: none.
 };
 struct ViewPlacement {
     const ViewNode* node{};           // Points into the tree that was laid out.

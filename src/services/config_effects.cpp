@@ -11,7 +11,7 @@ ConfigEffects configEffects(const Config& before, const Config& after) {
     effects.hideTaskbar = !before.hideTaskbar && after.hideTaskbar;
     effects.clocks = before.showAdditionalClocks != after.showAdditionalClocks;
     effects.dockSpace = before.dockWorkArea != after.dockWorkArea;
-    effects.plugins = before.plugins != after.plugins;
+    effects.plugins = before.plugins != after.plugins || before.pluginStops != after.pluginStops;
     return effects;
 }
 void keepSavedHistory(const Config& stored, Config& next) {
@@ -20,5 +20,9 @@ void keepSavedHistory(const Config& stored, Config& next) {
 void keepPluginChoice(const Config& current, Config& imported) {
     imported.plugins = current.plugins;
     imported.pluginWidgets = current.pluginWidgets; // Where they are on this desktop, and their settings.
+    keepPluginStops(current, imported);
+}
+void keepPluginStops(const Config& current, Config& next) {
+    next.pluginStops = current.pluginStops;
 }
 }

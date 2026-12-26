@@ -164,6 +164,11 @@ int run(const Options& options,Report& report) {
         report.step(L"validate",L"unsupported",L"The application has no use for this plugin: a topbar contribution, widgets, search or quick actions are needed.");
         return 3;
     }
+    // The application leaves a wrong preview out without a word, so this is where its author hears of it.
+    if(std::wstring error;!loaded.manifest->preview.empty()&&!parsePluginPreview(loaded.manifest->preview,error)){
+        report.step(L"validate",L"preview",error);
+        return 3;
+    }
     report.step(L"validate",L"ok",L"Manifest, entry path, API and contribution checked.");
     if(options.mode==L"validate")return 0;
     if(options.mode==L"smoke")
