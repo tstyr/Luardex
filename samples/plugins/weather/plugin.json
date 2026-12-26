@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.weather",
+  "name": "天気",
+  "version": "1.0.0",
+  "entry": "LuardexWeatherPlugin.exe",
+  "contributes": ["widget"],
+  "requires": ["widget", "native-ui", "view-grid", "events-weather"],
+  "permissions": ["events:weather"],
+  "widgets": [{"id": "weather", "name": "天気", "width": 280, "height": 320}]
+}

@@ -74,6 +74,8 @@ inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.8",{L"topbar",L"them
     L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
+// The names "contributes" can hold in a plugin.json this build reads.
+std::span<const std::wstring_view> pluginContributions();
 // Whether the host has a use for the plugin: a top bar item, widgets it can put on screen, candidates for the
 // launcher search or quick actions.
 bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());

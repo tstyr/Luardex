@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.notes",
+  "name": "メモ",
+  "version": "1.0.0",
+  "entry": "LuardexNotesPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "native-ui", "widget", "view-field", "widget-size"],
+  "permissions": [],
+  "widgets": [
+    {"id": "note", "name": "メモ", "width": 280, "height": 276},
+    {"id": "note2", "name": "メモ 2", "width": 280, "height": 276}
+  ]
+}

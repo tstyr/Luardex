@@ -1,20 +1,16 @@
 // GPU use and dedicated video memory from the Windows performance counters, as a desktop widget and as a
 // panel under a top bar button. The counters are open only while one of the two is on screen, and are read on
-// the timer thread because the first reading can take longer than a reply may.
+// the timer thread because the first reading can take longer than a reply may. The last 60 readings are drawn
+// as a line; what each size shows is in view.h.
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include "engines.h"
+#include "view.h"
 #include <windows.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 
 namespace {
-struct Reading {
-    bool waiting = true, failed = false;
-    GpuLoad load;
-    double memory{}; // Bytes of dedicated video memory in use, on all adapters.
-};
-
 // The instances of one counter with their values. Empty when there is nothing to read.
 std::vector<EngineSample> values(PDH_HCOUNTER counter) {
     DWORD bytes = 0, count = 0;
@@ -43,7 +39,7 @@ public:
         }
         timer_.every(std::chrono::seconds(2), [this] { sample(); }, true, [this] { close(); });
     }
-    Reading reading() {
+    gpuview::Reading reading() {
         const std::lock_guard lock(mutex_);
         return reading_;
     }
@@ -71,73 +67,54 @@ private:
         return true;
     }
     void sample() {
-        Reading next;
+        bool waiting = true, failed = false;
+        GpuLoad load;
+        double bytes = 0;
         if (!query_) {
-            next.failed = !open();
-            next.waiting = !next.failed;
+            failed = !open();
+            waiting = !failed;
         } else if (PdhCollectQueryData(query_) != ERROR_SUCCESS) {
-            next.waiting = false;
-            next.failed = true;
+            waiting = false;
+            failed = true;
         } else {
             const auto found = values(engines_);
-            next.waiting = false;
-            next.failed = found.empty();
-            next.load = gpuLoad(found);
+            waiting = false;
+            failed = found.empty();
+            load = gpuLoad(found);
             if (memory_)
-                for (const auto& adapter : values(memory_)) next.memory += adapter.value;
+                for (const auto& adapter : values(memory_)) bytes += adapter.value;
         }
         {
             const std::lock_guard lock(mutex_);
-            if (next.waiting && !reading_.waiting) return; // Counters opened again have no figure yet.
-            reading_ = next;
+            if (waiting && !reading_.waiting) return; // Counters opened again have no figure yet.
+            reading_.take(waiting, failed, std::move(load), bytes);
         }
         luardex::invalidate();
     }
     std::mutex mutex_;
-    Reading reading_;
+    gpuview::Reading reading_;
     PDH_HQUERY query_{}; // Used by the timer thread only.
     PDH_HCOUNTER engines_{}, memory_{};
     luardex::Refresher timer_;
 };
-
-luardex::View draw(const Reading& reading) {
-    luardex::View view;
-    auto head = view.row();
-    head.icon(L'\uE7F4', {}, L"画面").text(L"GPU", L"strong").spacer();
-    if (reading.waiting) {
-        head.label(L"計測中");
-        return view;
-    }
-    if (reading.failed) {
-        view.label(L"この PC では GPU の使用量を読み取れません");
-        return view;
-    }
-    const double busiest = std::round(reading.load.busiest);
-    head.number(busiest, L"%");
-    view.progress(busiest / 100);
-    // The three busiest kinds of engine, with the names Windows gives them.
-    for (size_t index = 0; index < reading.load.types.size() && index < 3; ++index) {
-        const auto& [name, percent] = reading.load.types[index];
-        auto line = view.row();
-        line.label(name.empty() ? L"その他" : name.substr(0, 32)).spacer().number(std::round(percent), L"%");
-    }
-    if (reading.memory > 0)
-        view.label(L"専用メモリ " + std::to_wstring(std::lround(reading.memory / (1024.0 * 1024))) + L" MB");
-    return view;
-}
 }
 
 int main() {
-    bool widget = false, panel = false;
+    bool widget = false, panel = false, charts = false;
     Monitor monitor;
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) { charts = host.has(L"view-chart"); };
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
         items.panelButton(L"open", L"GPU", L"gpu");
         return items;
     };
-    plugin.panel = [&](std::wstring_view) { return draw(monitor.reading()); };
-    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) { return draw(monitor.reading()); };
+    // The panel is as wide as the host makes it and scrolls, so it shows everything.
+    plugin.panel = [&](std::wstring_view) { return gpuview::draw(monitor.reading(), {320, 320}, charts); };
+    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
+        const auto room = luardex::widgetSize().value_or(luardex::Size{212, 160}); // The declared size.
+        return gpuview::draw(monitor.reading(), room, charts);
+    };
     plugin.panelState = [&](std::wstring_view, bool open) {
         panel = open;
         monitor.show(panel || widget);

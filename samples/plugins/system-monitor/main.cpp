@@ -1,17 +1,13 @@
 // Processor and memory use, as a desktop widget and as a panel under a top bar button. Windows is read every
-// two seconds, and only while one of the two is on screen.
+// two seconds, and only while one of the two is on screen. The last 60 readings are drawn as a line; what each
+// size shows is in view.h.
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include "usage.h"
+#include "view.h"
 #include <windows.h>
-#include <cmath>
 
 namespace {
-struct Reading {
-    std::optional<double> cpu;
-    double used{}, total{}; // Gigabytes.
-};
-
 CpuTimes times() {
     const auto value = [](const FILETIME& time) {
         return static_cast<unsigned long long>(time.dwHighDateTime) << 32 | time.dwLowDateTime;
@@ -39,64 +35,53 @@ public:
             previous_.reset();
         });
     }
-    Reading reading() {
+    usageview::Reading reading() {
         const std::lock_guard lock(mutex_);
         return reading_;
     }
 
 private:
     void sample() {
-        Reading next;
+        std::optional<double> share;
         const auto now = times();
-        if (previous_) next.cpu = cpuUsage(*previous_, now);
+        if (previous_) share = cpuUsage(*previous_, now);
         previous_ = now;
+        double used = 0, total = 0; // Gigabytes.
         MEMORYSTATUSEX memory{sizeof(memory)};
         if (GlobalMemoryStatusEx(&memory)) {
             constexpr double gigabyte = 1024.0 * 1024 * 1024;
-            next.total = static_cast<double>(memory.ullTotalPhys) / gigabyte;
-            next.used = next.total - static_cast<double>(memory.ullAvailPhys) / gigabyte;
+            total = static_cast<double>(memory.ullTotalPhys) / gigabyte;
+            used = total - static_cast<double>(memory.ullAvailPhys) / gigabyte;
         }
         {
             const std::lock_guard lock(mutex_);
-            if (!next.cpu) next.cpu = reading_.cpu; // The first reading after a pause has no share yet.
-            reading_ = next;
+            reading_.take(share, used, total);
         }
         luardex::invalidate();
     }
     std::mutex mutex_;
-    Reading reading_;
+    usageview::Reading reading_;
     std::optional<CpuTimes> previous_; // Used by the timer thread only.
     luardex::Refresher timer_;
 };
-
-// Rounded to what can be seen: a view equal to the last one is not drawn again.
-luardex::View draw(const Reading& reading) {
-    luardex::View view;
-    auto processor = view.row();
-    processor.icon(L'\uE950', {}, L"プロセッサ").text(L"CPU", L"strong").spacer();
-    if (reading.cpu) processor.number(std::round(*reading.cpu * 100), L"%");
-    else processor.label(L"計測中");
-    view.progress(reading.cpu ? std::round(*reading.cpu * 100) / 100 : 0);
-    if (reading.total > 0) {
-        view.progress(std::round(reading.used / reading.total * 100) / 100,
-            L"メモリ " + std::to_wstring(std::lround(reading.used)) + L" / " +
-            std::to_wstring(std::lround(reading.total)) + L" GB");
-    }
-    return view;
-}
 }
 
 int main() {
-    bool widget = false, panel = false;
+    bool widget = false, panel = false, charts = false;
     Monitor monitor;
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) { charts = host.has(L"view-chart"); };
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
         items.panelButton(L"open", L"CPU", L"usage");
         return items;
     };
-    plugin.panel = [&](std::wstring_view) { return draw(monitor.reading()); };
-    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) { return draw(monitor.reading()); };
+    // The panel is as wide as the host makes it and scrolls, so it shows everything.
+    plugin.panel = [&](std::wstring_view) { return usageview::draw(monitor.reading(), {320, 300}, charts); };
+    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
+        const auto room = luardex::widgetSize().value_or(luardex::Size{232, 100}); // The declared size.
+        return usageview::draw(monitor.reading(), room, charts);
+    };
     plugin.panelState = [&](std::wstring_view, bool open) {
         panel = open;
         monitor.show(panel || widget);
