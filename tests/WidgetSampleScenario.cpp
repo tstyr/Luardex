@@ -6,6 +6,9 @@
 #include "../samples/plugins/calendar/month.h"
 #include "../samples/plugins/clock/face.h"
 #include "../samples/plugins/gpu-monitor/view.h"
+#include "../samples/plugins/hydration/view.h"
+#include "../samples/plugins/pc-status/view.h"
+#include "../samples/plugins/pomodoro/view.h"
 #include "../samples/plugins/system-monitor/view.h"
 #include "../samples/plugins/weather/screen.h"
 #include "../samples/plugins/weather/wake.h"
@@ -14,6 +17,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -37,7 +41,7 @@ int wide(std::wstring_view text, int size, bool plain = false) {
     return static_cast<int>(std::ceil(total * size));
 }
 int fontSize(const dx::ViewNode& node) {
-    if (node.type == dx::ViewType::label) return 12;
+    if (node.type == dx::ViewType::label || node.type == dx::ViewType::badge) return 12;
     return node.type == dx::ViewType::text && node.style == dx::ViewStyle::title ? 20 : 14;
 }
 int lineHeight(int size) { return size == 20 ? 29 : size == 14 ? 21 : 18; }
@@ -51,6 +55,7 @@ int naturalWidth(const dx::ViewNode& node, int dpi) {
     if (node.type == dx::ViewType::number) return wide(numberText(node), scaled(14, dpi));
     if (node.type == dx::ViewType::button)
         return wide(node.text, scaled(14, dpi)) + scaled(28, dpi) + (node.glyph ? scaled(24, dpi) : 0);
+    if (node.type == dx::ViewType::badge) return wide(node.text, scaled(12, dpi), true) + scaled(16, dpi);
     return wide(node.text, scaled(fontSize(node), dpi), fontSize(node) == 12);
 }
 dx::ViewMetrics hostSizes(int dpi = 96) {
@@ -67,6 +72,7 @@ dx::ViewMetrics hostSizes(int dpi = 96) {
     sizes.measure = [dpi](const dx::ViewNode& node, int width) {
         if (node.type == dx::ViewType::icon) return SIZE{scaled(22, dpi), scaled(22, dpi)};
         if (node.type == dx::ViewType::button) return SIZE{naturalWidth(node, dpi), scaled(34, dpi)};
+        if (node.type == dx::ViewType::badge) return SIZE{std::min(naturalWidth(node, dpi), width), scaled(22, dpi)};
         const int across = naturalWidth(node, dpi), room = std::max(1, width);
         const int lines = node.type == dx::ViewType::number ? 1 : std::max(1, (across + room - 1) / room);
         return SIZE{std::min(across, width), lines * scaled(lineHeight(fontSize(node)), dpi)};
@@ -101,6 +107,10 @@ std::vector<std::wstring> textsOf(const dx::ViewNode& view, dx::ViewType type) {
     std::vector<std::wstring> texts;
     for (const auto* node : partsOf(view, type)) texts.push_back(node->text);
     return texts;
+}
+bool viewButton(const dx::ViewNode& view, std::wstring_view id) {
+    const auto* part = dx::viewPart(view, id);
+    return part && part->type == dx::ViewType::button;
 }
 bool says(const dx::ViewNode& view, std::wstring_view words) {
     std::vector<const dx::ViewNode*> all;
@@ -140,8 +150,9 @@ luardex::Size roomOf(int width, int height) {
 }
 
 // Nothing of the view is cut off in a widget of this size, at 100, 125 and 175%. below: how far into the padding
-// under the parts a view without a grid may reach.
-void fits(const luardex::View& view, int width, int height, const char* what, int below = 0) {
+// under the parts a view without a grid may reach. low: the parts may use all of that padding and no more; only
+// rounding at the other scales may take them one pixel past the widget.
+void fits(const luardex::View& view, int width, int height, const char* what, int below = 0, bool low = false) {
     const auto read = hostRead(view);
     if (countOf(read, dx::ViewType::grid)) below = 0;
     for (const int dpi : {96, 120, 168}) {
@@ -156,8 +167,9 @@ void fits(const luardex::View& view, int width, int height, const char* what, in
         // Rounding at the other scales may add a few pixels, which the padding takes. One line of 14 is 21 high
         // in Noto Sans JP, a unit more than the room at the smallest height: it is drawn all the same, as a
         // widget is clipped at its own edges, 14 below the room.
-        const int allowed = std::max(down + scaled(below, dpi) + (dpi == 96 ? 0 : scaled(6, dpi)),
-            scaled(lineHeight(14), dpi));
+        const int allowed = low ? scaled(height, dpi) - scaled(dx::widgetPadding, dpi) + (dpi == 96 ? 0 : 1)
+            : std::max(down + scaled(below, dpi) + (dpi == 96 ? 0 : scaled(6, dpi)),
+                scaled(lineHeight(14), dpi));
         if (layout.height > allowed) fail("too tall", {});
         for (const auto& part : layout.parts) {
             const auto& node = *part.node;
@@ -166,7 +178,7 @@ void fits(const luardex::View& view, int width, int height, const char* what, in
             case dx::ViewType::text: case dx::ViewType::label:
                 if (naturalWidth(node, dpi) > box && !mayWrap(node.text)) fail("a line that does not fit", node.text);
                 break;
-            case dx::ViewType::number: case dx::ViewType::button: case dx::ViewType::icon:
+            case dx::ViewType::number: case dx::ViewType::button: case dx::ViewType::icon: case dx::ViewType::badge:
                 if (naturalWidth(node, dpi) > box) fail("a part that does not fit", node.text);
                 break;
             case dx::ViewType::grid:
@@ -176,6 +188,10 @@ void fits(const luardex::View& view, int width, int height, const char* what, in
             case dx::ViewType::progress: case dx::ViewType::chart:
                 if (!node.text.empty() &&
                     wide(node.text, scaled(12, dpi), true) + scaled(8, dpi) + wide(L"100%", scaled(12, dpi), true) > box)
+                    fail("a caption that does not fit", node.text);
+                break;
+            case dx::ViewType::slider: // The label and the value beside it.
+                if (wide(node.text, scaled(12, dpi), true) + scaled(8, dpi) + wide(L"000", scaled(12, dpi), true) > box)
                     fail("a caption that does not fit", node.text);
                 break;
             default: break;
@@ -888,6 +904,469 @@ void checkCalendar() {
     everySize("calendar without grids", [&](luardex::Size room) { return calendarView(today, {}, false, room, false); });
 }
 
+
+// What a view tells, as facts rather than strings: a shorter form of the same thing is the same fact. A widget
+// that is given more room must not tell less.
+using Facts = std::set<std::wstring>;
+
+bool has(const std::wstring& text, std::wstring_view words) { return text.find(words) != std::wstring::npos; }
+// A digit followed by these words, as in a month or a day.
+bool counted(const std::wstring& text, wchar_t word) {
+    for (size_t at = 1; at < text.size(); ++at)
+        if (text[at] == word && iswdigit(text[at - 1])) return true;
+    return false;
+}
+std::vector<const dx::ViewNode*> allOf(const dx::ViewNode& view) {
+    std::vector<const dx::ViewNode*> all;
+    walk(view, all);
+    return all;
+}
+
+Facts clockFacts(const dx::ViewNode& view, const clockface::Options& chosen) {
+    Facts facts;
+    bool main = true;
+    for (const auto* node : allOf(view)) {
+        if (node->type == dx::ViewType::grid) facts.insert(L"week");
+        if (node->type == dx::ViewType::text && main) {
+            main = false;
+            facts.insert(L"time");
+            if (std::count(node->text.begin(), node->text.end(), L':') == 2) facts.insert(L"seconds");
+            continue;
+        }
+        if (node->type != dx::ViewType::label) continue;
+        const std::wstring& text = node->text;
+        if (text == L"午前" || text == L"午後") facts.insert(L"half of the day");
+        else if ((counted(text, L'月') && counted(text, L'日')) || text == englishDate || text == portugueseDate)
+            facts.insert(L"date");
+        else {
+            for (const auto& city : chosen.cities)
+                if (text.starts_with(city.name.substr(0, 2)) || (!city.zone && has(text, L"都市名が")))
+                    facts.insert(L"city " + city.name);
+        }
+    }
+    return facts;
+}
+Facts calendarFacts(const dx::ViewNode& view) {
+    Facts facts;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        if (node->type == dx::ViewType::button) facts.insert(L"button " + node->id);
+        if (node->type == dx::ViewType::grid) {
+            facts.insert(L"weekday");
+            if (node->cells.size() >= 14) facts.insert(L"the week");
+            if (node->cells.size() >= 35) facts.insert(L"the month's days");
+            for (const auto& cell : node->cells)
+                if (cell.tone == dx::ViewTone::accent) facts.insert(L"today");
+        }
+        if (node->type != dx::ViewType::text && node->type != dx::ViewType::label) continue;
+        if (counted(text, L'月') || has(text, L"/")) facts.insert(L"month");
+        if (counted(text, L'日') || has(text, L"/")) facts.insert(L"today");
+        if (has(text, L"曜日") || has(text, L"(")) facts.insert(L"weekday");
+    }
+    return facts;
+}
+Facts usageFacts(const dx::ViewNode& view) {
+    Facts facts;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        const bool words = node->type == dx::ViewType::text || node->type == dx::ViewType::label;
+        if (node->type == dx::ViewType::icon || (words && has(text, L"CPU"))) facts.insert(L"what it is");
+        if (node->type == dx::ViewType::text && (has(text, L"%") || has(text, L"計測中"))) facts.insert(L"figure");
+        if (node->type == dx::ViewType::label && has(text, L"最大")) facts.insert(L"peak");
+        if (node->type == dx::ViewType::chart)
+            facts.insert(has(text, L"メモリ") ? L"memory line" : L"CPU line");
+        if (node->type == dx::ViewType::progress && has(text, L"メモリ")) {
+            facts.insert(L"memory");
+            if (has(text, L"GB")) facts.insert(L"memory amount");
+        }
+    }
+    return facts;
+}
+Facts gpuFacts(const dx::ViewNode& view) {
+    Facts facts;
+    int engines = 0;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        const bool words = node->type == dx::ViewType::text || node->type == dx::ViewType::label;
+        if (node->type == dx::ViewType::icon || (words && has(text, L"GPU"))) facts.insert(L"what it is");
+        if (node->type == dx::ViewType::text && (has(text, L"%") || has(text, L"計測中") || has(text, L"不明")))
+            facts.insert(L"figure");
+        if (words && has(text, L"読み取れません")) {
+            facts.insert(L"why");
+            facts.insert(L"figure");
+        }
+        if (node->type == dx::ViewType::label && has(text, L"最大")) facts.insert(L"peak");
+        if (node->type == dx::ViewType::label && has(text, L"MB")) facts.insert(L"dedicated memory");
+        if (node->type == dx::ViewType::chart) facts.insert(L"line");
+        if (node->type == dx::ViewType::number) facts.insert(L"engine " + std::to_wstring(engines++));
+    }
+    return facts;
+}
+Facts pomodoroFacts(const dx::ViewNode& view) {
+    Facts facts;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        if (node->type == dx::ViewType::button) facts.insert(L"button " + node->id);
+        if (node->type == dx::ViewType::progress) facts.insert(L"progress");
+        if (node->type == dx::ViewType::badge) facts.insert(L"state");
+        if (node->type == dx::ViewType::text && has(text, L":")) facts.insert(L"time");
+        if (node->type == dx::ViewType::label && has(text, L"回")) facts.insert(L"finished");
+        else if (node->type == dx::ViewType::text && (has(text, L"作業") || has(text, L"休憩"))) facts.insert(L"phase");
+    }
+    return facts;
+}
+Facts waterFacts(const dx::ViewNode& view) {
+    Facts facts;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        if (node->type == dx::ViewType::button || node->type == dx::ViewType::slider)
+            facts.insert(L"control " + node->id);
+        if (node->type == dx::ViewType::badge) facts.insert(L"reached");
+        if (node->type == dx::ViewType::icon || text == L"水分補給") facts.insert(L"title");
+        if ((node->type == dx::ViewType::progress || node->type == dx::ViewType::text) && has(text, L"/"))
+            facts.insert(L"count");
+    }
+    return facts;
+}
+Facts statusFacts(const dx::ViewNode& view) {
+    Facts facts;
+    int bars = 0;
+    for (const auto* node : allOf(view)) {
+        const std::wstring& text = node->text;
+        if (node->type == dx::ViewType::progress) facts.insert(L"bar " + std::to_wstring(bars++));
+        // As a badge, or in the lowest widgets as a label: the same warning either way.
+        if (has(text, L"残")) facts.insert(L"warning");
+        const bool words = node->type == dx::ViewType::text || node->type == dx::ViewType::label ||
+            node->type == dx::ViewType::badge;
+        if (!words) continue;
+        if (!has(text, L"残") && text.size() > 2 && text[1] == L':') {
+            facts.insert(L"drive " + text.substr(0, 1));
+            if (has(text, L" / ")) facts.insert(L"size " + text.substr(0, 1));
+        }
+        if (has(text, L"ほか")) facts.insert(L"other drives");
+        if (has(text, L"ディスク")) facts.insert(L"drives state");
+        if (has(text, L"電源") || has(text, L"電池") || has(text, L"バッテリー")) facts.insert(L"power");
+        if (has(text, L"ネット") || has(text, L"接続済") || has(text, L"未接続") || has(text, L"制限") ||
+            has(text, L"従量") || has(text, L"通信"))
+            facts.insert(L"network");
+    }
+    return facts;
+}
+
+// Every size a widget snaps to: 16 DIP apart.
+std::vector<int> snapped(int low, int high) {
+    std::vector<int> sizes;
+    for (int size = low; size < high; size += 16) sizes.push_back(size);
+    sizes.push_back(high);
+    return sizes;
+}
+int losses = 0;
+// What a size may leave out although a smaller one showed it: the two places where a sample keeps the older
+// arrangement, which the newer part of the check does not ask it to change.
+using Allowed = bool (*)(const std::wstring& fact, int height);
+bool nothingAllowed(const std::wstring&, int) { return false; }
+// Where the days of the week only just fit, they stand without the month's name.
+bool unnamedWeek(const std::wstring& fact, int height) {
+    const int room = height - 28;
+    return fact == L"month" && room >= 2 * 26 && room < 2 * 26 + 18 + 8;
+}
+// A month of six weeks has the same place just above the height at which its days fit.
+bool unnamedSixWeeks(const std::wstring& fact, int height) {
+    const int room = height - 28;
+    return unnamedWeek(fact, height) || (fact == L"month" && room >= 7 * 26 && room < 7 * 26 + 18 + 8);
+}
+// Where the line of the memory appears, it takes the place of the chart of the processor.
+bool memoryFirst(const std::wstring& fact, int height) {
+    const int room = height - 28;
+    return fact == L"CPU line" && room >= 29 + 8 + 26 && room < 29 + 8 + 26 + 8 + 24;
+}
+
+// No size tells less than the next smaller one, in width or in height, at every size a widget snaps to. With
+// exact, the heights in between at which the view changes are compared too: sizes set without snapping.
+template <class Draw, class FactsOf>
+void nothingLost(const std::string& what, const Draw& draw, const FactsOf& factsOf, bool exact = false,
+    Allowed allowed = nothingAllowed) {
+    const auto widths = snapped(120, 480), heights = snapped(48, 480);
+    std::vector<Facts> below(widths.size());
+    int found = 0;
+    const auto at = [&](int width, int height) { return factsOf(hostRead(draw(roomOf(width, height)))); };
+    const auto keeps = [&](const Facts& facts, const Facts& smaller, int width, int height, const char* from) {
+        for (const auto& fact : smaller) {
+            if (facts.contains(fact) || allowed(fact, height)) continue;
+            if (!found++)
+                std::fprintf(stderr, "lost: %s: \"%s\" at %dx%d, shown when %s\n", what.c_str(),
+                    winrt::to_string(fact).c_str(), width, height, from);
+        }
+    };
+    for (const int height : heights) {
+        Facts left;
+        for (size_t index = 0; index < widths.size(); ++index) {
+            const auto facts = at(widths[index], height);
+            keeps(facts, left, widths[index], height, "narrower");
+            keeps(facts, below[index], widths[index], height, "lower");
+            left = facts;
+            below[index] = facts;
+        }
+    }
+    if (exact)
+        for (const int width : widths)
+            changes(48, 480, [&](int height) {
+                return std::wstring(draw(roomOf(width, height)).result().Stringify());
+            }, [&](int height) { keeps(at(width, height), at(width, height - 1), width, height, "a unit lower"); });
+    if (found) std::fprintf(stderr, "  %d facts lost in all\n", found);
+    losses += found;
+}
+// Nothing is cut off at any size, for the views that leave out parts. A button of 34 does not fit in the room of
+// the lowest widgets: it reaches into the padding below. At 125 and 175% rounding takes it one pixel past the
+// widget, which clips that pixel of the button; its words are whole.
+template <class Draw>
+void fitsEverywhere(const char* what, const Draw& draw) {
+    for (const int height : snapped(48, 480))
+        for (const int width : snapped(120, 480)) {
+            const auto room = roomOf(width, height);
+            fits(draw(room), width, height, what, 0, room.height < 34);
+        }
+    // And at both sides of every height at which the view changes, for the narrowest widgets and the usual ones.
+    for (const int width : {120, 168, 200, 280, 480})
+        changes(48, 480, [&](int height) {
+            return std::wstring(draw(roomOf(width, height)).result().Stringify());
+        }, [&](int height) {
+            for (const int side : {height - 1, height}) {
+                const auto room = roomOf(width, side);
+                fits(draw(room), width, side, what, 0, room.height < 34);
+            }
+        });
+}
+
+// The Pomodoro, water and PC status samples.
+
+pomoview::Shown pomodoro(bool resting, bool running, int finished = 0) {
+    return {resting, running, resting ? 299 : 24 * 60 + 59, resting ? 300 : 25 * 60, finished};
+}
+DriveSummary drivesOf(int count, bool full) {
+    std::vector<Drive> drives;
+    constexpr unsigned long long gigabyte = 1024ull * 1024 * 1024;
+    for (int index = 0; index < count; ++index)
+        drives.push_back({static_cast<wchar_t>(L'C' + index), 930 * gigabyte,
+            (full && index == 1 ? 40 : 512 - index) * gigabyte});
+    return summarize(drives, L'C');
+}
+const Power mains{L"ac", 100}, flat{L"battery", 12}, asking{};
+const Network online{L"internet", true}, offline{L"none", false};
+
+void checkNewSizesAsBefore() {
+    luardex::View timer;
+    auto head = timer.row();
+    head.text(L"作業", L"strong").spacer().badge(L"停止中", L"neutral");
+    timer.text(L"24:59", L"title");
+    timer.progress(1.0 / 1500);
+    timer.row().button(L"toggle", L"開始").button(L"reset", L"最初から").button(L"skip", L"次へ");
+    timer.label(L"終えた作業 3 回");
+    for (const luardex::Size room : {luardex::Size{252, 156}, luardex::Size{332, 100000}})
+        require(pomoview::draw(pomodoro(false, false, 3), room).result().Stringify() == timer.result().Stringify(),
+            "the Pomodoro at its declared size, and in its panel, as it was");
+
+    luardex::View water;
+    water.row().icon(L'\uEB42', {}, L"水").text(L"水分補給", L"strong").spacer();
+    water.progress(3.0 / 8, L"3 / 8 杯");
+    water.row().button(L"minus", L"戻す").button(L"plus", L"1 杯飲んだ");
+    water.slider(L"goal", L"目標（杯）", 8, 4, 16, 1);
+    require(waterview::draw(3, 8, {232, 168}).result().Stringify() == water.result().Stringify(),
+        "the water widget at its declared size as it was");
+
+    const std::optional<DriveSummary> drives = drivesOf(2, false);
+    luardex::View status;
+    auto disk = status.row();
+    disk.icon(L'\uEDA2').text(L"ディスク", L"strong").spacer();
+    for (const auto& row : drives->rows) {
+        status.label(row.text);
+        status.progress(row.used);
+    }
+    status.row().icon(L'\uE945').text(L"電源", L"strong").spacer().label(L"電源に接続・100%");
+    status.row().icon(L'\uE774').text(L"ネットワーク", L"strong").spacer().label(L"接続済み・従量制");
+    require(statusview::draw(drives, mains, online, {272, 180}).result().Stringify() == status.result().Stringify(),
+        "the PC status at its declared size as it was");
+}
+
+// The kind and the size of text of every part, and what the buttons say: what a new figure must not change.
+std::wstring shapeOf(const dx::ViewNode& view) {
+    std::wstring shape;
+    for (const auto* node : allOf(view)) {
+        shape += std::to_wstring(static_cast<int>(node->type)) + L"." + std::to_wstring(static_cast<int>(node->style));
+        if (node->type == dx::ViewType::button) shape += node->text;
+        shape += L" ";
+    }
+    return shape;
+}
+
+// A widget without the icon keeps its parts and the size of its figure whatever the figure is, and the water
+// widget keeps its buttons from the ninth glass to the tenth.
+void checkShapesKept() {
+    for (int width = 120; width < 228; ++width) {
+        const auto room = roomOf(width, 128);
+        std::set<std::wstring> usage, gpu;
+        for (const int share : {5, 40, 100}) {
+            usageview::Reading processor;
+            processor.take(1.0, 12, 32);
+            processor.take(share / 100.0, 12, 32);
+            usage.insert(shapeOf(hostRead(usageview::draw(processor, room, true))));
+            gpuview::Reading graphics;
+            GpuLoad load;
+            load.busiest = 100;
+            graphics.take(false, false, load, 0);
+            load.busiest = share;
+            graphics.take(false, false, load, 0);
+            gpu.insert(shapeOf(hostRead(gpuview::draw(graphics, room, true))));
+        }
+        require(usage.size() == 1, "one shape of the usage widget whatever the value");
+        require(gpu.size() == 1, "one shape of the GPU widget whatever the value");
+    }
+    for (int width = 120; width <= 480; ++width)
+        for (const int height : {64, 112, 196}) {
+            const auto room = roomOf(width, height);
+            require(shapeOf(hostRead(waterview::draw(9, 16, room))) == shapeOf(hostRead(waterview::draw(10, 16, room))),
+                "the tenth glass takes no button away");
+        }
+}
+
+// What Issue 445 found.
+void checkSizesFixed() {
+    // The clock at its declared size with two cities keeps the date, beside the time.
+    const auto two = hostRead(face(options({L"ロンドン", L"ホノルル"}), roomOf(240, 112)).view);
+    require(says(two, L"12月25日(金)") && says(two, L"ロンドン") && says(two, L"ホノルル"), "a date beside two cities");
+
+    // A month of five weeks names itself at 260x230.
+    const Date today{2026, 12, 25};
+    require(says(hostRead(calendarView(today, {}, false, roomOf(260, 230), true)), L"2026年12月"), "a month's name");
+
+    // A large usage widget gives the room to its lines, and none of them beyond what every host draws.
+    usageview::Reading usage;
+    for (int index = 0; index < 8; ++index) usage.take(0.4, 12, 32);
+    const auto large = usageview::draw(usage, roomOf(480, 480), true);
+    const auto filled = hostRead(large);
+    const auto charts = partsOf(filled, dx::ViewType::chart);
+    require(charts.size() == 2 && charts[0]->value == 160 && charts[1]->value > 48 && charts[1]->value <= 160 &&
+        heightOf(large, roomOf(480, 480)) > roomOf(480, 480).height - 48, "the usage lines fill a large widget");
+
+    // A large GPU widget shows more kinds of engine, each with its figure at the right end of its line.
+    gpuview::Reading gpu;
+    GpuLoad load;
+    load.busiest = 42;
+    for (const auto name : {L"3D", L"VideoDecode", L"Copy", L"Compute", L"VideoEncode", L"Security", L"Legacy"})
+        load.types.push_back({name, 42.0 - load.types.size()});
+    for (int index = 0; index < 8; ++index) gpu.take(false, false, load, 512.0 * 1024 * 1024);
+    const auto view = hostRead(gpuview::draw(gpu, roomOf(480, 480), true));
+    require(countOf(view, dx::ViewType::number) > 3, "more engines where the line is already at its tallest");
+    const auto room = roomOf(480, 480);
+    for (const auto& part : dx::layoutPluginView(view, room.width, hostSizes()).parts)
+        if (part.node->type == dx::ViewType::number)
+            require(part.box.right == room.width, "the figure of an engine at the right");
+
+    // A low Pomodoro, water or status widget leaves out what it cannot hold, and keeps what is used.
+    const auto pomo = pomoview::draw(pomodoro(false, true), roomOf(200, 112));
+    require(countOf(hostRead(pomo), dx::ViewType::button) >= 1 &&
+        heightOf(pomo, roomOf(200, 112)) <= roomOf(200, 112).height, "the timer's button in a low widget");
+    const auto water = waterview::draw(3, 8, roomOf(200, 112));
+    require(viewButton(hostRead(water), L"plus") && heightOf(water, roomOf(200, 112)) <= roomOf(200, 112).height,
+        "the water button in a low widget");
+    const auto status = statusview::draw(drivesOf(2, false), mains, online, roomOf(300, 128));
+    require(heightOf(status, roomOf(300, 128)) <= roomOf(300, 128).height, "the status in a low widget");
+}
+
+void checkAllSizes() {
+    const auto clockOf = [](const clockface::Options& chosen, const std::wstring& date) {
+        return [&chosen, &date](luardex::Size room) {
+            return face(chosen, room, moment(2026, 12, 25, 14, 5, 9), true, date).view;
+        };
+    };
+    int state = 0;
+    for (const bool hour24 : {true, false})
+        for (const bool seconds : {false, true})
+            for (const auto& cities : {std::vector<std::wstring>{}, {L"ロンドン"}, {L"サンフランシスコ", L"どこにもない町"}})
+                for (const auto* date : {&longDate, &englishDate}) {
+                    clockface::Options chosen;
+                    for (const auto& name : cities) chosen.cities.push_back({name, clockface::findZone(name)});
+                    chosen.hour24 = hour24;
+                    chosen.seconds = seconds;
+                    nothingLost("clock, state " + std::to_string(state), clockOf(chosen, *date),
+                        [&](const dx::ViewNode& view) { return clockFacts(view, chosen); }, state % 12 == 11);
+                    ++state;
+                }
+
+    // Months of four, five and six weeks.
+    for (const Date date : {Date{2026, 2, 15}, Date{2026, 12, 25}, Date{2026, 8, 31}})
+        for (const bool monday : {false, true})
+            nothingLost("calendar " + std::to_string(date.month) + (monday ? " from Monday" : " from Sunday"),
+                [&](luardex::Size room) { return calendarView(date, {}, monday, room, true); }, calendarFacts, true,
+                date.month == 8 ? unnamedSixWeeks : unnamedWeek);
+    nothingLost("calendar without grids",
+        [](luardex::Size room) { return calendarView({2026, 12, 25}, {}, false, room, false); }, calendarFacts, false,
+        unnamedWeek);
+
+    for (const auto share : {0.4, 1.0, -1.0})
+        for (const double total : {32.0, 1024.0, 0.0})
+            for (const bool charts : {true, false}) {
+                usageview::Reading reading;
+                for (int index = 0; index < 8; ++index)
+                    reading.take(share < 0 ? std::nullopt : std::optional<double>(share), total * 0.9, total);
+                nothingLost("usage " + std::to_string(share) + " of " + std::to_string(total) + (charts ? "" : " bars"),
+                    [&](luardex::Size room) { return usageview::draw(reading, room, charts); }, usageFacts,
+                    share == 1.0 && total == 32, memoryFirst);
+            }
+
+    for (const int engines : {0, 2, 3, 8})
+        for (const double memory : {0.0, 200000.0 * 1024 * 1024})
+            for (const bool charts : {true, false}) {
+                gpuview::Reading reading;
+                GpuLoad load;
+                load.busiest = 100;
+                for (int index = 0; index < engines; ++index)
+                    load.types.push_back({L"High Priority Compute " + std::to_wstring(index), 100.0 - index});
+                for (int index = 0; index < 8; ++index) reading.take(false, false, load, memory);
+                nothingLost("gpu with " + std::to_string(engines) + (memory > 0 ? " and memory" : "") +
+                        (charts ? "" : " bars"),
+                    [&](luardex::Size room) { return gpuview::draw(reading, room, charts); }, gpuFacts,
+                    engines == 8 && memory > 0);
+                if (engines == 8 && memory > 0)
+                    fitsEverywhere("gpu", [&](luardex::Size room) { return gpuview::draw(reading, room, charts); });
+            }
+    usageview::Reading usage;
+    for (int index = 0; index < 8; ++index) usage.take(1.0, 1020, 1024);
+    for (const bool charts : {true, false})
+        fitsEverywhere("usage", [&](luardex::Size room) { return usageview::draw(usage, room, charts); });
+
+    for (const bool resting : {false, true})
+        for (const bool running : {false, true}) {
+            const auto shown = pomodoro(resting, running, running ? 12345 : 0);
+            const auto draw = [&](luardex::Size room) { return pomoview::draw(shown, room); };
+            nothingLost("pomodoro", draw, pomodoroFacts, running);
+            if (!resting) fitsEverywhere("pomodoro", draw);
+        }
+    for (const auto& [count, goal] : {std::pair{0, 8}, std::pair{3, 8}, std::pair{8, 8}, std::pair{99, 16}}) {
+        const auto draw = [count, goal](luardex::Size room) { return waterview::draw(count, goal, room); };
+        nothingLost("water " + std::to_string(count), draw, waterFacts, count == 8);
+        if (count == 3 || count == 99) fitsEverywhere("water", draw);
+    }
+    const std::vector<std::optional<DriveSummary>> disks{std::nullopt, DriveSummary{}, drivesOf(1, false),
+        drivesOf(2, false), drivesOf(2, true), drivesOf(4, false), drivesOf(4, true)};
+    int disk = 0;
+    for (const auto& drives : disks) {
+        for (const auto& [power, network] : {std::pair{mains, online}, std::pair{flat, offline},
+                std::pair{asking, Network{}}, std::pair{Power{L"unknown", {}}, Network{L"local", false}}}) {
+            const auto draw = [&](luardex::Size room) { return statusview::draw(drives, power, network, room); };
+            nothingLost("status with drives " + std::to_string(disk), draw, statusFacts, disk == 4);
+            // Nothing read, two drives, and the warning with and without more drives; on mains and on a low battery.
+            if ((disk == 1 || disk == 3 || disk == 4 || disk == 6) && (power == mains || power == flat))
+                fitsEverywhere("status", draw);
+        }
+        ++disk;
+    }
+    if (losses) {
+        std::fprintf(stderr, "failed: a larger widget tells less, %d times\n", losses);
+        std::exit(1);
+    }
+}
+
 void checkNextDay() {
     const auto next = [](std::wstring_view name, SYSTEMTIME utc) {
         const auto there = zone(name);
@@ -960,8 +1439,17 @@ void checkAlarm() {
 }
 }
 
-int main() {
+// "sizes" runs only what takes every size a widget can be given.
+int main(int count, char** arguments) {
     winrt::init_apartment();
+    if (count > 1 && std::strcmp(arguments[1], "sizes") == 0) {
+        checkAllSizes();
+        winrt::uninit_apartment();
+        return 0;
+    }
+    checkNewSizesAsBefore();
+    checkShapesKept();
+    checkSizesFixed();
     checkClockAsBefore();
     checkClockDateAsBefore();
     checkCityOffsets();

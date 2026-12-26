@@ -5,10 +5,9 @@
 #include "luardex_plugin.h"
 #include "luardex_refresher.h"
 #include "pomodoro.h"
+#include "view.h"
 
 namespace {
-std::wstring two(long long value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
-
 // Rounded up, so that "0" appears only when the phase is over.
 long long seconds(Pomodoro::Span span) { return (span.count() + 999) / 1000; }
 }
@@ -34,21 +33,11 @@ int main() {
     const auto settle = [&] {
         if (timer.advance(Pomodoro::Clock::now())) schedule();
     };
-    const auto draw = [&] {
+    // The panel has room for all of it.
+    const auto draw = [&](luardex::Size room) {
         settle();
-        const auto left = seconds(timer.left(Pomodoro::Clock::now()));
-        const auto total = seconds(timer.length());
-        luardex::View view;
-        auto head = view.row();
-        head.text(timer.resting() ? L"休憩" : L"作業", L"strong").spacer()
-            .badge(timer.running() ? L"実行中" : L"停止中", timer.running() ? L"accent" : L"neutral");
-        view.text(two(left / 60) + L":" + two(left % 60), L"title");
-        view.progress(total > 0 && left <= total ? static_cast<double>(total - left) / total : 0);
-        auto buttons = view.row();
-        buttons.button(L"toggle", timer.running() ? L"一時停止" : L"開始").button(L"reset", L"最初から")
-            .button(L"skip", L"次へ");
-        view.label(L"終えた作業 " + std::to_wstring(timer.finished()) + L" 回");
-        return view;
+        return pomoview::draw({timer.resting(), timer.running(), seconds(timer.left(Pomodoro::Clock::now())),
+            seconds(timer.length()), timer.finished()}, room);
     };
 
     luardex::Plugin plugin;
@@ -61,8 +50,10 @@ int main() {
         items.panelButton(L"open", label, L"timer");
         return items;
     };
-    plugin.panel = [&](std::wstring_view) { return draw(); };
-    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) { return draw(); };
+    plugin.panel = [&](std::wstring_view) { return draw({332, 100000}); };
+    plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
+        return draw(luardex::widgetSize().value_or(luardex::Size{252, 156}));
+    };
     plugin.panelState = [&](std::wstring_view, bool open) {
         panel = open;
         schedule();
