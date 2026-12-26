@@ -162,6 +162,8 @@ CTest の `plugin-authoring` が、本体の作るイベントをこの型で読
 
 `Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
 
+`run()` は戻るときに、自分で行った WinRT の初期化を解きます。`run()` の後で WinRT を使う場合（終了時の保存で `JsonObject` を使うなど）や、WinRT のオブジェクトを `run()` の後まで持つ場合は、`main()` の最初で `winrt::init_apartment()` を呼び、それらを片付けた後に `winrt::uninit_apartment()` を呼びます。公式サンプル `notes` の `kept::Apartment` が例です。
+
 ### 展開パネル
 
 `contributes` に `panel` を加え、ボタンを `panelButton` で作ります。次のコールバックは任意で、指定しなければ何も起きません。全部品を使う例は [sdk/templates/cpp-panel](../sdk/templates/cpp-panel/README.md) です。manifest の `requires` に `panel` と `native-ui` を書いてください。`smoke` はパネルを 1 回描画して検査します。
@@ -335,7 +337,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ### 公式サンプル
 
-時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索の 8 つは、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub の 13 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
 
 ## 配布物
 
