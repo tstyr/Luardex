@@ -18,6 +18,14 @@ struct PluginEventKind {
 };
 std::span<const PluginEventKind> pluginEventKinds();
 
+// What Config::pluginStops holds: a permission of one plugin whose information the user stopped.
+std::wstring pluginStopKey(std::wstring_view plugin,std::wstring_view permission);
+// The permissions of this plugin among them.
+std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstring>& stops,std::wstring_view plugin);
+// What a permission hands to a plugin, as a name and, for under it, the details.
+struct PluginPermissionText { std::wstring name,detail; };
+PluginPermissionText describePluginPermission(std::wstring_view permission);
+
 // A desktop widget a manifest declares. The size is what it starts out with, in DIP.
 struct PluginWidget {
     std::wstring id,name;
@@ -44,6 +52,7 @@ struct PluginManifest {
     std::optional<PluginSettings> settings;
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
     std::vector<PluginQuickActionDeclaration> quickActions;
+    std::wstring preview;                  // "preview" as JSON text, not yet checked (parsePluginPreview).
     // Only quick actions are offered, so nothing has to run until one is used.
     bool onDemand() const { return !quickActions.empty()&&!offers(L"topbar")&&!offers(L"search")&&widgets.empty(); }
     const PluginWidget* widget(std::wstring_view id) const;

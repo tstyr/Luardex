@@ -528,6 +528,11 @@ if(BUILD_TESTING)
   set(LUARDEX_TOOL OFF)
   if(TARGET LuardexPluginTool)
     set(LUARDEX_TOOL LuardexPluginTool)
+    # The application leaves a wrong preview out without a word, so the tool is what has to say it.
+    add_test(NAME plugin-tool-preview COMMAND ${CMAKE_COMMAND} "-DTOOL=$<TARGET_FILE:LuardexPluginTool>"
+      "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPreview/$<CONFIG>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/PluginPreviewTool.cmake")
+    set_tests_properties(plugin-tool-preview PROPERTIES TIMEOUT 60)
   endif()
   include(sdk/cmake/LuardexPlugin.cmake)
   luardex_add_plugin(LuardexTopbarPlugin DIRECTORY sdk/templates/cpp-topbar SCRIPT test.json DESTINATION OFF
