@@ -40,7 +40,11 @@ function Test-Case([string]$Name, [string[]]$Files = $required, [scriptblock]$Ed
     if (![object]::Equals($actual, $version)) { throw "Wrong version returned for $Name" }
 }
 
+# CTest can pass PowerShell 7's module path to Windows PowerShell. Use this shell's own
+# Get-FileHash, as in tests/Plugin-Author.ps1, and leave the caller's environment intact.
+$originalModules = $env:PSModulePath
 try {
+    $env:PSModulePath = Join-Path $PSHOME 'Modules'
     Test-Case 'minimum' -Accept
     Test-Case 'sdk' -Files ($required + $sdk) -Accept
     Test-Case 'report' -Files ($required + $report) -Accept
@@ -60,5 +64,6 @@ try {
     Test-Case 'wrong digest' -EditBill { $args[0].components[0].hashes[0].content = '0' * 64 }
     'Distribution inventory checks passed.'
 } finally {
+    $env:PSModulePath = $originalModules
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
