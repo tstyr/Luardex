@@ -1,6 +1,7 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/widget_idle.h"
+#include <array>
 
 namespace dx {
 namespace {
@@ -126,8 +127,10 @@ void PluginManager::setStops(std::vector<std::wstring> stops) {
         // What is in the search box now was there while these were stopped. A plugin that is busy would otherwise
         // be asked about it when one is stopped and allowed again before it looks.
         const auto query=pluginStopKey({},L"launcher:query");
-        for(const auto& stop:stops_)if(stop.ends_with(query))
-            queryStopped_[stop.substr(0,stop.size()-query.size())]=searchGeneration_;
+        for(const auto& stop:stops_){
+            if(stop.ends_with(query))queryStopped_[stop.substr(0,stop.size()-query.size())]=searchGeneration_;
+            if(std::find(stops.begin(),stops.end(),stop)==stops.end())++allowedAgain_[stop];
+        }
         stops_=std::move(stops);
         eventsDirty_=true; // Wakes the owners, each of which reads its own again.
     }
@@ -778,6 +781,8 @@ void PluginManager::run() {
                         ULONGLONG networkSent=0,appsSent=0;
                         std::optional<PluginWeather> previousWeather;
                         ULONGLONG weatherSent=0;
+                        // How often each kind had been allowed again when it was last looked at, in the order below.
+                        std::array<uint64_t,8> allowedSeen{};
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -808,6 +813,24 @@ void PluginManager::run() {
                                 recounted=listening&&next!=told;
                                 told=next;
                                 if(listening)listening->follow(told);
+                                // Allowed again since the last pass, also when the stop was never seen here: what
+                                // was sent before is forgotten, and what is there now goes once, changed or not.
+                                size_t kind=0;
+                                const auto again=[&](const wchar_t* permission,auto& previous){
+                                    const auto found=allowedAgain_.find(pluginStopKey(manifest.id,permission));
+                                    const auto count=found==allowedAgain_.end()?0:found->second;
+                                    if(std::exchange(allowedSeen[kind++],count)!=count)previous.reset();
+                                };
+                                if(!allowedAgain_.empty()){
+                                    again(L"events:theme",previousTheme);
+                                    again(L"events:media",previousMedia);
+                                    again(L"events:window",previousApp);
+                                    again(L"events:power",previousPower);
+                                    again(L"events:display",previousDisplay);
+                                    again(L"events:network",previousNetwork);
+                                    again(L"events:apps",previousApps);
+                                    again(L"events:weather",previousWeather);
+                                }
                                 if(told.theme)theme=theme_;
                                 if(told.media)media=media_;
                                 if(told.window)app=foreground_;

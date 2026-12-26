@@ -2000,6 +2000,38 @@ void checkStops(const fs::path& testPlugin, const fs::path& root) {
         require(count(ids[i], kinds[i].line(4)) == 1 && eventually([&] { return count(ids[i], kinds[i].line(5)) == 1; }),
             "stops: what was held arrived once, and what follows");
 
+    // Stopped and allowed again with nothing new in between: the plugin is told what is there now, once. It had
+    // the same value before the stop, so this is not one that a change would bring.
+    const auto resent = [&](const std::vector<std::ptrdiff_t>& had, const std::string& what) {
+        const auto missing = [&](bool say) { // Each kind that did not come, not only the first.
+            bool any = false;
+            for (size_t i = 0; i < ids.size(); ++i) {
+                if (count(ids[i], kinds[i].line(5)) > had[i * kinds.size() + i]) continue;
+                if (say) std::printf("%ls was not told again\n", std::wstring(kinds[i].permission).c_str());
+                any = true;
+            }
+            return any;
+        };
+        if (!eventually([&] { return !missing(false); })) missing(true);
+        require(!missing(false), what + ": the value that is there arrives again");
+        const auto now = seen(5);
+        for (size_t i = 0; i < ids.size(); ++i)
+            for (size_t j = 0; j < kinds.size(); ++j)
+                require(now[i * kinds.size() + j] == had[i * kinds.size() + j] + (i == j ? 1 : 0),
+                    what + ": once, and only what was stopped");
+    };
+    auto had5 = seen(5);
+    auto noticed = changes.load();
+    manager.setStops(stops);
+    require(eventually([&] { return changes.load() >= noticed + static_cast<int>(ids.size()); }),
+        "stops: each has taken the stop");
+    manager.setStops({});
+    resent(had5, "stops: allowed again with nothing new");
+    had5 = seen(5);
+    manager.setStops(stops); // Undone before a busy plugin would have looked.
+    manager.setStops({});
+    resent(had5, "stops: stopped and allowed at once");
+
     // Stopped while running: the next change stays here.
     manager.setStops(stops);
     std::vector<std::ptrdiff_t> had;
@@ -2034,6 +2066,25 @@ void checkStops(const fs::path& testPlugin, const fs::path& root) {
     manager.setForeground(L"second.exe");
     require(eventually([&] { return count(sole, L"app second.exe") == 1; }), "stops: told what is in front now");
     require(count(sole, L"app secret.exe") == 0, "stops: what was in front while stopped is not told");
+    // With no other listener the values are dropped, and the application reads them anew: the same ones are told.
+    const auto give = [&] {
+        manager.setForeground(L"second.exe");
+        manager.setNetwork({L"local", true});
+        manager.setApps({L"same.exe"});
+    };
+    give();
+    require(eventually([&] { return count(sole, L"net local") == 1 && count(sole, L"programs same.exe;") == 1; }),
+        "stops: the only listener has its values");
+    manager.setStops({pluginStopKey(sole, L"events:window"), pluginStopKey(sole, L"events:network"),
+        pluginStopKey(sole, L"events:apps")});
+    require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
+        "stops: stopped once more");
+    manager.setStops({});
+    require(eventually([&] { return manager.wantsForeground() && manager.needsNetwork() && manager.needsApps(); }),
+        "stops: a reading is asked for again");
+    give();
+    require(eventually([&] { return count(sole, L"app second.exe") == 2 && count(sole, L"net local") == 2 &&
+        count(sole, L"programs same.exe;") == 2; }), "stops: the same values are told again after a stop");
     manager.setEnabled({});
 }
 // What a plugin gets of the forecast the application holds.
