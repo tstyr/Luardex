@@ -1,4 +1,5 @@
 #include "app/dock/dock_space.h"
+#include "app/display_area.h"
 
 #include <cstdio>
 
@@ -142,6 +143,33 @@ void checkPreviewInteraction() {
     require(!dockPreviewAhead({}, icon, {-470, 800}), "a missing preview is never ahead");
 }
 
+void checkDisplayChange() {
+    const RECT primary{0, 0, 2560, 1600}, work{0, 81, 2560, 1528};
+    MONITORINFO screen{sizeof(screen), primary, work, MONITORINFOF_PRIMARY};
+    // The new monitor can be smaller, so checking that the work area fits in the old one is not sufficient.
+    updateWorkArea(screen, {sizeof(screen), {0, 0, 1920, 1080}, {0, 54, 1920, 1032}, MONITORINFOF_PRIMARY});
+    updateWorkArea(screen, {sizeof(screen), primary, {}, MONITORINFOF_PRIMARY});
+    updateWorkArea(screen, {sizeof(screen), primary, {-1, 0, 2560, 1600}, MONITORINFOF_PRIMARY});
+    require(EqualRect(&screen.rcWork, &work), "a partial or mismatched reading keeps the last work area");
+    require(dockBottomEdge(screen.rcMonitor, screen.rcWork, false, std::nullopt) == 1528,
+        "a failed refresh cannot send the Dock above the monitor");
+    const RECT next{0, 81, 2560, 1430};
+    updateWorkArea(screen, {sizeof(screen), primary, next, MONITORINFOF_PRIMARY});
+    require(EqualRect(&screen.rcWork, &next), "an AppBar change on the same display is applied immediately");
+    const auto same = primaryFallback(screen, {2560, 1600}, {});
+    require(EqualRect(&same.rcWork, &next), "a missing system work area keeps a matching reading");
+    const auto resized = primaryFallback(screen, {1920, 1080}, work);
+    require(EqualRect(&resized.rcMonitor, &resized.rcWork) && resized.rcMonitor.bottom == 1080,
+        "a stale work area cannot extend beyond a resized primary display");
+    const auto startup = primaryFallback({}, {2560, 1600}, work);
+    require(EqualRect(&startup.rcMonitor, &primary) && EqualRect(&startup.rcWork, &work),
+        "the initial fallback respects the taskbar before the first monitor reading");
+    MONITORINFO secondary{sizeof(secondary), {-1920, -1200, 0, -120}, {-1920, -1200, 0, -120}};
+    const RECT above{-1920, -1200, 0, -180};
+    updateWorkArea(secondary, {sizeof(secondary), secondary.rcMonitor, above});
+    require(EqualRect(&secondary.rcWork, &above), "negative work-area coordinates are valid");
+}
+
 void checkGeometry() {
     const RECT monitor{0, 0, 2560, 1600}, work{0, 81, 2560, 1528};
     require(dockBottomEdge(monitor, work, true, std::nullopt) == 1600, "hidden taskbar: the Dock stands on the screen");
@@ -214,6 +242,7 @@ int main() {
     checkStates();
     checkWishes();
     checkSettling();
+    checkDisplayChange();
     checkGeometry();
     checkPreviewInteraction();
     checkPreviewLayout();

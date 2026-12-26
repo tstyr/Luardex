@@ -916,10 +916,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
         if(hwnd==bar&&!exiting){
-            // A work-area change, often our own reservation, needs no new material. The monitor rectangle
-            // is left to display(), which compares it with the previous one.
+            // A work-area change, often our own reservation, needs no new material. layoutDock() reads
+            // the work area once the reservations have been adjusted.
             if(msg!=WM_SETTINGCHANGE||w!=SPI_SETWORKAREA)material();
-            else if(MONITORINFO latest{sizeof(latest)};GetMonitorInfoW(monitor,&latest))screen.rcWork=latest.rcWork;
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();

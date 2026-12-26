@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/display_area.h"
 
 namespace dx {
 namespace {
@@ -134,10 +135,11 @@ void App::refreshWindows() {
 }
 void App::layoutDock() {
     if(!dock)return;
+    // The Shell may still be changing the work area. Position the Dock and poll its edge from the
+    // same last good reading, even when the monitor handle has just become invalid.
     MONITORINFO displayInfo{sizeof(displayInfo)};
-    GetMonitorInfoW(monitor,&displayInfo);
-    const int bottom=dockBottomEdge(screen.rcMonitor,displayInfo.rcWork,shellHidden,
-        dockRegistered?std::optional<LONG>(dockReserved.bottom):std::nullopt)-p(dockMargin);
+    if(GetMonitorInfoW(monitor,&displayInfo))updateWorkArea(screen,displayInfo);
+    const int bottom=dockEdge()-p(dockMargin);
     const int count=std::max(1,static_cast<int>(dockChildren.size()));
     const int slot=std::clamp((width(screen.rcMonitor)-p(42))/count,p(25),p(58));
     const int w=2*p(11)+slot*count,h=p(dockHeight),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
