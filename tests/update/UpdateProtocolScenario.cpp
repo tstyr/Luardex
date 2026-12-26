@@ -2,6 +2,7 @@
 #include "test_support.h"
 #include "update/package_path.h"
 #include "update/policy.h"
+#include "update/release.h"
 #include "update/trusted_keys.h"
 #include <winrt/base.h>
 #include <fstream>
@@ -32,6 +33,23 @@ void versions() {
              L"1.0.0+", L"1.0.0-a_b", L"a.b.c", L" 1.0.0"})
         CHECK(!parseVersion(bad));
     CHECK(parseVersion(L"v1.2.3-rc.1+x")->text() == L"1.2.3-rc.1");
+    const Version large{1, 0, 0, {L"100000000000000000000000000000"}};
+    const Version smaller{1, 0, 0, {L"99999999999999999999999999999"}};
+    const Version padded{1, 0, 0, {L"000" + smaller.prerelease.front()}};
+    CHECK(compareVersions(large, smaller) > 0);
+    CHECK(compareVersions(smaller, padded) == 0);
+}
+void releaseTags() {
+    const auto body = "1.0.0-" + std::string(122, 'a');
+    const auto read = [](const std::string& field) {
+        return parseReleases(R"([{"tag_name":)" + field + "}]");
+    };
+    const auto exact = read("\"v" + body + "\"");
+    CHECK(exact && exact->size() == 1 && exact->front().version.text() == test::widen(body));
+    const auto longTag = read("\"v" + body + "a\"");
+    CHECK(longTag && longTag->empty());
+    const auto wrongType = read("128");
+    CHECK(wrongType && wrongType->empty());
 }
 void paths() {
     for (const auto* good : {L"Luardex.exe", L"data/a.json", L"a/b/c/d.txt"}) CHECK(safePackagePath(good));
@@ -321,6 +339,7 @@ int wmain(int argc, wchar_t** argv) {
     if (argc != 2) return 2;
     winrt::init_apartment();
     versions();
+    releaseTags();
     paths();
     forms();
     Fixture fixture;
