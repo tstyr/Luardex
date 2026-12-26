@@ -58,6 +58,11 @@ PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,
     return notice;
 }
 
+PluginPageRefresh pluginPageRefresh(bool gallery,bool box,bool focused,bool typed,bool composing) {
+    if(gallery&&box)return composing?PluginPageRefresh::status:PluginPageRefresh::around;
+    return box&&focused&&typed?PluginPageRefresh::wait:PluginPageRefresh::rebuild;
+}
+
 std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view error) {
     const wchar_t* next=L"もう一度実行してください。";
     switch(failure){

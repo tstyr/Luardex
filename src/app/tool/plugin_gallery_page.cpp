@@ -17,6 +17,20 @@ void App::clearGalleryProgress() {
         }
 }
 
+// Written into the lines that are there, so that nothing moves; empty when there is nothing to say any more.
+void App::showGalleryNotice() {
+    if(!settingsBody.window)return;
+    const auto notice=pluginGalleryNotice(gallery.list,gallery.fetch.loading());
+    const auto show=[&](int id,const std::wstring& value){
+        const auto text=GetDlgItem(settingsBody.window,setting+id);
+        if(!text||windowText(text)==value)return;
+        SetWindowTextW(text,value.c_str());
+        InvalidateRect(text,nullptr,TRUE);
+    };
+    show(galleryStatus,notice.title);
+    show(galleryStatusHint,notice.next);
+}
+
 void App::requestGalleryList(PluginGalleryFetch::List wanted) {
     if(exiting||!(wanted==PluginGalleryFetch::List::server?galleryOffered():galleryAvailable()))return;
     gallery.fetch.want(wanted);
@@ -140,7 +154,7 @@ bool App::handlePluginGallery(int id) {
     }
     if(id==galleryReload){
         requestGalleryList(PluginGalleryFetch::List::server);
-        buildTool();
+        rebuildPluginPage();
         keepPluginFocus(pluginViewGallery);
         return true;
     }
@@ -148,7 +162,7 @@ bool App::handlePluginGallery(int id) {
         if(const auto control=GetDlgItem(settingsBody.window,setting+galleryQueryField))
             gallery.query=windowText(control);
         gallery.page=0;
-        buildTool();
+        rebuildPluginPage();
         return true;
     }
     if(id==galleryCategoryChoice){
@@ -166,7 +180,9 @@ bool App::handlePluginGallery(int id) {
         gallery.query.clear();
         gallery.category.clear();
         gallery.page=0;
-        buildTool();
+        // The box is kept through the rebuild, so it is emptied here.
+        if(const auto control=GetDlgItem(settingsBody.window,setting+galleryQueryField))SetWindowTextW(control,L"");
+        rebuildPluginPage();
         keepPluginFocus(galleryQueryField);
         return true;
     }
@@ -175,7 +191,7 @@ bool App::handlePluginGallery(int id) {
         else if(gallery.page)--gallery.page;
         gallery.detail.clear();
         settingsBody.scroll=0;
-        buildTool();
+        rebuildPluginPage();
         // At the first or last page the button that was pressed is gone.
         keepPluginFocus(id==galleryNext?galleryPrevious:galleryNext);
         return true;
@@ -191,14 +207,14 @@ bool App::handlePluginGallery(int id) {
     };
     if(const auto target=row(galleryOpen,gallery.rows);!target.empty()){
         gallery.detail=gallery.detail==target?std::wstring{}:target;
-        buildTool();
+        rebuildPluginPage();
         return true;
     }
     auto target=row(galleryGet,gallery.rows);
     if(target.empty())target=row(pluginUpdate,pluginRows);
     if(target.empty())return false;
     if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version);
-    else buildTool(); // It changed since the page was built.
+    else rebuildPluginPage(); // It changed since the page was built.
     keepPluginFocus(id>=pluginUpdate?pluginToggle+(id-pluginUpdate):galleryOpen+(id-galleryGet));
     return true;
 }

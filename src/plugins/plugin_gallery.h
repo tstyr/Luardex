@@ -92,6 +92,16 @@ std::wstring pluginBusyText(const PluginGalleryFetch& fetch);
 // being done.
 std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note);
 
+// How the shown page takes a change that comes by itself: a new list, a fetched package or changed files.
+enum class PluginPageRefresh {
+    rebuild, // All of it.
+    around,  // All but the search box of the gallery: its text, selection and composition stay.
+    status,  // Only the line about the list: an input method composes, and new rows above the box would move it.
+    wait,    // Nothing yet.
+};
+// box: the page has a box that is typed into. typed: it holds words that are not applied yet.
+PluginPageRefresh pluginPageRefresh(bool gallery,bool box,bool focused,bool typed,bool composing);
+
 // What the plugin page remembers while it is open.
 struct PluginGalleryState {
     bool shown{};                     // The gallery, not the installed plugins.

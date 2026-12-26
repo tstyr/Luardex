@@ -38,6 +38,7 @@ struct App::SettingsPageBuilder {
     App& app;
     const HWND body=app.settingsBody.window;
     using Kind=SettingsColumns;
+    HWND kept{}; // The search box of the gallery, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
         const std::wstring value(text);
@@ -110,6 +111,11 @@ struct App::SettingsPageBuilder {
     }
 
     HWND edit(const std::wstring& value,int id) {
+        // The kept box stays as it is: only its place in the reading order is made again.
+        if(kept&&id==galleryQueryField){
+            SetWindowPos(kept,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            return kept;
+        }
         return app.child(body,L"EDIT",value.c_str(),setting+id,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     }
 
@@ -551,7 +557,12 @@ struct App::SettingsPageBuilder {
             const auto first=label(doing,SettingsText::body,setting+galleryProgress);
             add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
         }
-        if(!notice.title.empty())text(notice.title,notice.next,setting+galleryStatus);
+        // Both lines can be written again in place (showGalleryNotice).
+        if(!notice.title.empty()){
+            std::vector<HWND> lines{label(notice.title,SettingsText::body,setting+galleryStatus)};
+            if(!notice.next.empty())lines.push_back(label(notice.next,SettingsText::note,setting+galleryStatusHint));
+            add(Kind::text,std::move(lines));
+        }
         if(notice.folder)command(L"ログと設定の保存先",L"フォルダーを開く",29);
         const auto* published=view.list&&view.list->index?&*view.list->index:nullptr;
         if(!loading&&(notice.reload||published))command(L"プラグインの一覧",L"再読み込み",galleryReload);
@@ -825,6 +836,39 @@ void App::buildSettings() {
     case debugPage:builder.debug();break;
     }
     layoutSettings();
+}
+
+// The gallery made again around its search box, which is not touched: a list can arrive while words are typed or
+// composed in it, and the user may have left the box without searching.
+void App::rebuildPluginPage() {
+    const HWND box=gallery.shown&&page==pluginsPage&&settingsBody.window?
+        GetDlgItem(settingsBody.window,setting+galleryQueryField):nullptr;
+    if(!box||toolType!=Tool::settings||toolClosing){buildTool();return;}
+    closeSettingChoices(true);
+    const HWND focused=GetFocus();
+    const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
+    settingsBuilding=IsWindowVisible(tool);
+    for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
+        const HWND next=GetWindow(child,GW_HWNDNEXT);
+        if(child!=box)DestroyWindow(child);
+        child=next;
+    }
+    settingsBody.motion={};
+    settingsRows.clear();pluginFilterEdit=nullptr;
+    pluginPageStale=false;
+    SettingsPageBuilder builder{*this};
+    builder.kept=box;
+    builder.plugins();
+    if(pluginFilterEdit!=box)DestroyWindow(box); // The list is gone, and its box with it.
+    layoutSettings();
+    settingsBuilding=false;
+    RedrawWindow(settingsBody.window,nullptr,nullptr,
+        RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    if(!focusId||(focused==box&&pluginFilterEdit==box))return;
+    if(const auto control=GetDlgItem(settingsBody.window,focusId)){
+        SetFocus(control);
+        ensureSettingVisible(control);
+    }else SetFocus(tool); // As after a rebuild of the window; the caller may choose a neighbour.
 }
 
 void App::layoutSettings() {

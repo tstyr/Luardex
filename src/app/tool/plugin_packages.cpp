@@ -107,7 +107,7 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
         gallery.fetch.getDone();
         startGalleryList();
     }
-    buildTool(); // Without the buttons that start another.
+    rebuildPluginPage(); // Without the buttons that start another.
 }
 bool App::packageWorkBusy() {
     if(!packageWork.busy())return false;
@@ -122,8 +122,8 @@ void App::pluginFilesChanged() {
     pluginPageStale=true;
     refreshPluginPage();
 }
-// The page stayed in use while the files changed, so the new list waits for an open editor and for a filter
-// that is being typed: both would be lost.
+// The page stayed in use while the files changed, so the new list waits for an open editor. The search box of the
+// gallery is kept through it; the filter of the installed plugins waits while words are typed in it.
 void App::refreshPluginPage() {
     if(!pluginPageStale||exiting)return;
     if(!settingsOpen()||page!=pluginsPage){ // Built afresh when it is opened.
@@ -132,8 +132,13 @@ void App::refreshPluginPage() {
     }
     if(!pluginEditId.empty()||settingsChoicePopup.window)return;
     const auto& applied=gallery.shown?gallery.query:pluginFilter;
-    if(pluginFilterEdit&&GetFocus()==pluginFilterEdit&&windowText(pluginFilterEdit)!=applied)return;
-    if(rebuildSettingsPage())pluginPageStale=false;
+    const HWND box=pluginFilterEdit;
+    const auto how=pluginPageRefresh(gallery.shown,box!=nullptr,box&&GetFocus()==box,
+        box&&windowText(box)!=applied,box&&composingLauncherText(box));
+    if(how==PluginPageRefresh::status)showGalleryNotice(); // Still stale: the tick comes back to it.
+    else if(how==PluginPageRefresh::around){
+        if(!GetCapture())rebuildPluginPage();
+    }else if(how==PluginPageRefresh::rebuild&&rebuildSettingsPage())pluginPageStale=false;
 }
 
 void App::addPluginPackage() {

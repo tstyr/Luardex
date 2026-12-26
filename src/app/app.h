@@ -437,6 +437,8 @@ private:
     bool handlePluginGallery(int id);
     void pluginFilesChanged();
     void refreshPluginPage();
+    void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
+    void showGalleryNotice(); // Only what the page says about the list.
     bool pluginPageStale{}; // The plugin page still lists the files from before.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);

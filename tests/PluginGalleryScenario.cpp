@@ -179,6 +179,23 @@ void paging() {
     CHECK(pluginPermissionSummary({L"events:theme",L"events:media"})==L"テーマの変更、再生中のメディア");
 }
 
+// A list can arrive while the user is in the search box, or has left words in it.
+void refresh() {
+    using Refresh=PluginPageRefresh;
+    // The gallery keeps its box, with the keyboard or without it, whether or not the words are applied.
+    for(const bool focused:{false,true})for(const bool typed:{false,true})
+        CHECK(pluginPageRefresh(true,true,focused,typed,false)==Refresh::around);
+    // Words that are being composed are not in the text of the box yet.
+    CHECK(pluginPageRefresh(true,true,true,false,true)==Refresh::status);
+    CHECK(pluginPageRefresh(true,true,true,true,true)==Refresh::status);
+    // A page without a list has no box to keep.
+    CHECK(pluginPageRefresh(true,false,false,false,false)==Refresh::rebuild);
+    // The filter of the installed plugins: it waits only for words that are typed in it and not applied.
+    CHECK(pluginPageRefresh(false,true,true,true,false)==Refresh::wait);
+    CHECK(pluginPageRefresh(false,true,false,true,false)==Refresh::rebuild);
+    CHECK(pluginPageRefresh(false,true,true,false,false)==Refresh::rebuild);
+}
+
 void order() {
     using List=PluginGalleryFetch::List;
     PluginGalleryFetch fetch;
@@ -346,6 +363,7 @@ int wmain(int count,wchar_t** arguments) {
     notices();
     rows();
     paging();
+    refresh();
     order();
     sizes(work);
     standIn(work);

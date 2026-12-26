@@ -331,7 +331,7 @@ void App::selectSettingChoice(int optionIndex) {
         gallery.category=value.value>0&&static_cast<size_t>(value.value)<=categories.size()?
             std::wstring(categories[static_cast<size_t>(value.value)-1]):std::wstring{};
         gallery.page=0;
-        buildTool();
+        rebuildPluginPage();
         return;
     }
     default:return;
