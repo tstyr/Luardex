@@ -907,6 +907,7 @@ void PluginManager::run() {
                                 std::shared_ptr<const ViewNode> view;
                                 uint64_t delivered{},reflected{};
                                 ULONGLONG rendered{}; // The turn its last drawing took (widgetTurn).
+                                ULONGLONG drawn{}; // When it was last drawn.
                                 bool stale{true};
                                 ULONGLONG used{}; // When the user last did something that changes what it shows.
                                 ULONGLONG soon{}; // Until when it may be drawn before its turn.
@@ -992,8 +993,8 @@ void PluginManager::run() {
                                 bool sliderWaiting=false,saving=false;
                                 // When a widget that is to be drawn again is due, seen at a time.
                                 const auto redrawAt=[&](const ShownWidget& widget,ULONGLONG at)->ULONGLONG{
-                                    return widgetDue(saving,at,widget.rendered,widget.used,widget.soon,widgetRenderMs,
-                                        limits_.widgetSavingMs);
+                                    return widgetDue(saving,at,widget.rendered,widget.drawn,widget.used,widget.soon,
+                                        widgetRenderMs,limits_.widgetSavingMs);
                                 };
                                 if(manifest.offers(L"panel")){
                                     std::optional<PanelRequest> wanted;
@@ -1107,6 +1108,7 @@ void PluginManager::run() {
                                     for(auto& widget:widgets){
                                         if(!widget.stale||now<redrawAt(widget,now))continue;
                                         widget.rendered=widgetTurn(now,widget.rendered,widgetRenderMs);
+                                        widget.drawn=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
                                         auto view=process.renderWidget(widget.id,widget.values,widget.room);

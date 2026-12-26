@@ -1,5 +1,6 @@
 #pragma once
 #include <windows.h>
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -64,11 +65,14 @@ constexpr DWORD widgetRedrawMs(bool saving,ULONGLONG now,ULONGLONG used,DWORD no
 // may be drawn before its turn: the host draws the art of a new track at once, so what the plugin writes beside it,
 // its title above all, is not to trail it by the interval. soon is until when that is so, counted from the change of
 // the track. Two turns at most are taken ahead, as a player may report a change in two steps. Never while Windows
-// saves battery.
-constexpr ULONGLONG widgetDue(bool saving,ULONGLONG now,ULONGLONG rendered,ULONGLONG used,ULONGLONG soon,DWORD normal,
-    DWORD saved) {
+// saves battery. What was taken ahead is given back a little at a time: the next drawing waits for its turn, but no
+// longer than the spacing and half the usual one after drawn, when the widget was last drawn, so that what it shows
+// does not stand still until the turns have caught up.
+constexpr ULONGLONG widgetDue(bool saving,ULONGLONG now,ULONGLONG rendered,ULONGLONG drawn,ULONGLONG used,
+    ULONGLONG soon,DWORD normal,DWORD saved) {
     if(!rendered||(!saving&&now<soon&&rendered<now+normal))return 0;
-    return rendered+widgetRedrawMs(saving,now,used,normal,saved);
+    const DWORD spacing=widgetRedrawMs(saving,now,used,normal,saved);
+    return std::min(rendered+spacing,drawn+spacing+normal/2);
 }
 // The turn that a drawing made now takes. One made before its time takes the next one, which puts off what follows,
 // so that over time a widget is drawn no more often.

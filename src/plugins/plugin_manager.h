@@ -144,7 +144,8 @@ public:
     uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
     // The widgets on screen now, at most pluginWidgetsShown; pass none of those that are covered or the
     // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used. One
-    // that shows the art of the track may, when setMedia names another one, be drawn up to two turns ahead.
+    // that shows the art of the track may, when setMedia names another one, be drawn up to two turns ahead, which it
+    // gives back afterwards at one and a half times the usual spacing (widgetDue).
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);

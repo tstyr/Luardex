@@ -1154,60 +1154,74 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(logged(L"widget-render counter") - normal >= 2, "the usual interval comes back");
     }
 
-    static_assert(widgetDue(false, 10000, 0, 0, 0, 1000, 5000) == 0 &&
-        widgetDue(false, 10000, 9900, 0, 0, 1000, 5000) == 10900 &&
-        widgetDue(false, 10000, 9900, 0, 11000, 1000, 5000) == 0 &&
-        widgetDue(false, 10000, 10900, 0, 11000, 1000, 5000) == 0 &&
-        widgetDue(false, 10000, 11000, 0, 11000, 1000, 5000) == 12000 &&
-        widgetDue(false, 11000, 10900, 0, 11000, 1000, 5000) == 11900 &&
-        widgetDue(true, 10000, 9900, 0, 11000, 1000, 5000) == 14900,
-        "at once for two turns at most, for a while, never while saving");
+    // In turn, ahead, and giving back: at once when never drawn or cleared by a use; else the turn, but no later than
+    // one and a half spacings after the last drawing, and never under the longer spacing while saving battery.
+    static_assert(widgetDue(false, 10000, 0, 0, 0, 0, 1000, 5000) == 0 &&
+        widgetDue(false, 10000, 0, 9900, 0, 0, 1000, 5000) == 0 &&
+        widgetDue(false, 10000, 9900, 9900, 0, 0, 1000, 5000) == 10900 &&
+        widgetDue(false, 10000, 10100, 9900, 0, 0, 1000, 5000) == 11100 &&
+        widgetDue(false, 10000, 9900, 9900, 0, 11000, 1000, 5000) == 0 &&
+        widgetDue(false, 10000, 10900, 9900, 0, 11000, 1000, 5000) == 0 &&
+        widgetDue(false, 10000, 11000, 9900, 0, 11000, 1000, 5000) == 11400 &&
+        widgetDue(false, 11000, 10900, 9900, 0, 11000, 1000, 5000) == 11400,
+        "two turns ahead at most, for a while, and given back a half spacing at a time");
+    static_assert(widgetDue(true, 10000, 9900, 9900, 0, 11000, 1000, 5000) == 14900 &&
+        widgetDue(true, 10000, 11900, 9900, 0, 11000, 1000, 5000) == 15400,
+        "while saving battery, nothing ahead and no drawing sooner than the longer spacing");
     static_assert(widgetTurn(10000, 0, 1000) == 10000 && widgetTurn(10000, 8000, 1000) == 10000 &&
-        widgetTurn(10000, 9900, 1000) == 10900 && widgetTurn(10000, 10900, 1000) == 11900);
+        widgetTurn(10000, 9900, 1000) == 10900 && widgetTurn(10000, 10900, 1000) == 11900 &&
+        widgetTurn(1000000, 10900, 1000) == 1000000, "turns do not pile up across a jump of the clock");
     { // By a made-up clock, with the two rules the host draws by.
-        // One that asks all the time, with a change of the track that often: its drawings within a span.
-        const auto drawings = [](bool saving, ULONGLONG span, ULONGLONG every) {
-            ULONGLONG rendered = 0, soon = 0;
-            int drawn = 0;
-            for (ULONGLONG now = 1; now <= span; now += 10) {
-                if (every && now % every == 501) soon = now + 1000;
-                if (now < widgetDue(saving, now, rendered, 0, soon, 1000, 5000)) continue;
-                rendered = widgetTurn(now, rendered, 1000);
-                ++drawn;
+        struct Made {
+            std::vector<ULONGLONG> times; // Of the drawings.
+            ULONGLONG gap = 0, late = 0;  // The longest between two drawings, and after a change of the track.
+            size_t most() const { // The most drawings in any 60 seconds.
+                size_t found = 0;
+                for (size_t first = 0, end = 0; first < times.size(); ++first) {
+                    while (end < times.size() && times[end] < times[first] + 60000) ++end;
+                    found = std::max(found, end - first);
+                }
+                return found;
             }
-            return drawn;
         };
-        // What is taken ahead comes off what follows: in any span at most the two turns more, however often.
-        for (const ULONGLONG span : {60000ULL, 3600000ULL})
-            for (const ULONGLONG every : {100ULL, 1500ULL, 3000ULL, 7000ULL}) {
-                const int without = drawings(false, span, 0), with = drawings(false, span, every);
-                require(with >= without && with <= without + 2, "changes of the track, one every " +
-                    std::to_string(every) + " ms: " + std::to_string(with) + " drawings, " + std::to_string(without) +
-                    " without them");
-            }
-        require(drawings(false, 60000, 0) == 60 && drawings(true, 60000, 0) == 12 &&
-            drawings(true, 60000, 1500) == 12, "while saving battery, a change of the track takes nothing ahead");
-        // One that asks once a second for its position, and at three changes of the track.
-        ULONGLONG rendered = 0, soon = 0, changed = 0, longest = 0;
-        bool stale = false;
-        int changes = 0;
-        for (ULONGLONG now = 1; now <= 20000; now += 10) {
-            if (now % 1000 == 1) stale = true;
-            if (now == 2501 || now == 7301 || now == 12801) {
-                stale = true;
-                soon = now + 1000;
-                changed = now;
-            }
-            if (!stale || now < widgetDue(false, now, rendered, 0, soon, 1000, 5000)) continue;
-            rendered = widgetTurn(now, rendered, 1000);
-            stale = false;
-            if (changed) {
-                longest = std::max(longest, now - changed);
+        // A widget that asks all the time, or one that asks a second after it was drawn, as for its position, with a
+        // change of the track that often.
+        const auto made = [](bool saving, bool ticking, ULONGLONG span, ULONGLONG every) {
+            Made result;
+            ULONGLONG rendered = 0, drawn = 0, soon = 0, changed = 0;
+            bool stale = false;
+            for (ULONGLONG now = 1; now <= span; now += 10) {
+                if (!ticking || now >= drawn + 1000) stale = true;
+                if (every && now % every == 501) {
+                    stale = true;
+                    soon = now + 1000;
+                    changed = now;
+                }
+                if (!stale || now < widgetDue(saving, now, rendered, drawn, 0, soon, 1000, 5000)) continue;
+                if (drawn) result.gap = std::max(result.gap, now - drawn);
+                if (changed) result.late = std::max(result.late, now - changed);
                 changed = 0;
-                ++changes;
+                rendered = widgetTurn(now, rendered, 1000);
+                drawn = now;
+                stale = false;
+                result.times.push_back(now);
             }
-        }
-        require(changes == 3 && longest == 0, "each change is drawn as it comes: " + std::to_string(longest));
+            return result;
+        };
+        require(made(false, false, 3600000, 0).most() == 60 && made(false, true, 3600000, 0).most() == 60,
+            "once a second without a change of the track");
+        for (const bool ticking : {false, true})
+            for (const ULONGLONG every : {100ULL, 1500ULL, 3000ULL, 4000ULL, 7000ULL, 180000ULL}) {
+                const auto run = made(false, ticking, 3600000, every);
+                const auto what = std::string(ticking ? "for a position" : "all the time") + ", a change every " +
+                    std::to_string(every) + " ms: " + std::to_string(run.most()) + " in 60 s, stood still " +
+                    std::to_string(run.gap) + " ms, a change waited " + std::to_string(run.late) + " ms";
+                require(run.most() <= 62, "at most two drawings more in any 60 seconds: " + what);
+                require(run.gap <= 1500, "what is shown never stands still for long: " + what);
+                require(run.late <= (every >= 4000 ? 0ULL : 1500ULL), "a change is drawn as it comes: " + what);
+            }
+        require(made(true, false, 60000, 0).times.size() == 12 && made(true, false, 60000, 1500).times.size() == 12,
+            "while saving battery, a change of the track takes nothing ahead");
     }
     { // The host draws the art of a new track at once: what the plugin writes beside it is not held back.
         const std::wstring art = L"test.widgets.widgets-art";
@@ -1237,7 +1251,19 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
             std::printf("after a change of the track, a widget with art is drawn: %llu ms\n",
                 static_cast<unsigned long long>(took));
             require(took < 600, "the title does not wait for the interval: " + std::to_string(took) + " ms");
-            Sleep(2500);
+            // What was taken ahead is given back a little at a time: the drawings do not stop for long.
+            auto seen = logged(L"widget-render clock");
+            auto drawnAt = GetTickCount64();
+            ULONGLONG longest = 0;
+            for (const auto until = drawnAt + 4000; GetTickCount64() < until; Sleep(10)) {
+                const auto count = logged(L"widget-render clock");
+                if (count == seen) continue;
+                seen = count;
+                longest = std::max(longest, GetTickCount64() - drawnAt);
+                drawnAt = GetTickCount64();
+            }
+            std::printf("and then drawn at least every %llu ms\n", static_cast<unsigned long long>(longest));
+            require(longest < 2400, "drawing stops while turns are given back: " + std::to_string(longest) + " ms");
         }
         const auto total = logged(L"widget-render clock") - from;
         const auto limit = static_cast<long long>((GetTickCount64() - changing) / 1000) + 3;
@@ -1246,7 +1272,7 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         // Whether nothing is drawn for a while after a change: the next turn has not come.
         const auto held = [&] {
             const auto before = change();
-            Sleep(600);
+            Sleep(300);
             return logged(L"widget-render clock") == before;
         };
         manager.setWidgetSaving(true);
