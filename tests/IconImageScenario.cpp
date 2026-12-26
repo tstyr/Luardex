@@ -190,6 +190,13 @@ int main() {
         shelf.put(L"huge",large,128,one);
         check(shelf.side(L"huge")==128&&shelf.bytes()-shelf.packedBytes()==128*128*4,"more than the budget alone stays, the others make way");
 
+        // A lower display scale can shrink the budget without replacing any of the pictures.
+        shelf.clear();
+        for(const auto name:{L"a",L"b",L"c"})shelf.put(name,large,72,budget);
+        shelf.put(L"a",large,20,one);
+        check(shelf.side(L"a")==72&&shelf.bytes()-shelf.packedBytes()==one&&shelf.packedBytes()<=one/IconShelf::packedShare,
+            "a cache hit still applies a smaller budget");
+
         // Pictures that are not alike, as icons are: each comes back from being packed as it was.
         const auto drawn=[&](unsigned seed){return std::make_shared<const dx::DockImages::Image>(make(108,96,[=](int x,int y){
             const DWORD alpha=x<12||x>=96||y<8?0u:255u,part=alpha?(x/12*seed*7+y)&255:0;
@@ -231,6 +238,10 @@ int main() {
         check(shelf.rest({{names[2],72},{names[5],72}},room),"all at once where nothing limits it");
         std::printf("noise at rest: %zu icons, %zu bytes\n",shelf.count(),shelf.bytes());
         check(shelf.bytes()<=room/IconShelf::packedShare&&shelf.count()==3&&shelf.side(names[2])&&shelf.side(names[5]),"the limit at rest");
+        shelf.put(names[2],blank,20,one);
+        check(shelf.bytes()==one&&!shelf.packedBytes()&&shelf.count()==1&&shelf.side(names[2])==72&&
+            shelf.find(names[2])&&apart(*shelf.find(names[2]),*noise(3))==0,
+            "an oversized packed hit keeps its pixels after the budget shrinks");
         // A search has shown files, after the pages: closed, they go. The first page stays when more come after it.
         shelf.clear();
         for(unsigned at=0;at<20;++at)shelf.put(names[at],noise(at+1),72,plenty);
