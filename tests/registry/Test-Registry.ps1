@@ -48,6 +48,15 @@ function Build([string]$Source, [string]$Output, [string[]]$More = @()) {
 [IO.Directory]::CreateDirectory($Work) | Out-Null
 $Work = (Resolve-Path -LiteralPath $Work).Path
 
+# The rule for names and descriptions, on the file the application's test reads (tests/PluginTextScenario.cpp).
+$textCases = @((Read-JsonFile (Join-Path $PSScriptRoot 'text-cases.json'))['cases'])
+Check ($textCases.Count -gt 40) 'the text cases were not read'
+foreach ($case in $textCases) {
+    $text = [string]$case['text']
+    Check ((Test-Printable $text) -eq $case['printable']) "printable differs: $($case['why'])"
+    if ($case['printable']) { Check ((Test-Blank $text) -eq $case['blank']) "blank differs: $($case['why'])" }
+}
+
 # The builder reads the revoked keys next to it. The cases run a copy that has a list of its own, so that a key
 # revoked for real does not change what the examples build.
 $copy = New-Folder 'copy'
@@ -179,6 +188,14 @@ foreach ($escape in '\u061c', '\u200b', '\u200d', '\u200f', '\u2060', '\ufeff', 
         '"license": "Apache' + $escape + '"'), $utf8)
     $run = Invoke-Builder @{ Source = $folder; CheckOnly = $true }
     Check ($run.code -eq 1 -and $run.output.Contains('license has a control character')) "$escape was taken"
+}
+# A joined emoji is part of a name; spaces alone are no name.
+foreach ($case in @(@('Notes \ud83d\udc68\u200d\ud83d\udcbb', 0), @('  ', 1))) {
+    $folder = New-Folder 'case'
+    [IO.File]::WriteAllText((Join-Path $folder $name), $notes.Replace('"name": "Synthetic Notes"',
+        '"name": "' + $case[0] + '"'), $utf8)
+    $run = Invoke-Builder @{ Source = $folder; CheckOnly = $true }
+    Check ($run.code -eq $case[1]) "the name $($case[0]) gave exit $($run.code): $($run.output)"
 }
 # Every problem of every file is listed at once; so is a file that does not belong there.
 $folder = New-Folder 'several'

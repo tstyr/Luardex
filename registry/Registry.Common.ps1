@@ -133,3 +133,24 @@ function Test-HomepageUrl([string]$Url) {
     return $Url.Length -le 200 -and
         $Url -cmatch '\Ahttps://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?:/[A-Za-z0-9._~!$&''()*+,;=:@%/?#-]*)?\z'
 }
+
+# The rule for names and descriptions of src/plugins/plugin_text.h, on UTF-16 units. The application and this file
+# are both tested with tests/registry/text-cases.json.
+$unshownText = '[\x00-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u2028-\u202e' +
+    '\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]' +
+    '|\udb40[\udc00-\udc7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]'
+$textSpaces = '\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000'
+
+# Whether the text has nothing that changes the order it is read in, cannot be seen or breaks a line.
+function Test-Printable([string]$Text) {
+    # Tag characters stand only in a flag: U+1F3F4, the tags of a region, U+E007F. Another picture takes its place.
+    $rest = [regex]::Replace($Text, '\ud83c\udff4(?:\udb40[\udc20-\udc7e])+\udb40\udc7f', [string][char]0x2691)
+    # U+200C and U+200D shape what is on both sides of them, so each needs more than ASCII and spaces there.
+    $joins = "[^\x00-\x7f$textSpaces\u200c\u200d]"
+    return $rest -cnotmatch $unshownText -and $rest -cnotmatch "(?<!$joins)[\u200c\u200d]|[\u200c\u200d](?!$joins)"
+}
+# Whether the text has nothing that can be seen: spaces, variation selectors and the blank braille pattern.
+function Test-Blank([string]$Text) {
+    return $Text -cmatch ("\A(?:[ $textSpaces\u2800\ufe00-\ufe0f\u180b-\u180d\u180f\u200c\u200d]" +
+        '|\udb40[\udd00-\uddef])*\z')
+}

@@ -2,6 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luardex v0 settings declaration",
   "type": "object",
+  "$defs": {
+    "shownText": {
+      "description": "A name or a description has no symbol that changes the order of text, cannot be seen or breaks a line. This pattern covers the symbols that are refused wherever they stand. U+200C, U+200D, tag characters, symbols beyond U+FFFF and a text with nothing to see are judged by LuardexPluginTool validate (docs/plugins.md).",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180e\\u200b\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u2064\\u2066-\\u206f\\u3164\\ufeff\\uffa0\\ufff0-\\ufffb]*$"
+    }
+  },
   "required": [
     "schemaVersion",
     "fields"
@@ -30,6 +36,7 @@
             "pattern": "^[a-z0-9._-]{1,32}$"
           },
           "label": {
+            "$ref": "#/$defs/shownText",
             "type": "string",
             "minLength": 1,
             "maxLength": 48
@@ -64,6 +71,7 @@
             "maxItems": 8,
             "uniqueItems": true,
             "items": {
+              "$ref": "#/$defs/shownText",
               "type": "string",
               "minLength": 1,
               "maxLength": 32

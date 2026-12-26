@@ -1,6 +1,7 @@
 #include "plugins/plugin_values.h"
 #include "core/storage.h"
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_text.h"
 #include "services/weather.h"
 
 #include <bcrypt.h>
@@ -93,7 +94,7 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     // Likewise for quick actions. The label is recorded with the id: it is what the user reads before pressing.
     if(!manifest.quickActions.empty()){
         std::vector<std::wstring> actions;
-        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+action.label);
+        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+(action.written.empty()?action.label:action.written));
         json.SetNamedValue(L"quickActions",declaration(std::move(actions)));
     }
     return json;
@@ -116,6 +117,7 @@ std::optional<PluginSettings> parsePluginSettings(const JsonObject& object) {
             if(!luardex::wire::buttonId(field.key)||!luardex::wire::itemText(field.label,48)||
                 std::any_of(result.fields.begin(),result.fields.end(),[&](const PluginField& other){return other.key==field.key;}))
                 return std::nullopt;
+            field.label=pluginFieldText(field.label,field.key,L"settings.fields.label",result.textProblem);
             const auto type=data.GetNamedString(L"type");
             if(type==L"boolean")field.type=PluginField::Type::boolean;
             else if(type==L"string"){
@@ -137,6 +139,12 @@ std::optional<PluginSettings> parsePluginSettings(const JsonObject& object) {
                     std::wstring choice{item.GetString()};
                     if(!luardex::wire::itemText(choice,32)||
                         std::find(field.choices.begin(),field.choices.end(),choice)!=field.choices.end())return std::nullopt;
+                    // Two choices may read alike once shown; the later ones get a number, so that each can be picked.
+                    const auto shown=pluginFieldText(choice,L"選択肢",L"settings.fields.choices",result.textProblem);
+                    auto apart=shown;
+                    for(int number=2;std::find(field.shownChoices.begin(),field.shownChoices.end(),apart)!=
+                        field.shownChoices.end();++number)apart=shown+L" ("+std::to_wstring(number)+L")";
+                    field.shownChoices.push_back(std::move(apart));
                     field.choices.push_back(std::move(choice));
                 }
             }else return std::nullopt;
@@ -147,6 +155,15 @@ std::optional<PluginSettings> parsePluginSettings(const JsonObject& object) {
         }
         return result;
     }catch(const winrt::hresult_error&){return std::nullopt;}
+}
+
+std::wstring pluginChoiceShown(const PluginField& field,std::wstring_view choice) {
+    const auto at=std::find(field.choices.begin(),field.choices.end(),choice);
+    return at==field.choices.end()?std::wstring(choice):field.shownChoices[static_cast<size_t>(at-field.choices.begin())];
+}
+std::wstring pluginChoiceWritten(const PluginField& field,std::wstring_view shown) {
+    const auto at=std::find(field.shownChoices.begin(),field.shownChoices.end(),shown);
+    return at==field.shownChoices.end()?std::wstring(shown):field.choices[static_cast<size_t>(at-field.shownChoices.begin())];
 }
 
 std::optional<PluginValue> readPluginValue(const PluginField& field,std::wstring_view text) {

@@ -486,6 +486,15 @@ if(BUILD_TESTING)
   add_test(NAME plugin-package COMMAND PluginPackageScenario
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginPackage/$<CONFIG>")
   set_tests_properties(plugin-package PROPERTIES TIMEOUT 60)
+  # The symbols names and descriptions may carry: the application and the tool agree. No plugin is started.
+  add_executable(PluginTextScenario tests/PluginTextScenario.cpp src/plugins/plugin_package.cpp
+    src/plugins/plugin_package_work.cpp
+    src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_values.cpp)
+  target_link_libraries(PluginTextScenario PRIVATE LuardexUpdateCore bcrypt)
+  add_dependencies(PluginTextScenario LuardexPluginTool)
+  add_test(NAME plugin-text COMMAND PluginTextScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginText/$<CONFIG>"
+    $<TARGET_FILE:LuardexPluginTool> "${CMAKE_CURRENT_SOURCE_DIR}")
+  set_tests_properties(plugin-text PROPERTIES TIMEOUT 90)
   # The list of published plugins (docs/plugin-registry.md). Nothing goes to the network.
   add_executable(PluginRegistryScenario tests/PluginRegistryScenario.cpp ${LUARDEX_PLUGIN_REGISTRY_SOURCES}
     src/plugins/plugin_package.cpp src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp
@@ -559,6 +568,7 @@ if(BUILD_TESTING)
   # Like the checks of the samples, it holds plugins to the time limits of the app.
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
+      PluginTextScenario
       PluginAuthoringScenario PluginRecoveryScenario
       WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
     target_compile_features(${plugin_target} PRIVATE cxx_std_20)
@@ -701,7 +711,7 @@ if(BUILD_TESTING)
   luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario
     SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
     GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginSamplesScenario
+    PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginTextScenario PluginRegistryScenario PluginSamplesScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
     AccessibilityScenario PluginRecoveryScenario WidgetArrangeScenario)
 endif()

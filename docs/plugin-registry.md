@@ -91,7 +91,7 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 | `license` | 64 文字まで |
 | `versions` | 新しい順に 32 個まで |
 
-版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも、制御文字（改行を含む）、文字の並びを入れ替える記号、幅を持たない記号（U+061C、U+200B〜U+200F、U+2060、U+FEFF）、片割れのサロゲートは使えません。U+200D を使う結合した絵文字も使えません。
+版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも、[名前と説明に使える記号](plugins.md#名前と説明に使える記号)の規則を使います。制御文字（改行を含む）、文字の向きを変える記号、見えない記号、片割れのサロゲートは使えません。結合した絵文字は使えます。
 
 `permissions` と `contributes` はパッケージの `plugin.json` と同じにします。違うパッケージは、本体が導入しません。
 

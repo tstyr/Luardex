@@ -1,5 +1,6 @@
 #include "tools/plugin_scaffold.h"
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_text.h"
 #include <fstream>
 
 namespace dx::tools {
@@ -47,6 +48,8 @@ std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring
     if(made.name.empty())made.name=request.id.substr(request.id.rfind(L'.')+1);
     if(made.name.size()>64||std::any_of(made.name.begin(),made.name.end(),[](wchar_t c){return c<32;}))
         return fail(L"The name has to have 1 to 64 characters.");
+    if(!pluginShownText(made.name).plain())
+        return fail(L"The name must not have symbols that cannot be seen or that change the order of text, and needs one that can be seen.");
     const auto known=pluginTemplates(request.templates);
     if(std::find(known.begin(),known.end(),request.kind)==known.end()){
         std::wstring names;

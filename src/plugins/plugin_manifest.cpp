@@ -1,4 +1,5 @@
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_text.h"
 #include "plugins/plugin_protocol.h"
 #include <array>
 #include <fstream>
@@ -84,7 +85,7 @@ int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int 
         !luardex::wire::integral(json.GetNamedNumber(key),low,high))refuse(std::wstring(L"invalid widget ")+key);
     return static_cast<int>(json.GetNamedNumber(key));
 }
-std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json) {
+std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginQuickActionDeclaration> result;
     if(!json.HasKey(L"quickActions"))return result;
     if(json.GetNamedValue(L"quickActions").ValueType()!=JsonValueType::Array)refuse(L"not a list: quickActions");
@@ -96,8 +97,11 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
         PluginQuickActionDeclaration action;
         action.id=text(item,L"id",luardex::wire::buttonUnits);
         if(!luardex::wire::buttonId(action.id))refuse(L"invalid quick action id");
-        action.label=text(item,L"label",luardex::wire::labelUnits);
-        if(item.HasKey(L"description"))action.description=text(item,L"description",128);
+        const auto written=text(item,L"label",luardex::wire::labelUnits);
+        action.label=pluginFieldText(written,action.id,L"quickActions.label",problem);
+        if(action.label!=written)action.written=written;
+        if(item.HasKey(L"description"))
+            action.description=pluginFieldText(text(item,L"description",128),L"",L"quickActions.description",problem);
         if(item.HasKey(L"glyph")){
             const auto glyph=text(item,L"glyph",1);
             if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid quick action glyph");
@@ -108,7 +112,7 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
     }
     return result;
 }
-std::vector<PluginWidget> widgetList(const JsonObject& json) {
+std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginWidget> result;
     if(!json.HasKey(L"widgets"))return result;
     if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets");
@@ -120,13 +124,14 @@ std::vector<PluginWidget> widgetList(const JsonObject& json) {
         if(!luardex::wire::buttonId(widget.id))refuse(L"invalid widget id");
         if(std::any_of(result.begin(),result.end(),[&](const PluginWidget& other){return other.id==widget.id;}))
             refuse(L"repeated widget id");
-        widget.name=text(object,L"name",32);
+        widget.name=pluginFieldText(text(object,L"name",32),widget.id,L"widgets.name",problem);
         widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth);
         widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight);
         if(object.HasKey(L"settings")){
             if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)
                 widget.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!widget.settings)refuse(L"invalid widget settings definition");
+            if(problem.empty())problem=widget.settings->textProblem;
         }
         if(result.size()>=pluginWidgetLimit)refuse(L"too many widgets");
         result.push_back(std::move(widget));
@@ -277,7 +282,7 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         PluginManifest manifest;
         manifest.id=text(object,L"id",64);
         if(!validId(manifest.id))refuse(L"invalid id");
-        manifest.name=text(object,L"name",64);
+        manifest.name=pluginFieldText(text(object,L"name",64),manifest.id,L"name",manifest.textProblem);
         manifest.version=text(object,L"version",20);
         if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0");
         if(object.HasKey(L"minHostVersion")){
@@ -290,9 +295,9 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
             {pluginContributions().begin(),pluginContributions().end()});
         // A panel is opened from a button of the plugin on the top bar.
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
-        manifest.widgets=widgetList(object);
+        manifest.widgets=widgetList(object,manifest.textProblem);
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
-        manifest.quickActions=quickActionList(object);
+        manifest.quickActions=quickActionList(object,manifest.textProblem);
         std::vector<std::wstring_view> permitted{L"launcher:query"};
         for(const auto& kind:pluginEventKinds())permitted.push_back(kind.permission);
         manifest.permissions=choices(object,L"permissions",permitted);
@@ -304,6 +309,7 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!manifest.settings)refuse(L"invalid plugin settings definition");
+            if(manifest.textProblem.empty())manifest.textProblem=manifest.settings->textProblem;
         }
         std::error_code error;
         manifest.folder=fs::canonical(folder,error);

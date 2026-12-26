@@ -50,6 +50,8 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 
 `pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
+`plugin.json` の名前と説明には、[使える記号の規則](plugins.md#名前と説明に使える記号)があります。使えない記号があると、`new`、`validate`、`smoke`、`test`、`pack`、`inspect` は終了コード 3 で項目と記号を示します。
+
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |

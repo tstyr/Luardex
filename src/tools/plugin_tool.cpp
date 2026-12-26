@@ -155,6 +155,10 @@ int run(const Options& options,Report& report) {
         report.step(L"validate",L"manifest",loaded.error);
         return 3;
     }
+    if(!loaded.manifest->textProblem.empty()){
+        report.step(L"validate",L"manifest",loaded.manifest->textProblem);
+        return 3;
+    }
     const auto host=luardexPluginHost();
     if(const auto unmet=pluginUnmetRequirement(*loaded.manifest,host);!unmet.empty()){
         report.step(L"validate",L"unsupported",unmet);

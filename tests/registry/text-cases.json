@@ -1,0 +1,57 @@
+{
+  "cases": [
+    {"why": "plain words", "text": "Clock", "printable": true, "blank": false},
+    {"why": "Japanese with an ideographic space", "text": "\u6642\u8a08\u3000\u30a6\u30a3\u30b8\u30a7\u30c3\u30c8", "printable": true, "blank": false},
+    {"why": "Hebrew", "text": "\u05e9\u05e2\u05d5\u05df", "printable": true, "blank": false},
+    {"why": "Arabic", "text": "\u0627\u0644\u0633\u0627\u0639\u0629", "printable": true, "blank": false},
+    {"why": "joined family emoji", "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 board", "printable": true, "blank": false},
+    {"why": "joined flag with a variation selector", "text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08", "printable": true, "blank": false},
+    {"why": "skin tone and joiner", "text": "\ud83d\udc68\ud83c\udffd\u200d\ud83d\udcbb", "printable": true, "blank": false},
+    {"why": "keycap", "text": "1\ufe0f\u20e3", "printable": true, "blank": false},
+    {"why": "flag spelled with tags", "text": "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f", "printable": true, "blank": false},
+    {"why": "Persian non-joiner", "text": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "printable": true, "blank": false},
+    {"why": "Indic joiner", "text": "\u0915\u094d\u200d\u0937", "printable": true, "blank": false},
+    {"why": "ideographic variation selector", "text": "\u845b\udb40\udd00", "printable": true, "blank": false},
+
+    {"why": "joiner between ASCII letters", "text": "a\u200db", "printable": false, "blank": false},
+    {"why": "non-joiner between ASCII letters", "text": "a\u200cb", "printable": false, "blank": false},
+    {"why": "joiner first", "text": "\u200d\ud83d\ude42", "printable": false, "blank": false},
+    {"why": "joiner last", "text": "\ud83d\ude42\u200d", "printable": false, "blank": false},
+    {"why": "joiner behind a hidden symbol", "text": "a\u200b\u200d\u3042", "printable": false, "blank": false},
+    {"why": "two joiners", "text": "\u3042\u200d\u200d\u3044", "printable": false, "blank": false},
+    {"why": "joiner beside a space", "text": "\u3042\u200d \u3044", "printable": false, "blank": false},
+
+    {"why": "right-to-left override", "text": "a\u202eb", "printable": false, "blank": false},
+    {"why": "left-to-right embedding", "text": "a\u202ab", "printable": false, "blank": false},
+    {"why": "isolate", "text": "a\u2066b", "printable": false, "blank": false},
+    {"why": "left-to-right mark", "text": "a\u200eb", "printable": false, "blank": false},
+    {"why": "right-to-left mark", "text": "a\u200fb", "printable": false, "blank": false},
+    {"why": "Arabic letter mark", "text": "a\u061cb", "printable": false, "blank": false},
+
+    {"why": "zero width space", "text": "a\u200bb", "printable": false, "blank": false},
+    {"why": "word joiner", "text": "a\u2060b", "printable": false, "blank": false},
+    {"why": "byte order mark", "text": "a\ufeffb", "printable": false, "blank": false},
+    {"why": "soft hyphen", "text": "a\u00adb", "printable": false, "blank": false},
+    {"why": "combining grapheme joiner", "text": "a\u034fb", "printable": false, "blank": false},
+    {"why": "Hangul filler", "text": "a\u3164b", "printable": false, "blank": false},
+    {"why": "half-width Hangul filler", "text": "a\uffa0b", "printable": false, "blank": false},
+    {"why": "invisible operator", "text": "a\u2062b", "printable": false, "blank": false},
+    {"why": "musical format symbol", "text": "a\ud834\udd73b", "printable": false, "blank": false},
+    {"why": "tag outside a flag", "text": "a\udb40\udc61", "printable": false, "blank": false},
+    {"why": "flag without its end", "text": "\ud83c\udff4\udb40\udc67\udb40\udc62", "printable": false, "blank": false},
+
+    {"why": "new line", "text": "a\nb", "printable": false, "blank": false},
+    {"why": "tab", "text": "a\tb", "printable": false, "blank": false},
+    {"why": "next line", "text": "a\u0085b", "printable": false, "blank": false},
+    {"why": "line separator", "text": "a\u2028b", "printable": false, "blank": false},
+    {"why": "paragraph separator", "text": "a\u2029b", "printable": false, "blank": false},
+    {"why": "high half of a pair", "text": "a\ud800b", "printable": false, "blank": false},
+    {"why": "low half of a pair", "text": "a\udc00", "printable": false, "blank": false},
+
+    {"why": "spaces only", "text": "  ", "printable": true, "blank": true},
+    {"why": "ideographic space only", "text": "\u3000", "printable": true, "blank": true},
+    {"why": "variation selector only", "text": "\ufe0f", "printable": true, "blank": true},
+    {"why": "blank braille only", "text": "\u2800", "printable": true, "blank": true},
+    {"why": "supplementary variation selector only", "text": "\udb40\udd00", "printable": true, "blank": true}
+  ]
+}

@@ -1,4 +1,5 @@
 #include "plugins/plugin_package.h"
+#include "plugins/plugin_text.h"
 
 #include "plugins/plugin_values.h"
 #include "update/package.h"
@@ -124,6 +125,10 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
         error=loaded.error;
         return false;
     }
+    if(!loaded.manifest->textProblem.empty()){
+        error=loaded.manifest->textProblem;
+        return false;
+    }
     std::vector<update::PackSource> sources;
     std::error_code status;
     const auto root=loaded.manifest->folder;
@@ -201,6 +206,10 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         return refuse();
     }
     package.manifest=std::move(*loaded.manifest);
+    if(!package.manifest.textProblem.empty()){
+        error=package.manifest.textProblem;
+        return refuse();
+    }
     if(error=pluginUnmetRequirement(package.manifest,host);!error.empty()){
         because(PluginOpenFailure::unsupported);
         return refuse();
@@ -230,7 +239,8 @@ void discardPluginPackage(const PluginPackage& package) {
 
 std::wstring describePluginPackage(const PluginPackage& package) {
     const auto& manifest=package.manifest;
-    const auto& old=package.installedVersion;
+    // The version installed may come from a folder that no longer loads, so it is as that file has it.
+    const auto old=pluginShownText(package.installedVersion).text;
     std::wstring change;
     switch(package.change){
     case PluginChange::install: change=L"新しく追加します。"; break;
