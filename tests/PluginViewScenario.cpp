@@ -2,9 +2,11 @@
 #include "../sdk/cpp/luardex_view.h"
 #include "app/tool/settings_layout.h"
 #include "plugins/plugin_typing.h"
+#include "plugins/plugin_reason.h"
 #include "plugins/plugin_view.h"
 #include "plugins/widget_place.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -741,10 +743,63 @@ void checkPreviewHeight() {
         "at the largest scale the box is still one a window can be");
 }
 
+// What a stopped widget says, at every size a widget can be given. The widths of the text are those of the fonts
+// taken generously: 12 and 14 to a Japanese character, and lines of 21.
+void checkWidgetNotice() {
+    const auto across = [](std::wstring_view text, int japanese, int other) {
+        int width = 0;
+        for (const wchar_t c : text) width += c >= 0x2000 ? japanese : other;
+        return width;
+    };
+    const std::wstring name = L"付箋メモ", act{widgetAct};
+    struct Stop {
+        bool recovering, manifest;
+        const wchar_t* reason;
+    };
+    const Stop stops[]{{false, true, L"再承認が必要です。オフにしてからオンにしてください。"},
+        {false, true, L"the manifest changed; verify the plugin and enable it again"},
+        {false, true, L"the plugin was not found in the plugins folder"}, {false, false, L"the plugin exited"},
+        {false, false, L"an error of the author's own that goes on for a good while, as some of them do"},
+        {true, false, L"the plugin did not answer in time"}};
+    for (const auto& stop : stops) {
+        const auto message = widgetStopMessage(stop.recovering, stop.manifest, stop.reason);
+        const std::wstring state = message.substr(0, message.find(L'\n'));
+        const std::wstring whole = message.substr(message.find(L'\n') + 1);
+        for (int w = 120; w <= 480; ++w)
+            for (int h = 48; h <= 480; ++h) {
+                const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
+                const auto wide = [&](std::wstring_view text) { return across(text, 12, 7); };
+                const auto high = [&](std::wstring_view text) {
+                    return 21 * ((across(text, 14, 8) + width - 1) / width);
+                };
+                const auto notice = widgetNotice(name, message, width, height, wide, high);
+                const auto at = " at " + std::to_string(w) + "x" + std::to_string(h) + ": " + winrt::to_string(state);
+                // The state is in the line at the top, and is not the part of it that is cut off.
+                const bool named = notice.title.starts_with(name + L" · ");
+                const std::wstring said = named ? notice.title.substr(name.size() + 3)
+                                                : notice.title.substr(0, notice.title.find(L" · "));
+                require(said == state || said == act, "the state in the title" + at);
+                require(named ? wide(notice.title) <= width : wide(said) <= width, "the state in sight" + at);
+                // Under it a whole text or nothing: a sentence cut short loses what to do, which ends it.
+                require(notice.body.empty() || notice.body == whole || notice.body == act, "a whole text" + at);
+                require(notice.body.empty() || high(notice.body) <= height, "a text that fits" + at);
+                // Unless the plugin comes back by itself, what to do is there: in so many words, or in the reason.
+                require(stop.recovering || said == act || notice.body == act || notice.body == whole,
+                    "what to do" + at);
+                // The whole reason wherever it fits.
+                require(high(whole) > height || notice.body == whole, "the reason where there is room" + at);
+            }
+    }
+    const auto loading = widgetNotice(name, L"読み込み中…", 212, 60, [](std::wstring_view) { return 0; },
+        [](std::wstring_view) { return 21; });
+    require(loading.title == name && loading.body == L"読み込み中…", "a widget that is loading as before");
+}
+
 int main() {
     checkWidgetPlace();
     checkPreviewHeight();
     checkWidgetGrid();
+    checkWidgetNotice();
     winrt::init_apartment();
     checkRoundTrip();
     checkRefusals();

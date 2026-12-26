@@ -38,20 +38,34 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
         reason==L"the plugin could not be watched"||reason==L"the plugins could not be run")return L"起動できませんでした（"+words+L"）";
     return L"プラグインに誤りがあります（"+words+L"）";
 }
+// What a widget says of a plugin that is not running. Each fits the narrowest widget.
+inline constexpr std::wstring_view widgetStopped=L"停止しました",widgetRecovering=L"まもなく再開",
+    widgetAct=L"設定で確認"; // For what only the user can put right, or where the reason does not fit.
 // What a widget says instead of its view while its plugin is not running: the state and the reason on lines of
 // their own.
 inline std::wstring widgetStopMessage(bool recovering,bool manifest,std::wstring_view reason) {
-    (void)manifest;
-    return (recovering?L"まもなく再開します\n":L"停止しました\n")+describePluginReason(reason);
+    std::wstring message(recovering?widgetRecovering:manifest?widgetAct:widgetStopped);
+    return message+L'\n'+describePluginReason(reason);
 }
 struct WidgetNotice { std::wstring title,body; };
-// The line at the top of such a widget and what goes under it. width and height: the room for the body. wide(text)
-// is the width of the line at the top, high(text) the height of the body when wrapped to that width.
+// The line at the top of such a widget, its name and state, and what goes under it: the whole reason, a few words
+// or nothing, never a part of a sentence, as what to do ends it. width and height: the room for the body.
+// wide(text) is the width of the line at the top, high(text) the height of the body when wrapped to that width.
+// A message of one line, as while a widget is loading, is shown as it is.
 template<class Wide,class High>
 WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int width,int height,const Wide& wide,
     const High& high) {
-    (void)width;(void)height;(void)wide;(void)high;
-    return {std::wstring(name),std::wstring(message)};
+    const auto split=message.find(L'\n');
+    if(split==message.npos)return {std::wstring(name),std::wstring(message)};
+    std::wstring state(message.substr(0,split)),body(message.substr(split+1));
+    if(high(body)>height){
+        body=state!=widgetRecovering&&state!=widgetAct&&high(widgetAct)<=height?std::wstring(widgetAct):std::wstring{};
+        if(body.empty()&&state==widgetStopped)state=widgetAct; // The line at the top says what to do.
+    }
+    auto title=std::wstring(name)+L" · "+state;
+    // The name may be cut short, the state may not.
+    if(wide(title)>width)title=state+L" · "+std::wstring(name);
+    return {std::move(title),std::move(body)};
 }
 // The line under a plugin's figures on the settings page: how often it failed since the app started and the last
 // reason. Empty while it has not failed.
