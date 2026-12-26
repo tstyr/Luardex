@@ -43,6 +43,9 @@ luardex_sample(pomodoro LuardexPomodoroPlugin)
 luardex_sample(hydration LuardexHydrationPlugin)
 luardex_sample(pc-status LuardexPcStatusPlugin)
 luardex_sample(file-search LuardexFileSearchPlugin)
+luardex_sample(notes LuardexNotesPlugin)
+luardex_sample(todo LuardexTodoPlugin)
+luardex_sample(github LuardexGitHubPlugin winhttp)
 
 # A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
 if(BUILD_TESTING AND TARGET LuardexPluginTool)
@@ -50,3 +53,16 @@ if(BUILD_TESTING AND TARGET LuardexPluginTool)
     "${CMAKE_CURRENT_BINARY_DIR}/pomodoro/$<CONFIG>" --quick-action toggle)
   set_tests_properties(plugin-quick-action-sample PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
 endif()
+
+# The scripts of these two write what they type into "data" beside the built program, so each starts from nothing.
+# The tests of one folder start the same program over that data, so they are not run at the same time.
+foreach(kept_sample notes todo)
+  if(TEST plugin-sample-${kept_sample}-script)
+    add_test(NAME plugin-sample-${kept_sample}-clean COMMAND ${CMAKE_COMMAND} -E rm -rf
+      "${CMAKE_CURRENT_BINARY_DIR}/${kept_sample}/$<CONFIG>/data")
+    set_tests_properties(plugin-sample-${kept_sample}-clean PROPERTIES FIXTURES_SETUP ${kept_sample}-data)
+    set_tests_properties(plugin-sample-${kept_sample}-script PROPERTIES FIXTURES_REQUIRED ${kept_sample}-data)
+    set_tests_properties(plugin-sample-${kept_sample} plugin-sample-${kept_sample}-clean
+      plugin-sample-${kept_sample}-script PROPERTIES RESOURCE_LOCK ${kept_sample}-data)
+  endif()
+endforeach()

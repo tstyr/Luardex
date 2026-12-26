@@ -614,12 +614,13 @@ if(BUILD_TESTING)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
       LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin
-      LuardexFileSearchPlugin)
+      LuardexFileSearchPlugin
+      LuardexNotesPlugin LuardexTodoPlugin LuardexGitHubPlugin)
     list(APPEND sample_folders "$<TARGET_FILE_DIR:${sample}>")
     add_dependencies(PluginSampleShutdownScenario ${sample}Manifest)
   endforeach()
   add_test(NAME plugin-sample-shutdown COMMAND PluginSampleShutdownScenario ${sample_folders})
-  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90)
+  set_tests_properties(plugin-sample-shutdown PROPERTIES TIMEOUT 90 RESOURCE_LOCK "notes-data;todo-data")
   # The file search sample: what it computes, and its two ways of searching against stand-ins.
   add_executable(FileSearchScenario tests/FileSearchScenario.cpp src/plugins/plugin_view.cpp
     src/plugins/plugin_protocol.cpp)
@@ -633,6 +634,44 @@ if(BUILD_TESTING)
   add_test(NAME file-search-logic COMMAND FileSearchScenario logic)
   add_test(NAME file-search-backends COMMAND FileSearchScenario backends)
   set_tests_properties(file-search-logic file-search-backends PROPERTIES TIMEOUT 60)
+
+  # The notes, to-do and GitHub samples: their files, their widgets, and when GitHub would be asked. Nothing
+  # goes to the network.
+  add_executable(DeskSampleScenario tests/DeskSampleScenario.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_protocol.cpp)
+  target_compile_features(DeskSampleScenario PRIVATE cxx_std_20)
+  target_compile_definitions(DeskSampleScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(DeskSampleScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET DeskSampleScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(DeskSampleScenario PRIVATE windowsapp user32)
+  target_include_directories(DeskSampleScenario PRIVATE sdk/cpp)
+  luardex_use_precompiled(DeskSampleScenario)
+  foreach(part notes todo github github-end)
+    add_test(NAME desk-sample-${part} COMMAND DeskSampleScenario ${part}
+      "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}")
+    set_tests_properties(desk-sample-${part} PROPERTIES TIMEOUT 60)
+  endforeach()
+  # The programs themselves, ending with something they could not save. Each runs from a copy under its folder.
+  foreach(part notes todo)
+    set(program LuardexNotesPlugin)
+    if(part STREQUAL "todo")
+      set(program LuardexTodoPlugin)
+    endif()
+    add_dependencies(DeskSampleScenario ${program})
+    add_test(NAME desk-sample-${part}-end COMMAND DeskSampleScenario ${part}-end
+      "${CMAKE_CURRENT_BINARY_DIR}/Testing/DeskSamples/$<CONFIG>/${part}-end" "$<TARGET_FILE:${program}>")
+    set_tests_properties(desk-sample-${part}-end PROPERTIES TIMEOUT 60)
+  endforeach()
+  # The requests of the GitHub sample against a stand-in on the loopback address.
+  add_executable(GitHubHttpScenario tests/GitHubHttpScenario.cpp)
+  target_compile_features(GitHubHttpScenario PRIVATE cxx_std_20)
+  target_compile_definitions(GitHubHttpScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(GitHubHttpScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET GitHubHttpScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(GitHubHttpScenario PRIVATE windowsapp winhttp ws2_32)
+  target_include_directories(GitHubHttpScenario PRIVATE sdk/cpp)
+  add_test(NAME desk-sample-github-http COMMAND GitHubHttpScenario)
+  set_tests_properties(desk-sample-github-http PROPERTIES TIMEOUT 60)
 
   # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
   # a plugin author builds them.
