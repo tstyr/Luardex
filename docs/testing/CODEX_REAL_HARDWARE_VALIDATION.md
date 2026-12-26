@@ -1028,7 +1028,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-G06 プラグインのデータの保存先
 
-- **関連**: [#432](https://github.com/tstyr/Luardex/issues/432)、[#408](https://github.com/tstyr/Luardex/issues/408)。手順 8-1
+- **関連**: [#432](https://github.com/tstyr/Luardex/issues/432)、[#408](https://github.com/tstyr/Luardex/issues/408)
 - **目的**: 本体の渡すフォルダーにプラグインの内容が保存され、以前の版で保存した内容が失われないことを確かめる。
 - **これまで**: CTest `plugin-data` と Windows Server 2025。
 - **未確認**: 項目のすべて。
@@ -1535,6 +1535,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#403](https://github.com/tstyr/Luardex/issues/403) 隠れたウィジェット | W06 | [#406](https://github.com/tstyr/Luardex/issues/406) ファイル検索 | W05 |
 | [#405](https://github.com/tstyr/Luardex/issues/405) 音楽 | W07 | [#436](https://github.com/tstyr/Luardex/issues/436) 更新の取り消し | U03（配布元からの更新ができるまで実行できない） |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
+| [#432](https://github.com/tstyr/Luardex/issues/432) プラグインのデータの保存先 | G06 | | |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 

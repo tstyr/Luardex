@@ -146,6 +146,20 @@ void checkInstalled(const fs::path& root, const fs::path& built) {
         require(!fs::exists(folder / L"data"), "nothing beside the program");
     }
     require(!fs::exists(root / L"dev" / L"DesktopExtension"), "the development profile is its own");
+
+    // Where the host gives nothing because the folder is a junction, an installed sample keeps to the place it
+    // used before, junction or not, so that what was kept there stays in view.
+    const auto profile = profileDirectory(root / L"junction", DataProfile::development);
+    const auto folder = profile / L"plugins" / L"notes";
+    copyPlugin(built, folder);
+    const auto manifest = manifestOf(folder);
+    const auto target = root / L"junction" / L"elsewhere";
+    junction(profile / L"plugin-data" / manifest.id, target);
+    put(target / L"note.json", oldWords);
+    require(pluginDataFolder(profile, manifest.id).empty(), "no folder is given for it");
+    require(shows(notes(manifest, {}, L"typed there"), L"old words"), "what was kept there is still shown");
+    require(bytesOf(target / L"note.json").find("typed there") != std::string::npos,
+        "and the sample writes it through the junction, as before");
 }
 
 // Installed through a junction: what was beside the program is copied into the profile once, and stays.
