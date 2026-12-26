@@ -36,6 +36,12 @@ public:
     Monitor(std::filesystem::path folder, Get get, Now now, std::function<void()> changed)
         : file_(std::move(folder), L"github"), get_(std::move(get)), now_(std::move(now)), changed_(std::move(changed)) {}
 
+    // As File::keepIn.
+    void keepIn(std::filesystem::path folder) {
+        const std::lock_guard lock(mutex_);
+        file_.keepIn(std::move(folder));
+    }
+
     // The setting of the plugin. True when it names another repository than before.
     bool choose(std::wstring_view setting) {
         const std::lock_guard lock(mutex_);

@@ -1026,6 +1026,28 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。
 - **再検証**: V1。
 
+### HW-G06 プラグインのデータの保存先
+
+- **関連**: [#432](https://github.com/tstyr/Luardex/issues/432)、[#408](https://github.com/tstyr/Luardex/issues/408)
+- **目的**: 本体の渡すフォルダーにプラグインの内容が保存され、以前の版で保存した内容が失われないことを確かめる。
+- **これまで**: CTest `plugin-data` と Windows Server 2025。
+- **未確認**: 項目のすべて。
+- **機材・権限**: #432 の前と後の `notes` のビルド。開発プロファイル。前の版の内容には、合成の文字だけを使う。
+- **操作**（操作）: 1) 前の版の `notes` を `plugins` フォルダーへ写して有効にし、合成の文字を書いて終了する。2) 後の版に入れ替えて起動し、同じ文字が出ることを見る。3) 削除して入れ直し、残ることを見る。4) 無効にし、フォルダーを削除する。次に `plugin-data\io.github.luardex.notes` を削除する。5) 前の版のビルドの出力へ、`mklink /J` でリンクを作って有効にし、文字を書いて終了する。6) リンク先の実行ファイルと `plugin.json` を後の版にして起動し、承認し直す。
+- **コマンド**:
+
+  ```powershell
+  Get-ChildItem "$env:LOCALAPPDATA\DesktopExtension.Dev\plugin-data" -Recurse -File | Select-Object Name, Length, LastWriteTime
+  Get-Content "$env:LOCALAPPDATA\DesktopExtension.Dev\plugins.log" -Encoding UTF8 -Tail 20
+  ```
+
+- **期待**: 2、3、6 で書いた文字が出る。6 の後も、リンク先の `data` のファイルは変わらない。`plugins.log` に保存先のパスが出ない。
+- **合否**: 合格 = 2、3、6 が 3/3。不合格 = 文字が失われる、リンク先の `data` が変わる、パスがログに出る。
+- **証跡**: E1（`plugins.log` も）、E2。
+- **復旧**: R5 で開き、「プラグイン」から無効にする。`data` のファイルは消さない。
+- **再現性**: S1。
+- **再検証**: V1、CTest `plugin-data`。
+
 ### HW-P01 待機中の負荷
 
 - **関連**: [#2](https://github.com/tstyr/Luardex/issues/2)、[alpha.8 の計測](../alpha8-performance.md)。手順 9-1、9-2
@@ -1589,6 +1611,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#404](https://github.com/tstyr/Luardex/issues/404) 許可と見本 | W10 | [#445](https://github.com/tstyr/Luardex/issues/445) ウィジェットの大きさ | W09 |
 | [#437](https://github.com/tstyr/Luardex/issues/437) 曲名の遅れ | W07 | [#439](https://github.com/tstyr/Luardex/issues/439) パネルの最後の文字 | W02 |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
+| [#432](https://github.com/tstyr/Luardex/issues/432) プラグインのデータの保存先 | G06 | | |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
