@@ -1,5 +1,5 @@
 #include "app/panels/notice_banner.h"
-#include "services/notice_dismissal.h"
+#include "services/notice_session.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -190,6 +190,61 @@ void checkRebuild() {
     require(changed([](auto& rows) { rows[0].source = L"x"; }), "a changed source was ignored");
 }
 
+void checkSession() {
+    dx::ServiceSnapshot values;
+    values.notificationEnabled = true;
+    values.access = 1;
+    values.notices = mixed;
+    values.unread = 7;
+    values.recent.push_back(mail);
+    values.arrival.sequence = 10;
+    values.media.title = L"playing";
+    dx::NoticeSession inbox;
+    inbox.synced = inbox.syncing = inbox.probing = inbox.dirty = inbox.requesting = true;
+    inbox.probeFrom = 41;
+    inbox.probed.push_back({41, 100, 200});
+    inbox.arrived.push_back(keyOf(mail));
+    const auto old = inbox.generation;
+    inbox.dismissed.add(keyOf(mail));
+    require(inbox.canDismiss(old, keyOf(mail)), "a dismissal must run in the session that requested it");
+
+    // The permission dialog, a list read, and a dismissal can all outlive a stop.
+    inbox.reset(values, -1);
+    require(values.notices.empty() && values.recent.empty() && !values.unread && !values.arrival.sequence &&
+        values.media.title == L"playing", "stopping clears only the notification presentation");
+    require(!inbox.synced && !inbox.syncing && !inbox.probing && !inbox.dirty && !inbox.requesting &&
+        !inbox.probeFrom && inbox.probed.empty() && inbox.arrived.empty() && !inbox.dismissed.size(),
+        "a fresh session must not inherit IDs, work or unread arrivals");
+    inbox.requesting = true;
+    inbox.dismissed.add(keyOf(mail));
+    require(!inbox.canDismiss(old, keyOf(mail)), "an old removal cannot touch the new session");
+    require(!inbox.finishRequest(old, values, 1) && !inbox.finishRequest(old, values, -2) &&
+        inbox.requesting && values.access == -1, "late grant or failure must not finish a newer request");
+    require(inbox.finishRequest(inbox.generation, values, 1) && !inbox.requesting && values.access == 1,
+        "the current grant is applied");
+    bool retry = false;
+    inbox.syncing = inbox.dirty = true;
+    require(!inbox.finishRead(old, retry) && inbox.syncing && inbox.dirty && !retry,
+        "an old read must not clear the active read or consume its queued refresh");
+    require(inbox.finishRead(inbox.generation, retry) && !inbox.syncing && !inbox.dirty && retry,
+        "the current read gives the pending event one follow-up");
+    const auto before = ++inbox.order;
+    inbox.dismissed.asked(keyOf(mail), ++inbox.order);
+    auto list = mixed;
+    require(inbox.dismissed.reconcile(list, before).empty() && list.size() == mixed.size() - 1,
+        "a removal stays hidden during a slower read");
+    list = mixed;
+    require(inbox.dismissed.reconcile(list, ++inbox.order) == std::vector{keyOf(mail)},
+        "the immediate follow-up can restore a removal Windows declined without waiting for a clock tick");
+    values.notices = mixed;
+    values.unread = 1;
+    inbox.requesting = true;
+    const auto granted = inbox.generation;
+    require(inbox.finishRequest(granted, values, 2) && values.notices.empty() && !values.unread &&
+        inbox.generation != granted && dx::noticeMode(values) == dx::NoticeMode::blocked,
+        "denial invalidates an outstanding read and hides the previous content");
+}
+
 void checkDismissal() {
     const dx::Notice a{1, 100, L"a"}, b{2, 200, L"b"}, c{3, 300, L"c"};
     dx::DismissedNotices closed;
@@ -227,6 +282,7 @@ int main() {
         checkBanner();
         checkDoublePress();
         checkRebuild();
+        checkSession();
         checkDismissal();
     } catch (const std::exception& error) {
         std::fprintf(stderr, "NoticeViewScenario: %s\n", error.what());

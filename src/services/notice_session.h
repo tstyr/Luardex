@@ -1,0 +1,53 @@
+#pragma once
+#include "services/notice_dismissal.h"
+
+namespace dx {
+// Protected by Services::State::lock. A Windows call can finish after notifications have been
+// switched off and on again. Its result and its in-flight flags belong to the old session.
+struct NoticeSession {
+    using Generation = unsigned long long;
+    Generation generation{};
+    // Order list reads, removals and ID probes even if they all happen in one GetTickCount64 tick.
+    unsigned long long order{};
+    bool requesting{}, synced{}, syncing{}, dirty{}, probing{};
+    ULONGLONG lastPoll{};
+    unsigned probeFrom{};
+    long probeError{};
+    struct Probed { unsigned id{}; long long time{}; ULONGLONG at{}; };
+    std::vector<Probed> probed;
+    DismissedNotices dismissed;
+    std::vector<NoticeKey> arrived;
+
+    bool finishRead(Generation read, bool& retry) {
+        if (read != generation) return false;
+        syncing = false;
+        retry = dirty;
+        dirty = false;
+        return !requesting;
+    }
+
+    // Forget the presentation and in-flight work, not the separately managed history on disk.
+    void reset(ServiceSnapshot& values, int access) {
+        const auto next = generation + 1;
+        *this = {};
+        generation = next;
+        values.access = access;
+        values.notices.clear();
+        values.recent.clear();
+        values.unread = 0;
+        values.arrival = {};
+    }
+
+    bool finishRequest(Generation request, ServiceSnapshot& values, int access) {
+        if (!requesting || generation != request) return false;
+        requesting = false;
+        if (access == 1) values.access = access;
+        else reset(values, access);
+        return true;
+    }
+
+    bool canDismiss(Generation request, const NoticeKey& key) const {
+        return generation == request && dismissed.hides(key);
+    }
+};
+}
