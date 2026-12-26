@@ -16,8 +16,9 @@
 #
 # "entry" in plugin.json has to be <program>.exe; anything else ends the configuration, before a build that would
 # only fail when the plugin is started. With the tool of the SDK found, ctest runs the plugin as the application
-# would. LUARDEX_TOOL names the tool, or OFF to add no tests. Include this file in the top CMakeLists.txt, so that
-# ctest finds the tests in the build folder.
+# would. LUARDEX_TOOL names the tool, or OFF to add no tests. Without the SDK's tool and without LUARDEX_TOOL the
+# plugin builds, and its one test fails, saying that nothing was checked. Include this file in the top CMakeLists.txt,
+# so that ctest finds the tests in the build folder.
 include_guard(GLOBAL)
 enable_testing() # Here and not in the function, where it would end with the scope of the function.
 
@@ -87,7 +88,9 @@ function(luardex_add_plugin program)
   if(tool STREQUAL "")
     set(tool "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../bin/LuardexPluginTool.exe")
     if(NOT EXISTS "${tool}")
-      message(STATUS "${program}: no tests, for LuardexPluginTool.exe is not beside the SDK. LUARDEX_TOOL can name it.")
+      # Nothing can be checked. The plugin still builds, and ctest says so instead of passing with no tests.
+      message(STATUS "${program}: LuardexPluginTool.exe is not beside the SDK, so ctest fails without checking. LUARDEX_TOOL names the tool, or OFF adds no tests.")
+      add_test(NAME ${plugin_TEST_NAME} COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/LuardexNoTool.cmake")
       return()
     endif()
   elseif(NOT tool)

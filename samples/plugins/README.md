@@ -49,6 +49,8 @@ cmake --install build --config Release --prefix dist
 
 使うプラグインのフォルダーを、設定の「プラグイン」の「フォルダーを開く」で開く場所へコピーし、「再読み込み」の後で有効にします。
 
+`ctest` には、SDK の `bin` にある CLI が要ります。CLI が隣にない場所（リポジトリの `sdk`）から作るときは `-DLUARDEX_TOOL=<LuardexPluginTool.exe のパス>` を指定します。指定しないと、`ctest` は何も確かめていないことを示して失敗します。
+
 `ctest --test-dir build -C Release` は、全サンプルを起動して一通り描かせます。`clock`、`weather`、`calendar`、`pomodoro`、`hydration` では、`test.json` に書いた操作と期待も確かめます。
 
 `file-search` にも `test.json` があり、検索を実行しない操作だけを確かめます。

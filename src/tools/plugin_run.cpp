@@ -222,6 +222,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
     std::map<std::wstring,std::wstring> drawings;            // The last of each surface, as text.
     std::map<std::wstring,ViewNode> views;                   // Of the open panels and the widgets on screen.
     std::map<std::wstring,std::vector<PluginValue>> settings; // Of the widgets, as the script gave them last.
+    std::map<std::wstring,SIZE> sizes;                       // Of the widgets that the script has placed at one.
     std::optional<std::vector<PluginItem>> bar;
     std::vector<PluginSearchResult> found;                   // By the last search.
     uint64_t searches=0;
@@ -247,8 +248,11 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             const auto id=name.substr(name.find(L' ')+1);
             if(!views.contains(name)&&!(widget?plugin.sendWidgetState(id,true):plugin.sendPanelState(id,true)))return false;
             if(widget){
-                const auto* declared=manifest.widget(id); // Placed as large as it asks to be.
-                view=plugin.renderWidget(id,settings[id],widgetPartsRoom(declared->width,declared->height));
+                const auto* declared=manifest.widget(id);
+                // Placed as large as it asks to be, unless a step has said otherwise.
+                const auto placed=sizes.find(id);
+                const SIZE size=placed!=sizes.end()?placed->second:SIZE{declared->width,declared->height};
+                view=plugin.renderWidget(id,settings[id],widgetPartsRoom(size.cx,size.cy));
             }else view=plugin.renderPanel(id);
         }
         if(!items&&!view)return false;
@@ -347,6 +351,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             const bool widget=step.kind==Kind::widget;
             const auto name=widget?widgetName(step.id):panelName(step.id);
             if(widget&&step.data)settings[step.id]=pluginValuesFrom(*manifest.widget(step.id)->settings,step.data);
+            if(widget&&step.size)sizes[step.id]=*step.size;
             if(!widget){
                 if(!bring(barName))return broken();
                 if(!opens(step.id))return unopened(step.id);

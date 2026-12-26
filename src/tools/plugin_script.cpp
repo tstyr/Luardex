@@ -17,7 +17,7 @@ constexpr Shape shapes[]{
     {L"press",Kind::press,L"id redraw within "},
     {L"panel",Kind::panel,L"id contains lacks changes "},
     {L"close-panel",Kind::closePanel,L"id "},
-    {L"widget",Kind::widget,L"id settings contains lacks changes "},
+    {L"widget",Kind::widget,L"id settings size contains lacks changes "},
     {L"hide-widget",Kind::hideWidget,L"id "},
     {L"use",Kind::use,L"panel widget id value item text committed redraw within "},
     {L"settings",Kind::settings,L"values redraw within "},
@@ -64,6 +64,21 @@ std::vector<std::wstring> texts(const JsonObject& step,const wchar_t* key) {
         if(result.empty())refuse(std::wstring(L"\"")+key+L"\" is empty and would check nothing");
     }else refuse(std::wstring(L"\"")+key+L"\" is not a text or a list of texts");
     return result;
+}
+// A widget placed at another size than it declares: both sides, within what a manifest may declare.
+SIZE placedSize(const JsonObject& step) {
+    const auto wrong=[]{
+        refuse(L"\"size\" needs \"width\" from "+std::to_wstring(widgetMinWidth)+L" to "+std::to_wstring(widgetMaxWidth)+
+            L" and \"height\" from "+std::to_wstring(widgetMinHeight)+L" to "+std::to_wstring(widgetMaxHeight)+L", and nothing else");
+    };
+    if(kindOf(step,L"size")!=JsonValueType::Object)wrong();
+    const auto size=step.GetNamedObject(L"size");
+    const auto side=[&](const wchar_t* key,int low,int high){
+        if(!size.HasKey(key)||kindOf(size,key)!=JsonValueType::Number||!luardex::wire::integral(size.GetNamedNumber(key),low,high))wrong();
+        return static_cast<LONG>(size.GetNamedNumber(key));
+    };
+    if(size.Size()!=2)wrong();
+    return {side(L"width",widgetMinWidth,widgetMaxWidth),side(L"height",widgetMinHeight,widgetMaxHeight)};
 }
 // The names in the settings have to be declared. A value that does not fit is what the host replaces by the
 // default, so a script that has one tests something else than it says.
@@ -128,6 +143,7 @@ ScriptStep readStep(const JsonObject& json,const PluginManifest& manifest) {
             step.data=object(json,L"settings");
             known(step.data,manifest.widget(step.id)->settings,L"the widget");
         }
+        if(json.HasKey(L"size"))step.size=placedSize(json);
         break;
     case Kind::hideWidget:
         step.id=button(L"id");
