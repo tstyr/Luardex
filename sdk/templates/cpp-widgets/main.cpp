@@ -57,7 +57,9 @@ int main() {
             view.progress(total > 0 ? std::round(used / total * 100) / 100 : 0,
                 L"メモリ " + std::to_wstring(static_cast<int>(std::lround(used))) + L" / " +
                 std::to_wstring(static_cast<int>(std::lround(total))) + L" GB");
-            view.label(L"起動してから " + std::to_wstring(up / 60) + L" 時間 " + std::to_wstring(up % 60) + L" 分");
+            // Placed low, it keeps what matters. A host that tells no size gets all of it.
+            if (const auto room = luardex::widgetSize(); !room || room->height >= 96)
+                view.label(L"起動してから " + std::to_wstring(up / 60) + L" 時間 " + std::to_wstring(up % 60) + L" 分");
         } else if (widget == L"counter") {
             auto buttons = view.row();
             buttons.button(L"minus", L"減らす", 0, count == 0).number(count, L"回").button(L"plus", L"増やす");

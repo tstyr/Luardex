@@ -207,18 +207,37 @@ inline Face draw(const SYSTEMTIME& now, const SYSTEMTIME& utc, const std::wstrin
         if (chosen) seconds = with;
     }
 
-    int used = title ? titleLine : textLine;
-    const int cityRows = std::min(count, std::max(0, (room.height - used) / (gap + labelLine)));
-    used += cityRows * (gap + labelLine);
-    std::wstring date;
-    // Without cities the date may reach into the padding, as it did before the clock knew its size.
-    const int limit = room.height + (count ? 0 : below);
+    // The date for beside the time, where no line is left for it. It goes there only if it fits beside the widest
+    // form of the time that may be drawn, so that a larger widget does not lose it to larger figures.
+    std::wstring shortDate;
     if (options.date) {
         const auto days = dayNumber(now.wYear, now.wMonth, now.wDay);
-        const auto shortDate = std::to_wstring(now.wMonth) + L"月" + std::to_wstring(now.wDay) + L"日(" +
+        shortDate = std::to_wstring(now.wMonth) + L"月" + std::to_wstring(now.wDay) + L"日(" +
             dayName(weekday(days)) + L")";
-        if ((oneLine || wraps) && used + gap + dateHeight <= limit) date = longDate;
-        else if (used + gap + labelLine <= limit && textWidth(shortDate, 12) <= room.width) date = shortDate;
+    }
+    const bool beside = options.date &&
+        textWidth(wanted ? L"00:00:00" : L"00:00", 20) + half + gap + textWidth(shortDate, 12) <= room.width;
+
+    // What is shown under a time line of this height: how many cities, and the date under it, if it is there.
+    const auto under = [&](int head) {
+        int used = head;
+        const int cityRows = std::min(count, std::max(0, (room.height - used) / (gap + labelLine)));
+        used += cityRows * (gap + labelLine);
+        std::wstring date;
+        // Without cities the date may reach into the padding, as it did before the clock knew its size.
+        const int limit = room.height + (count ? 0 : below);
+        if (options.date) {
+            if ((oneLine || wraps) && used + gap + dateHeight <= limit) date = longDate;
+            else if (used + gap + labelLine <= limit && textWidth(shortDate, 12) <= room.width) date = shortDate;
+        }
+        return std::pair{cityRows, date};
+    };
+    auto [cityRows, date] = under(textLine);
+    // Large figures only where they take nothing away: a larger widget must not show less than a smaller one.
+    if (title) {
+        const auto [grown, grownDate] = under(titleLine);
+        if (grown >= cityRows && (date.empty() || !grownDate.empty() || beside)) cityRows = grown, date = grownDate;
+        else title = false;
     }
 
     Face face;
@@ -226,6 +245,7 @@ inline Face draw(const SYSTEMTIME& now, const SYSTEMTIME& utc, const std::wstrin
     auto line = face.view.row();
     line.text(timeText(now, options.hour24, seconds), title ? L"title" : L"strong");
     if (!options.hour24) line.label(halfDay(now));
+    if (date.empty() && beside) line.label(shortDate);
     if (!date.empty()) face.view.label(date);
     for (int index = 0; index < cityRows; ++index) {
         const City& city = *cities[static_cast<size_t>(index)];
