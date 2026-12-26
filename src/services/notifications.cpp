@@ -169,9 +169,8 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
             } else {
                 // A repeated failure or a standing denial does not repaint the UI again.
                 const bool changed=state->inbox.synced||!state->values.notices.empty()||!state->values.recent.empty()||state->values.access!=status;
-                const auto lastPoll = state->inbox.lastPoll;
-                state->inbox.reset(state->values, status);
-                state->inbox.lastPoll = lastPoll; // Preserve the backoff even on repeated failures.
+                if (status == -2) state->inbox.readFailed(state->values);
+                else state->inbox.reset(state->values, status);
                 if(changed)state->changed(2);
             }
         }
@@ -246,8 +245,9 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
     const auto fetchMs = sinceMs(readStart);
     {
         std::lock_guard guard(state->lock);
-        if (generation != state->inbox.generation || !state->owner || !state->inbox.synced) co_return;
+        if (generation != state->inbox.generation || !state->owner) co_return;
         state->inbox.probing = false;
+        if (!state->inbox.synced) co_return;
         if (failure && failure != state->inbox.probeError) log(L"Notice ID read error " + errorHex(failure));
         state->inbox.probeError = failure;
         if (probe.newest() != from) state->inbox.probeFrom = std::max(state->inbox.probeFrom, probe.newest());
@@ -468,15 +468,17 @@ int Services::probeNotifications() {
 void Services::closeNotifications(const std::vector<NoticeKey>& keys) {
     if (keys.empty()) return;
     NoticeSession::Generation generation;
+    std::vector<NoticeKey> pending;
     {
         std::lock_guard guard(state_->lock);
         if (!state_->values.notificationEnabled || state_->values.access != 1) return;
         generation = state_->inbox.generation;
-        for (const auto& key : keys) state_->inbox.dismissed.add(key);
+        for (const auto& key : keys) if (state_->inbox.dismissed.add(key)) pending.push_back(key);
+        if (pending.empty()) return;
         std::erase_if(state_->values.notices, [&](const Notice& notice) { return state_->inbox.dismissed.hides(keyOf(notice)); });
         state_->changed(2);
     }
-    removeNotices(state_, keys, generation);
+    removeNotices(state_, std::move(pending), generation);
 }
 void Services::persistHistory(bool enabled) {
     std::lock_guard lock(state_->lock);

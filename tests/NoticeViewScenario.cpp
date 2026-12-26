@@ -228,6 +228,12 @@ void checkSession() {
         "an old read must not clear the active read or consume its queued refresh");
     require(inbox.finishRead(inbox.generation, retry) && !inbox.syncing && !inbox.dirty && retry,
         "the current read gives the pending event one follow-up");
+    const auto removing = inbox.generation;
+    inbox.synced = true;
+    inbox.lastPoll = 101;
+    inbox.readFailed(values);
+    require(!inbox.synced && values.access == -2 && inbox.lastPoll == 101 &&
+        inbox.canDismiss(removing, keyOf(mail)), "a failed read preserves the backoff and pending removals");
     const auto before = ++inbox.order;
     inbox.dismissed.asked(keyOf(mail), ++inbox.order);
     auto list = mixed;
@@ -248,8 +254,7 @@ void checkSession() {
 void checkDismissal() {
     const dx::Notice a{1, 100, L"a"}, b{2, 200, L"b"}, c{3, 300, L"c"};
     dx::DismissedNotices closed;
-    closed.add(dx::keyOf(a));
-    closed.add(dx::keyOf(a));
+    require(closed.add(dx::keyOf(a)) && !closed.add(dx::keyOf(a)), "only one worker can take a dismissal");
     require(closed.size() == 1, "closing twice counts once");
     require(closed.hides(dx::keyOf(a)) && !closed.hides(dx::keyOf(b)), "only the closed notice is hidden");
     require(!closed.hides({a.id, a.time + 1}), "a reused id is a different notice");

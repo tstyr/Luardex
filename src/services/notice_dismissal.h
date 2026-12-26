@@ -9,7 +9,11 @@ namespace dx {
 // after the removal, older reads may still hold them. If such a later read does too, Windows kept the notice.
 class DismissedNotices {
 public:
-    void add(const NoticeKey& key) {if(!hides(key))entries_.push_back({key});}
+    bool add(const NoticeKey& key) {
+        if(hides(key))return false;
+        entries_.push_back({key});
+        return true;
+    }
     // Windows was asked to remove it at this point in the session. Only the next list read tells: an error
     // can also mean that the notice was gone already.
     void asked(const NoticeKey& key,unsigned long long at) {

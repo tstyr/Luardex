@@ -26,6 +26,17 @@ struct NoticeSession {
         return !requesting;
     }
 
+    // Failure to fetch the list does not revoke permission or cancel pending removals.
+    void readFailed(ServiceSnapshot& values) {
+        synced = false;
+        probed.clear();
+        arrived.clear();
+        values.access = -2;
+        values.notices.clear();
+        values.recent.clear();
+        values.arrival = {};
+    }
+
     // Forget the presentation and in-flight work, not the separately managed history on disk.
     void reset(ServiceSnapshot& values, int access) {
         const auto next = generation + 1;
