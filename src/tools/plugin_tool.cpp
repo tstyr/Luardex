@@ -3,6 +3,8 @@
 #include "tools/plugin_run.h"
 #include "tools/plugin_scaffold.h"
 
+#include <objbase.h>
+
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -149,6 +151,16 @@ int create(const Options& options,Report& report) {
         L"cmake --install build --config Release --prefix dist\n");
     return 0;
 }
+// A new folder's path under the temporary folder, with a name that nobody can guess, or nothing. GetTempPath2W: a
+// process of the system gets a place that other users cannot write to.
+fs::path newTemporaryFolder() {
+    wchar_t base[MAX_PATH+2]{},id[39]{};
+    GUID guid{};
+    const DWORD length=GetTempPath2W(static_cast<DWORD>(std::size(base)),base);
+    if(!length||length>=std::size(base)||FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,static_cast<int>(std::size(id))))
+        return {};
+    return fs::path(base)/(std::wstring(L"LuardexPluginTool-data-")+id);
+}
 // Where a plugin that is tried out keeps its files: never in a profile of the application. The folder named, or one of
 // this run, removed with it. It is there before the plugin starts, so that a sample does not copy into it what it kept
 // beside its program.
@@ -160,9 +172,8 @@ public:
             path_=fs::absolute(named,status);
             if(!status)fs::create_directories(path_,status);
         }else{
-            path_=fs::temp_directory_path(status)/(L"LuardexPluginTool-data-"+std::to_wstring(GetCurrentProcessId())+L"-"+
-                std::to_wstring(GetTickCount64()));
-            temporary_=!status&&fs::create_directory(path_,status); // Never one that was there.
+            path_=newTemporaryFolder();
+            temporary_=!path_.empty()&&fs::create_directory(path_,status); // Never one that was there.
         }
         if(status||(named.empty()&&!temporary_))path_.clear();
     }

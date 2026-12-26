@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
+#include <vector>
 
 using namespace dx;
 
@@ -439,6 +440,34 @@ DWORD runTool(const fs::path& tool, const std::wstring& arguments, std::string& 
     return code;
 }
 
+// The folders of a run that appear in the temporary folder while the tool works. Windows keeps what happened for the
+// handle, so nothing is missed although it is read afterwards.
+std::vector<std::wstring> madeDuring(const fs::path& folder, const fs::path& tool, const std::wstring& arguments) {
+    const HANDLE watched = CreateFileW(folder.c_str(), FILE_LIST_DIRECTORY,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
+    OVERLAPPED change{};
+    change.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    alignas(DWORD) char seen[4096];
+    require(watched != INVALID_HANDLE_VALUE && change.hEvent && ReadDirectoryChangesW(watched, seen, sizeof(seen), FALSE,
+        FILE_NOTIFY_CHANGE_DIR_NAME, nullptr, &change, nullptr), "the temporary folder is watched");
+    std::string output;
+    require(runTool(tool, arguments, output) == 0, "the watched run passes");
+    DWORD bytes = 0;
+    require(WaitForSingleObject(change.hEvent, 10000) == WAIT_OBJECT_0 &&
+        GetOverlappedResult(watched, &change, &bytes, FALSE) && bytes, "a folder was made there");
+    std::vector<std::wstring> made;
+    for (DWORD at = 0;;) {
+        const auto* each = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>(seen + at);
+        if (each->Action == FILE_ACTION_ADDED) made.emplace_back(each->FileName, each->FileNameLength / sizeof(wchar_t));
+        if (!each->NextEntryOffset) break;
+        at += each->NextEntryOffset;
+    }
+    CloseHandle(watched);
+    CloseHandle(change.hEvent);
+    return made;
+}
+
 // The CLI never uses the folder of a profile: not even for a plugin installed in one.
 void checkTool(const fs::path& root, const fs::path& tool, const fs::path& built, const fs::path& script) {
     const auto profile = profileDirectory(root, DataProfile::development);
@@ -470,6 +499,20 @@ void checkTool(const fs::path& root, const fs::path& tool, const fs::path& built
     put(build / L"data" / L"note.json", oldWords);
     require(runTool(tool, L"test --plugin-dir \"" + build.wstring() + L"\" --script \"" + script.wstring() + L"\"", output) == 0 &&
         bytesOf(build / L"data" / L"note.json") == oldWords, "a build with old content");
+
+    // The folder of a run has a name that cannot be guessed: a random GUID, another for each run.
+    const std::wstring prefix = L"LuardexPluginTool-data-";
+    const auto first = madeDuring(temporary, tool, arguments), second = madeDuring(temporary, tool, arguments);
+    require(first.size() == 1 && second.size() == 1 && first != second, "each run has a folder of its own");
+    require(first[0].starts_with(prefix) && first[0].size() == prefix.size() + 38 && first[0][prefix.size() + 15] == L'4',
+        "its name ends in a random GUID");
+
+    // Without a temporary folder to make it in, the run ends before the plugin starts, and nothing is made.
+    const auto missing = root / L"missing";
+    require(SetEnvironmentVariableW(L"TMP", missing.c_str()) && SetEnvironmentVariableW(L"TEMP", missing.c_str()),
+        "the temporary folder of the tool is one that is not there");
+    require(runTool(tool, arguments, output) == 3 && output.find("The data folder could not be made.") != std::string::npos &&
+        !fs::exists(missing), "a run without a temporary folder");
 }
 }
 
