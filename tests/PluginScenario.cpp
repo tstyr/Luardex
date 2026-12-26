@@ -965,6 +965,7 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return first(only, L"counter") == L"other"; }), "changed settings are drawn");
     require(logged(L"shown counter") == 1, "without being shown anew");
 
+    const std::weak_ptr<const ViewNode> beforeReturn = shown(only, L"counter");
     manager.setWidgets({{only, L"clock"}});
     require(settled([&] { return find(only).widgets.size() == 1 && logged(L"hidden counter") == 1; }), "one leaves");
     manager.setWidgets({});
@@ -979,6 +980,7 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     manager.setWidgets({{only, L"counter"}});
     require(settled([&] { return shown(only, L"counter") != nullptr; }) && reflected(only, L"counter") == 0 &&
         shown(only, L"counter")->children.at(1).text == L"5", "a widget shown again counts its inputs from the start");
+    require(settled([&] { return beforeReturn.expired(); }), "the new drawing replaces the saved view");
     const auto again = manager.widgetInput(only, L"counter", {L"add"});
     require(again && settled([&] { return reflected(only, L"counter") == again &&
         shown(only, L"counter")->children.at(1).text == L"6"; }), "and reflects the next one by its number");
@@ -1012,9 +1014,14 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         back();
         const std::weak_ptr<const ViewNode> left = shown(only, L"counter");
         manager.setWidgets({});
-        require(settled([&] { return find(only).widgets.empty(); }) && !left.expired(), "kept for its return");
+        require(settled([&] {
+            const auto status = find(only);
+            return status.state == PluginState::running && status.widgets.empty();
+        }), "the widget left while the plugin kept running");
+        require(!left.expired(), "kept for its return");
         manager.setEnabled({});
-        require(settled([&] { return left.expired(); }), "the view goes when the plugin is turned off");
+        require(settled([&] { return manager.status().empty() && left.expired(); }),
+            "the view goes when the plugin is turned off");
         back();
         // As the app does it: turned off first, then its widgets are taken off, perhaps before the worker looked.
         const std::weak_ptr<const ViewNode> last = shown(only, L"counter");
@@ -1023,6 +1030,16 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return last.expired(); }), "also when the widgets are taken off right after");
         manager.setEnabled({only});
         require(settled([&] { return find(only).state == PluginState::running; }), "on again");
+        manager.setWidgets({{only, L"counter"}});
+        require(settled([&] { return shown(only, L"counter") != nullptr; }), "drawn before a stop");
+        const std::weak_ptr<const ViewNode> stopped = shown(only, L"counter");
+        manager.setWidgets({});
+        require(settled([&] { return find(only).widgets.empty(); }) && !stopped.expired(), "hidden before a stop");
+        manager.stop(only); // Still enabled, but its process will not return.
+        require(settled([&] { return find(only).phase == pluginStoppedPhase && stopped.expired(); }),
+            "stopping a plugin releases its hidden widget");
+        manager.restart(only);
+        require(settled([&] { return find(only).state == PluginState::running; }), "running after a stop");
     }
 
     // However often it asks, a widget is drawn at most about once a second.
@@ -1161,8 +1178,12 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     for (const auto* mode : {"widgets-crash", "widgets-hang"}) {
         const auto broken = L"test.widgets." + std::wstring(mode, mode + std::strlen(mode));
         manager.setEnabled({broken, only});
+        manager.setWidgets({{broken, L"clock"}, {only, L"counter"}});
+        require(settled([&] { return shown(broken, L"clock") != nullptr; }), "drawn before a failure");
+        const std::weak_ptr<const ViewNode> clock = shown(broken, L"clock");
         manager.setWidgets({{broken, L"counter"}, {only, L"counter"}});
         require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
+        require(settled([&] { return clock.expired(); }), std::string("releases the previous widget: ") + mode);
         require(find(broken).widgets.empty() && !find(broken).error.empty(), std::string("says why: ") + mode);
         require(find(only).state == PluginState::running && shown(only, L"counter") != nullptr,
             std::string("the others keep their widgets: ") + mode);
