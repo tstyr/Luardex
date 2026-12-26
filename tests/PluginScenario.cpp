@@ -1478,6 +1478,39 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return title(both, last) == L"2"; }) && find(both).state == PluginState::running,
         "the others keep answering");
     require(!logged(L"abcde"), "the query is not logged");
+
+    { // What a plugin asks to have drawn while it answers a search reaches its widget, whether that is on screen
+      // then or comes back afterwards, as one that a window had covered does.
+        fs::create_directories(root / "counting");
+        fs::copy_file(testPlugin, root / "counting" / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / "counting" / "mode.txt", "search-widget");
+        auto text = manifest("test.search.counting", "plugin.exe",
+            declared + R"(,"widgets":[{"id":"seen","name":"Seen"}])");
+        text.replace(text.find("[\"topbar\"]"), 10, "[\"topbar\",\"widget\",\"search\"]");
+        write(root / "counting" / "plugin.json", text);
+        const std::wstring counting = L"test.search.counting";
+        manager.setSearch(L""); // Or what is in the box now would be asked of it as it starts.
+        manager.setEnabled({counting});
+        require(settled([&] { return find(counting).state == PluginState::running; }), "counting: it runs");
+        const auto shows = [&](std::wstring_view wanted) {
+            return settled([&] {
+                const auto now = find(counting);
+                return !now.widgets.empty() && now.widgets[0].view &&
+                    now.widgets[0].view->children.at(0).text == wanted;
+            });
+        };
+        manager.setWidgets({{counting, L"seen"}});
+        require(shows(L"asked 0"), "counting: drawn");
+        manager.setSearch(L"abc");
+        require(shows(L"asked 1"), "counting: drawn again after a search while on screen");
+        manager.setWidgets({});
+        require(settled([&] { return find(counting).widgets.empty(); }), "counting: taken off");
+        const auto away = manager.setSearch(L"abcd");
+        require(settled([&] { return title(counting, away) == L"4"; }), "counting: asked while off screen");
+        manager.setWidgets({{counting, L"seen"}});
+        require(shows(L"asked 2"), "counting: what it was given while off screen is drawn when it comes back");
+        manager.setWidgets({});
+    }
 }
 
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
