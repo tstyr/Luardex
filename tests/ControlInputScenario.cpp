@@ -108,6 +108,36 @@ void checkChildAtPoint(HWND parent) {
     for (const auto child : {left, right, cover, holder}) DestroyWindow(child);
 }
 
+// Capture the actual premultiplied pixels before the overlay is drawn. Moving a hover veil should
+// give the same frame as repainting from scratch, including clipped corners and repeated plates.
+void checkGlassRepaint(HWND content) {
+    using namespace dx::ui;
+    const Material material{RGB(63, 80, 110), RGB(20, 30, 40), RGB(220, 180, 190), RGB(50, 100, 255)};
+    const auto frame = [&](GlassSurface& surface, const std::vector<Plate>& plates) {
+        std::vector<DWORD> pixels;
+        surface.setOverlay([&](const OverlayPixels& view) {
+            for (int y = 0; y < view.shape.height; ++y) {
+                const auto* row = view.pixels + y * view.stride;
+                pixels.insert(pixels.end(), row, row + view.shape.width);
+            }
+        });
+        surface.setPlates(plates);
+        require(surface.sync(content, 8, 4, material), "glass frame unavailable");
+        surface.setOverlay({});
+        require(!pixels.empty(), "glass frame was not drawn");
+        return pixels;
+    };
+    const Plate card{{2, 3, 198, 37}, 10, RGB(235, 210, 195), 68};
+    const Plate edge{{-1, 0, 24, 25}, 8, RGB(255, 255, 255), 35};
+    const Plate middle{{45, 6, 140, 32}, 12, RGB(255, 255, 255), 24};
+    GlassSurface updated;
+    for (const auto& plates : std::vector<std::vector<Plate>>{
+        {card}, {card, middle}, {card, edge}, {card, card, edge}, {edge, card}, {}}) {
+        GlassSurface fresh;
+        require(frame(updated, plates) == frame(fresh, plates), "partial and full glass frames must agree");
+    }
+}
+
 // The glass input window stands in for a button under the pointer, so a double-click on it must
 // report what the button itself would. Needs a shown window, which is kept off-screen.
 void checkGlassPresses(const wchar_t* className) {
@@ -122,6 +152,7 @@ void checkGlassPresses(const wchar_t* className) {
     };
     const auto first = make(0, 21), second = make(40, 22);
     ShowWindow(content, SW_SHOWNOACTIVATE);
+    checkGlassRepaint(content);
     for (const auto mode : {dx::ui::SurfaceInput::behindContent, dx::ui::SurfaceInput::aboveContent}) {
         dx::ui::GlassSurface surface;
         require(surface.sync(content, 8, 4, dx::ui::Material{}, mode), "glass surface creation failed");
