@@ -103,6 +103,9 @@ public:
     PluginManager& operator=(const PluginManager&)=delete;
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
+    // Config::pluginStops: what is not sent, whatever a plugin declares. At start-up it goes before setEnabled, so
+    // that a plugin is never told anything on the way up.
+    void setStops(std::vector<std::wstring> stops);
     void setTheme(PluginTheme theme);
     // The media now playing, for running plugins that declare events:media. Only the newest is kept.
     void setMedia(PluginMedia media);
@@ -232,6 +235,11 @@ private:
     bool actionQueued(const std::wstring& plugin) const; // With mutex_ held.
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
+    std::vector<std::wstring> stops_;
+    // By plugin, the search that was there when its launcher:query was last found stopped.
+    std::map<std::wstring,uint64_t> queryStopped_;
+    // By pluginStopKey, how often it has been allowed again.
+    std::map<std::wstring,uint64_t> allowedAgain_;
     std::atomic<bool> quit_{};
     std::thread worker_;
 };

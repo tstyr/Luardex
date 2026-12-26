@@ -1,5 +1,6 @@
 // The view a plugin describes: what the host accepts and refuses, what the SDK builds, and where parts go.
 #include "../sdk/cpp/luardex_view.h"
+#include "app/tool/settings_layout.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/plugin_view.h"
 #include "plugins/widget_place.h"
@@ -617,8 +618,98 @@ void checkWidgetGrid() {
     size({400, 400}, {10, 10}, 120, 48);                           // Never under the smallest.
 }
 
+// The preview of a manifest: the same view, held to less, since it is drawn before the plugin has ever run.
+void checkPreview() {
+    const auto preview = [](const std::wstring& json) {
+        std::wstring error;
+        const auto view = parsePluginPreview(json, error);
+        require(view.has_value() == error.empty(), "a preview comes with no error and a refusal with one");
+        return error;
+    };
+    const std::wstring text = L"{\"type\":\"text\",\"text\":\"a\"}";
+    require(preview(column(text)).empty(), "a small preview was refused");
+    require(preview(column(repeated(text, pluginPreviewParts - 1))).empty(), "the most parts a preview may have");
+    require(preview(column(repeated(text, pluginPreviewParts))).find(L"24") != std::wstring::npos, "too many parts");
+    // Parts inside parts are counted too.
+    require(!preview(column(L"{\"type\":\"row\",\"children\":[" + repeated(text, pluginPreviewParts - 1) + L"]}")).empty(),
+        "too many parts, counted inside a row");
+    const auto padded = [&](size_t units) {
+        const auto start = column(text).substr(0, column(text).size() - 1) + L",\"note\":\"";
+        return start + std::wstring(units - start.size() - 2, L'x') + L"\"}";
+    };
+    require(padded(pluginPreviewUnits).size() == pluginPreviewUnits && preview(padded(pluginPreviewUnits)).empty(),
+        "the longest preview");
+    require(!preview(padded(pluginPreviewUnits + 1)).empty(), "a preview that is too long");
+    const std::wstring image = L"{\"type\":\"image\",\"source\":\"media.artwork\"}";
+    // A view may show this one, so it is the preview that refuses it.
+    require(preview(column(image)).find(L"cannot show an image") != std::wstring::npos, "a preview with an image");
+    require(preview(column(L"{\"type\":\"row\",\"children\":[" + image + L"]}")).find(L"cannot show an image") !=
+        std::wstring::npos, "a preview with an image inside a row");
+    require(!preview(column(L"{\"type\":\"video\"}")).empty(), "a part that no view has");
+    for (const auto* json : {L"", L"\"a text\"", L"[1]", L"null", L"{}", L"{\"view\":1}"})
+        require(!preview(json).empty(), "something that is no view was taken for a preview");
+}
+
+// The permissions page shows a preview in a box as tall as its parts (settings_pane.cpp). It is shown whole, with
+// its last part, not only as much as a small widget holds; only an absurdly tall one is cut, which the box says.
+void checkPreviewHeight() {
+    ViewMetrics sizes = metrics(); // In DIP, as the application sizes the parts.
+    sizes.gap = 8, sizes.cardPadding = 12, sizes.caption = 19, sizes.control = 34, sizes.slider = 30;
+    sizes.progress = 6, sizes.listRow = 36, sizes.cell = 26;
+    const int pad = widgetPadding, most = dx::ui::settingsFrame::sampleTallest;
+    const int inside = dx::ui::settingsFrame::sampleWidest - 2 * pad;
+    const auto whole = [&](const std::wstring& json, const char* what) {
+        std::wstring error;
+        const auto view = parsePluginPreview(json, error);
+        require(view.has_value(), std::string("preview height: a legal preview, ") + what + ": " + winrt::to_string(error));
+        const auto layout = layoutPluginView(*view, inside, sizes);
+        const int height = dx::ui::settingsSampleHeight(layout.height, pad, most);
+        require(!dx::ui::settingsSampleCut(layout.height, pad, most) && height == layout.height + 2 * pad,
+            std::string("preview height: shown whole, ") + what);
+        for (const auto& part : layout.parts)
+            require(part.box.bottom + 2 * pad <= height, std::string("preview height: every part is inside, ") + what);
+        return layout.height;
+    };
+    const std::wstring chart = L"{\"type\":\"chart\",\"height\":160,\"values\":[0,1,0.5]}";
+    const std::wstring cells = repeated(L"{\"text\":\"1\"}", 42);
+    require(whole(column(chart + L"," + chart + L",{\"type\":\"grid\",\"columns\":7,\"cells\":[" + cells + L"]}," +
+        L"{\"type\":\"button\",\"id\":\"b\",\"label\":\"b\"}"), "charts, a month and a button") > 320,
+        "preview height: taller than a widget is at first");
+    // Many rows: a grid of one column and lists in the parts that are left.
+    const auto grid = [](size_t count) {
+        return L"{\"type\":\"grid\",\"columns\":1,\"cells\":[" + repeated(L"{\"text\":\"\"}", count) + L"]}";
+    };
+    std::wstring lists;
+    for (int i = 0; i < 22; ++i)
+        lists += L",{\"type\":\"list\",\"id\":\"l" + std::to_wstring(i) + L"\",\"label\":\"l\",\"items\":[]}";
+    whole(column(grid(84) + lists), "a tall grid and many lists");
+    // Two such grids are more than the box holds.
+    std::wstring error;
+    const auto absurd = parsePluginPreview(column(grid(84) + L"," + grid(84) +
+        lists.substr(0, lists.rfind(L",{\"type\""))), error);
+    require(absurd.has_value(), "preview height: a legal preview, two tall grids: " + winrt::to_string(error));
+    const int content = layoutPluginView(*absurd, inside, sizes).height;
+    require(dx::ui::settingsSampleCut(content, pad, most) &&
+        dx::ui::settingsSampleHeight(content, pad, most) == most, "preview height: an absurd one is cut, and known to be");
+    // A list shows its first rows. Where rows are left out, a preview keeps a line to say how many.
+    const auto rowsOf = [&](size_t count, int more) {
+        std::wstring error;
+        const auto view = parsePluginPreview(column(L"{\"type\":\"list\",\"id\":\"l\",\"label\":\"l\",\"items\":[" +
+            rows(count) + L"]}"), error);
+        require(view.has_value(), "preview height: a legal list: " + winrt::to_string(error));
+        ViewMetrics with = sizes;
+        with.listMore = more;
+        return layoutPluginView(*view, inside, with).height;
+    };
+    require(rowsOf(8, 19) == rowsOf(8, 0) + 19 && rowsOf(8, 0) == rowsOf(6, 0), "preview height: a line for rows left out");
+    require(rowsOf(6, 19) == rowsOf(6, 0), "preview height: no such line when every row is shown");
+    static_assert(dx::ui::settingsFrame::sampleTallest * 500 / 100 * 130 / 100 < 32767,
+        "at the largest scale the box is still one a window can be");
+}
+
 int main() {
     checkWidgetPlace();
+    checkPreviewHeight();
     checkWidgetGrid();
     winrt::init_apartment();
     checkRoundTrip();
@@ -631,5 +722,6 @@ int main() {
     checkLayout();
     checkSliderSteps();
     checkDamaged();
+    checkPreview();
     return 0;
 }

@@ -65,6 +65,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     else if(window==listPane.window)paintList(memory);
     else if(window==mixerPane.window)paintMixer(memory);
     else if(window==noticePane.window)paintNotices(memory);
+    else if(window==pluginSampleWindow)paintPluginSample(memory,area);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -130,7 +131,8 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
             [this](HWND,int position){scrollNotices(position);}});
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
-    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window||
+        (window&&window==pluginSampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx

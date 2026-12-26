@@ -1,6 +1,7 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/widget_idle.h"
+#include <array>
 
 namespace dx {
 namespace {
@@ -72,6 +73,18 @@ bool hasButton(const PluginStatus& status,std::wstring_view id) {
         return item.type==PluginItemType::button&&item.id==id;
     });
 }
+// What one plugin is sent: what it declares, less what the user has stopped.
+struct PluginTold {
+    bool theme{},media{},window{},power{},display{},network{},apps{},weather{},query{};
+    bool operator==(const PluginTold&) const=default;
+};
+PluginTold pluginTold(const PluginManifest& manifest,const std::vector<std::wstring>& stopped) {
+    const auto may=[&](std::wstring_view permission){
+        return manifest.has(permission)&&std::find(stopped.begin(),stopped.end(),permission)==stopped.end();
+    };
+    return {may(L"events:theme"),may(L"events:media"),may(L"events:window"),may(L"events:power"),
+        may(L"events:display"),may(L"events:network"),may(L"events:apps"),may(L"events:weather"),may(L"launcher:query")};
+}
 }
 
 PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginLimits limits,PluginLogSink logged,fs::path profile,
@@ -104,6 +117,22 @@ void PluginManager::setEnabled(std::vector<std::wstring> ids) {
             return;
         }
         wanted_=std::move(ids);
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setStops(std::vector<std::wstring> stops) {
+    {
+        std::lock_guard lock(mutex_);
+        if(stops_==stops)return;
+        // What is in the search box now was there while these were stopped. A plugin that is busy would otherwise
+        // be asked about it when one is stopped and allowed again before it looks.
+        const auto query=pluginStopKey({},L"launcher:query");
+        for(const auto& stop:stops_){
+            if(stop.ends_with(query))queryStopped_[stop.substr(0,stop.size()-query.size())]=searchGeneration_;
+            if(std::find(stops.begin(),stops.end(),stop)==stops.end())++allowedAgain_[stop];
+        }
+        stops_=std::move(stops);
+        eventsDirty_=true; // Wakes the owners, each of which reads its own again.
     }
     if(wake_)SetEvent(wake_);
 }
@@ -717,21 +746,43 @@ void PluginManager::run() {
                         };
                         std::optional<PluginTheme> previousTheme;
                         std::optional<std::vector<PluginValue>> previousValues;
-                        const bool hears=manifest.has(L"events:media"),sees=manifest.has(L"events:window");
+                        // What it is sent now, and, while it runs, what is kept for it because of that.
+                        PluginTold told;
+                        struct Listening {
+                            PluginManager& manager;
+                            PluginTold counted{};
+                            void follow(const PluginTold& next) { // With mutex_ held.
+                                const auto move=[](unsigned& listeners,bool before,bool now){listeners=listeners-before+now;};
+                                move(manager.weatherListeners_,counted.weather,next.weather);
+                                move(manager.mediaListeners_,counted.media,next.media);
+                                move(manager.windowListeners_,counted.window,next.window);
+                                move(manager.systemListeners_,counted.power||counted.display,next.power||next.display);
+                                move(manager.networkListeners_,counted.network,next.network);
+                                move(manager.appListeners_,counted.apps,next.apps);
+                                counted=next;
+                                if(!manager.networkListeners_)manager.network_.reset();
+                                if(!manager.appListeners_)manager.apps_.reset();
+                                if(!manager.windowListeners_)manager.foreground_.reset(); // Not kept unused.
+                            }
+                            ~Listening() {
+                                std::lock_guard lock(manager.mutex_);
+                                follow({});
+                            }
+                        };
+                        Listening* listening=nullptr; // Set while the process runs.
                         std::optional<PluginMedia> previousMedia;
                         std::optional<std::wstring> previousApp;
                         ULONGLONG mediaSent=0,appSent=0,eventDue=0;
-                        const bool powers=manifest.has(L"events:power"),screens=manifest.has(L"events:display");
                         std::optional<PluginPower> previousPower;
                         std::optional<PluginDisplay> previousDisplay;
                         ULONGLONG powerSent=0,displaySent=0;
-                        const bool networks=manifest.has(L"events:network"),lists=manifest.has(L"events:apps");
                         std::optional<PluginNetwork> previousNetwork;
                         std::optional<std::vector<std::wstring>> previousApps;
                         ULONGLONG networkSent=0,appsSent=0;
-                        const bool weathers=manifest.has(L"events:weather");
                         std::optional<PluginWeather> previousWeather;
                         ULONGLONG weatherSent=0;
+                        // How often each kind had been allowed again when it was last looked at, in the order below.
+                        std::array<uint64_t,8> allowedSeen{};
                         // Each at most once in eventMs, always ending at the newest. A redraw is left to the plugin.
                         const auto deliver=[&](const wchar_t* name,const auto& latest,auto& previous,ULONGLONG& sent,
                             const auto& body){
@@ -744,49 +795,61 @@ void PluginManager::run() {
                             eventDue=eventDue?std::min(eventDue,sent+eventMs):sent+eventMs;
                         };
                         const auto states=[&](bool readSettings){
-                            bool updated=false;
+                            bool updated=false,recounted=false;
                             eventDue=0;
-                            if(hears||sees){
-                                std::optional<PluginMedia> media;
-                                std::optional<std::wstring> app;
-                                {
-                                    std::lock_guard lock(mutex_);
-                                    if(hears)media=media_;
-                                    if(sees)app=foreground_;
+                            std::vector<std::wstring> stopped;
+                            std::optional<PluginTheme> theme;
+                            std::optional<PluginMedia> media;
+                            std::optional<std::wstring> app;
+                            std::optional<PluginPower> power;
+                            std::optional<PluginDisplay> display;
+                            std::optional<PluginNetwork> network;
+                            std::optional<std::vector<std::wstring>> apps;
+                            std::optional<PluginWeather> weather;
+                            { // In one go, so that nothing newer than a stop is read with what was allowed before it.
+                                std::lock_guard lock(mutex_);
+                                stopped=pluginStoppedPermissions(stops_,manifest.id);
+                                const auto next=pluginTold(manifest,stopped);
+                                recounted=listening&&next!=told;
+                                told=next;
+                                if(listening)listening->follow(told);
+                                // Allowed again since the last pass, also when the stop was never seen here: what
+                                // was sent before is forgotten, and what is there now goes once, changed or not.
+                                size_t kind=0;
+                                const auto again=[&](const wchar_t* permission,auto& previous){
+                                    const auto found=allowedAgain_.find(pluginStopKey(manifest.id,permission));
+                                    const auto count=found==allowedAgain_.end()?0:found->second;
+                                    if(std::exchange(allowedSeen[kind++],count)!=count)previous.reset();
+                                };
+                                if(!allowedAgain_.empty()){
+                                    again(L"events:theme",previousTheme);
+                                    again(L"events:media",previousMedia);
+                                    again(L"events:window",previousApp);
+                                    again(L"events:power",previousPower);
+                                    again(L"events:display",previousDisplay);
+                                    again(L"events:network",previousNetwork);
+                                    again(L"events:apps",previousApps);
+                                    again(L"events:weather",previousWeather);
                                 }
-                                deliver(L"media.changed",media,previousMedia,mediaSent,pluginMediaEvent);
-                                deliver(L"window.foreground",app,previousApp,appSent,pluginForegroundEvent);
+                                if(told.theme)theme=theme_;
+                                if(told.media)media=media_;
+                                if(told.window)app=foreground_;
+                                if(told.power)power=power_;
+                                if(told.display)display=display_;
+                                if(told.network)network=network_;
+                                if(told.apps)apps=apps_;
+                                if(told.weather)weather=weather_;
+                                // The app starts or ends what it reads and watches by who is listening.
+                                if(recounted&&changed_)changed_();
                             }
-                            if(powers||screens){
-                                std::optional<PluginPower> power;
-                                std::optional<PluginDisplay> display;
-                                {
-                                    std::lock_guard lock(mutex_);
-                                    if(powers)power=power_;
-                                    if(screens)display=display_;
-                                }
-                                deliver(L"power.changed",power,previousPower,powerSent,pluginPowerEvent);
-                                deliver(L"display.changed",display,previousDisplay,displaySent,pluginDisplayEvent);
-                            }
-                            if(networks||lists){
-                                std::optional<PluginNetwork> network;
-                                std::optional<std::vector<std::wstring>> apps;
-                                {
-                                    std::lock_guard lock(mutex_);
-                                    if(networks)network=network_;
-                                    if(lists)apps=apps_;
-                                }
-                                deliver(L"network.changed",network,previousNetwork,networkSent,pluginNetworkEvent);
-                                deliver(L"apps.changed",apps,previousApps,appsSent,pluginAppsEvent);
-                            }
-                            if(weathers){
-                                std::optional<PluginWeather> weather;
-                                {
-                                    std::lock_guard lock(mutex_);
-                                    weather=weather_;
-                                }
-                                deliver(L"weather.changed",weather,previousWeather,weatherSent,pluginWeatherEvent);
-                            }
+                            process.withhold(std::move(stopped));
+                            deliver(L"media.changed",media,previousMedia,mediaSent,pluginMediaEvent);
+                            deliver(L"window.foreground",app,previousApp,appSent,pluginForegroundEvent);
+                            deliver(L"power.changed",power,previousPower,powerSent,pluginPowerEvent);
+                            deliver(L"display.changed",display,previousDisplay,displaySent,pluginDisplayEvent);
+                            deliver(L"network.changed",network,previousNetwork,networkSent,pluginNetworkEvent);
+                            deliver(L"apps.changed",apps,previousApps,appsSent,pluginAppsEvent);
+                            deliver(L"weather.changed",weather,previousWeather,weatherSent,pluginWeatherEvent);
                             if(readSettings&&manifest.settings){
                                 const auto values=loadPluginValues(profile_,manifest);
                                 if(previousValues!=values.values){
@@ -794,16 +857,9 @@ void PluginManager::run() {
                                     previousValues=values.values;
                                 }
                             }
-                            if(manifest.has(L"events:theme")){
-                                std::optional<PluginTheme> theme;
-                                {
-                                    std::lock_guard lock(mutex_);
-                                    theme=theme_;
-                                }
-                                if(theme&&theme!=previousTheme){
-                                    updated=process.sendEvent(L"theme.changed",pluginThemeEvent(*theme))||updated;
-                                    previousTheme=theme;
-                                }
+                            if(theme&&theme!=previousTheme){
+                                updated=process.sendEvent(L"theme.changed",pluginThemeEvent(*theme))||updated;
+                                previousTheme=theme;
                             }
                             return updated;
                         };
@@ -857,35 +913,16 @@ void PluginManager::run() {
                         };
                         if(started){
                             // While this runs, the newest media and foreground are kept for it.
-                            struct Listening {
-                                PluginManager& manager;
-                                const bool media,window,system,network,apps,weather;
-                                ~Listening() {
-                                    std::lock_guard lock(manager.mutex_);
-                                    manager.weatherListeners_-=weather;
-                                    manager.mediaListeners_-=media;
-                                    manager.windowListeners_-=window;
-                                    manager.systemListeners_-=system;
-                                    manager.networkListeners_-=network;
-                                    manager.appListeners_-=apps;
-                                    if(!manager.networkListeners_)manager.network_.reset();
-                                    if(!manager.appListeners_)manager.apps_.reset();
-                                    if(!manager.windowListeners_)manager.foreground_.reset(); // Not kept unused.
-                                }
-                            };
+                            Listening listeners{*this};
                             {
                                 std::lock_guard lock(mutex_);
                                 auto& record=records_[status.id];
                                 ++record.usage.starts;
                                 record.startedAt=GetTickCount64();
-                                mediaListeners_+=hears;
-                                windowListeners_+=sees;
-                                systemListeners_+=powers||screens;
-                                networkListeners_+=networks;
-                                appListeners_+=lists;
-                                weatherListeners_+=weathers;
+                                told=pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id));
+                                listeners.follow(told);
                             }
-                            const Listening listening{*this,hears,sees,powers||screens,networks,lists,weathers};
+                            listening=&listeners;
                             if(!slot.cancel.stop_requested())states(true);
                             status.pid=process.processId();
                             const bool topbar=manifest.offers(L"topbar");
@@ -1107,14 +1144,31 @@ void PluginManager::run() {
                                         publish(status);
                                     }
                                 }
-                                if(searches){
+                                if(searches&&!told.query){
+                                    // Stopped: a question under way is taken back, its candidates go, and what is
+                                    // typed meanwhile is not asked about later either.
+                                    if(searching){
+                                        process.cancelSearch(searchAsked);
+                                        process.abandonSearch();
+                                        searching=false;
+                                    }
+                                    if(status.search){status.search.reset();publish(status);}
+                                    std::lock_guard lock(mutex_);
+                                    searchSeen=searchAsked=searchGeneration_;
+                                    std::erase_if(chosen_,[&](const Chosen& each){return each.plugin==status.id;});
+                                }else if(searches){
                                     std::wstring query;
                                     uint64_t wanted=0;
                                     std::vector<Chosen> picked;
                                     {
                                         std::lock_guard lock(mutex_);
                                         wanted=searchGeneration_;
-                                        if(wanted!=searchAsked)query=searchQuery_;
+                                        // Looked at again with the text: a stop may have come since states(), while
+                                        // the plugin was drawing or running an action.
+                                        const auto held=queryStopped_.find(status.id);
+                                        if(wanted!=searchAsked&&(held==queryStopped_.end()||wanted>held->second)&&
+                                            pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query)
+                                            query=searchQuery_;
                                         for(auto at=chosen_.begin();at!=chosen_.end();){
                                             if(at->plugin!=status.id){++at;continue;}
                                             picked.push_back(std::move(*at));

@@ -30,6 +30,12 @@
       "pattern": "\\.[eE][xX][eE]$"
     },
     "settings": {"$ref": "settings.schema.json"},
+    "preview": {
+      "description": "A picture of the plugin for the settings, drawn before it has run; nothing in it acts. At most 4096 characters of JSON and 24 parts, without an image. LuardexPluginTool validate checks it.",
+      "type": "object",
+      "properties": {"view": {"$ref": "view.schema.json#/$defs/node"}},
+      "required": ["view"]
+    },
     "widgets": {
       "type": "array",
       "minItems": 1,
