@@ -107,7 +107,10 @@ COLORREF toneColor(ViewTone tone,const ui::Theme& c,bool light) {
 
 void App::drawViewGrid(HDC dc,const ViewNode& node,RECT area) const {
     const auto c=palette();
-    const int high=viewMetrics().cell,wide=static_cast<int>(width(area));
+    // The box holds whole rows: the usual ones, or as tall as the plugin asked for.
+    const int rows=static_cast<int>((node.cells.size()+node.columns-1)/node.columns);
+    if(!rows)return;
+    const int high=static_cast<int>(height(area))/rows,wide=static_cast<int>(width(area));
     for(size_t i=0;i<node.cells.size();++i){
         const auto& cell=node.cells[i];
         if(cell.text.empty())continue;
@@ -116,8 +119,8 @@ void App::drawViewGrid(HDC dc,const ViewNode& node,RECT area) const {
         const HFONT face=cell.strong?bold:font;
         COLORREF ink=highContrast()?c.text:toneColor(cell.tone,c,lightTheme());
         if(cell.tone==ViewTone::accent){
-            // A disc, or a pill where the text is wider.
-            const int room=static_cast<int>(width(box)),side=std::min(high-p(2),room);
+            // A disc, or a pill where the text is wider. It keeps its size in a taller row.
+            const int room=static_cast<int>(width(box)),side=std::min(std::min(high,viewMetrics().cell)-p(2),room);
             const int across=std::clamp(static_cast<int>(ui::textWidth(cell.text,face))+p(10),side,std::max(side,room));
             const int left=box.left+(room-across)/2,above=box.top+(high-side)/2;
             ui::card(dc,{left,above,left+across,above+side},side/2,c.accent,highContrast()?c.line:CLR_INVALID);

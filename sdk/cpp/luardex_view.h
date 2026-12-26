@@ -191,8 +191,11 @@ public:
         return *this;
     }
     // "view-grid". Cells row by row, in columns of one width, such as the days of a month.
-    View& grid(int columns, const std::vector<Cell>& cells) {
+    // rowHeight: 0 for the usual rows of 26 DIP, or taller ones up to 48. "view-row-height": an older host shows
+    // the usual rows, so plan the room for those there.
+    View& grid(int columns, const std::vector<Cell>& cells, int rowHeight = 0) {
         require(columns >= 1 && columns <= static_cast<int>(wire::gridColumns), "invalid number of grid columns");
+        require(rowHeight == 0 || (rowHeight >= wire::gridRowLow && rowHeight <= wire::gridRowHigh), "invalid row height");
         require(cells.size() <= wire::gridCells && shared_->cells + cells.size() <= wire::viewCells, "too many grid cells");
         List items;
         for (const auto& cell : cells) {
@@ -207,6 +210,7 @@ public:
         auto node = add(L"grid");
         set(node, L"columns", static_cast<double>(columns));
         node.SetNamedValue(L"cells", items);
+        if (rowHeight) set(node, L"rowHeight", static_cast<double>(rowHeight));
         shared_->cells += cells.size();
         return *this;
     }

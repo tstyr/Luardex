@@ -47,7 +47,7 @@ void describe(const ViewNode& node,size_t depth,std::wstring& out) {
     case ViewType::image:line=L"image "+std::wstring(luardex::wire::artworkSource)+L" "+number(node.value)+caption();break;
     case ViewType::field:line=L"field"+id()+inQuotes(node.text)+inQuotes(node.typed)+
         (node.hint.empty()?std::wstring{}:L" hint"+inQuotes(node.hint))+(node.live?L" live":L"");break;
-    case ViewType::grid:line=L"grid "+std::to_wstring(node.columns);break;
+    case ViewType::grid:line=L"grid "+std::to_wstring(node.columns)+(node.value>0?L" row "+number(node.value):L"");break;
     case ViewType::chart:
         line=L"chart "+number(node.value)+caption();
         for(const double point:node.points)line+=L" "+number(point);

@@ -30,7 +30,8 @@ struct ViewNode {
     std::wstring id;                  // Parts that take input.
     std::wstring text;                // Text, caption or title; the unit of a number.
     wchar_t glyph{};                  // icon and, optionally, button.
-    double value{},minimum{},maximum{1},step{}; // image: value is its side; chart: its height; both in DIP.
+    // image: value is its side; chart: its height; grid: the height of a row, 0 for the usual one. All in DIP.
+    double value{},minimum{},maximum{1},step{};
     bool on{},disabled{};
     ViewStyle style{ViewStyle::body};
     ViewTone tone{ViewTone::neutral};

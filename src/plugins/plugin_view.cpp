@@ -202,6 +202,7 @@ struct Reader {
             break;
         case ViewType::grid:
             result.columns=wholeField(object,L"columns",1,static_cast<int>(wire::gridColumns));
+            result.value=wholeField(object,L"rowHeight",wire::gridRowLow,wire::gridRowHigh,0);
             for(const auto& value:arrayField(object,L"cells")){
                 if(result.cells.size()>=wire::gridCells||++cells>wire::viewCells)refuse(L"too many grid cells");
                 const auto cell=objectValue(value);
@@ -286,7 +287,8 @@ struct Arranger {
             break;
         case ViewType::field: height=metrics.caption+metrics.control; break;
         case ViewType::grid:
-            height=static_cast<int>((node.cells.size()+node.columns-1)/node.columns)*metrics.cell;
+            height=static_cast<int>((node.cells.size()+node.columns-1)/node.columns)*
+                (node.value>0?pixels(node.value):metrics.cell);
             break;
         case ViewType::chart: height=(node.text.empty()?0:metrics.caption)+pixels(node.value); break;
         case ViewType::progress: height=(node.text.empty()?0:metrics.caption)+metrics.progress; break;

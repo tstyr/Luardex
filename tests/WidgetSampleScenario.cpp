@@ -667,6 +667,8 @@ void checkWeather() {
     for (auto& hour : hard.hours) hour.temperature = -100;
     for (const long long at : {now, fetchedAt + 4 * 86400}) {
         everySize("weather", [&](luardex::Size room) { return weatherview::draw(forecast(), at, room, true); });
+        everySize("weather, tall rows",
+            [&](luardex::Size room) { return weatherview::draw(forecast(), at, room, true, nullptr, true); });
         everySize("weather, long", [&](luardex::Size room) { return weatherview::draw(hard, at, room, true); });
         everySize("weather, empty", [&](luardex::Size room) { return weatherview::draw(empty, at, room, true); });
     }
@@ -899,8 +901,13 @@ void checkCalendar() {
 
     for (const Date date : {today, Date{2026, 8, 31}}) // Months of five and of six weeks.
         for (const bool monday_ : {false, true})
-            for (const auto& month : {std::optional<YearMonth>{}, std::optional<YearMonth>{YearMonth{2026, 8}}})
+            for (const auto& month : {std::optional<YearMonth>{}, std::optional<YearMonth>{YearMonth{2026, 8}}}) {
                 everySize("calendar", [&](luardex::Size room) { return calendarView(date, month, monday_, room, true); });
+                everySize("calendar, tall rows", [&](luardex::Size room) {
+                    auto viewed = month;
+                    return monthview::draw(date, viewed, monday_, room, true, true);
+                });
+            }
     everySize("calendar without grids", [&](luardex::Size room) { return calendarView(today, {}, false, room, false); });
 }
 
@@ -1367,6 +1374,51 @@ void checkAllSizes() {
     }
 }
 
+// Where the host draws taller rows, a large calendar and a large forecast use what room is left for them. At every
+// size they show what they show on a host without them, and all of it still fits.
+void checkTallRows() {
+    const long long now = fetchedAt + 60;
+    const auto calendar = [](luardex::Size room, bool tall) {
+        std::optional<YearMonth> viewed;
+        return monthview::draw({2026, 8, 31}, viewed, false, room, true, tall); // Six weeks.
+    };
+    const auto weather = [&](luardex::Size room, bool tall) {
+        return weatherview::draw(forecast(), now, room, true, nullptr, tall);
+    };
+    // The height that the taller form asks for, 0 where it asks for none. It is otherwise the usual form.
+    const auto asked = [](const luardex::View& usual, const luardex::View& tall) {
+        std::wstring text(tall.result().Stringify());
+        constexpr std::wstring_view key = L",\"rowHeight\":";
+        const auto at = text.find(key);
+        int high = 0;
+        if (at != std::wstring::npos) {
+            size_t end = at + key.size();
+            high = std::stoi(text.substr(end));
+            while (end < text.size() && text[end] >= L'0' && text[end] <= L'9') ++end;
+            text.erase(at, end - at);
+        }
+        require(text == std::wstring(usual.result().Stringify()), "taller rows change nothing else");
+        return high;
+    };
+    for (int width = 120; width <= 480; width += 8)
+        for (int height = 48; height <= 480; height += 8) {
+            const auto room = roomOf(width, height);
+            const auto month = calendar(room, true);
+            const int rows = asked(calendar(room, false), month);
+            require(!rows || viewButton(hostRead(month), L"prev"), "only a large calendar has taller rows");
+            if (rows) fits(month, width, height, "a calendar with taller rows");
+            const auto forecasted = weather(room, true);
+            const int days = asked(weather(room, false), forecasted);
+            require(!days || countOf(hostRead(forecasted), dx::ViewType::grid) == 2,
+                "only a forecast with hours and days has taller rows");
+            if (days) fits(forecasted, width, height, "a forecast with taller rows");
+        }
+    const auto most = roomOf(480, 480), declared = roomOf(320, 280);
+    require(asked(calendar(most, false), calendar(most, true)) == 48, "the tallest rows of a calendar");
+    require(asked(calendar(declared, false), calendar(declared, true)) == 29, "a calendar as it is placed");
+    require(asked(weather(most, false), weather(most, true)) > 36, "a large forecast");
+}
+
 void checkNextDay() {
     const auto next = [](std::wstring_view name, SYSTEMTIME utc) {
         const auto there = zone(name);
@@ -1466,6 +1518,7 @@ int main(int count, char** arguments) {
     checkMonths();
     checkCalendar();
     checkMonthReached();
+    checkTallRows();
     checkNextDay();
     checkAlarm();
     winrt::uninit_apartment();

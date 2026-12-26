@@ -204,7 +204,7 @@ inline void addReason(luardex::View& view, const std::vector<std::wstring>& form
 
 // received: nothing has come from the host yet when empty. grid: the host draws grids.
 inline luardex::View draw(const std::optional<luardex::Weather>& received, long long now, luardex::Size room,
-    bool grid, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr) {
+    bool grid, const DYNAMIC_TIME_ZONE_INFORMATION* zone = nullptr, bool tallRows = false) {
     luardex::View view;
     const int width = room.width;
     if (!received || !received->available) {
@@ -325,7 +325,10 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
             if (columns == 3) cells.push_back({shortName(day.code)});
             cells.push_back({range(day), {}, true});
         }
-        view.grid(columns, cells);
+        // Where the hours are shown too and room is left, the days get taller rows. What is shown stays the same.
+        const int spare = std::max(0, room.height - used - below - gap - rows * cell - 4); // 4: for rounding.
+        const int tall = tallRows && hours ? std::min(cell + spare / rows, luardex::wire::gridRowHigh) : cell;
+        view.grid(columns, cells, tall > cell ? tall : 0);
     }
     return view;
 }

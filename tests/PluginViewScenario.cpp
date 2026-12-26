@@ -604,6 +604,42 @@ void checkSliderValueShown() {
         require(placed.parts[i].box.bottom - placed.parts[i].box.top == sizes.caption + sizes.slider, "the same height");
 }
 
+// A grid may ask for taller rows. Without the key it is laid out as before, and what follows moves down with it.
+void checkGridRowHeight() {
+    const std::vector<luardex::Cell> cells(15, {L"1"}); // Three rows of seven, the last with one cell.
+    const auto build = [&](int rowHeight) {
+        luardex::View view;
+        view.grid(7, cells, rowHeight).button(L"next", L"次");
+        return std::wstring(view.result().Stringify());
+    };
+    require(build(0).find(L"rowHeight") == std::wstring::npos, "nothing is said of usual rows");
+    const auto usual = parse(build(0)), tall = parse(build(40));
+    require(usual && tall && usual->children[0].value == 0 && tall->children[0].value == 40, "the height of a row");
+    for (const int dpi : {96, 144}) {
+        auto sizes = metrics();
+        sizes.dpi = dpi;
+        const auto low = layoutPluginView(*usual, 200, sizes), high = layoutPluginView(*tall, 200, sizes);
+        require(low.parts[1].box.bottom - low.parts[1].box.top == 3 * sizes.cell, "usual rows as before");
+        require(high.parts[1].box.bottom - high.parts[1].box.top == 3 * MulDiv(40, dpi, 96), "taller rows");
+        const RECT button = high.parts[2].box;
+        require(button.top == high.parts[1].box.bottom + sizes.gap &&
+            viewHit(high, {button.left + 1, button.top + 1}) == &high.parts[2], "what follows is under the grid");
+    }
+    for (const int wrong : {1, 25, 49}) {
+        bool thrown = false;
+        try {
+            build(wrong);
+        } catch (const std::exception&) {
+            thrown = true;
+        }
+        require(thrown, "the SDK took a row of " + std::to_string(wrong));
+    }
+    const std::wstring grid = L"{\"type\":\"grid\",\"columns\":1,\"cells\":[],\"rowHeight\":";
+    require(parse(column(grid + L"26}")) && parse(column(grid + L"48}")), "the lowest and the highest row");
+    for (const auto* wrong : {L"0", L"25", L"49", L"30.5", L"\"30\""})
+        require(!parse(column(grid + wrong + L"}")), "accepted a row of " + winrt::to_string(wrong));
+}
+
 void checkDamaged() {
     const std::wstring wholes[]{std::wstring(everything().result().Stringify()), std::wstring(later().result().Stringify())};
     unsigned seed = 7;
@@ -830,6 +866,7 @@ int main() {
     checkLayout();
     checkSliderSteps();
     checkSliderValueShown();
+    checkGridRowHeight();
     checkDamaged();
     checkPreview();
     return 0;

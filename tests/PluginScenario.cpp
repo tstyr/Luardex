@@ -2708,7 +2708,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
                 L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
-                L"view-slider-value"},
+                L"view-slider-value", L"view-row-height"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");
