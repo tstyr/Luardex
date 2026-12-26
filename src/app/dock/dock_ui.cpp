@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/display_area.h"
+#include "app/saved_apps.h"
 #include <memory>
 #include <type_traits>
 
@@ -7,6 +8,11 @@ namespace dx {
 namespace {
 constexpr int dockPreviewDelay=280;
 constexpr int dockPreviewPollMs=45;
+
+// A menu can outlive one of its windows. A recycled HWND alone is not enough to act on another app.
+bool matchesDockWindow(HWND window,const std::wstring& exe) {
+    return IsWindowVisible(window)&&equal(processPath(window),exe);
+}
 
 std::wstring dockAppName(const std::wstring& path) {
     ComPtr<IPropertyStore> properties;
@@ -366,7 +372,9 @@ void App::selectDock(int at) {
     const int choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
     PostMessageW(dock,WM_NULL,0,0);
     dockUi.menuOpen=false;
-    if(choice>0&&static_cast<size_t>(choice)<=item.windows.size())activate(item.windows[choice-1]);
+    if(exiting)return;
+    if(choice>0&&static_cast<size_t>(choice)<=item.windows.size()&&matchesDockWindow(item.windows[choice-1],item.exe))
+        activate(item.windows[choice-1]);
     refreshDockVisibility();
 }
 void App::contextDock(int at) {
@@ -375,25 +383,31 @@ void App::contextDock(int at) {
     if(tool&&toolType==Tool::apps)closeTool();
     if(--at<0||static_cast<size_t>(at)>=dockItems.size())return;
     auto item=dockItems[at];
-    auto pin=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](auto& value){return equal(value,item.exe);});
+    const bool pinned=dockPinned(item.exe);
     SurfaceMenu menu(palette().card);
-    menu.add(1,pin==cfg.pins.end()?L"Dock にピン留め":L"ピン留めを外す");
+    menu.add(1,pinned?L"ピン留めを外す":L"Dock にピン留め",pinned||cfg.pins.size()<24);
     menu.add(2,L"アプリを起動");
-    if(item.windows.size()==1)menu.add(3,L"ウィンドウを閉じる");
-    if(pin!=cfg.pins.end()){menu.add(4,L"左へ移動");menu.add(5,L"右へ移動");}
+    DWORD owner{};
+    if(item.windows.size()==1&&GetWindowThreadProcessId(item.windows.front(),&owner))menu.add(3,L"ウィンドウを閉じる");
+    if(pinned){menu.add(4,L"左へ移動");menu.add(5,L"右へ移動");}
     POINT point{};GetCursorPos(&point);
     dockUi.menuOpen=true;SetForegroundWindow(dock);
     const UINT choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
     dockUi.menuOpen=false;
-    if(choice==1){
-        if(pin!=cfg.pins.end())cfg.pins.erase(pin);
-        else if(cfg.pins.size()<24)cfg.pins.push_back(item.exe);
-    }
+    if(exiting||!choice)return;
+    bool changed=false;
+    if(choice==1)changed=changeSavedApp(cfg.pins,item.exe,24,pinned?SavedAppChange::remove:SavedAppChange::add);
     if(choice==2)launchTarget(item.exe);
-    if(choice==3&&IsWindow(item.windows.front()))PostMessageW(item.windows.front(),WM_CLOSE,0,0);
-    if(choice==4&&pin!=cfg.pins.end()&&pin!=cfg.pins.begin())std::iter_swap(pin,pin-1);
-    if(choice==5&&pin!=cfg.pins.end()&&pin+1!=cfg.pins.end())std::iter_swap(pin,pin+1);
-    if(choice){dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();}
+    if(choice==3&&owner&&item.windows.size()==1){
+        const auto target=item.windows.front();
+        DWORD current{};
+        if(GetWindowThreadProcessId(target,&current)&&current==owner&&matchesDockWindow(target,item.exe)&&
+            !PostMessageW(target,WM_CLOSE,0,0))log(L"Could not close the Dock window");
+    }
+    if(pinned&&(choice==4||choice==5))
+        changed=changeSavedApp(cfg.pins,item.exe,24,choice==4?SavedAppChange::earlier:SavedAppChange::later);
+    if(changed){dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
+    refreshWindows();
 }
 void App::closePreview() {
     dockUi.previewDue=0;

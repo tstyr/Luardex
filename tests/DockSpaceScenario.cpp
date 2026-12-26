@@ -1,5 +1,6 @@
 #include "app/dock/dock_space.h"
 #include "app/display_area.h"
+#include "app/saved_apps.h"
 
 #include <cstdio>
 
@@ -14,6 +15,25 @@ void require(bool condition, const char* message) {
         std::fprintf(stderr, "%s\n", message);
         ++failures;
     }
+}
+
+void checkSavedApps() {
+    using Change = SavedAppChange;
+    std::vector<std::wstring> apps{L"a.exe", L"b.exe", L"c.exe"};
+    const auto edit = [&](Change action) { return changeSavedApp(apps, L"B.exe", 3, action); };
+    require(!edit(Change::add) && apps.size() == 3, "an existing pin cannot be added twice");
+    require(!changeSavedApp(apps, L"d.exe", 3, Change::add), "the current limit applies at selection time");
+    apps = {L"c.exe", L"a.exe"}; // The list has been replaced since the menu opened.
+    require(!edit(Change::remove) && !edit(Change::earlier) && !edit(Change::later) &&
+        apps == std::vector<std::wstring>{L"c.exe", L"a.exe"}, "a stale command cannot touch the replacement");
+    require(edit(Change::add) && !edit(Change::later), "adding appends and the last app stays at the end");
+    apps = {L"c.exe", L"b.exe", L"a.exe"};
+    require(edit(Change::earlier) && apps.front() == L"b.exe" && !edit(Change::earlier),
+        "an app that moved is found by path in the current list");
+    require(edit(Change::later) && apps[1] == L"b.exe", "an app can still move right");
+    apps = {L"b.exe", L"B.exe"};
+    require(!edit(Change::add) && edit(Change::remove) && apps.empty(),
+        "pins are case-insensitive and removing one also clears old duplicate entries");
 }
 
 void checkStates() {
@@ -271,6 +291,7 @@ void checkSlide() {
 }
 
 int main() {
+    checkSavedApps();
     checkStates();
     checkWishes();
     checkSettling();
