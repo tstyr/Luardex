@@ -581,6 +581,23 @@ if(BUILD_TESTING)
   # It waits on real timeouts and restarts. COST starts the longest tests first when they run in parallel.
   set_tests_properties(plugin-host PROPERTIES TIMEOUT 120 COST 30)
 
+  # The clock, monitor, weather and calendar samples: what each shows at a size, dates and time zones.
+  add_executable(WidgetSampleScenario tests/WidgetSampleScenario.cpp src/plugins/plugin_view.cpp
+    src/plugins/plugin_protocol.cpp)
+  target_compile_features(WidgetSampleScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WidgetSampleScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WidgetSampleScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+  set_property(TARGET WidgetSampleScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WidgetSampleScenario PRIVATE windowsapp user32 advapi32)
+  target_include_directories(WidgetSampleScenario PRIVATE sdk/cpp)
+  luardex_use_precompiled(WidgetSampleScenario)
+  add_test(NAME widget-sample COMMAND WidgetSampleScenario)
+  set_tests_properties(widget-sample PROPERTIES TIMEOUT 180 COST 10)
+  # The weather and calendar samples end with the application too.
+  add_test(NAME plugin-sample-shutdown-widgets COMMAND PluginSampleShutdownScenario
+    $<TARGET_FILE_DIR:LuardexWeatherPlugin> $<TARGET_FILE_DIR:LuardexCalendarPlugin>)
+  set_tests_properties(plugin-sample-shutdown-widgets PROPERTIES TIMEOUT 90)
+
   # The official sample plugins, each smoke-tested, and the logic inside them.
   add_subdirectory(samples/plugins samples)
   add_executable(PluginSamplesScenario tests/PluginSamplesScenario.cpp)
@@ -611,6 +628,7 @@ if(BUILD_TESTING)
   target_compile_options(PluginSampleShutdownScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET PluginSampleShutdownScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(PluginSampleShutdownScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  add_dependencies(PluginSampleShutdownScenario LuardexWeatherPluginManifest LuardexCalendarPluginManifest)
   set(sample_folders)
   foreach(sample LuardexClockPlugin LuardexSystemMonitorPlugin LuardexGpuMonitorPlugin
       LuardexMediaControlPlugin LuardexPomodoroPlugin LuardexHydrationPlugin LuardexPcStatusPlugin
