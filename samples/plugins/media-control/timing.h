@@ -80,9 +80,10 @@ inline void sought(Timeline& timeline, long long position, SteadyClock::time_poi
 
 // The player could not be read: the clock stops where it is until a read succeeds again.
 inline void halt(Timeline& timeline, SteadyClock::time_point now) {
-    if (timeline.takenAt == SteadyClock::time_point{}) return;
-    timeline.position = positionAt(timeline, now);
-    timeline.takenAt = now;
+    if (timeline.takenAt != SteadyClock::time_point{}) { // Not taken: another track, whose position is not known yet.
+        timeline.position = positionAt(timeline, now);
+        timeline.takenAt = now;
+    }
     timeline.playing = false;
 }
 

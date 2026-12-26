@@ -43,9 +43,9 @@ struct PowerSaving {
     bool battery{},energy{};
     bool on() const { return battery||energy; }
     // False for a setting that is neither.
-    bool note(const GUID& setting,DWORD value) {
-        if(IsEqualGUID(setting,GUID_POWER_SAVING_STATUS))battery=value!=0;
-        else if(IsEqualGUID(setting,GUID_ENERGY_SAVER_STATUS))energy=value!=ENERGY_SAVER_OFF;
+    bool note(const GUID& which,DWORD value) {
+        if(IsEqualGUID(which,GUID_POWER_SAVING_STATUS))battery=value!=0;
+        else if(IsEqualGUID(which,GUID_ENERGY_SAVER_STATUS))energy=value!=ENERGY_SAVER_OFF;
         else return false;
         return true;
     }

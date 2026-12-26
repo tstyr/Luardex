@@ -285,6 +285,12 @@ void checkTimeline() {
     Timeline unread;
     halt(unread, start);
     require(unread.takenAt == SteadyClock::time_point{}, "nothing is made of what was never read");
+    // Another track whose position cannot be read: the track before it was playing, and nothing may stay counting.
+    Timeline next = going;
+    next.takenAt = {};
+    halt(next, start + 62s);
+    require(!next.playing && next.takenAt == SteadyClock::time_point{},
+        "another track that cannot be read is not left playing");
 
     // A seek is for the track it was made on: it is dropped when the range is another one by the time it is due.
     const Reported then = report(10000, 60000, true, utc), later = report(30000, 60000, false, utc + 20000);
