@@ -270,6 +270,10 @@ void checkTool(const fs::path& root,const fs::path& tool,const fs::path& reposit
     const auto make=L"new --sdk "+argument(repository/L"sdk")+L" --template cpp-topbar --id test.text.made --name ";
     CHECK(runTool(tool,make+L"\"a\u202Eb\" --out "+argument(root/L"refused"),output)==3);
     CHECK(!fs::exists(root/L"refused"));
+    // A control character is one of these symbols, not a name that is too long or too short.
+    CHECK(runTool(tool,make+L"\"a\tb\" --out "+argument(root/L"refused"),output)==3);
+    CHECK(output.find("must not have symbols")!=std::string::npos);
+    CHECK(!fs::exists(root/L"refused"));
     CHECK(runTool(tool,make+L"\""+joined().name+L"\" --out "+argument(root/L"made"),output)==0);
     const auto made=JsonObject::Parse(winrt::to_hstring(get(root/L"made"/L"plugin.json")));
     CHECK(std::wstring(made.GetNamedString(L"name"))==joined().name);
