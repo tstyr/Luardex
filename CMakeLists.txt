@@ -553,6 +553,14 @@ if(BUILD_TESTING)
     "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthoring/$<CONFIG>")
   # Like the checks of the samples, it holds plugins to the time limits of the app.
   set_tests_properties(plugin-authoring PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+  # An SDK without the tool beside it, and an SDK packaged from sources without history. It configures and builds a
+  # template as an author would, so it needs Visual Studio 2022.
+  if(TARGET LuardexPluginTool)
+    add_test(NAME plugin-author COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+      -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/Plugin-Author.ps1" -CMake "${CMAKE_COMMAND}" -CTest "${CMAKE_CTEST_COMMAND}"
+      -Tool $<TARGET_FILE:LuardexPluginTool> -Work "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthor/$<CONFIG>")
+    set_tests_properties(plugin-author PROPERTIES TIMEOUT 300)
+  endif()
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
       PluginAuthoringScenario PluginRecoveryScenario
       WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)

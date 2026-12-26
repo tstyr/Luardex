@@ -7,8 +7,13 @@ $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $tool = Join-Path $BuildDirectory 'LuardexPluginTool.exe'
 if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'Build the Release plugin tool first.' }
-$commit = & git -C $repo rev-parse HEAD
-if ($LASTEXITCODE -ne 0) { throw 'Could not identify the source commit.' }
+# A source archive has no history, and a machine may have no git: there is no commit to name then. A checkout that
+# git cannot read still stops.
+$commit = 'unknown'
+if ((Test-Path -LiteralPath (Join-Path $repo '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+    $commit = & git -C $repo rev-parse HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Could not identify the source commit.' }
+}
 
 $archive = [IO.Path]::GetFullPath($Output)
 $archiveDir = Split-Path -Parent $archive

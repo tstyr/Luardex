@@ -167,6 +167,13 @@ void names(const fs::path& repository) {
         .GetNamedObject(L"properties").GetNamedObject(L"do").GetNamedArray(L"enum"))steps.emplace_back(value.GetString());
     const auto wanted=tools::scriptStepNames();
     CHECK(std::equal(wanted.begin(),wanted.end(),steps.begin(),steps.end()));
+    // The sizes a script may name are those a manifest may declare.
+    const auto size=script.GetNamedObject(L"properties").GetNamedObject(L"steps").GetNamedObject(L"items")
+        .GetNamedObject(L"properties").GetNamedObject(L"size").GetNamedObject(L"properties");
+    CHECK(size.GetNamedObject(L"width").GetNamedNumber(L"minimum")==widgetMinWidth&&
+        size.GetNamedObject(L"width").GetNamedNumber(L"maximum")==widgetMaxWidth&&
+        size.GetNamedObject(L"height").GetNamedNumber(L"minimum")==widgetMinHeight&&
+        size.GetNamedObject(L"height").GetNamedNumber(L"maximum")==widgetMaxHeight);
 
     // The page of the published list says what every permission gives, before a plugin is downloaded.
     const auto site=get(repository/L"registry/site/app.js");
@@ -280,6 +287,24 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
         {"do":"use","widget":"counter","id":"minus","redraw":true},{"do":"use","widget":"counter","id":"minus"})");
     CHECK(turns.code==4&&turns.last==L"part_disabled"&&turns.message.starts_with(L"use minus")&&
         turns.text.find(L"step 3 ok")!=std::wstring::npos);
+
+    // A widget step may place the widget at another size, within what a manifest may declare. It stays at that size,
+    // as it keeps its settings, so that what a later step operates is what was looked at.
+    CHECK(holds(play(*desk.manifest,R"x({"do":"widget","id":"system","contains":"起動してから"},
+        {"do":"widget","id":"system","size":{"width":260,"height":80},"contains":"progress","lacks":"起動してから","changes":true},
+        {"do":"widget","id":"system","lacks":"起動してから"},{"do":"hide-widget","id":"system"},
+        {"do":"widget","id":"system","lacks":"起動してから"},
+        {"do":"widget","id":"system","size":{"width":260,"height":150},"contains":"起動してから","changes":true})x")));
+    for(const char* size:{R"({"width":120,"height":48})",R"({"width":480,"height":480})"})
+        CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"system","size":)"+std::string(size)+"}]}").empty());
+    for(const char* size:{R"({"width":119,"height":48})",R"({"width":481,"height":48})",R"({"width":120,"height":47})",
+        R"({"width":120,"height":481})",R"({"width":200.5,"height":100})",R"({"width":"200","height":100})",R"({"width":200})",
+        R"({"height":100})",R"({})",R"({"width":200,"height":100,"depth":1})",R"([200,100])",R"("200x100")"}){
+        const auto why=refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"system","size":)"+std::string(size)+"}]}");
+        if(!why.starts_with(L"Step 1: \"size\""))std::fprintf(stderr,"%s: %s\n",size,winrt::to_string(why).c_str());
+        CHECK(why.starts_with(L"Step 1: \"size\""));
+    }
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"hide-widget","id":"system","size":{"width":200,"height":100}}]})").size());
 
     CHECK(play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"minus"})").last==L"part_disabled");
     CHECK(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"other"})").last==L"part_missing");
