@@ -559,7 +559,7 @@ if(BUILD_TESTING)
     add_test(NAME plugin-author COMMAND powershell -NoProfile -ExecutionPolicy Bypass
       -File "${CMAKE_CURRENT_SOURCE_DIR}/tests/Plugin-Author.ps1" -CMake "${CMAKE_COMMAND}" -CTest "${CMAKE_CTEST_COMMAND}"
       -Tool $<TARGET_FILE:LuardexPluginTool> -Work "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthor/$<CONFIG>")
-    set_tests_properties(plugin-author PROPERTIES TIMEOUT 300)
+    set_tests_properties(plugin-author PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE) # It compiles: not beside timed tests.
   endif()
   foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
       PluginAuthoringScenario PluginRecoveryScenario
