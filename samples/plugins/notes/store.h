@@ -115,12 +115,19 @@ inline std::filesystem::path place(const std::filesystem::path& given, const std
     }
     if (error) return before;
     if (!anything) return folder; // Nothing to carry, and nothing is made for it.
-    // Two starts would share the folder beside, so only the one that has this file goes on. It goes with the handle.
+    // Two starts would share the folder beside, so only the one that has this file goes on; it goes with the handle.
+    // The other waits up to a second for the given folder or for its turn: what it wrote to the earlier place
+    // instead would not be carried later.
     fs::create_directories(folder.parent_path(), error);
-    const HANDLE turn = CreateFileW((fs::path(folder) += L"~turn").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-        FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (turn == INVALID_HANDLE_VALUE) return fs::exists(folder, error) ? folder : before;
-    const auto result = carried(moving, folder, before, names);
+    const auto lock = fs::path(folder) += L"~turn";
+    HANDLE turn = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt <= 50 && turn == INVALID_HANDLE_VALUE; ++attempt) {
+        if (attempt) Sleep(20);
+        if (fs::exists(folder, error)) return folder;
+        turn = CreateFileW(lock.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    }
+    if (turn == INVALID_HANDLE_VALUE) return before;
+    const auto result = fs::exists(folder, error) ? folder : carried(moving, folder, before, names);
     CloseHandle(turn);
     return result;
 }

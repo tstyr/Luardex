@@ -8,8 +8,10 @@
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_values.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <thread>
 
 using namespace dx;
 
@@ -316,6 +318,51 @@ void checkTurn(const fs::path& root) {
         !fs::exists(moving) && !fs::exists(turn), "the next start carries, and leaves nothing beside");
 }
 
+// A start that finds the turn taken waits for the other one, instead of writing where nothing will carry it from.
+void checkWaiting(const fs::path& root) {
+    for (const bool finished : {true, false}) {
+        const auto here = root / (finished ? L"finished" : L"left");
+        const auto program = here / L"build" / L"notes.exe";
+        const auto before = program.parent_path() / L"data", given = here / L"profile" / notesId;
+        put(before / L"note.json", oldWords);
+        fs::create_directories(given.parent_path());
+        const HANDLE other = CreateFileW((fs::path(given) += L"~turn").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+            FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+        require(other != INVALID_HANDLE_VALUE, "another start holds its turn");
+        std::thread rest([&] {
+            Sleep(150);
+            if (finished) put(given / L"note.json", "the other one's"); // Seen while it still holds the turn.
+            else CloseHandle(other); // It ends without having made the folder.
+        });
+        const auto used = kept::place(given, program, notesId, noteNames);
+        rest.join();
+        if (finished) CloseHandle(other);
+        require(used == given && bytesOf(given / L"note.json") == (finished ? "the other one's" : oldWords),
+            finished ? "it takes the folder the other one made" : "it carries once the turn is free");
+    }
+}
+
+// Two starts at the same moment: both end up with the given folder.
+void checkTogether(const fs::path& root) {
+    for (int round = 0; round < 100; ++round) {
+        const auto here = root / std::to_wstring(round);
+        const auto program = here / L"build" / L"notes.exe";
+        const auto given = here / L"profile" / notesId;
+        put(program.parent_path() / L"data" / L"note.json", oldWords);
+        std::atomic<int> ready{0};
+        fs::path used[2];
+        const auto start = [&](int which) {
+            for (++ready; ready < 2;) YieldProcessor();
+            used[which] = kept::place(given, program, notesId, noteNames);
+        };
+        std::thread first(start, 0), second(start, 1);
+        first.join();
+        second.join();
+        require(used[0] == given && used[1] == given && bytesOf(given / L"note.json") == oldWords,
+            "starts side by side both use the given folder, with what was carried");
+    }
+}
+
 // As the application does it, and what it logs where it gives no folder.
 void checkManager(const fs::path& root, const fs::path& built) {
     const auto profile = profileDirectory(root, DataProfile::development);
@@ -447,6 +494,8 @@ int wmain(int argc, wchar_t** argv) {
     checkSpellings(root / L"spelled");
     checkSettling(root / L"settling");
     checkTurn(root / L"turn");
+    checkWaiting(root / L"waiting");
+    checkTogether(root / L"together");
     checkManager(root / L"manager", argv[4]);
     checkOldPlugin(root / L"old", argv[3]);
     checkTool(root / L"tool", argv[2], argv[4], argv[7]);
