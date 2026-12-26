@@ -243,6 +243,7 @@ void pluginDetail() {
     require(settingsSampleHeight(100, 14, 320) == 128, "the preview with the room around it");
     require(settingsSampleHeight(292, 14, 320) == 320 && settingsSampleHeight(291, 14, 320) == 319 &&
         settingsSampleHeight(5000, 14, 320) == 320, "a tall preview is cut");
+    require(!settingsSampleCut(292, 14, 320) && settingsSampleCut(293, 14, 320), "and it is known to be cut");
     const auto grid = settingsGrid(scaled(100));
     auto row = plan(SettingsColumns::text, 592, grid, {360}, settingsSampleHeight(5000, 14, 320));
     require(row.height == 320 + 2 * grid.padY && row.cells[0].height == 320 && row.cells[0].y == grid.padY,
