@@ -139,13 +139,21 @@ std::optional<PluginSettings> parsePluginSettings(const JsonObject& object) {
                     std::wstring choice{item.GetString()};
                     if(!luardex::wire::itemText(choice,32)||
                         std::find(field.choices.begin(),field.choices.end(),choice)!=field.choices.end())return std::nullopt;
-                    // Two choices may read alike once shown; the later ones get a number, so that each can be picked.
-                    const auto shown=pluginFieldText(choice,L"選択肢",L"settings.fields.choices",result.textProblem);
-                    auto apart=shown;
-                    for(int number=2;std::find(field.shownChoices.begin(),field.shownChoices.end(),apart)!=
-                        field.shownChoices.end();++number)apart=shown+L" ("+std::to_wstring(number)+L")";
-                    field.shownChoices.push_back(std::move(apart));
+                    field.shownChoices.push_back(pluginFieldText(choice,L"選択肢",L"settings.fields.choices",result.textProblem));
                     field.choices.push_back(std::move(choice));
+                }
+                // Two choices may read alike once shown. A choice with nothing to take out keeps its own words;
+                // the others get a number where needed, so that each can be picked.
+                std::vector<std::wstring> taken;
+                for(size_t at=0;at<field.choices.size();++at)
+                    if(field.shownChoices[at]==field.choices[at])taken.push_back(field.choices[at]);
+                for(size_t at=0;at<field.choices.size();++at){
+                    if(field.shownChoices[at]==field.choices[at])continue;
+                    auto apart=field.shownChoices[at];
+                    for(int number=2;std::find(taken.begin(),taken.end(),apart)!=taken.end();++number)
+                        apart=field.shownChoices[at]+L" ("+std::to_wstring(number)+L")";
+                    taken.push_back(apart);
+                    field.shownChoices[at]=std::move(apart);
                 }
             }else return std::nullopt;
             const auto initial=fromJson(field,data.GetNamedValue(L"default"));

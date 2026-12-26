@@ -50,7 +50,7 @@ $Work = (Resolve-Path -LiteralPath $Work).Path
 
 # The rule for names and descriptions, on the file the application's test reads (tests/PluginTextScenario.cpp).
 $textCases = @((Read-JsonFile (Join-Path $PSScriptRoot 'text-cases.json'))['cases'])
-Check ($textCases.Count -gt 40) 'the text cases were not read'
+Check ($textCases.Count -gt 150) 'the text cases were not read'
 foreach ($case in $textCases) {
     $text = [string]$case['text']
     Check ((Test-Printable $text) -eq $case['printable']) "printable differs: $($case['why'])"

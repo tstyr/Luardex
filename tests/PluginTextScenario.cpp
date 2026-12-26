@@ -71,7 +71,7 @@ PluginManifest loaded(const fs::path& folder) {
 void checkCases(const fs::path& repository) {
     const auto cases=JsonObject::Parse(winrt::to_hstring(get(repository/L"tests/registry/text-cases.json")))
         .GetNamedArray(L"cases");
-    CHECK(cases.Size()>40);
+    CHECK(cases.Size()>150);
     for(const auto& value:cases){
         const auto each=value.GetObject();
         const std::wstring text{each.GetNamedString(L"text")};
@@ -128,6 +128,37 @@ void checkShown(const fs::path& root) {
     for(const auto& entry:fs::recursive_directory_iterator(profile))
         recorded=recorded||(entry.is_regular_file()&&get(entry.path()).find("run=Run\xc2\xad")!=std::string::npos);
     CHECK(recorded);
+}
+
+// Choices that read alike once shown: one with nothing to take out keeps its own words, whatever its place.
+void checkNumbers() {
+    const std::wstring written[]{L"one (2)",L"one\u200B",L"one",L"one\u2060",L"\u3000",L"\u9078\u629E\u80A2"};
+    std::string choices;
+    for(const auto& each:written)choices+=(choices.empty()?"":",")+jsonText(each);
+    const auto settings=parsePluginSettings(JsonObject::Parse(winrt::to_hstring(
+        "{\"schemaVersion\":1,\"fields\":[{\"key\":\"pick\",\"type\":\"enum\",\"label\":\"Pick\",\"choices\":["+choices+
+        "],\"default\":\"one\"}]}")));
+    CHECK(settings.has_value());
+    const auto& pick=settings->fields[0];
+    CHECK((pick.shownChoices==std::vector<std::wstring>{L"one (2)",L"one (3)",L"one",L"one (4)",
+        L"\u9078\u629E\u80A2 (2)",L"\u9078\u629E\u80A2"}));
+    for(size_t at=0;at<pick.choices.size();++at)
+        CHECK(pick.choices[at]==written[at]&&pluginChoiceWritten(pick,pick.shownChoices[at])==written[at]&&
+            pluginChoiceShown(pick,written[at])==pick.shownChoices[at]);
+}
+
+// The version of an installed copy that no longer loads is shown without the symbols too.
+void checkInstalled(const fs::path& root) {
+    std::wstring error;
+    CHECK(packPlugin(folderWith(root/L"made",Words{}),root/L"made.luardex-plugin",error));
+    put(root/L"plugins"/L"test.text.sample"/L"plugin.json",
+        "{\"id\":\"test.text.sample\",\"version\":"+jsonText(L"9\u202E.0\u200B.0")+"}");
+    const auto package=openPluginPackage(root/L"made.luardex-plugin",root/L"plugins",root/L"staging",error,luardexPluginHost());
+    CHECK(package.has_value()&&package->installedVersion==L"9\u202E.0\u200B.0");
+    const auto asked=describePluginPackage(*package);
+    CHECK(asked.find(L"9.0.0")!=std::wstring::npos&&asked.find(L'\u202E')==std::wstring::npos&&
+        asked.find(L'\u200B')==std::wstring::npos);
+    discardPluginPackage(*package);
 }
 
 std::wstring refusedPackage(const fs::path& root,const fs::path& folder) {
@@ -271,6 +302,8 @@ int wmain(int argc,wchar_t** argv) {
     fs::create_directories(work);
     checkCases(repository);
     checkShown(work/L"shown");
+    checkNumbers();
+    checkInstalled(work/L"installed");
     checkEachField(work/L"fields");
     checkJoined(work/L"joined");
     checkTool(work/L"tool",tool,repository);

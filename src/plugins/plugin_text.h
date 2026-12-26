@@ -31,7 +31,7 @@ inline PluginShownText pluginShownText(std::wstring_view written) {
             within(c,0x17b4,0x17b5)||c==0x180e||c==0x200b||within(c,0x200e,0x200f)||within(c,0x2028,0x202e)||
             within(c,0x2060,0x2064)||within(c,0x2066,0x206f)||c==0x3164||within(c,0xd800,0xdfff)||c==0xfeff||
             c==0xffa0||within(c,0xfff0,0xfffb)||within(c,0x1bca0,0x1bca3)||within(c,0x1d173,0x1d17a)||
-            within(c,0xe0000,0xe007f);
+            within(c,0xe0000,0xe007f)||within(c,0xfdd0,0xfdef)||(c&0xfffe)==0xfffe; // The last two are no characters.
     };
     PluginShownText result;
     const auto refuse=[&](char32_t c){

@@ -135,10 +135,13 @@ function Test-HomepageUrl([string]$Url) {
 }
 
 # The rule for names and descriptions of src/plugins/plugin_text.h, on UTF-16 units. The application and this file
-# are both tested with tests/registry/text-cases.json.
+# are both tested with tests/registry/text-cases.json. The last line: the last two of each further plane are no
+# characters.
 $unshownText = '[\x00-\x1f\x7f-\x9f\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u2028-\u202e' +
-    '\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb]|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]' +
-    '|\udb40[\udc00-\udc7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]'
+    '\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0\ufff0-\ufffb\ufdd0-\ufdef\ufffe\uffff]' +
+    '|\ud82f[\udca0-\udca3]|\ud834[\udd73-\udd7a]' +
+    '|\udb40[\udc00-\udc7f]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]' +
+    '|[\ud83f\ud87f\ud8bf\ud8ff\ud93f\ud97f\ud9bf\ud9ff\uda3f\uda7f\udabf\udaff\udb3f\udb7f\udbbf\udbff][\udffe\udfff]'
 $textSpaces = '\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000'
 
 # Whether the text has nothing that changes the order it is read in, cannot be seen or breaks a line.
