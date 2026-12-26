@@ -461,14 +461,17 @@ void App::dockPreviewCommand(HWND control) {
     const bool closing = tile->close == control;
     const auto windows = dockPreviewWindows();
     if (!target || std::find(windows.begin(), windows.end(), target) == windows.end()) return;
+    // The list comes from the last window scan. The HWND may since have gone to another app.
+    const auto exe = dockItems[dockUi.hovered - 1].exe;
     // With other windows left the preview stays, and is laid out again once this one is gone.
     if (!closing || windows.size() == 1) hoverDock(-1);
     if (closing) {
+        if (!matchesDockWindow(target, exe)) return;
         if (!PostMessageW(target, WM_CLOSE, 0, 0)) log(L"Could not close the Dock preview window");
         return;
     }
     if (tool && toolType == Tool::apps) closeTool();
-    activate(target);
+    if (matchesDockWindow(target, exe)) activate(target);
 }
 
 std::vector<HWND> App::dockPreviewWindows() const {
