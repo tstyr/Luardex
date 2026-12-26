@@ -1535,12 +1535,19 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
-// The preview stands as a widget would on the desktop, no wider than this and as tall as its parts.
+// The preview stands as a widget would on the desktop, no wider than this and as tall as its parts. Unlike a widget
+// it says how many rows of a list it leaves out.
+namespace {
+ViewMetrics sampleMetrics(ViewMetrics sizes) {
+    sizes.listMore=sizes.caption;
+    return sizes;
+}
+}
 int App::pluginSampleHeight(int width) {
     if(!pluginSample)return 0;
     const int pad=p(widgetPadding),wide=std::min(width,p(ui::settingsFrame::sampleWidest));
-    return ui::settingsSampleHeight(layoutPluginView(*pluginSample,std::max(0,wide-2*pad),viewMetrics()).height,pad,
-        p(ui::settingsFrame::sampleTallest));
+    return ui::settingsSampleHeight(layoutPluginView(*pluginSample,std::max(0,wide-2*pad),
+        sampleMetrics(viewMetrics())).height,pad,p(ui::settingsFrame::sampleTallest));
 }
 void App::paintPluginSample(HDC dc,const RECT& client) {
     const auto c=palette();
@@ -1550,19 +1557,21 @@ void App::paintPluginSample(HDC dc,const RECT& client) {
     RECT face=client;
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
     ui::card(dc,face,p(ui::widgetRadius),c.base,c.line);
-    const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),viewMetrics());
-    RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad};
-    if(ui::settingsSampleCut(layout.height,pad,p(ui::settingsFrame::sampleTallest))){
-        // What is left out is said: the picture is looked at before the plugin is allowed.
-        RECT note=inner;
+    const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),
+        sampleMetrics(viewMetrics()));
+    RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad},note=inner;
+    const bool cut=ui::settingsSampleCut(layout.height,pad,p(ui::settingsFrame::sampleTallest));
+    if(cut){
         note.top=inner.bottom-static_cast<LONG>(ui::textSize(L"あ",smallFont).cy);
-        ui::label(dc,L"続きは表示していません",note,smallFont,c.quiet,DT_SINGLELINE|DT_CENTER|DT_NOPREFIX);
         inner.bottom=note.top-p(8);
     }
     const int saved=SaveDC(dc);
     IntersectClipRect(dc,inner.left,inner.top,inner.right,inner.bottom);
     drawViewLayout(dc,layout,{inner.left,inner.top});
     RestoreDC(dc,saved);
+    // What is left out is said, as the picture is looked at before the plugin is allowed. Drawn after the parts, so
+    // that it is read after them too.
+    if(cut)ui::label(dc,L"続きは表示していません",note,smallFont,c.quiet,DT_SINGLELINE|DT_CENTER|DT_NOPREFIX);
 }
 // A STATIC without SS_NOTIFY, so that the pointer goes through it: nothing in the picture can be pressed.
 LRESULT CALLBACK App::pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
