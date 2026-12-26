@@ -293,6 +293,7 @@ struct Arranger {
         case ViewType::list: {
             const int rows=std::clamp(static_cast<int>(node.entries.size()),1,std::max(1,metrics.listRows));
             height=(node.text.empty()?0:metrics.caption)+rows*metrics.listRow; // Its label, then the rows.
+            if(static_cast<int>(node.entries.size())>rows)height+=metrics.listMore;
             break;
         }
         }

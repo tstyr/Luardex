@@ -67,6 +67,7 @@ struct ViewMetrics {
     // Natural size of a text, label, number, icon, badge, button or toggle, at most `width` wide.
     std::function<SIZE(const ViewNode& node,int width)> measure;
     int cell{24};                     // Height of a row of a grid.
+    int listMore{};                   // Below a list with rows left out, the line that says how many; 0: none.
 };
 struct ViewPlacement {
     const ViewNode* node{};           // Points into the tree that was laid out.

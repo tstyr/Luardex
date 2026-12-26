@@ -691,6 +691,18 @@ void checkPreviewHeight() {
     const int content = layoutPluginView(*absurd, inside, sizes).height;
     require(dx::ui::settingsSampleCut(content, pad, most) &&
         dx::ui::settingsSampleHeight(content, pad, most) == most, "preview height: an absurd one is cut, and known to be");
+    // A list shows its first rows. Where rows are left out, a preview keeps a line to say how many.
+    const auto rowsOf = [&](size_t count, int more) {
+        std::wstring error;
+        const auto view = parsePluginPreview(column(L"{\"type\":\"list\",\"id\":\"l\",\"label\":\"l\",\"items\":[" +
+            rows(count) + L"]}"), error);
+        require(view.has_value(), "preview height: a legal list: " + winrt::to_string(error));
+        ViewMetrics with = sizes;
+        with.listMore = more;
+        return layoutPluginView(*view, inside, with).height;
+    };
+    require(rowsOf(8, 19) == rowsOf(8, 0) + 19 && rowsOf(8, 0) == rowsOf(6, 0), "preview height: a line for rows left out");
+    require(rowsOf(6, 19) == rowsOf(6, 0), "preview height: no such line when every row is shown");
     static_assert(dx::ui::settingsFrame::sampleTallest * 500 / 100 * 130 / 100 < 32767,
         "at the largest scale the box is still one a window can be");
 }

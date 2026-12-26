@@ -1507,6 +1507,12 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return find(counting).widgets.empty(); }), "counting: taken off");
         const auto away = manager.setSearch(L"abcd");
         require(settled([&] { return title(counting, away) == L"4"; }), "counting: asked while off screen");
+        // What it asked to have drawn is taken up a moment later. The top bar, drawn again for the same request,
+        // shows when that has been done with no widget to draw: one put back sooner would be drawn either way.
+        require(settled([&] {
+            const auto items = find(counting).items;
+            return std::any_of(items.begin(), items.end(), [](const PluginItem& item) { return item.text == L"asked 2"; });
+        }), "counting: the request is taken up while off screen");
         manager.setWidgets({{counting, L"seen"}});
         require(shows(L"asked 2"), "counting: what it was given while off screen is drawn when it comes back");
         manager.setWidgets({});

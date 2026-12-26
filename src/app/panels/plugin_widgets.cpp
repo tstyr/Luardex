@@ -467,6 +467,11 @@ void App::drawViewLayout(HDC dc,const ViewLayout& layout,POINT origin,std::wstri
                 drawViewRow(dc,node,i,row,c.base,node.entries[i].id==node.selected,false);
                 top+=sizes.listRow;
             }
+            // Only a preview keeps a line for the rows left out (ViewMetrics::listMore).
+            const int left=static_cast<int>(node.entries.size())-sizes.listRows;
+            if(left>0&&box.bottom>top)
+                ui::label(dc,L"ほか "+std::to_wstring(left)+L" 行",{box.left,top,box.right,box.bottom},smallFont,
+                    c.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         }else drawViewPart(dc,node,box,state);
     }
 }
