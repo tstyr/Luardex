@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.github",
+  "name": "GitHub",
+  "version": "1.0.0",
+  "entry": "LuardexGitHubPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "native-ui", "widget", "settings", "widget-size"],
+  "permissions": [],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "repo", "label": "公開リポジトリ（owner/name）", "type": "string", "default": "", "maxLength": 128}
+    ]
+  },
+  "widgets": [{"id": "repo", "name": "GitHub", "width": 280, "height": 200}]
+}

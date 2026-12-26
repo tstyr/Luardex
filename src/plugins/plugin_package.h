@@ -22,12 +22,15 @@ struct PluginPackage {
     fs::path work;                 // Holds the unpacked copy until it is installed or discarded.
     fs::path target;               // The folder it goes to; empty when there is no plugin folder to compare with.
 };
+// Why a package was not opened, for a caller that tells these apart: the file itself, something this host
+// cannot use, or a folder that cannot be made or is in the way. What fails while unpacking counts as the file.
+enum class PluginOpenFailure { package, unsupported, storage };
 // Unpacks archive into a new folder under staging. plugins is the plugin folder, or empty to only look at
 // the package. staging has to be outside plugins and on the same volume. The folders an earlier call left
 // there are removed, so only one package is open at a time. A stop request is seen before each file.
 std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs::path& plugins,
     const fs::path& staging,std::wstring& error,const PluginHostInfo& host=luardexPluginHost(),
-    std::stop_token stop={});
+    std::stop_token stop={},PluginOpenFailure* why=nullptr);
 void discardPluginPackage(const PluginPackage& package);
 // What the user is asked before the package is installed.
 std::wstring describePluginPackage(const PluginPackage& package);

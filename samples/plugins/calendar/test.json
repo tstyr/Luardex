@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"do": "widget", "id": "calendar", "contains": ["button prev \"前月\"", "button next \"翌月\"", "grid"], "lacks": "button today"},
+    {"do": "use", "widget": "calendar", "id": "next", "redraw": true},
+    {"do": "widget", "id": "calendar", "contains": "button today \"今月\"", "changes": true},
+    {"do": "use", "widget": "calendar", "id": "today", "redraw": true},
+    {"do": "widget", "id": "calendar", "lacks": "button today", "changes": true},
+    {"do": "widget", "id": "calendar", "settings": {"week-start": "月曜"}, "changes": true},
+    {"do": "hide-widget", "id": "calendar"}
+  ]
+}
