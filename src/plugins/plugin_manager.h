@@ -238,6 +238,8 @@ private:
     std::vector<std::wstring> stops_;
     // By plugin, the search that was there when its launcher:query was last found stopped.
     std::map<std::wstring,uint64_t> queryStopped_;
+    // By pluginStopKey, how often it has been allowed again.
+    std::map<std::wstring,uint64_t> allowedAgain_;
     std::atomic<bool> quit_{};
     std::thread worker_;
 };
