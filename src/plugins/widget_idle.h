@@ -60,4 +60,19 @@ constexpr bool widgetViewDue(uint64_t answered,uint64_t sent,bool otherView,uint
 constexpr DWORD widgetRedrawMs(bool saving,ULONGLONG now,ULONGLONG used,DWORD normal,DWORD saved) {
     return saving&&!(used&&now-used<saved)?saved:normal;
 }
+// When a widget that asks to be drawn is due, seen at now. 0, at once, for one that was never drawn and for one that
+// may be drawn before its turn: the host draws the art of a new track at once, so what the plugin writes beside it,
+// its title above all, is not to trail it by the interval. soon is until when that is so, counted from the change of
+// the track. Two turns at most are taken ahead, as a player may report a change in two steps. Never while Windows
+// saves battery.
+constexpr ULONGLONG widgetDue(bool saving,ULONGLONG now,ULONGLONG rendered,ULONGLONG used,ULONGLONG soon,DWORD normal,
+    DWORD saved) {
+    if(!rendered||(!saving&&now<soon&&rendered<now+normal))return 0;
+    return rendered+widgetRedrawMs(saving,now,used,normal,saved);
+}
+// The turn that a drawing made now takes. One made before its time takes the next one, which puts off what follows,
+// so that over time a widget is drawn no more often.
+constexpr ULONGLONG widgetTurn(ULONGLONG now,ULONGLONG rendered,DWORD spacing) {
+    return rendered&&now<rendered+spacing?rendered+spacing:now;
+}
 }
