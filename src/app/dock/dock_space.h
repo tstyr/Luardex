@@ -97,6 +97,10 @@ std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit
 // The captures of all windows of one app on one card. `cell` holds a window's title, close button and image.
 struct DockPreviewCell { RECT cell, image; };
 struct DockPreviewGrid { SIZE card; std::vector<DockPreviewCell> cells; };
+// Even a one-pixel capture needs its title and margins. No later capture can be shown beyond this count.
+size_t dockPreviewCapacity(SIZE limit, int minWidth, int inset, int header);
+// Keep surviving windows in the order of the open preview, then append new windows in Z order.
+void orderDockPreview(std::vector<HWND>& windows, const std::vector<HWND>& previous);
 // One row while the captures stay readable, then centered rows. Has fewer cells than `naturals` when the
 // smallest captures do not fit in `limit` either, and none when a source has no size. A single window gets
 // the layout of dockPreviewLayout.

@@ -110,13 +110,45 @@ void checkPreviewGrid() {
 
     const SIZE narrow{300, 400};
     const auto capped = grid(std::vector<SIZE>(60, wide), narrow);
-    require(!capped.cells.empty() && capped.cells.size() < 60 && inside(capped, narrow),
+    require(capped.cells.size() == 8 && inside(capped, narrow),
         "a small screen shows the windows that fit");
+    const auto taller = grid({wide, wide, wide, tall, wide}, {300, 200});
+    require(taller.cells.size() == 3 && taller.card.cy == 200 && inside(taller, {300, 200}),
+        "a taller capture that would overflow the second row leaves its first window in place");
+    const auto wrapped = grid(std::vector<SIZE>(4, wide), {590, 400});
+    require(wrapped.cells.size() == 4 && wrapped.card.cx == 532 && wrapped.cells.back().cell.top > 0,
+        "two full-size rows win over one row shrunk below 60 percent");
+    const auto crowded = grid(std::vector<SIZE>(100'000, wide), narrow);
+    require(crowded.cells.size() == capped.cells.size() && inside(crowded, narrow),
+        "a long tail of unshown windows does not change the preview");
+    require(dockPreviewCapacity(narrow, 126, 8, 36) == 16 &&
+        dockPreviewCapacity({126, 45}, 126, 8, 36) == 1 &&
+        dockPreviewCapacity({125, 45}, 126, 8, 36) == 0 &&
+        dockPreviewCapacity({300, -1}, 126, 8, 36) == 0,
+        "the thumbnail budget includes each title and at least one pixel of image");
+    for (const UINT dpi : {96u, 120u, 144u, 192u}) {
+        const auto p = [dpi](int units) { return dip(units, dpi); };
+        const int inset = p(8), header = p(36), minWidth = p(126);
+        const auto capacity = dockPreviewCapacity(narrow, minWidth, inset, header);
+        const auto tiny = dockPreviewGrid(std::vector<SIZE>(capacity + 1, {1, 1}), {p(250), p(166)},
+            narrow, minWidth, inset, header);
+        require(tiny.cells.size() == capacity, "the budget still permits every one-pixel capture that fits");
+    }
     require(grid({}, desktop).cells.empty() && grid({wide, {0, 100}}, desktop).cells.empty(),
         "no windows or invalid geometry has no layout");
 }
 
 void checkPreviewInteraction() {
+    // Addresses are only identities; no window is created.
+    int slots[5]{};
+    const auto id = [&](int slot) { return reinterpret_cast<HWND>(&slots[slot]); };
+    std::vector<HWND> windows{id(3), id(2), id(4), id(0)};
+    orderDockPreview(windows, {id(0), id(1), id(2)});
+    require(windows == std::vector<HWND>{id(0), id(2), id(3), id(4)},
+        "the surviving windows keep their slots and new ones follow in Z order");
+    orderDockPreview(windows, {});
+    require(windows == std::vector<HWND>{id(0), id(2), id(3), id(4)},
+        "opening a preview leaves the original order intact");
     const RECT preview{-600, 600, -330, 760};
     require(dockPreviewContains(preview, 780, {-470, 700}), "the preview itself keeps the Dock open");
     require(dockPreviewContains(preview, 780, {-450, 772}), "crossing the gap keeps the preview open");
