@@ -161,6 +161,8 @@ P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届
 
 ファイル検索の公式サンプル（#406）を加えた。CTest `file-search-logic`・`file-search-backends` と、偽の Everything を使った開発プロファイルの実アプリ（Windows Server 2025）で確認した。**本物の Everything と動いている Windows Search は未確認**で、Windows 11 実機も未確認（実機検証待ち、HW-W05）。[確認の記録](plugin-validation.md#ファイル検索のサンプル4062026-12-25)
 
+プラグインに渡す情報を 1 つずつ止める許可の管理と、`plugin.json` の見本（#404 の一部）を加えた。CTest `plugin-host`・`plugin-view`・`config-data` と、試験用の設定で動かした実アプリ（Windows Server 2025、100%、2 画面）で確認した。コントラスト テーマ、読み上げ、設定ファイルが壊れていた場合の画面、Windows 11 実機は未確認（実機検証待ち、HW-W10）。[確認の記録](plugin-validation.md)。
+
 プラグインの一覧の検索、更新の判定、取得（#404 の一部）を加えた。CTest `plugin-registry` で確認した。**画面にはつないでおらず、使えない。** 本番の鍵と公開先がなく、実際の配布元からの取得は未確認。
 
 プラグインの静的な一覧（#400）の形式、検査と作成のスクリプト、閲覧のページ、署名を確かめる読み取りを加えた。CTest `plugin-registry`、`registry-build`、CI の `registry-build-pwsh` で確認した。**アプリの画面からは使えない**（#404 で行う）。公開先と本番の鍵はなく、公開のジョブは動かしていない。Windows 11 での確認は HW-W03。[仕様](plugin-registry.md)
