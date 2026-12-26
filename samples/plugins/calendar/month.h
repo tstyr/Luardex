@@ -141,7 +141,11 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
         return view;
     }
     if (wide && room.height >= monthRows) {
-        if (room.height >= textLine + gap + monthRows) view.text(monthTitle(month), L"strong");
+        // The heading takes only the weeks the month has, and is a smaller one where the bold one is too tall by
+        // a little. A month of six weeks has no room for either just above the height at which its days fit.
+        const int rows = (1 + static_cast<int>(monthCells(month, mondayFirst).size() + 6) / 7) * cell;
+        if (room.height >= textLine + gap + rows) view.text(monthTitle(month), L"strong");
+        else if (room.height >= labelLine + gap + rows) view.label(monthTitle(month));
         addMonth();
         return view;
     }
@@ -149,6 +153,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
     const auto name = std::wstring(dayName(weekday(day)));
     if (wide && room.height >= weekRows) {
         if (room.height >= textLine + gap + weekRows) view.text(date + L"(" + name + L")", L"strong");
+        else if (room.height >= labelLine + gap + weekRows) view.label(date + L"(" + name + L")");
         std::vector<luardex::Cell> cells;
         addNames(cells, mondayFirst);
         const long long first = day - (weekday(day) - (mondayFirst ? 1 : 0) + 7) % 7;

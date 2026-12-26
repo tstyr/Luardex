@@ -65,27 +65,43 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
         return view;
     }
     auto head = view.row();
-    const bool icon = room.width >= 200;
-    if (icon) head.icon(L'\uE950', {}, L"プロセッサ");
-    head.text(figure, L"title");
-    // Beside the figure, as much as there is room for.
-    const int beside = room.width - (icon ? 22 + gap : 0) - gap - std::max(34, textWidth(figure, 20));
-    const auto peak = percent(reading.processor.peak());
-    std::vector<std::wstring> words;
-    if (!reading.processor.values.empty()) words = {L"CPU・最大 " + peak, L"最大 " + peak};
-    words.push_back(L"CPU");
-    for (const auto& word : words)
-        if (textWidth(word, 12) <= beside) {
-            head.label(word);
-            break;
+    if (room.width < 200) {
+        // Without the icon the figure carries the name, in one size whatever its digits. The highest is added where
+        // it fits beside the widest figure, so that a new value never changes which parts are shown.
+        head.text(L"CPU " + figure, L"strong");
+        const int widest = std::max(textWidth(L"CPU 100%", 14), textWidth(L"CPU 計測中", 14));
+        if (!reading.processor.values.empty() && widest + gap + textWidth(L"最大 100%", 12) + gap <= room.width)
+            head.label(L"最大 " + percent(reading.processor.peak()));
+    } else {
+        head.icon(L'\uE950', {}, L"プロセッサ");
+        head.text(figure, L"title");
+        // Beside the figure, as much as there is room for.
+        const int beside = room.width - 22 - 2 * gap - std::max(34, textWidth(figure, 20));
+        std::vector<std::wstring> words;
+        if (!reading.processor.values.empty()) {
+            const auto peak = percent(reading.processor.peak());
+            words = {L"CPU・最大 " + peak, L"最大 " + peak};
         }
+        words.push_back(L"CPU");
+        for (const auto& word : words)
+            if (textWidth(word, 12) <= beside) {
+                head.label(word);
+                break;
+            }
+    }
 
     int rest = room.height - titleLine;
     const bool memory = reading.total > 0 && rest >= gap + barWithLabel;
     if (memory) rest -= gap + barWithLabel;
     const bool history = charts && memory && room.height >= largeFrom && reading.memory.values.size() >= 2 &&
         rest >= gap + caption + memoryChart + gap + chartLow;
-    if (history) rest -= gap + caption + memoryChart;
+    // What the processor's line leaves at its tallest goes to the line of the memory.
+    int memoryHigh = memoryChart;
+    if (history) {
+        rest -= gap + caption + memoryChart;
+        memoryHigh += std::clamp(rest - gap - chartHigh, 0, chartHigh - memoryChart);
+        rest -= memoryHigh - memoryChart;
+    }
     if (charts && reading.processor.values.size() >= 2 && rest >= gap + chartLow)
         view.chart(reading.processor.values, {}, {}, std::min(rest - gap, chartHigh));
     else if (rest >= gap + bar)
@@ -99,7 +115,7 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
             textWidth(whole, 12) <= left ? whole : L"メモリ");
         if (history) {
             const auto most = L"メモリ・最大 " + percent(reading.memory.peak());
-            view.chart(reading.memory.values, textWidth(most, 12) <= left ? most : L"メモリ", {}, memoryChart);
+            view.chart(reading.memory.values, textWidth(most, 12) <= left ? most : L"メモリ", {}, memoryHigh);
         }
     }
     return view;

@@ -2,9 +2,9 @@
 #include "plugins/plugin_text.h"
 
 #include "plugins/plugin_values.h"
+#include "plugins/plugin_version.h"
 #include "update/package.h"
 #include "update/package_path.h"
-#include "update/semver.h"
 #include "update/signature.h"
 
 #include <fstream>
@@ -87,8 +87,9 @@ std::vector<Installed> installedAs(const fs::path& plugins,std::wstring_view id)
     return found;
 }
 PluginChange changeFrom(const std::wstring& installed,const std::wstring& offered) {
-    const auto from=update::parseVersion(installed),to=update::parseVersion(offered);
-    const int order=from&&to?update::compareVersions(*to,*from):offered.compare(installed);
+    const auto from=pluginVersionParts(installed),to=pluginVersionParts(offered);
+    // The installed manifest may be broken. Keep that folder eligible for replacement.
+    const auto order=from&&to?(*to<=>*from):(offered<=>installed);
     return order>0?PluginChange::update:order<0?PluginChange::downgrade:PluginChange::reinstall;
 }
 // Where the package goes, given what is installed now.

@@ -3,7 +3,7 @@
   "apiVersion": 0,
   "id": "io.github.luardex.pc-status",
   "name": "PC の状態",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "entry": "LuardexPcStatusPlugin.exe",
   "contributes": ["widget"],
   "requires": ["widget", "native-ui", "power-events", "network-events"],

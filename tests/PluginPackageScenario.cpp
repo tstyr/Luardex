@@ -165,6 +165,19 @@ void checkPackInstallUpdate(const fs::path& work) {
             !=std::wstring::npos);
         discardPluginPackage(older);
     }
+    // These spellings are valid in plugin.json. Compare the numbers the way the registry does.
+    {
+        const auto newer=open(at,packed(source(at.root,"01.0.2","three")));
+        CHECK(newer.change==PluginChange::update);
+        discardPluginPackage(newer);
+        const auto same=open(at,packed(source(at.root,"1.0.000001","three")));
+        CHECK(same.change==PluginChange::reinstall);
+        discardPluginPackage(same);
+        const auto older=open(at,packed(source(at.root,"0.999999.0","three")));
+        CHECK(older.change==PluginChange::downgrade);
+        discardPluginPackage(older);
+    }
+
     CHECK(entries(at.staging)==0);
 
     CHECK(approvePlugin(at.profile,current,std::wstring(64,L'b')));
