@@ -151,6 +151,9 @@ int serveParts() {
         log(entered);
         invalidate();
     };
+    plugin.panelState = [](std::wstring_view panel, bool open) {
+        log((open ? L"opened " : L"closed ") + std::wstring(panel));
+    };
     const auto view = [&] {
         const auto room = widgetSize();
         View view;
