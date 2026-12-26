@@ -42,6 +42,7 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
         return 0;
     }
     if(msg==WM_IME_STARTCOMPOSITION||msg==WM_IME_ENDCOMPOSITION){
+        if(msg==WM_IME_STARTCOMPOSITION)app.beginFieldComposition(edit); // Before anything is written.
         const auto result=composeOverCue(edit,msg,w,l);
         if(msg==WM_IME_ENDCOMPOSITION)PostMessageW(edit,fieldComposed,0,0); // After the characters it leaves behind.
         return result;
@@ -245,9 +246,11 @@ void App::closeWidgetField() {
     if(!closing.window)return;
     // The keyboard goes back to where it was, unless the user has already taken it elsewhere.
     if(GetForegroundWindow()==closing.window&&IsWindow(closing.previous))SetForegroundWindow(closing.previous);
+    // Asked after that, which can end a composition, and while the control is still there.
+    const bool composing=composingLauncherText(closing.edit);
     DestroyWindow(closing.window);
     if(closing.font)DeleteObject(closing.font);
-    if(auto text=closing.live.take())giveDeskWidget(*closing.widget,std::move(*text));
+    if(auto text=closing.live.leave(composing))giveDeskWidget(*closing.widget,std::move(*text));
     if(closing.widget->window)InvalidateRect(closing.widget->window,nullptr,FALSE);
 }
 // Enter gives the text to the plugin; Esc puts back what the field held when it was opened.
