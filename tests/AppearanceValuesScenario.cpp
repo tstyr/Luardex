@@ -1,6 +1,7 @@
 // The appearance editor of the debug menu reads and writes colours as #RRGGBB and copies them as RGB().
 #include "app/debug/appearance_values.h"
 
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 
@@ -29,5 +30,6 @@ int main() {
     require(rgbLiteral(rgb(32, 34, 40)) == L"RGB(32,34,40)", "the copied form matches design.h");
     require(snapWeight(0) == 100 && snapWeight(449) == 400 && snapWeight(450) == 500 && snapWeight(1000) == 900,
         "weights snap to hundreds between 100 and 900");
+    require(snapWeight(INT_MIN) == 100 && snapWeight(INT_MAX) == 900, "clamp before rounding extreme weights");
     std::puts("appearance values ok");
 }

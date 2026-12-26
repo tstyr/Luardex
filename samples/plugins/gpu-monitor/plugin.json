@@ -3,7 +3,7 @@
   "apiVersion": 0,
   "id": "io.github.luardex.gpu-monitor",
   "name": "GPU",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "entry": "LuardexGpuMonitorPlugin.exe",
   "contributes": ["topbar", "panel", "widget"],
   "requires": ["panel", "widget", "native-ui"],

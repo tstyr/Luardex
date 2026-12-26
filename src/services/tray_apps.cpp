@@ -498,7 +498,7 @@ void addHiddenItems(TraySnapshot& snapshot,const std::vector<TrayItem>& hidden,b
     for(const auto& item:snapshot.items)listed.push_back(item.name);
     for(const auto& item:hidden){
         if(snapshot.items.size()>=maxItems)break;
-        if(std::ranges::any_of(listed,[&](const std::wstring& name){return startsWithText(name,item.name);}))continue;
+        if(std::ranges::any_of(listed,[&](const std::wstring& name){return trayNameMatches(name,item.name);}))continue;
         snapshot.items.push_back(item);
     }
 }

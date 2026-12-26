@@ -69,8 +69,16 @@ int compareVersions(const Version& left, const Version& right) {
     for (size_t i = 0; i < std::min(left.prerelease.size(), right.prerelease.size()); ++i) {
         const auto &a = left.prerelease[i], &b = right.prerelease[i];
         const bool an = numeric(a), bn = numeric(b);
-        if (an && bn) { if (const int c = order(*number(a), *number(b))) return c; }
-        else if (an != bn) return an ? -1 : 1; // Numbers sort before words.
+        if (an && bn) {
+            // Parsed versions have no leading zeroes. Ignore any in a directly constructed Version.
+            const auto significant = [](std::wstring_view value) {
+                const auto first = value.find_first_not_of(L'0');
+                return first == std::wstring_view::npos ? std::wstring_view{} : value.substr(first);
+            };
+            const auto lhs = significant(a), rhs = significant(b);
+            if (const int c = order(lhs.size(), rhs.size())) return c;
+            if (const int c = order(lhs, rhs)) return c;
+        } else if (an != bn) return an ? -1 : 1; // Numbers sort before words.
         else if (const int c = a.compare(b)) return c < 0 ? -1 : 1;
     }
     return order(left.prerelease.size(), right.prerelease.size());

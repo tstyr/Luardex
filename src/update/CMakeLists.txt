@@ -47,6 +47,10 @@ if(BUILD_TESTING)
   set(tests ${CMAKE_SOURCE_DIR}/tests/update)
   set(work ${CMAKE_BINARY_DIR}/Testing/Update)
 
+  add_test(NAME distribution-inventory COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+    -File "${tests}/Test-DistributionInventory.ps1")
+  set_tests_properties(distribution-inventory PROPERTIES TIMEOUT 60)
+
   add_executable(UpdateProtocolScenario ${tests}/UpdateProtocolScenario.cpp)
   luardex_program(UpdateProtocolScenario)
   target_link_libraries(UpdateProtocolScenario PRIVATE LuardexUpdateCore)
