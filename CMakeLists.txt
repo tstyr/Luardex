@@ -593,6 +593,8 @@ if(BUILD_TESTING)
   luardex_use_precompiled(WidgetSampleScenario)
   add_test(NAME widget-sample COMMAND WidgetSampleScenario)
   set_tests_properties(widget-sample PROPERTIES TIMEOUT 180 COST 10)
+  add_test(NAME widget-sample-sizes COMMAND WidgetSampleScenario sizes)
+  set_tests_properties(widget-sample-sizes PROPERTIES TIMEOUT 300 COST 20)
   # The weather and calendar samples end with the application too.
   add_test(NAME plugin-sample-shutdown-widgets COMMAND PluginSampleShutdownScenario
     $<TARGET_FILE_DIR:LuardexWeatherPlugin> $<TARGET_FILE_DIR:LuardexCalendarPlugin>)
