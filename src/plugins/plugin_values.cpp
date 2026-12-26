@@ -283,11 +283,14 @@ bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
     return !error;
 }
 // Another program wrote these: cut to a length that fits a message, without control characters.
-static JsonValue eventText(std::wstring_view value,size_t units) {
+static std::wstring eventLabel(std::wstring_view value,size_t units) {
     std::wstring text(value.substr(0,units));
     if(!text.empty()&&text.back()>=0xD800&&text.back()<0xDC00)text.pop_back(); // Half of a pair.
     for(auto& c:text)if(c<32||c==127)c=L' ';
-    return JsonValue::CreateStringValue(winrt::hstring(text));
+    return text;
+}
+static JsonValue eventText(std::wstring_view value,size_t units) {
+    return JsonValue::CreateStringValue(winrt::hstring(eventLabel(value,units)));
 }
 JsonObject pluginMediaEvent(const PluginMedia& media) {
     const bool present=!media.title.empty();
@@ -392,7 +395,11 @@ JsonObject pluginWeatherEvent(const PluginWeather& weather) {
     return event;
 }
 std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
-    for(auto& path:paths)if(const auto at=path.find_last_of(L"\\/");at!=std::wstring::npos)path.erase(0,at+1);
+    // Apply the wire limit before comparing or counting the names.
+    for(auto& path:paths){
+        const auto at=path.find_last_of(L"\\/");
+        path=eventLabel(std::wstring_view(path).substr(at==std::wstring::npos?0:at+1),128);
+    }
     std::erase(paths,std::wstring{});
     std::sort(paths.begin(),paths.end());
     paths.erase(std::unique(paths.begin(),paths.end()),paths.end());
@@ -401,7 +408,7 @@ std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
 }
 JsonObject pluginAppsEvent(const std::vector<std::wstring>& names) {
     winrt::Windows::Data::Json::JsonArray apps;
-    for(const auto& name:pluginAppNames(names))apps.Append(eventText(name,128));
+    for(const auto& name:pluginAppNames(names))apps.Append(JsonValue::CreateStringValue(winrt::hstring(name)));
     JsonObject event;
     event.SetNamedValue(L"apps",apps);
     return event;

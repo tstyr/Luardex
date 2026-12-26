@@ -1879,6 +1879,20 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(pluginAppNames(many).size() == pluginAppMax &&
             pluginAppsEvent(many).GetNamedArray(L"apps").Size() == pluginAppMax, "events: a long list is cut");
     }
+    {
+        const std::wstring prefix(128,L'a');
+        const std::wstring shortName(127,L'b');
+        const auto apps=pluginAppsEvent({L"C:\\First\\"+prefix+L"1.exe",prefix+L"2.exe",
+            shortName+L"\U0001F600.exe",L"z.exe"}).GetNamedArray(L"apps");
+        require(apps.Size()==3&&apps.GetStringAt(0)==winrt::hstring(prefix)&&
+            apps.GetStringAt(1)==winrt::hstring(shortName)&&apps.GetStringAt(2)==L"z.exe",
+            "events: names are unique after shortening and never end in half a surrogate pair");
+        std::vector<std::wstring> crowded;
+        for(unsigned i=0;i<pluginAppMax;++i)crowded.push_back(prefix+std::to_wstring(i));
+        crowded.push_back(L"z.exe");
+        const auto names=pluginAppNames(crowded);
+        require(names==std::vector<std::wstring>{prefix,L"z.exe"}, "events: duplicates do not fill the list");
+    }
     require(count(L"app ") == 0, "events: a program from before is not kept");
 
     manager.setForeground(L"editor.exe");
