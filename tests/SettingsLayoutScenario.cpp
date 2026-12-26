@@ -238,8 +238,26 @@ void rows() {
 }
 }
 
+// What the plugin page adds: a switch for each permission with its details, and the picture a plugin brings.
+void pluginDetail() {
+    require(settingsSampleHeight(100, 14, 320) == 128, "the preview with the room around it");
+    require(settingsSampleHeight(292, 14, 320) == 320 && settingsSampleHeight(291, 14, 320) == 319 &&
+        settingsSampleHeight(5000, 14, 320) == 320, "a tall preview is cut");
+    require(!settingsSampleCut(292, 14, 320) && settingsSampleCut(293, 14, 320), "and it is known to be cut");
+    const auto grid = settingsGrid(scaled(100));
+    auto row = plan(SettingsColumns::text, 592, grid, {360}, settingsSampleHeight(5000, 14, 320));
+    require(row.height == 320 + 2 * grid.padY && row.cells[0].height == 320 && row.cells[0].y == grid.padY,
+        "the card makes room for the whole preview");
+    // The details of a permission stand under its name and leave the switch its place.
+    row = plan(SettingsColumns::toggle, 320, grid, {200, 60, 200}, 40);
+    require(row.cells[2].y >= row.cells[0].y + row.cells[0].height &&
+        row.cells[2].x + row.cells[2].width <= row.cells[1].x && row.height >= 80 + grid.lineGap,
+        "a permission with details that wrap");
+}
+
 int main() {
     sidebar();
+    pluginDetail();
     window();
     grids();
     rows();

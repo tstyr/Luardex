@@ -200,11 +200,14 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         // Safe mode never autosaves, so an explicit replacement (docs/recovery.md) is written here.
         const bool write=safe&&!exercise&&reviewAssets.empty();
         const auto file=dataPath()/L"settings.json";
-        // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode).
+        // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode). What the user
+        // stopped handing to plugins survives both.
+        keepPluginStops(cfg,next);
         if(id==4)keepPluginChoice(cfg,next);
         if(write){
             const auto saved=Config::stored(file);
             keepSavedHistory(saved,next);
+            keepPluginStops(saved,next);
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;

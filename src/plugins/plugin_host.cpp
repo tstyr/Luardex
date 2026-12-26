@@ -422,8 +422,11 @@ std::optional<std::vector<PluginItem>> PluginProcess::render(std::wstring_view t
     return items;
 }
 
+bool PluginProcess::withheld(std::wstring_view permission) const {
+    return std::find(withheld_.begin(),withheld_.end(),permission)!=withheld_.end();
+}
 bool PluginProcess::sendEvent(std::wstring_view name,const JsonObject& data) {
-    if(!permitted(manifest_,name))return false;
+    if(!permitted(manifest_,name)||withheld(L"events:"+std::wstring(name.substr(0,name.find(L'.')))))return false;
     drain();
     JsonObject params;
     params.SetNamedValue(L"name",JsonValue::CreateStringValue(winrt::hstring(name)));
@@ -523,7 +526,7 @@ bool PluginProcess::sendWidgetState(std::wstring_view widget,bool shown) {
     return send(pluginNotification(shown?L"widget.shown":L"widget.hidden",params));
 }
 bool PluginProcess::sendSearch(std::wstring_view query,uint64_t generation) {
-    if(!manifest_.offers(L"search")||!manifest_.has(L"launcher:query")||searchId_||query.empty()||
+    if(!manifest_.offers(L"search")||!manifest_.has(L"launcher:query")||withheld(L"launcher:query")||searchId_||query.empty()||
         query.size()>luardex::wire::searchQueryUnits)return false;
     drain();
     JsonObject params;

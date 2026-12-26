@@ -168,15 +168,33 @@ int serveParts() {
 int serveSearch(const std::string& mode) {
     using namespace luardex;
     Plugin plugin;
-    plugin.render = [](std::wstring_view) {
+    int asked = 0; // How often it was, which "search-widget" shows in its widget and in the top bar.
+    plugin.render = [&](std::wstring_view) {
+        if (mode == "search-drawing") {
+            std::ofstream("drawing.txt") << 1; // Says that it is being drawn, before the host has the drawing.
+            Sleep(500); // Well within requestMs.
+        }
         Items items;
         items.button(L"poke", L"Poke");
+        if (mode == "search-widget") items.text(L"asked " + std::to_wstring(asked));
         return items;
     };
+    plugin.action = [](std::wstring_view) { log(L"poked"); };
+    plugin.widget = [&](std::wstring_view, const JsonObject&) {
+        View view;
+        view.text(L"asked " + std::to_wstring(asked));
+        return view;
+    };
     plugin.search = [&](std::wstring_view query) {
+        if (mode == "search-widget") {
+            ++asked;
+            invalidate(); // Before the answer, as one that shows what it was given does.
+        }
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
         if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
+        if (mode == "search-told" || mode == "search-drawing")
+            log(L"asked " + std::to_wstring(query.size())); // Only how long it was.
         if (mode == "search-crash") std::exit(3);
         if (mode == "search-error") throw std::runtime_error("no");
         Results results;
@@ -360,6 +378,7 @@ int main(int argc, char** argv) {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");
             const auto name=params.GetNamedString(L"name");
+            if (name==L"theme.changed") luardex::log(data.GetNamedBoolean(L"light") ? L"theme light" : L"theme dark");
             if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
                 std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
             if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));

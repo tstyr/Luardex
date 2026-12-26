@@ -155,6 +155,11 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
     if(!inside(folder,resolved))refuse(L"entry resolves outside the plugin folder");
     return resolved;
 }
+std::wstring permissionTold(std::wstring_view permission) {
+    if(permission==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
+    for(const auto& kind:pluginEventKinds())if(permission==kind.permission)return std::wstring(kind.told);
+    return std::wstring(permission);
+}
 }
 
 std::span<const PluginEventKind> pluginEventKinds() {
@@ -171,6 +176,21 @@ std::span<const PluginEventKind> pluginEventKinds() {
     return kinds;
 }
 
+std::wstring pluginStopKey(std::wstring_view plugin,std::wstring_view permission) {
+    return std::wstring(plugin)+L"/"+std::wstring(permission);
+}
+std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstring>& stops,std::wstring_view plugin) {
+    std::vector<std::wstring> permissions;
+    const auto prefix=pluginStopKey(plugin,{});
+    for(const auto& stop:stops)if(stop.starts_with(prefix))permissions.push_back(stop.substr(prefix.size()));
+    return permissions;
+}
+PluginPermissionText describePluginPermission(std::wstring_view permission) {
+    const auto told=permissionTold(permission);
+    const auto open=told.find(L'（');
+    if(open==std::wstring::npos||told.back()!=L'）')return {told,{}};
+    return {told.substr(0,open),told.substr(open+1,told.size()-open-2)};
+}
 bool PluginManifest::has(std::wstring_view permission) const {
     return std::find(permissions.begin(),permissions.end(),permission)!=permissions.end();
 }
@@ -227,11 +247,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             if(value==L"search")return L"ランチャー検索の候補";
             return value;
         })+
-        L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
-            if(value==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
-            for(const auto& kind:pluginEventKinds())if(value==kind.permission)return std::wstring(kind.told);
-            return value;
-        })+
+        L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value){return permissionTold(value);})+
         L"\n個別設定: "+(manifest.settings?L"あり":
             std::any_of(manifest.widgets.begin(),manifest.widgets.end(),
                 [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし")+
@@ -283,6 +299,8 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         // What is typed goes only to a plugin that both offers candidates and declares that it receives it.
         if(manifest.offers(L"search")!=manifest.has(L"launcher:query"))
             refuse(L"the search contribution and the launcher:query permission go together");
+        // A picture for the settings only. A wrong one is not shown; it does not keep the plugin from running.
+        if(object.HasKey(L"preview"))manifest.preview=std::wstring(object.GetNamedValue(L"preview").Stringify());
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!manifest.settings)refuse(L"invalid plugin settings definition");

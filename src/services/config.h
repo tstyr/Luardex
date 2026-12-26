@@ -17,6 +17,7 @@ struct PluginWidgetPlacement {
 };
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
+inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
@@ -50,6 +51,9 @@ struct Config {
     std::vector<int> modules{1, 2, 3, 9, 4, 5, 6, 7};
     std::vector<std::wstring> plugins; // Ids of the plugins the user turned on (docs/plugins.md).
     std::vector<PluginWidgetPlacement> pluginWidgets;
+    // Information the user stopped handing to a plugin, each "plugin id/permission". Kept while the plugin is off,
+    // removed or replaced, and through an import or a reset, so that delivery never comes back on its own.
+    std::vector<std::wstring> pluginStops;
     // Unlocked by a key sequence in the settings window. Read only in the development profile, so that a
     // file exported from it shows nothing in the product.
     bool debugMenu{};

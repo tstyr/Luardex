@@ -435,14 +435,20 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
         if(widgetToolbar)paintArrangeMarks(widget,dc,client);
         return;
     }
+    drawViewLayout(dc,widget.layout,{pad,pad},widget.pressed,widget.hover);
+    if(widgetToolbar)paintArrangeMarks(widget,dc,client);
+}
+
+void App::drawViewLayout(HDC dc,const ViewLayout& layout,POINT origin,std::wstring_view pressed,std::wstring_view hover) {
+    const auto c=palette();
     const auto sizes=viewMetrics();
-    for(const auto& part:widget.layout.parts){
+    for(const auto& part:layout.parts){
         const auto& node=*part.node;
         RECT box=part.box;
-        OffsetRect(&box,pad,pad);
+        OffsetRect(&box,origin.x,origin.y);
         ViewPartState state;
-        state.pressed=!node.id.empty()&&node.id==widget.pressed;
-        state.hover=!node.id.empty()&&node.id==widget.hover&&!node.disabled;
+        state.pressed=!node.id.empty()&&node.id==pressed;
+        state.hover=!node.id.empty()&&node.id==hover&&!node.disabled;
         if(node.type==ViewType::slider){
             drawViewPart(dc,node,{box.left,box.top,box.right,box.top+sizes.caption},{});
             const RECT area{box.left,box.top+sizes.caption,box.right,box.bottom};
@@ -461,9 +467,13 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
                 drawViewRow(dc,node,i,row,c.base,node.entries[i].id==node.selected,false);
                 top+=sizes.listRow;
             }
+            // Only a preview keeps a line for the rows left out (ViewMetrics::listMore).
+            const int left=static_cast<int>(node.entries.size())-sizes.listRows;
+            if(left>0&&box.bottom>top)
+                ui::label(dc,L"ほか "+std::to_wstring(left)+L" 行",{box.left,top,box.right,box.bottom},smallFont,
+                    c.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         }else drawViewPart(dc,node,box,state);
     }
-    if(widgetToolbar)paintArrangeMarks(widget,dc,client);
 }
 
 LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {

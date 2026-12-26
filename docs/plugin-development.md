@@ -321,6 +321,20 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 };
 ```
 
+### 見本（preview）
+
+`plugin.json` の `preview` に、表示の例を書けます。設定の「詳しく」に、プログラムを起動せずに描きます。部品は[ビュー](plugin-protocol.md#ビュー)と同じで、押しても何も起きません。実際の値と取り違えないように、例だと分かる内容にしてください。個人の情報は書かないでください。
+
+```json
+"preview": {"view": {"type": "column", "children": [
+  {"type": "label", "text": "例"},
+  {"type": "number", "value": 25, "unit": "分"},
+  {"type": "button", "id": "start", "label": "開始"}
+]}}
+```
+
+上限は JSON で 4096 文字、部品 24 個です。見本は幅 360 DIP までで、ウィジェットと違って高さに合わせて全体を描きます（一覧はウィジェットと同じく 6 行までで、見本では残りを「ほか N 行」と示します）。高さが 4000 DIP を超える分は切り、「続きは表示していません」と示します。`image` は使えません。`LuardexPluginTool validate` が確かめ、誤りがあれば終了コード 3 で理由を示します。本体は、誤った見本を出さないだけで、プラグインは動かせます。
+
 ### 公式サンプル
 
 時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub の 13 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。

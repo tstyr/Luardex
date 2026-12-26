@@ -57,6 +57,30 @@ void checkManifests(const fs::path& folder) {
         L"受け取る通知: テーマの変更、再生中のメディア（状態、曲名、演者がこのプラグインに渡ります）、前面のアプリ（実行ファイル名だけがこのプラグインに渡ります）\n"
         L"個別設定: あり", "every declared value is named for the user");
 
+    { // A preview is kept to be looked at later. It is no part of what is approved, and a wrong one refuses nothing.
+        const auto shown = parsePluginManifest(manifest("test.plugin.one", "plugin.exe",
+            R"(,"preview":{"view":{"type":"text","text":"a"}})"), folder);
+        require(shown.manifest && shown.manifest->preview.find(L"\"view\"") != std::wstring::npos &&
+            good.manifest->preview.empty(), "the preview is kept");
+        require(describePluginDeclaration(*shown.manifest) == describePluginDeclaration(*good.manifest),
+            "a preview is not asked about");
+        require(parsePluginManifest(manifest("test.plugin.one", "plugin.exe", R"(,"preview":7)"), folder).manifest.has_value(),
+            "a wrong preview keeps the plugin from running");
+    }
+    { // Each permission says what it hands over, as a name for a switch and the details under it.
+        std::vector<std::wstring> permissions{L"launcher:query"};
+        for (const auto& kind : pluginEventKinds()) permissions.emplace_back(kind.permission);
+        for (const auto& permission : permissions) {
+            const auto told = describePluginPermission(permission);
+            auto declared = *good.manifest;
+            declared.permissions = {permission};
+            const auto whole = told.detail.empty() ? told.name : told.name + L"（" + told.detail + L"）";
+            require(!told.name.empty() && told.name != permission && told.name.find(L'（') == std::wstring::npos &&
+                describePluginDeclaration(declared).find(whole) != std::wstring::npos,
+                "a permission is named as in the confirmation");
+        }
+    }
+
     const auto refused = [&](const std::string& json, const char* what) {
         const auto result = parsePluginManifest(json, folder);
         require(!result.manifest && !result.error.empty(), std::string("accepted: ") + what);
@@ -487,6 +511,10 @@ void checkSamples(const fs::path& samples, const fs::path& scratch, const fs::pa
     theme.SetNamedValue(L"light", JsonValue::CreateBooleanValue(true));
     require(widget.sendEvent(L"theme.changed", theme), "counter event");
     require(!widget.sendEvent(L"media.changed", JsonObject{}), "an event without permission");
+    widget.withhold({L"events:theme"});
+    require(!widget.sendEvent(L"theme.changed", theme), "a stopped permission is not sent, whatever is declared");
+    widget.withhold({});
+    require(widget.sendEvent(L"theme.changed", theme), "and is sent again once allowed");
     require(widget.sendAction(L"add") && widget.sendAction(L"add"), "counter actions");
     const auto items = widget.render(L"widget");
     require(items && items->size() == 4 && (*items)[0].text == L"light theme" && (*items)[1].value == 2, "counter render");
@@ -936,7 +964,14 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         return view ? view->children.at(0).text : std::wstring{};
     };
     manager.setEnabled({only});
-    require(settled([&] { return find(only).state == PluginState::running; }), "a widget-only plugin runs");
+    const bool ran = settled([&] { return find(only).state == PluginState::running; });
+    if (!ran) { // It has failed now and then, and the reason is not known.
+        const auto status = find(only);
+        std::fprintf(stderr, "  %s: state %d, code %d, phase [%s], error [%s]\n", winrt::to_string(only).c_str(),
+            static_cast<int>(status.state), static_cast<int>(status.code), winrt::to_string(status.phase).c_str(),
+            winrt::to_string(status.error).c_str());
+    }
+    require(ran, "a widget-only plugin runs");
     Sleep(300);
     require(find(only).widgets.empty() && !logged(L"widget-render") && !logged(L"shown"),
         "nothing is drawn before a widget is on screen");
@@ -1000,6 +1035,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         shown(only, L"counter")->children.at(1).text == std::to_wstring(std::stoi(last) + 1); }),
         "a press right after a return is not lost");
     manager.setWidgets({});
+    // Gone from what is published first, or the view of before could be taken for one drawn anew below.
+    require(settled([&] { return find(only).widgets.empty(); }), "gone before it is shown again");
     { // The view kept for a widget that left goes with its plugin. Nothing but the manager holds these.
         const auto back = [&] {
             manager.setEnabled({only});
@@ -1262,6 +1299,9 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         Sleep(350);
         require(plugin.render(L"topbar") && plugin.error().empty(), "render survives the late answer");
         require(!plugin.takeSearch(), "render cannot rescue an expired search result");
+        plugin.withhold({L"launcher:query"});
+        require(!plugin.sendSearch(L"abc", 2), "a stopped query is not sent");
+        plugin.withhold({});
         require(plugin.sendSearch(L"abc", 2), "next query accepted");
         Sleep(650);
         require(plugin.takeSearch().has_value(), "a timely reply stays valid if consumed later");
@@ -1339,6 +1379,81 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
         "nothing can be chosen after closing");
     require(manager.setSearch(L"   ") == closed, "blank is closed");
 
+    { // A stopped query: the plugin is not asked, not even about what was typed before it was allowed again.
+        add("told", "search-told", "[\"topbar\",\"search\"]");
+        const std::wstring told = L"test.search.told";
+        const auto stop = std::vector<std::wstring>{pluginStopKey(told, L"launcher:query")};
+        manager.setStops(stop);
+        manager.setEnabled({both, only, told});
+        require(settled([&] { return find(told).state == PluginState::running; }), "told: it runs");
+        const auto asked = manager.setSearch(L"abc");
+        require(settled([&] { return title(both, asked) == L"3"; }), "told: the others are still asked");
+        manager.setStops({});
+        const auto later = manager.setSearch(L"abcd");
+        require(settled([&] { return title(told, later) == L"4"; }), "told: asked once allowed");
+        // One pipe, in order: a question it had been sent before would be in the log by now.
+        require(settled([&] { return logged(L"asked 4") == 1; }) && logged(L"asked 3") == 0,
+            "told: nothing typed while it was stopped reached it");
+        manager.setStops(stop);
+        require(settled([&] { return !find(told).search; }), "told: stopping takes its candidates away");
+        const auto more = manager.setSearch(L"abcdef");
+        require(settled([&] { return title(both, more) == L"6"; }), "told: the others answer");
+        manager.setStops({});
+        const auto last = manager.setSearch(L"abcdefg");
+        require(settled([&] { return title(told, last) == L"7" && logged(L"asked 7") == 1; }) && logged(L"asked 6") == 0,
+            "told: nor after it was stopped again");
+        // Allowed again while the query stays as it was typed. A press of its button, once logged, shows that the
+        // plugin's turn has passed; a question sent before the press would be in the log too.
+        const auto pressed = [&](int times) {
+            manager.press(told, L"poke");
+            return settled([&] { return logged(L"poked") == times; });
+        };
+        require(settled([&] { return !find(told).items.empty(); }), "told: its button is there");
+        manager.setStops(stop);
+        manager.setSearch(L"unchanged"); // 9 characters.
+        require(pressed(1), "told: a turn while stopped");
+        manager.setStops({});
+        require(pressed(2) && pressed(3) && logged(L"asked 9") == 0,
+            "told: the query that was there while stopped is not asked about later");
+        manager.setSearch(L"");
+        // Stopped, and typed into, while the plugin is busy drawing: the turn that was under way asks for nothing.
+        add("drawing", "search-drawing", "[\"topbar\",\"search\"]");
+        const std::wstring drawing = L"test.search.drawing";
+        manager.setEnabled({drawing});
+        require(settled([&] { return fs::exists(root / "drawing" / "drawing.txt"); }), "drawing: it draws");
+        manager.setStops({pluginStopKey(drawing, L"launcher:query")});
+        manager.setSearch(L"secret"); // 6 characters.
+        require(settled([&] { return find(drawing).state == PluginState::running; }), "drawing: drawn");
+        manager.press(drawing, L"poke");
+        require(settled([&] { return logged(L"poked") == 4; }), "drawing: a turn has passed");
+        manager.setStops({});
+        const auto after = manager.setSearch(L"ab");
+        require(settled([&] { return title(drawing, after) == L"2"; }), "drawing: asked once allowed");
+        manager.press(drawing, L"poke"); // Logs come in order: an earlier question would be in by now.
+        require(settled([&] { return logged(L"poked") == 5; }) && logged(L"asked 6") == 0,
+            "drawing: what was typed while it drew, after being stopped, did not reach it");
+        manager.setSearch(L"");
+        // Stopped, typed into and allowed again, all while it draws: it has seen none of the three.
+        add("again", "search-drawing", "[\"topbar\",\"search\"]");
+        const std::wstring again = L"test.search.again";
+        manager.setEnabled({again});
+        require(settled([&] { return fs::exists(root / "again" / "drawing.txt"); }), "again: it draws");
+        manager.setStops({pluginStopKey(again, L"launcher:query")});
+        manager.setSearch(L"hidden!"); // 7 characters, as one above: count from here.
+        manager.setStops({});
+        const auto earlier = logged(L"asked 7");
+        require(settled([&] { return find(again).state == PluginState::running; }), "again: drawn");
+        manager.press(again, L"poke");
+        require(settled([&] { return logged(L"poked") == 6; }), "again: a turn has passed");
+        const auto fresh = manager.setSearch(L"abc");
+        require(settled([&] { return title(again, fresh) == L"3"; }), "again: what is typed afterwards is asked");
+        manager.press(again, L"poke");
+        require(settled([&] { return logged(L"poked") == 7; }) && logged(L"asked 7") == earlier,
+            "again: what was typed while stopped did not reach it");
+        manager.setSearch(L"");
+        manager.setEnabled({both, only, failing});
+        require(settled([&] { return find(failing).state == PluginState::running; }), "told: the others as before");
+    }
     // Too late an answer is dropped without stopping the plugin, and the newest query is asked after it.
     manager.setEnabled({slow});
     require(settled([&] { return find(slow).state == PluginState::running; }), "slow runs");
@@ -1363,6 +1478,45 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return title(both, last) == L"2"; }) && find(both).state == PluginState::running,
         "the others keep answering");
     require(!logged(L"abcde"), "the query is not logged");
+
+    { // What a plugin asks to have drawn while it answers a search reaches its widget, whether that is on screen
+      // then or comes back afterwards, as one that a window had covered does.
+        fs::create_directories(root / "counting");
+        fs::copy_file(testPlugin, root / "counting" / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(root / "counting" / "mode.txt", "search-widget");
+        auto text = manifest("test.search.counting", "plugin.exe",
+            declared + R"(,"widgets":[{"id":"seen","name":"Seen"}])");
+        text.replace(text.find("[\"topbar\"]"), 10, "[\"topbar\",\"widget\",\"search\"]");
+        write(root / "counting" / "plugin.json", text);
+        const std::wstring counting = L"test.search.counting";
+        manager.setSearch(L""); // Or what is in the box now would be asked of it as it starts.
+        manager.setEnabled({counting});
+        require(settled([&] { return find(counting).state == PluginState::running; }), "counting: it runs");
+        const auto shows = [&](std::wstring_view wanted) {
+            return settled([&] {
+                const auto now = find(counting);
+                return !now.widgets.empty() && now.widgets[0].view &&
+                    now.widgets[0].view->children.at(0).text == wanted;
+            });
+        };
+        manager.setWidgets({{counting, L"seen"}});
+        require(shows(L"asked 0"), "counting: drawn");
+        manager.setSearch(L"abc");
+        require(shows(L"asked 1"), "counting: drawn again after a search while on screen");
+        manager.setWidgets({});
+        require(settled([&] { return find(counting).widgets.empty(); }), "counting: taken off");
+        const auto away = manager.setSearch(L"abcd");
+        require(settled([&] { return title(counting, away) == L"4"; }), "counting: asked while off screen");
+        // What it asked to have drawn is taken up a moment later. The top bar, drawn again for the same request,
+        // shows when that has been done with no widget to draw: one put back sooner would be drawn either way.
+        require(settled([&] {
+            const auto items = find(counting).items;
+            return std::any_of(items.begin(), items.end(), [](const PluginItem& item) { return item.text == L"asked 2"; });
+        }), "counting: the request is taken up while off screen");
+        manager.setWidgets({{counting, L"seen"}});
+        require(shows(L"asked 2"), "counting: what it was given while off screen is drawn when it comes back");
+        manager.setWidgets({});
+    }
 }
 
 // The manager runs exactly the enabled plugins, off the caller's thread, and says what became of each.
@@ -1711,6 +1865,266 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     const auto media = pluginMediaEvent({true, std::wstring(199, L'a') + L"\xD83C\xDFB5", L"line\r\nbreak"});
     require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
         "events: long text is cut between characters, without control characters");
+}
+// What the user stopped is not sent: not when a plugin starts, not on a change, not after it is started again. The
+// approval and the declaration stay as they are.
+void checkStops(const fs::path& testPlugin, const fs::path& root) {
+    const auto plugins = root / "plugins";
+    const auto profile = profileDirectory(root, DataProfile::development);
+    // How the test plugin writes what it received in one round; each round says something else.
+    struct Kind { std::wstring_view permission, prefix; std::wstring (*line)(int); };
+    static constexpr Kind table[]{
+        {L"events:theme", L"theme ", [](int round) { return std::wstring(round % 2 ? L"theme light" : L"theme dark"); }},
+        {L"events:media", L"media ", [](int round) { return L"media playing R" + std::to_wstring(round) + L" / x"; }},
+        {L"events:window", L"app ", [](int round) { return L"app r" + std::to_wstring(round) + L".exe"; }},
+        {L"events:power", L"power ", [](int round) { return L"power battery " + std::to_wstring(round) + L" 0"; }},
+        {L"events:display", L"screens ", [](int round) { return L"screens 1 1920x1080 " + std::to_wstring(100 + round); }},
+        {L"events:network", L"net ", [](int round) { return std::wstring(round % 2 ? L"net internet free" : L"net local free"); }},
+        {L"events:apps", L"programs ", [](int round) { return L"programs r" + std::to_wstring(round) + L".exe;"; }},
+        {L"events:weather", L"weather ", [](int round) { return L"weather City" + std::to_wstring(round) + L" 20 0+0"; }},
+    };
+    std::vector<Kind> kinds;
+    std::string declared = ",\"permissions\":[";
+    for (const auto& kind : pluginEventKinds()) { // A new kind of event fails here until it has a row.
+        const auto row = std::find_if(std::begin(table), std::end(table),
+            [&](const Kind& each) { return each.permission == kind.permission; });
+        require(row != std::end(table), "stops: every kind of event is checked");
+        kinds.push_back(*row);
+        declared += (declared.back() == '[' ? "\"" : ",\"") + winrt::to_string(kind.permission) + "\"";
+    }
+    declared += "]";
+    require(kinds.size() == pluginMaxRunning, "stops: one plugin for each kind still fits");
+
+    // Plugin i has kind i stopped and declares every one.
+    std::vector<std::wstring> ids, stops;
+    std::vector<PluginManifest> manifests;
+    const auto prepare = [&](const std::string& id, const std::string& permissions) {
+        const auto folder = plugins / id;
+        fs::create_directories(folder);
+        fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+        write(folder / "mode.txt", "events");
+        write(folder / "plugin.json", manifest(id, "plugin.exe", permissions));
+        const auto loaded = loadPluginManifest(folder);
+        require(loaded.manifest &&
+            approvePlugin(profile, *loaded.manifest, PluginEntryFile(loaded.manifest->entry).sha256()), "stops: approved");
+        return *loaded.manifest;
+    };
+    for (size_t i = 0; i < kinds.size(); ++i) {
+        const auto id = "test.stop.k" + std::to_string(i);
+        manifests.push_back(prepare(id, declared));
+        ids.push_back(manifests.back().id);
+        stops.push_back(pluginStopKey(ids.back(), kinds[i].permission));
+    }
+    require(pluginStoppedPermissions(stops, ids[1]) == std::vector<std::wstring>{std::wstring(kinds[1].permission)} &&
+        pluginStoppedPermissions(stops, L"test.stop.k").empty(), "stops: each is of its own plugin");
+
+    { // The process on its own, without the manager in front of it: each kind, by the name of its event.
+        PluginProcess plugin(manifests.front(), quick());
+        require(plugin.start(), "stops: the process starts");
+        for (const auto& stopped : pluginEventKinds()) {
+            plugin.withhold({std::wstring(stopped.permission)});
+            for (const auto& kind : pluginEventKinds())
+                require(plugin.sendEvent(kind.event, JsonObject{}) == (kind.permission != stopped.permission),
+                    "stops: the process withholds exactly " + winrt::to_string(stopped.permission));
+        }
+    }
+
+    std::mutex mutex;
+    std::vector<std::pair<std::wstring, std::wstring>> lines;
+    std::atomic<int> changes{};
+    PluginManager manager(plugins, [&] { ++changes; }, quick(), [&](const std::wstring& id, const std::wstring& line) {
+        std::lock_guard lock(mutex);
+        lines.emplace_back(id, line);
+    }, profile);
+    const auto count = [&](std::wstring_view id, std::wstring_view prefix) {
+        std::lock_guard lock(mutex);
+        return std::count_if(lines.begin(), lines.end(),
+            [&](const auto& each) { return each.first == id && each.second.starts_with(prefix); });
+    };
+    const auto publish = [&](int round) {
+        manager.setTheme({round % 2 != 0, false, RGB(1, 2, 3)});
+        manager.setMedia({true, L"R" + std::to_wstring(round), L"x"});
+        manager.setForeground(L"r" + std::to_wstring(round) + L".exe");
+        manager.setPower({L"battery", round, 0});
+        manager.setDisplay({1, 1920, 1080, 100 + round});
+        manager.setNetwork({round % 2 ? L"internet" : L"local", false});
+        manager.setApps({L"r" + std::to_wstring(round) + L".exe"});
+        PluginWeather weather;
+        weather.available = true;
+        weather.city = L"City" + std::to_wstring(round);
+        weather.temperature = 20;
+        manager.setWeather(weather);
+    };
+    // How often each plugin has had each line of a round, to tell a new one from the same words of an earlier one.
+    const auto seen = [&](int round) {
+        std::vector<std::ptrdiff_t> counts;
+        for (const auto& id : ids)
+            for (const auto& kind : kinds) counts.push_back(count(id, kind.line(round)));
+        return counts;
+    };
+    // Each plugin has had this round, anew, of everything it has not had stopped.
+    const auto arrived = [&](int round, const std::vector<std::ptrdiff_t>& had) {
+        const auto missing = [&](bool say) {
+            bool any = false;
+            for (size_t i = 0; i < ids.size(); ++i)
+                for (size_t j = 0; j < kinds.size(); ++j) {
+                    if (i == j || count(ids[i], kinds[j].line(round)) > had[i * kinds.size() + j]) continue;
+                    if (say) std::printf("round %d: plugin %zu has not had %ls\n", round, i, kinds[j].line(round).c_str());
+                    any = true;
+                }
+            return any;
+        };
+        if (eventually([&] { return !missing(false); })) return true;
+        missing(true); // Which of the plugins and kinds, to tell a slow machine from a lost delivery.
+        return false;
+    };
+    const auto next = [&](int round) {
+        const auto had = seen(round);
+        publish(round);
+        return arrived(round, had);
+    };
+    const auto leaked = [&] {
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (count(ids[i], kinds[i].prefix)) return true;
+        return false;
+    };
+    const auto running = [&] {
+        const auto all = manager.status();
+        return all.size() == ids.size() && std::all_of(all.begin(), all.end(),
+            [](const PluginStatus& status) { return status.state == PluginState::running; });
+    };
+    manager.setStops(stops);
+    publish(1); // Held until a plugin starts, but for what is only kept while one listens.
+    const auto none = seen(1);
+    manager.setEnabled(ids);
+    require(eventually(running), "stops: they run");
+    require(eventually([&] { return manager.wantsForeground() && manager.wantsNetwork() && manager.wantsApps(); }),
+        "stops: others still want what one has stopped");
+    publish(1);
+    require(arrived(1, none), "stops: the rest arrives as a plugin starts");
+    require(next(2), "stops: and on a change");
+    // The theme goes last in a pass: a round after it shows that none of the earlier one was on its way.
+    require(next(3), "stops: a third round");
+    require(!leaked(), "stops: nothing stopped arrived, at the start or on a change");
+
+    const auto again = seen(3);
+    std::vector<DWORD> before;
+    for (const auto& status : manager.status()) before.push_back(status.pid);
+    for (const auto& id : ids) manager.restart(id);
+    require(eventually([&] { // One reading: between two, the old ones could still count as running.
+        const auto all = manager.status();
+        if (all.size() != before.size()) return false;
+        for (size_t i = 0; i < all.size(); ++i)
+            if (all[i].state != PluginState::running || all[i].pid == before[i]) return false;
+        return true;
+    }), "stops: started again, still approved");
+    require(eventually([&] { return manager.wantsForeground() && manager.wantsNetwork() && manager.wantsApps(); }),
+        "stops: and listening again");
+    publish(3); // What is only kept while one listens went with the processes, as the application gives it again.
+    require(arrived(3, again), "stops: told again after a restart");
+    require(next(4), "stops: and on a change after it");
+    require(!leaked(), "stops: nothing stopped arrived after a restart");
+    for (size_t i = 0; i < ids.size(); ++i)
+        require(pluginApproved(profile, manifests[i], PluginEntryFile(manifests[i].entry).sha256()) &&
+            manifests[i].permissions.size() == kinds.size(), "stops: the approval and the declaration stay");
+
+    manager.setStops({});
+    require(eventually([&] {
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (!count(ids[i], kinds[i].line(4))) return false;
+        return true;
+    }), "stops: allowed again, what is held arrives");
+    require(next(5), "stops: and changes");
+    for (size_t i = 0; i < ids.size(); ++i)
+        require(count(ids[i], kinds[i].line(4)) == 1 && eventually([&] { return count(ids[i], kinds[i].line(5)) == 1; }),
+            "stops: what was held arrived once, and what follows");
+
+    // Stopped and allowed again with nothing new in between: the plugin is told what is there now, once. It had
+    // the same value before the stop, so this is not one that a change would bring.
+    const auto resent = [&](const std::vector<std::ptrdiff_t>& had, const std::string& what) {
+        const auto missing = [&](bool say) { // Each kind that did not come, not only the first.
+            bool any = false;
+            for (size_t i = 0; i < ids.size(); ++i) {
+                if (count(ids[i], kinds[i].line(5)) > had[i * kinds.size() + i]) continue;
+                if (say) std::printf("%ls was not told again\n", std::wstring(kinds[i].permission).c_str());
+                any = true;
+            }
+            return any;
+        };
+        if (!eventually([&] { return !missing(false); })) missing(true);
+        require(!missing(false), what + ": the value that is there arrives again");
+        const auto now = seen(5);
+        for (size_t i = 0; i < ids.size(); ++i)
+            for (size_t j = 0; j < kinds.size(); ++j)
+                require(now[i * kinds.size() + j] == had[i * kinds.size() + j] + (i == j ? 1 : 0),
+                    what + ": once, and only what was stopped");
+    };
+    auto had5 = seen(5);
+    auto noticed = changes.load();
+    manager.setStops(stops);
+    require(eventually([&] { return changes.load() >= noticed + static_cast<int>(ids.size()); }),
+        "stops: each has taken the stop");
+    manager.setStops({});
+    resent(had5, "stops: allowed again with nothing new");
+    had5 = seen(5);
+    manager.setStops(stops); // Undone before a busy plugin would have looked.
+    manager.setStops({});
+    resent(had5, "stops: stopped and allowed at once");
+
+    // Stopped while running: the next change stays here.
+    manager.setStops(stops);
+    std::vector<std::ptrdiff_t> had;
+    for (size_t i = 0; i < ids.size(); ++i) had.push_back(count(ids[i], kinds[i].prefix));
+    require(next(6), "stops: the rest goes on");
+    require(next(7), "stops: a round after it");
+    for (size_t i = 0; i < ids.size(); ++i)
+        require(count(ids[i], kinds[i].prefix) == had[i], "stops: stopped while running, nothing more arrives");
+
+    // The only one that listens: what is stopped is no longer asked for, read or kept.
+    manager.setEnabled({});
+    require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
+        "stops: nothing is asked for once they stop");
+    const auto sole = prepare("test.stop.sole", R"(,"permissions":["events:window","events:network","events:apps"])").id;
+    manager.setStops({});
+    manager.setEnabled({sole});
+    require(eventually([&] { return manager.wantsForeground() && manager.wantsNetwork() && manager.wantsApps(); }),
+        "stops: the only listener is asked for");
+    manager.setForeground(L"first.exe");
+    require(eventually([&] { return count(sole, L"app first.exe") == 1; }), "stops: and told");
+    const auto told = changes.load();
+    manager.setStops({pluginStopKey(sole, L"events:window"), pluginStopKey(sole, L"events:network"),
+        pluginStopKey(sole, L"events:apps")});
+    require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps() &&
+        !manager.needsNetwork() && !manager.needsApps(); }), "stops: the only listener stopped, nothing is asked for");
+    require(eventually([&] { return changes.load() > told; }), "stops: and the application is told of it");
+    manager.setForeground(L"secret.exe");
+    const auto allowed = changes.load();
+    manager.setStops({});
+    require(eventually([&] { return manager.wantsForeground() && manager.needsNetwork() && manager.needsApps() &&
+        changes.load() > allowed; }), "stops: allowed again, a first reading is asked for");
+    manager.setForeground(L"second.exe");
+    require(eventually([&] { return count(sole, L"app second.exe") == 1; }), "stops: told what is in front now");
+    require(count(sole, L"app secret.exe") == 0, "stops: what was in front while stopped is not told");
+    // With no other listener the values are dropped, and the application reads them anew: the same ones are told.
+    const auto give = [&] {
+        manager.setForeground(L"second.exe");
+        manager.setNetwork({L"local", true});
+        manager.setApps({L"same.exe"});
+    };
+    give();
+    require(eventually([&] { return count(sole, L"net local") == 1 && count(sole, L"programs same.exe;") == 1; }),
+        "stops: the only listener has its values");
+    manager.setStops({pluginStopKey(sole, L"events:window"), pluginStopKey(sole, L"events:network"),
+        pluginStopKey(sole, L"events:apps")});
+    require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
+        "stops: stopped once more");
+    manager.setStops({});
+    require(eventually([&] { return manager.wantsForeground() && manager.needsNetwork() && manager.needsApps(); }),
+        "stops: a reading is asked for again");
+    give();
+    require(eventually([&] { return count(sole, L"app second.exe") == 2 && count(sole, L"net local") == 2 &&
+        count(sole, L"programs same.exe;") == 2; }), "stops: the same values are told again after a stop");
+    manager.setEnabled({});
 }
 // What a plugin gets of the forecast the application holds.
 void checkWeather() {
@@ -2187,6 +2601,7 @@ int wmain(int argc, wchar_t** argv) {
     checkState(argv[1], scratch / L"state");
     checkWeather();
     checkEvents(argv[1], scratch / L"events");
+    checkStops(argv[1], scratch / L"stops");
     checkQuickActions(argv[1], scratch / L"quick");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],
         scratch / L"negotiation");
