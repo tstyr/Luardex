@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cwctype>
 #include <optional>
 #include <string>
@@ -46,8 +47,7 @@ inline std::wstring rgbLiteral(unsigned long color) {
 
 // Font weights step by 100 between thin and black, as the editor's slider moves.
 inline int snapWeight(int weight) {
-    const int snapped = (weight + 50) / 100 * 100;
-    return snapped < 100 ? 100 : snapped > 900 ? 900 : snapped;
+    return (std::clamp(weight, 100, 900) + 50) / 100 * 100;
 }
 
 }
