@@ -132,7 +132,7 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 
 最後の 4 つは SDK 0.10 で加えました。知らない `type` はビュー全体の拒否になるので、`features` に `view-image`、`view-field`、`view-grid`、`view-chart` がある本体にだけ返すか、`requires` に書いてください。
 
-`showValue` を `false` にすると、slider の右端の値を書きません。`label` が同じ内容を示すときに使います。画面読み上げには値を伝えます。この指定を読み飛ばす古い本体は値を書くので、区別が必要なときは `features` の `view-slider-value` を見ます（SDK 0.14）。
+`showValue` を `false` にすると、slider の右端の値を書きません。`label` が同じ内容を示すときに使います。パネルのつまみが画面読み上げに伝える値は変わりません（ウィジェットの slider には、以前から読み上げの対象がありません）。この指定を読み飛ばす古い本体は値を書くので、区別が必要なときは `features` の `view-slider-value` を見ます（SDK 0.14）。
 
 `rowHeight` は grid の 1 行の高さです。省くと通常の高さです。行を高くしても、accent の丸の大きさは変わりません。このキーを読み飛ばす古い本体は通常の高さで描くので、`features` の `view-row-height` がある本体でだけ、高い行を前提に配置を決めてください（SDK 0.14）。
 

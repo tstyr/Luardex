@@ -638,6 +638,11 @@ void checkGridRowHeight() {
     require(parse(column(grid + L"26}")) && parse(column(grid + L"48}")), "the lowest and the highest row");
     for (const auto* wrong : {L"0", L"25", L"49", L"30.5", L"\"30\""})
         require(!parse(column(grid + wrong + L"}")), "accepted a row of " + winrt::to_string(wrong));
+    // A preview in plugin.json is laid out the same way.
+    std::wstring error;
+    const auto filled = parsePluginPreview(build(40), error);
+    require(filled && layoutPluginView(*filled, 200, metrics()).height == 3 * 40 + metrics().gap + metrics().control,
+        "a preview with taller rows");
 }
 
 void checkDamaged() {

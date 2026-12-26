@@ -325,9 +325,11 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
             if (columns == 3) cells.push_back({shortName(day.code)});
             cells.push_back({range(day), {}, true});
         }
-        // Where the hours are shown too and room is left, the days get taller rows. What is shown stays the same.
+        // The large form, the hours and every day: where room is still left, the days get taller rows. What is shown
+        // stays the same.
         const int spare = std::max(0, room.height - used - below - gap - rows * cell - 4); // 4: for rounding.
-        const int tall = tallRows && hours ? std::min(cell + spare / rows, luardex::wire::gridRowHigh) : cell;
+        const bool whole = hours && static_cast<size_t>(rows) == days.size();
+        const int tall = tallRows && whole ? std::min(cell + spare / rows, luardex::wire::gridRowHigh) : cell;
         view.grid(columns, cells, tall > cell ? tall : 0);
     }
     return view;

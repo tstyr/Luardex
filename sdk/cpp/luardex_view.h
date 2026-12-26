@@ -118,7 +118,8 @@ public:
         return *this;
     }
     // step 0: a hundredth of the range. showValue false leaves out the number beside the label, as where the label
-    // says it already; screen readers are still told the value. "view-slider-value": an older host writes it.
+    // says it already; the value a panel's slider gives screen readers is unchanged. "view-slider-value": an older host
+    // writes it.
     View& slider(std::wstring_view id, std::wstring_view label, double value, double minimum, double maximum,
         double step = 0, bool disabled = false, bool showValue = true) {
         require(finite(value) && finite(minimum) && finite(maximum) && minimum < maximum && value >= minimum &&

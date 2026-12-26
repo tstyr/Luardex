@@ -1409,14 +1409,18 @@ void checkTallRows() {
             if (rows) fits(month, width, height, "a calendar with taller rows");
             const auto forecasted = weather(room, true);
             const int days = asked(weather(room, false), forecasted);
-            require(!days || countOf(hostRead(forecasted), dx::ViewType::grid) == 2,
-                "only a forecast with hours and days has taller rows");
+            const auto read = hostRead(forecasted); // The parts below point into it.
+            const auto grids = partsOf(read, dx::ViewType::grid);
+            require(!days || (grids.size() == 2 && grids[1]->cells.size() == size_t{7} * grids[1]->columns),
+                "only a forecast with the hours and all seven days has taller rows");
             if (days) fits(forecasted, width, height, "a forecast with taller rows");
         }
     const auto most = roomOf(480, 480), declared = roomOf(320, 280);
     require(asked(calendar(most, false), calendar(most, true)) == 48, "the tallest rows of a calendar");
     require(asked(calendar(declared, false), calendar(declared, true)) == 29, "a calendar as it is placed");
     require(asked(weather(most, false), weather(most, true)) > 36, "a large forecast");
+    const auto placed = roomOf(280, 320);
+    require(!asked(weather(placed, false), weather(placed, true)), "a forecast as it is placed, five days of it");
 }
 
 void checkNextDay() {
