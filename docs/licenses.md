@@ -15,3 +15,8 @@ Luardex（旧称 DesktopExtension）本体の公開ライセンスは未決定�
 - Everything（voidtools）は同梱しません。DLL、実行ファイル、ソース、SDK のいずれも含まず、利用者が自分で入れて動かしている Everything の窓へ、公開されている IPC（`WM_COPYDATA`）で問い合わせるだけです。
 - 使うメッセージの番号と並びは、voidtools が公開している [`everything_ipc.h`](https://github.com/voidtools/ES/blob/main/src/everything_ipc.h)（MIT License、Copyright (c) 2025 voidtools）で確かめ、必要な定数だけを本プロジェクトの名前で書いています。ヘッダーはコピーしていません。Everything 本体の利用条件は [voidtools の License.txt](https://www.voidtools.com/License.txt) にあります（2026-12-25 の確認時点で、Everything の項は MIT License）。
 - Windows Search は Windows に含まれる OLE DB プロバイダー（`Search.CollatorDSO`）へ問い合わせます。追加の配布物はありません。
+
+## GitHub のサンプル（`samples/plugins/github`）
+
+- GitHub の公開 REST API を、トークンなしで呼びます。通信には Windows の WinHTTP を使い、追加の依存や同梱物はありません。
+- 利用者が設定したリポジトリ名と IP アドレスが GitHub に伝わります。利用条件は [GitHub Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service) です。

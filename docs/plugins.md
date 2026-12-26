@@ -130,7 +130,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 | `permissions` | `events:theme`、`events:media`、`events:window`、`events:power`、`events:display`、`events:network`、`events:apps`、`events:weather`、`launcher:query`。渡る情報は [公開契約](plugin-protocol.md#テーマと個別設定)。`events:weather` は本体に設定した都市の名前を渡すため、おおよその場所が分かります。知らない値があると読み込みません |
 | `widgets` | 省略可。ウィジェットの定義（`contributes` に `widget` が必要）。[ウィジェット](plugin-protocol.md#ウィジェット) |
 | `quickActions` | 省略可。押して実行する操作（4 件まで）。[クイックアクション](plugin-protocol.md#クイックアクション) |
-| `preview` | 省略可。設定の「詳しく」に出す見本。`{"view": ...}` の形で、部品は[ビュー](plugin-protocol.md#ビュー)と同じです。JSON で 4096 文字、部品 24 個まで。画像は使えません。押しても何も起きません。誤りがあると見本だけを出さず、`LuardexPluginTool validate` が理由を示します。承認の対象ではありません |
+| `preview` | 省略可。設定の「詳しく」に出す見本。`{"view": ...}` の形で、部品は[ビュー](plugin-protocol.md#ビュー)と同じです。JSON で 4096 文字、部品 24 個まで。画像は使えません。押しても何も起きません。幅 360 までで全体を描きます（一覧は 6 行まで）。高さが 4000 を超える分は切り、「続きは表示していません」と示します。誤りがあると見本だけを出さず、`LuardexPluginTool validate` が理由を示します。承認の対象ではありません |
 | `minHostVersion` | 省略可。必要な本体の版（例 `0.1.0.6`） |
 | `requires` | 省略可。必要な本体の機能名（例 `["theme"]`）。[版と対応機能](plugin-protocol.md#版と対応機能) |
 

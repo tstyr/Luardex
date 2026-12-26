@@ -178,7 +178,17 @@ int serveSearch(const std::string& mode) {
         return items;
     };
     plugin.action = [](std::wstring_view) { log(L"poked"); };
+    int asked = 0; // How often it was, which the widget of "search-widget" shows.
+    plugin.widget = [&](std::wstring_view, const JsonObject&) {
+        View view;
+        view.text(L"asked " + std::to_wstring(asked));
+        return view;
+    };
     plugin.search = [&](std::wstring_view query) {
+        if (mode == "search-widget") {
+            ++asked;
+            invalidate(); // Before the answer, as one that shows what it was given does.
+        }
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
         if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.

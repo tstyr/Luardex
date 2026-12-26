@@ -1535,7 +1535,7 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
     return DefSubclassProc(hwnd,msg,w,l);
 }
 
-// The preview stands as a widget would on the desktop, no wider and no taller than this.
+// The preview stands as a widget would on the desktop, no wider than this and as tall as its parts.
 int App::pluginSampleHeight(int width) {
     if(!pluginSample)return 0;
     const int pad=p(widgetPadding),wide=std::min(width,p(ui::settingsFrame::sampleWidest));
@@ -1551,9 +1551,17 @@ void App::paintPluginSample(HDC dc,const RECT& client) {
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
     ui::card(dc,face,p(ui::widgetRadius),c.base,c.line);
     const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),viewMetrics());
+    RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad};
+    if(ui::settingsSampleCut(layout.height,pad,p(ui::settingsFrame::sampleTallest))){
+        // What is left out is said: the picture is looked at before the plugin is allowed.
+        RECT note=inner;
+        note.top=inner.bottom-static_cast<LONG>(ui::textSize(L"あ",smallFont).cy);
+        ui::label(dc,L"続きは表示していません",note,smallFont,c.quiet,DT_SINGLELINE|DT_CENTER|DT_NOPREFIX);
+        inner.bottom=note.top-p(8);
+    }
     const int saved=SaveDC(dc);
-    IntersectClipRect(dc,face.left+pad,face.top+pad,face.right-pad,face.bottom-pad);
-    drawViewLayout(dc,layout,{face.left+pad,face.top+pad});
+    IntersectClipRect(dc,inner.left,inner.top,inner.right,inner.bottom);
+    drawViewLayout(dc,layout,{inner.left,inner.top});
     RestoreDC(dc,saved);
 }
 // A STATIC without SS_NOTIFY, so that the pointer goes through it: nothing in the picture can be pressed.
