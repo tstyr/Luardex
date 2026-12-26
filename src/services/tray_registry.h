@@ -30,9 +30,8 @@ inline bool startsWithText(std::wstring_view text,std::wstring_view prefix) {
 inline bool trayNameMatches(std::wstring_view listed,std::wstring_view name) {
     if(name.empty()||!startsWithText(listed,name))return false;
     auto suffix=listed.substr(name.size());
-    if(suffix.empty())return true;
     while(!suffix.empty()&&suffix.front()==L' ')suffix.remove_prefix(1);
-    return suffix.starts_with(L':')||suffix.starts_with(L'\uFF1A');
+    return suffix.empty()||suffix.starts_with(L':')||suffix.starts_with(L'\uFF1A');
 }
 // Whether path lies inside folder, compared without case, on a whole folder name.
 inline bool insideFolder(std::wstring_view path,std::wstring_view folder) {

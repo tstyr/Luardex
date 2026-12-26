@@ -38,7 +38,7 @@ int main() {
     };
     const std::vector<std::wstring> running{L"c:\\apps\\sync.exe",L"C:\\Apps\\pinned.exe",
         L"C:\\Windows\\System32\\os.exe",L"C:\\Apps\\chat.exe",L"C:\\Apps\\twin.exe",L"C:\\Apps\\noname.exe"};
-    check(trayNameMatches(L"chat",L"Chat")&&trayNameMatches(L"Chat : Connected",L"Chat")&&
+    check(trayNameMatches(L"chat ",L"Chat")&&trayNameMatches(L"Chat : Connected",L"Chat")&&
         trayNameMatches(L"Chat\uFF1AConnected",L"Chat"),"match the whole name and colon-delimited statuses");
     check(!trayNameMatches(L"ChatGPT",L"Chat")&&!trayNameMatches(L"Chat Helper",L"Chat"),
         "a different app can start with the same letters");
