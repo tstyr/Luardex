@@ -1525,6 +1525,35 @@ void checkManager(const fs::path& testPlugin, const fs::path& root) {
     require(gone(last), "manager: a plugin outlived the manager");
 }
 
+// A child signals when it has the request and waits for the test to let it answer.
+class PluginGate {
+    HANDLE reached_{}, release_{};
+public:
+    PluginGate() {
+        const auto suffix = std::to_wstring(GetCurrentProcessId());
+        const auto reachedName = L"Local\\LuardexPluginReached-" + suffix;
+        const auto releaseName = L"Local\\LuardexPluginRelease-" + suffix;
+        reached_ = CreateEventW(nullptr, FALSE, FALSE, reachedName.c_str());
+        release_ = CreateEventW(nullptr, FALSE, FALSE, releaseName.c_str());
+        require(reached_ && release_ && SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", reachedName.c_str()) &&
+            SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", releaseName.c_str()), "gate events");
+    }
+    ~PluginGate() {
+        SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", nullptr);
+        SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", nullptr);
+        CloseHandle(release_);
+        CloseHandle(reached_);
+    }
+    PluginGate(const PluginGate&) = delete;
+    PluginGate& operator=(const PluginGate&) = delete;
+    bool reached(DWORD ms) const {
+        const auto result = WaitForSingleObject(reached_, ms);
+        require(result != WAIT_FAILED, "waiting for a plugin gate");
+        return result == WAIT_OBJECT_0;
+    }
+    void resume() const { require(SetEvent(release_), "release slow plugin"); }
+};
+
 void checkIndependent(const fs::path& program, const fs::path& root) {
     const auto prepare = [&](const std::string& mode) {
         const auto folder = root / mode;
@@ -1534,14 +1563,7 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
         write(folder / "plugin.json", manifest("test.independent." + mode));
     };
     for (const auto* mode : {"gated-init", "gated-render", "counting"}) prepare(mode);
-    const auto suffix = std::to_wstring(GetCurrentProcessId());
-    const auto reachedName = L"Local\\LuardexPluginReached-" + suffix;
-    const auto releaseName = L"Local\\LuardexPluginRelease-" + suffix;
-    const HANDLE reached = CreateEventW(nullptr, FALSE, FALSE, reachedName.c_str());
-    const HANDLE release = CreateEventW(nullptr, FALSE, FALSE, releaseName.c_str());
-    require(reached && release, "gate events");
-    SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", reachedName.c_str());
-    SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", releaseName.c_str());
+    const PluginGate gate;
 
     auto limits = quick();
     limits.startMs = limits.requestMs = 12000;
@@ -1549,7 +1571,7 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
     PluginManager manager(root, [] {}, limits);
     for (const std::wstring slow : {L"test.independent.gated-init", L"test.independent.gated-render"}) {
         manager.setEnabled({slow, healthy});
-        require(WaitForSingleObject(reached, 6000) == WAIT_OBJECT_0, "slow child did not reach its gate");
+        require(gate.reached(6000), "slow child did not reach its gate");
         const auto status = [&](std::wstring_view id) {
             for (const auto& item : manager.status()) if (item.id == id) return item;
             return PluginStatus{};
@@ -1573,14 +1595,10 @@ void checkIndependent(const fs::path& program, const fs::path& root) {
         require(eventually([&] { return shows(L"1"); }), "only current, drawn action is delivered");
         manager.setEnabled({slow});
         require(eventually([&] { return gone(restarted.pid, 0); }), "healthy disable before slow release");
-        require(SetEvent(release), "release slow plugin");
+        gate.resume();
         require(eventually([&] { return status(slow).state == PluginState::running; }), "slow child resumed");
     }
     manager.quit();
-    CloseHandle(release);
-    CloseHandle(reached);
-    SetEnvironmentVariableW(L"LUARDEX_TEST_REACHED", nullptr);
-    SetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", nullptr);
 }
 
 
@@ -1787,7 +1805,7 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
     const auto folder = plugins / "test.quick";
     fs::create_directories(folder);
     fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
-    write(folder / "mode.txt", "quick");
+    write(folder / "mode.txt", "gated-quick");
     const std::string declared = R"(,"quickActions":[{"id":"slow","label":"Slow","glyph":"\uE768"},
         {"id":"no","label":"No","description":"Refuses"},{"id":"fail","label":"Fail"},{"id":"crash","label":"Crash"}])";
     const auto only = [&](const std::string& extra) {
@@ -1822,6 +1840,7 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
 
     auto limits = quick();
     limits.idleMs = 2000;
+    const PluginGate gate;
     PluginManager manager(plugins, [] {}, limits, {}, profile);
     const auto state = [&] {
         const auto all = manager.status();
@@ -1841,19 +1860,31 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
     manager.runQuickAction(L"test.other", L"slow");
     require(state() == PluginState::idle, "quick: an unknown action starts nothing");
 
-    manager.runQuickAction(L"test.quick", L"slow");
-    require(action(L"slow").state == PluginQuickActionState::running && action(L"slow").message.empty(),
-        "quick: shown as running at once");
-    manager.runQuickAction(L"test.quick", L"slow"); // Ignored while it runs.
-    if (!eventually([&] { return action(L"slow").state == PluginQuickActionState::ready; })) {
+    const auto useSlow = [&](bool twice) {
+        manager.runQuickAction(L"test.quick", L"slow");
+        require(action(L"slow").state == PluginQuickActionState::running && action(L"slow").message.empty(),
+            "quick: shown as running at once");
+        bool received = false;
+        if (eventually([&] {
+            if (!received && gate.reached(0)) {
+                // The first use has left the queue but is not answered yet. The next must be ignored.
+                received = true;
+                require(action(L"slow").state == PluginQuickActionState::running, "quick: still running");
+                if (twice) manager.runQuickAction(L"test.quick", L"slow");
+                gate.resume();
+            }
+            return received && action(L"slow").state == PluginQuickActionState::ready;
+        })) return;
         // It failed once on CI without saying whether the action was late or had been refused.
         const auto now = action(L"slow");
         const auto plugin = manager.status().front();
-        std::fprintf(stderr, "plugins: action %d \"%s\", plugin %d \"%s\" in \"%s\"\n", static_cast<int>(now.state),
+        std::fprintf(stderr, "plugins: received %d, action %d \"%s\", plugin %d \"%s\" in \"%s\"\n",
+            static_cast<int>(received), static_cast<int>(now.state),
             winrt::to_string(now.message).c_str(), static_cast<int>(plugin.state),
             winrt::to_string(plugin.error).c_str(), winrt::to_string(plugin.phase).c_str());
-        require(false, "quick: done");
-    }
+        require(false, twice ? "quick: done" : "quick: started again");
+    };
+    useSlow(true);
     require(action(L"slow").message == L"done 1" && state() == PluginState::running, "quick: the plugin says how");
     manager.runQuickAction(L"test.quick", L"no");
     require(eventually([&] { return action(L"no").state == PluginQuickActionState::failed; }) &&
@@ -1865,9 +1896,8 @@ void checkQuickActions(const fs::path& testPlugin, const fs::path& root) {
 
     require(eventually([&] { return state() == PluginState::idle; }), "quick: ended when unused");
     require(manager.status().front().pid == 0 && action(L"slow").message == L"done 1", "quick: the outcome stays");
-    manager.runQuickAction(L"test.quick", L"slow");
-    require(eventually([&] { return action(L"slow").message == L"done 1" &&
-        action(L"slow").state == PluginQuickActionState::ready; }), "quick: started again");
+    useSlow(false);
+    require(action(L"slow").message == L"done 1", "quick: started again");
 
     manager.runQuickAction(L"test.quick", L"crash");
     require(eventually([&] { return state() == PluginState::failed; }), "quick: a crash is shown");
