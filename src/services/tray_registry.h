@@ -26,6 +26,14 @@ inline bool sameText(std::wstring_view a,std::wstring_view b) {
 inline bool startsWithText(std::wstring_view text,std::wstring_view prefix) {
     return text.size()>=prefix.size()&&sameText(text.substr(0,prefix.size()),prefix);
 }
+// Explorer can append a status after the name, such as "App: Connected".
+inline bool trayNameMatches(std::wstring_view listed,std::wstring_view name) {
+    if(name.empty()||!startsWithText(listed,name))return false;
+    auto suffix=listed.substr(name.size());
+    if(suffix.empty())return true;
+    while(!suffix.empty()&&suffix.front()==L' ')suffix.remove_prefix(1);
+    return suffix.starts_with(L':')||suffix.starts_with(L'\uFF1A');
+}
 // Whether path lies inside folder, compared without case, on a whole folder name.
 inline bool insideFolder(std::wstring_view path,std::wstring_view folder) {
     while(!folder.empty()&&(folder.back()==L'\\'||folder.back()==L'/'))folder.remove_suffix(1);
@@ -54,8 +62,7 @@ inline std::vector<size_t> hiddenTrayEntries(const std::vector<RegisteredTrayIco
     const std::vector<std::wstring>& running,std::wstring_view windowsFolder,const std::vector<std::wstring>& listed) {
     std::vector<size_t> result;
     const auto taken=[&](const std::wstring& name){
-        // Explorer often adds a status after the name, such as "App: Connected".
-        return std::ranges::any_of(listed,[&](const std::wstring& item){return startsWithText(item,name);})||
+        return std::ranges::any_of(listed,[&](const std::wstring& item){return trayNameMatches(item,name);})||
             std::ranges::any_of(result,[&](size_t kept){return sameText(entries[kept].name,name);});
     };
     for(size_t i=0;i<entries.size();++i){
