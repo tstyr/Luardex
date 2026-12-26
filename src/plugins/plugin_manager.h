@@ -200,8 +200,12 @@ private:
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
     struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };
+    struct LeftInput { std::wstring plugin,panel; PluginPanelInput input; };
     std::optional<PanelRequest> panel_;
     std::vector<PanelInput> inputs_; // For panel_, oldest first.
+    // Texts that still waited when their panel was left. They are sent before its plugin is told so.
+    std::vector<LeftInput> leftInputs_;
+    void leavePanel(); // With mutex_ held, before panel_ changes.
     uint64_t sequence_{};
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;

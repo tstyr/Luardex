@@ -496,6 +496,23 @@ void App::sendViewEvent(PluginViewPane& pane,ViewEvent event) {
         if(const auto act=pane.act)act(each);
 }
 
+void App::beginFieldComposition(HWND edit) {
+    if(edit==widgetField.edit)widgetField.live.composes();
+    else if(std::find(pluginPane.controls.begin(),pluginPane.controls.end(),edit)!=pluginPane.controls.end())
+        pluginPane.live.composes();
+}
+
+std::optional<ViewEvent> App::leaveViewTyping(PluginViewPane& pane) {
+    if(!pane.window||pane.live.field().empty())return std::nullopt;
+    KillTimer(pane.window,typingTimer);
+    // Of the field itself: the keyboard may have gone elsewhere by now.
+    bool composing=false;
+    for(size_t i=0;i<pane.controls.size()&&i<pane.layout.parts.size();++i)
+        if(pane.controls[i]&&pane.layout.parts[i].node->id==pane.live.field())
+            composing=composingLauncherText(pane.controls[i]);
+    return pane.live.leave(composing);
+}
+
 void App::layoutViewPane(PluginViewPane& pane) {
     // Showing or hiding the scroll bar resizes the pane, which would ask for this layout again.
     if(!pane.window||pane.arranging)return;

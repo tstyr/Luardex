@@ -343,6 +343,40 @@ void checkLiveTyping() {
     live.drop();
     require(!live.take(), "text taken back is not sent");
 
+    // A view that goes away tells what still waits, but nothing that an input method is still composing.
+    require(!live.leave(false) && !live.leave(true), "nothing waits as the view goes");
+    live.typed(L"a", L"sent");
+    auto left = live.leave(false);
+    require(left && left->text == L"sent" && !left->committed && !live.leave(false), "what waits goes once");
+    live.typed(L"a", L"done");
+    live.composes();
+    live.typed(L"a", L"donek");
+    left = live.leave(true);
+    require(left && left->text == L"done" && !live.take(), "only what was confirmed before the composition");
+    live.composes();
+    live.typed(L"a", L"k");
+    require(!live.leave(true) && !live.take(), "nothing when all there is, is being composed");
+    live.typed(L"a", L"done");
+    live.composes();
+    live.typed(L"a", L"donek");
+    require(live.leave(false)->text == L"donek", "all of it once the composition is over");
+    live.typed(L"a", L"one");
+    live.composes();
+    const auto first = live.typed(L"b", L"k");
+    require(first && first->text == L"one" && !live.leave(true), "what one field confirmed is not given for another");
+    // What is kept of a composition goes with what is sent or dropped: it is not told later.
+    const auto keptAfter = [&](auto sendOrDrop) {
+        live.typed(L"a", L"old");
+        live.composes();
+        sendOrDrop();
+        const bool held = live.holdsText();
+        live.typed(L"a", L"k");
+        return live.leave(true).has_value() || held;
+    };
+    require(!keptAfter([&] { live.take(); }), "not after a send");
+    require(!keptAfter([&] { live.drop(); }), "not after a drop");
+    require(!keptAfter([&] { live.before({L"go"}); }), "not after another part was used");
+
     // The same order in the queue of what the process has not been sent yet.
     struct Waiting { PluginPanelInput input; bool here = true; };
     std::vector<Waiting> queue;

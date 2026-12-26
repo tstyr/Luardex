@@ -21,6 +21,7 @@ void App::openPluginPanel(int slot) {
         setPanel(Panel::closed);
         return;
     }
+    tellPluginPanelTyping(); // Another panel takes the place of one that is still open.
     RECT anchor{};
     GetWindowRect(pluginButtons[static_cast<size_t>(slot)].button,&anchor);
     const auto found=std::find_if(pluginSeen.begin(),pluginSeen.end(),
@@ -44,9 +45,15 @@ void App::openPluginPanel(int slot) {
     invalidatePluginButtons();
 }
 
+void App::tellPluginPanelTyping() {
+    if(const auto typed=leaveViewTyping(pluginPane))
+        if(pluginPanel.open&&plugins)plugins->panelInput(pluginPanel.plugin,*typed);
+}
+
 // The one place that tells the manager the panel is gone; setPanel() calls it for every way of leaving.
 void App::closePluginPanel() {
     if(!pluginPanel.open)return;
+    tellPluginPanelTyping();
     pluginPanel.open=false;
     pluginPanel.held.clear();
     if(plugins)plugins->closePanel();

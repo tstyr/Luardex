@@ -801,6 +801,58 @@ void checkParts(const fs::path& testPlugin, const fs::path& root) {
     require(settled([&] { return logged(L"entry done [p30]") == 1 && logged(L"entry done [p60]") == 1; }),
         "each entry arrives once");
     manager.closePanel();
+
+    // Text that still waits as a panel is left reaches the plugin ahead of the news that the panel is gone, also
+    // when another panel takes its place. Several rounds: the manager may or may not have picked the text up by then.
+    const auto place = [&](std::wstring_view start) {
+        std::lock_guard lock(mutex);
+        for (size_t i = 0; i < lines.size(); ++i)
+            if (lines[i].starts_with(start)) return i;
+        return lines.size();
+    };
+    for (int round = 0; round < 10; ++round) {
+        const auto word = L"last" + std::to_wstring(round), aside = L"side" + std::to_wstring(round);
+        const auto closed = L"closed " + aside;
+        manager.openPanel(id, aside);
+        require(settled([&] { const auto now = status(); return now.panel && now.panel->id == aside && now.panel->view; }),
+            "a panel to leave");
+        require(manager.panelInput(id, typed(L"entry", word, false)), "typed in it");
+        if (round % 2) manager.openPanel(id, L"next");
+        else manager.closePanel();
+        require(settled([&] { return logged(closed) == 1; }), "the panel is left");
+        require(place(L"entry typed [" + word) < place(closed), "the text arrives before the panel closes");
+        manager.closePanel();
+        require(settled([&] { return !status().panel; }), "closed for the next round");
+    }
+
+    // The plugin stops, restarts or is turned off while such a text is on its way: the manager goes on.
+    const auto leave = [&] {
+        manager.openPanel(id, L"main");
+        require(settled([&] { const auto now = status(); return now.panel && now.panel->id == L"main" && now.panel->view; }),
+            "a panel to leave");
+        require(manager.panelInput(id, typed(L"entry", L"bye", false)), "typed in it");
+        manager.closePanel();
+    };
+    const auto runsAgain = [&](uint64_t before) {
+        return settled([&] { return status().state == PluginState::running && status().generation != before; });
+    };
+    leave();
+    auto before = status().generation;
+    manager.stop(id);
+    require(settled([&] { return status().state == PluginState::failed; }), "stopped as a panel was left");
+    before = status().generation;
+    manager.restart(id);
+    require(runsAgain(before), "and started again");
+    leave();
+    before = status().generation;
+    manager.restart(id);
+    require(runsAgain(before), "restarted as a panel was left");
+    leave();
+    manager.setEnabled({});
+    require(settled([&] { return manager.status().empty(); }), "turned off as a panel was left");
+    manager.setEnabled({id});
+    require(runsAgain(0), "and turned on again");
+    leave(); // The manager ends with the text still on its way.
 }
 
 void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
