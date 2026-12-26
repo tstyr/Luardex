@@ -127,7 +127,7 @@ work\ninja\Release\LuardexGalleryQa.exe --dev-profile --keep-taskbar --open sett
 
 版の項目は `version`、`minHostVersion`（省略可）、`requires`（省略可）、`permissions`、`contributes`、`packageUrl`、`size`、`sha256`、`publishedAt` です。`packageUrl` は `https://github.com/<owner>/<repo>/releases/download/<tag>/<file>` の形だけ、`size` は 64 MiB まで、`publishedAt` は `YYYY-MM-DDTHH:MM:SSZ` です。どの文字列にも、制御文字（改行を含む）、文字の並びを入れ替える記号、幅を持たない記号（U+061C、U+200B〜U+200F、U+2060、U+FEFF）、片割れのサロゲートは使えません。U+200D を使う結合した絵文字も使えません。
 
-`name`、`permissions`、`contributes` はパッケージの `plugin.json` と同じにします。違うパッケージは、本体が導入しません。クイックアクションの名前にも、上の使えない記号を含むパッケージは導入しません。
+`name`、`permissions`、`contributes` はパッケージの `plugin.json` と同じにします。違うパッケージは、本体が導入しません。プラグインを改名したら、旧名の版を `versions` から外します（`name` は項目に 1 つで、旧名のパッケージは導入されないためです）。クイックアクションの名前にも、上の使えない記号を含むパッケージは導入しません。
 
 公式サンプルは、ビルドのあとに次のコマンドでパッケージと項目の下書きを作れます。下書きの `author`、`summary`、`description`、`category`、`license` は空で、書くまで検査を通りません。`registry/` には何も書きません。
 
