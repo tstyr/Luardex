@@ -168,6 +168,7 @@ int serveParts() {
 int serveSearch(const std::string& mode) {
     using namespace luardex;
     Plugin plugin;
+    int asked = 0; // How often it was, which "search-widget" shows in its widget and in the top bar.
     plugin.render = [&](std::wstring_view) {
         if (mode == "search-drawing") {
             std::ofstream("drawing.txt") << 1; // Says that it is being drawn, before the host has the drawing.
@@ -175,10 +176,10 @@ int serveSearch(const std::string& mode) {
         }
         Items items;
         items.button(L"poke", L"Poke");
+        if (mode == "search-widget") items.text(L"asked " + std::to_wstring(asked));
         return items;
     };
     plugin.action = [](std::wstring_view) { log(L"poked"); };
-    int asked = 0; // How often it was, which the widget of "search-widget" shows.
     plugin.widget = [&](std::wstring_view, const JsonObject&) {
         View view;
         view.text(L"asked " + std::to_wstring(asked));
