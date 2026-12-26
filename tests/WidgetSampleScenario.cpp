@@ -1063,11 +1063,15 @@ int losses = 0;
 // arrangement, which the newer part of the check does not ask it to change.
 using Allowed = bool (*)(const std::wstring& fact, int height);
 bool nothingAllowed(const std::wstring&, int) { return false; }
-// Where the days of the week or of a month of six weeks only just fit, they stand without the month's name.
-bool unnamedDays(const std::wstring& fact, int height) {
+// Where the days of the week only just fit, they stand without the month's name.
+bool unnamedWeek(const std::wstring& fact, int height) {
     const int room = height - 28;
-    const auto only = [room](int days) { return room >= days && room < days + 18 + 8; };
-    return fact == L"month" && (only(2 * 26) || only(7 * 26));
+    return fact == L"month" && room >= 2 * 26 && room < 2 * 26 + 18 + 8;
+}
+// A month of six weeks has the same place just above the height at which its days fit.
+bool unnamedSixWeeks(const std::wstring& fact, int height) {
+    const int room = height - 28;
+    return unnamedWeek(fact, height) || (fact == L"month" && room >= 7 * 26 && room < 7 * 26 + 18 + 8);
 }
 // Where the line of the memory appears, it takes the place of the chart of the processor.
 bool memoryFirst(const std::wstring& fact, int height) {
@@ -1250,10 +1254,10 @@ void checkAllSizes() {
         for (const bool monday : {false, true})
             nothingLost("calendar " + std::to_string(date.month) + (monday ? " from Monday" : " from Sunday"),
                 [&](luardex::Size room) { return calendarView(date, {}, monday, room, true); }, calendarFacts, true,
-                unnamedDays);
+                date.month == 8 ? unnamedSixWeeks : unnamedWeek);
     nothingLost("calendar without grids",
         [](luardex::Size room) { return calendarView({2026, 12, 25}, {}, false, room, false); }, calendarFacts, false,
-        unnamedDays);
+        unnamedWeek);
 
     for (const auto share : {0.4, 1.0, -1.0})
         for (const double total : {32.0, 1024.0, 0.0})

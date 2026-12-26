@@ -45,7 +45,7 @@ inline void heading(luardex::View& view, int width, int high, wchar_t glyph, con
     } else {
         // A badge is taller than the room of the lowest widgets.
         if (warns && high >= headLine) view.badge(tailWidth(says, true) <= width ? says : brief, L"warning");
-        else view.label(brief);
+        else view.label(warns && tailWidth(says, false) <= width ? says : brief);
     }
 }
 
