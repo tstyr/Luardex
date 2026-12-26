@@ -53,45 +53,76 @@ inline bool copied(const std::filesystem::path& from, const std::filesystem::pat
     return flushed;
 }
 
+// Removes the folder beside the given one, with what was put into it: the named files only.
+inline void cleared(const std::filesystem::path& moving, std::initializer_list<std::wstring_view> names) {
+    std::error_code ignored;
+    for (const auto name : names) std::filesystem::remove(moving / name, ignored);
+    std::filesystem::remove(moving, ignored);
+}
+
+// The folder beside takes the given name at once. Where that name is taken by then, as when another start did the same
+// meanwhile, that folder is used.
+inline std::filesystem::path settled(const std::filesystem::path& moving, const std::filesystem::path& given,
+    const std::filesystem::path& before, std::initializer_list<std::wstring_view> names) {
+    if (MoveFileExW(moving.c_str(), given.c_str(), MOVEFILE_WRITE_THROUGH)) return given;
+    cleared(moving, names);
+    std::error_code error;
+    return std::filesystem::exists(given, error) ? given : before;
+}
+
+// What the one start that holds the turn does: the named files are copied beside the given folder, which then takes
+// that name. Only files written here are in the folder beside, also one left by a start that was stopped on the way.
+inline std::filesystem::path carried(const std::filesystem::path& moving, const std::filesystem::path& given,
+    const std::filesystem::path& before, std::initializer_list<std::wstring_view> names) {
+    namespace fs = std::filesystem;
+    std::error_code error;
+    cleared(moving, names);
+    bool any = false;
+    for (const auto name : names) {
+        const bool there = fs::exists(before / name, error);
+        if (!error && !there) continue;
+        any = true;
+        if (!error) fs::create_directories(moving, error);
+        if (error || !copied(before / name, moving / name)) {
+            cleared(moving, names);
+            return before;
+        }
+    }
+    return any ? settled(moving, given, before, names) : given;
+}
+
 // Where this run keeps its files: the folder the host gave, or else the one above.
 //
-// What an earlier version kept in "data" beside the program, as it did when installed through a link, is copied into
-// the given folder the first time: only while that folder does not exist, and all of it at once, by copying beside it
-// and renaming. The files beside the program stay. If anything is in the way, this run goes on with them, and the next
-// start tries again. Nothing is copied from a program directly under "plugins": what a package brought along is not
-// the user's.
+// What an earlier version kept elsewhere, as it did when installed through a link, is copied into the given folder the
+// first time: only while that folder does not exist, and all of it at once. The earlier files stay. Where the earlier
+// place is the given folder, as under <profile>\plugins, that folder either exists or holds nothing, so nothing is
+// copied however the two are spelled; what a package brought along beside its program is not the earlier place there.
+// If anything is in the way, this run goes on with the earlier place, and the next start tries again.
 inline std::filesystem::path place(const std::filesystem::path& given, const std::filesystem::path& program,
     std::wstring_view id, std::initializer_list<std::wstring_view> names) {
     namespace fs = std::filesystem;
     const auto before = dataFolder(program, id);
     if (given.empty()) return before;
-    if (before != program.parent_path() / L"data") return given;
+    const auto folder = given.has_filename() ? given : given.parent_path(); // The names beside it are made from it.
     std::error_code error;
-    if (fs::exists(given, error)) return given;
+    if (fs::exists(folder, error)) return folder;
     if (error) return before;
-    const auto moving = fs::path(given) += L"~moving"; // No id has a "~".
-    // Also for what an earlier start left, stopped on the way. Only files written here are in it.
-    const auto clear = [&] {
-        std::error_code ignored;
-        for (const auto name : names) fs::remove(moving / name, ignored);
-        fs::remove(moving, ignored);
-    };
-    clear();
-    bool any = false;
+    const auto moving = fs::path(folder) += L"~moving"; // No id has a "~".
+    bool anything = fs::exists(moving, error);
     for (const auto name : names) {
-        const bool there = fs::exists(before / name, error);
         if (error) return before;
-        if (!there) continue;
-        any = true;
-        fs::create_directories(moving, error);
-        if (error || !copied(before / name, moving / name)) {
-            clear();
-            return before;
-        }
+        anything = fs::exists(before / name, error) || anything;
     }
-    if (!any || MoveFileExW(moving.c_str(), given.c_str(), MOVEFILE_WRITE_THROUGH)) return given;
-    clear();
-    return before;
+    if (error) return before;
+    if (!anything) return folder; // Nothing to carry, and nothing is made for it.
+    // Two starts would share the folder beside, so only the one that has this file goes on. It goes with the handle.
+    fs::create_directories(folder.parent_path(), error);
+    const HANDLE turn = CreateFileW((fs::path(folder) += L"~turn").c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+    if (turn == INVALID_HANDLE_VALUE) return fs::exists(folder, error) ? folder : before;
+    const auto result = carried(moving, folder, before, names);
+    CloseHandle(turn);
+    return result;
 }
 
 enum class Load {

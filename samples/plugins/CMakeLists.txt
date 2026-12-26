@@ -17,7 +17,7 @@ if(NOT sample_sdk)
   endforeach()
 endif()
 if(NOT EXISTS "${sample_sdk}/cmake/LuardexPlugin.cmake")
-  message(FATAL_ERROR "Set LUARDEX_SDK to an extracted Luardex SDK, 0.9.0-preview.1 or later.")
+  message(FATAL_ERROR "Set LUARDEX_SDK to an extracted Luardex SDK, 0.13.0-preview.1 or later.")
 endif()
 include("${sample_sdk}/cmake/LuardexPlugin.cmake")
 

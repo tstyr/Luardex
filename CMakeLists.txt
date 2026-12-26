@@ -705,6 +705,7 @@ if(BUILD_TESTING)
   target_compile_options(PluginDataScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET PluginDataScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_link_libraries(PluginDataScenario PRIVATE windowsapp user32 shell32 ole32 uuid bcrypt)
+  target_include_directories(PluginDataScenario PRIVATE sdk/cpp)
   luardex_use_precompiled(PluginDataScenario)
   add_dependencies(PluginDataScenario LuardexPluginTool LuardexFrozenPlugin LuardexNotesPluginManifest
     LuardexTodoPluginManifest LuardexGitHubPluginManifest)

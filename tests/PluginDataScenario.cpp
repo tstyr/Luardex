@@ -3,6 +3,7 @@
 // the temporary folder of the CLI is too. No window and no communication.
 //   PluginDataScenario <folder to work in> <LuardexPluginTool> <frozen SDK plugin> <notes> <todo> <github> <test.json>
 // <notes>, <todo> and <github> are the folders with a built sample and its plugin.json; <test.json> is that of notes.
+#include "../samples/plugins/notes/store.h"
 #include "core/data_profile.h"
 #include "plugins/plugin_manager.h"
 #include "plugins/plugin_values.h"
@@ -211,6 +212,110 @@ void checkCopies(const fs::path& root, const fs::path& built, std::initializer_l
         require(bytesOf(data / name) == "as it was" && bytesOf(build / L"data" / name) == "as it was", "each file is copied");
 }
 
+// Linked to a folder that is itself under a "plugins": what the version before kept is beside that one.
+void checkNested(const fs::path& root, const fs::path& built, std::initializer_list<const wchar_t*> names) {
+    const auto sample = built.parent_path().filename(); // .../samples/<name>/<configuration>
+    const auto profile = profileDirectory(root, DataProfile::development);
+    const auto build = root / L"other" / L"plugins" / sample;
+    copyPlugin(built, build);
+    junction(profile / L"plugins" / sample, build);
+    const auto manifest = *discoverPlugins(profile / L"plugins")[0].manifest;
+    const auto data = pluginDataFolder(profile, manifest.id);
+    const auto before = root / L"other" / L"plugin-data" / manifest.id;
+    for (const auto* name : names) put(before / name, oldWords);
+    const auto run = [&](const fs::path& given, const PluginHostInfo& host) {
+        PluginProcess plugin(manifest, patient(), {}, host, given);
+        require(plugin.start(), "the sample starts");
+        plugin.requestStop();
+        require(plugin.waitForExit(10000), "it ends");
+        plugin.stop();
+    };
+    run({}, hostBefore());
+    require(!fs::exists(profile / L"plugin-data"), "a host from before copies nothing");
+    if (manifest.id == notesId)
+        require(shows(notes(manifest, {}, nullptr, hostBefore()), L"old words"), "and shows what was beside the other one");
+    run(data, luardexPluginHost());
+    for (const auto* name : names)
+        require(bytesOf(data / name) == oldWords && bytesOf(before / name) == oldWords,
+            "what was beside the other \"plugins\" is copied, and stays");
+    if (manifest.id == notesId) require(shows(notes(manifest, data), L"old words"), "and is shown");
+}
+
+const std::initializer_list<std::wstring_view> noteNames{L"note.json", L"note2.json"};
+
+// The old place is the given folder, spelled another way: it is used as it is, and nothing is made beside it.
+void checkSpellings(const fs::path& root) {
+    const auto profile = profileDirectory(root, DataProfile::development);
+    const auto program = profile / L"plugins" / L"notes" / L"notes.exe";
+    const auto data = profile / L"plugin-data" / notesId;
+    const auto nothingBeside = [&] {
+        for (const auto& entry : fs::directory_iterator(data.parent_path()))
+            require(entry.path().filename() == notesId, "nothing is made beside the folder");
+    };
+    std::wstring upper = data.wstring();
+    CharUpperBuffW(upper.data(), static_cast<DWORD>(upper.size()));
+    for (const auto& spelled : {fs::path(upper), fs::path(data.wstring() + L"\\")}) {
+        kept::place(spelled, program, notesId, noteNames);
+        require(!fs::exists(data), "nothing is made where neither is there yet");
+    }
+    put(data / L"note.json", oldWords);
+    std::wstring shorter(MAX_PATH, L'\0');
+    shorter.resize(GetShortPathNameW(data.c_str(), shorter.data(), static_cast<DWORD>(shorter.size())));
+    const bool differs = !shorter.empty() && _wcsicmp(shorter.c_str(), data.c_str()) != 0;
+    std::printf("short names: %s\n", differs ? "checked" : "off here, not checked");
+    for (const auto& spelled : {fs::path(upper), fs::path(data.wstring() + L"\\"), differs ? fs::path(shorter) : data}) {
+        require(fs::equivalent(kept::place(spelled, program, notesId, noteNames), data), "the same folder is used");
+        require(bytesOf(data / L"note.json") == oldWords, "as it was");
+        nothingBeside();
+    }
+
+    // Another place, with a separator at the end of the given one: the names beside it are not made inside it.
+    const auto built = root / L"build" / L"notes" / L"notes.exe";
+    put(built.parent_path() / L"data" / L"note.json", oldWords);
+    const auto other = profile / L"plugin-data" / L"io.github.other";
+    require(fs::equivalent(kept::place(fs::path(other.wstring() + L"\\"), built, L"io.github.other", noteNames), other) &&
+        bytesOf(other / L"note.json") == oldWords, "and it is copied");
+
+    // A folder that is there and empty is not filled again, as after its files were deleted.
+    fs::remove(other / L"note.json");
+    require(kept::place(other, built, L"io.github.other", noteNames) == other && fs::is_empty(other), "it stays empty");
+}
+
+// The last step, where another start was quicker or the folder cannot be moved.
+void checkSettling(const fs::path& root) {
+    const auto before = root / L"before", given = root / L"given", moving = root / L"given~moving";
+    put(moving / L"note.json", "first");
+    require(kept::settled(moving, given, before, noteNames) == given && bytesOf(given / L"note.json") == "first" &&
+        !fs::exists(moving), "the folder beside takes the name");
+    put(moving / L"note.json", "second");
+    require(kept::settled(moving, given, before, noteNames) == given, "where the name is taken, that folder is used");
+    require(bytesOf(given / L"note.json") == "first" && !fs::exists(moving), "as it is, and nothing stays beside it");
+    fs::remove_all(given);
+    put(moving / L"note.json", "held");
+    const HANDLE held = CreateFileW((moving / L"note.json").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    require(held != INVALID_HANDLE_VALUE, "a file beside is held");
+    require(kept::settled(moving, given, before, noteNames) == before && !fs::exists(given),
+        "where it cannot be moved, this run keeps the old place");
+    CloseHandle(held);
+}
+
+// While another start is carrying, this one neither touches the folder beside the given one nor copies.
+void checkTurn(const fs::path& root) {
+    const auto program = root / L"build" / L"notes.exe";
+    const auto before = program.parent_path() / L"data", given = root / L"profile" / notesId;
+    const auto moving = fs::path(given) += L"~moving", turn = fs::path(given) += L"~turn";
+    put(before / L"note.json", oldWords);
+    put(moving / L"note.json", "theirs");
+    const HANDLE other = CreateFileW(turn.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    require(other != INVALID_HANDLE_VALUE, "another start holds its turn");
+    require(kept::place(given, program, notesId, noteNames) == before, "this run keeps the old place");
+    require(bytesOf(moving / L"note.json") == "theirs" && !fs::exists(given), "and leaves the other one's work");
+    CloseHandle(other);
+    require(kept::place(given, program, notesId, noteNames) == given && bytesOf(given / L"note.json") == oldWords &&
+        !fs::exists(moving) && !fs::exists(turn), "the next start carries, and leaves nothing beside");
+}
+
 // As the application does it, and what it logs where it gives no folder.
 void checkManager(const fs::path& root, const fs::path& built) {
     const auto profile = profileDirectory(root, DataProfile::development);
@@ -336,6 +441,12 @@ int wmain(int argc, wchar_t** argv) {
     checkLinked(root, argv[4]);
     checkCopies(root / L"todo", argv[5], {L"list.json", L"list2.json"});
     checkCopies(root / L"github", argv[6], {L"github.json"});
+    checkNested(root / L"nested-notes", argv[4], {L"note.json", L"note2.json"});
+    checkNested(root / L"nested-todo", argv[5], {L"list.json", L"list2.json"});
+    checkNested(root / L"nested-github", argv[6], {L"github.json"});
+    checkSpellings(root / L"spelled");
+    checkSettling(root / L"settling");
+    checkTurn(root / L"turn");
     checkManager(root / L"manager", argv[4]);
     checkOldPlugin(root / L"old", argv[3]);
     checkTool(root / L"tool", argv[2], argv[4], argv[7]);
