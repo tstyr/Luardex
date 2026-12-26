@@ -595,6 +595,11 @@ if(BUILD_TESTING)
   set_tests_properties(widget-sample PROPERTIES TIMEOUT 180 COST 10)
   add_test(NAME widget-sample-sizes COMMAND WidgetSampleScenario sizes)
   set_tests_properties(widget-sample-sizes PROPERTIES TIMEOUT 300 COST 20)
+  # Both build hundreds of thousands of small objects. Under AddressSanitizer most of their time goes into the stack
+  # it records for each allocation, so only two frames are kept: the same errors are found, six times as fast.
+  if(LUARDEX_SANITIZE)
+    set_property(TEST widget-sample widget-sample-sizes APPEND PROPERTY ENVIRONMENT "ASAN_OPTIONS=malloc_context_size=2")
+  endif()
   # The weather and calendar samples end with the application too.
   add_test(NAME plugin-sample-shutdown-widgets COMMAND PluginSampleShutdownScenario
     $<TARGET_FILE_DIR:LuardexWeatherPlugin> $<TARGET_FILE_DIR:LuardexCalendarPlugin>)

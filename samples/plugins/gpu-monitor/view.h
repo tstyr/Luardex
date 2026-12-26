@@ -83,35 +83,30 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
         view.text(L"GPU " + figure, L"strong");
         return view;
     }
-    const bool icon = room.width >= 200;
-    const int beside = room.width - (icon ? 22 + gap : 0) - gap - std::max(34, textWidth(figure, 20));
-    std::vector<std::wstring> words;
-    if (!reading.busiest.values.empty()) {
-        const auto peak = percent(reading.busiest.peak() * 100);
-        words = {L"GPU・最大 " + peak};
-        if (icon) words.push_back(L"最大 " + peak);
-    }
-    words.push_back(L"GPU");
-    std::wstring said;
-    for (const auto& word : words)
-        if (textWidth(word, 12) <= beside) {
-            said = word;
-            break;
-        }
     auto head = view.row();
-    // Without the icon the words say whose figure it is. Where the highest fits only without the name beside
-    // the large figure, a smaller figure with the name in it leaves room for both.
-    const auto named = L"GPU " + figure;
-    const auto most = L"最大 " + percent(reading.busiest.peak() * 100);
-    if (!icon && !reading.busiest.values.empty() && said != words.front() &&
-        textWidth(named, 14) + gap + textWidth(most, 12) <= room.width) {
-        head.text(named, L"strong");
-        head.label(most);
-    } else if (!icon && said.empty()) head.text(named, L"strong");
-    else {
-        if (icon) head.icon(L'\uE7F4', {}, L"画面");
+    if (room.width < 200) {
+        // Without the icon the figure carries the name, in one size whatever its digits. The highest is added where
+        // it fits beside the widest figure, so that a new value never changes which parts are shown.
+        head.text(L"GPU " + figure, L"strong");
+        const int widest = std::max(textWidth(L"GPU 100%", 14), textWidth(L"GPU 計測中", 14));
+        if (!reading.busiest.values.empty() && widest + gap + textWidth(L"最大 100%", 12) + gap <= room.width)
+            head.label(L"最大 " + percent(reading.busiest.peak() * 100));
+    } else {
+        head.icon(L'\uE7F4', {}, L"画面");
         head.text(figure, L"title");
-        if (!said.empty()) head.label(said);
+        // Beside the figure, as much as there is room for.
+        const int beside = room.width - 22 - 2 * gap - std::max(34, textWidth(figure, 20));
+        std::vector<std::wstring> words;
+        if (!reading.busiest.values.empty()) {
+            const auto peak = percent(reading.busiest.peak() * 100);
+            words = {L"GPU・最大 " + peak, L"最大 " + peak};
+        }
+        words.push_back(L"GPU");
+        for (const auto& word : words)
+            if (textWidth(word, 12) <= beside) {
+                head.label(word);
+                break;
+            }
     }
     if (reading.waiting) return view;
 

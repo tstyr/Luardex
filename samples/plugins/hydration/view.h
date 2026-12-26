@@ -33,7 +33,8 @@ inline luardex::View draw(int count, int goal, luardex::Size room) {
     if (room.height < textLine + gap + buttonLine) {
         // One line: the count beside the button that adds to it, as far as both fit.
         auto line = view.row();
-        const int counted = textWidth(tally, 14) + gap;
+        // With room for two digits, so that the tenth glass does not take the other button away.
+        const int counted = textWidth(L"00 / " + most + L" 杯", 14) + gap;
         const bool told = counted + brief <= room.width;
         const bool longer = (told ? counted : 0) + more <= room.width;
         if (told) line.text(tally, L"strong");

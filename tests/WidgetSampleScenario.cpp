@@ -150,8 +150,9 @@ luardex::Size roomOf(int width, int height) {
 }
 
 // Nothing of the view is cut off in a widget of this size, at 100, 125 and 175%. below: how far into the padding
-// under the parts a view without a grid may reach.
-void fits(const luardex::View& view, int width, int height, const char* what, int below = 0) {
+// under the parts a view without a grid may reach. low: the parts may use all of that padding and no more; only
+// rounding at the other scales may take them one pixel past the widget.
+void fits(const luardex::View& view, int width, int height, const char* what, int below = 0, bool low = false) {
     const auto read = hostRead(view);
     if (countOf(read, dx::ViewType::grid)) below = 0;
     for (const int dpi : {96, 120, 168}) {
@@ -166,8 +167,9 @@ void fits(const luardex::View& view, int width, int height, const char* what, in
         // Rounding at the other scales may add a few pixels, which the padding takes. One line of 14 is 21 high
         // in Noto Sans JP, a unit more than the room at the smallest height: it is drawn all the same, as a
         // widget is clipped at its own edges, 14 below the room.
-        const int allowed = std::max(down + scaled(below, dpi) + (dpi == 96 ? 0 : scaled(6, dpi)),
-            scaled(lineHeight(14), dpi));
+        const int allowed = low ? scaled(height, dpi) - scaled(dx::widgetPadding, dpi) + (dpi == 96 ? 0 : 1)
+            : std::max(down + scaled(below, dpi) + (dpi == 96 ? 0 : scaled(6, dpi)),
+                scaled(lineHeight(14), dpi));
         if (layout.height > allowed) fail("too tall", {});
         for (const auto& part : layout.parts) {
             const auto& node = *part.node;
@@ -1115,13 +1117,14 @@ void nothingLost(const std::string& what, const Draw& draw, const FactsOf& facts
     losses += found;
 }
 // Nothing is cut off at any size, for the views that leave out parts. A button of 34 does not fit in the room of
-// the lowest widgets: it may reach into the padding below, and no further than the widget.
+// the lowest widgets: it reaches into the padding below. At 125 and 175% rounding takes it one pixel past the
+// widget, which clips that pixel of the button; its words are whole.
 template <class Draw>
 void fitsEverywhere(const char* what, const Draw& draw) {
     for (const int height : snapped(48, 480))
         for (const int width : snapped(120, 480)) {
             const auto room = roomOf(width, height);
-            fits(draw(room), width, height, what, room.height < 34 ? dx::widgetPadding : 0);
+            fits(draw(room), width, height, what, 0, room.height < 34);
         }
     // And at both sides of every height at which the view changes, for the narrowest widgets and the usual ones.
     for (const int width : {120, 168, 200, 280, 480})
@@ -1130,7 +1133,7 @@ void fitsEverywhere(const char* what, const Draw& draw) {
         }, [&](int height) {
             for (const int side : {height - 1, height}) {
                 const auto room = roomOf(width, side);
-                fits(draw(room), width, side, what, room.height < 34 ? dx::widgetPadding : 0);
+                fits(draw(room), width, side, what, 0, room.height < 34);
             }
         });
 }
@@ -1183,6 +1186,47 @@ void checkNewSizesAsBefore() {
     status.row().icon(L'\uE774').text(L"ネットワーク", L"strong").spacer().label(L"接続済み・従量制");
     require(statusview::draw(drives, mains, online, {272, 180}).result().Stringify() == status.result().Stringify(),
         "the PC status at its declared size as it was");
+}
+
+// The kind and the size of text of every part, and what the buttons say: what a new figure must not change.
+std::wstring shapeOf(const dx::ViewNode& view) {
+    std::wstring shape;
+    for (const auto* node : allOf(view)) {
+        shape += std::to_wstring(static_cast<int>(node->type)) + L"." + std::to_wstring(static_cast<int>(node->style));
+        if (node->type == dx::ViewType::button) shape += node->text;
+        shape += L" ";
+    }
+    return shape;
+}
+
+// A widget without the icon keeps its parts and the size of its figure whatever the figure is, and the water
+// widget keeps its buttons from the ninth glass to the tenth.
+void checkShapesKept() {
+    for (int width = 120; width < 228; ++width) {
+        const auto room = roomOf(width, 128);
+        std::set<std::wstring> usage, gpu;
+        for (const int share : {5, 40, 100}) {
+            usageview::Reading processor;
+            processor.take(1.0, 12, 32);
+            processor.take(share / 100.0, 12, 32);
+            usage.insert(shapeOf(hostRead(usageview::draw(processor, room, true))));
+            gpuview::Reading graphics;
+            GpuLoad load;
+            load.busiest = 100;
+            graphics.take(false, false, load, 0);
+            load.busiest = share;
+            graphics.take(false, false, load, 0);
+            gpu.insert(shapeOf(hostRead(gpuview::draw(graphics, room, true))));
+        }
+        require(usage.size() == 1, "one shape of the usage widget whatever the value");
+        require(gpu.size() == 1, "one shape of the GPU widget whatever the value");
+    }
+    for (int width = 120; width <= 480; ++width)
+        for (const int height : {64, 112, 196}) {
+            const auto room = roomOf(width, height);
+            require(shapeOf(hostRead(waterview::draw(9, 16, room))) == shapeOf(hostRead(waterview::draw(10, 16, room))),
+                "the tenth glass takes no button away");
+        }
 }
 
 // What Issue 445 found.
@@ -1404,6 +1448,7 @@ int main(int count, char** arguments) {
         return 0;
     }
     checkNewSizesAsBefore();
+    checkShapesKept();
     checkSizesFixed();
     checkClockAsBefore();
     checkClockDateAsBefore();
