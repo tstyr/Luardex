@@ -146,7 +146,9 @@ public:
     // and only the newest waiting text of a field that is being typed in.
     uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
     // The widgets on screen now, at most pluginWidgetsShown; pass none of those that are covered or the
-    // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used.
+    // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used. One
+    // that shows the art of the track may, when setMedia names another one, be drawn up to two turns ahead, which it
+    // gives back afterwards at one and a half times the usual spacing (widgetDue).
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
@@ -203,8 +205,12 @@ private:
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
     struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };
+    struct LeftInput { std::wstring plugin,panel; PluginPanelInput input; };
     std::optional<PanelRequest> panel_;
     std::vector<PanelInput> inputs_; // For panel_, oldest first.
+    // Texts that still waited when their panel was left. They are sent before its plugin is told so.
+    std::vector<LeftInput> leftInputs_;
+    void leavePanel(); // With mutex_ held, before panel_ changes.
     uint64_t sequence_{};
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
@@ -213,6 +219,7 @@ private:
     struct LeftWidget { std::wstring plugin,widget; uint64_t generation; std::shared_ptr<const ViewNode> view; };
     std::vector<LeftWidget> leftWidgets_;
     bool widgetSaving_{};
+    uint64_t tracks_{}; // Changes of the track, counted while widgets are shown.
     std::wstring searchQuery_;
     uint64_t searchGeneration_{};
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
