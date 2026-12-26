@@ -1,6 +1,7 @@
 #include "plugins/plugin_host.h"
 #include <chrono>
 #include <psapi.h>
+#include <system_error>
 
 namespace dx {
 using namespace winrt::Windows::Data::Json;
@@ -82,10 +83,12 @@ bool PluginProcess::connected() const {
     std::lock_guard lock(mutex_);
     return process_&&!readerDone_;
 }
-void PluginProcess::requestStop() {
-    if(asked_)return;
-    asked_=true;
-    if(job_&&running())send(pluginNotification(L"shutdown",JsonObject{}));
+bool PluginProcess::requestStop() {
+    {
+        std::lock_guard lock(mutex_);
+        if(std::exchange(asked_,true)||!error_.empty())return false;
+    }
+    return job_&&running()&&send(pluginNotification(L"shutdown",JsonObject{}));
 }
 bool PluginProcess::waitForExit(DWORD ms) const {
     return !process_||WaitForSingleObject(process_,ms)==WAIT_OBJECT_0;
@@ -99,6 +102,9 @@ void PluginProcess::fail(std::wstring reason,PluginError code) {
             errorPhase_=phase_;
         }
     }
+    // The other end of the output pipe can be held outside the job. A request waiting for a
+    // reply must still notice a failed write, even when terminating the job won't wake the reader.
+    received_.notify_all();
     if(job_)TerminateJobObject(job_,1);
 }
 
@@ -183,8 +189,15 @@ bool PluginProcess::start() {
     output_=ourOutput.release();
     // Our copies of the child's ends go now, so that the pipes break when the child is gone.
     childInput.close();childOutput.close();childError.close();
-    reader_=std::thread([this]{readLoop();});
-    writer_=std::thread([this]{writeLoop();});
+    try{
+        reader_=std::thread([this]{readLoop();});
+        writer_=std::thread([this]{writeLoop();});
+    }catch(const std::system_error&){
+        // The child is already running, and the reader may already be blocked in ReadFile.
+        fail(L"the plugin worker could not be started");
+        stop();
+        return false;
+    }
 
     JsonObject params;
     params.SetNamedValue(L"apiVersion",JsonValue::CreateNumberValue(pluginApiVersion));
@@ -266,7 +279,15 @@ void PluginProcess::writeLoop() {
         }
         for(size_t at=0;at<line.size();){
             DWORD written{};
-            if(!WriteFile(input_,line.data()+at,static_cast<DWORD>(line.size()-at),&written,nullptr)||!written)return;
+            if(!WriteFile(input_,line.data()+at,static_cast<DWORD>(line.size()-at),&written,nullptr)||!written){
+                {
+                    std::lock_guard lock(mutex_);
+                    if(asked_||stopping_)return; // Closing the pipe during shutdown is expected.
+                }
+                // No more messages can reach it, even if it keeps its output open.
+                fail(L"the plugin exited",PluginError::exited);
+                return;
+            }
             at+=written;
         }
     }
@@ -344,12 +365,14 @@ std::optional<JsonObject> PluginProcess::request(std::wstring_view method,const 
         Incoming reply;
         {
             std::unique_lock lock(mutex_);
-            if(!received_.wait_until(lock,deadline,[this]{return !incoming_.empty()||readerDone_||cancel_.stop_requested();})){
+            if(!received_.wait_until(lock,deadline,[this]{
+                return !incoming_.empty()||readerDone_||!error_.empty()||cancel_.stop_requested();
+            })){
                 lock.unlock();
                 fail(L"the plugin did not answer in time",PluginError::timeout);
                 return std::nullopt;
             }
-            if(cancel_.stop_requested())return std::nullopt;
+            if(cancel_.stop_requested()||!error_.empty())return std::nullopt;
             if(incoming_.empty()){
                 lock.unlock();
                 fail(L"the plugin exited",PluginError::exited);
@@ -601,7 +624,7 @@ std::optional<PluginResources> PluginProcess::resources() const {
 
 void PluginProcess::stop() {
     if(!job_)return;
-    if(!asked_&&running()&&send(pluginNotification(L"shutdown",JsonObject{})))WaitForSingleObject(process_,limits_.stopMs);
+    if(requestStop())WaitForSingleObject(process_,limits_.stopMs);
     TerminateJobObject(job_,0); // Whatever is left, including anything the plugin started.
     {
         std::lock_guard lock(mutex_);

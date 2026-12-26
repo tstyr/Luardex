@@ -4,6 +4,7 @@
 
 #include <fstream>
 #include <chrono>
+#include <cstdio>
 #include <thread>
 
 namespace {
@@ -251,7 +252,12 @@ int main(int argc, char** argv) {
             }
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
+            if (mode == "closed-input" && std::fclose(stdin) != 0) return 6;
             respond(message, result);
+            if (mode == "closed-input") {
+                Sleep(60000); // Its output stays open, but nothing the host sends can reach it now.
+                return 0;
+            }
             // A runaway plugin: every processor it may have, until it is ended.
             if (mode == "spin")
                 for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)

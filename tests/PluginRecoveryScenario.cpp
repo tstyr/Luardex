@@ -405,6 +405,19 @@ void checkOpenPanel(const Setup& setup) {
 void checkQueues(const Setup& setup) {
     const auto root = setup.scratch / L"queues";
     {
+        PluginProcess plugin(setup.add(root, "test.recovery.closed", "closed-input"), quick());
+        require(plugin.start() && plugin.sendAction(L"go"), "a notification is queued after initialize");
+        // A notification has no reply deadline. A single failed write must end the plugin on its own.
+        require(plugin.waitForExit(3000) && plugin.errorCode() == PluginError::exited,
+            "a closed input was left waiting for the output queue to fill");
+    }
+    {
+        PluginProcess plugin(setup.add(root, "test.recovery.ending", "closed-input"), quick());
+        require(plugin.start() && plugin.requestStop() && !plugin.requestStop(), "shutdown is queued once");
+        plugin.stop();
+        require(plugin.error().empty(), "closing a pipe at shutdown is not a failure");
+    }
+    {
         PluginProcess plugin(setup.add(root, "test.recovery.one", "deaf"), quick());
         require(plugin.start(), "a plugin that stops reading starts");
         const std::wstring button(1000, L'a');

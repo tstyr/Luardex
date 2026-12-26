@@ -118,7 +118,7 @@ public:
     bool connected() const; // Its output is still open, so it can still say something.
     // The event is signaled when the plugin has sent something or closed its output. Set it before start().
     void signalOnArrival(HANDLE event) { arrival_=event; }
-    void requestStop();     // Asks the plugin to leave without waiting; stop() then does not ask or wait again.
+    bool requestStop();     // True if shutdown was queued now. stop() then does not ask or wait again.
     bool waitForExit(DWORD ms) const;
     HANDLE processHandle() const { return process_; } // Signaled once the plugin itself has exited.
     DWORD processId() const { return pid_; }
