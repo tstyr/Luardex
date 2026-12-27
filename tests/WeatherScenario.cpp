@@ -83,6 +83,16 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         {L"杉並", {entry(L"杉並", L"PPLX", L"JP", L"茨城県", 588354)}},
         {L"草津", {entry(L"草津", L"PPLA2", L"JP", L"滋賀県", 143913), entry(L"草津", L"PPL", L"JP", L"群馬県", 6255)}},
         {L"阿蘇", {entry(L"阿蘇", L"PPLA2", L"JP", L"熊本県", 27039), entry(L"阿蘇", L"PPLL", L"JP", L"熊本県")}},
+        // Names that are not what the short or the cut name finds: places that tell no people, and namesakes.
+        {L"品川町", {entry(L"品川町", L"PPL", L"JP", L"青森県")}},
+        {L"白馬町", {entry(L"白馬町", L"PPL", L"JP", L"石川県")}},
+        {L"三春町", {entry(L"三春町", L"PPL", L"JP", L"神奈川県")}},
+        {L"双葉町", {entry(L"双葉町", L"PPL", L"JP", L"福島県", 6000), entry(L"双葉町", L"PPL", L"JP", L"北海道", 7000)}},
+        {L"原市", {entry(L"原市", L"PPL", L"JP", L"群馬県")}},
+        {L"坂市", {entry(L"坂市", L"PPL", L"JP", L"青森県")}},
+        {L"関町", {entry(L"関町", L"PPL", L"JP", L"熊本県", 9000)}},
+        {L"中島", {entry(L"中島", L"PPL", L"JP", L"石川県", 6000)}},
+        {L"富山", {entry(L"富山", L"PPL", L"JP", L"福島県"), entry(L"富山", L"MT", L"JP", L"千葉県")}},
         {L"中野", {entry(L"中野", L"PPLA2", L"JP", L"東京都", 344880), entry(L"中野", L"PPLA2", L"JP", L"長野県", 42664)}},
         {L"高原", {entry(L"高原", L"PPL", L"JP", L"奈良県", 1156)}},
         {L"大井", {entry(L"大井", L"PPL", L"JP", L"埼玉県", 50593)}},
@@ -186,7 +196,10 @@ void places() {
     // A town or a village is not the city of the same name, and has to have its people told.
     expect(L"軽井沢町", L"軽井沢 長野県", L"軽井沢町/4 軽井沢/10");
     expect(L"草津町", L"草津 群馬県", L"草津町/4 草津/10");
-    expect(L"阿蘇村", L"", L"阿蘇村/4 阿蘇/10");
+    // A village is cut short only where a prefecture is given: the namesakes are too often elsewhere.
+    expect(L"阿蘇村", L"", L"阿蘇村/4");
+    expect(L"中島村", L"", L"中島村/4");
+    expect(L"中島村 石川県", L"中島 石川県", L"中島村/100 中島/100");
     expect(L"高原町", L"", L"高原町/4 高原/10"); // Too few people for a town: a hamlet of the name.
     // Towns that are not listed, where what is listed under the name is elsewhere.
     expect(L"大井町", L"", L"大井町/4");
@@ -207,6 +220,25 @@ void places() {
     expect(L"津市", L"", L"津市/4");
     expect(L"仙台市 宮城県", L"仙台 宮城県", L"仙台市/100 仙台/100");
     expect(L"府中市 広島県", L"", L"府中市/100 府中/100");
+
+    // What a longer name gives for a short one has to show that it is meant: a city by its government or its
+    // people, a town by its people, in one prefecture, for two characters or more.
+    expect(L"品川", L"", L"品川/10 品川市/10 品川町/10");
+    expect(L"白馬", L"", L"白馬/10 白馬市/10 白馬町/10");
+    expect(L"三春", L"", L"三春/10 三春市/10 三春町/10");
+    expect(L"三春 神奈川県", L"三春町 神奈川県", L"三春/100 三春市/10 三春町/10");
+    expect(L"双葉", L"", L"双葉/10 双葉市/10 双葉町/10");
+    expect(L"双葉 福島県", L"双葉町 福島県", L"双葉/100 双葉市/10 双葉町/10");
+    expect(L"原", L"", L"原/10 原市/10");
+    expect(L"坂", L"", L"坂/10 坂市/10");
+    expect(L"関", L"", L"関/10 関市/10");
+    expect(L"原 群馬県", L"原市 群馬県", L"原/100 原市/10");
+    expect(L"富山市", L"", L"富山市/4 富山/10");
+    // The other city of the name is asked for where the one in the prefecture is listed without the ending.
+    expect(L"伊達市 福島県", L"伊達 福島県", L"伊達市/100 伊達/100");
+    // The prefecture can be written first.
+    expect(L"神奈川県 横浜市", L"横浜市 神奈川県", L"横浜市/100");
+    expect(L"青森県　横浜", L"横浜 青森県", L"横浜/100 横浜市/10");
 
     bool retryFailed = false;
     try {
@@ -232,8 +264,24 @@ void places() {
     require(failed, "a failed search gave a place");
 
     const std::wstring_view named = dx::weatherNotFoundHint(L"仙台市"), example = dx::weatherNotFoundHint(L"府中 広島県");
-    require(named.find(L"外して") != std::wstring_view::npos && example.find(L"大阪市") != std::wstring_view::npos &&
-        dx::weatherNotFoundHint(L"") == example, "what to write instead");
+    // A hint does not ask to cut the name: that can lead to a place in another prefecture.
+    const std::wstring_view plain = dx::weatherNotFoundHint(L"富山市"), qualified = dx::weatherNotFoundHint(L"富山市 富山県");
+    require(plain.find(L"都道府県") != std::wstring_view::npos && plain.find(L"外して") == std::wstring_view::npos &&
+        qualified.find(L"大きな市") != std::wstring_view::npos && dx::weatherNotFoundHint(L"富山県　富山市") == qualified &&
+        dx::weatherNotFoundHint(L"") == plain, "what to write instead");
+
+    // An entry that cannot be read is left out alone.
+    bool partly = false;
+    try {
+        const auto text = L"{\"results\":[{\"admin1\":\"x\"},{\"name\":\"a\",\"population\":null},5,null," +
+            entry(L"仙台", L"PPLA", L"JP", L"宮城県", 1096704) + L"]}";
+        const auto places = dx::weatherPlaces(winrt::Windows::Data::Json::JsonObject::Parse(text));
+        partly = places.size() == 1 && places.front().name == L"仙台";
+    } catch (const winrt::hresult_error&) {}
+    require(partly, "one broken entry took the answer with it");
+
+    require(dx::weatherRetryDelay(true, 0) >= dx::weatherRenewal && dx::weatherRetryDelay(false, 1) == 60000 &&
+        dx::weatherRetryDelay(false, 5) == 960000, "how long to wait before the next request");
 }
 }
 

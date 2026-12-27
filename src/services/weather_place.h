@@ -1,6 +1,7 @@
 #pragma once
 // Which place a city name means. The search finds no 東京 or 大阪 as they are commonly written, and answers 横浜 with
 // a village of that name. The caller gives the search, so nothing here communicates.
+#include "services/weather.h"
 #include <winrt/base.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -23,10 +24,12 @@ inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json:
     if(!answer.HasKey(L"results"))return places;
     constexpr double none=std::numeric_limits<double>::quiet_NaN();
     for(const auto& entry:answer.GetNamedArray(L"results")){
-        const auto place=entry.GetObject();
-        places.push_back({std::wstring(place.GetNamedString(L"name")),std::wstring(place.GetNamedString(L"admin1",L"")),
-            std::wstring(place.GetNamedString(L"country_code",L"")),std::wstring(place.GetNamedString(L"feature_code",L"")),
-            place.GetNamedNumber(L"population",0),place.GetNamedNumber(L"latitude",none),place.GetNamedNumber(L"longitude",none)});
+        try{
+            const auto place=entry.GetObject();
+            places.push_back({std::wstring(place.GetNamedString(L"name")),std::wstring(place.GetNamedString(L"admin1",L"")),
+                std::wstring(place.GetNamedString(L"country_code",L"")),std::wstring(place.GetNamedString(L"feature_code",L"")),
+                place.GetNamedNumber(L"population",0),place.GetNamedNumber(L"latitude",none),place.GetNamedNumber(L"longitude",none)});
+        }catch(const winrt::hresult_error&){} // An entry without a name, or with another kind of value, is left out.
     }
     return places;
 }
@@ -65,36 +68,27 @@ inline bool weatherDivisionPlace(const WeatherPlace& place,std::wstring_view typ
 }
 
 // search(name, count) gives what the service finds for a name, best first. A name of a place abroad or one that ends
-// like a division is searched once and its first answer is taken; where nothing at all is found for such a division,
-// it is searched once more without its last character. A short Japanese name takes at most two searches more. A
-// prefecture after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place. What a
-// search throws goes to the caller: without its answer the choice could fall on another town.
+// like a division is searched once and its first answer is taken; where that gives none for such a division, it is
+// searched once more without its last character. A short Japanese name takes at most two searches more. A prefecture
+// before or after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place: without
+// a prefecture, a place that does not show it is the one meant is left alone rather than taken from another. What
+// a search throws goes to the caller: without its answer the choice could fall on another town.
 template<class Search>
 std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& search) {
-    constexpr std::wstring_view spaces=L" \u3000";
-    const auto trimmed=[spaces](std::wstring_view text){
-        const auto from=text.find_first_not_of(spaces);
-        return from==std::wstring_view::npos?std::wstring_view{}:text.substr(from,text.find_last_not_of(spaces)-from+1);
-    };
-    auto name=trimmed(city);
-    std::wstring_view region;
-    if(const auto gap=name.find_last_of(spaces);gap!=std::wstring_view::npos){
-        const auto last=name.substr(gap+1);
-        if(last==L"北海道"||(last.size()>2&&std::wstring_view(L"都府県").find(last.back())!=std::wstring_view::npos)){
-            region=last;
-            name=trimmed(name.substr(0,gap));
-        }
-    }
+    const auto written=weatherCityName(city);
+    const auto name=written.name,region=written.region;
     const bool shortName=weatherShortName(name);
     const auto divided=[&]()->std::optional<WeatherPlace>{
         // The search wants two characters or more.
         if(name.size()<3||std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos)return std::nullopt;
+        // A village cut short is too often a namesake in another prefecture.
+        if(region.empty()&&name.back()==L'村')return std::nullopt;
         // 大井町 and 東郷町 are not listed; what is listed under 大井 and 東郷 is in another prefecture.
         if(region.empty()&&(name==L"大井町"||name==L"東郷町"))return std::nullopt;
         std::optional<WeatherPlace> best;
         bool elsewhere{};
         for(auto& place:search(std::wstring(name.substr(0,name.size()-1)),region.empty()?10u:100u)){
-            place.name=std::wstring(trimmed(place.name)); // 会津若松 is listed with a space after it.
+            place.name=std::wstring(weatherTrimmed(place.name)); // 会津若松 is listed with a space after it.
             if((region.empty()||place.region==region)&&weatherDivisionPlace(place,name,region.empty())){
                 elsewhere=elsewhere||(best&&best->region!=place.region);
                 if(!best||place.population>best->population)best=std::move(place);
@@ -115,21 +109,28 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
     const auto first=std::find_if(found.begin(),found.end(),within);
     // A large place of the very name is the one meant.
     if(first!=found.end()&&(!shortName||first->population>=100000))return *first;
-    if(!shortName)return found.empty()?divided():std::nullopt;
+    if(!shortName)return divided();
 
     const auto town=[](const WeatherPlace& place){return place.country==L"JP"&&place.kind.starts_with(L"PPL");};
+    const auto seat=[](const WeatherPlace& place){return place.kind.starts_with(L"PPLA")||place.kind==L"PPLC";};
     std::vector<WeatherPlace> longer;
-    const auto searchAs=[&](const wchar_t* ending){
+    // Without a prefecture, what the longer name gives has to show that it is what the name means.
+    const auto searchAs=[&](const wchar_t* ending,auto&& likely){
         const auto full=std::wstring(name)+ending;
         for(auto& place:search(full,10u))
             // Some cities are listed without the ending, such as 奈良.
-            if(town(place)&&(place.name==full||place.name==name)&&within(place))longer.push_back(std::move(place));
+            if(town(place)&&(place.name==full||place.name==name)&&within(place)&&(!region.empty()||likely(place)))
+                longer.push_back(std::move(place));
     };
-    searchAs(name==L"東京"?L"都":L"市");
-    if(longer.empty()&&first==found.end())searchAs(L"町");
-
+    searchAs(name==L"東京"?L"都":L"市",
+        [&](const WeatherPlace& place){return seat(place)||place.population>=50000;}); // A city has 50,000 or more.
+    // A town of one character, or of a name that two prefectures have, is not guessed.
+    if(longer.empty()&&first==found.end()&&(!region.empty()||name.size()>=2)){
+        searchAs(L"町",[](const WeatherPlace& place){return place.population>=5000;});
+        const auto other=[&](const WeatherPlace& place){return place.region!=longer.front().region;};
+        if(region.empty()&&std::any_of(longer.begin(),longer.end(),other))longer.clear();
+    }
     // The most people; the seat of a government where that does not tell.
-    const auto seat=[](const WeatherPlace& place){return place.kind.starts_with(L"PPLA")||place.kind==L"PPLC";};
     const WeatherPlace* best{};
     const auto consider=[&](const WeatherPlace& place){
         if(!best||place.population>best->population||(place.population==best->population&&seat(place)&&!seat(*best)))

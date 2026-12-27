@@ -18,11 +18,17 @@ struct Weather::Data {
     unsigned failures{};
     std::wstring city;
     Forecast forecast;
-    // The values that are there stay, and each failure in a row doubles the wait for the next request.
+    // The values that are there stay.
     void failed() {
         forecast.stale=true;forecast.busy=false;forecast.notFound=false;
         failures=std::min(5u,failures+1);
-        next=ticks()+30000ULL*(1ULL<<failures);
+        next=ticks()+weatherRetryDelay(false,failures);
+    }
+    // The service answered and knows no such name.
+    void unknown() {
+        forecast.stale=true;forecast.busy=false;forecast.notFound=true;
+        failures=0;
+        next=ticks()+weatherRetryDelay(true,failures);
     }
 };
 namespace {
@@ -174,7 +180,7 @@ void Weather::update(const std::wstring& city,bool force) {
             if(changed&&data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
             return;
         }
-        data_->forecast.busy=true;data_->next=now+1200000;data_->requested=now;
+        data_->forecast.busy=true;data_->next=now+weatherRenewal;data_->requested=now;
         generation=++data_->generation;
         if(data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
     }
@@ -188,8 +194,8 @@ void Weather::update(const std::wstring& city,bool force) {
         std::lock_guard lock(data->mutex);
         if(!data->owner||generation!=data->generation)return;
         if(next.current.empty()) {
-            data->failed();
-            data->forecast.notFound=next.notFound;
+            if(next.notFound)data->unknown();
+            else data->failed();
             log(next.notFound?L"Weather provider knows no place of the name":L"Weather provider lookup or request failed");
         } else {
             data->forecast=std::move(next);data->failures=0;

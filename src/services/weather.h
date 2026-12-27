@@ -56,11 +56,38 @@ struct Forecast {
     bool notFound{}; // The last request reached the service, which knows no place of the name.
     long long fetched{}; // When the values were received, in seconds since 1970.
 };
-// What to write instead of a name that was not found. A city written with 市 and the like can be listed without it.
+inline std::wstring_view weatherTrimmed(std::wstring_view text) {
+    constexpr std::wstring_view spaces=L" \u3000";
+    const auto from=text.find_first_not_of(spaces);
+    return from==std::wstring_view::npos?std::wstring_view{}:text.substr(from,text.find_last_not_of(spaces)-from+1);
+}
+// The name to search and the prefecture written after or before it, as in "横浜 青森県". Both are parts of `city`.
+struct WeatherCityName { std::wstring_view name,region; };
+inline WeatherCityName weatherCityName(std::wstring_view city) {
+    constexpr std::wstring_view spaces=L" \u3000";
+    const auto prefecture=[](std::wstring_view word){
+        return word==L"北海道"||(word.size()>2&&std::wstring_view(L"都府県").find(word.back())!=std::wstring_view::npos);
+    };
+    const auto name=weatherTrimmed(city);
+    if(const auto gap=name.find_last_of(spaces);gap!=std::wstring_view::npos&&prefecture(name.substr(gap+1)))
+        return {weatherTrimmed(name.substr(0,gap)),name.substr(gap+1)};
+    if(const auto gap=name.find_first_of(spaces);gap!=std::wstring_view::npos&&prefecture(name.substr(0,gap)))
+        return {weatherTrimmed(name.substr(gap+1)),name.substr(0,gap)};
+    return {name,{}};
+}
+// What to write instead of a name that was not found, short enough for one line of the panel. The user is not asked
+// to cut the name: without its 市 or the like it can be listed as a place in another prefecture.
 inline const wchar_t* weatherNotFoundHint(std::wstring_view city) {
-    return !city.empty()&&std::wstring_view(L"市区町村").find(city.back())!=std::wstring_view::npos?
-        L"見つかりません。「市」「区」などを外して入力してください。":
-        L"見つかりません。「東京都」「大阪市」のように入力してください。";
+    return weatherCityName(city).region.empty()?
+        L"見つかりません。「中野市 長野県」のように都道府県を添えてください。":
+        L"見つかりません。近くの大きな市の名前を入力してください。";
+}
+// How long to wait after a request that gave no forecast, in milliseconds. A name that the service does not know
+// stays unknown, so it is asked as seldom as a forecast is renewed. Each failure in a row to get an answer doubles
+// the wait.
+constexpr unsigned long long weatherRenewal=1200000;
+inline unsigned long long weatherRetryDelay(bool notFound,unsigned failures) {
+    return notFound?weatherRenewal:30000ULL*(1ULL<<failures);
 }
 class Weather {
 public:
