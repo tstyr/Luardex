@@ -469,6 +469,10 @@ void badEntries(const fs::path& root, const Keys& keys) {
     bad([](Entry& e) { e.name = "\"a\\u061cb\""; });
     bad([](Entry& e) { e.name = "\"a\\u200bb\""; });
     bad([](Entry& e) { e.name = "\"a\\u200db\""; });
+    bad([](Entry& e) { e.name = "\"a\\u00adb\""; });
+    bad([](Entry& e) { e.name = "\"a\\u3164b\""; });
+    bad([](Entry& e) { e.name = "\"\\ud83d\\ude42\\u200d\""; });
+    bad([](Entry& e) { e.name = "\"   \""; });
     bad([](Entry& e) { e.name = "\"a\\u2060b\""; });
     bad([](Entry& e) { e.name = "\"a\\ufeffb\""; });
     bad([](Entry& e) { e.name = "\"a\\ud800b\""; });
@@ -525,6 +529,17 @@ void badEntries(const fs::path& root, const Keys& keys) {
     }
     CHECK(skipped == expected);
     CHECK(repeated == 4);
+}
+
+// Joined emoji and the joiners of other scripts are part of a name like any letter (plugins/plugin_text.h).
+void joinedNames(const fs::path& root, const Keys& keys) {
+    Profile profile(root, "joined", keys);
+    Entry entry;
+    entry.name = "\"\\ud83d\\udc68\\u200d\\ud83d\\udcbb \\u0645\\u06cc\\u200c\\u062e\"";
+    const auto load = profile.take(indexOf(1, {entry.json()}), keys.current);
+    CHECK(load.index && load.index->skipped.empty() && load.index->plugins.size() == 1);
+    if (load.index && load.index->plugins.size() == 1)
+        CHECK(load.index->plugins[0].name == L"\U0001F468\u200D\U0001F4BB \u0645\u06CC\u200C\u062E");
 }
 
 void keptCopy(const fs::path& root, const Keys& keys) {
@@ -1475,6 +1490,7 @@ int wmain(int argc, wchar_t** argv) {
     stoppedByToken(root, keys);
     brokenLists(root, keys);
     badEntries(root, keys);
+    joinedNames(root, keys);
     keptCopy(root, keys);
     downloads(root, keys);
     openedPackage(root, keys);

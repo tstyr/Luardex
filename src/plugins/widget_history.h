@@ -24,24 +24,29 @@ public:
             if(done_.back()==after){done_.pop_back();run_.clear();}
             return;
         }
+        endRun();
         run_=run;
         done_.push_back(before);
-        if(done_.size()>widgetHistorySteps)done_.erase(done_.begin());
+        // Keep the oldest step while the new run can still return to where it began.
+        if(run_.empty())trim();
     }
     // Both take the places as they are and give back those to show. False, and nothing changed, at the end.
     bool undo(WidgetPlaces& places) { return step(done_,undone_,places); }
     bool redo(WidgetPlaces& places) { return step(undone_,done_,places); }
     bool canUndo() const { return !done_.empty(); }
     bool canRedo() const { return !undone_.empty(); }
-    void endRun() { run_.clear(); } // Something came between: the next operation is a step of its own.
+    void endRun() { run_.clear();trim(); } // Something came between: the next operation is a step of its own.
     void clear() { done_.clear();undone_.clear();run_.clear(); }
 private:
+    void trim() {
+        if(done_.size()>widgetHistorySteps)done_.erase(done_.begin());
+    }
     bool step(std::vector<WidgetPlaces>& from,std::vector<WidgetPlaces>& to,WidgetPlaces& places) {
         if(from.empty())return false;
+        endRun();
         to.push_back(std::move(places));
         places=std::move(from.back());
         from.pop_back();
-        run_.clear();
         return true;
     }
     std::vector<WidgetPlaces> done_,undone_;

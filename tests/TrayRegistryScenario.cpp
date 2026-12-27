@@ -38,6 +38,12 @@ int main() {
     };
     const std::vector<std::wstring> running{L"c:\\apps\\sync.exe",L"C:\\Apps\\pinned.exe",
         L"C:\\Windows\\System32\\os.exe",L"C:\\Apps\\chat.exe",L"C:\\Apps\\twin.exe",L"C:\\Apps\\noname.exe"};
+    check(trayNameMatches(L"chat ",L"Chat")&&trayNameMatches(L"Chat : Connected",L"Chat")&&
+        trayNameMatches(L"Chat\uFF1AConnected",L"Chat"),"match the whole name and colon-delimited statuses");
+    check(!trayNameMatches(L"ChatGPT",L"Chat")&&!trayNameMatches(L"Chat Helper",L"Chat"),
+        "a different app can start with the same letters");
+    check(hiddenTrayEntries(entries,running,windows,{L"ChatGPT"}).size()==2,
+        "an unrelated listed app with the same prefix does not hide Chat");
     const auto kept=hiddenTrayEntries(entries,running,windows,{L"Chat: 2 unread"});
     check(kept.size()==1&&kept[0]==0,"only a running, hidden, non-Windows app with a new name is listed");
     check(hiddenTrayEntries(entries,running,windows,{}).size()==2,"without Explorer's rows, the listed app is kept too");

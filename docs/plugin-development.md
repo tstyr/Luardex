@@ -87,6 +87,10 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 
 `pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
+`smoke` と `test` は、プラグインに実行ごとの一時フォルダーを保存先（`dataFolder`）として渡し、終わると消します。実際のプロファイルは使いません。残して中を見る場合や、前の実行の内容を読ませる場合は、`--data-dir FOLDER` を付けます。
+
+`plugin.json` の名前と説明には、[使える記号の規則](plugins.md#名前と説明に使える記号)があります。使えない記号があると、`validate`、`smoke`、`test`、`pack`、`inspect` は終了コード 3 で項目と記号を示します。`new` は、`--name` にそうした記号があるか見える文字がないと、何も作らず終了コード 3 で理由を英語で示します（項目と記号は示しません）。`preview` の中の文字と、動作中にプラグインが送る文字は対象外です。
+
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
@@ -152,6 +156,26 @@ widget ok Widget "counter" drawn with 6 parts.
 ```cpp
 plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme"); };
 ```
+
+### データの保存先
+
+保存する内容は、`host.dataFolder` のフォルダーに置きます。本体のプロファイルの下の、そのプラグインだけの場所で、更新や削除では消えません。実行ファイルの場所から組み立てないでください。
+
+```cpp
+std::filesystem::path data;
+plugin.connected = [&](const luardex::Host& host) { data = host.dataFolder; };
+// 書くとき
+if (!data.empty()) {
+    std::error_code error;
+    std::filesystem::create_directories(data, error); // 本体は作りません。
+    // ...
+}
+```
+
+- `data-folder` のない本体と、フォルダーがリンクになっている場合は空です。空のときに保存しないか、別の場所を使うかはプラグインで決めます。必ず必要なら、manifest の `requires` に `data-folder` を書きます。
+- `connected` の中で例外を投げると、起動に失敗します。`std::filesystem` は `std::error_code` を受ける形を使ってください。
+- 一時ファイルに書いてから置き換えると、途中で終了しても前の内容が残ります。公式サンプル `notes` の `store.h` が例です。
+- パスには利用者名が入るので、`log()` に書かないでください。通信上の決まりは [プロトコル](plugin-protocol.md#データの保存先) を参照してください。
 
 ### 設定とイベントを受け取る
 
@@ -357,6 +381,20 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
     else timer.stop();
 };
 ```
+
+### 見本（preview）
+
+`plugin.json` の `preview` に、表示の例を書けます。設定の「詳しく」に、プログラムを起動せずに描きます。部品は[ビュー](plugin-protocol.md#ビュー)と同じで、押しても何も起きません。実際の値と取り違えないように、例だと分かる内容にしてください。個人の情報は書かないでください。
+
+```json
+"preview": {"view": {"type": "column", "children": [
+  {"type": "label", "text": "例"},
+  {"type": "number", "value": 25, "unit": "分"},
+  {"type": "button", "id": "start", "label": "開始"}
+]}}
+```
+
+上限は JSON で 4096 文字、部品 24 個です。見本は幅 360 DIP までで、ウィジェットと違って高さに合わせて全体を描きます（一覧はウィジェットと同じく 6 行までで、見本では残りを「ほか N 行」と示します）。高さが 4000 DIP を超える分は切り、「続きは表示していません」と示します。`image` は使えません。`LuardexPluginTool validate` が確かめ、誤りがあれば終了コード 3 で理由を示します。本体は、誤った見本を出さないだけで、プラグインは動かせます。
 
 ### 公式サンプル
 

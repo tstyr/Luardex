@@ -394,6 +394,10 @@ private:
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
     std::wstring pluginEditId;
+    std::wstring pluginDetailId;                     // The listed plugin whose information and preview are open.
+    std::vector<std::wstring> pluginPermissionRows;  // Its permissions, in the order of their toggles.
+    std::optional<ViewNode> pluginSample;            // Its preview, once read.
+    HWND pluginSampleWindow{};                       // Where that is drawn. It takes no input.
     std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
@@ -591,6 +595,12 @@ private:
     void drawFieldHint(HDC dc,std::wstring_view hint,RECT area,COLORREF ink,COLORREF face) const;
     static LRESULT CALLBACK fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void drawViewRow(HDC dc,const ViewNode& node,size_t index,RECT area,COLORREF back,bool chosen,bool focused) const;
+    // Every part of a laid out view from origin on, as on the desktop. pressed and hover: ids of parts.
+    void drawViewLayout(HDC dc,const ViewLayout& layout,POINT origin,std::wstring_view pressed={},
+        std::wstring_view hover={});
+    void paintPluginSample(HDC dc,const RECT& client);
+    int pluginSampleHeight(int width);
+    static LRESULT CALLBACK pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     // What each plugin button shows. The buttons are created once a plugin has something to show.
     struct PluginSlot {
         std::wstring plugin; // Empty: unused.
@@ -1544,6 +1554,7 @@ private:
     PluginViewPane pluginPane;
     void openPluginPanel(int slot);
     void closePluginPanel();
+    void tellPluginPanelTyping(); // The last of what was typed there, before the plugin hears that it is gone.
     void updatePluginPanel();
     void invalidatePluginButtons();
     RECT pluginPanelAnchor() const;
@@ -1570,6 +1581,9 @@ private:
     // Hands what the user did in a pane to its owner, after the text of a live field that still waits. The owner may
     // show a new view, so this comes last.
     void sendViewEvent(PluginViewPane& pane,ViewEvent event);
+    void beginFieldComposition(HWND edit); // An input method begins to write into a field of a plugin's view.
+    // What a live field of the view still holds back, taken as the view goes away. Empty when nothing is to be told.
+    std::optional<ViewEvent> leaveViewTyping(PluginViewPane& pane);
     static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);

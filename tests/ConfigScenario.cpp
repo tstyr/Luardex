@@ -48,6 +48,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(legacy.widgetSaver, "previous settings should save battery on the widgets of plugins");
     require(legacy.widgetPause, "previous settings should leave hidden widgets undrawn");
     require(legacy.plugins.empty(), "previous settings must not run any plugin");
+    require(legacy.pluginStops.empty(), "previous settings stop nothing that a plugin declares");
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
     require(!legacy.hideNoticeText && legacy.quietNotices.empty(), "previous settings must show every arrival with its text");
     require(!legacy.remoteMotion, "previous settings must stay still over Remote Desktop");
@@ -75,6 +76,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.quietNotices = {L"test.app\nテスト", L"\nID なし"};
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
     legacy.plugins = {L"test.plugin.one"};
+    legacy.pluginStops = {L"test.plugin.one/events:media", L"test.plugin.gone/launcher:query"};
     legacy.debugMenu = true;
     legacy.pluginWidgets = {{L"test.plugin.one", L"clock", L"\\\\?\\DISPLAY#test", -40, 12, 240, 120, false,
         L"{\"label\":\"mine\"}"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
@@ -107,6 +109,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.remoteMotion, "motion over Remote Desktop changed during export and import");
     require(!roundTrip.widgetSaver, "saving battery on widgets changed during export and import");
     require(!roundTrip.widgetPause, "pausing hidden widgets changed during export and import");
+    require(roundTrip.pluginStops == legacy.pluginStops, "stopped permissions changed during export and import");
     writeFixture(fixture, R"({"launcherDensity":9,"launcherOrder":-4,"launcherPosition":7,"launcherStyle":5})");
     dx::Config wild;
     require(dx::Config::importFrom(fixture, wild) && wild.launcherDensity == 2 && !wild.launcherOrder &&
@@ -171,6 +174,78 @@ void checkConfig(const dx::fs::path& directory) {
     require(!dx::Config::importFrom(fixture, mixed, true), "a file without one usable setting was imported");
     writeFixture(fixture, R"({"image":{"width":1},"uiScale":90})");
     require(dx::Config::importFrom(fixture, mixed, true) && mixed.uiScale == 90, "a file with a usable setting was refused");
+
+    // What the user stopped cannot be read: nothing may then be handed out, so the plugins are left off.
+    for (const std::string_view stops : {std::string_view(R"("test.plugin.one/events:media")"), std::string_view("{}"),
+            std::string_view(R"([1,"test.plugin.one/events:media"])"), std::string_view(R"([""])")}) {
+        writeFixture(fixture, std::string(R"({"light":true,"enabledPlugins":["test.plugin.one"],"stoppedPluginPermissions":)") +
+            std::string(stops) + "}");
+        dx::Config unclear;
+        require(dx::Config::importFrom(fixture, unclear) && unclear.light && unclear.plugins.empty(),
+            "plugins ran although what was stopped could not be read");
+    }
+    std::string many = R"({"enabledPlugins":["test.plugin.one"],"stoppedPluginPermissions":["a.b/events:media")";
+    for (size_t i = 0; i < dx::pluginStopLimit; ++i) many += R"(,"a.b/events:media")";
+    writeFixture(fixture, many + "]}");
+    dx::Config crowded;
+    require(dx::Config::importFrom(fixture, crowded) && crowded.plugins.empty(),
+        "plugins ran although not every stopped permission was kept");
+    require(crowded.ignored == std::vector<std::wstring>{L"stoppedPluginPermissions"},
+        "too many stopped permissions were not named, so nothing would tell of it");
+    writeFixture(fixture, R"({"enabledPlugins":["test.plugin.one"],"stoppedPluginPermissions":[]})");
+    dx::Config clear;
+    require(dx::Config::importFrom(fixture, clear) && clear.plugins.size() == 1 && clear.ignored.empty(),
+        "an empty list of stopped permissions turned a plugin off");
+
+    // The settings before a stop do not come back with it undone when the file is lost or damaged.
+    {
+        const auto folder = directory / L"stops-kept";
+        dx::fs::create_directories(folder);
+        const auto file = folder / L"settings.json", spare = folder / L"settings.json.bak";
+        dx::Config saved;
+        saved.plugins = {L"test.plugin.one"};
+        saved.light = false;
+        dx::Config::Unread unread;
+        require(saved.saveTo(folder, unread), "could not save");
+        saved.light = true;
+        require(saved.saveTo(folder, unread), "could not save again");
+        dx::Config older;
+        require(dx::Config::importFrom(spare, older) && !older.light, "the .bak is the settings before this save");
+        saved.pluginStops = {L"test.plugin.one/events:media"};
+        require(saved.saveTo(folder, unread), "could not save a stop");
+        require(dx::Config::importFrom(spare, older) && older.pluginStops == saved.pluginStops,
+            "the .bak would give back what was stopped");
+        writeFixture(file, "not settings");
+        const auto restored = dx::Config::loadFrom(folder);
+        require(restored.plugins == saved.plugins && restored.pluginStops == saved.pluginStops,
+            "a damaged file undid a stop");
+        // Taking a stop away, or saving something else, leaves the settings before it in the .bak as usual.
+        saved.light = false;
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) && older.light,
+            "an ordinary save wrote over the .bak");
+        saved.pluginStops.clear();
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) && older.pluginStops.size() == 1,
+            "the .bak was not left as it was");
+        // Only the .bak is left, from an interrupted replace: the next save with a stop mends it.
+        dx::fs::remove(file);
+        saved.pluginStops = {L"test.plugin.one/events:theme"};
+        require(saved.saveTo(folder, unread) && dx::Config::importFrom(spare, older) &&
+            older.pluginStops == saved.pluginStops, "a stale .bak was left behind");
+    }
+
+    // Neither an import nor a reset gives back what the user stopped, and a change of it is applied.
+    {
+        dx::Config before, next;
+        before.pluginStops = {L"test.plugin.one/events:window"};
+        require(dx::configEffects(before, next).plugins && dx::configEffects(next, before).plugins,
+            "a change of stopped permissions needs to be applied");
+        dx::keepPluginStops(before, next);
+        require(next.pluginStops == before.pluginStops && !dx::configEffects(before, next).plugins,
+            "a reset gave back what was stopped");
+        next.pluginStops = {L"test.plugin.one/events:media"};
+        dx::keepPluginChoice(before, next);
+        require(next.pluginStops == before.pluginStops, "an import decided what a plugin is given");
+    }
 
     // A file may name plugins, but importing it must not turn them on or off.
     dx::Config current;

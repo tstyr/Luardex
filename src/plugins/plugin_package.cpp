@@ -1,9 +1,10 @@
 #include "plugins/plugin_package.h"
+#include "plugins/plugin_text.h"
 
 #include "plugins/plugin_values.h"
+#include "plugins/plugin_version.h"
 #include "update/package.h"
 #include "update/package_path.h"
-#include "update/semver.h"
 #include "update/signature.h"
 
 #include <fstream>
@@ -86,8 +87,9 @@ std::vector<Installed> installedAs(const fs::path& plugins,std::wstring_view id)
     return found;
 }
 PluginChange changeFrom(const std::wstring& installed,const std::wstring& offered) {
-    const auto from=update::parseVersion(installed),to=update::parseVersion(offered);
-    const int order=from&&to?update::compareVersions(*to,*from):offered.compare(installed);
+    const auto from=pluginVersionParts(installed),to=pluginVersionParts(offered);
+    // The installed manifest may be broken. Keep that folder eligible for replacement.
+    const auto order=from&&to?(*to<=>*from):(offered<=>installed);
     return order>0?PluginChange::update:order<0?PluginChange::downgrade:PluginChange::reinstall;
 }
 // Where the package goes, given what is installed now.
@@ -122,6 +124,10 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
     const auto loaded=loadPluginManifest(folder);
     if(!loaded.manifest){
         error=loaded.error;
+        return false;
+    }
+    if(!loaded.manifest->textProblem.empty()){
+        error=loaded.manifest->textProblem;
         return false;
     }
     std::vector<update::PackSource> sources;
@@ -201,6 +207,10 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         return refuse();
     }
     package.manifest=std::move(*loaded.manifest);
+    if(!package.manifest.textProblem.empty()){
+        error=package.manifest.textProblem;
+        return refuse();
+    }
     if(error=pluginUnmetRequirement(package.manifest,host);!error.empty()){
         because(PluginOpenFailure::unsupported);
         return refuse();
@@ -230,7 +240,8 @@ void discardPluginPackage(const PluginPackage& package) {
 
 std::wstring describePluginPackage(const PluginPackage& package) {
     const auto& manifest=package.manifest;
-    const auto& old=package.installedVersion;
+    // The version installed may come from a folder that no longer loads, so it is as that file has it.
+    const auto old=pluginShownText(package.installedVersion).text;
     std::wstring change;
     switch(package.change){
     case PluginChange::install: change=L"新しく追加します。"; break;

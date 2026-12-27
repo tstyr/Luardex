@@ -1,7 +1,9 @@
 #include "plugins/plugin_registry.h"
+#include "plugins/plugin_version.h"
 
 #include "core/storage.h"
 #include "plugins/plugin_protocol.h"
+#include "plugins/plugin_text.h"
 #include "update/files.h"
 #include "update/manifest.h"
 #include "update/policy.h"
@@ -32,29 +34,17 @@ bool cancelled(HANDLE cancel) { return cancel&&WaitForSingleObject(cancel,0)==WA
 struct Refused { const wchar_t* reason; };
 [[noreturn]] void refuse(const wchar_t* reason) { throw Refused{reason}; }
 
-// Control characters, marks that reorder text or take no room, and halves of a surrogate pair: a name must read
-// as it is written. Build-Registry.ps1 refuses the same.
-bool printable(std::wstring_view text) {
-    for(size_t at=0;at<text.size();++at){
-        const wchar_t c=text[at];
-        if(c>=0xd800&&c<=0xdfff){
-            if(c>0xdbff||at+1==text.size()||text[at+1]<0xdc00||text[at+1]>0xdfff)return false;
-            ++at;
-        }else if(c<32||(c>=0x7f&&c<=0x9f)||c==0x061c||(c>=0x200b&&c<=0x200f)||(c>=0x2028&&c<=0x202e)||
-            c==0x2060||(c>=0x2066&&c<=0x2069)||c==0xfeff)return false;
-    }
-    return true;
-}
 std::wstring textValue(const IJsonValue& value,size_t most,const wchar_t* reason) {
     if(value.ValueType()!=JsonValueType::String)refuse(reason);
     std::wstring text{value.GetString()};
-    if(text.size()>most||!printable(text))refuse(reason);
+    // A name has to read as it is written (plugin_text.h; Build-Registry.ps1 refuses the same).
+    if(text.size()>most||pluginShownText(text).altered)refuse(reason);
     return text;
 }
 std::wstring requiredText(const JsonObject& json,const wchar_t* key,size_t most,const wchar_t* reason) {
     if(!json.HasKey(key))refuse(reason);
     auto text=textValue(json.GetNamedValue(key),most,reason);
-    if(text.empty())refuse(reason);
+    if(pluginShownText(text).blank)refuse(reason);
     return text;
 }
 std::wstring optionalText(const JsonObject& json,const wchar_t* key,size_t most,const wchar_t* reason) {
@@ -82,21 +72,6 @@ std::vector<std::wstring> names(const JsonObject& json,const wchar_t* key,size_t
     }
     return result;
 }
-// Dot separated numbers of up to six digits, as plugin.json writes versions. A missing fourth one is zero.
-std::optional<std::array<unsigned,4>> numbers(std::wstring_view text,int least,int most) {
-    std::array<unsigned,4> result{};
-    int parts=1,digits=0;
-    for(const wchar_t c:text){
-        if(c>=L'0'&&c<=L'9'){
-            if(++digits>6||parts>most)return std::nullopt;
-            auto& number=result[static_cast<size_t>(parts-1)];
-            number=number*10+static_cast<unsigned>(c-L'0');
-        }else if(c==L'.'&&digits&&parts<most){++parts;digits=0;}
-        else return std::nullopt;
-    }
-    if(parts<least||!digits)return std::nullopt;
-    return result;
-}
 double wholeNumber(const JsonObject& json,const wchar_t* key,double most,const wchar_t* reason) {
     if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::Number)refuse(reason);
     const double value=json.GetNamedNumber(key);
@@ -106,9 +81,9 @@ double wholeNumber(const JsonObject& json,const wchar_t* key,double most,const w
 RegistryVersion readVersion(const JsonObject& json) {
     RegistryVersion result;
     result.version=requiredText(json,L"version",20,L"版の番号が正しくありません");
-    if(!numbers(result.version,3,3))refuse(L"版の番号が正しくありません");
+    if(!pluginVersionParts(result.version))refuse(L"版の番号が正しくありません");
     result.minHostVersion=optionalText(json,L"minHostVersion",27,L"必要な本体の版が正しくありません");
-    if(!result.minHostVersion.empty()&&!numbers(result.minHostVersion,3,4))
+    if(!result.minHostVersion.empty()&&!pluginVersionParts(result.minHostVersion,true))
         refuse(L"必要な本体の版が正しくありません");
     result.needs=names(json,L"requires",16,L"",true,L"必要な機能の書き方が正しくありません");
     result.permissions=names(json,L"permissions",16,L":",false,L"権限の書き方が正しくありません");
@@ -149,7 +124,7 @@ RegistryPlugin readPlugin(const JsonObject& json) {
         if(value.ValueType()!=JsonValueType::Object)refuse(L"版の一覧が正しくありません");
         auto version=readVersion(value.GetObject());
         if(!result.versions.empty()&&
-            *numbers(version.version,3,3)>=*numbers(result.versions.back().version,3,3))
+            *pluginVersionParts(version.version)>=*pluginVersionParts(result.versions.back().version))
             refuse(L"版が新しい順に並んでいません");
         result.versions.push_back(std::move(version));
     }
@@ -836,14 +811,14 @@ RegistryStatus registryPluginStatus(const RegistryPlugin& plugin,std::wstring_vi
         status.version=usable;
         return status;
     }
-    const auto have=numbers(installed,3,3);
+    const auto have=pluginVersionParts(installed);
     // Nothing is offered over a version that cannot be compared.
     if(!have){
         status.availability=RegistryAvailability::unknown;
         return status;
     }
-    status.installedNewer=!plugin.versions.empty()&&*have>*numbers(plugin.versions.front().version,3,3);
-    const auto newer=[&](const RegistryVersion& version){return *numbers(version.version,3,3)>*have;};
+    status.installedNewer=!plugin.versions.empty()&&*have>*pluginVersionParts(plugin.versions.front().version);
+    const auto newer=[&](const RegistryVersion& version){return *pluginVersionParts(version.version)>*have;};
     if(usable&&newer(*usable)){
         status.availability=RegistryAvailability::updateAvailable;
         status.version=usable;
