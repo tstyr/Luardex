@@ -14,6 +14,7 @@
 #include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
+#include "plugins/plugin_gallery.h"
 #include "core/common.h"
 #include "desktop/video_losses.h"
 #include "desktop/wallpaper.h"
@@ -402,10 +403,13 @@ private:
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
     std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // What stands in its box once something was typed there: it need not be applied yet, and the page can be built
+    // again, as after a question, before it is.
+    std::optional<std::wstring> pluginFilterDraft;
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
-    void askForPackage(std::shared_ptr<PluginPackage> package);
+    void askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before={});
     void removePlugin(const std::wstring& id);
     PluginPackageWork packageWork;
     std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
@@ -415,8 +419,29 @@ private:
     std::wstring packageNote() const;
     void packageWorkAnswered();
     bool packageWorkBusy(); // Tells the user, too.
+    // The list of published plugins on the plugin page (app/tool/plugin_gallery_page.cpp). galleryWork reads the
+    // list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
+    PluginPackageWork galleryWork;
+    PluginGalleryState gallery;
+    bool galleryAvailable() const; // Not in safe mode or a review run.
+    bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
+    void clearPackageLines(); // Takes the rows about a fetch or a change of files out, without a rebuild.
+    void requestGalleryList(PluginGalleryFetch::List list);
+    void startGalleryList();
+    void galleryWorkAnswered();
+    void leaveGallery(); // Stops what is being fetched and forgets what was shown.
+    PluginInstalledMap installedPlugins() const;
+    PluginInstalledMap installedPlugins(const std::vector<PluginManifestResult>& found) const;
+    void keepPluginFocus(int fallback); // After a rebuild that took the pressed button away.
+    std::wstring pluginSizeLine(const std::wstring& id) const;
+    void showPluginSizes(); // Without building the page again.
+    std::wstring listedVersion(const std::wstring& id) const;
+    void getListedPlugin(const std::wstring& id,const std::wstring& version);
+    bool handlePluginGallery(int id);
     void pluginFilesChanged();
     void refreshPluginPage();
+    void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
+    void showGalleryNotice(); // Only what the page says about the list.
     bool pluginPageStale{}; // The plugin page still lists the files from before.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
