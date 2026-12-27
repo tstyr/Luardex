@@ -20,6 +20,18 @@ bool isLink(const fs::path& path) {
 bool present(const fs::path& path) { return GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES; }
 // A rename on one volume: it happens whole or not at all, and never over something else.
 bool move(const fs::path& from,const fs::path& to) { return MoveFileExW(from.c_str(),to.c_str(),0)!=FALSE; }
+// The same, waiting out another reader that has a file of the folder open for a moment: the settings page, which
+// reads every plugin.json, or a virus scanner. For under a second, and not after a stop was asked for.
+bool moveWhenFree(const fs::path& from,const fs::path& to,const std::stop_token& stop={}) {
+    const auto until=GetTickCount64()+900;
+    while(!move(from,to)){
+        const DWORD error=GetLastError();
+        if((error!=ERROR_ACCESS_DENIED&&error!=ERROR_SHARING_VIOLATION)||stop.stop_requested()||
+            GetTickCount64()>=until)return false;
+        Sleep(20);
+    }
+    return true;
+}
 void removeAll(const fs::path& path) {
     std::error_code ignored; // What cannot be removed now is tried again when the next package is opened.
     fs::remove_all(path,ignored);
@@ -253,11 +265,12 @@ std::wstring describePluginPackage(const PluginPackage& package) {
     return manifest.name+L" "+manifest.version+L"\n"+manifest.id+L"\n\n"+change+L"\n\n"+
         describePluginDeclaration(manifest)+L"\n\nパッケージの SHA-256:\n"+package.sha256+
         L"\nSHA-256 は同じファイルかを確かめる値で、作者を証明しません。\n"
-        L"追加しただけでは実行しません。使うときは一覧で有効にします。\n\n追加しますか？";
+        L"追加しただけでは実行しません。使うときは一覧で有効にします。\n\n"+
+        (package.change==PluginChange::update?L"更新しますか？":L"追加しますか？");
 }
 
 bool installPluginPackage(const PluginPackage& package,const fs::path& profile,std::wstring& error,
-    const PluginFault& fault) {
+    const PluginFault& fault,std::stop_token stop) {
     const auto unpacked=package.work/L"new",previous=package.work/L"previous";
     if(package.target.empty()||!present(unpacked)){
         error=L"導入するパッケージが開かれていません。";
@@ -273,12 +286,13 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
     std::error_code status;
     fs::create_directories(package.target.parent_path(),status);
     const bool replacing=present(package.target);
-    if(replacing&&!move(package.target,previous)){
+    if(replacing&&!moveWhenFree(package.target,previous,stop)){
         error=inUse;
         return false;
     }
     const auto putBack=[&]{
-        if(replacing&&!move(previous,package.target))error+=L" 元のファイルは次の場所にあります: "+previous.wstring();
+        if(replacing&&!moveWhenFree(previous,package.target))
+            error+=L" 元のファイルは次の場所にあります: "+previous.wstring();
         return false;
     };
     // Before the new files arrive: whatever happens next, they never run on an old approval.
@@ -289,7 +303,7 @@ bool installPluginPackage(const PluginPackage& package,const fs::path& profile,s
     bool moved=false;
     try{
         if(fault)fault("swap");
-        moved=move(unpacked,package.target);
+        moved=moveWhenFree(unpacked,package.target,stop);
     }catch(const std::exception&){}
     if(!moved){
         error=L"新しいファイルを置けませんでした。";
@@ -322,7 +336,7 @@ std::vector<std::wstring> restorePluginPackages(const fs::path& plugins,const fs
 }
 
 bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::path& profile,
-    std::wstring_view id,std::wstring& error) {
+    std::wstring_view id,std::wstring& error,std::stop_token stop) {
     const auto installed=installedAs(plugins,id);
     if(installed.size()!=1){
         error=installed.empty()?L"このプラグインは導入されていません。":
@@ -336,14 +350,15 @@ bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::p
     }
     // Moved out first, so that a plugin is never left half removed where it would be found.
     const auto work=newWorkFolder(staging);
-    if(work.empty()||!move(folder,work/L"removed")){
+    if(work.empty()||!moveWhenFree(folder,work/L"removed",stop)){
         removeAll(work);
         error=inUse;
         return false;
     }
     if(!revokePluginApproval(profile,id)){
         error=L"実行許可を取り消せないため、削除を中止しました。";
-        if(!move(work/L"removed",folder))error+=L" ファイルは次の場所にあります: "+(work/L"removed").wstring();
+        if(!moveWhenFree(work/L"removed",folder))
+            error+=L" ファイルは次の場所にあります: "+(work/L"removed").wstring();
         else removeAll(work);
         return false;
     }

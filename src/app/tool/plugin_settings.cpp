@@ -147,11 +147,17 @@ void App::pluginsChanged() {
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
-    if(states&&pluginEditId.empty()&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
+    // come by themselves: not under words that are typed or composed in its filter.
+    if(states&&pluginEditId.empty()&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
+        pluginPageStale=true;
+        refreshPluginPage();
+    }
 }
 
 void App::updatePluginUsage() {
-    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
+    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing&&
+        !gallery.shown;
     if(!shown||!plugins||!settingsBody.window){
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);
@@ -204,6 +210,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
+    if(handlePluginGallery(id))return true;
     if(id==pluginAdd){
         addPluginPackage();
         return true;
@@ -211,6 +218,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginFilterApply){
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
             pluginFilter=windowText(control);
+        pluginFilterDraft.reset();
         buildTool();
         return true;
     }
