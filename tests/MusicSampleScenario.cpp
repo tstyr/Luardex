@@ -285,6 +285,13 @@ void checkTimeline() {
     Timeline unread;
     halt(unread, start);
     require(unread.takenAt == SteadyClock::time_point{}, "nothing is made of what was never read");
+    // Another track whose position cannot be read: the track before it was playing, and nothing may stay counting.
+    Timeline next = going;
+    next.takenAt = {};
+    halt(next, start + 62s);
+    require(!next.playing && next.takenAt == SteadyClock::time_point{},
+        "another track that cannot be read is not left playing");
+    require(!next.known, "nor shown with the position and length of the track before it");
 
     // A seek is for the track it was made on: it is dropped when the range is another one by the time it is due.
     const Reported then = report(10000, 60000, true, utc), later = report(30000, 60000, false, utc + 20000);
@@ -660,6 +667,8 @@ void checkViews() {
                     for (const auto* image : parts(drawn, dx::ViewType::image))
                         require(image->box.right <= width, "the art is within the widget");
                     require((count(drawn, dx::ViewType::slider) == 1) == layout.seek, "a slider where one was planned");
+                    for (const auto* bar : parts(drawn, dx::ViewType::slider))
+                        require(!bar->node->valueShown, "the label says the time, so no seconds beside it");
                     require(!layout.seek || canSeek(playing), "and only where the player takes a position");
                     require((layout.shape != Layout::Shape::compact) || (!drawn.shown.position && !drawn.shown.lines),
                         "a small widget shows nothing that moves");

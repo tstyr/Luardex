@@ -73,6 +73,7 @@ struct PluginStatus {
     ULONGLONG restartAt{};
     DWORD restartDelayMs{};
     bool restartLimited{}; // Failed for good: it was started again as often as one window allows.
+    PluginHold hold{};     // Why it was not started, where code does not tell it.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -103,6 +104,9 @@ public:
     PluginManager& operator=(const PluginManager&)=delete;
 
     void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
+    // Config::pluginStops: what is not sent, whatever a plugin declares. At start-up it goes before setEnabled, so
+    // that a plugin is never told anything on the way up.
+    void setStops(std::vector<std::wstring> stops);
     void setTheme(PluginTheme theme);
     // The media now playing, for running plugins that declare events:media. Only the newest is kept.
     void setMedia(PluginMedia media);
@@ -143,7 +147,9 @@ public:
     // and only the newest waiting text of a field that is being typed in.
     uint64_t panelInput(const std::wstring& id,PluginPanelInput input);
     // The widgets on screen now, at most pluginWidgetsShown; pass none of those that are covered or the
-    // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used.
+    // session cannot show. Each is drawn after the plugin asks, at most once a second unless it was just used. One
+    // that shows the art of the track may, when setMedia names another one, be drawn up to two turns ahead, which it
+    // gives back afterwards at one and a half times the usual spacing (widgetDue).
     void setWidgets(std::vector<PluginWidgetRequest> widgets);
     // As panelInput, for a part of a shown widget. The number reaches PluginWidgetState::inputs.
     uint64_t widgetInput(const std::wstring& id,const std::wstring& widget,PluginPanelInput input);
@@ -200,8 +206,12 @@ private:
     struct PanelRequest { std::wstring plugin,panel; uint64_t sequence; };
     struct PanelInput { uint64_t sequence; PluginPanelInput input; };
     struct WidgetInput { uint64_t sequence; std::wstring plugin,widget; PluginPanelInput input; };
+    struct LeftInput { std::wstring plugin,panel; PluginPanelInput input; };
     std::optional<PanelRequest> panel_;
     std::vector<PanelInput> inputs_; // For panel_, oldest first.
+    // Texts that still waited when their panel was left. They are sent before its plugin is told so.
+    std::vector<LeftInput> leftInputs_;
+    void leavePanel(); // With mutex_ held, before panel_ changes.
     uint64_t sequence_{};
     bool panelDirty_{}; // Something about the panel, the widgets or the quick actions changed.
     std::vector<PluginWidgetRequest> widgets_;
@@ -210,6 +220,7 @@ private:
     struct LeftWidget { std::wstring plugin,widget; uint64_t generation; std::shared_ptr<const ViewNode> view; };
     std::vector<LeftWidget> leftWidgets_;
     bool widgetSaving_{};
+    uint64_t tracks_{}; // Changes of the track, counted while widgets are shown.
     std::wstring searchQuery_;
     uint64_t searchGeneration_{};
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
@@ -232,6 +243,11 @@ private:
     bool actionQueued(const std::wstring& plugin) const; // With mutex_ held.
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
+    std::vector<std::wstring> stops_;
+    // By plugin, the search that was there when its launcher:query was last found stopped.
+    std::map<std::wstring,uint64_t> queryStopped_;
+    // By pluginStopKey, how often it has been allowed again.
+    std::map<std::wstring,uint64_t> allowedAgain_;
     std::atomic<bool> quit_{};
     std::thread worker_;
 };

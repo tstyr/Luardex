@@ -9,7 +9,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <stdexcept>
+#include <thread>
 
 #define CHECK(condition) check((condition),#condition,__LINE__)
 
@@ -131,6 +134,7 @@ void checkPackInstallUpdate(const fs::path& work) {
             std::wstring_view(L"新しく追加します。"),std::wstring_view(L"作者を証明しません")})
             CHECK(asked.find(part)!=std::wstring::npos);
         CHECK(asked.find(L"実行許可は取り消し")==std::wstring::npos);
+        CHECK(asked.ends_with(L"\n\n追加しますか？"));
         CHECK(installPluginPackage(package,at.profile,error));
     }
     auto current=installed(at);
@@ -147,6 +151,7 @@ void checkPackInstallUpdate(const fs::path& work) {
     {
         const auto package=open(at,second);
         CHECK(package.change==PluginChange::update&&package.installedVersion==L"1.0.0");
+        CHECK(describePluginPackage(package).ends_with(L"\n\n更新しますか？"));
         CHECK(installPluginPackage(package,at.profile,error));
     }
     current=installed(at);
@@ -165,6 +170,19 @@ void checkPackInstallUpdate(const fs::path& work) {
             !=std::wstring::npos);
         discardPluginPackage(older);
     }
+    // These spellings are valid in plugin.json. Compare the numbers the way the registry does.
+    {
+        const auto newer=open(at,packed(source(at.root,"01.0.2","three")));
+        CHECK(newer.change==PluginChange::update);
+        discardPluginPackage(newer);
+        const auto same=open(at,packed(source(at.root,"1.0.000001","three")));
+        CHECK(same.change==PluginChange::reinstall);
+        discardPluginPackage(same);
+        const auto older=open(at,packed(source(at.root,"0.999999.0","three")));
+        CHECK(older.change==PluginChange::downgrade);
+        discardPluginPackage(older);
+    }
+
     CHECK(entries(at.staging)==0);
 
     CHECK(approvePlugin(at.profile,current,std::wstring(64,L'b')));
@@ -232,6 +250,25 @@ void checkBroken(const fs::path& work) {
     std::wstring error;
     CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
     CHECK(entries(at.plugins)==0);
+}
+
+// No manifest is given for an id that two folders claim or whose plugin.json cannot be read, so that a saved place
+// of its widget says the plugin is not found.
+void checkNoManifest(const fs::path& work) {
+    const auto at=fresh(work,L"no-manifest");
+    const auto add=[&](const wchar_t* folder){
+        put(at.plugins/folder/L"plugin.json",manifest(sampleId,"1.0.0"));
+        put(at.plugins/folder/L"plugin.exe","program");
+    };
+    const auto gone=[&]{ return pluginNotFound(discoverPlugins(at.plugins),L"test.package.sample"); };
+    add(L"first");
+    CHECK(!gone());
+    add(L"second");
+    CHECK(gone());
+    fs::remove_all(at.plugins/L"second");
+    CHECK(!gone());
+    put(at.plugins/L"first"/L"plugin.json","{");
+    CHECK(gone());
 }
 
 void checkWhereItGoes(const fs::path& work) {
@@ -392,6 +429,69 @@ void checkUndeletable(const fs::path& work) {
     discardPluginPackage(open(at,packed(source(at.root,"2.0.0","two"))));
     CHECK(!fs::exists(package.work));
 }
+// Another reader has a file of the folder open for a moment, as the settings page that reads every plugin.json or
+// a virus scanner does: opened here, and let go of by another thread a little later.
+struct Briefly {
+    std::thread release;
+    explicit Briefly(const fs::path& file) {
+        const auto handle=keepOpen(file);
+        release=std::thread([handle]{Sleep(200);CloseHandle(handle);});
+    }
+    ~Briefly() { release.join(); }
+};
+void checkBrieflyHeld(const fs::path& work) {
+    const auto at=fresh(work,L"briefly-held");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto folder=at.plugins/L"test.package.sample";
+    std::wstring error;
+    { // The old folder is moved aside.
+        const auto package=open(at,packed(source(at.root,"2.0.0","two")));
+        const Briefly read(folder/L"plugin.json");
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    CHECK(installed(at).version==L"2.0.0");
+    { // The old folder is put back after a failure.
+        const auto package=open(at,packed(source(at.root,"3.0.0","three")));
+        std::optional<Briefly> read;
+        CHECK(!installPluginPackage(package,at.profile,error,[&](const char*){
+            read.emplace(package.work/L"previous"/L"plugin.json");
+            throw std::runtime_error("injected");
+        }));
+        CHECK(installed(at).version==L"2.0.0"&&error.find(package.work.wstring())==std::wstring::npos);
+        discardPluginPackage(package);
+    }
+    { // Removal.
+        const Briefly read(folder/L"plugin.json");
+        CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+    }
+    CHECK(!fs::exists(folder)&&entries(at.staging)==0);
+}
+// Not let go of: nothing is replaced or removed, and what the user turned on stays so.
+void checkStaysHeld(const fs::path& work) {
+    const auto at=fresh(work,L"stays-held");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto folder=at.plugins/L"test.package.sample";
+    const auto approved=installed(at);
+    CHECK(approvePlugin(at.profile,approved,std::wstring(64,L'a')));
+    const auto package=open(at,packed(source(at.root,"2.0.0","two")));
+    const auto handle=keepOpen(folder/L"plugin.json");
+    std::wstring replaced,removed;
+    CHECK(!installPluginPackage(package,at.profile,replaced)&&replaced.find(L"使用中")!=std::wstring::npos);
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",removed)&&
+        removed.find(L"使用中")!=std::wstring::npos);
+    // Asked to stop, it does not wait for the file: waiting for both would take well over this.
+    std::stop_source stopped;
+    stopped.request_stop();
+    const auto before=GetTickCount64();
+    CHECK(!installPluginPackage(package,at.profile,replaced,{},stopped.get_token()));
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",removed,stopped.get_token()));
+    CHECK(GetTickCount64()-before<900);
+    CloseHandle(handle);
+    CHECK(installed(at).version==L"1.0.0"&&get(folder/L"lib"/L"helper.dll")=="one");
+    CHECK(pluginApproved(at.profile,approved,std::wstring(64,L'a')));
+    discardPluginPackage(package);
+    CHECK(entries(at.staging)==0);
+}
 // Asked to stop, it leaves nothing behind.
 void checkStopped(const fs::path& work) {
     const auto at=fresh(work,L"stopped");
@@ -410,6 +510,14 @@ template<class Condition> bool soon(Condition condition) {
     }
     return true;
 }
+// Stands for what a piece of work holds: says when it is let go.
+struct Freight {
+    explicit Freight(std::function<void()> done):gone(std::move(done)){}
+    Freight(const Freight&)=delete;
+    Freight& operator=(const Freight&)=delete;
+    ~Freight(){gone();}
+    std::function<void()> gone;
+};
 void checkWork() {
     constexpr UINT ready=WM_APP+1;
     const HWND owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
@@ -422,7 +530,7 @@ void checkWork() {
     std::atomic<DWORD> worked{},dropped{};
     int answers=0,failures=0;
     {
-        std::shared_ptr<int> files(new int{},[&](int* each){dropped=GetCurrentThreadId();delete each;});
+        auto files=std::make_shared<Freight>([&]{dropped=GetCurrentThreadId();});
         CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
             worked=GetCurrentThreadId();
             WaitForSingleObject(go.get(),INFINITE);
@@ -435,6 +543,7 @@ void checkWork() {
     MSG message{};
     CHECK(soon([&]{return PeekMessageW(&message,owner,ready,ready,PM_REMOVE)!=FALSE;}));
     CHECK(work.busy()&&work.answered()&&answers==0);
+    work.stop(); // The page can be left while an answer waits: it is still here, to be released by its taker.
     const auto answer=work.take();
     CHECK(answer&&!work.busy()&&!work.answered());
     answer();
@@ -455,7 +564,7 @@ void checkWork() {
     ResetEvent(go.get());
     std::atomic_bool gone{};
     {
-        std::shared_ptr<int> files(new int{},[&](int* each){delete each;gone=true;});
+        auto files=std::make_shared<Freight>([&]{gone=true;});
         CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
             WaitForSingleObject(go.get(),INFINITE);
             return [&]{++answers;};
@@ -479,12 +588,15 @@ int wmain(int argc,wchar_t** argv) {
     checkPackInstallUpdate(work);
     checkFailuresKeepTheOldOne(work);
     checkBroken(work);
+    checkNoManifest(work);
     checkWhereItGoes(work);
     checkRefusals(work);
     checkUndeletable(work);
     checkHostileId(work);
     checkPacking(work);
     checkLeftovers(work);
+    checkBrieflyHeld(work);
+    checkStaysHeld(work);
     checkInterrupted(work);
     checkStopped(work);
     checkWork();

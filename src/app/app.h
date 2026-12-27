@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/lifetime.h"
+#include "app/settings_save.h"
 #include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
@@ -14,6 +15,7 @@
 #include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
+#include "plugins/plugin_gallery.h"
 #include "core/common.h"
 #include "desktop/video_losses.h"
 #include "desktop/wallpaper.h"
@@ -217,7 +219,7 @@ public:
     std::wstring healthToken;
     StartPriority* startPriority{}; // Of wWinMain, which outlives this: raised until startedDue.
     bool settingsDamaged{};
-    Config::Unread settingsUnread; // From the start; see Config::save().
+    SettingsSave settingsSave;
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
@@ -393,15 +395,23 @@ private:
     std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
+    std::vector<bool> pluginRowListed; // Beside pluginRows: a folder gave the manifest when the page was made.
     std::wstring pluginEditId;
+    std::wstring pluginDetailId;                     // The listed plugin whose information and preview are open.
+    std::vector<std::wstring> pluginPermissionRows;  // Its permissions, in the order of their toggles.
+    std::optional<ViewNode> pluginSample;            // Its preview, once read.
+    HWND pluginSampleWindow{};                       // Where that is drawn. It takes no input.
     std::wstring pluginEditWidget; // Empty while editing the settings of the plugin itself.
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
     std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // What stands in its box once something was typed there: it need not be applied yet, and the page can be built
+    // again, as after a question, before it is.
+    std::optional<std::wstring> pluginFilterDraft;
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();
-    void askForPackage(std::shared_ptr<PluginPackage> package);
+    void askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before={});
     void removePlugin(const std::wstring& id);
     PluginPackageWork packageWork;
     std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
@@ -411,8 +421,29 @@ private:
     std::wstring packageNote() const;
     void packageWorkAnswered();
     bool packageWorkBusy(); // Tells the user, too.
+    // The list of published plugins on the plugin page (app/tool/plugin_gallery_page.cpp). galleryWork reads the
+    // list and the sizes; a listed plugin is fetched on packageWork and then confirmed like a picked file.
+    PluginPackageWork galleryWork;
+    PluginGalleryState gallery;
+    bool galleryAvailable() const; // Not in safe mode or a review run.
+    bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
+    void clearPackageLines(); // Takes the rows about a fetch or a change of files out, without a rebuild.
+    void requestGalleryList(PluginGalleryFetch::List list);
+    void startGalleryList();
+    void galleryWorkAnswered();
+    void leaveGallery(); // Stops what is being fetched and forgets what was shown.
+    PluginInstalledMap installedPlugins() const;
+    PluginInstalledMap installedPlugins(const std::vector<PluginManifestResult>& found) const;
+    void keepPluginFocus(int fallback); // After a rebuild that took the pressed button away.
+    std::wstring pluginSizeLine(const std::wstring& id) const;
+    void showPluginSizes(); // Without building the page again.
+    std::wstring listedVersion(const std::wstring& id) const;
+    void getListedPlugin(const std::wstring& id,const std::wstring& version);
+    bool handlePluginGallery(int id);
     void pluginFilesChanged();
     void refreshPluginPage();
+    void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
+    void showGalleryNotice(); // Only what the page says about the list.
     bool pluginPageStale{}; // The plugin page still lists the files from before.
     bool settingsOpen() const; // On screen and not leaving it.
     void closePluginEditor(const std::wstring& id);
@@ -454,6 +485,7 @@ private:
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
         RECT placedWork{};                     // That display's work area then, which its place is counted from.
         PluginWidgetRequest request;           // What the plugin is asked for while the widget can be seen.
+        bool undeclared{};                     // Placed while no declaration of it could be read.
         bool hidden{};                         // It cannot be: nothing is asked for.
         HWND coveredBy{};                      // While hidden: the window that is why; null for the desktop as a whole.
         HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.
@@ -591,6 +623,12 @@ private:
     void drawFieldHint(HDC dc,std::wstring_view hint,RECT area,COLORREF ink,COLORREF face) const;
     static LRESULT CALLBACK fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     void drawViewRow(HDC dc,const ViewNode& node,size_t index,RECT area,COLORREF back,bool chosen,bool focused) const;
+    // Every part of a laid out view from origin on, as on the desktop. pressed and hover: ids of parts.
+    void drawViewLayout(HDC dc,const ViewLayout& layout,POINT origin,std::wstring_view pressed={},
+        std::wstring_view hover={});
+    void paintPluginSample(HDC dc,const RECT& client);
+    int pluginSampleHeight(int width);
+    static LRESULT CALLBACK pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     // What each plugin button shows. The buttons are created once a plugin has something to show.
     struct PluginSlot {
         std::wstring plugin; // Empty: unused.
@@ -799,7 +837,6 @@ private:
     int hideFailures{},videoRetries{};
     VideoLosses videoLosses;
     void videoClosed();
-    int saveFailures{}; // Of the settings, since the last success. Bounds the retries.
     bool sessionEnding{};
     // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
     RECT desktopArea{};
@@ -1105,7 +1142,7 @@ private:
     ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
     PowerSaving powerSaving; // The battery saver or the energy saver of Windows.
-    bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
+    bool history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
     HANDLE updater{};
@@ -1201,7 +1238,7 @@ private:
     void init();
     void endStartPriority();
     void shutdown();
-    void saveDirtyConfig();
+    void settingsChanged();
     void display();
     void material();
     void reserve();
@@ -1544,6 +1581,7 @@ private:
     PluginViewPane pluginPane;
     void openPluginPanel(int slot);
     void closePluginPanel();
+    void tellPluginPanelTyping(); // The last of what was typed there, before the plugin hears that it is gone.
     void updatePluginPanel();
     void invalidatePluginButtons();
     RECT pluginPanelAnchor() const;
@@ -1570,6 +1608,9 @@ private:
     // Hands what the user did in a pane to its owner, after the text of a live field that still waits. The owner may
     // show a new view, so this comes last.
     void sendViewEvent(PluginViewPane& pane,ViewEvent event);
+    void beginFieldComposition(HWND edit); // An input method begins to write into a field of a plugin's view.
+    // What a live field of the view still holds back, taken as the view goes away. Empty when nothing is to be told.
+    std::optional<ViewEvent> leaveViewTyping(PluginViewPane& pane);
     static std::wstring typedField(const PluginViewPane& pane); // The field that has the keyboard, by its id.
     bool createViewPane(PluginViewPane& pane,HWND parent,const RECT& area);
     void showView(PluginViewPane& pane,ViewNode root);

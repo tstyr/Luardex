@@ -17,8 +17,9 @@ std::vector<std::wstring> recommendedFaces() {
 
 void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
-    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField?pluginFilterEdit:nullptr;
+    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
+    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginFilterDraft=windowText(pluginFilterEdit);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
@@ -80,7 +81,7 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherAllSetting)cfg.launcherAll=!cfg.launcherAll;
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         return;
     }
@@ -94,7 +95,7 @@ void App::settingsCommand(int id,int event) {
     if(page==debugPage&&id==debugAppearanceSetting){showDebugAppearance();return;}
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         layoutDockIndicator();
         return;
@@ -200,11 +201,14 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         // Safe mode never autosaves, so an explicit replacement (docs/recovery.md) is written here.
         const bool write=safe&&!exercise&&reviewAssets.empty();
         const auto file=dataPath()/L"settings.json";
-        // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode).
+        // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode). What the user
+        // stopped handing to plugins survives both.
+        keepPluginStops(cfg,next);
         if(id==4)keepPluginChoice(cfg,next);
         if(write){
             const auto saved=Config::stored(file);
             keepSavedHistory(saved,next);
+            keepPluginStops(saved,next);
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
@@ -323,6 +327,14 @@ void App::selectSettingChoice(int optionIndex) {
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
+    case galleryCategoryChoice:{ // Not part of settings.json either.
+        const auto categories=pluginRegistryCategories();
+        gallery.category=value.value>0&&static_cast<size_t>(value.value)<=categories.size()?
+            std::wstring(categories[static_cast<size_t>(value.value)-1]):std::wstring{};
+        gallery.page=0;
+        rebuildPluginPage();
+        return;
+    }
     default:return;
     }
     SettingsChange change;
@@ -556,7 +568,7 @@ void App::animateSegments() {
 void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(id==63||change.effects.clocks)updateCalendarClocks();
     if(change.effects.plugins)syncPlugins(); // Before the page is rebuilt below.
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
     sendPluginWeather(); // Also when the weather was just turned off.

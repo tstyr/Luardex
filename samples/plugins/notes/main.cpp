@@ -4,9 +4,13 @@
 
 int main() {
     const kept::Apartment apartment; // For the flush() after run().
-    notes::Notes memo(kept::dataFolder(kept::programPath(), L"io.github.luardex.notes"));
+    notes::Notes memo({}); // Its folder is set below, before anything asks for a drawing.
 
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        memo.keepIn(kept::place(host.dataFolder, kept::programPath(), L"io.github.luardex.notes",
+            {L"note.json", L"note2.json"}));
+    };
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
         items.panelButton(L"open", L"メモ", L"notes");

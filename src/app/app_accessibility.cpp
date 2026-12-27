@@ -28,10 +28,14 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(tile!=galleryButtons.end())
             return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
         // "開く" and "100%" say little without the text in front of them.
-        for(const auto& row:settingsRows)
-            if(row.controls.size()==2&&row.controls[1]==control&&
-                (GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
+        for(const auto& row:settingsRows){
+            // Among the plugins, one name may stand in front of two buttons.
+            const bool behindName=row.controls.size()==2?row.controls[1]==control
+                :page==pluginsPage&&row.columns==SettingsColumns::named&&row.controls.size()>2&&
+                    std::find(row.controls.begin()+1,row.controls.end(),control)!=row.controls.end();
+            if(behindName&&(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
                 return {windowText(row.controls[0])+L"、"+windowText(control)};
+        }
         return {};
     }
     // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.
@@ -65,6 +69,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     else if(window==listPane.window)paintList(memory);
     else if(window==mixerPane.window)paintMixer(memory);
     else if(window==noticePane.window)paintNotices(memory);
+    else if(window==pluginSampleWindow)paintPluginSample(memory,area);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -130,7 +135,8 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
             [this](HWND,int position){scrollNotices(position);}});
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
-    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window)readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
+    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window||
+        (window&&window==pluginSampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }
 } // namespace dx

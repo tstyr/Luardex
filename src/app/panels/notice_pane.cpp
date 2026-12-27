@@ -434,8 +434,7 @@ bool App::toggleQuiet(const Notice& notice) {
         if(cfg.quietNotices.size()>=quietNoticeLimit)return false;
         cfg.quietNotices.push_back(entry);
     }
-    dirtyConfig=true;
-    SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     if(tool&&toolType==Tool::settings&&page==7)buildTool();
     return true;
 }

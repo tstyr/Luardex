@@ -139,7 +139,7 @@ void App::finishWidgetArrange(bool keep) {
                 placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
                 placed.width=draft.width;placed.height=draft.height;
             }
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
     }
     widgetDraft.clear();
     for(const auto& widget:deskWidgets){

@@ -15,7 +15,7 @@ cmake --install build --config Release --prefix "$PWD/dist"
 
 自分のプラグインでは `plugin.json` の ID、表示名、版を決めてください。通常の smoke はボタン操作を省略できます。例のテストは `greet` が invalidate を送り、表示を更新するところまで確認します。
 
-`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `& $tool smoke --plugin-dir "$PWD/dist" --show` を実行します。別のプラグインを作るときは `& $tool new --template cpp-topbar --id <ID> --out <フォルダー>` を使います。ID、表示名、プログラム名が入れ替わります。
+`ctest` は、このプラグインを起動して一通り描かせ、続けて [`test.json`](test.json) の操作と期待を確かめます。描いた内容を見るには `& $tool smoke --plugin-dir "$PWD/dist" --show` を実行します。別のプラグインを作るときは `& $tool new --template cpp-topbar --id <ID> --out <フォルダー>` を使います。ID、表示名、プログラム名が入れ替わります。`plugin.json` の `preview` は、設定の「詳しく」に出す見本です。自分のプラグインの内容に直してください。
 
 ## 開発プロファイルに導入
 

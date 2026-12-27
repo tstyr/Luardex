@@ -226,6 +226,7 @@ void App::closeTool() {
     endGridFade();
     if(toolType==Tool::settings){
         closeSettingChoices();
+        leaveGallery(); // Now, not once the window has faded out.
         if(!IsWindowVisible(tool)||!settingsMotion()||exiting){DestroyWindow(tool);return;}
         toolAlphaFrom=toolAlpha(); // A window that is still arriving leaves from where it is.
         toolClosing=true;toolStart=ticks();

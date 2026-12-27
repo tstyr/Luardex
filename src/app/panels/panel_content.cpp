@@ -367,7 +367,7 @@ void App::panelCommand(int id,int event) {
         return;
     }
     if(id>=1&&id<=3&&services)services->transport(id==1?2:id==2?1:3);
-    if(id==4&&services){cfg.notificationAccess=true;services->requestNotifications();dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
+    if(id==4&&services){cfg.notificationAccess=true;services->requestNotifications();settingsChanged();}
     if(id==5)launchTarget(L"ms-settings:notifications");
     if(id==18)launchTarget(L"ms-settings:privacy-notifications");
     if((id==noticeNow||id==noticePast)&&buttonPressed(event)&&history!=(id==noticePast)){

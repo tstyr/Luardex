@@ -2,6 +2,8 @@
 
 必要なものは Visual Studio 2022（または Build Tools）の C++ x64、Windows SDK、CMake と、展開した SDK です。SDK の `sdk` フォルダーには `cpp`、`cmake`、`schemas`、`templates`、`samples` が、`bin` フォルダーには CLI があります。
 
+作り終えたら、[プラグインを配る](#プラグインを配る)で、今できる配り方と、公開の一覧の状況を確かめます。
+
 ## SDK を手に入れる
 
 GitHub の Releases にあるのは本体とソースで、SDK の zip はまだ添付していません。次のどちらかで用意します。
@@ -87,6 +89,10 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 
 `pack` と `inspect` はプラグインを実行せず、配布用の 1 ファイルを作成・確認します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) を参照してください。
 
+`smoke` と `test` は、プラグインに実行ごとの一時フォルダーを保存先（`dataFolder`）として渡し、終わると消します。実際のプロファイルは使いません。残して中を見る場合や、前の実行の内容を読ませる場合は、`--data-dir FOLDER` を付けます。
+
+`plugin.json` の名前と説明には、[使える記号の規則](plugins.md#名前と説明に使える記号)があります。使えない記号があると、`validate`、`smoke`、`test`、`pack`、`inspect` は終了コード 3 で項目と記号を示します。`new` は、`--name` にそうした記号があるか見える文字がないと、何も作らず終了コード 3 で理由を英語で示します（項目と記号は示しません）。`preview` の中の文字と、動作中にプラグインが送る文字は対象外です。
+
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
@@ -152,6 +158,26 @@ widget ok Widget "counter" drawn with 6 parts.
 ```cpp
 plugin.connected = [&](const luardex::Host& host) { themed = host.has(L"theme"); };
 ```
+
+### データの保存先
+
+保存する内容は、`host.dataFolder` のフォルダーに置きます。本体のプロファイルの下の、そのプラグインだけの場所で、更新や削除では消えません。実行ファイルの場所から組み立てないでください。
+
+```cpp
+std::filesystem::path data;
+plugin.connected = [&](const luardex::Host& host) { data = host.dataFolder; };
+// 書くとき
+if (!data.empty()) {
+    std::error_code error;
+    std::filesystem::create_directories(data, error); // 本体は作りません。
+    // ...
+}
+```
+
+- `data-folder` のない本体と、フォルダーがリンクになっている場合は空です。空のときに保存しないか、別の場所を使うかはプラグインで決めます。必ず必要なら、manifest の `requires` に `data-folder` を書きます。
+- `connected` の中で例外を投げると、起動に失敗します。`std::filesystem` は `std::error_code` を受ける形を使ってください。
+- 一時ファイルに書いてから置き換えると、途中で終了しても前の内容が残ります。短い例はウィジェット雛形のカウンター（[`main.cpp`](../sdk/templates/cpp-widgets/main.cpp)）、項目の多い例は公式サンプル `notes` の `store.h` です。
+- パスには利用者名が入るので、`log()` に書かないでください。通信上の決まりは [プロトコル](plugin-protocol.md#データの保存先) を参照してください。
 
 ### 設定とイベントを受け取る
 
@@ -358,9 +384,32 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 };
 ```
 
+### 見本（preview）
+
+`plugin.json` の `preview` に、表示の例を書けます。設定の「詳しく」に、プログラムを起動せずに描きます。部品は[ビュー](plugin-protocol.md#ビュー)と同じで、押しても何も起きません。実際の値と取り違えないように、例だと分かる内容にしてください。個人の情報は書かないでください。4 つの雛形の `plugin.json` に例があります。`new` で作ったら、自分のプラグインの内容に直してください。
+
+```json
+"preview": {"view": {"type": "column", "children": [
+  {"type": "label", "text": "例"},
+  {"type": "number", "value": 25, "unit": "分"},
+  {"type": "button", "id": "start", "label": "開始"}
+]}}
+```
+
+上限は JSON で 4096 文字、部品 24 個です。見本は幅 360 DIP までで、ウィジェットと違って高さに合わせて全体を描きます（一覧はウィジェットと同じく 6 行までで、見本では残りを「ほか N 行」と示します）。高さが 4000 DIP を超える分は切り、「続きは表示していません」と示します。`image` は使えません。`LuardexPluginTool validate` が確かめ、誤りがあれば終了コード 3 で理由を示します。本体は、誤った見本を出さないだけで、プラグインは動かせます。
+
 ### 公式サンプル
 
 時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub の 13 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+
+## プラグインを配る
+
+今できる配り方は、ファイルを渡すことです。
+
+1. `LuardexPluginTool pack` で、1 つの `.luardex-plugin` ファイルにします。`inspect` は `id`、版、宣言、ファイルの SHA-256 を表示します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) にあります。
+2. そのファイルを渡します（自分のリポジトリの GitHub Releases に添付するなど）。受け取った人は、設定の「プラグイン」の「追加」でファイルを選びます。追加しただけでは動かず、確認して有効にしてから動きます。SHA-256 も一緒に示すと、受け取った人がファイルを確かめられます。
+
+**公開の一覧から探して導入することは、まだできません。** 一覧の公開先（GitHub Pages）は未公開で、一覧に署名する本番の鍵もまだありません。一覧の形式と登録の手順は、リポジトリの [プラグインの一覧](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#一覧に載せる作者) にありますが、今は登録しても利用者の画面には出ません。状況は同じ文書の[今の状態](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#今の状態)で確かめてください。
 
 ## 配布物
 

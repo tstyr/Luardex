@@ -1,11 +1,17 @@
 // The view a plugin describes: what the host accepts and refuses, what the SDK builds, and where parts go.
 #include "../sdk/cpp/luardex_view.h"
+#include "app/tool/settings_layout.h"
 #include "plugins/plugin_typing.h"
+#include "plugins/plugin_reason.h"
+#include "plugins/plugin_state_text.h"
 #include "plugins/plugin_view.h"
+#include "plugins/widget_idle.h"
 #include "plugins/widget_place.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <string>
 
 using namespace dx;
@@ -343,6 +349,40 @@ void checkLiveTyping() {
     live.drop();
     require(!live.take(), "text taken back is not sent");
 
+    // A view that goes away tells what still waits, but nothing that an input method is still composing.
+    require(!live.leave(false) && !live.leave(true), "nothing waits as the view goes");
+    live.typed(L"a", L"sent");
+    auto left = live.leave(false);
+    require(left && left->text == L"sent" && !left->committed && !live.leave(false), "what waits goes once");
+    live.typed(L"a", L"done");
+    live.composes();
+    live.typed(L"a", L"donek");
+    left = live.leave(true);
+    require(left && left->text == L"done" && !live.take(), "only what was confirmed before the composition");
+    live.composes();
+    live.typed(L"a", L"k");
+    require(!live.leave(true) && !live.take(), "nothing when all there is, is being composed");
+    live.typed(L"a", L"done");
+    live.composes();
+    live.typed(L"a", L"donek");
+    require(live.leave(false)->text == L"donek", "all of it once the composition is over");
+    live.typed(L"a", L"one");
+    live.composes();
+    const auto first = live.typed(L"b", L"k");
+    require(first && first->text == L"one" && !live.leave(true), "what one field confirmed is not given for another");
+    // What is kept of a composition goes with what is sent or dropped: it is not told later.
+    const auto keptAfter = [&](auto sendOrDrop) {
+        live.typed(L"a", L"old");
+        live.composes();
+        sendOrDrop();
+        const bool held = live.holdsText();
+        live.typed(L"a", L"k");
+        return live.leave(true).has_value() || held;
+    };
+    require(!keptAfter([&] { live.take(); }), "not after a send");
+    require(!keptAfter([&] { live.drop(); }), "not after a drop");
+    require(!keptAfter([&] { live.before({L"go"}); }), "not after another part was used");
+
     // The same order in the queue of what the process has not been sent yet.
     struct Waiting { PluginPanelInput input; bool here = true; };
     std::vector<Waiting> queue;
@@ -548,6 +588,66 @@ void checkSliderSteps() {
     require(viewSliderValue(uneven, -1) == 0 && viewSliderValue(uneven, 99) == 10, "positions outside are clamped");
 }
 
+// The number beside a slider's label can be left out; nothing else about the slider changes.
+void checkSliderValueShown() {
+    luardex::View view;
+    view.slider(L"a", L"a", 1, 0, 10).slider(L"b", L"b", 1, 0, 10, 0, false, false);
+    const std::wstring text{view.result().Stringify()};
+    const auto read = parse(text);
+    require(read && read->children.size() == 2 && read->children[0].valueShown && !read->children[1].valueShown,
+        "a slider with and without its number");
+    require(text.find(L"showValue") == text.rfind(L"showValue") && text.find(L"showValue") != std::wstring::npos,
+        "only the one without it says so");
+    const std::wstring slider = L"{\"type\":\"slider\",\"id\":\"s\",\"label\":\"l\",\"value\":1,\"min\":0,\"max\":10";
+    require(parse(column(slider + L",\"showValue\":true}"))->children[0].valueShown, "shown when asked");
+    require(!parse(column(slider + L",\"showValue\":0}")), "showValue that is not true or false");
+    const auto sizes = metrics();
+    const auto placed = layoutPluginView(*read, 200, sizes);
+    for (const size_t i : {size_t{1}, size_t{2}})
+        require(placed.parts[i].box.bottom - placed.parts[i].box.top == sizes.caption + sizes.slider, "the same height");
+}
+
+// A grid may ask for taller rows. Without the key it is laid out as before, and what follows moves down with it.
+void checkGridRowHeight() {
+    const std::vector<luardex::Cell> cells(15, {L"1"}); // Three rows of seven, the last with one cell.
+    const auto build = [&](int rowHeight) {
+        luardex::View view;
+        view.grid(7, cells, rowHeight).button(L"next", L"次");
+        return std::wstring(view.result().Stringify());
+    };
+    require(build(0).find(L"rowHeight") == std::wstring::npos, "nothing is said of usual rows");
+    const auto usual = parse(build(0)), tall = parse(build(40));
+    require(usual && tall && usual->children[0].value == 0 && tall->children[0].value == 40, "the height of a row");
+    for (const int dpi : {96, 144}) {
+        auto sizes = metrics();
+        sizes.dpi = dpi;
+        const auto low = layoutPluginView(*usual, 200, sizes), high = layoutPluginView(*tall, 200, sizes);
+        require(low.parts[1].box.bottom - low.parts[1].box.top == 3 * sizes.cell, "usual rows as before");
+        require(high.parts[1].box.bottom - high.parts[1].box.top == 3 * MulDiv(40, dpi, 96), "taller rows");
+        const RECT button = high.parts[2].box;
+        require(button.top == high.parts[1].box.bottom + sizes.gap &&
+            viewHit(high, {button.left + 1, button.top + 1}) == &high.parts[2], "what follows is under the grid");
+    }
+    for (const int wrong : {1, 25, 49}) {
+        bool thrown = false;
+        try {
+            build(wrong);
+        } catch (const std::exception&) {
+            thrown = true;
+        }
+        require(thrown, "the SDK took a row of " + std::to_string(wrong));
+    }
+    const std::wstring grid = L"{\"type\":\"grid\",\"columns\":1,\"cells\":[],\"rowHeight\":";
+    require(parse(column(grid + L"26}")) && parse(column(grid + L"48}")), "the lowest and the highest row");
+    for (const auto* wrong : {L"0", L"25", L"49", L"30.5", L"\"30\""})
+        require(!parse(column(grid + wrong + L"}")), "accepted a row of " + winrt::to_string(wrong));
+    // A preview in plugin.json is laid out the same way.
+    std::wstring error;
+    const auto filled = parsePluginPreview(build(40), error);
+    require(filled && layoutPluginView(*filled, 200, metrics()).height == 3 * 40 + metrics().gap + metrics().control,
+        "a preview with taller rows");
+}
+
 void checkDamaged() {
     const std::wstring wholes[]{std::wstring(everything().result().Stringify()), std::wstring(later().result().Stringify())};
     unsigned seed = 7;
@@ -617,9 +717,333 @@ void checkWidgetGrid() {
     size({400, 400}, {10, 10}, 120, 48);                           // Never under the smallest.
 }
 
+// The preview of a manifest: the same view, held to less, since it is drawn before the plugin has ever run.
+void checkPreview() {
+    const auto preview = [](const std::wstring& json) {
+        std::wstring error;
+        const auto view = parsePluginPreview(json, error);
+        require(view.has_value() == error.empty(), "a preview comes with no error and a refusal with one");
+        return error;
+    };
+    const std::wstring text = L"{\"type\":\"text\",\"text\":\"a\"}";
+    require(preview(column(text)).empty(), "a small preview was refused");
+    require(preview(column(repeated(text, pluginPreviewParts - 1))).empty(), "the most parts a preview may have");
+    require(preview(column(repeated(text, pluginPreviewParts))).find(L"24") != std::wstring::npos, "too many parts");
+    // Parts inside parts are counted too.
+    require(!preview(column(L"{\"type\":\"row\",\"children\":[" + repeated(text, pluginPreviewParts - 1) + L"]}")).empty(),
+        "too many parts, counted inside a row");
+    const auto padded = [&](size_t units) {
+        const auto start = column(text).substr(0, column(text).size() - 1) + L",\"note\":\"";
+        return start + std::wstring(units - start.size() - 2, L'x') + L"\"}";
+    };
+    require(padded(pluginPreviewUnits).size() == pluginPreviewUnits && preview(padded(pluginPreviewUnits)).empty(),
+        "the longest preview");
+    require(!preview(padded(pluginPreviewUnits + 1)).empty(), "a preview that is too long");
+    const std::wstring image = L"{\"type\":\"image\",\"source\":\"media.artwork\"}";
+    // A view may show this one, so it is the preview that refuses it.
+    require(preview(column(image)).find(L"cannot show an image") != std::wstring::npos, "a preview with an image");
+    require(preview(column(L"{\"type\":\"row\",\"children\":[" + image + L"]}")).find(L"cannot show an image") !=
+        std::wstring::npos, "a preview with an image inside a row");
+    require(!preview(column(L"{\"type\":\"video\"}")).empty(), "a part that no view has");
+    for (const auto* json : {L"", L"\"a text\"", L"[1]", L"null", L"{}", L"{\"view\":1}"})
+        require(!preview(json).empty(), "something that is no view was taken for a preview");
+}
+
+// The permissions page shows a preview in a box as tall as its parts (settings_pane.cpp). It is shown whole, with
+// its last part, not only as much as a small widget holds; only an absurdly tall one is cut, which the box says.
+void checkPreviewHeight() {
+    ViewMetrics sizes = metrics(); // In DIP, as the application sizes the parts.
+    sizes.gap = 8, sizes.cardPadding = 12, sizes.caption = 19, sizes.control = 34, sizes.slider = 30;
+    sizes.progress = 6, sizes.listRow = 36, sizes.cell = 26;
+    const int pad = widgetPadding, most = dx::ui::settingsFrame::sampleTallest;
+    const int inside = dx::ui::settingsFrame::sampleWidest - 2 * pad;
+    const auto whole = [&](const std::wstring& json, const char* what) {
+        std::wstring error;
+        const auto view = parsePluginPreview(json, error);
+        require(view.has_value(), std::string("preview height: a legal preview, ") + what + ": " + winrt::to_string(error));
+        const auto layout = layoutPluginView(*view, inside, sizes);
+        const int height = dx::ui::settingsSampleHeight(layout.height, pad, most);
+        require(!dx::ui::settingsSampleCut(layout.height, pad, most) && height == layout.height + 2 * pad,
+            std::string("preview height: shown whole, ") + what);
+        for (const auto& part : layout.parts)
+            require(part.box.bottom + 2 * pad <= height, std::string("preview height: every part is inside, ") + what);
+        return layout.height;
+    };
+    const std::wstring chart = L"{\"type\":\"chart\",\"height\":160,\"values\":[0,1,0.5]}";
+    const std::wstring cells = repeated(L"{\"text\":\"1\"}", 42);
+    require(whole(column(chart + L"," + chart + L",{\"type\":\"grid\",\"columns\":7,\"cells\":[" + cells + L"]}," +
+        L"{\"type\":\"button\",\"id\":\"b\",\"label\":\"b\"}"), "charts, a month and a button") > 320,
+        "preview height: taller than a widget is at first");
+    // Many rows: a grid of one column and lists in the parts that are left.
+    const auto grid = [](size_t count) {
+        return L"{\"type\":\"grid\",\"columns\":1,\"cells\":[" + repeated(L"{\"text\":\"\"}", count) + L"]}";
+    };
+    std::wstring lists;
+    for (int i = 0; i < 22; ++i)
+        lists += L",{\"type\":\"list\",\"id\":\"l" + std::to_wstring(i) + L"\",\"label\":\"l\",\"items\":[]}";
+    whole(column(grid(84) + lists), "a tall grid and many lists");
+    // Two such grids are more than the box holds.
+    std::wstring error;
+    const auto absurd = parsePluginPreview(column(grid(84) + L"," + grid(84) +
+        lists.substr(0, lists.rfind(L",{\"type\""))), error);
+    require(absurd.has_value(), "preview height: a legal preview, two tall grids: " + winrt::to_string(error));
+    const int content = layoutPluginView(*absurd, inside, sizes).height;
+    require(dx::ui::settingsSampleCut(content, pad, most) &&
+        dx::ui::settingsSampleHeight(content, pad, most) == most, "preview height: an absurd one is cut, and known to be");
+    // With the tallest rows one grid is enough to pass the limit: 82 rows are shown whole, 84 are cut.
+    const auto tallest = [&](size_t count) {
+        std::wstring error;
+        const auto view = parsePluginPreview(column(L"{\"type\":\"grid\",\"columns\":1,\"rowHeight\":48,\"cells\":[" +
+            repeated(L"{\"text\":\"\"}", count) + L"]}"), error);
+        require(view.has_value(), "preview height: a legal preview, tallest rows: " + winrt::to_string(error));
+        return layoutPluginView(*view, inside, sizes).height;
+    };
+    require(tallest(82) == 82 * 48 && !dx::ui::settingsSampleCut(tallest(82), pad, most),
+        "preview height: tallest rows within the limit");
+    require(tallest(84) == 84 * 48 && dx::ui::settingsSampleCut(tallest(84), pad, most) &&
+        dx::ui::settingsSampleHeight(tallest(84), pad, most) == most, "preview height: tallest rows past the limit");
+    // A list shows its first rows. Where rows are left out, a preview keeps a line to say how many.
+    const auto rowsOf = [&](size_t count, int more) {
+        std::wstring error;
+        const auto view = parsePluginPreview(column(L"{\"type\":\"list\",\"id\":\"l\",\"label\":\"l\",\"items\":[" +
+            rows(count) + L"]}"), error);
+        require(view.has_value(), "preview height: a legal list: " + winrt::to_string(error));
+        ViewMetrics with = sizes;
+        with.listMore = more;
+        return layoutPluginView(*view, inside, with).height;
+    };
+    require(rowsOf(8, 19) == rowsOf(8, 0) + 19 && rowsOf(8, 0) == rowsOf(6, 0), "preview height: a line for rows left out");
+    require(rowsOf(6, 19) == rowsOf(6, 0), "preview height: no such line when every row is shown");
+    static_assert(dx::ui::settingsFrame::sampleTallest * 500 / 100 * 130 / 100 < 32767,
+        "at the largest scale the box is still one a window can be");
+}
+
+// What a stopped widget says, at every size a widget can be given. The widths of the text are those of the fonts
+// taken generously: 12 and 14 to a Japanese character, and lines of 21.
+void checkWidgetNotice() {
+    const auto across = [](std::wstring_view text, int japanese, int other) {
+        int width = 0;
+        for (const wchar_t c : text) width += c >= 0x2000 ? japanese : other;
+        return width;
+    };
+    const auto wide = [&](std::wstring_view text) { return across(text, 12, 7); };
+    const int narrowest = widgetPartsRoom(120, 48).width;
+    // Whatever a plugin stopped for has a few words of its own that fit the narrowest widget.
+    for (int code = 0; code <= static_cast<int>(PluginError::capacity); ++code)
+        for (const auto hold : {PluginHold::none, PluginHold::approval, PluginHold::missing, PluginHold::changed,
+                 PluginHold::tooMany})
+            for (int flags = 0; flags < 4; ++flags) {
+                const auto brief = widgetShortReason(static_cast<PluginError>(code), hold, flags & 1, flags & 2);
+                require(!brief.empty() && brief != widgetAct && wide(brief) <= narrowest,
+                    "the few words for error " + std::to_string(code));
+            }
+
+    const std::wstring name = L"付箋メモ";
+    struct Stop {
+        bool recovering;
+        PluginError code;
+        PluginHold hold;
+        bool byUser, limited;
+        const wchar_t *reason, *brief;
+    };
+    using enum PluginError;
+    const Stop stops[]{
+        {false, manifest, PluginHold::approval, false, false, L"再承認が必要です。オフにしてからオンにしてください。",
+            L"再承認が必要"},
+        {false, manifest, PluginHold::changed, false, false,
+            L"the manifest changed; verify the plugin and enable it again", L"内容が変更"},
+        {false, manifest, PluginHold::missing, false, false, L"the plugin was not found in the plugins folder",
+            L"見つかりません"},
+        {false, capacity, PluginHold::tooMany, false, false, L"too many plugins are turned on", L"数の超過"},
+        {false, capacity, PluginHold::none, false, false, L"the plugin exceeded its input queue budget", L"送りすぎ"},
+        {false, none, PluginHold::none, true, false, L"停止中です。「再起動」で再開します。", L"停止中"},
+        {false, exited, PluginHold::none, false, false, L"the plugin exited", L"異常終了"},
+        {false, exited, PluginHold::none, false, true, L"the plugin exited", L"再開の上限"},
+        {false, timeout, PluginHold::none, false, false, L"the plugin did not answer in time", L"応答なし"},
+        {false, protocol, PluginHold::none, false, false,
+            L"an error of the author's own that goes on for a good while, as some of them do", L"応答が不正"},
+        {false, launch, PluginHold::none, false, false, L"the plugin could not be started (5)", L"起動失敗"},
+        {false, unsupported, PluginHold::none, false, false, L"this app has nowhere to show the plugin", L"非対応"},
+        {true, timeout, PluginHold::none, false, false, L"the plugin did not answer in time", L"応答なし"}};
+    std::set<std::wstring> smallest;
+    for (const auto& stop : stops) {
+        const std::wstring brief = stop.brief;
+        require(widgetShortReason(stop.code, stop.hold, stop.byUser, stop.limited) == brief,
+            "the few words: " + winrt::to_string(brief));
+        const auto message =
+            widgetStopMessage(stop.recovering, stop.code, stop.hold, stop.byUser, stop.limited, stop.reason);
+        const std::wstring state = message.substr(0, message.find(L'\n'));
+        const std::wstring whole = describePluginReason(stop.reason);
+        // At the restart limit, what to do goes before the reason, and is told in fewer words where there is
+        // less room.
+        const bool over = stop.limited && !stop.byUser && !stop.recovering && stop.hold == PluginHold::none;
+        const std::wstring advice = L"もう自動では再開しません。設定で再起動できます。";
+        const std::vector<std::wstring> bodies = over
+            ? std::vector<std::wstring>{advice + L"\n" + whole, advice, L"設定で再起動できます", L"設定で再起動"}
+            : std::vector<std::wstring>{whole};
+        const auto known = [&](const std::wstring& body) {
+            return std::find(bodies.begin(), bodies.end(), body) != bodies.end() || (!over && body == brief);
+        };
+        for (int w = 120; w <= 480; ++w)
+            for (int h = 48; h <= 480; ++h) {
+                const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
+                const auto high = [&](std::wstring_view text) { // Each line of the text wraps by itself.
+                    int lines = 0;
+                    for (size_t at = 0;;) {
+                        const auto end = text.find(L'\n', at);
+                        const auto line = text.substr(at, end == text.npos ? end : end - at);
+                        lines += (across(line, 14, 8) + width - 1) / width;
+                        if (end == text.npos) return 21 * lines;
+                        at = end + 1;
+                    }
+                };
+                const auto notice = widgetNotice(name, message, width, height, wide, high);
+                const auto check = [&](bool ok, const char* what) {
+                    if (ok) return; // The words are put together only for a failure: this runs a million times.
+                    require(false, std::string(what) + " at " + std::to_string(w) + "x" + std::to_string(h) + ": " +
+                        winrt::to_string(brief));
+                };
+                // The state is in the line at the top, and is not the part of it that is cut off.
+                const bool named = notice.title.starts_with(name + L" · ");
+                const std::wstring said = named ? notice.title.substr(name.size() + 3)
+                                                : notice.title.substr(0, notice.title.find(L" · "));
+                check(said == state || said == brief, "the state in the title");
+                check(named ? wide(notice.title) <= width : wide(said) <= width, "the state in sight");
+                // Under it a whole text or nothing: a sentence cut short loses what to do, which ends it.
+                check(notice.body.empty() || known(notice.body), "a whole text");
+                check(notice.body.empty() || high(notice.body) <= height, "a text that fits");
+                // Why it stopped is told at every size, unless it is about to start again by itself.
+                check(stop.recovering || said == brief || notice.body == brief || notice.body == whole, "why it stopped");
+                check(!stop.recovering || said == widgetRecovering, "that it starts again");
+                check(high(bodies.front()) > height || notice.body == bodies.front(), "the reason where there is room");
+                // Where the shortest of them fits, that it can be started again is there to read.
+                check(!over || high(bodies.back()) > height || across(bodies.back(), 14, 8) > width ||
+                    notice.body.find(L"再起動") != std::wstring::npos, "that it can be started again");
+                check(!over || said == widgetShortReason(stop.code, stop.hold, stop.byUser, stop.limited),
+                    "that the limit was reached");
+                if (w == 120 && h == 48 && !stop.recovering) smallest.insert(notice.title);
+            }
+    }
+    require(smallest.size() == std::size(stops) - 1, "each stop reads differently in the smallest widget");
+    // At the sizes a widget is often given: the limit at the top, and what to do under it.
+    const auto limited = widgetStopMessage(false, exited, PluginHold::none, false, true, L"the plugin exited");
+    const auto seen = [&](int w, int h) {
+        const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
+        return widgetNotice(name, limited, width, height, wide,
+            [&](std::wstring_view text) { return 21 * ((across(text, 14, 8) + width - 1) / width); });
+    };
+    require(seen(240, 80).title == name + L" · 再開の上限" && seen(240, 80).body == L"設定で再起動できます",
+        "the limit at 240x80");
+    require(seen(120, 80).body == L"設定で再起動", "the limit at 120x80");
+    require(seen(120, 48).title == L"再開の上限 · " + name && seen(120, 48).body.empty(), "the limit at 120x48");
+    // A reason in the plugin's own words is not taken for more than one text.
+    require(widgetStopMessage(false, protocol, PluginHold::none, false, false, L"a\fb").find(L'\f') ==
+        std::wstring::npos, "a form feed in a reason");
+    const auto loading = widgetNotice(name, L"読み込み中…", 212, 60, [](std::wstring_view) { return 0; },
+        [](std::wstring_view) { return 21; });
+    require(loading.title == name && loading.body == L"読み込み中…", "a widget that is loading as before");
+}
+
+// A saved place of a widget, and the line about a plugin on the settings page, where no folder holds the plugin.
+void checkPluginGone() {
+    std::vector<PluginManifestResult> found(3);
+    found[0].manifest.emplace();
+    found[0].manifest->id = L"test.here";
+    found[1].error = L"plugin.json not found";
+    found[1].folder = L"test.broken";
+    require(!pluginNotFound(found, L"test.here"), "a plugin that is there");
+    require(pluginNotFound(found, L"test.gone") && pluginNotFound({}, L"test.here"), "a plugin that is not there");
+    require(pluginNotFound(found, L"test.broken"), "a folder whose plugin.json cannot be read");
+
+    PluginStatus status;
+    status.id = L"test.gone";
+    status.state = PluginState::failed;
+    status.hold = PluginHold::missing;
+    status.phase = L"validate";
+    status.error = L"the plugin was not found in the plugins folder";
+    const auto gone = describePluginRow(true, false, L"", &status, false);
+    require(gone.gone && gone.line == L"見つかりません: 使えるプラグインのフォルダーがありません。オフにできます。",
+        "the line of a plugin that is gone");
+    require(describePluginRow(true, false, L"", &status, true).line ==
+        gone.line + L"ウィジェットの配置は残ります。", "that its places are kept");
+    // Back since the host looked: it is listed, and can be started again.
+    const auto back = describePluginRow(true, true, L"", &status, true);
+    require(!back.gone && back.line == L"停止しました: 使えるプラグインのフォルダーが見つかりません。",
+        "a folder that is back");
+    // Not listed any more while it still runs.
+    status.state = PluginState::running;
+    status.hold = PluginHold::none;
+    status.error.clear();
+    const auto running = describePluginRow(true, false, L"", &status, false);
+    require(!running.gone && running.line == L"実行中", "one that still runs");
+    require(describePluginRow(false, true, L"", nullptr, false).line == L"無効" &&
+        describePluginRow(true, true, L"", nullptr, false).line == L"起動中", "off and starting");
+}
+
+// A placed widget whose declaration cannot be read for a while, such as with its folder away: what it is asked
+// for, and when the manifests are read again.
+void checkUnreadWidget() {
+    struct Placed { PluginWidgetRequest request; bool hidden{}; uint64_t sent{}, reflected{}; };
+    const std::wstring plugin = L"test.here", widget = L"note";
+    const auto room = widgetPartsRoom(200, 80), smaller = widgetPartsRoom(180, 60);
+    const std::vector<PluginValue> saved{std::wstring(L"changed"), true};
+    const auto ask = [](std::vector<std::unique_ptr<Placed>>& desk) {
+        return askedWidgets<PluginWidgetRequest>(desk);
+    };
+    std::vector<std::unique_ptr<Placed>> desk;
+    desk.push_back(std::make_unique<Placed>());
+    auto& request = desk.front()->request;
+
+    placeRequest(request, plugin, widget, std::nullopt, room);
+    require(ask(desk).empty(), "one that never had a declaration asks for nothing");
+    placeRequest(request, plugin, widget, saved, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, room}},
+        "with its declaration, the saved settings");
+    placeRequest(request, plugin, widget, std::nullopt, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, room}},
+        "while it cannot be read, the settings it had and not the defaults");
+    placeRequest(request, plugin, widget, std::nullopt, smaller);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, smaller}},
+        "in the room it has then");
+    placeRequest(request, plugin, widget, std::vector<PluginValue>{}, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, {}, room}},
+        "a declaration without settings is one");
+
+    const auto status = [&](PluginState state, uint64_t generation, PluginHold hold = PluginHold::none) {
+        PluginStatus each;
+        each.id = plugin;
+        each.state = state;
+        each.generation = generation;
+        each.hold = hold;
+        return std::vector<PluginStatus>{each};
+    };
+    const auto missing = status(PluginState::failed, 1, PluginHold::missing);
+    require(pluginFoundSince(missing, status(PluginState::running, 2), plugin), "started again and running");
+    require(pluginFoundSince(missing, status(PluginState::idle, 2), plugin), "waiting to be used");
+    require(pluginFoundSince(missing, status(PluginState::recovering, 2), plugin), "stopped on its own");
+    require(pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::approval), plugin),
+        "found and to be approved again");
+    require(pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::changed), plugin),
+        "found with another manifest");
+    require(pluginFoundSince({}, status(PluginState::running, 1), plugin), "first heard of");
+    require(!pluginFoundSince(missing, missing, plugin), "nothing new");
+    require(!pluginFoundSince(status(PluginState::running, 2), status(PluginState::running, 2), plugin),
+        "still running");
+    require(!pluginFoundSince(missing, status(PluginState::starting, 2), plugin), "not looked for yet");
+    require(!pluginFoundSince(status(PluginState::starting, 2), status(PluginState::failed, 2, PluginHold::missing),
+        plugin), "looked for and not there");
+    require(!pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::tooMany), plugin),
+        "one too many is not looked for");
+    require(!pluginFoundSince(missing, status(PluginState::running, 2), L"test.gone"), "news of another plugin");
+}
+
 int main() {
+    checkUnreadWidget();
+    checkPluginGone();
     checkWidgetPlace();
+    checkPreviewHeight();
     checkWidgetGrid();
+    checkWidgetNotice();
     winrt::init_apartment();
     checkRoundTrip();
     checkRefusals();
@@ -630,6 +1054,9 @@ int main() {
     checkLiveTyping();
     checkLayout();
     checkSliderSteps();
+    checkSliderValueShown();
+    checkGridRowHeight();
     checkDamaged();
+    checkPreview();
     return 0;
 }

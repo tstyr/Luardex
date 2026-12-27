@@ -45,11 +45,6 @@ $categories = @($schema['properties']['category']['enum'])
 $permissionNames = @($versionSchema['permissions']['items']['enum'])
 $contributionNames = @($versionSchema['contributes']['items']['enum'])
 
-function Test-Printable([string]$Text) {
-    # Control characters, marks that reorder text or take no room, and halves of a surrogate pair.
-    return $Text -cnotmatch '[\x00-\x1f\x7f-\x9f\u061c\u200b-\u200f\u2028-\u202e\u2060\u2066-\u2069\ufeff]' -and
-        $Text -cnotmatch '[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]'
-}
 # The text of a key, or $null after saying what is wrong with it.
 function Get-Text($Object, [string]$Key, [int]$Most, [string]$File, [string]$Where, [switch]$Optional) {
     if (!$Object.Contains($Key)) {
@@ -60,7 +55,11 @@ function Get-Text($Object, [string]$Key, [int]$Most, [string]$File, [string]$Whe
     if ($value -isnot [string]) { Add-Problem $File "$Where$Key is not text"; return $null }
     if (!$value.Length) { Add-Problem $File "$Where$Key is empty"; return $null }
     if ($value.Length -gt $Most) { Add-Problem $File "$Where$Key is longer than $Most characters"; return $null }
-    if (!(Test-Printable $value)) { Add-Problem $File "$Where$Key has a control character"; return $null }
+    if (!(Test-Printable $value)) {
+        Add-Problem $File "$Where$Key has a control character or one that cannot be seen or that changes the order of text"
+        return $null
+    }
+    if (!$Optional -and (Test-Blank $value)) { Add-Problem $File "$Where$Key has nothing to see"; return $null }
     return $value
 }
 function Get-Names($Object, [string]$Key, [int]$Most, [string]$Pattern, [string]$File, [string]$Where,

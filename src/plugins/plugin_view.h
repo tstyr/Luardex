@@ -30,7 +30,8 @@ struct ViewNode {
     std::wstring id;                  // Parts that take input.
     std::wstring text;                // Text, caption or title; the unit of a number.
     wchar_t glyph{};                  // icon and, optionally, button.
-    double value{},minimum{},maximum{1},step{}; // image: value is its side; chart: its height; both in DIP.
+    // image: value is its side; chart: its height; grid: the height of a row, 0 for the usual one. All in DIP.
+    double value{},minimum{},maximum{1},step{};
     bool on{},disabled{};
     ViewStyle style{ViewStyle::body};
     ViewTone tone{ViewTone::neutral};
@@ -40,6 +41,7 @@ struct ViewNode {
     std::vector<ViewNode> children;
     std::wstring typed,hint;          // field: what it holds, and what it shows while that is empty.
     bool live{};                      // field: the text is sent while it is typed, too.
+    bool valueShown{true};            // slider: its value is written beside the label.
     int columns{};
     std::vector<ViewCell> cells;
     std::vector<double> points;       // chart: from 0 to 1, the oldest first.
@@ -53,6 +55,12 @@ bool viewInteractive(ViewType type);
 // so that a mistake is not half drawn. Keys this build does not know are skipped.
 std::optional<ViewNode> parsePluginView(const winrt::Windows::Data::Json::JsonObject& result,std::wstring& error);
 
+// The "preview" of a manifest: a picture of the plugin, drawn before it has ever run. It is a view like any other,
+// held to tighter limits, and nothing in it acts. No image: what one shows is what the user is playing.
+inline constexpr size_t pluginPreviewUnits=4096; // Of its JSON text.
+inline constexpr size_t pluginPreviewParts=24;
+std::optional<ViewNode> parsePluginPreview(std::wstring_view json,std::wstring& error);
+
 // Sizes in the pixels of the surface.
 struct ViewMetrics {
     int dpi{96};                      // Scales the sizes a plugin gives in DIP.
@@ -61,6 +69,7 @@ struct ViewMetrics {
     // Natural size of a text, label, number, icon, badge, button or toggle, at most `width` wide.
     std::function<SIZE(const ViewNode& node,int width)> measure;
     int cell{24};                     // Height of a row of a grid.
+    int listMore{};                   // Below a list with rows left out, the line that says how many; 0: none.
 };
 struct ViewPlacement {
     const ViewNode* node{};           // Points into the tree that was laid out.

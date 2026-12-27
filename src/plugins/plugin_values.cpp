@@ -1,6 +1,7 @@
 #include "plugins/plugin_values.h"
 #include "core/storage.h"
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_text.h"
 #include "services/weather.h"
 
 #include <bcrypt.h>
@@ -93,60 +94,108 @@ JsonObject approval(const PluginManifest& manifest,std::wstring_view sha256) {
     // Likewise for quick actions. The label is recorded with the id: it is what the user reads before pressing.
     if(!manifest.quickActions.empty()){
         std::vector<std::wstring> actions;
-        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+action.label);
+        for(const auto& action:manifest.quickActions)actions.push_back(action.id+L"="+(action.written.empty()?action.label:action.written));
         json.SetNamedValue(L"quickActions",declaration(std::move(actions)));
     }
     return json;
 }
 }
 
-std::optional<PluginSettings> parsePluginSettings(const JsonObject& object) {
+std::optional<PluginSettings> parsePluginSettings(const JsonObject& object,std::wstring* problem) {
+    // For the author: the key that is read now and what it takes. Nothing that was written is repeated.
+    std::wstring where=L".schemaVersion";
+    const auto refuse=[&](std::wstring_view takes){
+        if(problem)*problem=where+L" "+std::wstring(takes);
+        return std::nullopt;
+    };
     try{
         const auto version=object.GetNamedNumber(L"schemaVersion");
-        if(!luardex::wire::integral(version,1,INT_MAX))return std::nullopt;
+        if(!luardex::wire::integral(version,1,INT_MAX))return refuse(L"takes a whole number from 1");
         PluginSettings result;
         result.version=static_cast<int>(version);
+        where=L".fields";
         const auto fields=object.GetNamedArray(L"fields");
-        if(!fields.Size()||fields.Size()>pluginFieldLimit)return std::nullopt;
+        const auto count=L"takes 1 to "+std::to_wstring(pluginFieldLimit)+L" fields";
+        if(!fields.Size()||fields.Size()>pluginFieldLimit)return refuse(count);
         for(const auto& entry:fields){
+            const auto here=L".fields["+std::to_wstring(result.fields.size())+L"]";
+            where=here;
             const auto data=entry.GetObject();
             PluginField field;
+            where=here+L".key";
             field.key=data.GetNamedString(L"key");
-            field.label=data.GetNamedString(L"label");
-            if(!luardex::wire::buttonId(field.key)||!luardex::wire::itemText(field.label,48)||
+            if(!luardex::wire::buttonId(field.key)||
                 std::any_of(result.fields.begin(),result.fields.end(),[&](const PluginField& other){return other.key==field.key;}))
-                return std::nullopt;
+                return refuse(L"takes 1 to "+std::to_wstring(luardex::wire::buttonUnits)+
+                    L" characters of a-z, 0-9, \".\", \"_\" and \"-\", not that of an earlier field");
+            where=here+L".label";
+            field.label=data.GetNamedString(L"label");
+            if(!luardex::wire::itemText(field.label,48))return refuse(L"takes 1 to 48 characters, without control characters");
+            field.label=pluginFieldText(field.label,field.key,L"settings.fields.label",result.textProblem);
+            where=here+L".type";
             const auto type=data.GetNamedString(L"type");
             if(type==L"boolean")field.type=PluginField::Type::boolean;
             else if(type==L"string"){
                 field.type=PluginField::Type::text;
+                where=here+L".maxLength";
                 const auto maxLength=data.HasKey(L"maxLength")?data.GetNamedNumber(L"maxLength"):128;
-                if(!luardex::wire::integral(maxLength,1,128))return std::nullopt;
+                if(!luardex::wire::integral(maxLength,1,128))return refuse(L"takes a whole number from 1 to 128");
                 field.maxLength=static_cast<size_t>(maxLength);
             }else if(type==L"number"||type==L"integer"){
                 field.type=type==L"number"?PluginField::Type::number:PluginField::Type::integer;
+                where=here+L".minimum";
                 if(data.HasKey(L"minimum"))field.low=data.GetNamedNumber(L"minimum");
+                where=here+L".maximum";
                 if(data.HasKey(L"maximum"))field.high=data.GetNamedNumber(L"maximum");
-                if(!std::isfinite(field.low)||!std::isfinite(field.high)||field.low<-1e9||field.high>1e9||field.low>field.high)
-                    return std::nullopt;
+                if(!std::isfinite(field.low)||!std::isfinite(field.high)||field.low<-1e9||field.high>1e9||field.low>field.high){
+                    where=here;
+                    return refuse(L"takes \"minimum\" and \"maximum\" from -1000000000 to 1000000000, the smaller first");
+                }
             }else if(type==L"enum"){
                 field.type=PluginField::Type::choice;
+                where=here+L".choices";
                 const auto choices=data.GetNamedArray(L"choices");
-                if(!choices.Size()||choices.Size()>8)return std::nullopt;
+                if(!choices.Size()||choices.Size()>8)return refuse(L"takes 1 to 8 texts");
                 for(const auto& item:choices){
+                    where=here+L".choices["+std::to_wstring(field.choices.size())+L"]";
                     std::wstring choice{item.GetString()};
                     if(!luardex::wire::itemText(choice,32)||
-                        std::find(field.choices.begin(),field.choices.end(),choice)!=field.choices.end())return std::nullopt;
+                        std::find(field.choices.begin(),field.choices.end(),choice)!=field.choices.end())
+                        return refuse(L"takes 1 to 32 characters, without control characters and unlike an earlier choice");
+                    field.shownChoices.push_back(pluginFieldText(choice,L"選択肢",L"settings.fields.choices",result.textProblem));
                     field.choices.push_back(std::move(choice));
                 }
-            }else return std::nullopt;
+                // Two choices may read alike once shown. A choice with nothing to take out keeps its own words;
+                // the others get a number where needed, so that each can be picked.
+                std::vector<std::wstring> taken;
+                for(size_t at=0;at<field.choices.size();++at)
+                    if(field.shownChoices[at]==field.choices[at])taken.push_back(field.choices[at]);
+                for(size_t at=0;at<field.choices.size();++at){
+                    if(field.shownChoices[at]==field.choices[at])continue;
+                    auto apart=field.shownChoices[at];
+                    for(int number=2;std::find(taken.begin(),taken.end(),apart)!=taken.end();++number)
+                        apart=field.shownChoices[at]+L" ("+std::to_wstring(number)+L")";
+                    taken.push_back(apart);
+                    field.shownChoices[at]=std::move(apart);
+                }
+            }else return refuse(L"takes \"boolean\", \"string\", \"number\", \"integer\" or \"enum\"");
+            where=here+L".default";
             const auto initial=fromJson(field,data.GetNamedValue(L"default"));
-            if(!initial)return std::nullopt;
+            if(!initial)return refuse(L"takes a value of the field's type, within its limits");
             field.initial=*initial;
             result.fields.push_back(std::move(field));
         }
         return result;
-    }catch(const winrt::hresult_error&){return std::nullopt;}
+    }catch(const winrt::hresult_error&){return refuse(L"is missing or of another type");} // What was read last.
+}
+
+std::wstring pluginChoiceShown(const PluginField& field,std::wstring_view choice) {
+    const auto at=std::find(field.choices.begin(),field.choices.end(),choice);
+    return at==field.choices.end()?std::wstring(choice):field.shownChoices[static_cast<size_t>(at-field.choices.begin())];
+}
+std::wstring pluginChoiceWritten(const PluginField& field,std::wstring_view shown) {
+    const auto at=std::find(field.shownChoices.begin(),field.shownChoices.end(),shown);
+    return at==field.shownChoices.end()?std::wstring(shown):field.choices[static_cast<size_t>(at-field.shownChoices.begin())];
 }
 
 std::optional<PluginValue> readPluginValue(const PluginField& field,std::wstring_view text) {
@@ -283,11 +332,14 @@ bool revokePluginApproval(const fs::path& profile,std::wstring_view id) {
     return !error;
 }
 // Another program wrote these: cut to a length that fits a message, without control characters.
-static JsonValue eventText(std::wstring_view value,size_t units) {
+static std::wstring eventLabel(std::wstring_view value,size_t units) {
     std::wstring text(value.substr(0,units));
     if(!text.empty()&&text.back()>=0xD800&&text.back()<0xDC00)text.pop_back(); // Half of a pair.
     for(auto& c:text)if(c<32||c==127)c=L' ';
-    return JsonValue::CreateStringValue(winrt::hstring(text));
+    return text;
+}
+static JsonValue eventText(std::wstring_view value,size_t units) {
+    return JsonValue::CreateStringValue(winrt::hstring(eventLabel(value,units)));
 }
 JsonObject pluginMediaEvent(const PluginMedia& media) {
     const bool present=!media.title.empty();
@@ -392,7 +444,11 @@ JsonObject pluginWeatherEvent(const PluginWeather& weather) {
     return event;
 }
 std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
-    for(auto& path:paths)if(const auto at=path.find_last_of(L"\\/");at!=std::wstring::npos)path.erase(0,at+1);
+    // Apply the wire limit before comparing or counting the names.
+    for(auto& path:paths){
+        const auto at=path.find_last_of(L"\\/");
+        path=eventLabel(std::wstring_view(path).substr(at==std::wstring::npos?0:at+1),128);
+    }
     std::erase(paths,std::wstring{});
     std::sort(paths.begin(),paths.end());
     paths.erase(std::unique(paths.begin(),paths.end()),paths.end());
@@ -401,7 +457,7 @@ std::vector<std::wstring> pluginAppNames(std::vector<std::wstring> paths) {
 }
 JsonObject pluginAppsEvent(const std::vector<std::wstring>& names) {
     winrt::Windows::Data::Json::JsonArray apps;
-    for(const auto& name:pluginAppNames(names))apps.Append(eventText(name,128));
+    for(const auto& name:pluginAppNames(names))apps.Append(JsonValue::CreateStringValue(winrt::hstring(name)));
     JsonObject event;
     event.SetNamedValue(L"apps",apps);
     return event;

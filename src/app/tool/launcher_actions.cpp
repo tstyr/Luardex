@@ -115,8 +115,7 @@ bool App::contextLauncher(HWND button,POINT position) {
     if((command==5||command==6)&&saved)
         changed=changeSavedApp(cfg.launcherFavorites,app.target,128,command==5?SavedAppChange::earlier:SavedAppChange::later);
     if(changed){
-        dirtyConfig=true;
-        SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(command!=3)beginGridFade();
         fillResults();
     }

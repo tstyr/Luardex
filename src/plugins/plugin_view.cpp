@@ -166,6 +166,7 @@ struct Reader {
             result.value=numberField(object,L"value");
             if(!(result.minimum<result.maximum)||result.value<result.minimum||result.value>result.maximum)
                 refuse(L"invalid slider range");
+            result.valueShown=flagField(object,L"showValue",true);
             result.step=numberField(object,L"step",(result.maximum-result.minimum)/100);
             if(!(result.step>0)||result.step>result.maximum-result.minimum||
                 (result.maximum-result.minimum)/result.step>wire::sliderSteps)refuse(L"invalid slider step");
@@ -201,6 +202,7 @@ struct Reader {
             break;
         case ViewType::grid:
             result.columns=wholeField(object,L"columns",1,static_cast<int>(wire::gridColumns));
+            result.value=wholeField(object,L"rowHeight",wire::gridRowLow,wire::gridRowHigh,0);
             for(const auto& value:arrayField(object,L"cells")){
                 if(result.cells.size()>=wire::gridCells||++cells>wire::viewCells)refuse(L"too many grid cells");
                 const auto cell=objectValue(value);
@@ -285,7 +287,8 @@ struct Arranger {
             break;
         case ViewType::field: height=metrics.caption+metrics.control; break;
         case ViewType::grid:
-            height=static_cast<int>((node.cells.size()+node.columns-1)/node.columns)*metrics.cell;
+            height=static_cast<int>((node.cells.size()+node.columns-1)/node.columns)*
+                (node.value>0?pixels(node.value):metrics.cell);
             break;
         case ViewType::chart: height=(node.text.empty()?0:metrics.caption)+pixels(node.value); break;
         case ViewType::progress: height=(node.text.empty()?0:metrics.caption)+metrics.progress; break;
@@ -293,6 +296,7 @@ struct Arranger {
         case ViewType::list: {
             const int rows=std::clamp(static_cast<int>(node.entries.size()),1,std::max(1,metrics.listRows));
             height=(node.text.empty()?0:metrics.caption)+rows*metrics.listRow; // Its label, then the rows.
+            if(static_cast<int>(node.entries.size())>rows)height+=metrics.listMore;
             break;
         }
         }
@@ -363,6 +367,26 @@ std::optional<ViewNode> parsePluginView(const JsonObject& result,std::wstring& e
         error=L"the view could not be read";
     }
     return std::nullopt;
+}
+
+std::optional<ViewNode> parsePluginPreview(std::wstring_view json,std::wstring& error) {
+    const auto refused=[&](const wchar_t* why){error=why;return std::nullopt;};
+    if(json.size()>pluginPreviewUnits)return refused(L"the preview is longer than 4096 characters");
+    JsonObject object;
+    if(!JsonObject::TryParse(winrt::hstring(json),object))return refused(L"the preview is not an object");
+    auto view=parsePluginView(object,error);
+    if(!view)return view;
+    size_t parts=0;
+    bool image=false;
+    const auto count=[&](const auto& self,const ViewNode& node)->void {
+        ++parts;
+        image|=node.type==ViewType::image;
+        for(const auto& child:node.children)self(self,child);
+    };
+    count(count,*view);
+    if(parts>pluginPreviewParts)return refused(L"the preview has more than 24 parts");
+    if(image)return refused(L"a preview cannot show an image");
+    return view;
 }
 
 ViewLayout layoutPluginView(const ViewNode& root,int width,const ViewMetrics& metrics) {

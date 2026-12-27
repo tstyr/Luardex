@@ -341,8 +341,7 @@ void App::hoverWallpaper(int next) {
 }
 
 void App::saveWallpapers() {
-    dirtyConfig=true;
-    SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     // The settings may show the same lists.
     if(tool&&toolType==Tool::settings&&page==4)buildTool();
 }
@@ -392,8 +391,7 @@ void App::stopVideo() {
     cfg.video.clear();
     startVideo({});
     refreshWallpaperTint();
-    dirtyConfig=true;
-    SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     showWallpaper();
 }
 

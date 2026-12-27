@@ -165,7 +165,7 @@ int main() {
 
 Separate processes keep a failure from spreading. They are not a sandbox: a plugin has the same rights as any program you run, so turn on only the ones you trust.
 
-[Writing a plugin](docs/plugin-development.md) · [How it works and its limits](docs/plugins.md) · [Protocol](docs/plugin-protocol.md)
+[Writing a plugin](docs/plugin-development.md) · [Sharing it](docs/plugin-development.md#プラグインを配る) (there is no public plugin list yet) · [How it works and its limits](docs/plugins.md) · [Protocol](docs/plugin-protocol.md)
 
 ## Network and privacy
 

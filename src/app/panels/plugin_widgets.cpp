@@ -192,12 +192,17 @@ void App::syncDeskWidgets() {
         for(const auto& placed:cfg.pluginWidgets){
             if(!wanted(placed))continue;
             const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
-            if(!declared)continue;
-            std::vector<PluginValue> values;
-            if(declared->settings){
-                winrt::Windows::Data::Json::JsonObject stored;
-                if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
-                values=pluginValuesFrom(*declared->settings,stored);
+            // With no manifest to read for the plugin, its place stays: it says why the plugin is not running, or
+            // goes on as it was while that still runs. A plugin that is there without this widget shows nothing.
+            if(!declared&&!pluginNotFound(*deskPlugins,placed.plugin))continue;
+            std::optional<std::vector<PluginValue>> values;
+            if(declared){
+                values.emplace();
+                if(declared->settings){
+                    winrt::Windows::Data::Json::JsonObject stored;
+                    if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
+                    *values=pluginValuesFrom(*declared->settings,stored);
+                }
             }
             const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
                 return widget&&widget->plugin==placed.plugin&&widget->widget==placed.widget;
@@ -205,12 +210,16 @@ void App::syncDeskWidgets() {
             auto widget=old!=deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
-            widget->name=declared->name;
+            const auto& name=declared?declared->name:widget->name.empty()?placed.plugin:widget->name;
+            if(widget->window&&widget->name!=name)SetWindowTextW(widget->window,name.c_str());
+            widget->name=name;
+            widget->undeclared=!declared;
             if(!full){
                 // The saved place and not the one being tried out: a drag asks the plugin for nothing.
                 const auto display=widgetDisplay(placed.monitor,screen.rcWork);
                 const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
-                widget->request={placed.plugin,placed.widget,std::move(values),widgetPartsRoom(width(spot),height(spot))};
+                placeRequest(widget->request,placed.plugin,placed.widget,std::move(values),
+                    widgetPartsRoom(width(spot),height(spot)));
             }
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
@@ -358,8 +367,9 @@ void App::updateDeskWidgets() {
             if(each.id!=widget->plugin)continue;
             // A new process has not been sent the inputs the old one was.
             if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
-            if(each.state==PluginState::failed)failed=L"停止しました\n"+describePluginReason(each.error);
-            if(each.state==PluginState::recovering)failed=L"まもなく再開します\n"+describePluginReason(each.error);
+            const bool recovering=each.state==PluginState::recovering;
+            if(recovering||each.state==PluginState::failed)failed=widgetStopMessage(recovering,each.code,each.hold,
+                each.phase==pluginStoppedPhase,each.restartLimited,each.error);
             for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
         bool changed=false;
@@ -428,22 +438,32 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
     ui::fill(dc,client,c.base);
     ui::card(dc,client,p(widgetRadius),CLR_INVALID,c.line);
     if(!widget.message.empty()){
-        const int top=client.top+pad;
-        ui::label(dc,widget.name,{pad,top,client.right-pad,top+p(18)},smallFont,c.quiet,
+        const int top=client.top+pad,across=std::max(0,static_cast<int>(width(client))-2*pad);
+        const auto notice=widgetNotice(widget.name,widget.message,across,
+            std::max(0,static_cast<int>(height(client))-2*pad-p(24)),
+            [&](std::wstring_view text){return ui::textWidth(text,smallFont);},
+            [&](std::wstring_view text){return static_cast<int>(ui::textSize(text,font,std::max(1,across)).cy);});
+        ui::label(dc,notice.title,{pad,top,client.right-pad,top+p(18)},smallFont,notice.body.empty()?c.text:c.quiet,
             DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-        ui::label(dc,widget.message,{pad,top+p(24),client.right-pad,client.bottom-pad},font,c.text,
+        if(!notice.body.empty())ui::label(dc,notice.body,{pad,top+p(24),client.right-pad,client.bottom-pad},font,c.text,
             DT_WORDBREAK|DT_END_ELLIPSIS);
         if(widgetToolbar)paintArrangeMarks(widget,dc,client);
         return;
     }
+    drawViewLayout(dc,widget.layout,{pad,pad},widget.pressed,widget.hover);
+    if(widgetToolbar)paintArrangeMarks(widget,dc,client);
+}
+
+void App::drawViewLayout(HDC dc,const ViewLayout& layout,POINT origin,std::wstring_view pressed,std::wstring_view hover) {
+    const auto c=palette();
     const auto sizes=viewMetrics();
-    for(const auto& part:widget.layout.parts){
+    for(const auto& part:layout.parts){
         const auto& node=*part.node;
         RECT box=part.box;
-        OffsetRect(&box,pad,pad);
+        OffsetRect(&box,origin.x,origin.y);
         ViewPartState state;
-        state.pressed=!node.id.empty()&&node.id==widget.pressed;
-        state.hover=!node.id.empty()&&node.id==widget.hover&&!node.disabled;
+        state.pressed=!node.id.empty()&&node.id==pressed;
+        state.hover=!node.id.empty()&&node.id==hover&&!node.disabled;
         if(node.type==ViewType::slider){
             drawViewPart(dc,node,{box.left,box.top,box.right,box.top+sizes.caption},{});
             const RECT area{box.left,box.top+sizes.caption,box.right,box.bottom};
@@ -462,9 +482,13 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
                 drawViewRow(dc,node,i,row,c.base,node.entries[i].id==node.selected,false);
                 top+=sizes.listRow;
             }
+            // Only a preview keeps a line for the rows left out (ViewMetrics::listMore).
+            const int left=static_cast<int>(node.entries.size())-sizes.listRows;
+            if(left>0&&box.bottom>top)
+                ui::label(dc,L"ほか "+std::to_wstring(left)+L" 行",{box.left,top,box.right,box.bottom},smallFont,
+                    c.quiet,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
         }else drawViewPart(dc,node,box,state);
     }
-    if(widgetToolbar)paintArrangeMarks(widget,dc,client);
 }
 
 LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {

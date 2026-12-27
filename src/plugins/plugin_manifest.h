@@ -18,6 +18,14 @@ struct PluginEventKind {
 };
 std::span<const PluginEventKind> pluginEventKinds();
 
+// What Config::pluginStops holds: a permission of one plugin whose information the user stopped.
+std::wstring pluginStopKey(std::wstring_view plugin,std::wstring_view permission);
+// The permissions of this plugin among them.
+std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstring>& stops,std::wstring_view plugin);
+// What a permission hands to a plugin, as a name and, for under it, the details.
+struct PluginPermissionText { std::wstring name,detail; };
+PluginPermissionText describePluginPermission(std::wstring_view permission);
+
 // A desktop widget a manifest declares. The size is what it starts out with, in DIP.
 struct PluginWidget {
     std::wstring id,name;
@@ -31,6 +39,7 @@ inline constexpr int widgetMinWidth=120,widgetMaxWidth=480,widgetMinHeight=48,wi
 inline constexpr size_t pluginQuickActionMax=4;
 struct PluginQuickActionDeclaration {
     std::wstring id,label,description;
+    std::wstring written; // The label as plugin.json has it, only where it is shown otherwise: an approval records that.
     wchar_t glyph{}; // Of the Windows icon fonts; 0 when none.
 };
 struct PluginManifest {
@@ -44,6 +53,10 @@ struct PluginManifest {
     std::optional<PluginSettings> settings;
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
     std::vector<PluginQuickActionDeclaration> quickActions;
+    std::wstring preview;                  // "preview" as JSON text, not yet checked (parsePluginPreview).
+    // The names, labels and descriptions above are as they are shown: without the symbols plugin_text.h refuses.
+    // What was wrong with the first of them, or empty. Adding or making such a plugin is refused.
+    std::wstring textProblem;
     // Only quick actions are offered, so nothing has to run until one is used.
     bool onDemand() const { return !quickActions.empty()&&!offers(L"topbar")&&!offers(L"search")&&widgets.empty(); }
     const PluginWidget* widget(std::wstring_view id) const;
@@ -55,6 +68,13 @@ struct PluginManifestResult {
     std::wstring error; // Empty when manifest is set.
     fs::path folder;
 };
+// True where no manifest with this id is given, so that a saved place of its widget has nothing to ask with: its
+// folder is gone, its plugin.json cannot be read, or two folders claim the id, which discoverPlugins then gives to
+// neither. A plugin that is there without that widget is not that.
+inline bool pluginNotFound(const std::vector<PluginManifestResult>& found,std::wstring_view id) {
+    for(const auto& entry:found)if(entry.manifest&&entry.manifest->id==id)return false;
+    return true;
+}
 // What a host tells each plugin at initialize, and what a manifest's requirements are checked against.
 struct PluginHostInfo {
     std::wstring version;              // The app's file version, four numbers.
@@ -62,7 +82,8 @@ struct PluginHostInfo {
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
 inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.8",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events",
-    L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather"}}; }
+    L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather",L"data-folder",
+    L"view-slider-value",L"view-row-height"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // The names "contributes" can hold in a plugin.json this build reads.
@@ -74,6 +95,11 @@ bool pluginRunnable(const PluginManifest& manifest,const PluginHostInfo& host=lu
 std::wstring describePluginDeclaration(const PluginManifest& manifest);
 // Two or more dot-separated parts of a-z, 0-9 and inner hyphens. Only such an id names a folder or a file.
 bool validPluginId(std::wstring_view id);
+// Where a plugin may keep files of its own: <profile>\plugin-data\<id>, which an update or the removal of the plugin
+// leaves. It is told to the plugin at initialize ("data-folder"), and the plugin makes it when it first writes.
+// Empty without a profile or a valid id, and where either of the two parts is a junction or a link, which could lead
+// anywhere. It keeps no plugin out of other folders: a plugin runs with the rights of the user.
+fs::path pluginDataFolder(const fs::path& profile,std::wstring_view id);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);
 // One result for every folder directly under root, in name order. A second folder with the same id is refused.

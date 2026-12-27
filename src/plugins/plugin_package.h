@@ -41,13 +41,15 @@ using PluginFault=std::function<void(const char* point)>;
 // Puts an opened package in place. The plugin must not be running. The approval of its id is removed
 // first, so that it runs only after the user turns it on again; its settings stay. On failure the
 // installed folder is as it was.
+// A folder that another reader has open for a moment is waited for, under a second for each move; a stop asked
+// for through stop ends the wait, except for putting the old folder back. The same for uninstallPlugin.
 bool installPluginPackage(const PluginPackage& package,const fs::path& profile,std::wstring& error,
-    const PluginFault& fault={});
+    const PluginFault& fault={},std::stop_token stop={});
 // For the next start after a program stopped while it was replacing a folder: a plugin that was moved aside
 // under staging goes back to plugins/<id> when no folder holds that id. Returns the ids put back. Nothing is
 // deleted unless it was put back.
 std::vector<std::wstring> restorePluginPackages(const fs::path& plugins,const fs::path& staging);
 // Removes the folder of the plugin with this id and its approval. Its settings stay.
 bool uninstallPlugin(const fs::path& plugins,const fs::path& staging,const fs::path& profile,
-    std::wstring_view id,std::wstring& error);
+    std::wstring_view id,std::wstring& error,std::stop_token stop={});
 }

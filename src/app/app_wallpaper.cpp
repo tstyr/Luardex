@@ -66,7 +66,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             if (!back) video.clear();
             if (!back&&!cfg.video.empty()) {
                 cfg.video.clear();refreshWallpaperTint();
-                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+                settingsChanged();
             }
         }
     } else {
@@ -82,7 +82,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     if (adding||error.empty()) {
         keepInGallery(cfg.gallery,cfg.favorites,path,adding);
         if (error.empty()) rememberWallpaper(cfg.wallpaperHistory,path);
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         refreshWallpapers(true);
         if (tool&&toolType==Tool::settings&&page==4) {
             if (adding) {

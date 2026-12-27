@@ -90,7 +90,7 @@ inline void addNames(std::vector<luardex::Cell>& cells, bool mondayFirst) {
 // viewed: a month that was turned to; empty: the one of today. Only a widget large enough to turn the pages
 // shows another month. grid: the host draws grids.
 inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mondayFirst, luardex::Size room,
-    bool grid) {
+    bool grid, bool tallRows = false) {
     luardex::View view;
     const YearMonth current{today.year, today.month};
     // The days have reached the month that was turned to: from here it follows today again.
@@ -117,7 +117,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
     }
     const bool large = wide && words && room.height >= button + gap + monthRows;
     const YearMonth month = large ? shown : current;
-    const auto addMonth = [&] {
+    const auto addMonth = [&](int tall = cell) {
         std::vector<luardex::Cell> cells;
         addNames(cells, mondayFirst);
         const auto days = monthCells(month, mondayFirst);
@@ -128,7 +128,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
             if (!number) cells.push_back({L""});
             else cells.push_back({std::to_wstring(number), is ? L"accent" : tone(of), is});
         }
-        view.grid(7, cells);
+        view.grid(7, cells, tall > cell ? tall : 0);
     };
 
     if (large) {
@@ -137,11 +137,18 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
         head.button(L"prev", words->previous);
         if (away && words->now) head.button(L"today", words->now);
         head.button(L"next", words->next);
-        addMonth();
+        // Taller rows where the widget has room to spare. Six weeks under the names always fit, so the rows stay as
+        // they are while the pages are turned, and a little is left for the rounding at other scales.
+        const int most = std::min(luardex::wire::gridRowHigh, std::max(cell, room.width / 7));
+        addMonth(tallRows ? std::clamp((room.height - button - gap - 4) / 7, cell, most) : cell);
         return view;
     }
     if (wide && room.height >= monthRows) {
-        if (room.height >= textLine + gap + monthRows) view.text(monthTitle(month), L"strong");
+        // The heading takes only the weeks the month has, and is a smaller one where the bold one is too tall by
+        // a little. A month of six weeks has no room for either just above the height at which its days fit.
+        const int rows = (1 + static_cast<int>(monthCells(month, mondayFirst).size() + 6) / 7) * cell;
+        if (room.height >= textLine + gap + rows) view.text(monthTitle(month), L"strong");
+        else if (room.height >= labelLine + gap + rows) view.label(monthTitle(month));
         addMonth();
         return view;
     }
@@ -149,6 +156,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
     const auto name = std::wstring(dayName(weekday(day)));
     if (wide && room.height >= weekRows) {
         if (room.height >= textLine + gap + weekRows) view.text(date + L"(" + name + L")", L"strong");
+        else if (room.height >= labelLine + gap + weekRows) view.label(date + L"(" + name + L")");
         std::vector<luardex::Cell> cells;
         addNames(cells, mondayFirst);
         const long long first = day - (weekday(day) - (mondayFirst ? 1 : 0) + 7) % 7;

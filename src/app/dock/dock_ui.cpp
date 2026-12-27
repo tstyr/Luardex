@@ -406,7 +406,7 @@ void App::contextDock(int at) {
     }
     if(pinned&&(choice==4||choice==5))
         changed=changeSavedApp(cfg.pins,item.exe,24,choice==4?SavedAppChange::earlier:SavedAppChange::later);
-    if(changed){dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);}
+    if(changed)settingsChanged();
     refreshWindows();
 }
 void App::closePreview() {
@@ -746,7 +746,7 @@ void App::reorderDock(int from,int to) {
     auto insert=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](const auto& path){return equal(path,destination);});
     if(insert!=cfg.pins.end()&&from<to)++insert;
     cfg.pins.insert(insert,source);
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();
+    settingsChanged();refreshWindows();
 }
 
 // The raised button covers parts of its neighbours. Every button paints on one keyed surface, so the key

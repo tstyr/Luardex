@@ -124,6 +124,7 @@ void App::timer(UINT_PTR id) {
     case controlTipTimer:showControlTip();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
+        settingsSave.tick(bar,cfg);
         updateImeIndicator();
         refreshOverview();
         followVolume();
@@ -149,6 +150,7 @@ void App::timer(UINT_PTR id) {
         // Its message did not come, or another question was open. Not from here: a question would hold up the
         // rest of the tick, and the program can end while it is open.
         if(packageWork.answered())PostMessageW(bar,pluginPackageReady,0,0);
+        if(galleryWork.answered())PostMessageW(bar,pluginGalleryReady,0,0);
         refreshPluginPage();
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
@@ -235,19 +237,7 @@ void App::timer(UINT_PTR id) {
     case updateTimer:pollUpdater();break;
     case updateStartTimer:KillTimer(bar,updateStartTimer);checkForUpdatesQuietly();break;
     case updateNoticeTimer:removeUpdateNotice();break;
-    case saveTimer:
-        KillTimer(bar,saveTimer);
-        if(!safe&&!exercise&&reviewAssets.empty()){
-            if(cfg.save(settingsUnread)){dirtyConfig=false;saveFailures=0;}
-            else{
-                log(L"Settings save failed");
-                // Another program, such as a backup or a virus scanner, may hold the file for a moment.
-                dirtyConfig=true;
-                if(++saveFailures<=3)SetTimer(bar,saveTimer,2000u*saveFailures,nullptr);
-                else saveFailures=0; // The next change, or the end of the program, tries again.
-            }
-        }
-        break;
+    case saveTimer:settingsSave.timer(bar,cfg);break;
     case frameTimer:
         if(wallpaper){
             wallpaper->render();
@@ -527,7 +517,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
                 if(id==launcherWidthSetting)cfg.launcherWidth=value;
                 if(id==launcherHeightSetting)cfg.launcherHeight=value;
                 if(id==launcherSpeedSetting)cfg.launcherSpeed=value;
-                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+                settingsChanged();
             }
             return 0;
         }
@@ -539,7 +529,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
                 if(id==60)cfg.corner=value;
                 if(id==61)cfg.spacing=value;
                 if(id==62)cfg.surfaceOpacity=value;
-                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+                settingsChanged();
                 // layoutBar() and layoutDropdown() skip the backing when the geometry is unchanged,
                 // as for an opacity or corner change.
                 measureBar();layoutBar();syncSurface(bar);layoutDropdown();syncSurface(dropdown);layoutDock();
@@ -820,6 +810,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
     case pluginPackageReady:if(hwnd==bar)packageWorkAnswered();return 0;
+    case pluginGalleryReady:if(hwnd==bar)galleryWorkAnswered();return 0;
     case pluginNetworkReady:if(hwnd==bar&&!exiting){watchPluginNetwork();sendPluginNetwork();}return 0;
     case noticeIconsReady:
         if(hwnd!=bar||exiting)return 0;
@@ -993,7 +984,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd!=bar)return 0;
         sessionEnding=w!=0; // Still true once Windows ends the session: nothing is hidden any more.
         if(w){
-            saveDirtyConfig(); // The process ends without shutdown().
+            settingsSave.flush(bar,cfg); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
                 log(L"Notification history was not written or erased before the session ended");
@@ -1017,6 +1008,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
+            leaveGallery(); // Nothing is fetched for a page that is gone.
+            pluginFilterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();
