@@ -2,6 +2,8 @@
 
 必要なものは Visual Studio 2022（または Build Tools）の C++ x64、Windows SDK、CMake と、展開した SDK です。SDK の `sdk` フォルダーには `cpp`、`cmake`、`schemas`、`templates`、`samples` が、`bin` フォルダーには CLI があります。
 
+作り終えたら、[プラグインを配る](#プラグインを配る)で、今できる配り方と、公開の一覧の状況を確かめます。
+
 ## SDK を手に入れる
 
 GitHub の Releases にあるのは本体とソースで、SDK の zip はまだ添付していません。次のどちらかで用意します。
@@ -174,7 +176,7 @@ if (!data.empty()) {
 
 - `data-folder` のない本体と、フォルダーがリンクになっている場合は空です。空のときに保存しないか、別の場所を使うかはプラグインで決めます。必ず必要なら、manifest の `requires` に `data-folder` を書きます。
 - `connected` の中で例外を投げると、起動に失敗します。`std::filesystem` は `std::error_code` を受ける形を使ってください。
-- 一時ファイルに書いてから置き換えると、途中で終了しても前の内容が残ります。公式サンプル `notes` の `store.h` が例です。
+- 一時ファイルに書いてから置き換えると、途中で終了しても前の内容が残ります。短い例はウィジェット雛形のカウンター（[`main.cpp`](../sdk/templates/cpp-widgets/main.cpp)）、項目の多い例は公式サンプル `notes` の `store.h` です。
 - パスには利用者名が入るので、`log()` に書かないでください。通信上の決まりは [プロトコル](plugin-protocol.md#データの保存先) を参照してください。
 
 ### 設定とイベントを受け取る
@@ -384,7 +386,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ### 見本（preview）
 
-`plugin.json` の `preview` に、表示の例を書けます。設定の「詳しく」に、プログラムを起動せずに描きます。部品は[ビュー](plugin-protocol.md#ビュー)と同じで、押しても何も起きません。実際の値と取り違えないように、例だと分かる内容にしてください。個人の情報は書かないでください。
+`plugin.json` の `preview` に、表示の例を書けます。設定の「詳しく」に、プログラムを起動せずに描きます。部品は[ビュー](plugin-protocol.md#ビュー)と同じで、押しても何も起きません。実際の値と取り違えないように、例だと分かる内容にしてください。個人の情報は書かないでください。4 つの雛形の `plugin.json` に例があります。`new` で作ったら、自分のプラグインの内容に直してください。
 
 ```json
 "preview": {"view": {"type": "column", "children": [
@@ -399,6 +401,15 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 ### 公式サンプル
 
 時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub の 13 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+
+## プラグインを配る
+
+今できる配り方は、ファイルを渡すことです。
+
+1. `LuardexPluginTool pack` で、1 つの `.luardex-plugin` ファイルにします。`inspect` は `id`、版、宣言、ファイルの SHA-256 を表示します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) にあります。
+2. そのファイルを渡します（自分のリポジトリの GitHub Releases に添付するなど）。受け取った人は、設定の「プラグイン」の「追加」でファイルを選びます。追加しただけでは動かず、確認して有効にしてから動きます。SHA-256 も一緒に示すと、受け取った人がファイルを確かめられます。
+
+**公開の一覧から探して導入することは、まだできません。** 一覧の公開先（GitHub Pages）は未公開で、一覧に署名する本番の鍵もまだありません。一覧の形式と登録の手順は、リポジトリの [プラグインの一覧](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#一覧に載せる作者) にありますが、今は登録しても利用者の画面には出ません。状況は同じ文書の[今の状態](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#今の状態)で確かめてください。
 
 ## 配布物
 
