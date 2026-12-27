@@ -29,7 +29,9 @@ inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json:
             places.push_back({std::wstring(place.GetNamedString(L"name")),std::wstring(place.GetNamedString(L"admin1",L"")),
                 std::wstring(place.GetNamedString(L"country_code",L"")),std::wstring(place.GetNamedString(L"feature_code",L"")),
                 place.GetNamedNumber(L"population",0),place.GetNamedNumber(L"latitude",none),place.GetNamedNumber(L"longitude",none)});
-        }catch(const winrt::hresult_error&){} // An entry without a name, or with another kind of value, is left out.
+        }catch(const winrt::hresult_error&){
+            // An entry without a name, or with another kind of value, is left out. The others are as good without it.
+        }
     }
     return places;
 }
@@ -126,9 +128,13 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
         [&](const WeatherPlace& place){return seat(place)||place.population>=50000;}); // A city has 50,000 or more.
     // A town of one character, or of a name that two prefectures have, is not guessed.
     if(longer.empty()&&first==found.end()&&(!region.empty()||name.size()>=2)){
-        searchAs(L"町",[](const WeatherPlace& place){return place.population>=5000;});
-        const auto other=[&](const WeatherPlace& place){return place.region!=longer.front().region;};
-        if(region.empty()&&std::any_of(longer.begin(),longer.end(),other))longer.clear();
+        searchAs(L"町",[](const WeatherPlace&){return true;});
+        if(region.empty()){
+            // A namesake in another prefecture counts also where it tells no people.
+            const auto other=[&](const WeatherPlace& place){return place.region!=longer.front().region;};
+            if(std::any_of(longer.begin(),longer.end(),other))longer.clear();
+            std::erase_if(longer,[](const WeatherPlace& place){return place.population<5000;});
+        }
     }
     // The most people; the seat of a government where that does not tell.
     const WeatherPlace* best{};

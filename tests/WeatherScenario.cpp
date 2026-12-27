@@ -88,6 +88,7 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         {L"白馬町", {entry(L"白馬町", L"PPL", L"JP", L"石川県")}},
         {L"三春町", {entry(L"三春町", L"PPL", L"JP", L"神奈川県")}},
         {L"双葉町", {entry(L"双葉町", L"PPL", L"JP", L"福島県", 6000), entry(L"双葉町", L"PPL", L"JP", L"北海道", 7000)}},
+        {L"清水町", {entry(L"清水町", L"PPL", L"JP", L"北海道", 9784), entry(L"清水町", L"PPL", L"JP", L"静岡県")}},
         {L"原市", {entry(L"原市", L"PPL", L"JP", L"群馬県")}},
         {L"坂市", {entry(L"坂市", L"PPL", L"JP", L"青森県")}},
         {L"関町", {entry(L"関町", L"PPL", L"JP", L"熊本県", 9000)}},
@@ -229,6 +230,8 @@ void places() {
     expect(L"三春 神奈川県", L"三春町 神奈川県", L"三春/100 三春市/10 三春町/10");
     expect(L"双葉", L"", L"双葉/10 双葉市/10 双葉町/10");
     expect(L"双葉 福島県", L"双葉町 福島県", L"双葉/100 双葉市/10 双葉町/10");
+    // A namesake elsewhere counts although it tells no people.
+    expect(L"清水", L"", L"清水/10 清水市/10 清水町/10");
     expect(L"原", L"", L"原/10 原市/10");
     expect(L"坂", L"", L"坂/10 坂市/10");
     expect(L"関", L"", L"関/10 関市/10");
