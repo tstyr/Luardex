@@ -1,6 +1,6 @@
 #include "graphics/crossfade.h"
 #include "graphics/glass.h"
-#include <vector>
+#include <new>
 
 namespace dx::ui {
 namespace {
@@ -15,18 +15,11 @@ DWORD scale(DWORD pixel, unsigned weight) {
 
 Crossfade::~Crossfade() { reset(); }
 
-void Crossfade::releaseBitmap() {
-    if (dc_ && previous_) SelectObject(dc_, previous_);
-    if (bitmap_) DeleteObject(bitmap_);
-    if (dc_) DeleteDC(dc_);
-    dc_ = nullptr; bitmap_ = nullptr; previous_ = nullptr; pixels_ = nullptr;
-    width_ = height_ = 0;
-}
-
 void Crossfade::reset() {
     if (window_ && IsWindow(window_)) DestroyWindow(window_);
     window_ = owner_ = nullptr;
-    releaseBitmap();
+    image_.reset();
+    width_ = height_ = 0;
     opacity_ = 1;
 }
 
@@ -36,61 +29,66 @@ bool Crossfade::capture(HWND window, int radius) {
     const int w = width(bounds), h = height(bounds);
     if (w <= 0 || h <= 0 || static_cast<unsigned long long>(w) * h > 8'000'000) return false;
 
-    // Keep the image still on screen, if any, to blend it over the new copy.
-    std::vector<DWORD> earlier;
-    double earlierOpacity = 0;
-    if (pixels_ && window == owner_ && w == width_ && h == height_) {
-        earlier.assign(pixels_, pixels_ + static_cast<size_t>(w) * h);
-        earlierOpacity = opacity_;
-    }
+    // Keep the previous DIB itself until blending finishes. A second change during a fade
+    // needs neither a full-frame heap copy nor a read back from the layered window.
     if (window != owner_) reset();
-    else releaseBitmap();
+    if (w != width_ || h != height_ || opacity_ == 0) image_.reset();
 
     const auto source = GetDCEx(window, nullptr, DCX_WINDOW | DCX_CACHE);
-    if (!source) return false;
-    dc_ = CreateCompatibleDC(source);
-    BITMAPINFO info{};
-    info.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB};
-    if (dc_) bitmap_ = CreateDIBSection(dc_, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels_), nullptr, 0);
-    if (bitmap_) previous_ = SelectObject(dc_, bitmap_);
-    const bool copied = previous_ && previous_ != HGDI_ERROR && BitBlt(dc_, 0, 0, w, h, source, 0, 0, SRCCOPY);
+    if (!source) { reset(); return false; }
+    std::unique_ptr<DibCanvas> next(new (std::nothrow) DibCanvas(w, h, source));
+    const bool copied = next && *next && BitBlt(next->dc, 0, 0, w, h, source, 0, 0, SRCCOPY);
     ReleaseDC(window, source);
-    if (!copied) { if (previous_ == HGDI_ERROR) previous_ = nullptr; releaseBitmap(); return false; }
-    GdiFlush();
-    width_ = w; height_ = h; owner_ = window;
+    if (!copied || !GdiFlush()) { reset(); return false; }
 
     const SurfaceShape shape{w, h, radius};
     const int corner = std::clamp(radius, 0, std::min(w, h) / 2);
-    const unsigned keep = static_cast<unsigned>(earlierOpacity * 256 + .5);
+    const unsigned keep = image_ ? static_cast<unsigned>(opacity_ * 256 + .5) : 0;
     for (int y = 0; y < h; ++y) {
-        auto* row = pixels_ + static_cast<size_t>(y) * w;
+        const auto offset = static_cast<size_t>(y) * w;
+        auto* row = next->pixels + offset;
         // The same rows as SurfaceShape::region(), which clips the window: only corner rows are narrower.
         int left = 0;
         if (y < corner || y >= h - corner) while (left < corner && !shape.contains(left, y)) ++left;
         const int right = w - left;
-        for (int x = 0; x < w; ++x) {
-            if (x < left || x >= right) { row[x] = 0; continue; }
+        std::fill_n(row, left, 0u);
+        std::fill(row + right, row + w, 0u);
+        if (!keep) {
+            for (int x = left; x < right; ++x) row[x] |= 0xff000000;
+            continue;
+        }
+        const auto* earlier = image_->pixels + offset;
+        for (int x = left; x < right; ++x) {
             DWORD pixel = row[x] | 0xff000000;
-            const DWORD before = keep ? earlier[static_cast<size_t>(y) * w + x] : 0;
+            const DWORD before = earlier[x];
             // What was removed from the earlier image has nothing to blend with.
             if (before >> 24) pixel = scale(before, keep) + scale(pixel, 256 - keep);
             row[x] = pixel;
         }
     }
+    image_ = std::move(next);
+    width_ = w; height_ = h; owner_ = window;
     opacity_ = 1;
     return true;
 }
 
 void Crossfade::limit(const RECT& area) {
-    if (!pixels_) return;
-    for (int y = 0; y < height_; ++y)
-        for (int x = 0; x < width_; ++x)
-            if (x < area.left || x >= area.right || y < area.top || y >= area.bottom)
-                pixels_[static_cast<size_t>(y) * width_ + x] = 0;
+    if (!image_) return;
+    const RECT bounds{0, 0, width_, height_};
+    RECT kept{};
+    IntersectRect(&kept, &bounds, &area);
+    for (int y = 0; y < height_; ++y) {
+        auto* row = image_->pixels + static_cast<size_t>(y) * width_;
+        if (y < kept.top || y >= kept.bottom) std::fill_n(row, width_, 0u);
+        else {
+            std::fill_n(row, kept.left, 0u);
+            std::fill(row + kept.right, row + width_, 0u);
+        }
+    }
 }
 
 bool Crossfade::show(double opacity) {
-    if (!pixels_ || !owner_ || !IsWindow(owner_)) return false;
+    if (!image_ || !owner_ || !IsWindow(owner_)) return false;
     if (!window_) {
         WNDCLASSW type{};
         type.hInstance = instance(); type.lpszClassName = imageClass; type.lpfnWndProc = DefWindowProcW;
@@ -101,12 +99,12 @@ bool Crossfade::show(double opacity) {
         if (!window_) return false;
     }
     RECT bounds{};
-    GetWindowRect(owner_, &bounds);
+    if (!GetWindowRect(owner_, &bounds)) return false;
     opacity_ = std::clamp(opacity, 0.0, 1.0);
     POINT position{bounds.left, bounds.top}, origin{};
     SIZE extent{width_, height_};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, static_cast<BYTE>(opacity_ * 255 + .5), AC_SRC_ALPHA};
-    if (!UpdateLayeredWindow(window_, nullptr, &position, &extent, dc_, &origin, 0, &blend, ULW_ALPHA)) return false;
+    if (!UpdateLayeredWindow(window_, nullptr, &position, &extent, image_->dc, &origin, 0, &blend, ULW_ALPHA)) return false;
     if (!IsWindowVisible(window_)) ShowWindow(window_, SW_SHOWNOACTIVATE);
     return true;
 }
