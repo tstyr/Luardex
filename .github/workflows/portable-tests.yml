@@ -6,12 +6,14 @@ on:
     paths:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
+      - 'samples/plugins/stopwatch/**'
       - 'tests/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
+      - 'samples/plugins/stopwatch/**'
       - 'tests/**'
 
 permissions:

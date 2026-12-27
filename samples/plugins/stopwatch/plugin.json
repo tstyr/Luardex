@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.stopwatch",
+  "name": "ストップウォッチ",
+  "version": "1.0.0",
+  "entry": "LuardexStopwatchPlugin.exe",
+  "contributes": ["topbar", "panel", "widget"],
+  "requires": ["panel", "widget", "native-ui"],
+  "permissions": [],
+  "widgets": [{"id": "stopwatch", "name": "ストップウォッチ", "width": 280, "height": 224}]
+}

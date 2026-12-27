@@ -48,6 +48,7 @@ luardex_sample(file-search LuardexFileSearchPlugin)
 luardex_sample(notes LuardexNotesPlugin)
 luardex_sample(todo LuardexTodoPlugin)
 luardex_sample(github LuardexGitHubPlugin winhttp)
+luardex_sample(stopwatch LuardexStopwatchPlugin)
 
 # A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
 if(BUILD_TESTING AND TARGET LuardexPluginTool)

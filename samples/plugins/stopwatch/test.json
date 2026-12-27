@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"ストップウォッチ\" opens stopwatch"},
+    {"do": "widget", "id": "stopwatch", "size": {"width": 120, "height": 48}, "contains": "button toggle \"開始 00:00\""},
+    {"do": "panel", "id": "stopwatch", "contains": ["text \"00:00\" title", "button lap \"ラップ\" disabled", "button reset \"リセット\" disabled"]},
+    {"do": "use", "panel": "stopwatch", "id": "toggle", "redraw": true},
+    {"do": "wait", "redraw": true, "within": 5000},
+    {"do": "use", "panel": "stopwatch", "id": "lap", "redraw": true},
+    {"do": "widget", "id": "stopwatch", "size": {"width": 260, "height": 200}, "contains": ["button toggle \"停止\"", "ラップ 1"]},
+    {"do": "use", "widget": "stopwatch", "id": "toggle", "redraw": true},
+    {"do": "panel", "id": "stopwatch", "contains": ["button toggle \"再開\"", "ラップ 1"]},
+    {"do": "use", "panel": "stopwatch", "id": "toggle", "redraw": true},
+    {"do": "use", "panel": "stopwatch", "id": "lap", "redraw": true},
+    {"do": "panel", "id": "stopwatch", "contains": ["ラップ 1", "ラップ 2"]},
+    {"do": "use", "panel": "stopwatch", "id": "reset", "redraw": true},
+    {"do": "widget", "id": "stopwatch", "contains": ["text \"00:00\" title", "button toggle \"開始\""], "lacks": ["ラップ 1", "ラップ 2"]},
+    {"do": "hide-widget", "id": "stopwatch"},
+    {"do": "use", "panel": "stopwatch", "id": "toggle", "redraw": true}
+  ]
+}
