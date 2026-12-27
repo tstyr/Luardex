@@ -5,9 +5,12 @@
 #include "luardex_refresher.h"
 #include <windows.h>
 #include <cmath>
+#include <fstream>
 
 namespace {
 std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
+// The counter stops here. A view refuses a number beyond a billion, and a file can say anything.
+constexpr int countLimit = 1000000;
 }
 
 int main() {
@@ -24,7 +27,28 @@ int main() {
         });
     };
 
+    // The count outlives the process: it is kept in the folder that the host gives this plugin, and only while the
+    // plugin runs where it gives none. Read and write your own files there.
+    std::filesystem::path kept;
+    const auto keep = [&] {
+        if (kept.empty()) return;
+        std::error_code error;
+        std::filesystem::create_directories(kept.parent_path(), error); // The host does not make it.
+        const auto draft = std::filesystem::path(kept) += L".new"; // Ending half way leaves the old file.
+        std::ofstream file(draft);
+        file << count;
+        file.close();
+        if (file) std::filesystem::rename(draft, kept, error); // Replaces the old one.
+        if (!file || error) luardex::log(L"The count could not be saved."); // The path names the user: do not log it.
+    };
+
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        if (host.dataFolder.empty()) return;
+        kept = host.dataFolder / L"count.txt";
+        std::ifstream file(kept);
+        if (int saved = 0; file >> saved && saved >= 0 && saved <= countLimit) count = saved;
+    };
     plugin.widget = [&](std::wstring_view widget, const luardex::JsonObject& settings) {
         luardex::View view;
         if (widget == L"clock") {
@@ -62,7 +86,7 @@ int main() {
                 view.label(L"起動してから " + std::to_wstring(up / 60) + L" 時間 " + std::to_wstring(up % 60) + L" 分");
         } else if (widget == L"counter") {
             auto buttons = view.row();
-            buttons.button(L"minus", L"減らす", 0, count == 0).number(count, L"回").button(L"plus", L"増やす");
+            buttons.button(L"minus", L"減らす", 0, count == 0).number(count, L"回").button(L"plus", L"増やす", 0, count == countLimit);
             view.button(L"reset", L"0 に戻す", 0, count == 0);
         }
         return view;
@@ -78,10 +102,11 @@ int main() {
         }
     };
     plugin.input = [&](const luardex::Input& input) {
-        if (input.id == L"plus") ++count;
+        if (input.id == L"plus" && count < countLimit) ++count;
         else if (input.id == L"minus" && count > 0) --count;
         else if (input.id == L"reset") count = 0;
         else return;
+        keep();
         luardex::invalidate();
     };
     return luardex::run(plugin);

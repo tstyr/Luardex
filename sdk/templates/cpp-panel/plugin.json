@@ -17,5 +17,14 @@
     "view-grid",
     "view-chart"
   ],
-  "permissions": []
+  "permissions": [],
+  "preview": {
+    "view": {"type": "column", "children": [
+      {"type": "label", "text": "例"},
+      {"type": "text", "text": "システムの状態", "style": "title"},
+      {"type": "number", "value": 7.2, "unit": "GB"},
+      {"type": "progress", "value": 0.45, "label": "使用率"},
+      {"type": "toggle", "id": "auto", "label": "自動更新", "value": true}
+    ]}
+  }
 }

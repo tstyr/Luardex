@@ -9,6 +9,12 @@ using namespace winrt::Windows::Data::Json;
 namespace {
 struct Invalid { std::wstring reason; };
 [[noreturn]] void refuse(std::wstring reason) { throw Invalid{std::move(reason)}; }
+// The reason names the key and what it takes, for the author. It starts with fixed words: the application judges by
+// them, and shows a reason that is Japanese before its first ": " as it is.
+std::wstring ranged(long long least,long long most) { return std::to_wstring(least)+L" to "+std::to_wstring(most); }
+std::wstring indexed(const wchar_t* list,size_t index) { return std::wstring(list)+L"["+std::to_wstring(index)+L"]."; }
+const std::wstring idTakes=L" takes "+ranged(1,static_cast<long long>(luardex::wire::buttonUnits))+
+    L" characters of a-z, 0-9, \".\", \"_\" and \"-\"";
 
 bool lowerOrDigit(wchar_t c) { return (c>=L'a'&&c<=L'z')||(c>=L'0'&&c<=L'9'); }
 // Two or more dot-separated parts of a-z, 0-9 and inner hyphens: "io.github.someone.hello".
@@ -48,70 +54,85 @@ std::optional<std::array<unsigned,4>> versionParts(std::wstring_view version,int
 std::vector<std::wstring> featureNames(const JsonObject& json,const wchar_t* key) {
     std::vector<std::wstring> result;
     if(!json.HasKey(key))return result;
-    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key);
+    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key+L" takes a list of text");
     for(const auto& value:json.GetNamedArray(key)){
         if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not a list of text: ")+key);
         std::wstring item{value.GetString()};
         const auto allowed=[](wchar_t c){return lowerOrDigit(c)||c==L'-';};
         if(item.empty()||item.size()>32||!std::all_of(item.begin(),item.end(),allowed))
-            refuse(std::wstring(L"invalid value: ")+key);
+            refuse(std::wstring(L"invalid value: ")+key+L" takes names of 1 to 32 characters of a-z, 0-9 and \"-\"");
         if(std::find(result.begin(),result.end(),item)!=result.end())refuse(std::wstring(L"repeated value in ")+key);
-        if(result.size()>=16)refuse(std::wstring(L"too many values: ")+key);
+        if(result.size()>=16)refuse(std::wstring(L"too many values: ")+key+L" takes at most 16");
         result.push_back(std::move(item));
     }
     return result;
 }
-std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit) {
+// at: where the object is in plugin.json, such as L"widgets[0].".
+// least: the shortest that a later rule accepts, so that both say the same range.
+std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit,const std::wstring& at={},size_t least=1) {
+    const auto takes=[&]{
+        return at+key+L" takes "+(limit==1?std::wstring(L"1 character"):
+            ranged(static_cast<long long>(least),static_cast<long long>(limit))+L" characters");
+    };
     if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::String)
-        refuse(std::wstring(L"missing text field: ")+key);
+        refuse(L"missing text field: "+takes());
     const std::wstring value{json.GetNamedString(key)};
     if(value.empty()||value.size()>limit||std::any_of(value.begin(),value.end(),[](wchar_t c){return c<32;}))
-        refuse(std::wstring(L"invalid value: ")+key);
+        refuse(L"invalid value: "+takes()+L", without control characters");
     return value;
 }
 std::vector<std::wstring> choices(const JsonObject& json,const wchar_t* key,const std::vector<std::wstring_view>& allowed) {
     std::vector<std::wstring> result;
     if(!json.HasKey(key))return result;
-    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(std::wstring(L"not a list: ")+key);
+    const auto takes=[&]{
+        std::wstring known;
+        for(const auto name:allowed)known+=(known.empty()?L"":L", ")+std::wstring(name);
+        return std::wstring(key)+L" takes "+known;
+    };
+    if(json.GetNamedValue(key).ValueType()!=JsonValueType::Array)refuse(L"not a list: "+takes());
     for(const auto& value:json.GetNamedArray(key)){
-        if(value.ValueType()!=JsonValueType::String)refuse(std::wstring(L"not a list of text: ")+key);
+        if(value.ValueType()!=JsonValueType::String)refuse(L"not a list of text: "+takes());
         std::wstring item{value.GetString()};
         if(std::find(allowed.begin(),allowed.end(),std::wstring_view(item))==allowed.end())
-            refuse(std::wstring(L"unknown value in ")+key+L" (a newer Luardex may be needed)");
+            refuse(std::wstring(L"unknown value in ")+key+L" (a newer Luardex may be needed); "+takes());
         if(std::find(result.begin(),result.end(),item)!=result.end())refuse(std::wstring(L"repeated value in ")+key);
         result.push_back(std::move(item));
     }
     return result;
 }
-int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int high) {
+int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int high,const std::wstring& at) {
     if(!json.HasKey(key))return initial;
     if(json.GetNamedValue(key).ValueType()!=JsonValueType::Number||
-        !luardex::wire::integral(json.GetNamedNumber(key),low,high))refuse(std::wstring(L"invalid widget ")+key);
+        !luardex::wire::integral(json.GetNamedNumber(key),low,high))
+        refuse(std::wstring(L"invalid widget ")+key+L": "+at+key+L" takes a whole number from "+ranged(low,high));
     return static_cast<int>(json.GetNamedNumber(key));
 }
 std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginQuickActionDeclaration> result;
     if(!json.HasKey(L"quickActions"))return result;
-    if(json.GetNamedValue(L"quickActions").ValueType()!=JsonValueType::Array)refuse(L"not a list: quickActions");
+    if(json.GetNamedValue(L"quickActions").ValueType()!=JsonValueType::Array)refuse(L"not a list: quickActions takes a list of objects");
     const auto list=json.GetNamedArray(L"quickActions");
-    if(list.Size()>pluginQuickActionMax)refuse(L"too many quick actions");
+    if(list.Size()>pluginQuickActionMax)refuse(L"too many quick actions: quickActions takes at most "+std::to_wstring(pluginQuickActionMax));
     for(const auto& value:list){
-        if(value.ValueType()!=JsonValueType::Object)refuse(L"invalid quick action");
+        const auto at=indexed(L"quickActions",result.size());
+        if(value.ValueType()!=JsonValueType::Object)refuse(L"invalid quick action: quickActions["+std::to_wstring(result.size())+L"] takes an object");
         const auto item=value.GetObject();
         PluginQuickActionDeclaration action;
-        action.id=text(item,L"id",luardex::wire::buttonUnits);
-        if(!luardex::wire::buttonId(action.id))refuse(L"invalid quick action id");
-        const auto written=text(item,L"label",luardex::wire::labelUnits);
+        action.id=text(item,L"id",luardex::wire::buttonUnits,at);
+        if(!luardex::wire::buttonId(action.id))refuse(L"invalid quick action id: "+at+L"id"+idTakes);
+        const auto written=text(item,L"label",luardex::wire::labelUnits,at);
         action.label=pluginFieldText(written,action.id,L"quickActions.label",problem);
         if(action.label!=written)action.written=written;
         if(item.HasKey(L"description"))
-            action.description=pluginFieldText(text(item,L"description",128),L"",L"quickActions.description",problem);
+            action.description=pluginFieldText(text(item,L"description",128,at),L"",L"quickActions.description",problem);
         if(item.HasKey(L"glyph")){
-            const auto glyph=text(item,L"glyph",1);
-            if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid quick action glyph");
+            const auto glyph=text(item,L"glyph",1,at);
+            if(glyph[0]<0xE000||glyph[0]>0xF8FF)
+                refuse(L"invalid quick action glyph: "+at+L"glyph takes one character from U+E000 to U+F8FF");
             action.glyph=glyph[0];
         }
-        for(const auto& other:result)if(other.id==action.id)refuse(L"repeated quick action id");
+        for(const auto& other:result)if(other.id==action.id)
+            refuse(L"repeated quick action id: "+at+L"id is that of an earlier one");
         result.push_back(std::move(action));
     }
     return result;
@@ -119,28 +140,32 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
 std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginWidget> result;
     if(!json.HasKey(L"widgets"))return result;
-    if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets");
+    if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets takes a list of objects");
     for(const auto& value:json.GetNamedArray(L"widgets")){
-        if(value.ValueType()!=JsonValueType::Object)refuse(L"not a list of objects: widgets");
+        const auto at=indexed(L"widgets",result.size());
+        if(value.ValueType()!=JsonValueType::Object)
+            refuse(L"not a list of objects: widgets["+std::to_wstring(result.size())+L"] takes an object");
         const auto object=value.GetObject();
         PluginWidget widget;
-        widget.id=text(object,L"id",32);
-        if(!luardex::wire::buttonId(widget.id))refuse(L"invalid widget id");
+        widget.id=text(object,L"id",luardex::wire::buttonUnits,at);
+        if(!luardex::wire::buttonId(widget.id))refuse(L"invalid widget id: "+at+L"id"+idTakes);
         if(std::any_of(result.begin(),result.end(),[&](const PluginWidget& other){return other.id==widget.id;}))
-            refuse(L"repeated widget id");
-        widget.name=pluginFieldText(text(object,L"name",32),widget.id,L"widgets.name",problem);
-        widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth);
-        widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight);
+            refuse(L"repeated widget id: "+at+L"id is that of an earlier one");
+        widget.name=pluginFieldText(text(object,L"name",32,at),widget.id,L"widgets.name",problem);
+        widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth,at);
+        widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight,at);
         if(object.HasKey(L"settings")){
+            std::wstring why=L"takes an object";
             if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)
-                widget.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
-            if(!widget.settings)refuse(L"invalid widget settings definition");
+                widget.settings=parsePluginSettings(object.GetNamedObject(L"settings"),&why);
+            else why=L" "+why;
+            if(!widget.settings)refuse(L"invalid widget settings definition: "+at+L"settings"+why);
             if(problem.empty())problem=widget.settings->textProblem;
         }
-        if(result.size()>=pluginWidgetLimit)refuse(L"too many widgets");
+        if(result.size()>=pluginWidgetLimit)refuse(L"too many widgets: widgets takes at most "+std::to_wstring(pluginWidgetLimit));
         result.push_back(std::move(widget));
     }
-    if(result.empty())refuse(L"widgets must not be empty");
+    if(result.empty())refuse(L"widgets must not be empty: leave it out, or declare 1 to "+std::to_wstring(pluginWidgetLimit));
     return result;
 }
 bool inside(const fs::path& folder,const fs::path& file) {
@@ -160,7 +185,7 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
     if(!equal(relative.extension().native(),L".exe"))refuse(L"entry must be an .exe file");
     std::error_code error;
     const auto resolved=fs::canonical(folder/relative,error);
-    if(error||!fs::is_regular_file(resolved,error))refuse(L"entry not found");
+    if(error||!fs::is_regular_file(resolved,error))refuse(L"entry not found"); // The tool adds the name.
     if(!inside(folder,resolved))refuse(L"entry resolves outside the plugin folder");
     return resolved;
 }
@@ -284,24 +309,28 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
     PluginManifestResult result;
     result.folder=folder;
     try{
-        if(json.size()>pluginManifestBytes)refuse(L"plugin.json is too large");
+        if(json.size()>pluginManifestBytes)refuse(L"plugin.json is too large: at most "+std::to_wstring(pluginManifestBytes)+L" bytes");
         if(json.starts_with("\xEF\xBB\xBF"))json.remove_prefix(3);
-        if(pluginJsonTooDeep(json))refuse(L"plugin.json is nested too deeply");
+        if(pluginJsonTooDeep(json))refuse(L"plugin.json is nested too deeply: at most "+std::to_wstring(luardex::wire::jsonDepth)+L" levels");
         const auto wide=pluginWide(json);
         JsonObject object{nullptr};
         if(!wide||!JsonObject::TryParse(*wide,object))refuse(L"plugin.json is not a UTF-8 JSON object");
-        if(!object.HasKey(L"manifestVersion")||object.GetNamedNumber(L"manifestVersion",0)!=1)
-            refuse(L"unsupported manifestVersion");
-        if(!object.HasKey(L"apiVersion")||object.GetNamedNumber(L"apiVersion",-1)!=pluginApiVersion)
-            refuse(L"unsupported apiVersion");
+        // Of another type it is as unsupported as another number, not unreadable.
+        const auto says=[&](const wchar_t* key,double number){
+            return object.HasKey(key)&&object.GetNamedValue(key).ValueType()==JsonValueType::Number&&
+                object.GetNamedNumber(key)==number;
+        };
+        if(!says(L"manifestVersion",1))refuse(L"unsupported manifestVersion");
+        if(!says(L"apiVersion",pluginApiVersion))refuse(L"unsupported apiVersion");
         PluginManifest manifest;
-        manifest.id=text(object,L"id",64);
-        if(!validId(manifest.id))refuse(L"invalid id");
+        manifest.id=text(object,L"id",64,{},3);
+        if(!validId(manifest.id))refuse(L"invalid id: id takes 3 to 64 characters, two or more parts of a-z, 0-9 and inner "
+            L"\"-\" joined by \".\", such as io.github.someone.hello");
         manifest.name=pluginFieldText(text(object,L"name",64),manifest.id,L"name",manifest.textProblem);
-        manifest.version=text(object,L"version",20);
-        if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0");
+        manifest.version=text(object,L"version",20,{},5);
+        if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0, of up to 6 digits each");
         if(object.HasKey(L"minHostVersion")){
-            manifest.minHostVersion=text(object,L"minHostVersion",27);
+            manifest.minHostVersion=text(object,L"minHostVersion",27,{},5);
             if(!versionParts(manifest.minHostVersion,3,4))
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }
@@ -322,8 +351,10 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         // A picture for the settings only. A wrong one is not shown; it does not keep the plugin from running.
         if(object.HasKey(L"preview"))manifest.preview=std::wstring(object.GetNamedValue(L"preview").Stringify());
         if(object.HasKey(L"settings")){
-            manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
-            if(!manifest.settings)refuse(L"invalid plugin settings definition");
+            std::wstring why=L" takes an object";
+            if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)
+                manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"),&why);
+            if(!manifest.settings)refuse(L"invalid plugin settings definition: settings"+why);
             if(manifest.textProblem.empty())manifest.textProblem=manifest.settings->textProblem;
         }
         std::error_code error;

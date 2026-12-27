@@ -13,6 +13,18 @@
     "native-ui"
   ],
   "permissions": [],
+  "preview": {
+    "view": {"type": "column", "children": [
+      {"type": "label", "text": "例"},
+      {"type": "text", "text": "12:34", "style": "title"},
+      {"type": "progress", "value": 0.45, "label": "メモリ 7 / 16 GB"},
+      {"type": "row", "children": [
+        {"type": "button", "id": "minus", "label": "減らす"},
+        {"type": "number", "value": 3, "unit": "回"},
+        {"type": "button", "id": "plus", "label": "増やす"}
+      ]}
+    ]}
+  },
   "widgets": [
     {
       "id": "clock",
