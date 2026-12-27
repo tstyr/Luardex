@@ -409,7 +409,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 1. `LuardexPluginTool pack` で、1 つの `.luardex-plugin` ファイルにします。`inspect` は `id`、版、宣言、ファイルの SHA-256 を表示します。条件は [パッケージ](plugins.md#パッケージluardex-plugin) にあります。
 2. そのファイルを渡します（自分のリポジトリの GitHub Releases に添付するなど）。受け取った人は、設定の「プラグイン」の「追加」でファイルを選びます。追加しただけでは動かず、確認して有効にしてから動きます。SHA-256 も一緒に示すと、受け取った人がファイルを確かめられます。
 
-**公開の一覧から探して導入することは、まだできません。** 一覧の公開先（GitHub Pages）は未公開で、一覧に署名する本番の鍵もまだありません。一覧の形式と登録の手順は、リポジトリの [プラグインの一覧](plugin-registry.md#一覧に載せる作者) にありますが、今は登録しても利用者の画面には出ません。状況は同じ文書の[今の状態](plugin-registry.md#今の状態)で確かめてください。
+**公開の一覧から探して導入することは、まだできません。** 一覧の公開先（GitHub Pages）は未公開で、一覧に署名する本番の鍵もまだありません。一覧の形式と登録の手順は、リポジトリの [プラグインの一覧](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#一覧に載せる作者) にありますが、今は登録しても利用者の画面には出ません。状況は同じ文書の[今の状態](https://github.com/tstyr/Luardex/blob/main/docs/plugin-registry.md#今の状態)で確かめてください。
 
 ## 配布物
 
