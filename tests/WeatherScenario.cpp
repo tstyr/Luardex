@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <algorithm>
 #include <map>
 #include <stdexcept>
 
@@ -71,6 +72,23 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         // Larger ones further down do not count for a name that is asked as before.
         {L"中村町", {entry(L"中村町", L"PPL", L"JP", L"高知県", 100), entry(L"中村町", L"PPLA", L"JP", L"東京都", 900000)}},
         {L"バレンシア", {entry(L"バレンシア", L"PPLA", L"ES", L"バレンシア州", 800000), entry(L"バレンシア", L"PPLA", L"VE", L"カラボボ州", 1400000)}},
+        // For names that end like a division and are not found as they are.
+        {L"仙台", {entry(L"仙台", L"PPLA", L"JP", L"宮城県", 1096704)}},
+        {L"浜松", {entry(L"浜松", L"PPLA2", L"JP", L"静岡県", 791707), entry(L"浜松", L"PPL", L"JP", L"北海道")}},
+        {L"市川", {entry(L"市川", L"PPLX", L"JP", L"千葉県", 496676), entry(L"市川", L"PPL", L"JP", L"青森県")}},
+        {L"三鷹", {entry(L"三鷹", L"PPLA2", L"JP", L"東京都")}},
+        {L"会津若松", {entry(L"会津若松　", L"PPLA2", L"JP", L"福島県", 118159)}},
+        {L"金沢", {entry(L"金沢", L"PPL", L"JP", L"岩手県"), entry(L"金沢", L"PPLA", L"JP", L"石川県", 462361)}},
+        {L"中原", {entry(L"中原", L"PPL", L"JP", L"東京都")}},
+        {L"杉並", {entry(L"杉並", L"PPLX", L"JP", L"茨城県", 588354)}},
+        {L"草津", {entry(L"草津", L"PPLA2", L"JP", L"滋賀県", 143913), entry(L"草津", L"PPL", L"JP", L"群馬県", 6255)}},
+        {L"阿蘇", {entry(L"阿蘇", L"PPLA2", L"JP", L"熊本県", 27039), entry(L"阿蘇", L"PPLL", L"JP", L"熊本県")}},
+        {L"高原", {entry(L"高原", L"PPL", L"JP", L"奈良県", 1156)}},
+        {L"大井", {entry(L"大井", L"PPL", L"JP", L"埼玉県", 50593)}},
+        {L"石川", {entry(L"石川", L"PPL", L"JP", L"沖縄県", 22412), entry(L"石川", L"PPL", L"JP", L"京都府")}},
+        {L"長野", {entry(L"長野", L"PPLA", L"JP", L"長野県", 372760), entry(L"長野", L"PPL", L"JP", L"秋田県")}},
+        {L"和歌山", {entry(L"和歌山市", L"PPLA", L"JP", L"和歌山県", 356729)}},
+        {L"山梨", {entry(L"山梨", L"PPLA2", L"JP", L"山梨県", 33435)}},
     };
     return all;
 }
@@ -93,7 +111,8 @@ Chosen choose(std::wstring_view city) {
 }
 void expect(std::wstring_view city, std::wstring_view place, std::wstring_view asked) {
     const auto found = choose(city);
-    if (found.place == place && found.asked == asked) return;
+    // Never more than three searches for one name.
+    if (found.place == place && found.asked == asked && std::count(found.asked.begin(), found.asked.end(), L'/') <= 3) return;
     std::fprintf(stderr, "a city name chose another place or asked another way: %s -> %s [%s]\n",
         winrt::to_string(city).c_str(), winrt::to_string(found.place).c_str(), winrt::to_string(found.asked).c_str());
     std::exit(1);
@@ -131,7 +150,6 @@ void places() {
     // Names with the ending and names of places abroad are asked once, as they are, as before.
     expect(L"横浜市", L"横浜市 神奈川県", L"横浜市/4");
     expect(L"東京都", L"東京都 東京都", L"東京都/4");
-    expect(L"仙台市", L"", L"仙台市/4");
     expect(L"横浜市役所", L"横浜市役所 神奈川県", L"横浜市役所/10 横浜市役所市/10");
     expect(L"パリ", L"パリ イル・ド・フランス", L"パリ/4");
     expect(L"ハルシュタット", L"ハルシュタット オーバーエスターライヒ州", L"ハルシュタット/4");
@@ -149,6 +167,52 @@ void places() {
     expect(L"府中 広島県", L"府中町 広島県", L"府中/100 府中市/10 府中町/10");
     expect(L"府中 岩手県", L"", L"府中/100 府中市/10 府中町/10");
     expect(L"横浜市 神奈川県", L"横浜市 神奈川県", L"横浜市/100");
+
+    // A name that ends like a division and is not found is asked once more without that character. A city or a
+    // ward is a seat of a government or a large place.
+    expect(L"仙台市", L"仙台 宮城県", L"仙台市/4 仙台/10");
+    expect(L" 仙台市　", L"仙台 宮城県", L" 仙台市　/4 仙台/10");
+    expect(L"浜松市", L"浜松 静岡県", L"浜松市/4 浜松/10");
+    expect(L"府中市", L"府中 東京都", L"府中市/4 府中/10");
+    expect(L"市川市", L"市川 千葉県", L"市川市/4 市川/10");
+    expect(L"三鷹市", L"三鷹 東京都", L"三鷹市/4 三鷹/10");
+    expect(L"会津若松市", L"会津若松 福島県", L"会津若松市/4 会津若松/10");
+    expect(L"渋谷区", L"渋谷 東京都", L"渋谷区/4 渋谷/10");
+    // Without a prefecture, a ward is looked for in 東京都 alone: elsewhere the name is another place.
+    expect(L"金沢区", L"", L"金沢区/4 金沢/10");
+    expect(L"中原区", L"", L"中原区/4 中原/10");
+    expect(L"杉並区", L"", L"杉並区/4 杉並/10");
+    // A town or a village is not the city of the same name, and has to have its people told.
+    expect(L"軽井沢町", L"軽井沢 長野県", L"軽井沢町/4 軽井沢/10");
+    expect(L"草津町", L"草津 群馬県", L"草津町/4 草津/10");
+    expect(L"阿蘇村", L"", L"阿蘇村/4 阿蘇/10");
+    expect(L"高原町", L"", L"高原町/4 高原/10"); // Too few people for a town: a hamlet of the name.
+    // Towns that are not listed, where what is listed under the name is elsewhere.
+    expect(L"大井町", L"", L"大井町/4");
+    expect(L"東郷町", L"", L"東郷町/4");
+    // A prefecture is its capital or nothing.
+    expect(L"長野県", L"長野 長野県", L"長野県/4 長野/10");
+    expect(L"和歌山県", L"和歌山市 和歌山県", L"和歌山県/4 和歌山/10");
+    expect(L"石川県", L"", L"石川県/4 石川/10");
+    expect(L"山梨県", L"", L"山梨県/4 山梨/10");
+    expect(L"大阪府", L"", L"大阪府/4 大阪/10");
+    // A place abroad is not taken, and nothing is left to ask of a single character.
+    expect(L"上海市", L"", L"上海市/4 上海/10");
+    expect(L"市", L"", L"市/4");
+    expect(L"津市", L"", L"津市/4");
+    expect(L"仙台市 宮城県", L"仙台 宮城県", L"仙台市/100 仙台/100");
+    expect(L"府中市 広島県", L"", L"府中市/100 府中/100");
+
+    bool retryFailed = false;
+    try {
+        dx::weatherFindPlace(L"仙台市", [](const std::wstring& name, unsigned) -> std::vector<dx::WeatherPlace> {
+            if (name == L"仙台") throw std::runtime_error("no connection");
+            return {};
+        });
+    } catch (const std::runtime_error&) {
+        retryFailed = true;
+    }
+    require(retryFailed, "a failed second search was taken for no place");
 
     // A search that fails leaves no choice: the village of the first answer would be another place.
     bool failed = false;

@@ -47,10 +47,28 @@ inline bool weatherShortName(std::wstring_view name) {
     return japanese&&std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos;
 }
 
+// Whether a place listed without the last character of the typed name can be the division that name says. Hamlets of
+// the same name are all over the country, so the place has to show that it is that kind of place.
+inline bool weatherDivisionPlace(const WeatherPlace& place,std::wstring_view typed,bool anyPrefecture) {
+    if(place.country!=L"JP"||!place.kind.starts_with(L"PPL"))return false;
+    const auto stem=typed.substr(0,typed.size()-1);
+    const bool capital=place.kind==L"PPLA"||place.kind==L"PPLC",seat=capital||place.kind==L"PPLA2"; // Of a city or more.
+    switch(typed.back()){
+    case L'都': case L'府': case L'県': // The capital of that very prefecture, listed with or without 市.
+        return capital&&place.region==typed&&(place.name==stem||place.name==std::wstring(stem)+L"市");
+    case L'市': return place.name==stem&&(seat||place.population>=100000);
+    case L'区': // Wards of other cities are not listed, so what is found outside 東京都 is another place.
+        return place.name==stem&&(seat||place.population>=100000)&&(!anyPrefecture||place.region==L"東京都");
+    // 町 and 村. A city of the name is not meant, and hamlets have fewer people than the towns that are listed.
+    default: return place.name==stem&&!seat&&place.population>=5000;
+    }
+}
+
 // search(name, count) gives what the service finds for a name, best first. A name of a place abroad or one that ends
-// like a division is searched once and its first answer is taken. A short Japanese name takes at most two searches
-// more. A prefecture after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place.
-// What a search throws goes to the caller: without its answer the choice could fall on another town.
+// like a division is searched once and its first answer is taken; where nothing at all is found for such a division,
+// it is searched once more without its last character. A short Japanese name takes at most two searches more. A
+// prefecture after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place. What a
+// search throws goes to the caller: without its answer the choice could fall on another town.
 template<class Search>
 std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& search) {
     constexpr std::wstring_view spaces=L" \u3000";
@@ -68,9 +86,22 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
         }
     }
     const bool shortName=weatherShortName(name);
+    const auto divided=[&]()->std::optional<WeatherPlace>{
+        // The search wants two characters or more.
+        if(name.size()<3||std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos)return std::nullopt;
+        // 大井町 and 東郷町 are not listed; what is listed under 大井 and 東郷 is in another prefecture.
+        if(region.empty()&&(name==L"大井町"||name==L"東郷町"))return std::nullopt;
+        std::optional<WeatherPlace> best;
+        for(auto& place:search(std::wstring(name.substr(0,name.size()-1)),region.empty()?10u:100u)){
+            place.name=std::wstring(trimmed(place.name)); // 会津若松 is listed with a space after it.
+            if((region.empty()||place.region==region)&&weatherDivisionPlace(place,name,region.empty())&&
+                (!best||place.population>best->population))best=std::move(place);
+        }
+        return best;
+    };
     if(region.empty()&&!shortName){
         auto found=search(std::wstring(city),4u);
-        if(found.empty())return std::nullopt;
+        if(found.empty())return divided();
         return std::move(found.front());
     }
     const auto within=[&](const WeatherPlace& place){return region.empty()||place.region==region;};
@@ -79,7 +110,7 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
     const auto first=std::find_if(found.begin(),found.end(),within);
     // A large place of the very name is the one meant.
     if(first!=found.end()&&(!shortName||first->population>=100000))return *first;
-    if(!shortName)return std::nullopt;
+    if(!shortName)return found.empty()?divided():std::nullopt;
 
     const auto town=[](const WeatherPlace& place){return place.country==L"JP"&&place.kind.starts_with(L"PPL");};
     std::vector<WeatherPlace> longer;
