@@ -154,7 +154,7 @@ void App::timer(UINT_PTR id) {
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
         if(launcherMoved&&!GetCapture()&&!composingLauncherText(find)){launcherMoved=false;fitLauncher();}
-        if(cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget) updateWidgets();
+        if((cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget)&&widgets.needsTick())updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
         const bool minuteChanged=clock!=currentClock;
@@ -916,7 +916,10 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
-        if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE)updateCalendarClocks();
+        if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE){
+            updateCalendarClocks();
+            if(cfg.clockWidget&&w!=SPI_SETWORKAREA)updateWidgets(); // Date format may have changed.
+        }
         if(hwnd==bar&&!exiting){
             // A work-area change, often our own reservation, needs no new material. The monitor rectangle
             // is left to display(), which compares it with the previous one.

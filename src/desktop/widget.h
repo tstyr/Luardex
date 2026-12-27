@@ -10,9 +10,10 @@ struct WidgetState {
 class WidgetHost {
 public:
     ~WidgetHost();
+    bool needsTick() const;
     bool update(RECT display, UINT dpi, const WidgetState& state);
     void clear();
-    void relayout() { display_={}; } // The next update() places the window again.
+    void relayout() { display_={}; retry_=0; } // The next update() places the window again.
     std::optional<RECT> area() const { // On screen, while it is shown.
         RECT box{};
         if(!window_||!IsWindowVisible(window_)||!GetWindowRect(window_,&box))return std::nullopt;
@@ -23,6 +24,9 @@ private:
     UINT dpi_{96};
     RECT display_{};
     WidgetState state_;
+    SYSTEMTIME shown_{};
+    ULONGLONG retry_{};
+    bool attachFailed();
     std::wstring clock_, date_; // As shown.
     static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     void paint(HWND hwnd);

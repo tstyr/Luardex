@@ -3,15 +3,11 @@
 
 namespace dx {
 void App::updateWidgets() {
-    const ULONGLONG now=ticks();
-    static ULONGLONG retry{};
-    if(now<retry)return;
     WidgetState state{cfg.clockWidget,cfg.statsWidget,cfg.weatherWidget,cfg.widgetTransparent,cfg.widgetCorner,cfg.widgetOpacity,
-        forecast.current.empty()?L"未取得":forecast.current,L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram)};
-    if(!widgets.update(screen.rcMonitor,dpi,state)){
-        retry=now+10000;
-        log(L"Widget desktop attachment unavailable");
-    }
+        {},{}};
+    if(state.weather)state.forecast=forecast.current.empty()?L"未取得":forecast.current;
+    if(state.stats)state.currentStats=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+    if(!widgets.update(screen.rcMonitor,dpi,state))log(L"Widget desktop attachment unavailable");
 }
 
 void App::init() {
