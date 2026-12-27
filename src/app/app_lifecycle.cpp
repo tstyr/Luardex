@@ -99,9 +99,8 @@ void App::init() {
     if(closeRequested)PostMessageW(bar,WM_CLOSE,0,0);
 }
 
-void App::saveDirtyConfig() {
-    if(safe||exercise||!reviewAssets.empty()||!dirtyConfig)return;
-    if(cfg.save(settingsUnread))dirtyConfig=false; else log(L"Settings save failed");
+void App::settingsChanged() {
+    if(!safe&&!exercise&&reviewAssets.empty())settingsSave.changed(bar);
 }
 
 void App::endStartPriority() {
@@ -176,8 +175,7 @@ void App::shutdown() {
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
-    KillTimer(bar,saveTimer);
-    saveDirtyConfig();
+    settingsSave.flush(bar,cfg);
     closeDebugWindows();
     if(tool)DestroyWindow(tool);
     if(dropdown)DestroyWindow(dropdown);

@@ -23,7 +23,7 @@ bool App::watchDebugSequence(const MSG& msg) {
 void App::toggleDebugMenu() {
     cfg.debugMenu=!cfg.debugMenu;
     log(cfg.debugMenu?L"Debug menu unlocked":L"Debug menu hidden");
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     // The page shown is the debug page on unlocking, and leaves it when the menu is hidden.
     if(cfg.debugMenu)page=debugPage;
     else if(page==debugPage)page=0;

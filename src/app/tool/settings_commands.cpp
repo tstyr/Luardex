@@ -81,7 +81,7 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherAllSetting)cfg.launcherAll=!cfg.launcherAll;
         if(id==launcherMotionSetting)cfg.launcherMotion=!cfg.launcherMotion;
         if(id==launcherSmoothSetting)cfg.launcherSmooth=!cfg.launcherSmooth;
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         return;
     }
@@ -95,7 +95,7 @@ void App::settingsCommand(int id,int event) {
     if(page==debugPage&&id==debugAppearanceSetting){showDebugAppearance();return;}
     if(page==3&&id==dockIndicatorSetting){
         cfg.dockIndicator=!cfg.dockIndicator;
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(!updateSettingToggle(id,wasToggle)){buildTool();slideSettingToggle(id,wasToggle);}
         layoutDockIndicator();
         return;
@@ -568,7 +568,7 @@ void App::animateSegments() {
 void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(id==63||change.effects.clocks)updateCalendarClocks();
     if(change.effects.plugins)syncPlugins(); // Before the page is rebuilt below.
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
     sendPluginWeather(); // Also when the weather was just turned off.
