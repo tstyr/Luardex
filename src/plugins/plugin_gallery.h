@@ -1,6 +1,7 @@
 #pragma once
 #include "plugins/plugin_registry.h"
 #include <map>
+#include <stop_token>
 
 // What the plugin page says about the list of published plugins, in what order it shows them, and which of the two
 // kinds of fetching may run (docs/plugin-registry.md). No window, thread or request is made here.
@@ -62,9 +63,10 @@ struct PluginFolderSize {
     unsigned long long bytes{};
     bool more{}; // There is more than was counted.
 };
-PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit=1024);
-// By id, for every plugin whose manifest loads.
-std::map<std::wstring,PluginFolderSize> pluginInstalledSizes(const fs::path& plugins);
+inline constexpr size_t pluginSizeEntries=1024;
+PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit=pluginSizeEntries,std::stop_token stop={});
+// By id, for every plugin whose manifest loads. A cancelled scan returns no partial list.
+std::map<std::wstring,PluginFolderSize> pluginInstalledSizes(const fs::path& plugins,std::stop_token stop={});
 
 // Reading the list and fetching a listed plugin use the same folder, so only one of them runs at a time
 // (plugin_registry.h). This says which may start; the threads are the caller's.

@@ -59,8 +59,10 @@ void App::startGalleryList() {
     };
     const auto work=[this,server,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
         ->PluginPackageWork::Answer{
+        if(stop.stop_requested())return {};
         auto load=server?pluginGalleryList(profile,stop):pluginGalleryKept(profile);
-        auto sizes=pluginInstalledSizes(folder);
+        auto sizes=pluginInstalledSizes(folder,stop);
+        if(stop.stop_requested())return {};
         return [this,server,load=std::move(load),sizes=std::move(sizes)]() mutable {
             // The kept copy does not take the place of what the server was asked for.
             if(server||!gallery.asked)gallery.list=std::move(load);

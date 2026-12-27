@@ -3,6 +3,7 @@
 #include "plugins/plugin_protocol.h"
 #include <array>
 #include <fstream>
+#include <map>
 
 namespace dx {
 using namespace winrt::Windows::Data::Json;
@@ -377,21 +378,29 @@ PluginManifestResult loadPluginManifest(const fs::path& folder) {
     return parsePluginManifest(bytes,folder);
 }
 
-std::vector<PluginManifestResult> discoverPlugins(const fs::path& root) {
+std::vector<PluginManifestResult> discoverPlugins(const fs::path& root,std::stop_token stop) {
     std::vector<fs::path> folders;
     std::error_code error;
-    for(fs::directory_iterator at(root,error),end;!error&&at!=end;at.increment(error))
+    for(fs::directory_iterator at(root,error),end;!error&&at!=end;at.increment(error)){
+        if(stop.stop_requested())return {};
         if(at->is_directory(error))folders.push_back(at->path());
+    }
+    // A partial directory listing cannot rule out another folder claiming the same id.
+    if(error||stop.stop_requested())return {};
     std::sort(folders.begin(),folders.end());
     std::vector<PluginManifestResult> results;
-    for(const auto& folder:folders)results.push_back(loadPluginManifest(folder));
+    results.reserve(folders.size());
+    std::map<std::wstring,size_t> counts;
+    for(const auto& folder:folders){
+        if(stop.stop_requested())return {};
+        results.push_back(loadPluginManifest(folder));
+        if(const auto& manifest=results.back().manifest)++counts[manifest->id];
+    }
     // Only the id is remembered as turned on, so two folders claiming it cannot be told apart. None of them
     // runs: taking the first would let a folder that was merely added run in place of the trusted one.
-    std::vector<std::wstring> ids;
-    for(const auto& result:results)if(result.manifest)ids.push_back(result.manifest->id);
     for(size_t at=0;at<results.size();++at){
         const auto& manifest=results[at].manifest;
-        if(manifest&&std::count(ids.begin(),ids.end(),manifest->id)>1)
+        if(manifest&&counts.at(manifest->id)>1)
             results[at]={std::nullopt,L"another folder already uses this id",folders[at]};
     }
     return results;

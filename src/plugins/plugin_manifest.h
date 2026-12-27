@@ -2,6 +2,7 @@
 #include "core/common.h"
 #include "plugins/plugin_values.h"
 #include <span>
+#include <stop_token>
 
 // plugin.json, the description of one plugin folder. Reading it starts nothing.
 namespace dx {
@@ -102,6 +103,7 @@ bool validPluginId(std::wstring_view id);
 fs::path pluginDataFolder(const fs::path& profile,std::wstring_view id);
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder);
 PluginManifestResult loadPluginManifest(const fs::path& folder);
-// One result for every folder directly under root, in name order. A second folder with the same id is refused.
-std::vector<PluginManifestResult> discoverPlugins(const fs::path& root);
+// In name order. All folders sharing an id are refused. Cancellation or an incomplete
+// directory listing returns no candidates: a partial list cannot establish uniqueness.
+std::vector<PluginManifestResult> discoverPlugins(const fs::path& root,std::stop_token stop={});
 }
