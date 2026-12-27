@@ -31,6 +31,7 @@ void put(const fs::path& file,const std::string& bytes) {
     fs::create_directories(file.parent_path());
     std::ofstream out(file,std::ios::binary|std::ios::trunc);
     out<<bytes;
+    out.close();
     CHECK(out.good());
 }
 JsonObject json(const std::string& text) { return JsonObject::Parse(winrt::to_hstring(text)); }
@@ -213,7 +214,7 @@ void drawings() {
 
 struct Outcome {
     int code{};
-    std::wstring last,message,drawn; // Of the last step, which is that of the result as a whole.
+    std::wstring phase,last,message,drawn; // Of the last step, which is that of the result as a whole.
     std::wstring text;
 };
 Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=false) {
@@ -227,7 +228,10 @@ Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=f
     const auto all=report.result(outcome.code);
     CHECK(all.GetNamedBoolean(L"ok")==(outcome.code==0));
     const auto list=all.GetNamedArray(L"steps");
+    CHECK(list.Size()>0);
     const auto last=list.GetObjectAt(list.Size()-1);
+    outcome.phase=last.GetNamedString(L"phase");
+    CHECK(all.GetNamedString(L"phase")==outcome.phase);
     outcome.last=last.GetNamedString(L"code");
     CHECK(all.GetNamedString(L"code")==outcome.last&&(outcome.last==L"ok")==(outcome.code==0));
     outcome.message=last.GetNamedString(L"message");
@@ -371,16 +375,28 @@ void broken(const fs::path& program,const fs::path& work) {
         {"garbage",draw,L"protocol"},{"logs",draw,L"mismatch"},{"orphan",idle,L"exited"},{"last-words",idle,L"protocol"},
         {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",sized,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
         const auto folder=work/L"broken"/mode;
-        fs::create_directories(folder);
-        fs::copy_file(program,folder/L"plugin.exe",fs::copy_options::overwrite_existing);
-        put(folder/L"mode.txt",mode);
+        // The work tree starts empty. Reuse the same executable for all five parts scripts,
+        // but still start and shut down a separate process for each one.
+        if(fs::create_directories(folder)){
+            fs::copy_file(program,folder/L"plugin.exe");
+            put(folder/L"mode.txt",mode);
+        }
         put(folder/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"test.broken\",\"name\":\"n\",\"version\":\"1.0.0\","
             "\"entry\":\"plugin.exe\",\"contributes\":[\"topbar\",\"search\",\"widget\"],\"permissions\":[\"launcher:query\"],"
             "\"widgets\":[{\"id\":\"board\",\"name\":\"n\"},{\"id\":\"other\",\"name\":\"n\",\"width\":300,\"height\":200}]}");
         const auto loaded=loadPluginManifest(folder);
         CHECK(loaded.manifest.has_value());
         const auto outcome=play(*loaded.manifest,steps);
-        if(outcome.last!=code)std::fprintf(stderr,"%s: %s\n",mode,winrt::to_string(outcome.last+L" "+outcome.message).c_str());
+        // Timing out at initialization cannot verify that a hanging render is detected.
+        const bool rightPhase=outcome.phase!=L"initialize"&&
+            (std::string_view(mode)!="hang"||outcome.phase==L"step 1 topbar");
+        if(!rightPhase||outcome.last!=code||outcome.code!=(std::wstring_view(code)==L"ok"?0:4)){
+            const char* which=steps==type?"/type":steps==sized?"/size":steps==pause?"/uncommitted":
+                steps==press?"/press":steps==closed?"/disabled":"";
+            std::fprintf(stderr,"%s%s: expected %ls, got exit %d\n%s",mode,which,code,outcome.code,
+                winrt::to_string(outcome.text).c_str());
+        }
+        CHECK(rightPhase);
         CHECK(outcome.code==(std::wstring_view(code)==L"ok"?0:4)&&outcome.last==code);
     }
 }
