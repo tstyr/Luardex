@@ -167,7 +167,8 @@ inline void position(luardex::View& view, const Playing& playing, const Layout& 
     // In seconds, with steps coarse enough for the slider's limit on very long tracks.
     const double last = std::min(1e9, std::floor(static_cast<double>(playing.length) / 1000));
     const double step = std::max(1.0, std::ceil(last / luardex::wire::sliderSteps));
-    view.slider(L"seek", label, std::min(last, std::floor(static_cast<double>(at) / 1000)), 0, last, step);
+    // The label says the time, so the seconds are not written beside it.
+    view.slider(L"seek", label, std::min(last, std::floor(static_cast<double>(at) / 1000)), 0, last, step, false, false);
 }
 
 inline void words(luardex::View& view, const std::wstring& line, size_t most, bool sung) {

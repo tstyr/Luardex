@@ -90,7 +90,7 @@ inline void addNames(std::vector<luardex::Cell>& cells, bool mondayFirst) {
 // viewed: a month that was turned to; empty: the one of today. Only a widget large enough to turn the pages
 // shows another month. grid: the host draws grids.
 inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mondayFirst, luardex::Size room,
-    bool grid) {
+    bool grid, bool tallRows = false) {
     luardex::View view;
     const YearMonth current{today.year, today.month};
     // The days have reached the month that was turned to: from here it follows today again.
@@ -117,7 +117,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
     }
     const bool large = wide && words && room.height >= button + gap + monthRows;
     const YearMonth month = large ? shown : current;
-    const auto addMonth = [&] {
+    const auto addMonth = [&](int tall = cell) {
         std::vector<luardex::Cell> cells;
         addNames(cells, mondayFirst);
         const auto days = monthCells(month, mondayFirst);
@@ -128,7 +128,7 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
             if (!number) cells.push_back({L""});
             else cells.push_back({std::to_wstring(number), is ? L"accent" : tone(of), is});
         }
-        view.grid(7, cells);
+        view.grid(7, cells, tall > cell ? tall : 0);
     };
 
     if (large) {
@@ -137,7 +137,10 @@ inline luardex::View draw(Date today, std::optional<YearMonth>& viewed, bool mon
         head.button(L"prev", words->previous);
         if (away && words->now) head.button(L"today", words->now);
         head.button(L"next", words->next);
-        addMonth();
+        // Taller rows where the widget has room to spare. Six weeks under the names always fit, so the rows stay as
+        // they are while the pages are turned, and a little is left for the rounding at other scales.
+        const int most = std::min(luardex::wire::gridRowHigh, std::max(cell, room.width / 7));
+        addMonth(tallRows ? std::clamp((room.height - button - gap - 4) / 7, cell, most) : cell);
         return view;
     }
     if (wide && room.height >= monthRows) {

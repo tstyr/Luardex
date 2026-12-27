@@ -30,16 +30,19 @@ unsigned long long moment() {
 }
 
 int main() {
-    bool grid = false;
+    bool grid = false, tallRows = false;
     std::optional<monthview::YearMonth> viewed;
     monthview::Alarm alarm([] { return monthview::nextDay(moment(), nullptr, ahead()); }, [] { luardex::invalidate(); });
 
     luardex::Plugin plugin;
-    plugin.connected = [&](const luardex::Host& host) { grid = host.has(L"view-grid"); };
+    plugin.connected = [&](const luardex::Host& host) {
+        grid = host.has(L"view-grid");
+        tallRows = host.has(L"view-row-height");
+    };
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject& settings) {
         const bool monday = luardex::Settings(settings).text(L"week-start") == L"月曜";
         const auto room = luardex::widgetSize().value_or(luardex::Size{292, 252}); // The declared size.
-        return monthview::draw(today(), viewed, monday, room, grid);
+        return monthview::draw(today(), viewed, monday, room, grid, tallRows);
     };
     plugin.input = [&](const luardex::Input& input) {
         if (monthview::turn(input.id, viewed, today())) luardex::invalidate();

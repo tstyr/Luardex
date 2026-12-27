@@ -357,8 +357,9 @@ void App::updateDeskWidgets() {
             if(each.id!=widget->plugin)continue;
             // A new process has not been sent the inputs the old one was.
             if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
-            if(each.state==PluginState::failed)failed=L"停止しました\n"+describePluginReason(each.error);
-            if(each.state==PluginState::recovering)failed=L"まもなく再開します\n"+describePluginReason(each.error);
+            const bool recovering=each.state==PluginState::recovering;
+            if(recovering||each.state==PluginState::failed)failed=widgetStopMessage(recovering,each.code,each.hold,
+                each.phase==pluginStoppedPhase,each.restartLimited,each.error);
             for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
         bool changed=false;
@@ -427,10 +428,14 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
     ui::fill(dc,client,c.base);
     ui::card(dc,client,p(widgetRadius),CLR_INVALID,c.line);
     if(!widget.message.empty()){
-        const int top=client.top+pad;
-        ui::label(dc,widget.name,{pad,top,client.right-pad,top+p(18)},smallFont,c.quiet,
+        const int top=client.top+pad,across=std::max(0,static_cast<int>(width(client))-2*pad);
+        const auto notice=widgetNotice(widget.name,widget.message,across,
+            std::max(0,static_cast<int>(height(client))-2*pad-p(24)),
+            [&](std::wstring_view text){return ui::textWidth(text,smallFont);},
+            [&](std::wstring_view text){return static_cast<int>(ui::textSize(text,font,std::max(1,across)).cy);});
+        ui::label(dc,notice.title,{pad,top,client.right-pad,top+p(18)},smallFont,notice.body.empty()?c.text:c.quiet,
             DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-        ui::label(dc,widget.message,{pad,top+p(24),client.right-pad,client.bottom-pad},font,c.text,
+        if(!notice.body.empty())ui::label(dc,notice.body,{pad,top+p(24),client.right-pad,client.bottom-pad},font,c.text,
             DT_WORDBREAK|DT_END_ELLIPSIS);
         if(widgetToolbar)paintArrangeMarks(widget,dc,client);
         return;

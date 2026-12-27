@@ -619,6 +619,7 @@ void PluginManager::run() {
                             added.state=PluginState::failed;
                             added.error=L"too many plugins are turned on";
                             added.code=PluginError::capacity;
+                            added.hold=PluginHold::tooMany;
                             added.phase=L"validate";
                         }
                         next.push_back(std::move(added));
@@ -697,6 +698,7 @@ void PluginManager::run() {
                 status.state=PluginState::failed;
                 status.code=entry==found->end()?PluginError::manifest:
                     unsupported?PluginError::unsupported:PluginError::launch;
+                if(entry==found->end())status.hold=PluginHold::missing;
                 status.phase=L"validate";
                 publish(status);
                 continue;
@@ -717,6 +719,7 @@ void PluginManager::run() {
                     }else{
                         status.state=PluginState::failed;
                         status.error=L"再承認が必要です。オフにしてからオンにしてください。";
+                        status.hold=PluginHold::approval;
                         status.code=PluginError::manifest;
                         status.phase=L"validate";
                     }
@@ -737,6 +740,7 @@ void PluginManager::run() {
                     if(!usable||!pluginApproved(profile_,*fresh.manifest,entry?entry->sha256():std::wstring{})){
                         status.error=usable?L"再承認が必要です。オフにしてからオンにしてください。":
                             L"the manifest changed; verify the plugin and enable it again";
+                        status.hold=usable?PluginHold::approval:PluginHold::changed;
                         status.state=PluginState::failed;
                         status.code=PluginError::manifest;
                         status.phase=L"validate";

@@ -667,6 +667,8 @@ void checkViews() {
                     for (const auto* image : parts(drawn, dx::ViewType::image))
                         require(image->box.right <= width, "the art is within the widget");
                     require((count(drawn, dx::ViewType::slider) == 1) == layout.seek, "a slider where one was planned");
+                    for (const auto* bar : parts(drawn, dx::ViewType::slider))
+                        require(!bar->node->valueShown, "the label says the time, so no seconds beside it");
                     require(!layout.seek || canSeek(playing), "and only where the player takes a position");
                     require((layout.shape != Layout::Shape::compact) || (!drawn.shown.position && !drawn.shown.lines),
                         "a small widget shows nothing that moves");
