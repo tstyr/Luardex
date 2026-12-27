@@ -883,7 +883,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-F05 天気とネットワークの切断
 
-- **関連**: [#471](https://github.com/tstyr/Luardex/issues/471)、PR 44、134、181、347、365（`52cc036`）、472（`ab33680`）
+- **関連**: [#471](https://github.com/tstyr/Luardex/issues/471)、PR 44、134、181、347、365（`52cc036`）、472（`ab33680`）。手順 3-7
 - **目的**: 入力した都市の天気が出て、切断と遅い相手でも画面が固まらず、復帰すると戻ることを確かめる。
 - **これまで**: 実際のデータは alpha.5 まで。30 秒の上限は、合成の遅い相手だけ。都市の選び方は CTest `weather-values` と、PC-W の画面（2026-12-27、100%、`b63c215`）で確かめた。
 - **未確認**: Windows 11 でのいまの版の表示、オフラインからの復帰、30 秒の上限、時差のある都市。
@@ -1554,7 +1554,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-W11 導入済みのプラグインの行とギャラリー
 
-- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[#442](https://github.com/tstyr/Luardex/issues/442)、[#473](https://github.com/tstyr/Luardex/issues/473)、PR 467（`29e3b0c`）、470（`565ba5f`）、477（`ee33997`）
+- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[#442](https://github.com/tstyr/Luardex/issues/442)、[#473](https://github.com/tstyr/Luardex/issues/473)、PR 467（`29e3b0c`）、470（`565ba5f`）、477（`ee33997`）。手順 8-12
 - **目的**: 設定の「プラグイン」の行から、いまの状態、渡している情報、次の操作が分かり、入力の途中で状態が変わっても文字が消えないことを確かめる。
 - **これまで**: CTest `plugin-gallery`、`plugin-view`、`plugin-package`、`plugin-registry`。PC-W の画面（2026-12-27、100%、2 画面）で、ギャラリーは代役の一覧（`b4ee6dc`〜`f879a48`）、行の表示は `21ad91b` と `12c62f2` で合格した。
 - **未確認**: Windows 11 のすべて。どの環境でも、125% 以上、コントラスト テーマ、ナレーター、変換候補の一覧が出ている間。個別設定の欄で変換中にプラグインが止まったとき、3 回中 1 回だけ変換が途中で確定した（文字は残った。後の 4 回では再現せず、原因は不明）。**公開先と本番の鍵がないので、`main` のビルドではギャラリーは表示されず、一覧の取得、検索、導入、更新は確かめられない。**
