@@ -128,8 +128,10 @@ int serveWidgets(const std::string& mode) {
         view.text(label).text(std::to_wstring(presses));
         if (widget == L"counter")
             view.button(L"add", L"Add").slider(L"level", L"Level", level, 0, 100, 1);
-        else view.text(mode == "widgets-busy" ? std::to_wstring(++renders) : L"clock");
-        if (mode == "widgets-busy") invalidate(); // Asks again as fast as it is drawn.
+        else view.text(mode == "widgets-busy" || mode == "widgets-art" ? std::to_wstring(++renders) : L"clock");
+        if (mode == "widgets-art") view.image(L"media.artwork", 64, L"Art"); // What the host draws of the track.
+        // Asks again as fast as it is drawn.
+        if (mode == "widgets-busy" || mode == "widgets-art") invalidate();
         return view;
     };
     return run(plugin);
@@ -151,6 +153,9 @@ int serveParts() {
         log(entered);
         invalidate();
     };
+    plugin.panelState = [](std::wstring_view panel, bool open) {
+        log((open ? L"opened " : L"closed ") + std::wstring(panel));
+    };
     const auto view = [&] {
         const auto room = widgetSize();
         View view;
@@ -168,15 +173,33 @@ int serveParts() {
 int serveSearch(const std::string& mode) {
     using namespace luardex;
     Plugin plugin;
-    plugin.render = [](std::wstring_view) {
+    int asked = 0; // How often it was, which "search-widget" shows in its widget and in the top bar.
+    plugin.render = [&](std::wstring_view) {
+        if (mode == "search-drawing") {
+            std::ofstream("drawing.txt") << 1; // Says that it is being drawn, before the host has the drawing.
+            Sleep(500); // Well within requestMs.
+        }
         Items items;
         items.button(L"poke", L"Poke");
+        if (mode == "search-widget") items.text(L"asked " + std::to_wstring(asked));
         return items;
     };
+    plugin.action = [](std::wstring_view) { log(L"poked"); };
+    plugin.widget = [&](std::wstring_view, const JsonObject&) {
+        View view;
+        view.text(L"asked " + std::to_wstring(asked));
+        return view;
+    };
     plugin.search = [&](std::wstring_view query) {
+        if (mode == "search-widget") {
+            ++asked;
+            invalidate(); // Before the answer, as one that shows what it was given does.
+        }
         if (mode == "search-slow" && query == L"slow") Sleep(2200); // Longer than requestMs.
         if (mode == "search" && query == L"deadline") Sleep(620);
         if (mode == "search-late") Sleep(300); // In time, but after the built-in results are shown.
+        if (mode == "search-told" || mode == "search-drawing")
+            log(L"asked " + std::to_wstring(query.size())); // Only how long it was.
         if (mode == "search-crash") std::exit(3);
         if (mode == "search-error") throw std::runtime_error("no");
         Results results;
@@ -360,6 +383,7 @@ int main(int argc, char** argv) {
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");
             const auto name=params.GetNamedString(L"name");
+            if (name==L"theme.changed") luardex::log(data.GetNamedBoolean(L"light") ? L"theme light" : L"theme dark");
             if (name==L"media.changed") luardex::log(L"media "+std::wstring(data.GetNamedString(L"state"))+L" "+
                 std::wstring(data.GetNamedString(L"title"))+L" / "+std::wstring(data.GetNamedString(L"artist")));
             if (name==L"window.foreground") luardex::log(L"app "+std::wstring(data.GetNamedString(L"app")));

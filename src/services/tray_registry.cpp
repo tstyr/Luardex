@@ -62,11 +62,10 @@ std::vector<RegisteredTrayIcon> readRegisteredTrayIcons() {
     HKEY root{};
     if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Control Panel\\NotifyIconSettings",0,KEY_READ,&root)!=ERROR_SUCCESS)return result;
     for(DWORD index=0;result.size()<maxEntries;++index){
-        wchar_t name[64]{};
+        wchar_t name[256]{}; // A registry key name has at most 255 characters.
         DWORD length=static_cast<DWORD>(std::size(name));
         const auto status=RegEnumKeyExW(root,index,name,&length,nullptr,nullptr,nullptr,nullptr);
-        if(status==ERROR_NO_MORE_ITEMS)break;
-        if(status!=ERROR_SUCCESS)continue;
+        if(status!=ERROR_SUCCESS)break; // Includes end of enumeration and errors that retries cannot resolve.
         HKEY key{};
         if(RegOpenKeyExW(root,name,0,KEY_READ,&key)!=ERROR_SUCCESS)continue;
         RegisteredTrayIcon entry;

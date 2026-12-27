@@ -3,7 +3,7 @@
   "apiVersion": 0,
   "id": "io.github.luardex.pomodoro",
   "name": "Pomodoro",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "entry": "LuardexPomodoroPlugin.exe",
   "contributes": ["topbar", "panel", "widget"],
   "requires": ["panel", "widget", "native-ui", "settings"],

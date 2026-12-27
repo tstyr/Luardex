@@ -1,4 +1,5 @@
 #include "plugins/plugin_manifest.h"
+#include "plugins/plugin_text.h"
 #include "plugins/plugin_protocol.h"
 #include <array>
 #include <fstream>
@@ -23,6 +24,10 @@ bool validId(std::wstring_view id) {
         ++parts;start=at+1;
     }
     return parts>=2;
+}
+bool deviceName(std::wstring_view name) {
+    if(name==L"con"||name==L"prn"||name==L"aux"||name==L"nul")return true;
+    return name.size()==4&&(name.starts_with(L"com")||name.starts_with(L"lpt"))&&name[3]>=L'0'&&name[3]<=L'9';
 }
 // Dot-separated numbers of up to six digits. A missing fourth number counts as zero.
 std::optional<std::array<unsigned,4>> versionParts(std::wstring_view version,int least,int most) {
@@ -84,7 +89,7 @@ int dimension(const JsonObject& json,const wchar_t* key,int initial,int low,int 
         !luardex::wire::integral(json.GetNamedNumber(key),low,high))refuse(std::wstring(L"invalid widget ")+key);
     return static_cast<int>(json.GetNamedNumber(key));
 }
-std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json) {
+std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginQuickActionDeclaration> result;
     if(!json.HasKey(L"quickActions"))return result;
     if(json.GetNamedValue(L"quickActions").ValueType()!=JsonValueType::Array)refuse(L"not a list: quickActions");
@@ -96,8 +101,11 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
         PluginQuickActionDeclaration action;
         action.id=text(item,L"id",luardex::wire::buttonUnits);
         if(!luardex::wire::buttonId(action.id))refuse(L"invalid quick action id");
-        action.label=text(item,L"label",luardex::wire::labelUnits);
-        if(item.HasKey(L"description"))action.description=text(item,L"description",128);
+        const auto written=text(item,L"label",luardex::wire::labelUnits);
+        action.label=pluginFieldText(written,action.id,L"quickActions.label",problem);
+        if(action.label!=written)action.written=written;
+        if(item.HasKey(L"description"))
+            action.description=pluginFieldText(text(item,L"description",128),L"",L"quickActions.description",problem);
         if(item.HasKey(L"glyph")){
             const auto glyph=text(item,L"glyph",1);
             if(glyph[0]<0xE000||glyph[0]>0xF8FF)refuse(L"invalid quick action glyph");
@@ -108,7 +116,7 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
     }
     return result;
 }
-std::vector<PluginWidget> widgetList(const JsonObject& json) {
+std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginWidget> result;
     if(!json.HasKey(L"widgets"))return result;
     if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets");
@@ -120,13 +128,14 @@ std::vector<PluginWidget> widgetList(const JsonObject& json) {
         if(!luardex::wire::buttonId(widget.id))refuse(L"invalid widget id");
         if(std::any_of(result.begin(),result.end(),[&](const PluginWidget& other){return other.id==widget.id;}))
             refuse(L"repeated widget id");
-        widget.name=text(object,L"name",32);
+        widget.name=pluginFieldText(text(object,L"name",32),widget.id,L"widgets.name",problem);
         widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth);
         widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight);
         if(object.HasKey(L"settings")){
             if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)
                 widget.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!widget.settings)refuse(L"invalid widget settings definition");
+            if(problem.empty())problem=widget.settings->textProblem;
         }
         if(result.size()>=pluginWidgetLimit)refuse(L"too many widgets");
         result.push_back(std::move(widget));
@@ -155,6 +164,11 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
     if(!inside(folder,resolved))refuse(L"entry resolves outside the plugin folder");
     return resolved;
 }
+std::wstring permissionTold(std::wstring_view permission) {
+    if(permission==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
+    for(const auto& kind:pluginEventKinds())if(permission==kind.permission)return std::wstring(kind.told);
+    return std::wstring(permission);
+}
 }
 
 std::span<const PluginEventKind> pluginEventKinds() {
@@ -171,6 +185,21 @@ std::span<const PluginEventKind> pluginEventKinds() {
     return kinds;
 }
 
+std::wstring pluginStopKey(std::wstring_view plugin,std::wstring_view permission) {
+    return std::wstring(plugin)+L"/"+std::wstring(permission);
+}
+std::vector<std::wstring> pluginStoppedPermissions(const std::vector<std::wstring>& stops,std::wstring_view plugin) {
+    std::vector<std::wstring> permissions;
+    const auto prefix=pluginStopKey(plugin,{});
+    for(const auto& stop:stops)if(stop.starts_with(prefix))permissions.push_back(stop.substr(prefix.size()));
+    return permissions;
+}
+PluginPermissionText describePluginPermission(std::wstring_view permission) {
+    const auto told=permissionTold(permission);
+    const auto open=told.find(L'（');
+    if(open==std::wstring::npos||told.back()!=L'）')return {told,{}};
+    return {told.substr(0,open),told.substr(open+1,told.size()-open-2)};
+}
 bool PluginManifest::has(std::wstring_view permission) const {
     return std::find(permissions.begin(),permissions.end(),permission)!=permissions.end();
 }
@@ -227,11 +256,7 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
             if(value==L"search")return L"ランチャー検索の候補";
             return value;
         })+
-        L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value)->std::wstring {
-            if(value==L"launcher:query")return L"ランチャー検索とアプリ一覧の入力欄に入力した語（このプラグインに渡ります）";
-            for(const auto& kind:pluginEventKinds())if(value==kind.permission)return std::wstring(kind.told);
-            return value;
-        })+
+        L"\n受け取る通知: "+list(manifest.permissions,[](const std::wstring& value){return permissionTold(value);})+
         L"\n個別設定: "+(manifest.settings?L"あり":
             std::any_of(manifest.widgets.begin(),manifest.widgets.end(),
                 [](const PluginWidget& widget){return widget.settings.has_value();})?L"あり（ウィジェットごと）":L"なし")+
@@ -244,6 +269,17 @@ std::wstring describePluginDeclaration(const PluginManifest& manifest) {
 }
 
 bool validPluginId(std::wstring_view id) { return validId(id); }
+fs::path pluginDataFolder(const fs::path& profile,std::wstring_view id) {
+    if(profile.empty()||!validId(id))return {};
+    const auto root=profile/L"plugin-data";
+    // Windows keeps a few names for devices, whatever follows the first dot. No id has a "_".
+    const auto folder=root/((deviceName(id.substr(0,id.find(L'.')))?L"_":L"")+std::wstring(id));
+    for(const auto& part:{root,folder}){
+        const DWORD attributes=GetFileAttributesW(part.c_str());
+        if(attributes!=INVALID_FILE_ATTRIBUTES&&(attributes&FILE_ATTRIBUTE_REPARSE_POINT))return {};
+    }
+    return folder;
+}
 PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& folder) {
     PluginManifestResult result;
     result.folder=folder;
@@ -261,7 +297,7 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         PluginManifest manifest;
         manifest.id=text(object,L"id",64);
         if(!validId(manifest.id))refuse(L"invalid id");
-        manifest.name=text(object,L"name",64);
+        manifest.name=pluginFieldText(text(object,L"name",64),manifest.id,L"name",manifest.textProblem);
         manifest.version=text(object,L"version",20);
         if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0");
         if(object.HasKey(L"minHostVersion")){
@@ -274,18 +310,21 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
             {pluginContributions().begin(),pluginContributions().end()});
         // A panel is opened from a button of the plugin on the top bar.
         if(manifest.offers(L"panel")&&!manifest.offers(L"topbar"))refuse(L"a panel needs the topbar contribution");
-        manifest.widgets=widgetList(object);
+        manifest.widgets=widgetList(object,manifest.textProblem);
         if(!manifest.widgets.empty()&&!manifest.offers(L"widget"))refuse(L"widgets need the widget contribution");
-        manifest.quickActions=quickActionList(object);
+        manifest.quickActions=quickActionList(object,manifest.textProblem);
         std::vector<std::wstring_view> permitted{L"launcher:query"};
         for(const auto& kind:pluginEventKinds())permitted.push_back(kind.permission);
         manifest.permissions=choices(object,L"permissions",permitted);
         // What is typed goes only to a plugin that both offers candidates and declares that it receives it.
         if(manifest.offers(L"search")!=manifest.has(L"launcher:query"))
             refuse(L"the search contribution and the launcher:query permission go together");
+        // A picture for the settings only. A wrong one is not shown; it does not keep the plugin from running.
+        if(object.HasKey(L"preview"))manifest.preview=std::wstring(object.GetNamedValue(L"preview").Stringify());
         if(object.HasKey(L"settings")){
             manifest.settings=parsePluginSettings(object.GetNamedObject(L"settings"));
             if(!manifest.settings)refuse(L"invalid plugin settings definition");
+            if(manifest.textProblem.empty())manifest.textProblem=manifest.settings->textProblem;
         }
         std::error_code error;
         manifest.folder=fs::canonical(folder,error);

@@ -77,15 +77,19 @@ inline constexpr size_t pluginActionMessageUnits=200;
 
 class PluginProcess {
 public:
-    // host is what initialize announces and what the manifest's requirements are checked against.
+    // host is what initialize announces and what the manifest's requirements are checked against. dataFolder is told
+    // with it (pluginDataFolder); without one the plugin is given none.
     explicit PluginProcess(PluginManifest manifest,PluginLimits limits={},std::stop_token cancel={},
-        PluginHostInfo host=luardexPluginHost());
+        PluginHostInfo host=luardexPluginHost(),
+        fs::path dataFolder={});
     ~PluginProcess() { stop(); }
     PluginProcess(const PluginProcess&)=delete;
     PluginProcess& operator=(const PluginProcess&)=delete;
 
     bool start();  // Launches and agrees on the API version. Once per object, whatever the outcome.
     std::optional<std::vector<PluginItem>> render(std::wstring_view target); // "topbar" or "widget"
+    // Permissions the user has stopped. What they cover is not sent from here on, whatever the manifest declares.
+    void withhold(std::vector<std::wstring> permissions) { withheld_=std::move(permissions); }
     // Refused without the matching permission: "theme.changed" needs "events:theme".
     bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
     bool sendAction(std::wstring_view buttonId);
@@ -146,10 +150,14 @@ private:
     void readLoop();
     void writeLoop();
 
+    bool withheld(std::wstring_view permission) const;
+
     PluginManifest manifest_;
+    std::vector<std::wstring> withheld_;
     PluginLimits limits_;
     std::stop_token cancel_;
     PluginHostInfo host_;
+    fs::path dataFolder_;
     std::wstring sdkVersion_;
     HANDLE job_{},process_{},input_{},output_{};
     DWORD pid_{};

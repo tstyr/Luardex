@@ -20,6 +20,7 @@ void App::syncPlugins() {
         sendPluginDisplay();
         sendPluginWeather();
     }
+    plugins->setStops(cfg.pluginStops); // First: a plugin that starts must not be told what was stopped.
     plugins->setEnabled(cfg.plugins);
     deskPlugins.reset();
     syncDeskWidgets();
@@ -234,7 +235,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         const auto shown=windowText(GetDlgItem(settingsBody.window,setting+id));
         std::vector<SettingOption> options;
         if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({name});
-        else if(field.type==PluginField::Type::choice)for(const auto& name:field.choices)options.push_back({name});
+        else if(field.type==PluginField::Type::choice)for(const auto& name:field.shownChoices)options.push_back({name});
         else return true; // A text box, which has nothing to open.
         const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==shown;});
         const int selected=current==options.end()?-1:static_cast<int>(current-options.begin());
@@ -256,6 +257,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             const auto control=GetDlgItem(settingsBody.window,controlId);
             auto typed=windowText(control);
             if(field.type==PluginField::Type::boolean)typed=typed==switchChoices[1]?L"true":L"false";
+            else if(field.type==PluginField::Type::choice)typed=pluginChoiceWritten(field,typed);
             const auto value=control?readPluginValue(field,typed):std::nullopt;
             if(!value){
                 MessageBoxW(tool,field.label.c_str(),L"プラグイン設定の値を確認してください",MB_OK|MB_ICONWARNING);
@@ -280,6 +282,27 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         pluginEditId.clear();
         pluginEditWidget.clear();
         buildTool();
+        return true;
+    }
+    const int detailRow=id-pluginDetailOpen;
+    if(detailRow>=0&&detailRow<static_cast<int>(pluginRows.size())){
+        const auto& target=pluginRows[static_cast<size_t>(detailRow)];
+        pluginDetailId=pluginDetailId==target?std::wstring{}:target;
+        buildTool();
+        return true;
+    }
+    const int permissionRow=id-pluginPermission;
+    if(permissionRow>=0&&permissionRow<static_cast<int>(pluginPermissionRows.size())){
+        const auto stop=pluginStopKey(pluginDetailId,pluginPermissionRows[static_cast<size_t>(permissionRow)]);
+        if(!std::erase(cfg.pluginStops,stop)){
+            if(cfg.pluginStops.size()>=pluginStopLimit){ // One more would not be read back.
+                MessageBoxW(tool,L"これ以上は止められません。",L"プラグイン",MB_OK|MB_ICONWARNING);
+                return true;
+            }
+            cfg.pluginStops.push_back(stop);
+        }
+        change.effects.plugins=true;
+        change.changed=true;
         return true;
     }
     const int editorRow=id-pluginEdit;
@@ -327,8 +350,12 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             MessageBoxW(tool,L"プラグインのプログラムを読み取れませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
             return true;
         }
+        std::wstring kept; // What stays stopped from before, so that turning it on does not read as giving it.
+        for(const auto& permission:pluginStoppedPermissions(cfg.pluginStops,target))
+            if(manifest->has(permission))kept+=(kept.empty()?L"\n受け取りを止めている情報: ":L"、")+
+                describePluginPermission(permission).name;
         const auto question=target+L"\n\n有効にすると、このプログラムがあなたの権限で実行されます。\n\n"+
-            describePluginDeclaration(*manifest)+
+            describePluginDeclaration(*manifest)+kept+
             L"\n\n上の項目はアプリが渡す表示先と情報の範囲で、プログラムの動作を制限しません。ファイルの読み書きや通信もできます。\nプログラムの内容か権限・機能の宣言が変わった場合は起動せず、有効にし直すまで停止します。\n有効にしますか？";
         if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return true;
         if(exiting)return true;
