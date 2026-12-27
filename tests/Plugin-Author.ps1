@@ -46,6 +46,20 @@ Assert-That ($run.Code -eq 0) 'Configuring with LUARDEX_TOOL=OFF failed.' $run.T
 $run = Invoke-Program $CTest @('--test-dir', $build, '-C', 'Release', '--output-on-failure')
 Assert-That ($run.Code -eq 0 -and $run.Text -match 'No tests were found') 'LUARDEX_TOOL=OFF has to add no tests.' $run.Text
 
+# What the tool adds to the reader's words for the author.
+$folder = Join-Path $Work 'wrong'
+New-Item -ItemType Directory -Force -Path $folder | Out-Null
+$run = Invoke-Program $Tool @('validate', '--plugin-dir', $folder)
+Assert-That ($run.Code -eq 3 -and $run.Text -match 'plugin\.json not found: looked for .*wrong\\plugin\.json') `
+    'validate does not say where it looked for plugin.json.' $run.Text
+$manifest = Join-Path $folder 'plugin.json'
+foreach ($case in @(@('{"manifestVersion":2}', 'unsupported manifestVersion: this version reads manifestVersion 1'),
+        @('{"manifestVersion":1,"apiVersion":9}', 'unsupported apiVersion: this version reads apiVersion 0'))) {
+    Set-Content -LiteralPath $manifest -Value $case[0] -Encoding ascii
+    $run = Invoke-Program $Tool @('validate', '--plugin-dir', $folder)
+    Assert-That ($run.Code -eq 3 -and $run.Text.Contains($case[1])) "validate does not say: $($case[1])" $run.Text
+}
+
 # What the packaging script reads, without the history: a source archive.
 $source = Join-Path $Work 'source'
 foreach ($part in 'packaging/Build-PluginSdk.ps1', 'sdk', 'samples/plugins', 'docs/plugins.md',

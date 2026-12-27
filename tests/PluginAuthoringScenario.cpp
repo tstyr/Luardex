@@ -3,6 +3,8 @@
 // templates.
 //   PluginAuthoringScenario <repository> <built top bar, widget, panel and search template> <PluginTestProcess.exe> <work folder>
 #include "../sdk/cpp/luardex_data.h"
+#include "plugins/plugin_reason.h"
+#include "plugins/plugin_view.h"
 #include "tools/plugin_drawing.h"
 #include "tools/plugin_run.h"
 #include "tools/plugin_scaffold.h"
@@ -216,14 +218,14 @@ struct Outcome {
     std::wstring last,message,drawn; // Of the last step, which is that of the result as a whole.
     std::wstring text;
 };
-Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=false) {
+Outcome play(const PluginManifest& manifest,const std::string& steps,bool show=false,const fs::path& data={}) {
     std::wstring error;
     const auto script=tools::parsePluginScript("{\"steps\":["+steps+"]}",manifest,error);
     if(!script)std::fprintf(stderr,"%s\n",winrt::to_string(error).c_str());
     CHECK(script.has_value());
     tools::Report report;
     Outcome outcome;
-    outcome.code=tools::runPluginScript(manifest,*script,show,report);
+    outcome.code=tools::runPluginScript(manifest,*script,show,report,data);
     const auto all=report.result(outcome.code);
     CHECK(all.GetNamedBoolean(L"ok")==(outcome.code==0));
     const auto list=all.GetNamedArray(L"steps");
@@ -366,9 +368,15 @@ void broken(const fs::path& program,const fs::path& work) {
     // A size is of the widget it was given to: another one is still drawn as large as it asks to be.
     const char* sized=R"x({"do":"widget","id":"board","size":{"width":200,"height":150},"contains":"text \"172 x 122\""},
         {"do":"widget","id":"other","contains":"text \"272 x 172\""},{"do":"widget","id":"board","contains":"text \"172 x 122\""})x";
-    struct Case { const char* mode; const char* steps; const wchar_t* code; };
-    for(const auto& [mode,steps,code]:std::initializer_list<Case>{{"hang",draw,L"timeout"},{"exit-mid",draw,L"exited"},
-        {"garbage",draw,L"protocol"},{"logs",draw,L"mismatch"},{"orphan",idle,L"exited"},{"last-words",idle,L"protocol"},
+    const char* slow=R"({"do":"search","query":"slow"})";
+    // says: what the message tells the author to do. Nothing of the kind where the reason is enough.
+    struct Case { const char* mode; const char* steps; const wchar_t* code; const wchar_t* says{}; };
+    const wchar_t* quiet=L"Standard output is for the protocol only";
+    for(const auto& [mode,steps,code,says]:std::initializer_list<Case>{
+        {"hang",draw,L"timeout",L"A drawing has to be answered within 500 ms."},{"exit-mid",draw,L"exited"},
+        {"garbage",draw,L"protocol",quiet},{"long-line",draw,L"protocol",L"one line of at most"},{"logs",draw,L"mismatch"},
+        {"orphan",idle,L"exited"},{"last-words",idle,L"protocol",quiet},{"search-slow",slow,L"timeout",L"search() has to return at once"},
+        {"ignore-shutdown",idle,L"timeout",L"stop and join the threads"},
         {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",sized,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
         const auto folder=work/L"broken"/mode;
         fs::create_directories(folder);
@@ -382,7 +390,81 @@ void broken(const fs::path& program,const fs::path& work) {
         const auto outcome=play(*loaded.manifest,steps);
         if(outcome.last!=code)std::fprintf(stderr,"%s: %s\n",mode,winrt::to_string(outcome.last+L" "+outcome.message).c_str());
         CHECK(outcome.code==(std::wstring_view(code)==L"ok"?0:4)&&outcome.last==code);
+        if(says&&outcome.message.find(says)==std::wstring::npos)std::fprintf(stderr,"%s: %s\n",mode,winrt::to_string(outcome.message).c_str());
+        CHECK(says?outcome.message.find(says)!=std::wstring::npos:outcome.message.find(quiet)==std::wstring::npos);
     }
+    // smoke waits for the invalidate() that --expect-change asks for.
+    const auto parts=loadPluginManifest(work/L"broken"/L"parts");
+    CHECK(parts.manifest.has_value());
+    tools::Report report;
+    CHECK(tools::smokePlugin(*parts.manifest,{L"open",{},{},true},report)==4);
+    CHECK(std::wstring(report.result(4).Stringify()).find(L"Call luardex::invalidate()")!=std::wstring::npos);
+}
+
+// What a wrong plugin.json is told: the key and what it takes, without what was written.
+void manifests(const fs::path& work) {
+    const auto folder=work/L"manifests";
+    put(folder/L"plugin.exe","");
+    const auto reason=[&](const std::string& rest) {
+        return parsePluginManifest("{\"manifestVersion\":1,\"apiVersion\":0,"+rest+"}",folder).error;
+    };
+    const std::string named="\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"plugin.exe\"";
+    const auto widgets=[&](const std::string& list){return reason(named+",\"contributes\":[\"widget\"],\"widgets\":["+list+"]");};
+    const auto fields=[&](const std::string& list){return reason(named+",\"settings\":{\"schemaVersion\":1,\"fields\":["+list+"]}");};
+    struct Case { std::wstring told; const wchar_t* expected; };
+    for(const auto& [told,expected]:std::initializer_list<Case>{
+        {reason("\"id\":\"test.reason\""),L"missing text field: name takes 1 to 64 characters"},
+        {reason("\"id\":\"SecretValue\",\"name\":\"n\""),L"invalid id: id takes 3 to 64 characters"},
+        {reason("\"id\":\"test.reason\",\"name\":\"a\\tb\""),L"invalid value: name takes 1 to 64 characters, without control characters"},
+        {reason(named+",\"contributes\":[\"SecretValue\"]"),L"unknown value in contributes (a newer Luardex may be needed); contributes takes topbar, widget, panel, search"},
+        {reason(named+",\"permissions\":\"SecretValue\""),L"not a list: permissions takes launcher:query, events:theme"},
+        {reason(named+",\"requires\":[\"SecretValue\"]"),L"invalid value: requires takes names of 1 to 32 characters"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\"},{\"id\":\"b\",\"name\":\"n\",\"width\":10}"),L"invalid widget width: widgets[1].width takes a whole number from 120 to 480"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"height\":481}"),L"invalid widget height: widgets[0].height takes a whole number from 48 to 480"},
+        {widgets("{\"id\":\"a\"}"),L"missing text field: widgets[0].name takes 1 to 32 characters"},
+        {widgets("{\"id\":\"SecretValue\",\"name\":\"n\"}"),L"invalid widget id: widgets[0].id takes 1 to 32 characters of a-z"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"settings\":{\"schemaVersion\":1,\"fields\":[{\"key\":\"k\",\"label\":\"l\",\"type\":\"string\",\"maxLength\":500,\"default\":\"\"}]}}"),
+            L"invalid widget settings definition: widgets[0].settings.fields[0].maxLength takes a whole number from 1 to 128"},
+        {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"boolean\",\"default\":true},{\"key\":\"b\",\"label\":\"l\",\"type\":\"SecretValue\"}"),
+            L"invalid plugin settings definition: settings.fields[1].type takes \"boolean\""},
+        {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"boolean\"}"),L"settings.fields[0].default is missing or of another type"},
+        {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"enum\",\"choices\":[\"x\",\"x\"],\"default\":\"x\"}"),L"settings.fields[0].choices[1] takes 1 to 32 characters"},
+        {reason(named+",\"settings\":[]"),L"invalid plugin settings definition: settings takes an object"},
+        {reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"gone.exe\""),L"entry not found: the plugin folder has no file \"gone.exe\""},
+        {reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"a\\u202eSecretValue.exe\""),L"entry not found: the plugin folder has no such file"}}){
+        const bool fits=told.starts_with(expected)||told.find(expected)!=std::wstring::npos;
+        if(!fits||told.find(L"SecretValue")!=std::wstring::npos)std::fprintf(stderr,"%s\n",winrt::to_string(told).c_str());
+        CHECK(fits&&told.find(L"SecretValue")==std::wstring::npos);
+        // The application still says that it is the author's matter, and shows no English as if it were its own.
+        CHECK(describePluginReason(told).starts_with(told.starts_with(L"unknown value in ")?L"新しい版の":L"プラグインに誤りがあります（"));
+    }
+    // The reasons that the application has words of its own for are as they were.
+    fs::create_directories(folder/L"empty");
+    CHECK(loadPluginManifest(folder/L"empty").error==L"plugin.json not found");
+    CHECK(parsePluginManifest("{\"manifestVersion\":2}",folder).error==L"unsupported manifestVersion");
+    CHECK(parsePluginManifest("{\"manifestVersion\":1,\"apiVersion\":9}",folder).error==L"unsupported apiVersion");
+}
+
+// The templates show how a plugin looks before it has run, and the widgets how it keeps something.
+void examples(const fs::path& topbar,const fs::path& widgets,const fs::path& panels,const fs::path& finders,const fs::path& work) {
+    for(const auto* folder:{&topbar,&widgets,&panels,&finders}){
+        const auto loaded=loadPluginManifest(*folder);
+        std::wstring error;
+        CHECK(loaded.manifest&&!loaded.manifest->preview.empty()&&parsePluginPreview(loaded.manifest->preview,error));
+    }
+    const auto desk=loadPluginManifest(widgets);
+    CHECK(desk.manifest.has_value());
+    const auto data=work/L"data"/L"widgets"; // Not there yet: the plugin makes it.
+    CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 0"},
+        {"do":"use","widget":"counter","id":"plus","redraw":true,"within":5000},
+        {"do":"use","widget":"counter","id":"plus","redraw":true,"within":5000})",false,data)));
+    CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 2"},
+        {"do":"use","widget":"counter","id":"reset","redraw":true,"within":5000})",false,data)));
+    CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 0"})",false,data)));
+    // Without a folder it still counts, and keeps nothing.
+    CHECK(holds(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus","redraw":true,"within":5000},
+        {"do":"widget","id":"counter","contains":"number 1"})")));
+    CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 0"})")));
 }
 
 void scaffolds(const fs::path& repository,const fs::path& work) {
@@ -463,6 +545,8 @@ int wmain(int argc,wchar_t** argv) {
     values();
     names(repository);
     drawings();
+    manifests(work);
+    examples(argv[2],argv[3],argv[4],argv[5],work);
     scripts(argv[2],argv[3],argv[4],argv[5]);
     broken(argv[6],work);
     scaffolds(repository,work);

@@ -5,6 +5,7 @@
 #include "luardex_refresher.h"
 #include <windows.h>
 #include <cmath>
+#include <fstream>
 
 namespace {
 std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
@@ -24,7 +25,28 @@ int main() {
         });
     };
 
+    // The count outlives the process: it is kept in the folder that the host gives this plugin, and only while the
+    // plugin runs where it gives none. Read and write your own files there.
+    std::filesystem::path kept;
+    const auto keep = [&] {
+        if (kept.empty()) return;
+        std::error_code error;
+        std::filesystem::create_directories(kept.parent_path(), error); // The host does not make it.
+        const auto draft = std::filesystem::path(kept) += L".new"; // Ending half way leaves the old file.
+        std::ofstream file(draft);
+        file << count;
+        file.close();
+        if (file) std::filesystem::rename(draft, kept, error); // Replaces the old one.
+        if (!file || error) luardex::log(L"The count could not be saved."); // The path names the user: do not log it.
+    };
+
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        if (host.dataFolder.empty()) return;
+        kept = host.dataFolder / L"count.txt";
+        std::ifstream file(kept);
+        if (int saved = 0; file >> saved && saved >= 0) count = saved;
+    };
     plugin.widget = [&](std::wstring_view widget, const luardex::JsonObject& settings) {
         luardex::View view;
         if (widget == L"clock") {
@@ -82,6 +104,7 @@ int main() {
         else if (input.id == L"minus" && count > 0) --count;
         else if (input.id == L"reset") count = 0;
         else return;
+        keep();
         luardex::invalidate();
     };
     return luardex::run(plugin);

@@ -98,10 +98,18 @@ std::optional<Options> parse(int argc,wchar_t** argv,std::wstring& error) {
     return options;
 }
 
+// What the reader's words leave out for the author. The application puts its own words for these, so the reader keeps
+// them as they are. folder is as --plugin-dir names it, or empty where there is none to name.
+std::wstring explained(std::wstring reason,const fs::path& folder={}) {
+    if(reason==L"plugin.json not found"&&!folder.empty())reason+=L": looked for "+(folder/L"plugin.json").wstring();
+    else if(reason==L"unsupported manifestVersion")reason+=L": this version reads manifestVersion 1";
+    else if(reason==L"unsupported apiVersion")reason+=L": this version reads apiVersion "+std::to_wstring(pluginApiVersion);
+    return reason;
+}
 int pack(const Options& options,Report& report) {
     std::wstring error;
     if(!packPlugin(options.folder,options.out,error)){
-        report.step(L"pack",L"package",error);
+        report.step(L"pack",L"package",explained(error,options.folder));
         return 3;
     }
     report.step(L"pack",L"ok",options.out.filename().wstring());
@@ -126,7 +134,7 @@ int inspect(const Options& options,Report& report) {
     const auto package=made?openPluginPackage(options.package,{},staging,error):std::nullopt;
     if(!package){
         if(made)fs::remove(staging,status);
-        report.step(L"inspect",L"package",error);
+        report.step(L"inspect",L"package",explained(error));
         return 3;
     }
     const auto& manifest=package->manifest;
@@ -195,7 +203,7 @@ int run(const Options& options,Report& report) {
     if(options.mode==L"inspect")return inspect(options,report);
     const auto loaded=loadPluginManifest(options.folder);
     if(!loaded.manifest){
-        report.step(L"validate",L"manifest",loaded.error);
+        report.step(L"validate",L"manifest",explained(loaded.error,options.folder));
         return 3;
     }
     if(!loaded.manifest->textProblem.empty()){

@@ -6,6 +6,8 @@
 namespace dx::tools {
 using winrt::Windows::Data::Json::JsonObject;
 namespace {
+constexpr const wchar_t* slowSearch=
+    L"search() has to return at once with what is ready: leave slow work to a thread of your own.";
 struct Arrival {
     HANDLE value=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     Arrival()=default;
@@ -56,7 +58,8 @@ public:
         }
         plugin.requestStop();
         if(!plugin.waitForExit(limits.stopMs)){
-            report_.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.");
+            report_.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.\nThe program has to end when "
+                L"it is told to shut down: stop and join the threads of your own after run() returns.");
             return 4;
         }
         DWORD code{};
@@ -77,12 +80,13 @@ public:
         report_.step(L"shutdown",L"ok",L"Process exited and job was closed.");
         return 0;
     }
-    // Why the plugin or the talk with it ended, with what the plugin itself logged about it.
+    // Why the plugin or the talk with it ended, what to do about it, and what the plugin itself logged.
     bool failed(std::wstring_view phase,std::wstring_view otherwise={}) {
         const auto code=plugin.errorCode();
         const auto name=winrt::to_hstring(pluginErrorName(code));
         auto message=plugin.error();
         if(message.empty())message=otherwise;
+        if(const auto next=advice(message);!next.empty())message+=L"\n"+next;
         for(const auto& line:plugin.takeLog())message+=(message.empty()?L"":L"\n")+(L"log: "+line);
         report_.step(phase,code==PluginError::none?std::wstring_view(L"exited"):std::wstring_view(name),message);
         return false;
@@ -108,6 +112,23 @@ public:
     std::wstring shown(std::wstring drawing) const { return show_?std::move(drawing):std::wstring{}; }
 
 private:
+    // For the author, where the reason does not say how to put it right. Empty for every other one.
+    std::wstring advice(std::wstring_view reason) const {
+        if(reason==L"the plugin sent an invalid message")
+            return L"Standard output is for the protocol only, one JSON-RPC message on each line: print nothing else there. "
+                L"Send diagnostics with luardex::log() (a \"log\" message); standard error is not read.";
+        if(reason==L"the plugin sent a line that is too long")
+            return L"A message is one line of at most "+std::to_wstring(pluginLineBytes)+L" bytes that ends with a newline.";
+        if(reason==L"the plugin exceeded its output queue budget")
+            return L"It stopped reading standard input: do not block the thread that reads it.";
+        if(reason!=L"the plugin did not answer in time")return {};
+        const auto phase=plugin.errorPhase();
+        const DWORD ms=phase==L"initialize"?limits.startMs:phase==L"quickAction"?limits.actionMs:limits.requestMs;
+        const auto what=phase==L"initialize"?L"initialize":phase==L"quickAction"?L"A quick action":L"A drawing";
+        return std::wstring(what)+L" has to be answered within "+std::to_wstring(ms)+L" ms. Do slow work (network, large "
+            L"files) on a thread of your own, and call invalidate() when what is shown has changed. Without the C++ SDK, "
+            L"end each answer with a newline and flush standard output.";
+    }
     const PluginManifest& manifest_;
     Report& report_;
     bool show_{};
@@ -180,7 +201,7 @@ int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Repor
         std::optional<std::vector<PluginSearchResult>> answer;
         if(!run.until([&]{return (answer=plugin.takeSearch()).has_value();},run.limits.requestMs)){
             if(run.ended())return failure(L"search");
-            report.step(L"search",L"timeout",L"No answer within "+std::to_wstring(run.limits.requestMs)+L" ms.");
+            report.step(L"search",L"timeout",L"No answer within "+std::to_wstring(run.limits.requestMs)+L" ms.\n"+slowSearch);
             return 4;
         }
         report.step(L"search",L"ok",L"Results: "+std::to_wstring(answer->size()),run.shown(describeDrawing(*answer)));
@@ -199,7 +220,8 @@ int smokePlugin(const PluginManifest& manifest,const SmokeOptions& options,Repor
         if(options.expectChange){
             if(!run.until([&]{return plugin.takeInvalidated();},run.limits.requestMs)){
                 if(run.ended())return failure(L"invalidate");
-                report.step(L"invalidate",L"timeout");
+                report.step(L"invalidate",L"timeout",L"invalidate() was not called within "+std::to_wstring(run.limits.requestMs)+
+                    L" ms. Call luardex::invalidate() once what is shown has changed.");
                 return 4;
             }
             report.step(L"invalidate",L"ok");
@@ -435,7 +457,7 @@ int runPluginScript(const PluginManifest& manifest,const std::vector<ScriptStep>
             std::optional<std::vector<PluginSearchResult>> answer;
             if(!run.until([&]{return (answer=plugin.takeSearch()).has_value();},run.limits.requestMs)){
                 if(run.ended())return broken();
-                return refuse(L"timeout",L"no answer within "+std::to_wstring(run.limits.requestMs)+L" ms.");
+                return refuse(L"timeout",L"no answer within "+std::to_wstring(run.limits.requestMs)+L" ms. "+slowSearch);
             }
             found=std::move(*answer);
             code=compare(L"search",describeDrawing(found));

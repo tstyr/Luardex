@@ -165,7 +165,7 @@ int main() {
 
 プロセスを分けるのは、障害を広げないためです。プラグインは通常のプログラムと同じ権限で動くので、信頼できるものだけを有効にしてください。
 
-[作り方](docs/plugin-development.md) · [しくみと制限](docs/plugins.md) · [通信の仕様](docs/plugin-protocol.md)
+[作り方](docs/plugin-development.md) · [配り方](docs/plugin-development.md#プラグインを配る)（公開の一覧はまだ使えません） · [しくみと制限](docs/plugins.md) · [通信の仕様](docs/plugin-protocol.md)
 
 ## 通信とプライバシー
 

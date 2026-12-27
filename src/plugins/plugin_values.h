@@ -23,7 +23,10 @@ struct PluginSettings {
     bool operator==(const PluginSettings&) const=default;
 };
 inline constexpr size_t pluginFieldLimit=8;
-std::optional<PluginSettings> parsePluginSettings(const winrt::Windows::Data::Json::JsonObject& object);
+// Nothing for a definition that is refused; problem then says which key and what it takes, such as
+// L".fields[0].type takes ...".
+std::optional<PluginSettings> parsePluginSettings(const winrt::Windows::Data::Json::JsonObject& object,
+    std::wstring* problem=nullptr);
 std::optional<PluginValue> readPluginValue(const PluginField& field,std::wstring_view text);
 // A choice as the settings show it, and the value that a shown one stands for. What is neither is given back.
 std::wstring pluginChoiceShown(const PluginField& field,std::wstring_view choice);

@@ -13,5 +13,12 @@
   ],
   "permissions": [
     "launcher:query"
-  ]
+  ],
+  "preview": {
+    "view": {"type": "column", "children": [
+      {"type": "label", "text": "例: 「12*3」と入力したときの候補"},
+      {"type": "text", "text": "36", "style": "strong"},
+      {"type": "label", "text": "選ぶと結果をコピー"}
+    ]}
+  }
 }
