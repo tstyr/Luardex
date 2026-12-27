@@ -670,7 +670,8 @@ struct App::SettingsPageBuilder {
             return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
         };
         if(!found.empty()||!app.pluginFilter.empty()){
-            const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
+            const auto field=app.pluginFilterEdit=
+                edit(app.pluginFilterDraft.value_or(app.pluginFilter),pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
             if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
             nameControl(field,L"導入済みのプラグインを絞り込む");
@@ -813,6 +814,7 @@ void App::buildSettings() {
         pluginEditId.clear();
         pluginDetailId.clear();
         pluginFilter.clear();
+        pluginFilterDraft.reset();
         leaveGallery();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();

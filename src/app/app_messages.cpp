@@ -1021,6 +1021,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             releaseLauncherFonts();launcherDpi=0;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             leaveGallery(); // Nothing is fetched for a page that is gone.
+            pluginFilterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             gridButtons.clear();visibleGrid.clear();gridMatches.clear();gridSections.clear();gridFolders.clear();gridFolderIcons.clear();
             gridViewport=gridScroll=gridTooltip=nullptr;gridHeadings.fill(nullptr);gridTooltipText.clear();

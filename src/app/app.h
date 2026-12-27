@@ -403,6 +403,9 @@ private:
     std::vector<std::pair<std::wstring,std::wstring>> pluginWidgetRows; // Plugin and widget of each listed one.
     std::optional<PluginSettings> pluginEditDefinition;
     std::wstring pluginFilter; // Narrows the plugin page to matching names and ids.
+    // What stands in its box once something was typed there: it need not be applied yet, and the page can be built
+    // again, as after a question, before it is.
+    std::optional<std::wstring> pluginFilterDraft;
     // Adding from a package file and removing (app/tool/plugin_packages.cpp). Neither turns a plugin on.
     void restorePlugins(); // At start-up: folders an interrupted update had moved aside.
     void addPluginPackage();

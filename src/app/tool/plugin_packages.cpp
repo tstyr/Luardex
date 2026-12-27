@@ -195,7 +195,9 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
                 say(settingsOpen()?tool:nullptr,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
             }else{
                 closePluginEditor(id);
-                pluginFilter.clear(); // The new one is listed even if it does not match.
+                // The new one is listed even if it does not match. Words that are not applied stay in the box.
+                if(pluginFilterDraft==pluginFilter)pluginFilterDraft.reset();
+                pluginFilter.clear();
             }
             pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
         };

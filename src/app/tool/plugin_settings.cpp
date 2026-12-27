@@ -218,6 +218,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginFilterApply){
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginFilterField))
             pluginFilter=windowText(control);
+        pluginFilterDraft.reset();
         buildTool();
         return true;
     }
