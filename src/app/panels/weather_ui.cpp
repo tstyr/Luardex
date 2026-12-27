@@ -31,7 +31,8 @@ std::wstring_view weatherDayName(const Forecast& forecast,int day) {
 
 std::wstring_view weatherMessage(const Forecast& forecast,const std::wstring& city) {
     if(city.empty())return L"天気の設定から市区町村を選んでください。";
-    return forecast.busy?L"予報を取得しています…":L"予報を取得できませんでした。";
+    if(forecast.busy)return L"予報を取得しています…";
+    return forecast.notFound?weatherNotFoundHint(city):L"予報を取得できませんでした。";
 }
 }
 
