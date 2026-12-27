@@ -4,26 +4,47 @@
 
 namespace dx {
 namespace {
-std::wstring localTime() {
+std::wstring localTime(const SYSTEMTIME& now) {
     wchar_t text[64]{};
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,nullptr,L"HH':'mm",text,static_cast<int>(std::size(text)));
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"HH':'mm",text,static_cast<int>(std::size(text)));
     return text;
 }
-std::wstring localDate() {
+std::wstring localDate(const SYSTEMTIME& now) {
     wchar_t text[128]{};
-    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_LONGDATE,nullptr,nullptr,text,static_cast<int>(std::size(text)),nullptr);
+    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_LONGDATE,&now,nullptr,text,static_cast<int>(std::size(text)),nullptr);
     return text;
 }
 }
 WidgetHost::~WidgetHost(){clear();}
-void WidgetHost::clear(){if(window_&&IsWindow(window_)) DestroyWindow(window_);window_=nullptr;}
+void WidgetHost::clear(){
+    if(window_&&IsWindow(window_))DestroyWindow(window_);
+    window_=nullptr;
+    retry_=0;
+}
+bool WidgetHost::attachFailed(){
+    clear();
+    retry_=ticks()+10000;
+    return false;
+}
+bool WidgetHost::needsTick() const {
+    // Weather, settings and display changes arrive separately. Still recover if Explorer
+    // destroys the child window or the desktop was unavailable at startup.
+    if(!window_||!IsWindowVisible(window_))return ticks()>=retry_;
+    if(state_.stats)return true;
+    if(!state_.time)return false;
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    return now.wMinute!=shown_.wMinute||now.wHour!=shown_.wHour||now.wDay!=shown_.wDay||
+        now.wMonth!=shown_.wMonth||now.wYear!=shown_.wYear;
+}
 bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
     if (!state.time&&!state.stats&&!state.weather){clear();return true;}
+    if(ticks()<retry_)return true;
     const bool layout=!window_||!IsWindow(window_)||state.corner!=state_.corner||state.time!=state_.time||
         state.stats!=state_.stats||state.weather!=state_.weather||dpi!=dpi_||!EqualRect(&display,&display_);
     const bool style=layout||state.transparent!=state_.transparent||state.opacity!=state_.opacity;
-    auto clock=state.time?localTime():std::wstring{},date=state.time?localDate():std::wstring{};
-    // Called each second; a clock without seconds has something new once a minute.
+    if(state.time)GetLocalTime(&shown_);
+    auto clock=state.time?localTime(shown_):std::wstring{},date=state.time?localDate(shown_):std::wstring{};
     const bool repaint=style||clock!=clock_||date!=date_||state.forecast!=state_.forecast||
         state.currentStats!=state_.currentStats;
     clock_=std::move(clock);date_=std::move(date);
@@ -33,7 +54,7 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
         RegisterClassW(&cls);
         window_=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED,
             cls.lpszClassName,L"デスクトップウィジェット",WS_POPUP,0,0,1,1,nullptr,nullptr,instance(),this);
-        if (!window_)return false;
+        if (!window_)return attachFailed();
     }
     const int w=dip(255,dpi),h=dip(18+(state.time?130:0)+(state.stats?41:0)+(state.weather?69:0),dpi),margin=dip(24,dpi);
     if (layout){
@@ -44,7 +65,7 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
             const auto previous=GetWindowLongPtrW(window_,GWL_STYLE);
             SetWindowLongPtrW(window_,GWL_STYLE,(previous&~static_cast<LONG_PTR>(WS_POPUP))|WS_CHILD);
         }
-        if (!DesktopHost::attach(window_,box)){clear();return false;}
+        if (!DesktopHost::attach(window_,box))return attachFailed();
         SetWindowPos(window_,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         auto shape=CreateRoundRectRgn(0,0,w+1,h+1,dip(2*ui::widgetRadius,dpi),dip(2*ui::widgetRadius,dpi));
         if(!SetWindowRgn(window_,shape,TRUE)) DeleteObject(shape);
@@ -52,13 +73,18 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetState& state) {
     if(style)SetLayeredWindowAttributes(window_,RGB(0,0,0),static_cast<BYTE>(std::clamp(state.opacity,35,100)*255/100),
         LWA_ALPHA|(state.transparent?LWA_COLORKEY:0));
     if(repaint)InvalidateRect(window_,nullptr,FALSE);
-    ShowWindow(window_,SW_SHOWNOACTIVATE);
+    if(layout||!IsWindowVisible(window_))ShowWindow(window_,SW_SHOWNOACTIVATE);
     return true;
 }
 LRESULT CALLBACK WidgetHost::proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_NCCREATE){
         auto data=reinterpret_cast<CREATESTRUCTW*>(l);
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(data->lpCreateParams));
+    }
+    if(msg==WM_NCDESTROY){
+        auto self=reinterpret_cast<WidgetHost*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
+        if(self&&self->window_==hwnd)self->window_=nullptr;
+        SetWindowLongPtrW(hwnd,GWLP_USERDATA,0);
     }
     if(msg==WM_NCHITTEST)return HTTRANSPARENT;
     if(msg==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
