@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <stdexcept>
 #include <thread>
 
@@ -489,6 +491,14 @@ template<class Condition> bool soon(Condition condition) {
     }
     return true;
 }
+// Stands for what a piece of work holds: says when it is let go.
+struct Freight {
+    explicit Freight(std::function<void()> done):gone(std::move(done)){}
+    Freight(const Freight&)=delete;
+    Freight& operator=(const Freight&)=delete;
+    ~Freight(){gone();}
+    std::function<void()> gone;
+};
 void checkWork() {
     constexpr UINT ready=WM_APP+1;
     const HWND owner=CreateWindowExW(0,L"STATIC",L"",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
@@ -501,7 +511,7 @@ void checkWork() {
     std::atomic<DWORD> worked{},dropped{};
     int answers=0,failures=0;
     {
-        std::shared_ptr<int> files(new int{},[&](int* each){dropped=GetCurrentThreadId();delete each;});
+        auto files=std::make_shared<Freight>([&]{dropped=GetCurrentThreadId();});
         CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
             worked=GetCurrentThreadId();
             WaitForSingleObject(go.get(),INFINITE);
@@ -535,7 +545,7 @@ void checkWork() {
     ResetEvent(go.get());
     std::atomic_bool gone{};
     {
-        std::shared_ptr<int> files(new int{},[&](int* each){delete each;gone=true;});
+        auto files=std::make_shared<Freight>([&]{gone=true;});
         CHECK(work.start(owner,ready,[&,go,files=std::move(files)](std::stop_token)->PluginPackageWork::Answer{
             WaitForSingleObject(go.get(),INFINITE);
             return [&]{++answers;};
