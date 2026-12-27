@@ -68,6 +68,13 @@ struct PluginManifestResult {
     std::wstring error; // Empty when manifest is set.
     fs::path folder;
 };
+// True where no manifest with this id is given, so that a saved place of its widget has nothing to ask with: its
+// folder is gone, its plugin.json cannot be read, or two folders claim the id, which discoverPlugins then gives to
+// neither. A plugin that is there without that widget is not that.
+inline bool pluginNotFound(const std::vector<PluginManifestResult>& found,std::wstring_view id) {
+    for(const auto& entry:found)if(entry.manifest&&entry.manifest->id==id)return false;
+    return true;
+}
 // What a host tells each plugin at initialize, and what a manifest's requirements are checked against.
 struct PluginHostInfo {
     std::wstring version;              // The app's file version, four numbers.

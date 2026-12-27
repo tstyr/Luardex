@@ -105,10 +105,15 @@ std::wstring pluginSizeLabel(unsigned long long bytes) {
     return text;
 }
 
-std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions) {
-    std::vector<std::wstring> names;
-    for(const auto& permission:permissions)names.push_back(describePluginPermission(permission).name);
-    return names.empty()?std::wstring(L"なし"):joined(names);
+std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions,
+    const std::vector<std::wstring>& stopped) {
+    std::vector<std::wstring> given,held;
+    for(const auto& permission:permissions)
+        (std::find(stopped.begin(),stopped.end(),permission)==stopped.end()?given:held).push_back(
+            describePluginPermission(permission).name);
+    auto line=given.empty()?std::wstring(L"なし"):joined(given);
+    if(!held.empty())line+=L"（オフで渡していない: "+joined(held)+L"）";
+    return line;
 }
 
 PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInstalled* installed,

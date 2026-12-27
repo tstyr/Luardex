@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/plugin_state_text.h"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -140,18 +141,28 @@ void App::pluginsChanged() {
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
+    // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
+    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
+        return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);
+    });
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
-    updateDeskWidgets();
+    if(found){ deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
+    else updateDeskWidgets();
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
     // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
     // come by themselves: not under words that are typed or composed in its filter.
-    if(states&&pluginEditId.empty()&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
-        pluginPageStale=true;
-        refreshPluginPage();
+    if(states&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
+        // The lines of the rows at once: the page can have to wait. Not before the window is seen, which would
+        // end the measuring that the page has just asked for.
+        if(IsWindowVisible(tool)&&!toolClosing)updatePluginUsage();
+        if(pluginEditId.empty()){
+            pluginPageStale=true;
+            refreshPluginPage();
+        }
     }
 }
 
@@ -164,26 +175,39 @@ void App::updatePluginUsage() {
         return;
     }
     bool resized=false; // A text now takes more or fewer lines than it was given room for.
+    const auto show=[&](int control,const std::wstring& value){
+        const HWND text=GetDlgItem(settingsBody.window,setting+control);
+        if(!text)return;
+        const auto before=windowText(text);
+        if(before==value)return; // Unchanged figures are not drawn again.
+        RECT area{};
+        GetClientRect(text,&area);
+        const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
+            return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
+        };
+        resized|=tall(before)!=tall(value);
+        SetWindowTextW(text,value.c_str());
+        InvalidateRect(text,nullptr,TRUE);
+    };
+    // The line under each switch as well: the page can be waiting to be made again, as under words being
+    // composed, and it must not go on saying that a plugin runs while the figures under it say that it does not.
+    const auto statuses=plugins->status();
+    for(size_t row=0;row<pluginRows.size()&&row<pluginRowListed.size();++row){
+        const auto& id=pluginRows[row];
+        if(std::find(cfg.plugins.begin(),cfg.plugins.end(),id)==cfg.plugins.end())continue;
+        const auto now=std::find_if(statuses.begin(),statuses.end(),
+            [&](const PluginStatus& plugin){return plugin.id==id;});
+        const auto state=describePluginRow(true,pluginRowListed[row],{},now==statuses.end()?nullptr:&*now,
+            std::any_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
+                [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
+        show(pluginStateText+static_cast<int>(row),state.line+L"\n"+id);
+    }
     for(const auto& usage:plugins->usage()){
         const auto row=std::find(pluginRows.begin(),pluginRows.end(),usage.id);
         if(row==pluginRows.end())continue;
-        const auto show=[&](int first,const std::wstring& value){
-            const HWND text=GetDlgItem(settingsBody.window,
-                setting+first+static_cast<int>(row-pluginRows.begin()));
-            if(!text)return;
-            const auto before=windowText(text);
-            if(before==value)return; // Unchanged figures are not drawn again.
-            RECT area{};
-            GetClientRect(text,&area);
-            const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
-                return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
-            };
-            resized|=tall(before)!=tall(value);
-            SetWindowTextW(text,value.c_str());
-            InvalidateRect(text,nullptr,TRUE);
-        };
-        show(pluginUsageText,describePluginUsage(usage));
-        show(pluginFailureText,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
+        const int number=static_cast<int>(row-pluginRows.begin());
+        show(pluginUsageText+number,describePluginUsage(usage));
+        show(pluginFailureText+number,describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,
             std::any_of(pluginSeen.begin(),pluginSeen.end(),[&](const PluginStatus& plugin){
                 return plugin.id==usage.id&&plugin.restartLimited;
             })));
@@ -280,6 +304,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             if(placed!=cfg.pluginWidgets.end())placed->settings=
                 pluginSettingsData(**definition,values).GetNamedObject(L"values").Stringify();
             change.changed=true;
+            deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
         }else{
             if(!savePluginValues(dataPath(),*manifest,values)){
                 MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
@@ -416,6 +441,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
                 break;
             }
     }
+    if(change.changed)deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
     return true;
 }
 

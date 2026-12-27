@@ -252,6 +252,25 @@ void checkBroken(const fs::path& work) {
     CHECK(entries(at.plugins)==0);
 }
 
+// No manifest is given for an id that two folders claim or whose plugin.json cannot be read, so that a saved place
+// of its widget says the plugin is not found.
+void checkNoManifest(const fs::path& work) {
+    const auto at=fresh(work,L"no-manifest");
+    const auto add=[&](const wchar_t* folder){
+        put(at.plugins/folder/L"plugin.json",manifest(sampleId,"1.0.0"));
+        put(at.plugins/folder/L"plugin.exe","program");
+    };
+    const auto gone=[&]{ return pluginNotFound(discoverPlugins(at.plugins),L"test.package.sample"); };
+    add(L"first");
+    CHECK(!gone());
+    add(L"second");
+    CHECK(gone());
+    fs::remove_all(at.plugins/L"second");
+    CHECK(!gone());
+    put(at.plugins/L"first"/L"plugin.json","{");
+    CHECK(gone());
+}
+
 void checkWhereItGoes(const fs::path& work) {
     // A folder that was copied in by hand keeps its name when it is updated.
     const auto at=fresh(work,L"where");
@@ -569,6 +588,7 @@ int wmain(int argc,wchar_t** argv) {
     checkPackInstallUpdate(work);
     checkFailuresKeepTheOldOne(work);
     checkBroken(work);
+    checkNoManifest(work);
     checkWhereItGoes(work);
     checkRefusals(work);
     checkUndeletable(work);

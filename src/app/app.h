@@ -394,6 +394,7 @@ private:
     std::wstring pluginForegroundApp;
     std::vector<PluginStatus> pluginSeen; // What was last reported, so that a failure is logged once.
     std::vector<std::wstring> pluginRows; // Ids listed on the plugin page, in the order of their toggles.
+    std::vector<bool> pluginRowListed; // Beside pluginRows: a folder gave the manifest when the page was made.
     std::wstring pluginEditId;
     std::wstring pluginDetailId;                     // The listed plugin whose information and preview are open.
     std::vector<std::wstring> pluginPermissionRows;  // Its permissions, in the order of their toggles.
@@ -483,6 +484,7 @@ private:
         UINT placedDpi{};                      // Of the display it was last placed on, the primary one included.
         RECT placedWork{};                     // That display's work area then, which its place is counted from.
         PluginWidgetRequest request;           // What the plugin is asked for while the widget can be seen.
+        bool undeclared{};                     // Placed while no declaration of it could be read.
         bool hidden{};                         // It cannot be: nothing is asked for.
         HWND coveredBy{};                      // While hidden: the window that is why; null for the desktop as a whole.
         HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.

@@ -24,7 +24,9 @@ std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view erro
 std::wstring pluginCategoryLabel(std::wstring_view category);
 std::wstring pluginSizeLabel(unsigned long long bytes);
 // The names of what is handed to a plugin, on one line.
-std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions);
+// Those in stopped are named apart, as what the user turned off and is not handed over.
+std::wstring pluginPermissionSummary(const std::vector<std::wstring>& permissions,
+    const std::vector<std::wstring>& stopped={});
 
 // An installed plugin, or one that is turned on although its files are gone (version empty).
 struct PluginInstalled {
