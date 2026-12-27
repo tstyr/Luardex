@@ -1,6 +1,7 @@
 #include "services/weather.h"
 #include "services/weather_place.h"
 #include "core/background.h"
+#include "core/worker_apartment.h"
 #include "core/storage.h"
 #include <winhttp.h>
 #include <winrt/base.h>
@@ -187,9 +188,8 @@ void Weather::update(const std::wstring& city,bool force) {
     if(!runInBackground(L"weather",[data=data_,city,generation]{
         Forecast next;
         try {
-            winrt::init_apartment();
+            const WorkerApartment apartment;
             next=fetch(city);
-            winrt::uninit_apartment();
         } catch (...) {}
         std::lock_guard lock(data->mutex);
         if(!data->owner||generation!=data->generation)return;

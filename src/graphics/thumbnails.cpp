@@ -1,5 +1,6 @@
 #include "graphics/thumbnails.h"
 #include "core/background.h"
+#include "core/worker_apartment.h"
 #include <shobjidl.h>
 #include <wincodec.h>
 #include <cmath>
@@ -168,7 +169,7 @@ void Thumbnails::request(const std::wstring& path,bool wide){
     }
     if(!runInBackground(L"thumbnails",[state=state_]{
         try{
-            winrt::init_apartment();
+            const WorkerApartment apartment;
             for(;;){
                 std::wstring key;
                 unsigned long long era{};
@@ -196,7 +197,6 @@ void Thumbnails::request(const std::wstring& path,bool wide){
                 state->keep(key,entry);
                 if(state->owner)PostMessageW(state->owner,WM_THUMBNAILS,0,0);
             }
-            winrt::uninit_apartment();
         }catch(...){state->failed();}
     }))state_->failed();
 }

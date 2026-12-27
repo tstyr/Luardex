@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/background.h"
+#include "core/worker_apartment.h"
 
 namespace dx {
 namespace {
@@ -113,7 +114,7 @@ void App::requestFiles(const std::wstring& input) {
         if(!runInBackground(L"file search",[state,member,mode,failed]{
             auto& lane=state.get()->*member;
             try{
-                winrt::init_apartment();
+                const WorkerApartment apartment;
                 for(;;){
                     std::wstring query;
                     unsigned long long generation{};
@@ -133,7 +134,6 @@ void App::requestFiles(const std::wstring& input) {
                         PostMessageW(state->owner,filesReady,0,0);
                     }
                 }
-                winrt::uninit_apartment();
             }catch(...){failed(*state,lane);}
         }))failed(*state,state.get()->*member);
     };

@@ -176,6 +176,7 @@ public:
 
 private:
     void run();
+    void startupFailedLocked(std::vector<std::wstring> ids);
     void publish(const PluginStatus& status);
     void publishLocked(const PluginStatus& status); // With mutex_ held.
     // A process ended on its own: decides whether it is started again and publishes that.
@@ -191,6 +192,7 @@ private:
     std::atomic<uint64_t> rounds_{};
     std::atomic<size_t> workers_{};
     HANDLE wake_{};
+    bool startupFailed_{}; // Protected by mutex_, like wanted_.
     mutable std::mutex mutex_;
     std::mutex logMutex_;
     std::function<void()> changed_;
