@@ -8,6 +8,10 @@ namespace dx {
 inline constexpr std::array<DWORD,3> pluginRestartDelaysMs{2000,10000,60000}; // As many as one window allows.
 inline constexpr ULONGLONG pluginRestartWindowMs=10*60*1000;
 
+// Why a plugin was not started, where its code does not tell it: PluginError::manifest covers several faults, and
+// capacity also the lines of a plugin that sends too much. For what the app shows.
+enum class PluginHold { none, approval, missing, changed, tooMany };
+
 // What may well not happen again: the program ended, stopped answering or broke the protocol. Everything else,
 // including a kind added later, stays stopped.
 inline bool pluginRestartable(PluginError why) {

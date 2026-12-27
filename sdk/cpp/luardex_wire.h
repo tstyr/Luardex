@@ -28,6 +28,8 @@ inline constexpr double viewMagnitude = 1e9, viewSpacer = 64, sliderSteps = 1000
 inline constexpr int imageLow = 16, imageHigh = 320, imageSize = 48, chartLow = 24, chartHigh = 160, chartHeight = 48;
 inline constexpr size_t fieldUnits = 128, placeholderUnits = 64, chartLeast = 2, chartMost = 120;
 inline constexpr size_t gridColumns = 12, gridCells = 84, viewCells = 168, viewImages = 4;
+// The height of a row of a grid that asks for taller rows than usual, in DIP.
+inline constexpr int gridRowLow = 26, gridRowHigh = 48;
 // The one image the host offers: the art of what plays. The plugin never gets it, nor learns whether there is one.
 inline constexpr std::wstring_view artworkSource = L"media.artwork";
 

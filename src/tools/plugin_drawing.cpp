@@ -42,12 +42,12 @@ void describe(const ViewNode& node,size_t depth,std::wstring& out) {
     case ViewType::button:line=L"button"+id()+inQuotes(node.text);break;
     case ViewType::toggle:line=L"toggle"+id()+inQuotes(node.text)+(node.on?L" on":L" off");break;
     case ViewType::slider:line=L"slider"+id()+inQuotes(node.text)+L" "+number(node.value)+L" ("+number(node.minimum)+L" to "+
-        number(node.maximum)+L")";break;
+        number(node.maximum)+L")"+(node.valueShown?L"":L" no value");break;
     case ViewType::list:line=L"list"+id()+caption();break;
     case ViewType::image:line=L"image "+std::wstring(luardex::wire::artworkSource)+L" "+number(node.value)+caption();break;
     case ViewType::field:line=L"field"+id()+inQuotes(node.text)+inQuotes(node.typed)+
         (node.hint.empty()?std::wstring{}:L" hint"+inQuotes(node.hint))+(node.live?L" live":L"");break;
-    case ViewType::grid:line=L"grid "+std::to_wstring(node.columns);break;
+    case ViewType::grid:line=L"grid "+std::to_wstring(node.columns)+(node.value>0?L" row "+number(node.value):L"");break;
     case ViewType::chart:
         line=L"chart "+number(node.value)+caption();
         for(const double point:node.points)line+=L" "+number(point);

@@ -15,11 +15,14 @@ long long secondsNow() {
 
 int main() {
     std::optional<luardex::Weather> weather; // Nothing until the host sends it. Kept out of every log.
-    bool shown = false, grid = false;
+    bool shown = false, grid = false, tallRows = false;
     weatherview::Wake aging([] { luardex::invalidate(); });
 
     luardex::Plugin plugin;
-    plugin.connected = [&](const luardex::Host& host) { grid = host.has(L"view-grid"); };
+    plugin.connected = [&](const luardex::Host& host) {
+        grid = host.has(L"view-grid");
+        tallRows = host.has(L"view-row-height");
+    };
     plugin.event = luardex::onEvents({.weather = [&](const luardex::Weather& now) {
         weather = now;
         if (shown) luardex::invalidate();
@@ -30,7 +33,7 @@ int main() {
         if (const long long due = shown && weather ? weatherview::nextWake(*weather, now) : 0) aging.at(due);
         else aging.off();
         const auto room = luardex::widgetSize().value_or(luardex::Size{252, 292}); // The declared size.
-        return weatherview::draw(weather, now, room, grid);
+        return weatherview::draw(weather, now, room, grid, nullptr, tallRows);
     };
     plugin.widgetState = [&](std::wstring_view, bool visible) {
         shown = visible;
