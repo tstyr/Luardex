@@ -39,6 +39,7 @@ inline constexpr int widgetMinWidth=120,widgetMaxWidth=480,widgetMinHeight=48,wi
 inline constexpr size_t pluginQuickActionMax=4;
 struct PluginQuickActionDeclaration {
     std::wstring id,label,description;
+    std::wstring written; // The label as plugin.json has it, only where it is shown otherwise: an approval records that.
     wchar_t glyph{}; // Of the Windows icon fonts; 0 when none.
 };
 struct PluginManifest {
@@ -53,6 +54,9 @@ struct PluginManifest {
     std::vector<PluginWidget> widgets;     // Empty unless contributes has "widget".
     std::vector<PluginQuickActionDeclaration> quickActions;
     std::wstring preview;                  // "preview" as JSON text, not yet checked (parsePluginPreview).
+    // The names, labels and descriptions above are as they are shown: without the symbols plugin_text.h refuses.
+    // What was wrong with the first of them, or empty. Adding or making such a plugin is refused.
+    std::wstring textProblem;
     // Only quick actions are offered, so nothing has to run until one is used.
     bool onDemand() const { return !quickActions.empty()&&!offers(L"topbar")&&!offers(L"search")&&widgets.empty(); }
     const PluginWidget* widget(std::wstring_view id) const;

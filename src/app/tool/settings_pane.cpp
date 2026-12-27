@@ -478,7 +478,8 @@ struct App::SettingsPageBuilder {
             const auto* on=std::get_if<bool>(&value);
             const bool listed=on||field.type==PluginField::Type::choice;
             if(listed){
-                input=action(on?std::wstring_view(switchChoices[*on]):std::wstring_view(std::get<std::wstring>(value)),id);
+                input=action(on?std::wstring_view(switchChoices[*on]):
+                    std::wstring_view(pluginChoiceShown(field,std::get<std::wstring>(value))),id);
                 SetPropW(input,settingChoice,reinterpret_cast<HANDLE>(1));
             }else if(const auto valueText=std::get_if<std::wstring>(&value)){
                 input=edit(*valueText,id);

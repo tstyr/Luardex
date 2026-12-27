@@ -235,7 +235,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         const auto shown=windowText(GetDlgItem(settingsBody.window,setting+id));
         std::vector<SettingOption> options;
         if(field.type==PluginField::Type::boolean)for(const auto* name:switchChoices)options.push_back({name});
-        else if(field.type==PluginField::Type::choice)for(const auto& name:field.choices)options.push_back({name});
+        else if(field.type==PluginField::Type::choice)for(const auto& name:field.shownChoices)options.push_back({name});
         else return true; // A text box, which has nothing to open.
         const auto current=std::find_if(options.begin(),options.end(),[&](const auto& option){return option.label==shown;});
         const int selected=current==options.end()?-1:static_cast<int>(current-options.begin());
@@ -257,6 +257,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             const auto control=GetDlgItem(settingsBody.window,controlId);
             auto typed=windowText(control);
             if(field.type==PluginField::Type::boolean)typed=typed==switchChoices[1]?L"true":L"false";
+            else if(field.type==PluginField::Type::choice)typed=pluginChoiceWritten(field,typed);
             const auto value=control?readPluginValue(field,typed):std::nullopt;
             if(!value){
                 MessageBoxW(tool,field.label.c_str(),L"プラグイン設定の値を確認してください",MB_OK|MB_ICONWARNING);

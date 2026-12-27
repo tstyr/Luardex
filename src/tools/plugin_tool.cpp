@@ -107,14 +107,25 @@ int pack(const Options& options,Report& report) {
     report.step(L"pack",L"ok",options.out.filename().wstring());
     return 0;
 }
+// A new folder's path under the temporary folder, with a name that nobody can guess, or nothing. GetTempPath2W: a
+// process of the system gets a place that other users cannot write to.
+fs::path newTemporaryFolder(const wchar_t* prefix) {
+    wchar_t base[MAX_PATH+2]{},id[39]{};
+    GUID guid{};
+    const DWORD length=GetTempPath2W(static_cast<DWORD>(std::size(base)),base);
+    if(!length||length>=std::size(base)||FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,static_cast<int>(std::size(id))))
+        return {};
+    return fs::path(base)/(std::wstring(prefix)+id);
+}
 // Unpacks into a temporary folder, reports what is inside and removes it. Nothing is run or installed.
 int inspect(const Options& options,Report& report) {
     std::error_code status;
-    const auto staging=fs::temp_directory_path(status)/(L"LuardexPluginTool-"+std::to_wstring(GetCurrentProcessId()));
+    const auto staging=newTemporaryFolder(L"LuardexPluginTool-");
+    const bool made=!staging.empty()&&fs::create_directory(staging,status); // Never one that was there.
     std::wstring error=L"No temporary folder is available.";
-    const auto package=status?std::nullopt:openPluginPackage(options.package,{},staging,error);
+    const auto package=made?openPluginPackage(options.package,{},staging,error):std::nullopt;
     if(!package){
-        fs::remove(staging,status);
+        if(made)fs::remove(staging,status);
         report.step(L"inspect",L"package",error);
         return 3;
     }
@@ -151,16 +162,6 @@ int create(const Options& options,Report& report) {
         L"cmake --install build --config Release --prefix dist\n");
     return 0;
 }
-// A new folder's path under the temporary folder, with a name that nobody can guess, or nothing. GetTempPath2W: a
-// process of the system gets a place that other users cannot write to.
-fs::path newTemporaryFolder() {
-    wchar_t base[MAX_PATH+2]{},id[39]{};
-    GUID guid{};
-    const DWORD length=GetTempPath2W(static_cast<DWORD>(std::size(base)),base);
-    if(!length||length>=std::size(base)||FAILED(CoCreateGuid(&guid))||!StringFromGUID2(guid,id,static_cast<int>(std::size(id))))
-        return {};
-    return fs::path(base)/(std::wstring(L"LuardexPluginTool-data-")+id);
-}
 // Where a plugin that is tried out keeps its files: never in a profile of the application. The folder named, or one of
 // this run, removed with it. It is there before the plugin starts, so that a sample does not copy into it what it kept
 // beside its program.
@@ -172,7 +173,7 @@ public:
             path_=fs::absolute(named,status);
             if(!status)fs::create_directories(path_,status);
         }else{
-            path_=newTemporaryFolder();
+            path_=newTemporaryFolder(L"LuardexPluginTool-data-");
             temporary_=!path_.empty()&&fs::create_directory(path_,status); // Never one that was there.
         }
         if(status||(named.empty()&&!temporary_))path_.clear();
@@ -195,6 +196,10 @@ int run(const Options& options,Report& report) {
     const auto loaded=loadPluginManifest(options.folder);
     if(!loaded.manifest){
         report.step(L"validate",L"manifest",loaded.error);
+        return 3;
+    }
+    if(!loaded.manifest->textProblem.empty()){
+        report.step(L"validate",L"manifest",loaded.manifest->textProblem);
         return 3;
     }
     const auto host=luardexPluginHost();
