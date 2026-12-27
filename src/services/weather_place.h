@@ -1,0 +1,109 @@
+#pragma once
+// Which place a city name means. The search finds no 東京 or 大阪 as they are commonly written, and answers 横浜 with
+// a village of that name. The caller gives the search, so nothing here communicates.
+#include <winrt/base.h>
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/Windows.Foundation.Collections.h>
+#include <algorithm>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dx {
+struct WeatherPlace {
+    std::wstring name, region, country, kind; // kind is the feature code of GeoNames, such as PPLA or PPL.
+    double population{}, latitude{}, longitude{}; // The population is 0 where the service does not say it.
+};
+
+// The places of one answer of the search, in its order.
+inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json::JsonObject& answer) {
+    std::vector<WeatherPlace> places;
+    if(!answer.HasKey(L"results"))return places;
+    constexpr double none=std::numeric_limits<double>::quiet_NaN();
+    for(const auto& entry:answer.GetNamedArray(L"results")){
+        const auto place=entry.GetObject();
+        places.push_back({std::wstring(place.GetNamedString(L"name")),std::wstring(place.GetNamedString(L"admin1",L"")),
+            std::wstring(place.GetNamedString(L"country_code",L"")),std::wstring(place.GetNamedString(L"feature_code",L"")),
+            place.GetNamedNumber(L"population",0),place.GetNamedNumber(L"latitude",none),place.GetNamedNumber(L"longitude",none)});
+    }
+    return places;
+}
+
+// A Japanese name without the 市 and the like that says what it names. Katakana or Latin letters alone are how places
+// abroad are written.
+inline bool weatherShortName(std::wstring_view name) {
+    // These are whole names of cities although they end like a division, and are not found as they are.
+    for(const auto* city:{L"京都",L"別府",L"大村",L"大府"})
+        if(name==city)return true;
+    bool japanese=false;
+    for(const wchar_t c:name){
+        const bool kanji=(c>=0x3400&&c<=0x9fff)||(c>=0xf900&&c<=0xfaff)||c==L'々';
+        const bool hiragana=c>=0x3041&&c<=0x309f,katakana=c>=0x30a0&&c<=0x30ff;
+        if(!kanji&&!hiragana&&!katakana)return false;
+        japanese=japanese||kanji||hiragana;
+    }
+    return japanese&&std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos;
+}
+
+// search(name, count) gives what the service finds for a name, best first. A name of a place abroad or one that ends
+// like a division is searched once and its first answer is taken. A short Japanese name takes at most two searches
+// more. A prefecture after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place.
+// What a search throws goes to the caller: without its answer the choice could fall on another town.
+template<class Search>
+std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& search) {
+    constexpr std::wstring_view spaces=L" \u3000";
+    const auto trimmed=[spaces](std::wstring_view text){
+        const auto from=text.find_first_not_of(spaces);
+        return from==std::wstring_view::npos?std::wstring_view{}:text.substr(from,text.find_last_not_of(spaces)-from+1);
+    };
+    auto name=trimmed(city);
+    std::wstring_view region;
+    if(const auto gap=name.find_last_of(spaces);gap!=std::wstring_view::npos){
+        const auto last=name.substr(gap+1);
+        if(last==L"北海道"||(last.size()>2&&std::wstring_view(L"都府県").find(last.back())!=std::wstring_view::npos)){
+            region=last;
+            name=trimmed(name.substr(0,gap));
+        }
+    }
+    const bool shortName=weatherShortName(name);
+    if(region.empty()&&!shortName){
+        auto found=search(std::wstring(city),4u);
+        if(found.empty())return std::nullopt;
+        return std::move(found.front());
+    }
+    const auto within=[&](const WeatherPlace& place){return region.empty()||place.region==region;};
+    // A prefecture can be far down the list of places of the same name.
+    const std::vector<WeatherPlace> found=search(std::wstring(name),region.empty()?10u:100u);
+    const auto first=std::find_if(found.begin(),found.end(),within);
+    // A large place of the very name is the one meant.
+    if(first!=found.end()&&(!shortName||first->population>=100000))return *first;
+    if(!shortName)return std::nullopt;
+
+    const auto town=[](const WeatherPlace& place){return place.country==L"JP"&&place.kind.starts_with(L"PPL");};
+    std::vector<WeatherPlace> longer;
+    const auto searchAs=[&](const wchar_t* ending){
+        const auto full=std::wstring(name)+ending;
+        for(auto& place:search(full,10u))
+            // Some cities are listed without the ending, such as 奈良.
+            if(town(place)&&(place.name==full||place.name==name)&&within(place))longer.push_back(std::move(place));
+    };
+    searchAs(name==L"東京"?L"都":L"市");
+    if(longer.empty()&&first==found.end())searchAs(L"町");
+
+    // The most people; the seat of a government where that does not tell.
+    const auto seat=[](const WeatherPlace& place){return place.kind.starts_with(L"PPLA")||place.kind==L"PPLC";};
+    const WeatherPlace* best{};
+    const auto consider=[&](const WeatherPlace& place){
+        if(!best||place.population>best->population||(place.population==best->population&&seat(place)&&!seat(*best)))
+            best=&place;
+    };
+    for(const auto& place:longer)consider(place);
+    // Of the very name, the first one as before, and others only where they are towns of Japan.
+    for(auto at=first;at!=found.end();++at)
+        if(within(*at)&&(at==first||town(*at)))consider(*at);
+    if(!best)return std::nullopt;
+    return *best;
+}
+}

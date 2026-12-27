@@ -304,10 +304,13 @@ struct App::SettingsPageBuilder {
         group(L"予報地点");
         app.cityEdit=edit(app.cfg.city,96);
         add(Kind::field,{app.cityEdit,action(L"保存して更新",42)});
-        value(L"現在の天気",app.forecast.current.empty()?std::wstring(app.forecast.busy?L"取得中":L"未取得"):
+        const bool unknown=app.forecast.current.empty()&&!app.forecast.busy&&app.forecast.notFound;
+        value(L"現在の天気",app.forecast.current.empty()?
+            std::wstring(app.forecast.busy?L"取得中":unknown?L"見つかりません":L"未取得"):
             app.forecast.place+L"  "+app.forecast.current);
         if(!app.forecast.updated.empty())value(app.forecast.stale?L"前回の取得":L"観測時刻",app.forecast.updated);
-        footnote(L"市区町村を入力すると、Open-Meteo で検索します。");
+        footnote(unknown?weatherNotFoundHint(app.cfg.city):
+            L"市区町村を入力すると、Open-Meteo で検索します。町は「横浜 青森県」のように都道府県を添えて選べます。");
         group(L"表示と出典");
         toggle(L"トップバーに表示",43,app.cfg.weatherBar);
         toggle(L"ウィジェットに表示",34,app.cfg.weatherWidget);

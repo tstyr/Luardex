@@ -53,8 +53,15 @@ struct Forecast {
     std::vector<HourlyWeather> hours;
     std::vector<DailyWeather> days;
     bool stale{}, busy{};
+    bool notFound{}; // The last request reached the service, which knows no place of the name.
     long long fetched{}; // When the values were received, in seconds since 1970.
 };
+// What to write instead of a name that was not found. A city written with 市 and the like can be listed without it.
+inline const wchar_t* weatherNotFoundHint(std::wstring_view city) {
+    return !city.empty()&&std::wstring_view(L"市区町村").find(city.back())!=std::wstring_view::npos?
+        L"見つかりません。「市」「区」などを外して入力してください。":
+        L"見つかりません。「東京都」「大阪市」のように入力してください。";
+}
 class Weather {
 public:
     struct Data;
