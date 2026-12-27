@@ -3,6 +3,7 @@
 
 #include "core/storage.h"
 #include "plugins/plugin_protocol.h"
+#include "plugins/plugin_text.h"
 #include "update/files.h"
 #include "update/manifest.h"
 #include "update/policy.h"
@@ -33,29 +34,17 @@ bool cancelled(HANDLE cancel) { return cancel&&WaitForSingleObject(cancel,0)==WA
 struct Refused { const wchar_t* reason; };
 [[noreturn]] void refuse(const wchar_t* reason) { throw Refused{reason}; }
 
-// Control characters, marks that reorder text or take no room, and halves of a surrogate pair: a name must read
-// as it is written. Build-Registry.ps1 refuses the same.
-bool printable(std::wstring_view text) {
-    for(size_t at=0;at<text.size();++at){
-        const wchar_t c=text[at];
-        if(c>=0xd800&&c<=0xdfff){
-            if(c>0xdbff||at+1==text.size()||text[at+1]<0xdc00||text[at+1]>0xdfff)return false;
-            ++at;
-        }else if(c<32||(c>=0x7f&&c<=0x9f)||c==0x061c||(c>=0x200b&&c<=0x200f)||(c>=0x2028&&c<=0x202e)||
-            c==0x2060||(c>=0x2066&&c<=0x2069)||c==0xfeff)return false;
-    }
-    return true;
-}
 std::wstring textValue(const IJsonValue& value,size_t most,const wchar_t* reason) {
     if(value.ValueType()!=JsonValueType::String)refuse(reason);
     std::wstring text{value.GetString()};
-    if(text.size()>most||!printable(text))refuse(reason);
+    // A name has to read as it is written (plugin_text.h; Build-Registry.ps1 refuses the same).
+    if(text.size()>most||pluginShownText(text).altered)refuse(reason);
     return text;
 }
 std::wstring requiredText(const JsonObject& json,const wchar_t* key,size_t most,const wchar_t* reason) {
     if(!json.HasKey(key))refuse(reason);
     auto text=textValue(json.GetNamedValue(key),most,reason);
-    if(text.empty())refuse(reason);
+    if(pluginShownText(text).blank)refuse(reason);
     return text;
 }
 std::wstring optionalText(const JsonObject& json,const wchar_t* key,size_t most,const wchar_t* reason) {
@@ -700,7 +689,7 @@ std::wstring registryPackageMismatch(const PluginPackage& package,const Registry
         return left==right;
     };
     if(package.manifest.id!=plugin.id)return L"パッケージの ID が一覧と違います";
-    // The name the user chose it by, and the one the confirmation shows. The listed one is printable().
+    // The name the user chose it by, and the one the confirmation shows. The listed one passed textValue().
     if(package.manifest.name!=plugin.name)return L"パッケージの名前が一覧と違います";
     if(package.manifest.version!=version.version)return L"パッケージの版が一覧と違います";
     // Of the bytes that were unpacked: a file changed after it was checked shows here.
@@ -710,7 +699,7 @@ std::wstring registryPackageMismatch(const PluginPackage& package,const Registry
     if(!same(package.manifest.contributes,version.contributes))return L"パッケージの表示先が一覧と違います";
     // The other words of the package that the confirmation shows, held to the rule of the list.
     for(const auto& action:package.manifest.quickActions)
-        if(!printable(action.label))return L"パッケージの操作の名前に、使えない記号があります";
+        if(!pluginShownText(action.label).plain())return L"パッケージの操作の名前に、使えない記号があります";
     return {};
 }
 

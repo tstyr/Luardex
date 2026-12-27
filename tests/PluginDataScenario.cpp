@@ -507,12 +507,29 @@ void checkTool(const fs::path& root, const fs::path& tool, const fs::path& built
     require(first[0].starts_with(prefix) && first[0].size() == prefix.size() + 38 && first[0][prefix.size() + 15] == L'4',
         "its name ends in a random GUID");
 
+    // Looking into a package unpacks it into a folder named the same way, and removes it, refused or not.
+    const auto archive = root / L"notes.luardex-plugin";
+    require(runTool(tool, L"pack --plugin-dir \"" + built.wstring() + L"\" --out \"" + archive.wstring() + L"\"", output) == 0,
+        "a package of the sample");
+    const auto inspect = L"inspect --package \"" + archive.wstring() + L"\"";
+    const std::wstring unpacked = L"LuardexPluginTool-";
+    const auto third = madeDuring(temporary, tool, inspect), fourth = madeDuring(temporary, tool, inspect);
+    require(third.size() == 1 && fourth.size() == 1 && third != fourth, "each look has a folder of its own");
+    require(third[0].starts_with(unpacked) && third[0].size() == unpacked.size() + 38 && third[0][unpacked.size() + 15] == L'4',
+        "its name ends in a random GUID too");
+    require(fs::is_empty(temporary), "the folder of the look is removed");
+    put(root / L"broken.luardex-plugin", "not a package");
+    require(runTool(tool, L"inspect --package \"" + (root / L"broken.luardex-plugin").wstring() + L"\"", output) == 3 &&
+        fs::is_empty(temporary), "also after a refusal");
+
     // Without a temporary folder to make it in, the run ends before the plugin starts, and nothing is made.
     const auto missing = root / L"missing";
     require(SetEnvironmentVariableW(L"TMP", missing.c_str()) && SetEnvironmentVariableW(L"TEMP", missing.c_str()),
         "the temporary folder of the tool is one that is not there");
     require(runTool(tool, arguments, output) == 3 && output.find("The data folder could not be made.") != std::string::npos &&
         !fs::exists(missing), "a run without a temporary folder");
+    require(runTool(tool, inspect, output) == 3 && output.find("No temporary folder is available.") != std::string::npos &&
+        !fs::exists(missing), "a look without a temporary folder");
 }
 }
 

@@ -1,6 +1,7 @@
 # Luardex プラグインの開発ルール
 
 - この雛形のフォルダーで作業します。`plugin.json` の API は 0、manifest は 1 です。同じ版の SDK に含まれる `docs/plugin-protocol.md` と `schemas/` を参照します。
+- `plugin.json` の名前と説明には、改行などの制御文字、文字の向きを変える記号、見えない記号を使えません（結合した絵文字は使えます）。`LuardexPluginTool validate` が項目と記号を示します。
 - 検索の候補は `luardex::Results` で組み立てます。制限と届き方は仕様の「ランチャー検索」に従います。
 - 本体の src、App、Config、ルート CMake に依存せずに完成させます。設定とイベントは `luardex_data.h`、定期処理は `luardex_refresher.h` を使います。
 - stdout は通信に使います。診断は SDK の `log()` へ送り、個人情報や秘密情報を渡しません。callback は状態を読んですぐ返し、長時間の処理はバックグラウンドへ移します。
