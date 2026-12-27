@@ -46,9 +46,12 @@
             "required": ["width", "height"],
             "additionalProperties": false
           },
-          "name": {"type": "string"},
+          "name": {"type": "string", "minLength": 1},
           "data": {"type": "object"},
-          "query": {"type": "string", "minLength": 1},
+          "query": {
+            "type": "string", "minLength": 1, "maxLength": 256,
+            "description": "The CLI counts UTF-16 code units and limits the query to 256 of them."
+          },
           "ok": {"type": "boolean"},
           "ms": {"type": "integer", "minimum": 1, "maximum": 10000},
           "contains": {"$ref": "#/$defs/texts"},
@@ -58,7 +61,79 @@
           "within": {"type": "integer", "minimum": 1, "maximum": 10000}
         },
         "required": ["do"],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {"required": ["within"]},
+            "then": {"required": ["redraw"], "properties": {"redraw": {"const": true}}}
+          }
+        ],
+        "oneOf": [
+          {
+            "properties": {"do": {"const": "topbar"}},
+            "propertyNames": {"enum": ["do", "contains", "lacks", "changes"]}
+          },
+          {
+            "properties": {"do": {"enum": ["press", "activate"]}},
+            "propertyNames": {"enum": ["do", "id", "redraw", "within"]},
+            "required": ["id"]
+          },
+          {
+            "properties": {"do": {"const": "panel"}},
+            "propertyNames": {"enum": ["do", "id", "contains", "lacks", "changes"]},
+            "required": ["id"]
+          },
+          {
+            "properties": {"do": {"enum": ["close-panel", "hide-widget"]}},
+            "propertyNames": {"enum": ["do", "id"]},
+            "required": ["id"]
+          },
+          {
+            "properties": {"do": {"const": "widget"}},
+            "propertyNames": {"enum": ["do", "id", "settings", "size", "contains", "lacks", "changes"]},
+            "required": ["id"]
+          },
+          {
+            "properties": {"do": {"const": "use"}},
+            "propertyNames": {"enum": ["do", "panel", "widget", "id", "value", "item", "text", "committed", "redraw", "within"]},
+            "required": ["id"],
+            "oneOf": [{"required": ["panel"]}, {"required": ["widget"]}],
+            "dependentRequired": {"committed": ["text"]},
+            "not": {"anyOf": [
+              {"required": ["value", "item"]},
+              {"required": ["text", "value"]},
+              {"required": ["text", "item"]}
+            ]}
+          },
+          {
+            "properties": {"do": {"const": "settings"}},
+            "propertyNames": {"enum": ["do", "values", "redraw", "within"]},
+            "required": ["values"]
+          },
+          {
+            "properties": {"do": {"const": "event"}},
+            "propertyNames": {"enum": ["do", "name", "data", "redraw", "within"]},
+            "required": ["name"]
+          },
+          {
+            "properties": {"do": {"const": "search"}},
+            "propertyNames": {"enum": ["do", "query", "contains", "lacks"]},
+            "required": ["query"]
+          },
+          {
+            "properties": {"do": {"const": "quick-action"}},
+            "propertyNames": {"enum": ["do", "id", "ok", "contains", "redraw", "within"]},
+            "required": ["id"]
+          },
+          {
+            "properties": {"do": {"const": "wait"}},
+            "propertyNames": {"enum": ["do", "ms", "redraw", "within"]},
+            "oneOf": [
+              {"required": ["ms"], "properties": {"redraw": {"const": false}}},
+              {"required": ["redraw"], "properties": {"redraw": {"const": true}}, "not": {"required": ["ms"]}}
+            ]
+          }
+        ]
       }
     }
   },

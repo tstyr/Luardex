@@ -2012,6 +2012,20 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
         require(pluginAppNames(many).size() == pluginAppMax &&
             pluginAppsEvent(many).GetNamedArray(L"apps").Size() == pluginAppMax, "events: a long list is cut");
     }
+    {
+        const std::wstring prefix(128,L'a');
+        const std::wstring shortName(127,L'b');
+        const auto apps=pluginAppsEvent({L"C:\\First\\"+prefix+L"1.exe",prefix+L"2.exe",
+            shortName+L"\U0001F600.exe",L"z.exe"}).GetNamedArray(L"apps");
+        require(apps.Size()==3&&apps.GetStringAt(0)==winrt::hstring(prefix)&&
+            apps.GetStringAt(1)==winrt::hstring(shortName)&&apps.GetStringAt(2)==L"z.exe",
+            "events: names are unique after shortening and never end in half a surrogate pair");
+        std::vector<std::wstring> crowded;
+        for(unsigned i=0;i<pluginAppMax;++i)crowded.push_back(prefix+std::to_wstring(i));
+        crowded.push_back(L"z.exe");
+        const auto names=pluginAppNames(crowded);
+        require(names==std::vector<std::wstring>{prefix,L"z.exe"}, "events: duplicates do not fill the list");
+    }
     require(count(L"app ") == 0, "events: a program from before is not kept");
 
     manager.setForeground(L"editor.exe");
@@ -2708,7 +2722,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
                 L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
-                L"view-slider-value", L"view-row-height"},
+                L"data-folder", L"view-slider-value", L"view-row-height"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");

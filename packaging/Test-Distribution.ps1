@@ -1,4 +1,4 @@
-# Checks a directory made by Build-Distribution.ps1: the checksums, and that an update manifest signed
+# Checks a directory made by Build-Distribution.ps1: the inventories, and that an update manifest signed
 # with a throwaway key by Sign-UpdateManifest.ps1 is accepted as a client would accept it, while a
 # changed manifest, package or key is not. With -Installer it also installs into a temporary folder
 # with the development profile, starts the launcher and uninstalls again.
@@ -14,15 +14,8 @@ if (!$BuildDirectory) { $BuildDirectory = Join-Path $PSScriptRoot '..\work\ninja
 $files = (Resolve-Path -LiteralPath $Distribution).Path
 $build = (Resolve-Path -LiteralPath $BuildDirectory).Path
 $tool = Join-Path $build 'src\update\Release\LuardexPackageTool.exe'
-function Get-Hash($path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
-
-foreach ($line in Get-Content -LiteralPath (Join-Path $files 'SHA256SUMS')) {
-    $hash, $name = $line -split '  ', 2
-    if ((Get-Hash (Join-Path $files $name)) -ne $hash) { throw "Checksum of $name does not match." }
-}
-$package = Get-ChildItem -LiteralPath $files -Filter '*-win-x64-update.zip' | Select-Object -First 1
-if ($package.Name -notmatch '^Luardex-(.+)-win-x64-update\.zip$') { throw 'No update package.' }
-$version = $Matches[1]
+$version = & (Join-Path $PSScriptRoot 'Test-DistributionInventory.ps1') -Distribution $files
+$package = Get-Item -LiteralPath (Join-Path $files "Luardex-$version-win-x64-update.zip")
 
 $work = Join-Path ([IO.Path]::GetTempPath()) ('luardex-release-test-' + [guid]::NewGuid())
 [void][IO.Directory]::CreateDirectory($work)

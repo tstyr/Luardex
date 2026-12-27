@@ -9,10 +9,43 @@ $tool = Join-Path $BuildDirectory 'LuardexPluginTool.exe'
 if (!(Test-Path -LiteralPath $tool -PathType Leaf)) { throw 'Build the Release plugin tool first.' }
 # A source archive has no history: there is no commit to name then. A checkout has one, so it is not packaged without.
 $commit = 'unknown'
+$tracked = $null
 if (Test-Path -LiteralPath (Join-Path $repo '.git')) {
-    if (!(Get-Command git -ErrorAction SilentlyContinue)) { throw 'git was not found, so this checkout has no commit to name.' }
+    $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$git) { throw 'git was not found, so this checkout has no commit to name.' }
     $commit = & git -C $repo rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Could not identify the source commit.' }
+
+    # Read Git's NUL-delimited UTF-8 paths without interpreting quotes or splitting filenames on newlines.
+    $info = New-Object Diagnostics.ProcessStartInfo
+    $info.FileName = $git.Source
+    $info.WorkingDirectory = $repo
+    $info.Arguments = 'ls-files -z -- sdk/ samples/plugins/'
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $list = $process.StandardOutput.ReadToEnd()
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw 'Could not list the SDK source files tracked by git.' }
+        $tracked = $list.Split([char[]]@([char]0), [StringSplitOptions]::RemoveEmptyEntries)
+    } finally { $process.Dispose() }
+}
+
+function Copy-SdkPart([string]$Part, [string]$Destination) {
+    if ($null -eq $tracked) {
+        Copy-Item -LiteralPath (Join-Path $repo $Part) -Destination (Join-Path $stage $Destination) -Recurse
+        return
+    }
+    $files = @($tracked | Where-Object { $_ -ceq $Part -or $_.StartsWith("$Part/", [StringComparison]::Ordinal) })
+    if (!$files.Count) { throw "No tracked SDK source files under $Part." }
+    foreach ($file in $files) {
+        $name = $Destination + $file.Substring($Part.Length)
+        $targetFile = Join-Path $stage $name
+        [void][IO.Directory]::CreateDirectory((Split-Path -Parent $targetFile))
+        Copy-Item -LiteralPath (Join-Path $repo $file) -Destination $targetFile
+    }
 }
 
 $archive = [IO.Path]::GetFullPath($Output)
@@ -22,16 +55,16 @@ try {
     New-Item -ItemType Directory -Force -Path (Join-Path $stage 'bin'), (Join-Path $stage 'sdk'), (Join-Path $stage 'docs') | Out-Null
     Copy-Item -LiteralPath $tool -Destination (Join-Path $stage 'bin')
     foreach ($part in 'cpp', 'cmake', 'schemas', 'templates') {
-        Copy-Item -LiteralPath (Join-Path $repo "sdk/$part") -Destination (Join-Path $stage 'sdk') -Recurse
+        Copy-SdkPart "sdk/$part" "sdk/$part"
     }
     # The official samples are the folders samples/plugins/CMakeLists.txt builds; the others there are test subjects.
     $samples = Join-Path $repo 'samples/plugins'
-    $target = New-Item -ItemType Directory -Path (Join-Path $stage 'sdk/samples')
+    [void][IO.Directory]::CreateDirectory((Join-Path $stage 'sdk/samples'))
     $names = Select-String -LiteralPath (Join-Path $samples 'CMakeLists.txt') -Pattern '^luardex_sample\(([a-z0-9-]+) ' |
         ForEach-Object { $_.Matches[0].Groups[1].Value }
     if (!$names) { throw 'No official samples are listed.' }
     foreach ($part in @('CMakeLists.txt', 'README.md') + @($names)) {
-        Copy-Item -LiteralPath (Join-Path $samples $part) -Destination $target.FullName -Recurse
+        Copy-SdkPart "samples/plugins/$part" "sdk/samples/$part"
     }
     foreach ($document in 'plugins.md', 'plugin-protocol.md', 'plugin-development.md') {
         Copy-Item -LiteralPath (Join-Path $repo "docs/$document") -Destination (Join-Path $stage 'docs')

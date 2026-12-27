@@ -10,11 +10,14 @@
 
 int main() {
     const auto monitor = std::make_shared<gh::Monitor>(
-        kept::dataFolder(kept::programPath(), L"io.github.luardex.github"), gh::request,
+        std::filesystem::path{}, gh::request, // Its folder is set below, before the first setting arrives.
         [] { return static_cast<long long>(_time64(nullptr)); }, [] { luardex::invalidate(); });
     gh::Watch watch(monitor);
 
     luardex::Plugin plugin;
+    plugin.connected = [&](const luardex::Host& host) {
+        monitor->keepIn(kept::place(host.dataFolder, kept::programPath(), L"io.github.luardex.github", {L"github.json"}));
+    };
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
         items.panelButton(L"open", L"GitHub", L"repo");

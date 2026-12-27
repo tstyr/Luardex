@@ -1,0 +1,32 @@
+# Linux で Luardex の計算部分をテストする
+
+C++20 コンパイラー、CMake 3.26 以上、Make または Ninja を使います。
+リポジトリのルートで、テスト専用の CMake プロジェクトを指定します。
+Windows SDK、管理者権限、テスト用プラグインは不要です。
+
+```sh
+cmake -S tests/portable -B work/portable-tests -DCMAKE_BUILD_TYPE=Debug -DLUARDEX_SANITIZE=ON
+cmake --build work/portable-tests --parallel 4
+ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests=error
+```
+
+`LUARDEX_SANITIZE=ON` で AddressSanitizer と UndefinedBehaviorSanitizer を有効にします。
+未定義動作が見つかると、そのテストは失敗します。コンパイラーを替えるときは初回の
+`cmake` に `CXX=clang++` などを付け、別のビルド先を指定してください。
+[GitHub Actions](../../.github/workflows/portable-tests.yml) では Ubuntu 上の GCC と Clang を使います。
+
+## 調べられること
+
+- Windows の CTest と同じソースで、見た目エディタの値、フレーム計測、キー列、通知の間隔、
+  トレイの候補、カプセルとパネルの動き、設定の配置を検査します。
+- `update-rules` は版の長さ・順序とパッケージ内のパスの制限、`plugin-counters` は
+  応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。
+  この 2 件はこのプロジェクトでのみ登録しています。
+- 対象を増やすときは [CMakeLists.txt](CMakeLists.txt) の `scenario` にテスト名と実際のソースを
+  指定します。既存のテストは Windows と名前を合わせます。リリース構成でも検査が残るように、
+  条件を満たさないときはメッセージを出して非ゼロで終了します。
+
+Linux と Windows では `wchar_t` の幅が違います。UTF-16 の境界、実際のファイル操作、レジストリ、
+プラグインとの通信、描画、更新と復旧は Windows で確認してください。
+[Windows のビルドと CTest](../../CONTRIBUTING.md) と
+[Windows 11 実機の検証手順](../../docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md) も参照してください。

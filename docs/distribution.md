@@ -103,6 +103,10 @@ LuardexSetup.exe [--dev-profile] --uninstall [--silent] [--delete-data] [--dir <
 - [packaging/Build-Distribution.ps1](../packaging/Build-Distribution.ps1): インストーラー、アップデーター、更新パッケージ、ポータブル ZIP、SDK ZIP、テスト結果、CycloneDX の SBOM、`SHA256SUMS`。
 - [packaging/Test-Distribution.ps1](../packaging/Test-Distribution.ps1): 実行ごとに作る鍵で署名し、正しい組は受け入れ、別の鍵、書き換えたマニフェスト、壊れたパッケージは拒否することと、開発版プロファイルでの導入・起動・削除。
 
+署名の試験に入る前に、`Test-Distribution.ps1` は [配布物の照合](../packaging/Test-DistributionInventory.ps1) を行います。ビルド直後のフォルダーに必須の 4 ファイルがそろい、任意の SDK とテスト結果も含めて、ファイル名と SHA-256 が SBOM と `SHA256SUMS` に 1 件ずつあることを確認します。SBOM 自身は `SHA256SUMS` だけに載せます。後から更新マニフェストや署名を加えたフォルダーは対象外です。この照合で分かるのは、生成物と一覧の整合性です。配布元の確認には署名の検証が必要です。
+
+照合の回帰試験は CTest の `distribution-inventory` です。Windows のビルドがなくても `pwsh -NoProfile -File tests/update/Test-DistributionInventory.ps1` で実行できます。
+
 main の配布物は 7 日だけ保存します。署名していない試験用で、リリースではありません。
 
 `Draft Release` は手動でだけ実行します。指定した既存のタグをビルドし、タグと版の一致を確かめ、マニフェストに署名し、クライアントと同じ方法で検証してから **下書き** のリリースを作ります。タグの作成と公開はしません。実行の前に次が必要です。

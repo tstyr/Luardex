@@ -43,7 +43,11 @@ std::optional<std::vector<Release>> parseReleases(std::string_view bytes) {
             if (value.ValueType() != JsonValueType::Object) continue;
             const auto entry = value.GetObject();
             if (flag(entry, L"draft")) continue;
-            const auto version = parseVersion(textOf(entry, L"tag_name", 128));
+            // The parser checks the whole tag, including the limit after an optional 'v'.
+            if (!entry.HasKey(L"tag_name") || entry.GetNamedValue(L"tag_name").ValueType() != JsonValueType::String)
+                continue;
+            const auto tag = entry.GetNamedString(L"tag_name");
+            const auto version = parseVersion(tag);
             if (!version) continue;
             Release release;
             release.version = *version;
