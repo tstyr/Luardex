@@ -83,6 +83,7 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         {L"杉並", {entry(L"杉並", L"PPLX", L"JP", L"茨城県", 588354)}},
         {L"草津", {entry(L"草津", L"PPLA2", L"JP", L"滋賀県", 143913), entry(L"草津", L"PPL", L"JP", L"群馬県", 6255)}},
         {L"阿蘇", {entry(L"阿蘇", L"PPLA2", L"JP", L"熊本県", 27039), entry(L"阿蘇", L"PPLL", L"JP", L"熊本県")}},
+        {L"中野", {entry(L"中野", L"PPLA2", L"JP", L"東京都", 344880), entry(L"中野", L"PPLA2", L"JP", L"長野県", 42664)}},
         {L"高原", {entry(L"高原", L"PPL", L"JP", L"奈良県", 1156)}},
         {L"大井", {entry(L"大井", L"PPL", L"JP", L"埼玉県", 50593)}},
         {L"石川", {entry(L"石川", L"PPL", L"JP", L"沖縄県", 22412), entry(L"石川", L"PPL", L"JP", L"京都府")}},
@@ -190,6 +191,10 @@ void places() {
     // Towns that are not listed, where what is listed under the name is elsewhere.
     expect(L"大井町", L"", L"大井町/4");
     expect(L"東郷町", L"", L"東郷町/4");
+    // 中野区 and 中野市 are listed alike, in two prefectures: a city of the name may be either.
+    expect(L"中野市", L"", L"中野市/4 中野/10");
+    expect(L"中野市 長野県", L"中野 長野県", L"中野市/100 中野/100");
+    expect(L"中野区", L"中野 東京都", L"中野区/4 中野/10");
     // A prefecture is its capital or nothing.
     expect(L"長野県", L"長野 長野県", L"長野県/4 長野/10");
     expect(L"和歌山県", L"和歌山市 和歌山県", L"和歌山県/4 和歌山/10");

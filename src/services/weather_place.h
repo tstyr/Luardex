@@ -92,11 +92,16 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
         // 大井町 and 東郷町 are not listed; what is listed under 大井 and 東郷 is in another prefecture.
         if(region.empty()&&(name==L"大井町"||name==L"東郷町"))return std::nullopt;
         std::optional<WeatherPlace> best;
+        bool elsewhere{};
         for(auto& place:search(std::wstring(name.substr(0,name.size()-1)),region.empty()?10u:100u)){
             place.name=std::wstring(trimmed(place.name)); // 会津若松 is listed with a space after it.
-            if((region.empty()||place.region==region)&&weatherDivisionPlace(place,name,region.empty())&&
-                (!best||place.population>best->population))best=std::move(place);
+            if((region.empty()||place.region==region)&&weatherDivisionPlace(place,name,region.empty())){
+                elsewhere=elsewhere||(best&&best->region!=place.region);
+                if(!best||place.population>best->population)best=std::move(place);
+            }
         }
+        // Two prefectures have such a place, as 中野 for 中野市: which one is meant cannot be told.
+        if(elsewhere)best.reset();
         return best;
     };
     if(region.empty()&&!shortName){
