@@ -801,6 +801,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
         }
     case WM_THUMBNAILS:
+        if(thumbs)thumbs->acknowledge();
         if(cfg.wallAccent)refreshWallpaperTint();
         if(panel==Panel::wallpaper)showWallpaper();
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();

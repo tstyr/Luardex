@@ -17,6 +17,7 @@ public:
     // With smooth round corners, over what dc shows there, and darker by shade of 255.
     bool drawRound(HDC dc,RECT area,const std::wstring& file,int radius,BYTE shade=0,bool wide=false);
     void setTile(SIZE size); // Pixels. Pictures of this size are drawn without scaling.
+    void acknowledge(); // At the start of WM_THUMBNAILS, before reading the cache.
     void retry();   // Asks again for the files without a picture: a drive may be back.
     void release(); // Lets go of every picture.
     COLORREF tint(const std::wstring& file);

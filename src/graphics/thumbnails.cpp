@@ -5,6 +5,7 @@
 #include <cmath>
 #include <deque>
 #include <mutex>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <winrt/base.h>
@@ -115,15 +116,18 @@ bool gone(const std::wstring& file) {
 }
 }
 struct Thumbnails::State {
-    struct Entry { HBITMAP bitmap{}; bool missing{}; size_t bytes{}; ULONGLONG used{}; };
+    struct DeletePicture {
+        void operator()(HBITMAP bitmap) const noexcept {DeleteObject(bitmap);}
+    };
+    using Picture=std::unique_ptr<std::remove_pointer_t<HBITMAP>,DeletePicture>;
+    struct Entry { Picture bitmap; bool missing{}; size_t bytes{}; ULONGLONG used{}; };
     using Cache=std::unordered_map<std::wstring,Entry>;
-    ~State(){clear();}
     void clear() {
-        for(auto& [key,entry]:cache)if(entry.bitmap)DeleteObject(entry.bitmap);
+        ++era;
+        pending.clear();requested.clear();
         cache.clear();held=0;
     }
     void drop(Cache::iterator at) {
-        if(at->second.bitmap)DeleteObject(at->second.bitmap);
         held-=at->second.bytes;
         cache.erase(at);
     }
@@ -138,8 +142,9 @@ struct Thumbnails::State {
             if(oldest->second.used+inSightMs>now)break;
             drop(oldest);
         }
-        entry.used=now;held+=entry.bytes;
-        cache.insert_or_assign(key,entry);
+        entry.used=now;
+        const auto [at,inserted]=cache.try_emplace(key,std::move(entry));
+        if(inserted)held+=at->second.bytes;
     }
     std::mutex mutex;
     HWND owner{};
@@ -149,7 +154,11 @@ struct Thumbnails::State {
     size_t held{};
     unsigned long long era{};
     SIZE tile{189,106};
-    bool running{};
+    bool running{},notificationPending{};
+    void notify() {
+        // One message covers all results committed before the UI acknowledges it.
+        if(owner&&!notificationPending)notificationPending=PostMessageW(owner,WM_THUMBNAILS,0,0)!=FALSE;
+    }
     // The pictures that were asked for are asked for again when they are drawn next.
     void failed(){std::lock_guard lock(mutex);pending.clear();requested.clear();running=false;}
 };
@@ -186,15 +195,15 @@ void Thumbnails::request(const std::wstring& path,bool wide){
                 HBITMAP bitmap{};
                 if(SUCCEEDED(SHCreateItemFromParsingName(file.c_str(),nullptr,IID_PPV_ARGS(&factory))))
                     factory->GetImage(size,SIIGBF_THUMBNAILONLY|SIIGBF_BIGGERSIZEOK,&bitmap);
-                if(bitmap){entry.bitmap=fitted(bitmap,size);DeleteObject(bitmap);}
-                else entry.bitmap=decoded(file,size);
+                const State::Picture source(bitmap);
+                entry.bitmap.reset(source?fitted(source.get(),size):decoded(file,size));
                 if(entry.bitmap)entry.bytes=bytesOf(size);
                 else entry.missing=gone(file);
                 std::lock_guard lock(state->mutex);
-                if(era!=state->era){if(entry.bitmap)DeleteObject(entry.bitmap);continue;} // Released meanwhile.
+                if(era!=state->era)continue; // Released meanwhile.
                 state->requested.erase(key);
-                state->keep(key,entry);
-                if(state->owner)PostMessageW(state->owner,WM_THUMBNAILS,0,0);
+                state->keep(key,std::move(entry));
+                state->notify();
             }
             winrt::uninit_apartment();
         }catch(...){state->failed();}
@@ -211,7 +220,7 @@ bool Thumbnails::draw(HDC dc,RECT area,const std::wstring& path,bool wide){
     const auto found=state_->cache.find(keyOf(path,wide));
     if(found==state_->cache.end()||!found->second.bitmap)return false;
     found->second.used=GetTickCount64();
-    return cover(dc,area,found->second.bitmap);
+    return cover(dc,area,found->second.bitmap.get());
 }
 bool Thumbnails::drawRound(HDC dc,RECT area,const std::wstring& path,int radius,BYTE shade,bool wide) {
     const int w=static_cast<int>(width(area)),h=static_cast<int>(height(area));
@@ -246,12 +255,14 @@ bool Thumbnails::drawRound(HDC dc,RECT area,const std::wstring& path,int radius,
     return ok;
 }
 void Thumbnails::setTile(SIZE size) {
-    {
-        std::lock_guard lock(state_->mutex);
-        if(size.cx<=0||size.cy<=0||(size.cx==state_->tile.cx&&size.cy==state_->tile.cy))return;
-        state_->tile=size;
-    }
-    release();
+    std::lock_guard lock(state_->mutex);
+    if(size.cx<=0||size.cy<=0||(size.cx==state_->tile.cx&&size.cy==state_->tile.cy))return;
+    state_->tile=size;
+    state_->clear();
+}
+void Thumbnails::acknowledge() {
+    std::lock_guard lock(state_->mutex);
+    state_->notificationPending=false;
 }
 void Thumbnails::retry() {
     std::lock_guard lock(state_->mutex);
@@ -262,8 +273,6 @@ void Thumbnails::retry() {
 }
 void Thumbnails::release() {
     std::lock_guard lock(state_->mutex);
-    ++state_->era;
-    state_->pending.clear();state_->requested.clear();
     state_->clear();
 }
 COLORREF Thumbnails::tint(const std::wstring& path) {
