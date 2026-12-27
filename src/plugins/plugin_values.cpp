@@ -161,7 +161,7 @@ std::optional<PluginSettings> parsePluginSettings(const JsonObject& object,std::
                     std::wstring choice{item.GetString()};
                     if(!luardex::wire::itemText(choice,32)||
                         std::find(field.choices.begin(),field.choices.end(),choice)!=field.choices.end())
-                        return refuse(L"takes 1 to 32 characters, not those of an earlier choice");
+                        return refuse(L"takes 1 to 32 characters, without control characters and unlike an earlier choice");
                     field.shownChoices.push_back(pluginFieldText(choice,L"選択肢",L"settings.fields.choices",result.textProblem));
                     field.choices.push_back(std::move(choice));
                 }

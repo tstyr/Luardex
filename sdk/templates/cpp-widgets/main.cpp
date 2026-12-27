@@ -9,6 +9,8 @@
 
 namespace {
 std::wstring two(int value) { return (value < 10 ? L"0" : L"") + std::to_wstring(value); }
+// The counter stops here. A view refuses a number beyond a billion, and a file can say anything.
+constexpr int countLimit = 1000000;
 }
 
 int main() {
@@ -45,7 +47,7 @@ int main() {
         if (host.dataFolder.empty()) return;
         kept = host.dataFolder / L"count.txt";
         std::ifstream file(kept);
-        if (int saved = 0; file >> saved && saved >= 0) count = saved;
+        if (int saved = 0; file >> saved && saved >= 0 && saved <= countLimit) count = saved;
     };
     plugin.widget = [&](std::wstring_view widget, const luardex::JsonObject& settings) {
         luardex::View view;
@@ -84,7 +86,7 @@ int main() {
                 view.label(L"起動してから " + std::to_wstring(up / 60) + L" 時間 " + std::to_wstring(up % 60) + L" 分");
         } else if (widget == L"counter") {
             auto buttons = view.row();
-            buttons.button(L"minus", L"減らす", 0, count == 0).number(count, L"回").button(L"plus", L"増やす");
+            buttons.button(L"minus", L"減らす", 0, count == 0).number(count, L"回").button(L"plus", L"増やす", 0, count == countLimit);
             view.button(L"reset", L"0 に戻す", 0, count == 0);
         }
         return view;
@@ -100,7 +102,7 @@ int main() {
         }
     };
     plugin.input = [&](const luardex::Input& input) {
-        if (input.id == L"plus") ++count;
+        if (input.id == L"plus" && count < countLimit) ++count;
         else if (input.id == L"minus" && count > 0) --count;
         else if (input.id == L"reset") count = 0;
         else return;

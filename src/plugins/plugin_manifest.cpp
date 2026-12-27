@@ -68,8 +68,12 @@ std::vector<std::wstring> featureNames(const JsonObject& json,const wchar_t* key
     return result;
 }
 // at: where the object is in plugin.json, such as L"widgets[0].".
-std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit,const std::wstring& at={}) {
-    const auto takes=[&]{return at+key+L" takes "+ranged(1,static_cast<long long>(limit))+L" characters";};
+// least: the shortest that a later rule accepts, so that both say the same range.
+std::wstring text(const JsonObject& json,const wchar_t* key,size_t limit,const std::wstring& at={},size_t least=1) {
+    const auto takes=[&]{
+        return at+key+L" takes "+(limit==1?std::wstring(L"1 character"):
+            ranged(static_cast<long long>(least),static_cast<long long>(limit))+L" characters");
+    };
     if(!json.HasKey(key)||json.GetNamedValue(key).ValueType()!=JsonValueType::String)
         refuse(L"missing text field: "+takes());
     const std::wstring value{json.GetNamedString(key)};
@@ -139,7 +143,8 @@ std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& proble
     if(json.GetNamedValue(L"widgets").ValueType()!=JsonValueType::Array)refuse(L"not a list: widgets takes a list of objects");
     for(const auto& value:json.GetNamedArray(L"widgets")){
         const auto at=indexed(L"widgets",result.size());
-        if(value.ValueType()!=JsonValueType::Object)refuse(L"not a list of objects: widgets");
+        if(value.ValueType()!=JsonValueType::Object)
+            refuse(L"not a list of objects: widgets["+std::to_wstring(result.size())+L"] takes an object");
         const auto object=value.GetObject();
         PluginWidget widget;
         widget.id=text(object,L"id",luardex::wire::buttonUnits,at);
@@ -180,11 +185,7 @@ fs::path entryInside(const fs::path& folder,const std::wstring& entry) {
     if(!equal(relative.extension().native(),L".exe"))refuse(L"entry must be an .exe file");
     std::error_code error;
     const auto resolved=fs::canonical(folder/relative,error);
-    if(error||!fs::is_regular_file(resolved,error)){
-        // The name that was looked for, unless it would not be read as it is written (plugin_text.h).
-        refuse(pluginShownText(entry).plain()?L"entry not found: the plugin folder has no file \""+entry+L"\"":
-            std::wstring(L"entry not found: the plugin folder has no such file"));
-    }
+    if(error||!fs::is_regular_file(resolved,error))refuse(L"entry not found"); // The tool adds the name.
     if(!inside(folder,resolved))refuse(L"entry resolves outside the plugin folder");
     return resolved;
 }
@@ -314,19 +315,22 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
         const auto wide=pluginWide(json);
         JsonObject object{nullptr};
         if(!wide||!JsonObject::TryParse(*wide,object))refuse(L"plugin.json is not a UTF-8 JSON object");
-        if(!object.HasKey(L"manifestVersion")||object.GetNamedNumber(L"manifestVersion",0)!=1)
-            refuse(L"unsupported manifestVersion");
-        if(!object.HasKey(L"apiVersion")||object.GetNamedNumber(L"apiVersion",-1)!=pluginApiVersion)
-            refuse(L"unsupported apiVersion");
+        // Of another type it is as unsupported as another number, not unreadable.
+        const auto says=[&](const wchar_t* key,double number){
+            return object.HasKey(key)&&object.GetNamedValue(key).ValueType()==JsonValueType::Number&&
+                object.GetNamedNumber(key)==number;
+        };
+        if(!says(L"manifestVersion",1))refuse(L"unsupported manifestVersion");
+        if(!says(L"apiVersion",pluginApiVersion))refuse(L"unsupported apiVersion");
         PluginManifest manifest;
-        manifest.id=text(object,L"id",64);
+        manifest.id=text(object,L"id",64,{},3);
         if(!validId(manifest.id))refuse(L"invalid id: id takes 3 to 64 characters, two or more parts of a-z, 0-9 and inner "
             L"\"-\" joined by \".\", such as io.github.someone.hello");
         manifest.name=pluginFieldText(text(object,L"name",64),manifest.id,L"name",manifest.textProblem);
-        manifest.version=text(object,L"version",20);
+        manifest.version=text(object,L"version",20,{},5);
         if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0, of up to 6 digits each");
         if(object.HasKey(L"minHostVersion")){
-            manifest.minHostVersion=text(object,L"minHostVersion",27);
+            manifest.minHostVersion=text(object,L"minHostVersion",27,{},5);
             if(!versionParts(manifest.minHostVersion,3,4))
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }

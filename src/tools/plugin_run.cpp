@@ -58,8 +58,9 @@ public:
         }
         plugin.requestStop();
         if(!plugin.waitForExit(limits.stopMs)){
-            report_.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.\nThe program has to end when "
-                L"it is told to shut down: stop and join the threads of your own after run() returns.");
+            report_.step(L"shutdown",L"timeout",L"The job was terminated after the grace period.\nThe program has to end within "+
+                std::to_wstring(limits.stopMs)+L" ms of being told to shut down: cancel the waits of your own threads first, "
+                L"then join them, before main() returns.");
             return 4;
         }
         DWORD code{};
@@ -116,7 +117,9 @@ private:
     std::wstring advice(std::wstring_view reason) const {
         if(reason==L"the plugin sent an invalid message")
             return L"Standard output is for the protocol only, one JSON-RPC message on each line: print nothing else there. "
-                L"Send diagnostics with luardex::log() (a \"log\" message); standard error is not read.";
+                L"Send diagnostics with luardex::log() (a \"log\" message); standard error is not read. Without the C++ SDK, "
+                L"check the lines too: each is one JSON object in UTF-8 without a BOM, with \"jsonrpc\":\"2.0\", and an \"id\", "
+                L"where it has one, that is a whole number from 1.";
         if(reason==L"the plugin sent a line that is too long")
             return L"A message is one line of at most "+std::to_wstring(pluginLineBytes)+L" bytes that ends with a newline.";
         if(reason==L"the plugin exceeded its output queue budget")
@@ -125,8 +128,10 @@ private:
         const auto phase=plugin.errorPhase();
         const DWORD ms=phase==L"initialize"?limits.startMs:phase==L"quickAction"?limits.actionMs:limits.requestMs;
         const auto what=phase==L"initialize"?L"initialize":phase==L"quickAction"?L"A quick action":L"A drawing";
-        return std::wstring(what)+L" has to be answered within "+std::to_wstring(ms)+L" ms. Do slow work (network, large "
-            L"files) on a thread of your own, and call invalidate() when what is shown has changed. Without the C++ SDK, "
+        // A plugin takes what it is sent in turn, so an earlier input or event uses the same time.
+        const auto queued=phase==L"render"?L", with the handling of the inputs and events that were sent before it":L"";
+        return std::wstring(what)+L" has to be answered within "+std::to_wstring(ms)+L" ms"+queued+
+            L". Do slow work (network, large files) on a thread of your own, and call invalidate() when what is shown has changed. Without the C++ SDK, "
             L"end each answer with a newline and flush standard output.";
     }
     const PluginManifest& manifest_;

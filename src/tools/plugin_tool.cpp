@@ -1,5 +1,6 @@
 #include "plugins/plugin_host.h"
 #include "plugins/plugin_package.h"
+#include "plugins/plugin_text.h"
 #include "tools/plugin_run.h"
 #include "tools/plugin_scaffold.h"
 
@@ -98,12 +99,29 @@ std::optional<Options> parse(int argc,wchar_t** argv,std::wstring& error) {
     return options;
 }
 
-// What the reader's words leave out for the author. The application puts its own words for these, so the reader keeps
-// them as they are. folder is as --plugin-dir names it, or empty where there is none to name.
+// The program that "entry not found" looked for, read again from plugin.json: the application shows the reader's reason
+// in its dialogs, so it does not repeat what a plugin wrote. Empty where the name would not be read as it is written.
+std::wstring soughtProgram(const fs::path& folder) {
+    std::ifstream file(folder/L"plugin.json",std::ios::binary);
+    std::string bytes{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
+    if(bytes.starts_with("\xEF\xBB\xBF"))bytes.erase(0,3);
+    const auto wide=pluginWide(bytes);
+    winrt::Windows::Data::Json::JsonObject object{nullptr};
+    if(!wide||!winrt::Windows::Data::Json::JsonObject::TryParse(*wide,object))return {};
+    const std::wstring entry{object.GetNamedString(L"entry",L"")};
+    return pluginShownText(entry).plain()?entry:std::wstring{};
+}
+// What the reader's words leave out for the author. The application puts its own words for some of these, so the reader
+// keeps them as they are. folder is as --plugin-dir names it, or empty where there is none to name.
 std::wstring explained(std::wstring reason,const fs::path& folder={}) {
     if(reason==L"plugin.json not found"&&!folder.empty())reason+=L": looked for "+(folder/L"plugin.json").wstring();
-    else if(reason==L"unsupported manifestVersion")reason+=L": this version reads manifestVersion 1";
-    else if(reason==L"unsupported apiVersion")reason+=L": this version reads apiVersion "+std::to_wstring(pluginApiVersion);
+    else if(reason==L"unsupported manifestVersion")reason+=L": this version reads manifestVersion 1, written as a number";
+    else if(reason==L"unsupported apiVersion")
+        reason+=L": this version reads apiVersion "+std::to_wstring(pluginApiVersion)+L", written as a number";
+    else if(reason==L"entry not found"&&!folder.empty()){
+        const auto program=soughtProgram(folder);
+        reason+=L": the plugin folder has no "+(program.empty()?std::wstring(L"such file"):L"file \""+program+L"\"");
+    }
     return reason;
 }
 int pack(const Options& options,Report& report) {

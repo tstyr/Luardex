@@ -373,10 +373,10 @@ void broken(const fs::path& program,const fs::path& work) {
     struct Case { const char* mode; const char* steps; const wchar_t* code; const wchar_t* says{}; };
     const wchar_t* quiet=L"Standard output is for the protocol only";
     for(const auto& [mode,steps,code,says]:std::initializer_list<Case>{
-        {"hang",draw,L"timeout",L"A drawing has to be answered within 500 ms."},{"exit-mid",draw,L"exited"},
-        {"garbage",draw,L"protocol",quiet},{"long-line",draw,L"protocol",L"one line of at most"},{"logs",draw,L"mismatch"},
+        {"hang",draw,L"timeout",L"A drawing has to be answered within 500 ms, with the handling of the inputs and events"},
+        {"exit-mid",draw,L"exited"},{"garbage",draw,L"protocol",L"in UTF-8 without a BOM, with \"jsonrpc\":\"2.0\""},{"long-line",draw,L"protocol",L"one line of at most"},{"logs",draw,L"mismatch"},
         {"orphan",idle,L"exited"},{"last-words",idle,L"protocol",quiet},{"search-slow",slow,L"timeout",L"search() has to return at once"},
-        {"ignore-shutdown",idle,L"timeout",L"stop and join the threads"},
+        {"ignore-shutdown",idle,L"timeout",L"within 500 ms of being told to shut down: cancel the waits"},
         {"search",choose,L"ok"},{"parts",type,L"ok"},{"parts",sized,L"ok"},{"parts",pause,L"value"},{"parts",press,L"value"},{"parts",closed,L"part_disabled"}}){
         const auto folder=work/L"broken"/mode;
         fs::create_directories(folder);
@@ -414,6 +414,11 @@ void manifests(const fs::path& work) {
     struct Case { std::wstring told; const wchar_t* expected; };
     for(const auto& [told,expected]:std::initializer_list<Case>{
         {reason("\"id\":\"test.reason\""),L"missing text field: name takes 1 to 64 characters"},
+        {reason("\"name\":\"n\""),L"missing text field: id takes 3 to 64 characters"},
+        {reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":1"),L"missing text field: version takes 5 to 20 characters"},
+        {reason(named+",\"quickActions\":[{\"id\":\"a\",\"label\":\"l\",\"glyph\":\"SecretValue\"}]"),
+            L"invalid value: quickActions[0].glyph takes 1 character, without"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\"},\"SecretValue\""),L"not a list of objects: widgets[1] takes an object"},
         {reason("\"id\":\"SecretValue\",\"name\":\"n\""),L"invalid id: id takes 3 to 64 characters"},
         {reason("\"id\":\"test.reason\",\"name\":\"a\\tb\""),L"invalid value: name takes 1 to 64 characters, without control characters"},
         {reason(named+",\"contributes\":[\"SecretValue\"]"),L"unknown value in contributes (a newer Luardex may be needed); contributes takes topbar, widget, panel, search"},
@@ -428,21 +433,23 @@ void manifests(const fs::path& work) {
         {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"boolean\",\"default\":true},{\"key\":\"b\",\"label\":\"l\",\"type\":\"SecretValue\"}"),
             L"invalid plugin settings definition: settings.fields[1].type takes \"boolean\""},
         {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"boolean\"}"),L"settings.fields[0].default is missing or of another type"},
-        {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"enum\",\"choices\":[\"x\",\"x\"],\"default\":\"x\"}"),L"settings.fields[0].choices[1] takes 1 to 32 characters"},
-        {reason(named+",\"settings\":[]"),L"invalid plugin settings definition: settings takes an object"},
-        {reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"gone.exe\""),L"entry not found: the plugin folder has no file \"gone.exe\""},
-        {reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"a\\u202eSecretValue.exe\""),L"entry not found: the plugin folder has no such file"}}){
+        {fields("{\"key\":\"a\",\"label\":\"l\",\"type\":\"enum\",\"choices\":[\"x\",\"x\"],\"default\":\"x\"}"),L"settings.fields[0].choices[1] takes 1 to 32 characters, without control characters"},
+        {reason(named+",\"settings\":[]"),L"invalid plugin settings definition: settings takes an object"}}){
         const bool fits=told.starts_with(expected)||told.find(expected)!=std::wstring::npos;
         if(!fits||told.find(L"SecretValue")!=std::wstring::npos)std::fprintf(stderr,"%s\n",winrt::to_string(told).c_str());
         CHECK(fits&&told.find(L"SecretValue")==std::wstring::npos);
         // The application still says that it is the author's matter, and shows no English as if it were its own.
         CHECK(describePluginReason(told).starts_with(told.starts_with(L"unknown value in ")?L"新しい版の":L"プラグインに誤りがあります（"));
     }
+    // The application shows these in its dialogs: what a plugin wrote as its program is not part of them.
+    CHECK(reason("\"id\":\"test.reason\",\"name\":\"n\",\"version\":\"1.0.0\",\"entry\":\"SecretValue.exe\"")==L"entry not found");
     // The reasons that the application has words of its own for are as they were.
     fs::create_directories(folder/L"empty");
     CHECK(loadPluginManifest(folder/L"empty").error==L"plugin.json not found");
     CHECK(parsePluginManifest("{\"manifestVersion\":2}",folder).error==L"unsupported manifestVersion");
     CHECK(parsePluginManifest("{\"manifestVersion\":1,\"apiVersion\":9}",folder).error==L"unsupported apiVersion");
+    CHECK(parsePluginManifest("{\"manifestVersion\":\"1\",\"apiVersion\":0}",folder).error==L"unsupported manifestVersion");
+    CHECK(parsePluginManifest("{\"manifestVersion\":1,\"apiVersion\":\"0\"}",folder).error==L"unsupported apiVersion");
 }
 
 // The templates show how a plugin looks before it has run, and the widgets how it keeps something.
@@ -461,6 +468,17 @@ void examples(const fs::path& topbar,const fs::path& widgets,const fs::path& pan
     CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 2"},
         {"do":"use","widget":"counter","id":"reset","redraw":true,"within":5000})",false,data)));
     CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 0"})",false,data)));
+    // What the file says beyond what the counter counts to, or instead of a number, is not taken over.
+    for(const auto* saved:{"2000000000","2147483647","1000001","99999999999999","-1","many"}){
+        put(data/L"count.txt",saved);
+        CHECK(holds(play(*desk.manifest,R"({"do":"widget","id":"counter","contains":"number 0 "})",false,data)));
+    }
+    put(data/L"count.txt","999999");
+    // Outside CHECK: its text of a raw string with a quoted quote does not compile.
+    const char* full=R"x({"do":"widget","id":"counter","contains":"number 999999 "},
+        {"do":"use","widget":"counter","id":"plus","redraw":true,"within":5000},
+        {"do":"widget","id":"counter","contains":["number 1000000 ","button plus \"増やす\" disabled"]})x";
+    CHECK(holds(play(*desk.manifest,full,false,data)));
     // Without a folder it still counts, and keeps nothing.
     CHECK(holds(play(*desk.manifest,R"({"do":"use","widget":"counter","id":"plus","redraw":true,"within":5000},
         {"do":"widget","id":"counter","contains":"number 1"})")));

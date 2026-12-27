@@ -8,9 +8,9 @@
     {"do": "widget", "id": "system", "size": {"width": 260, "height": 96}, "contains": "progress", "lacks": "起動してから", "changes": true},
     {"do": "hide-widget", "id": "system"},
     {"do": "widget", "id": "counter", "contains": ["number 0 \"回\"", "button reset \"0 に戻す\" disabled"]},
-    {"do": "use", "widget": "counter", "id": "plus", "redraw": true},
+    {"do": "use", "widget": "counter", "id": "plus", "redraw": true, "within": 5000},
     {"do": "widget", "id": "counter", "contains": "number 1 \"回\"", "lacks": "disabled"},
-    {"do": "use", "widget": "counter", "id": "reset", "redraw": true},
+    {"do": "use", "widget": "counter", "id": "reset", "redraw": true, "within": 5000},
     {"do": "widget", "id": "counter", "contains": "number 0 \"回\""}
   ]
 }

@@ -2,7 +2,7 @@
 
 デスクトップに置くウィジェットの例です。1 つのプログラムが、時計（秒と日付の表示を個別に設定できます）、システム情報（メモリの使用量と起動からの時間。低く置くと起動からの時間を省きます）、操作できるカウンターの 3 個を描きます。定期的な更新は、そのウィジェットが画面に出ている間だけ動きます。外部への通信はしません。カウンターの値は、本体が渡す保存先（`host.dataFolder`）の `count.txt` に残し、次に起動したときに読みます。
 
-必要なもの: Visual Studio 2022 / Build Tools の C++ x64、Windows SDK、CMake。このフォルダーは任意の場所へコピーできます。`LUARDEX_SDK` は配布内の `cpp` と `cmake` の親です。
+必要なもの: Visual Studio 2022 / Build Tools の C++ x64、Windows SDK、CMake。このフォルダーは任意の場所へコピーできます。`LUARDEX_SDK` は配布内の `cpp` と `cmake` の親です。SDK は 0.13.0-preview.1 以降が必要です（`dataFolder` を使うため）。
 
 ```powershell
 $sdk = 'C:\用意した SDK\sdk'
