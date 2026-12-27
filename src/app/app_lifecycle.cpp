@@ -399,7 +399,7 @@ bool App::handleInput(const MSG& msg) {
             return true;
         }
         if(msg.wParam==VK_ESCAPE){
-            if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
+            if(inTool&&(msg.hwnd==find||msg.hwnd==pluginFilterEdit)&&composingLauncherText(msg.hwnd))return false;
             if(pluginPane.window&&GetParent(msg.hwnd)==pluginPane.window&&composingLauncherText(msg.hwnd))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);
             else if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
@@ -445,9 +445,8 @@ int App::run() {
         if(handleInput(msg))continue;
         if(tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd))){
             const auto previousFocus=toolType==Tool::settings?GetFocus():nullptr;
-            const bool imeEditKey=msg.message==WM_KEYDOWN&&
-                ((msg.hwnd==find&&(msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN))||
-                (msg.hwnd==pluginFilterEdit&&msg.wParam==VK_RETURN))&&composingLauncherText(msg.hwnd);
+            const bool imeEditKey=msg.message==WM_KEYDOWN&&(msg.hwnd==find||msg.hwnd==pluginFilterEdit)&&
+                (msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN)&&composingLauncherText(msg.hwnd);
             if(!imeEditKey&&IsDialogMessageW(tool,&msg)){
                 // Dialog processing also dispatches mouse messages. Only reveal newly focused controls.
                 if(toolType==Tool::settings){

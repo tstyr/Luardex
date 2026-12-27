@@ -450,6 +450,7 @@ void checkWork() {
     MSG message{};
     CHECK(soon([&]{return PeekMessageW(&message,owner,ready,ready,PM_REMOVE)!=FALSE;}));
     CHECK(work.busy()&&work.answered()&&answers==0);
+    work.stop(); // The page can be left while an answer waits: it is still here, to be released by its taker.
     const auto answer=work.take();
     CHECK(answer&&!work.busy()&&!work.answered());
     answer();

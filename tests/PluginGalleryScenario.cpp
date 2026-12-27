@@ -91,6 +91,18 @@ void notices() {
         CHECK(std::find(titles.begin(),titles.end(),notice.title)==titles.end());
         titles.push_back(notice.title);
     }
+    // While words are composed, what is written must fit the lines that are there: one line each.
+    const auto oneLine=[](const PluginGalleryNotice& notice){
+        return !notice.title.empty()&&notice.title.find(L'\n')==std::wstring::npos&&
+            notice.next.find(L'\n')==std::wstring::npos&&notice.next.size()<=24;
+    };
+    for(const auto failure:{RegistryFailure::network,RegistryFailure::refused,RegistryFailure::storage,
+        RegistryFailure::cancelled,RegistryFailure::unreadable})
+        CHECK(oneLine(pluginGalleryNoticeWhileComposing(loaded(1,failure),false)));
+    CHECK(oneLine(pluginGalleryNoticeWhileComposing(unprepared,false)));
+    CHECK(oneLine(pluginGalleryNoticeWhileComposing(loaded(1),false)));
+    CHECK(pluginGalleryNoticeWhileComposing(loaded(1),true).next==pluginGalleryNotice(loaded(1),true).next);
+
     for(const auto failure:{RegistryFailure::network,RegistryFailure::refused,RegistryFailure::storage,
         RegistryFailure::notListed,RegistryFailure::incompatible,RegistryFailure::unreadable,
         RegistryFailure::notPrepared,RegistryFailure::cancelled}){
@@ -194,6 +206,8 @@ void refresh() {
     CHECK(pluginPageRefresh(false,true,true,true,false)==Refresh::wait);
     CHECK(pluginPageRefresh(false,true,false,true,false)==Refresh::rebuild);
     CHECK(pluginPageRefresh(false,true,true,false,false)==Refresh::rebuild);
+    // ... and for words that are still being composed there, which are not in its text yet.
+    CHECK(pluginPageRefresh(false,true,true,false,true)==Refresh::wait);
 }
 
 void order() {
@@ -275,6 +289,12 @@ void order() {
     CHECK(!state.shown&&state.query.empty()&&!state.list&&!state.asked&&!state.sized);
     state.fetch.want(List::disk);
     CHECK(state.fetch.start()==List::none&&!state.fetch.listDone()&&state.fetch.start()==List::disk);
+
+    // Left while a plugin is fetched: which one is still known, so that its row can say why it has to wait.
+    PluginGalleryState left;
+    CHECK(left.fetch.startGet());
+    left.fetching=L"qa.sample";
+    CHECK(left.leave().get&&left.fetch.cancelling()&&left.fetching==L"qa.sample");
 }
 
 void sizes(const fs::path& work) {

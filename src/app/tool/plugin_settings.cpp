@@ -147,8 +147,12 @@ void App::pluginsChanged() {
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
-    // The gallery shows no state of a running plugin, and a rebuild would drop what is being typed there.
-    if(states&&pluginEditId.empty()&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage)buildTool();
+    // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
+    // come by themselves: not under words that are typed or composed in its filter.
+    if(states&&pluginEditId.empty()&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
+        pluginPageStale=true;
+        refreshPluginPage();
+    }
 }
 
 void App::updatePluginUsage() {

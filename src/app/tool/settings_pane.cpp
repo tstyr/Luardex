@@ -710,7 +710,7 @@ struct App::SettingsPageBuilder {
             }
             if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
                 const auto update=pluginGalleryRow(*listedPlugin,&have->second);
-                if(update.action==PluginGalleryAction::update&&free){
+                if(update.action==PluginGalleryAction::update&&free&&app.packageChanging!=id){
                     text(update.state,{},0,0,SettingsText::note);
                     const auto what=label(name); // Read out as "name, 更新".
                     add(Kind::named,{what,commandButton(L"更新",pluginUpdate+number)});
@@ -719,6 +719,7 @@ struct App::SettingsPageBuilder {
             }
             // The row of the button that was pressed says what is going on: the page is long.
             if(app.gallery.fetching==id)fetchProgress();
+            if(app.packageChanging==id)text(app.packageNote()); // Its files are being replaced or removed.
             if(on&&app.plugins){
                 std::wstring figures,failures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){

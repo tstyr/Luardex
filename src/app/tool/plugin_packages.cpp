@@ -65,6 +65,9 @@ void App::packageWorkAnswered() {
     if(exiting||!packageWork.answered())return;
     // Another question of the settings is open: that one first.
     if(settingsOpen()&&!IsWindowEnabled(tool))return;
+    // Nor while words are composed in a box of the page: taking the lines about a fetch out would move it. Once the
+    // settings or the page are left there is no such box, and what was fetched is released as after a cancel.
+    if(settingsOpen()&&pluginFilterEdit&&composingLauncherText(pluginFilterEdit))return;
     auto answer=packageWork.take();
     notePackageWork({});
     packageChanging.clear();
@@ -197,6 +200,8 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
             pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
         };
     });
+    pluginPageStale=true; // Its row says what is going on.
+    refreshPluginPage();
 }
 void App::removePlugin(const std::wstring& id) {
     const auto profile=dataPath(),folder=pluginFolder();
@@ -218,5 +223,7 @@ void App::removePlugin(const std::wstring& id) {
             pluginFilesChanged();
         };
     });
+    pluginPageStale=true; // Its row says what is going on.
+    refreshPluginPage();
 }
 }

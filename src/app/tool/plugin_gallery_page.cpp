@@ -22,18 +22,17 @@ void App::clearGalleryProgress() {
     layoutSettings();
 }
 
-// Written into the lines that are there, so that nothing moves. A list that came leaves nothing to say: the
-// first line then says so instead of standing empty.
+// Written into the lines that are there, so that nothing moves.
 void App::showGalleryNotice() {
     if(!settingsBody.window)return;
-    const auto notice=pluginGalleryNotice(gallery.list,gallery.fetch.loading());
+    const auto notice=pluginGalleryNoticeWhileComposing(gallery.list,gallery.fetch.loading());
     const auto show=[&](int id,const std::wstring& value){
         const auto text=GetDlgItem(settingsBody.window,setting+id);
         if(!text||windowText(text)==value)return;
         SetWindowTextW(text,value.c_str());
         InvalidateRect(text,nullptr,TRUE);
     };
-    show(galleryStatus,notice.title.empty()?std::wstring(L"一覧を確認しました。"):notice.title);
+    show(galleryStatus,notice.title);
     show(galleryStatusHint,notice.next);
 }
 

@@ -15,6 +15,9 @@ struct PluginGalleryNotice {
 };
 // load: what the last fetch or the kept copy gave; loading: the server is being asked.
 PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,bool loading);
+// The same while words are composed in the search box: the lines are written into the room that is there, so each
+// stays on one line, and there is always a heading.
+PluginGalleryNotice pluginGalleryNoticeWhileComposing(const std::optional<RegistryLoad>& load,bool loading);
 // Why a listed plugin was not fetched, and what to do.
 std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view error);
 
@@ -113,7 +116,9 @@ struct PluginGalleryState {
     bool sized{};                     // sizes are those of the files that are there.
     std::map<std::wstring,PluginFolderSize> sizes;
     PluginGalleryFetch fetch;
-    std::wstring fetching;            // The listed plugin that is being fetched, while fetch.getting().
+    // The listed plugin that is being fetched, while fetch.getting(); kept when the page is left, so that its row
+    // can say why it has to wait for the cancelled fetch.
+    std::wstring fetching;
     // What the page has to ask for, as it is shown now: none when it has it or it is on the way.
     PluginGalleryFetch::List wanted() const;
     // Leaves what is running to end by itself; the caller stops it.

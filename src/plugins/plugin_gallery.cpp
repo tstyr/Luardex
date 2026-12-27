@@ -60,7 +60,15 @@ PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,
 
 PluginPageRefresh pluginPageRefresh(bool gallery,bool box,bool focused,bool typed,bool composing) {
     if(gallery&&box)return composing?PluginPageRefresh::status:PluginPageRefresh::around;
-    return box&&focused&&typed?PluginPageRefresh::wait:PluginPageRefresh::rebuild;
+    return box&&focused&&(typed||composing)?PluginPageRefresh::wait:PluginPageRefresh::rebuild;
+}
+
+PluginGalleryNotice pluginGalleryNoticeWhileComposing(const std::optional<RegistryLoad>& load,bool loading) {
+    auto notice=pluginGalleryNotice(load,loading);
+    if(notice.title.empty())notice.title=L"一覧を確認しました。";
+    // Reasons and advice can take several lines; they are shown when the page is made again.
+    if(!loading&&!notice.next.empty())notice.next=L"理由は変換の確定後に表示します。";
+    return notice;
 }
 
 std::wstring pluginGalleryFailure(RegistryFailure failure,std::wstring_view error) {
@@ -276,8 +284,10 @@ PluginGalleryFetch::List PluginGalleryState::wanted() const {
 PluginGalleryFetch::Stop PluginGalleryState::leave() {
     const auto stop=fetch.leave();
     auto kept=fetch; // It still knows what runs.
+    auto which=std::move(fetching);
     *this={};
     fetch=kept;
+    fetching=std::move(which);
     return stop;
 }
 }
