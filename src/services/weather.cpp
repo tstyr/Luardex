@@ -1,4 +1,5 @@
 #include "services/weather.h"
+#include "services/weather_place.h"
 #include "core/background.h"
 #include "core/storage.h"
 #include <winhttp.h>
@@ -17,11 +18,17 @@ struct Weather::Data {
     unsigned failures{};
     std::wstring city;
     Forecast forecast;
-    // The values that are there stay, and each failure in a row doubles the wait for the next request.
+    // The values that are there stay.
     void failed() {
-        forecast.stale=true;forecast.busy=false;
+        forecast.stale=true;forecast.busy=false;forecast.notFound=false;
         failures=std::min(5u,failures+1);
-        next=ticks()+30000ULL*(1ULL<<failures);
+        next=ticks()+weatherRetryDelay(false,failures);
+    }
+    // The service answered and knows no such name.
+    void unknown() {
+        forecast.stale=true;forecast.busy=false;forecast.notFound=true;
+        failures=0;
+        next=ticks()+weatherRetryDelay(true,failures);
     }
 };
 namespace {
@@ -101,14 +108,15 @@ std::optional<bool> daylightAt(std::optional<int> value) {
     return {};
 }
 Forecast fetch(const std::wstring& city) {
-    auto geocode=get(L"geocoding-api.open-meteo.com",L"/v1/search?language=ja&count=4&format=json&name="+queryEncode(city));
-    if (!geocode.HasKey(L"results") || !geocode.GetNamedArray(L"results").Size()) throw winrt::hresult_error(E_INVALIDARG);
-    auto entries=geocode.GetNamedArray(L"results");
-    auto place=entries.GetObjectAt(0);
-    auto location=std::wstring(place.GetNamedString(L"name"));
-    auto region=place.GetNamedString(L"admin1",L"");
-    if(!region.empty() && region!=location) location+=L" · "+std::wstring(region);
-    const auto coordinates=weatherQuery(place.GetNamedNumber(L"latitude"),place.GetNamedNumber(L"longitude"));
+    // Only the name of a place is sent.
+    const auto place=weatherFindPlace(city,[](const std::wstring& name,unsigned count){
+        return weatherPlaces(get(L"geocoding-api.open-meteo.com",
+            L"/v1/search?language=ja&count="+std::to_wstring(count)+L"&format=json&name="+queryEncode(name)));
+    });
+    if(!place){Forecast none;none.notFound=true;return none;}
+    auto location=place->name;
+    if(!place->region.empty() && place->region!=location) location+=L" · "+place->region;
+    const auto coordinates=weatherQuery(place->latitude,place->longitude);
     if(coordinates.empty())throw winrt::hresult_error(E_INVALIDARG);
     auto json=get(L"api.open-meteo.com",L"/v1/forecast?"+coordinates+
         L"&timezone=auto&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7");
@@ -172,7 +180,7 @@ void Weather::update(const std::wstring& city,bool force) {
             if(changed&&data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
             return;
         }
-        data_->forecast.busy=true;data_->next=now+1200000;data_->requested=now;
+        data_->forecast.busy=true;data_->next=now+weatherRenewal;data_->requested=now;
         generation=++data_->generation;
         if(data_->owner)PostMessageW(data_->owner,WM_SERVICE,4,0);
     }
@@ -186,8 +194,9 @@ void Weather::update(const std::wstring& city,bool force) {
         std::lock_guard lock(data->mutex);
         if(!data->owner||generation!=data->generation)return;
         if(next.current.empty()) {
-            data->failed();
-            log(L"Weather provider lookup or request failed");
+            if(next.notFound)data->unknown();
+            else data->failed();
+            log(next.notFound?L"Weather provider knows no place of the name":L"Weather provider lookup or request failed");
         } else {
             data->forecast=std::move(next);data->failures=0;
             data->forecast.fetched=std::chrono::duration_cast<std::chrono::seconds>(
