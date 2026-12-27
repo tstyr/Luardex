@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "core/background.h"
+#include "core/worker_apartment.h"
 #include "services/audio_endpoint.h"
 #include "services/media_source.h"
 
@@ -25,7 +26,7 @@ void App::requestRadios() {
     };
     if(!runInBackground(L"radios",[state=async,failed]{
         try {
-            winrt::init_apartment();
+            const WorkerApartment apartment;
             for(bool more=true;more;){
                 HMONITOR display{};
                 {std::lock_guard lock(state->mutex);display=state->radioMonitor;}
@@ -36,7 +37,6 @@ void App::requestRadios() {
                 if(state->owner)PostMessageW(state->owner,radiosReady,0,0);
                 more=state->radioReads.done();
             }
-            winrt::uninit_apartment();
         } catch (...) {failed(*state);}
     }))failed(*async);
 }

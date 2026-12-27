@@ -1,6 +1,7 @@
 #include "app/tool/launcher_backdrop.h"
 
 #include "core/background.h"
+#include "core/worker_apartment.h"
 #include "graphics/design.h"
 
 #include <shobjidl.h>
@@ -401,10 +402,8 @@ unsigned Backdrop::request(Request request) {
         state_->running = true;
     }
     if (!runInBackground(L"launcher backdrop", [state = state_] {
-            bool apartment = false;
             try {
-                winrt::init_apartment();
-                apartment = true;
+                const WorkerApartment apartment;
                 for (;;) {
                     Request asked;
                     unsigned number{};
@@ -490,7 +489,6 @@ unsigned Backdrop::request(Request request) {
                     // The lock itself failed: there is nobody left who could be told.
                 }
             }
-            if (apartment) winrt::uninit_apartment();
         })) {
         std::lock_guard lock(state_->mutex);
         state_->pending.reset(); state_->running = false;

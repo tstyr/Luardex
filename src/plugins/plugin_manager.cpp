@@ -1,4 +1,5 @@
 #include "plugins/plugin_manager.h"
+#include "core/worker_apartment.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/widget_idle.h"
 #include <array>
@@ -96,7 +97,13 @@ PluginManager::PluginManager(fs::path root,std::function<void()> changed,PluginL
     :root_(std::move(root)),limits_(limits),profile_(std::move(profile)),host_(std::move(host)),logged_(std::move(logged)),
     clock_(clock?std::move(clock):std::function<ULONGLONG()>([]{return GetTickCount64();})),changed_(std::move(changed)) {
     wake_=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-    if(wake_)worker_=std::thread([this]{run();});
+    if(!wake_)return;
+    try{
+        worker_=std::thread([this]{run();});
+    }catch(const std::system_error&){
+        // setEnabled reports the same failure as when the event could not be created.
+        CloseHandle(std::exchange(wake_,nullptr));
+    }
 }
 PluginManager::~PluginManager() {
     quit();
@@ -111,13 +118,16 @@ void PluginManager::quit() {
     }
     if(wake_)SetEvent(wake_);
 }
+void PluginManager::startupFailedLocked(std::vector<std::wstring> ids) {
+    status_.clear();
+    for(auto& id:ids)status_.push_back({std::move(id),PluginState::failed,L"the plugins could not be run"});
+    if(changed_)changed_();
+}
 void PluginManager::setEnabled(std::vector<std::wstring> ids) {
     {
         std::lock_guard lock(mutex_);
-        if(!wake_){
-            status_.clear();
-            for(auto& id:ids)status_.push_back({std::move(id),PluginState::failed,L"the plugins could not be run"});
-            if(changed_)changed_();
+        if(!wake_||startupFailed_){
+            startupFailedLocked(std::move(ids));
             return;
         }
         wanted_=std::move(ids);
@@ -541,7 +551,18 @@ void PluginManager::publishLocked(const PluginStatus& status) {
     }
 }
 void PluginManager::run() {
-    winrt::init_apartment();
+    std::optional<WorkerApartment> apartment;
+    try{apartment.emplace();}
+    catch(...){
+        // setEnabled can arrive on either side of apartment initialization.
+        std::lock_guard lock(mutex_);
+        startupFailed_=true;
+        if(wanted_){
+            startupFailedLocked(std::move(*wanted_));
+            wanted_.reset();
+        }
+        return;
+    }
     std::vector<std::unique_ptr<Owner>> owners;
     owners.reserve(pluginMaxRunning);
     uint64_t generation=0;
@@ -731,8 +752,8 @@ void PluginManager::run() {
             owner->generation=status.generation;
             auto& slot=*owner;
             try{
-                slot.worker=std::thread([this,&slot,status,manifest=*entry->manifest]() mutable {
-                    winrt::init_apartment();
+                auto execute=[this,&slot,manifest=*entry->manifest](PluginStatus status) mutable {
+                    const WorkerApartment workerApartment;
                     const auto fresh=loadPluginManifest(manifest.folder);
                     const bool usable=fresh.manifest&&fresh.manifest->id==status.id&&pluginRunnable(*fresh.manifest,host_);
                     std::optional<PluginEntryFile> entry; // Held from the check until the program has started.
@@ -1336,7 +1357,16 @@ void PluginManager::run() {
                             publishStopped(status,ran);
                         }
                     }
-                    winrt::uninit_apartment();
+                };
+                slot.worker=std::thread([this,&slot,status,execute=std::move(execute)]() mutable {
+                    try{execute(status);}
+                    catch(...){
+                        status.state=PluginState::failed;
+                        status.error=L"the plugin worker ended unexpectedly";
+                        status.code=PluginError::launch;
+                        status.phase=L"worker";
+                        publish(status);
+                    }
                     slot.done=true;
                     SetEvent(wake_);
                 });
@@ -1356,6 +1386,5 @@ void PluginManager::run() {
     const auto deadline=GetTickCount64()+limits_.stopMs;
     for(auto& owner:owners)owner->stop(deadline);
     owners.clear();
-    winrt::uninit_apartment();
 }
 }

@@ -1,5 +1,6 @@
 #include "services/bluetooth.h"
 #include "core/storage.h"
+#include "core/worker_apartment.h"
 #include <algorithm>
 #include <atomic>
 #include <deque>
@@ -277,6 +278,22 @@ struct Bluetooth::State {
     std::shared_ptr<const BluetoothSnapshot> shown=std::make_shared<BluetoothSnapshot>();
     HANDLE wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     ~State(){if(wake)CloseHandle(wake);}
+    void publish(BluetoothSnapshot next) {
+        auto snapshot=std::make_shared<BluetoothSnapshot>(std::move(next));
+        std::lock_guard lock(mutex);
+        if(closed)return;
+        shown=std::move(snapshot);
+        if(owner)PostMessageW(owner,message,0,0);
+    }
+    void fail(HRESULT error) {
+        BluetoothSnapshot none;
+        none.state=BluetoothState::failed;none.error=error;
+        publish(std::move(none));
+        std::lock_guard lock(mutex);
+        closed=true;
+        orders.clear();
+        events.clear();
+    }
 };
 
 namespace {
@@ -291,9 +308,7 @@ public:
         });
         if(FAILED(error)){
             log(L"Bluetooth unavailable "+errorHex(error));
-            BluetoothSnapshot none;
-            none.state=BluetoothState::failed;none.error=error;
-            publish(std::move(none));
+            state_->fail(error);
             return;
         }
         read();
@@ -417,17 +432,7 @@ private:
         devices_=next.devices;
         next.searching=searchEnd_!=0;next.looked=looked_;
         next.pin=pin_;next.answer=answer_;next.failed=failed_;next.failure=failure_;
-        publish(std::move(next));
-    }
-    void publish(BluetoothSnapshot next) {
-        HWND owner{};UINT message{};
-        {
-            std::lock_guard lock(state_->mutex);
-            if(state_->closed)return;
-            state_->shown=std::make_shared<BluetoothSnapshot>(std::move(next));
-            owner=state_->owner;message=state_->message;
-        }
-        if(owner)PostMessageW(owner,message,0,0);
+        state_->publish(std::move(next));
     }
     std::shared_ptr<Bluetooth::State> state_;
     std::unique_ptr<BluetoothSource> source_;
@@ -442,26 +447,39 @@ private:
 void Bluetooth::open(HWND owner,UINT message,Maker maker) {
     close();
     auto state=std::make_shared<State>();
-    if(!state->wake){log(L"Bluetooth worker unavailable "+errorHex(HRESULT_FROM_WIN32(GetLastError())));return;}
     state->owner=owner;state->message=message;
+    state_=state;
+    if(!state->wake){
+        const auto error=HRESULT_FROM_WIN32(GetLastError());
+        log(L"Bluetooth worker unavailable "+errorHex(error));
+        state->fail(error);
+        return;
+    }
     std::erase_if(workers_,[](std::thread& worker){
         if(WaitForSingleObject(worker.native_handle(),0)!=WAIT_OBJECT_0)return false;
         worker.join();
         return true;
     });
     try{workers_.emplace_back([state,maker=std::move(maker)]{
-        winrt::init_apartment(winrt::apartment_type::multi_threaded);
-        try{Worker(state,maker).run();}
-        catch(const winrt::hresult_error& error){log(L"Bluetooth worker ended "+errorHex(error.code()));}
-        catch(const std::exception&){log(L"Bluetooth worker ended by an exception");}
-        winrt::uninit_apartment();
-    });}catch(const std::system_error&){log(L"Bluetooth worker could not start");return;}
-    state_=std::move(state);
+        try{
+            const WorkerApartment apartment;
+            Worker(state,maker).run();
+        }catch(const winrt::hresult_error& error){
+            log(L"Bluetooth worker ended "+errorHex(error.code()));
+            state->fail(error.code());
+        }catch(...){
+            log(L"Bluetooth worker ended by an exception");
+            state->fail(E_FAIL);
+        }
+    });}catch(const std::system_error&){
+        log(L"Bluetooth worker could not start");
+        state->fail(E_FAIL);
+    }
 }
 void Bluetooth::close() {
     if(!state_)return;
     {std::lock_guard lock(state_->mutex);state_->closed=true;state_->owner=nullptr;}
-    SetEvent(state_->wake);
+    if(state_->wake)SetEvent(state_->wake);
     state_.reset();
 }
 bool Bluetooth::finish(DWORD milliseconds) {
@@ -483,7 +501,7 @@ std::shared_ptr<const BluetoothSnapshot> Bluetooth::snapshot() const {
 }
 static void give(const std::shared_ptr<Bluetooth::State>& state,Order order) {
     if(!state)return;
-    {std::lock_guard lock(state->mutex);state->orders.push_back(std::move(order));}
+    {std::lock_guard lock(state->mutex);if(state->closed)return;state->orders.push_back(std::move(order));}
     SetEvent(state->wake);
 }
 void Bluetooth::search(bool on) {give(state_,{on?Order::Kind::search:Order::Kind::stopSearch,{}});}
