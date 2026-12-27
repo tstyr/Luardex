@@ -1,6 +1,7 @@
 // A widget to try the controls on: a slider, buttons and a progress bar. It counts glasses of water and starts
 // again each day. It keeps nothing on disk and never wakes by itself; the day changes at the next draw.
 #include "luardex_plugin.h"
+#include "view.h"
 #include <windows.h>
 #include <algorithm>
 
@@ -25,16 +26,7 @@ int main() {
     luardex::Plugin plugin;
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
         roll();
-        luardex::View view;
-        auto head = view.row();
-        head.icon(L'\uEB42', {}, L"水").text(L"水分補給", L"strong").spacer();
-        if (count >= goal) head.badge(L"達成", L"accent");
-        view.progress(std::min(1.0, static_cast<double>(count) / goal),
-            std::to_wstring(count) + L" / " + std::to_wstring(goal) + L" 杯");
-        auto buttons = view.row();
-        buttons.button(L"minus", L"戻す", 0, count == 0).button(L"plus", L"1 杯飲んだ", 0, count >= 99);
-        view.slider(L"goal", L"目標（杯）", goal, 4, 16, 1);
-        return view;
+        return waterview::draw(count, goal, luardex::widgetSize().value_or(luardex::Size{232, 168}));
     };
     plugin.input = [&](const luardex::Input& input) {
         roll();

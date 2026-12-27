@@ -84,21 +84,30 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
         return view;
     }
     auto head = view.row();
-    const bool icon = room.width >= 200;
-    if (icon) head.icon(L'\uE7F4', {}, L"画面");
-    head.text(figure, L"title");
-    const int beside = room.width - (icon ? 22 + gap : 0) - gap - std::max(34, textWidth(figure, 20));
-    std::vector<std::wstring> words;
-    if (!reading.busiest.values.empty()) {
-        const auto peak = percent(reading.busiest.peak() * 100);
-        words = {L"GPU・最大 " + peak, L"最大 " + peak};
-    }
-    words.push_back(L"GPU");
-    for (const auto& word : words)
-        if (textWidth(word, 12) <= beside) {
-            head.label(word);
-            break;
+    if (room.width < 200) {
+        // Without the icon the figure carries the name, in one size whatever its digits. The highest is added where
+        // it fits beside the widest figure, so that a new value never changes which parts are shown.
+        head.text(L"GPU " + figure, L"strong");
+        const int widest = std::max(textWidth(L"GPU 100%", 14), textWidth(L"GPU 計測中", 14));
+        if (!reading.busiest.values.empty() && widest + gap + textWidth(L"最大 100%", 12) + gap <= room.width)
+            head.label(L"最大 " + percent(reading.busiest.peak() * 100));
+    } else {
+        head.icon(L'\uE7F4', {}, L"画面");
+        head.text(figure, L"title");
+        // Beside the figure, as much as there is room for.
+        const int beside = room.width - 22 - 2 * gap - std::max(34, textWidth(figure, 20));
+        std::vector<std::wstring> words;
+        if (!reading.busiest.values.empty()) {
+            const auto peak = percent(reading.busiest.peak() * 100);
+            words = {L"GPU・最大 " + peak, L"最大 " + peak};
         }
+        words.push_back(L"GPU");
+        for (const auto& word : words)
+            if (textWidth(word, 12) <= beside) {
+                head.label(word);
+                break;
+            }
+    }
     if (reading.waiting) return view;
 
     int rest = room.height - titleLine;
@@ -112,15 +121,19 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
                 break;
             }
     }
-    // The three busiest kinds of engine, as far as there is room after the chart.
+    // The three busiest kinds of engine, as far as there is room after the chart; further kinds only where the
+    // chart is already as tall as every host draws it.
     constexpr int engine = gap + textLine;
-    const int engines = room.width >= 140 ? static_cast<int>(std::min<size_t>(reading.load.types.size(), 3)) : 0;
+    const int kinds = room.width >= 140 ? static_cast<int>(std::min<size_t>(reading.load.types.size(), 64)) : 0;
+    const int engines = std::min(kinds, 3);
     int rows = 0;
     if (charts && reading.busiest.values.size() >= 2 && rest >= gap + chartLow) {
         rows = std::min(engines, (rest - gap - chartLow) / engine);
-        view.chart(reading.busiest.values, {}, {}, std::min(rest - gap - rows * engine, chartHigh));
+        const int high = std::min(rest - gap - rows * engine, chartHigh);
+        if (rows == engines) rows = std::min(kinds, rows + (rest - gap - rows * engine - high) / engine);
+        view.chart(reading.busiest.values, {}, {}, high);
     } else if (rest >= gap + bar) {
-        rows = std::min(engines, (rest - gap - bar) / engine);
+        rows = std::min(kinds, (rest - gap - bar) / engine);
         view.progress(std::clamp(std::round(reading.load.busiest), 0.0, 100.0) / 100);
     }
     for (int index = 0; index < rows; ++index) {
@@ -128,8 +141,9 @@ inline luardex::View draw(const Reading& reading, luardex::Size room, bool chart
         const auto value = percent(share);
         auto line = view.row();
         // The names are the ones Windows gives.
-        line.label(fitted(name.empty() ? std::wstring_view(L"その他") : std::wstring_view(name).substr(0, 32), 12,
-            room.width - gap - textWidth(L"100%", 14)));
+        // A text takes the width left over, which puts the figure at the right.
+        line.text(fitted(name.empty() ? std::wstring_view(L"その他") : std::wstring_view(name).substr(0, 32), 14,
+            room.width - gap - textWidth(L"100 %", 14)));
         line.number(std::round(share), L"%");
     }
     if (!memory.empty()) view.label(memory);

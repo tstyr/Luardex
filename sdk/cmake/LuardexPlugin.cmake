@@ -68,7 +68,8 @@ function(luardex_add_plugin program)
   add_executable(${program} ${sources})
   target_compile_features(${program} PRIVATE cxx_std_20)
   target_include_directories(${program} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../cpp")
-  target_compile_definitions(${program} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  # C++/WinRT can embed the absolute build path unless every translation unit opts out.
+  target_compile_definitions(${program} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINRT_NO_SOURCE_LOCATION)
   target_compile_options(${program} PRIVATE /W4 /permissive- /utf-8 /EHsc)
   target_link_libraries(${program} PRIVATE windowsapp user32 ${plugin_LIBRARIES})
   # The C++ runtime is part of the program, so that a plugin is two files and needs no installer.

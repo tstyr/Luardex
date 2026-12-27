@@ -469,6 +469,10 @@ void badEntries(const fs::path& root, const Keys& keys) {
     bad([](Entry& e) { e.name = "\"a\\u061cb\""; });
     bad([](Entry& e) { e.name = "\"a\\u200bb\""; });
     bad([](Entry& e) { e.name = "\"a\\u200db\""; });
+    bad([](Entry& e) { e.name = "\"a\\u00adb\""; });
+    bad([](Entry& e) { e.name = "\"a\\u3164b\""; });
+    bad([](Entry& e) { e.name = "\"\\ud83d\\ude42\\u200d\""; });
+    bad([](Entry& e) { e.name = "\"   \""; });
     bad([](Entry& e) { e.name = "\"a\\u2060b\""; });
     bad([](Entry& e) { e.name = "\"a\\ufeffb\""; });
     bad([](Entry& e) { e.name = "\"a\\ud800b\""; });
@@ -525,6 +529,17 @@ void badEntries(const fs::path& root, const Keys& keys) {
     }
     CHECK(skipped == expected);
     CHECK(repeated == 4);
+}
+
+// Joined emoji and the joiners of other scripts are part of a name like any letter (plugins/plugin_text.h).
+void joinedNames(const fs::path& root, const Keys& keys) {
+    Profile profile(root, "joined", keys);
+    Entry entry;
+    entry.name = "\"\\ud83d\\udc68\\u200d\\ud83d\\udcbb \\u0645\\u06cc\\u200c\\u062e\"";
+    const auto load = profile.take(indexOf(1, {entry.json()}), keys.current);
+    CHECK(load.index && load.index->skipped.empty() && load.index->plugins.size() == 1);
+    if (load.index && load.index->plugins.size() == 1)
+        CHECK(load.index->plugins[0].name == L"\U0001F468\u200D\U0001F4BB \u0645\u06CC\u200C\u062E");
 }
 
 void keptCopy(const fs::path& root, const Keys& keys) {
@@ -882,6 +897,17 @@ void downloads(const fs::path& root, const Keys& keys) {
     CHECK(profile.server.requests.empty());
 }
 
+// Without a key that can sign a list there is nothing the application could show.
+void usableKeys(const Keys& keys) {
+    CHECK(pluginRegistryHasKey(keys.trusted));
+    CHECK(!pluginRegistryHasKey(std::span<const update::PublicKey>{}));
+    auto retired = keys.trusted;
+    for (auto& key : retired) key.x = {}, key.y = {};
+    CHECK(!pluginRegistryHasKey(retired));
+    retired.push_back(keys.trusted.back());
+    CHECK(pluginRegistryHasKey(retired));
+}
+
 // The package that arrives is compared with the listing again once it is opened.
 void openedPackage(const fs::path& root, const Keys& keys) {
     Profile profile(root, "package", keys);
@@ -903,7 +929,19 @@ void openedPackage(const fs::path& root, const Keys& keys) {
     if (!package) return;
     RegistryPlugin plugin;
     plugin.id = L"io.github.example.one";
+    plugin.name = L"One";
     CHECK(registryPackageMismatch(*package, plugin, version).empty());
+    auto renamed = plugin;
+    renamed.name = L"Another";
+    CHECK(!registryPackageMismatch(*package, renamed, version).empty());
+    auto spoofed = *package; // The list takes no mark that reorders text; a manifest is not held to that.
+    spoofed.manifest.name = L"On\x202e" L"e";
+    CHECK(!registryPackageMismatch(spoofed, plugin, version).empty());
+    auto acting = *package;
+    acting.manifest.quickActions.push_back({L"run", L"Run \x202e" L"cod.exe"});
+    CHECK(!registryPackageMismatch(acting, plugin, version).empty());
+    acting.manifest.quickActions.back().label = L"実行";
+    CHECK(registryPackageMismatch(acting, plugin, version).empty());
     auto wrong = plugin;
     wrong.id = L"io.github.example.two";
     CHECK(!registryPackageMismatch(*package, wrong, version).empty());
@@ -1475,8 +1513,10 @@ int wmain(int argc, wchar_t** argv) {
     stoppedByToken(root, keys);
     brokenLists(root, keys);
     badEntries(root, keys);
+    joinedNames(root, keys);
     keptCopy(root, keys);
     downloads(root, keys);
+    usableKeys(keys);
     openedPackage(root, keys);
     reasons(root, keys);
     timeLimits(root, keys);
