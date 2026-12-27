@@ -2,7 +2,7 @@
 
 Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
 
-- 対象: `main` の `ab33680`（2026-12-27。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
+- 対象: `main` の `7ce46c8`（2026-12-27。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
 - 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
 - 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
 
@@ -1286,8 +1286,6 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W08 | メモ、やること、GitHub のウィジェット | [#408](https://github.com/tstyr/Luardex/issues/408) | 取り込み済み（`8c03edc`） |
 | HW-W09 | 時計、CPU とメモリ、GPU、天気、カレンダー | [#407](https://github.com/tstyr/Luardex/issues/407) | 取り込み済み（`57539f7`、大きさの直しは `14b36ec`） |
 | HW-W10 | プラグインに渡す情報の許可と、有効にする前の見本 | [#404](https://github.com/tstyr/Luardex/issues/404) | 取り込み済み（`8e65d1f`） |
-| HW-W11 | 導入済みのプラグインの行、なくなったプラグイン、ギャラリー | [#404](https://github.com/tstyr/Luardex/issues/404)、[#473](https://github.com/tstyr/Luardex/issues/473) | 取り込み済み（`ee33997`。ギャラリーは公開先と鍵ができるまで表示しない） |
-| HW-W12 | プラグインの作者向けの道具と雛形 | [#446](https://github.com/tstyr/Luardex/issues/446) | 取り込み済み（`750e53e`） |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1325,7 +1323,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-W02 プラグインの画面の部品
 
-- **関連**: [#399](https://github.com/tstyr/Luardex/issues/399)、[#241](https://github.com/tstyr/Luardex/issues/241)、[#251](https://github.com/tstyr/Luardex/issues/251)、[#439](https://github.com/tstyr/Luardex/issues/439)、[#445](https://github.com/tstyr/Luardex/issues/445)、PR 412（`2067835`）、440（`1fe34fe`）、466（`7b9a2a5`）
+- **関連**: [#399](https://github.com/tstyr/Luardex/issues/399)、[#241](https://github.com/tstyr/Luardex/issues/241)、[#251](https://github.com/tstyr/Luardex/issues/251)、[#439](https://github.com/tstyr/Luardex/issues/439)、PR 412（`2067835`）、440（`1fe34fe`）
 - **目的**: 画像、入力欄、格子、折れ線が、実際の画面、日本語入力、画面読み上げで正しく働き、入力した文字が思わぬ所へ渡らないことを確かめる。
 - **これまで**: 解析、上限、配置、値の受け渡しは CTest（`plugin-view`、`plugin-host` ほか）。Windows Server 2025（RDP、2560×1600、150%、1 画面、`bb6da8b`）で、2)〜4) の届き方、全画面・配置の編集・無効化・終了で入力用の窓が閉じること、全画面から戻った後の更新、明暗の見え方を、投函した文字と実際のポインターで確かめた。PC-W の画面（2026-12-27、100%、2 画面、`2b1e954`）で、10) の閉じ方のうち <kbd>Esc</kbd>、外、<kbd>Alt</kbd>+<kbd>Tab</kbd>、別のパネル、日本語の確定の直後に合格した。
 - **未確認**: Windows 11 のすべて。どの環境でも、画面を全部覆う窓で閉じたとき、変換の一部だけを確定した状態で閉じたとき、ナレーター、曲の画像、ロック、コントラスト テーマ、倍率の違う 2 画面。Microsoft 以外の日本語入力では、候補の窓を押すとパネルが閉じる可能性がある（コードからの推測）。
@@ -1364,7 +1362,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **目的**: 一覧の読み取り、作成のスクリプト、閲覧のページが、Windows 11 の実際の環境でも同じ結果になることを確かめる。
 - **これまで**: CTest `plugin-registry`、`registry-build`（CI は PowerShell 7 の `registry-build-pwsh` も）。ページは、PC-W の内蔵ブラウザーで、合成した項目を使って明暗、幅 375 px、検索、分類を見た。
 - **未確認**: Windows 11 のすべて。Edge での表示、200%、キーボードだけの操作。**本物の公開先、本番の鍵、公開のジョブは、まだ存在しないため確かめられない。**
-- **機材・権限**: ビルドの環境（P2）。一覧を出すギャラリーは、公開先と鍵ができるまで本体に表示されない（HW-W11）。
+- **機材・権限**: ビルドの環境（P2）。一覧はアプリの画面につながっていないので、本体では確かめられない（#404 で行う）。
 - **操作**（コマンド＋目視）:
   1) 下のコマンドで、CTest と、PowerShell 5.1・7 のそれぞれからの検査を通す。
   2) `registry/site` のファイルと、`index.json` という名前にした `tests/registry/expected-index.json` を、リポジトリの外の空のフォルダーに置く。そのフォルダーを 127.0.0.1 だけで配信し、Edge で開く（`file://` では読めない）。
@@ -1387,7 +1385,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-W04 落ちたプラグインの自動再開と起動時の保護
 
-- **関連**: [#402](https://github.com/tstyr/Luardex/issues/402)、[#271](https://github.com/tstyr/Luardex/issues/271)、[#445](https://github.com/tstyr/Luardex/issues/445)、[#473](https://github.com/tstyr/Luardex/issues/473)、PR 423（`6a03829`）、466（`7b9a2a5`）、477（`ee33997`）。手順 8-4、8-6
+- **関連**: [#402](https://github.com/tstyr/Luardex/issues/402)、[#271](https://github.com/tstyr/Luardex/issues/271)、PR 423（`6a03829`）。手順 8-4、8-6
 - **目的**: 落ちたプラグインだけが決めた間隔で戻り、落ち続けるものは止まり、起動時の保護を付けても公式サンプルが動くことを確かめる。
 - **これまで**: 再開の規則、取り消し、上限、保護と制限の値は CTest `plugin-recovery`。PC-W（2026-12-25、RDP、2560×1600・150%、本体は `e18b5c0` の Release）で 1)〜8) を行い、約 2.0・10.1・60.0 秒で戻り、4 回目で止まり、停止・無効化・終了の後は起動しなかった。公式サンプル 7 つの値と操作（メディアを除く）、明暗の文言、セーフモードも確かめた。
 - **未確認**: Windows 11 のすべて。どの環境でも、100% と 200% の文言、サインアウト中の動き、自分の窓や子のプログラムを持つプラグイン、再生中のメディアの操作、ファイル サーバーに置いたプラグイン。
@@ -1404,7 +1402,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   Get-LuardexLog 'not started again on its own' -After $from      # 4 回目の後だけ
   ```
 
-- **期待**: 「まもなく再開します」（ウィジェットは「まもなく再開」）と出て、約 2 秒、10 秒、60 秒後に戻る。4 回目は止まったままで、設定に回数と理由が出る。ウィジェットは「再開の上限」と、大きさに応じて「設定で再起動できます」を示し、文の途中で切れない（120×48 では「再開の上限」だけ）。ほかのプラグインと本体は動き続ける。「再起動」の後は 2 秒から数え直す。待ちの間の「停止」、無効化、終了の後は起動しない。待ちの間と止まった後は、トップバーの項目が消える（いまの仕様）。再開したサンプルの中の値は、保存しないものは最初に戻る。6) は保護を付ける前と同じに動く。8) ではプラグインのプロセスが 1 つもない。
+- **期待**: 「まもなく再開します」（ウィジェットは「まもなく再開」）と出て、約 2 秒、10 秒、60 秒後に戻る。4 回目は止まったままで、設定に回数と理由が出る。ほかのプラグインと本体は動き続ける。「再起動」の後は 2 秒から数え直す。待ちの間の「停止」、無効化、終了の後は起動しない。待ちの間と止まった後は、トップバーの項目が消える（いまの仕様）。再開したサンプルの中の値は、保存しないものは最初に戻る。6) は保護を付ける前と同じに動く。8) ではプラグインのプロセスが 1 つもない。
 - **合否**: 合格 = 1)〜5) が 3/3、6)〜8) に欠けがない。不合格 = 戻らない、5 回目以降も起動し続ける、取り消した後に起動する、終了に 2 秒以上余計にかかる、動かなくなったサンプルがある。
 - **証跡**: E1、E2 で 7) の全部の組、E4 でプロセスの一覧の前後。
 - **復旧**: 設定でプラグインを無効にする。R5。
@@ -1509,7 +1507,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ### HW-W09 時計、CPU とメモリ、GPU、天気、カレンダー
 
-- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407)、[#445](https://github.com/tstyr/Luardex/issues/445)、PR 433（`57539f7`）、448（`14b36ec`）、466（`7b9a2a5`）
+- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407)、[#445](https://github.com/tstyr/Luardex/issues/445)、PR 433（`57539f7`）、448（`14b36ec`）
 - **目的**: 大きさに合わせて内容が変わる 5 つのウィジェットが、実機の倍率と書体で読め、日付と時刻の変わり目で正しい値になることを確かめる。
 - **これまで**: 配置と時刻の計算は CTest `widget-sample`（141 の時間帯の計算はレビューで確認）。PC-W の画面（2026-12-26、150%）で、大きさと明暗、書体 3 種、都市の時差、月の移動、天気の取得、オフとオン、前の版からの入れ替えに合格した。`14b36ec` の大きさの直しは、CTest で大きさの全部の組を、PC-W の画面（2026-12-27、100%）で主な大きさと CPU 100% を確かめた。
 - **未確認**: Windows 11 のすべて。`14b36ec` の後の 125・150・175・200%、6 週の月のカレンダー、GPU の高い使用率、Roboto + Noto Sans JP、0 時またぎ、スリープからの復帰、夏時間の自動調整を切った PC、GPU のない PC、通信なしの天気。
@@ -1551,52 +1549,6 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **復旧**: 権限をオンに戻し、確認用のプラグインを無効にする。8) は HW-A07 の復旧。
 - **再現性**: S1。3) と 4) は S2。
 - **再検証**: V1、HW-G01、CTest `plugin-host`。
-
-### HW-W11 導入済みのプラグインの行とギャラリー
-
-- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[#442](https://github.com/tstyr/Luardex/issues/442)、[#473](https://github.com/tstyr/Luardex/issues/473)、PR 467（`29e3b0c`）、470（`565ba5f`）、477（`ee33997`）。手順 8-12
-- **目的**: 設定の「プラグイン」の行から、いまの状態、渡している情報、次の操作が分かり、入力の途中で状態が変わっても文字が消えないことを確かめる。
-- **これまで**: CTest `plugin-gallery`、`plugin-view`、`plugin-package`、`plugin-registry`。PC-W の画面（2026-12-27、100%、2 画面）で、ギャラリーは代役の一覧（`b4ee6dc`〜`f879a48`）、行の表示は `21ad91b` と `12c62f2` で合格した。
-- **未確認**: Windows 11 のすべて。どの環境でも、125% 以上、コントラスト テーマ、ナレーター、変換候補の一覧が出ている間。個別設定の欄で変換中にプラグインが止まったとき、3 回中 1 回だけ変換が途中で確定した（文字は残った。後の 4 回では再現せず、原因は不明）。**公開先と本番の鍵がないので、`main` のビルドではギャラリーは表示されず、一覧の取得、検索、導入、更新は確かめられない。**
-- **機材・権限**: 公式サンプルのビルド（受け取る情報を 2 つ以上宣言するものと、個別設定に文字の欄を持つ「音楽」を含む）。日本語入力。開発プロファイル。
-- **操作**（操作＋目視）:
-  1) 「導入済み」の行と「詳しく」を、明暗、コントラスト テーマ、100・150・200%、最小の幅で見る。「ギャラリー」の入口が出ないことも見る。
-  2) 受け取る情報を 1 つ、次に全部オフにし、オンに戻す。
-  3) ウィジェットの個別設定を既定から変えて保存し、Luardex を終了する。プラグインのフォルダーを `plugins` の外へ移して起動し、ウィジェットの場所と設定の行を見る。戻して「再起動」を押す。
-  4) 3) をもう一度行い、フォルダーがない間にオフにする。戻してオンにする。
-  5) 実行中に `plugin.json` の名前を変え、「再読み込み」を押す。名前を戻し、個別設定を変えて保存する。
-  6) 絞り込み欄で日本語を変換している間に、下のコマンドでプラグインを終える。別の回に、確定して絞り込まずに待つ。変換を確定、<kbd>Esc</kbd>、別の欄へ移る、のそれぞれの後に欄を空にする。
-  7) 「音楽」の「歌詞（.lrc）のフォルダー（フルパス）」で変換している間に、再開の上限まで 4 回終える。前面のウィンドウも記録する。
-- **コマンド**:
-
-  ```powershell
-  $folder = "$env:LOCALAPPDATA\DesktopExtension.Dev\plugins\*"
-  Get-Process | Where-Object Path -like $folder | Select-Object Id, ProcessName      # 終える相手の PID を確かめる
-  Start-Sleep 8; Stop-Process -Id <PID> -Force                                       # 待つ間に設定へ戻り、変換を始める
-  ```
-
-- **期待**: オフにした情報は「オフで渡していない」と分かれて出る。3) は起動時に何も実行せず、ウィジェットの場所と行に「見つかりません」と出る。戻すと、保存した設定と名前で、同じ場所に描く。4) はオフで行とウィジェットが消え、オンにすると確認の後に同じ場所へ戻る。5) は動いたまま、保存した設定の表示が変わらない。6) と 7) は、打った文字、変換、フォーカスが残り、同じ行に「実行中」と「実行していません」が並ばない。空の絞り込み欄には「名前か ID の一部」が戻る。
-- **合否**: 合格 = 1) が全部の組、2)〜7) が 3/3。不合格 = 文字か変換が消える、既定の設定で描く、配置が失われる、見つからないプラグインが動く、行が切れる。同じ ID のフォルダーが 2 つあるときにウィジェットが「見つかりません」と出すこと、ページを作り直すまで「停止」「再起動」の並びと「異常 N 回」の行が古いことは既知。
-- **証跡**: E2 で 1) の全部の組、E3 で 6) と 7)、E1（`plugins.log` も）。
-- **復旧**: フォルダーと `plugin.json` の名前を戻し、確認用のプラグインを無効にする。R5。
-- **再現性**: S1。7) は S2。日本語入力の名前と版を書く。
-- **再検証**: V1、HW-G01、HW-W04、CTest `plugin-gallery`。公開先と鍵ができたら、ギャラリーの検索、導入、更新、取得の失敗を新しい項目にする。
-
-### HW-W12 プラグインの作者向けの道具
-
-- **関連**: [#446](https://github.com/tstyr/Luardex/issues/446)、PR 468（`9c02a08`）、469（`750e53e`）
-- **目的**: 初めての人が、文書だけで雛形からプラグインを作り、誤りの直し方がエラーから分かることを確かめる。
-- **これまで**: CTest `plugin-authoring` と CI の SDK の外部ビルド。PC-W で 4 つの雛形の作成、導入、パッケージ作り。
-- **未確認**: Windows 11 のすべて。本体の設定に出る、エラー文の見え方。
-- **機材・権限**: ビルドの環境（P2）。開発プロファイル。
-- **操作**（コマンド＋目視）: 1) [プラグイン開発](../plugin-development.md)の手順だけで、4 つの雛形を作り、ビルドし、検査し、導入する。2) `plugin.json` の値の型、範囲、項目の名前を 1 つずつ誤らせ、`LuardexPluginTool validate` と設定の行を見る。3) プラグインの標準出力に余分な 1 行を書かせ、`test` を行う。4) ウィジェットの雛形のカウンターを進め、本体を起動し直す。
-- **コマンド**: 文書に書かれたもの。
-- **期待**: 文書にない操作が要らない。エラーは項目の名前と許される値を示す。3) は余分な出力だと分かる。カウンターの値が残る。
-- **合否**: 合格 = 4 つの雛形が動き、2)〜4) が 3/3。不合格 = 手順どおりで止まる、理由が分からない、設定の行で文が切れて直し方が読めない。
-- **証跡**: E4 で道具の出力、E2 で設定の行。ローカルのパスを伏せる。
-- **復旧**: 作ったプラグインを無効にし、フォルダーを消す。
-- **再現性**: S1。
-- **再検証**: V1、CTest `plugin-authoring`。
 
 ## 7. 過去の合格の扱い
 
@@ -1656,12 +1608,10 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#403](https://github.com/tstyr/Luardex/issues/403) 隠れたウィジェット | W06 | [#406](https://github.com/tstyr/Luardex/issues/406) ファイル検索 | W05 |
 | [#405](https://github.com/tstyr/Luardex/issues/405) 音楽 | W07 | [#436](https://github.com/tstyr/Luardex/issues/436) 更新の取り消し | U03（配布元からの更新ができるまで実行できない） |
 | [#407](https://github.com/tstyr/Luardex/issues/407) 標準ウィジェット | W09 | [#408](https://github.com/tstyr/Luardex/issues/408) メモ、やること、GitHub | W08 |
-| [#404](https://github.com/tstyr/Luardex/issues/404) 許可と見本、ギャラリー | W10、W11 | [#445](https://github.com/tstyr/Luardex/issues/445) ウィジェットの大きさ | W02、W04、W09 |
+| [#404](https://github.com/tstyr/Luardex/issues/404) 許可と見本 | W10 | [#445](https://github.com/tstyr/Luardex/issues/445) ウィジェットの大きさ | W09 |
 | [#437](https://github.com/tstyr/Luardex/issues/437) 曲名の遅れ | W07 | [#439](https://github.com/tstyr/Luardex/issues/439) パネルの最後の文字 | W02 |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
-| [#432](https://github.com/tstyr/Luardex/issues/432) プラグインのデータの保存先 | G06 | [#442](https://github.com/tstyr/Luardex/issues/442) 名前と説明の記号 | W11 |
-| [#446](https://github.com/tstyr/Luardex/issues/446) 作者向けの道具 | W12 | [#471](https://github.com/tstyr/Luardex/issues/471) 天気の都市 | F05 |
-| [#473](https://github.com/tstyr/Luardex/issues/473) 状態の表示 | W04、W11 | | |
+| [#432](https://github.com/tstyr/Luardex/issues/432) プラグインのデータの保存先 | G06 | | |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
