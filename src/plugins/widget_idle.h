@@ -1,7 +1,11 @@
 #pragma once
+#include "plugins/plugin_manager.h"
 #include <windows.h>
 #include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 // When a widget is not asked for, or less often. Apart from any window, so that it can be tested.
@@ -14,9 +18,34 @@ std::vector<Request> askedWidgets(Widgets& widgets) {
     std::vector<Request> asked;
     for(auto& widget:widgets){
         if(widget->hidden){widget->sent=widget->reflected=0;continue;}
+        if(widget->request.plugin.empty())continue; // Never given a declaration.
         asked.push_back(widget->request);
     }
     return asked;
+}
+// What a placed widget is asked for, in the room it has. declared holds the saved settings as its declaration reads
+// them, and is empty while no declaration can be read: what was asked before is then kept, in the room there is now,
+// as defaults would be drawn in place of the saved settings otherwise. One that never had a declaration keeps an
+// empty request, which askedWidgets leaves out.
+inline void placeRequest(PluginWidgetRequest& request,const std::wstring& plugin,const std::wstring& widget,
+    std::optional<std::vector<PluginValue>> declared,WidgetRoom room) {
+    if(declared)request={plugin,widget,std::move(*declared),room};
+    else if(!request.plugin.empty())request.room=room;
+}
+// Whether the plugin's manifest has been found since before, so that it is to be read again for a widget placed
+// without its declaration: the plugin has another process or another state now, one it takes a manifest to reach.
+// Not while it is starting, when it has not been looked for yet.
+inline bool pluginFoundSince(const std::vector<PluginStatus>& before,const std::vector<PluginStatus>& now,
+    std::wstring_view id) {
+    for(const auto& status:now){
+        if(status.id!=id)continue;
+        if(status.state==PluginState::starting||status.hold==PluginHold::missing||status.hold==PluginHold::tooMany)
+            return false;
+        return std::none_of(before.begin(),before.end(),[&](const PluginStatus& old){
+            return old.id==id&&old.state==status.state&&old.generation==status.generation;
+        });
+    }
+    return false;
 }
 // Whether a widget is to be left out. All of them while the desktop cannot be shown. Otherwise, unless the settings
 // say not to, the one a window hides: not while they are arranged, which puts them above every window, nor the one

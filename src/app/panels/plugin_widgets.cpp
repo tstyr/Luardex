@@ -191,14 +191,17 @@ void App::syncDeskWidgets() {
         for(const auto& placed:cfg.pluginWidgets){
             if(!wanted(placed))continue;
             const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
-            // With no folder left for the plugin, its place says so, as it does when the folder goes while the app
-            // runs; nothing is started for it. A plugin that is there without this widget shows nothing.
+            // With no manifest to read for the plugin, its place stays: it says why the plugin is not running, or
+            // goes on as it was while that still runs. A plugin that is there without this widget shows nothing.
             if(!declared&&!pluginNotFound(*deskPlugins,placed.plugin))continue;
-            std::vector<PluginValue> values;
-            if(declared&&declared->settings){
-                winrt::Windows::Data::Json::JsonObject stored;
-                if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
-                values=pluginValuesFrom(*declared->settings,stored);
+            std::optional<std::vector<PluginValue>> values;
+            if(declared){
+                values.emplace();
+                if(declared->settings){
+                    winrt::Windows::Data::Json::JsonObject stored;
+                    if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
+                    *values=pluginValuesFrom(*declared->settings,stored);
+                }
             }
             const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
                 return widget&&widget->plugin==placed.plugin&&widget->widget==placed.widget;
@@ -206,14 +209,16 @@ void App::syncDeskWidgets() {
             auto widget=old!=deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
-            const auto& name=declared?declared->name:placed.plugin;
+            const auto& name=declared?declared->name:widget->name.empty()?placed.plugin:widget->name;
             if(widget->window&&widget->name!=name)SetWindowTextW(widget->window,name.c_str());
             widget->name=name;
+            widget->undeclared=!declared;
             if(!full){
                 // The saved place and not the one being tried out: a drag asks the plugin for nothing.
                 const auto display=widgetDisplay(placed.monitor,screen.rcWork);
                 const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
-                widget->request={placed.plugin,placed.widget,std::move(values),widgetPartsRoom(width(spot),height(spot))};
+                placeRequest(widget->request,placed.plugin,placed.widget,std::move(values),
+                    widgetPartsRoom(width(spot),height(spot)));
             }
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));

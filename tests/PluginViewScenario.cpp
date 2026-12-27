@@ -5,6 +5,7 @@
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
 #include "plugins/plugin_view.h"
+#include "plugins/widget_idle.h"
 #include "plugins/widget_place.h"
 
 #include <algorithm>
@@ -979,7 +980,65 @@ void checkPluginGone() {
         describePluginRow(true, true, L"", nullptr, false).line == L"起動中", "off and starting");
 }
 
+// A placed widget whose declaration cannot be read for a while, such as with its folder away: what it is asked
+// for, and when the manifests are read again.
+void checkUnreadWidget() {
+    struct Placed { PluginWidgetRequest request; bool hidden{}; uint64_t sent{}, reflected{}; };
+    const std::wstring plugin = L"test.here", widget = L"note";
+    const auto room = widgetPartsRoom(200, 80), smaller = widgetPartsRoom(180, 60);
+    const std::vector<PluginValue> saved{std::wstring(L"changed"), true};
+    const auto ask = [](std::vector<std::unique_ptr<Placed>>& desk) {
+        return askedWidgets<PluginWidgetRequest>(desk);
+    };
+    std::vector<std::unique_ptr<Placed>> desk;
+    desk.push_back(std::make_unique<Placed>());
+    auto& request = desk.front()->request;
+
+    placeRequest(request, plugin, widget, std::nullopt, room);
+    require(ask(desk).empty(), "one that never had a declaration asks for nothing");
+    placeRequest(request, plugin, widget, saved, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, room}},
+        "with its declaration, the saved settings");
+    placeRequest(request, plugin, widget, std::nullopt, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, room}},
+        "while it cannot be read, the settings it had and not the defaults");
+    placeRequest(request, plugin, widget, std::nullopt, smaller);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, saved, smaller}},
+        "in the room it has then");
+    placeRequest(request, plugin, widget, std::vector<PluginValue>{}, room);
+    require(ask(desk) == std::vector<PluginWidgetRequest>{{plugin, widget, {}, room}},
+        "a declaration without settings is one");
+
+    const auto status = [&](PluginState state, uint64_t generation, PluginHold hold = PluginHold::none) {
+        PluginStatus each;
+        each.id = plugin;
+        each.state = state;
+        each.generation = generation;
+        each.hold = hold;
+        return std::vector<PluginStatus>{each};
+    };
+    const auto missing = status(PluginState::failed, 1, PluginHold::missing);
+    require(pluginFoundSince(missing, status(PluginState::running, 2), plugin), "started again and running");
+    require(pluginFoundSince(missing, status(PluginState::idle, 2), plugin), "waiting to be used");
+    require(pluginFoundSince(missing, status(PluginState::recovering, 2), plugin), "stopped on its own");
+    require(pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::approval), plugin),
+        "found and to be approved again");
+    require(pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::changed), plugin),
+        "found with another manifest");
+    require(pluginFoundSince({}, status(PluginState::running, 1), plugin), "first heard of");
+    require(!pluginFoundSince(missing, missing, plugin), "nothing new");
+    require(!pluginFoundSince(status(PluginState::running, 2), status(PluginState::running, 2), plugin),
+        "still running");
+    require(!pluginFoundSince(missing, status(PluginState::starting, 2), plugin), "not looked for yet");
+    require(!pluginFoundSince(status(PluginState::starting, 2), status(PluginState::failed, 2, PluginHold::missing),
+        plugin), "looked for and not there");
+    require(!pluginFoundSince(missing, status(PluginState::failed, 2, PluginHold::tooMany), plugin),
+        "one too many is not looked for");
+    require(!pluginFoundSince(missing, status(PluginState::running, 2), L"test.gone"), "news of another plugin");
+}
+
 int main() {
+    checkUnreadWidget();
     checkPluginGone();
     checkWidgetPlace();
     checkPreviewHeight();

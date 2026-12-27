@@ -141,10 +141,15 @@ void App::pluginsChanged() {
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
+    // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
+    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
+        return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);
+    });
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
-    updateDeskWidgets();
+    if(found){ deskPlugins.reset(); syncDeskWidgets(); } // It updates them as well.
+    else updateDeskWidgets();
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
@@ -299,6 +304,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
             if(placed!=cfg.pluginWidgets.end())placed->settings=
                 pluginSettingsData(**definition,values).GetNamedObject(L"values").Stringify();
             change.changed=true;
+            deskPlugins.reset(); // As above: one read earlier may lack the declaration just used.
         }else{
             if(!savePluginValues(dataPath(),*manifest,values)){
                 MessageBoxW(tool,L"プラグインの設定を保存できませんでした。",L"Luardex",MB_OK|MB_ICONWARNING);
@@ -435,6 +441,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
                 break;
             }
     }
+    if(change.changed)deskPlugins.reset(); // A widget placed now takes its declaration as it is now.
     return true;
 }
 
