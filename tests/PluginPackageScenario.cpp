@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <stdexcept>
+#include <thread>
 
 #define CHECK(condition) check((condition),#condition,__LINE__)
 
@@ -407,6 +408,69 @@ void checkUndeletable(const fs::path& work) {
     discardPluginPackage(open(at,packed(source(at.root,"2.0.0","two"))));
     CHECK(!fs::exists(package.work));
 }
+// Another reader has a file of the folder open for a moment, as the settings page that reads every plugin.json or
+// a virus scanner does: opened here, and let go of by another thread a little later.
+struct Briefly {
+    std::thread release;
+    explicit Briefly(const fs::path& file) {
+        const auto handle=keepOpen(file);
+        release=std::thread([handle]{Sleep(200);CloseHandle(handle);});
+    }
+    ~Briefly() { release.join(); }
+};
+void checkBrieflyHeld(const fs::path& work) {
+    const auto at=fresh(work,L"briefly-held");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto folder=at.plugins/L"test.package.sample";
+    std::wstring error;
+    { // The old folder is moved aside.
+        const auto package=open(at,packed(source(at.root,"2.0.0","two")));
+        const Briefly read(folder/L"plugin.json");
+        CHECK(installPluginPackage(package,at.profile,error));
+    }
+    CHECK(installed(at).version==L"2.0.0");
+    { // The old folder is put back after a failure.
+        const auto package=open(at,packed(source(at.root,"3.0.0","three")));
+        std::optional<Briefly> read;
+        CHECK(!installPluginPackage(package,at.profile,error,[&](const char*){
+            read.emplace(package.work/L"previous"/L"plugin.json");
+            throw std::runtime_error("injected");
+        }));
+        CHECK(installed(at).version==L"2.0.0"&&error.find(package.work.wstring())==std::wstring::npos);
+        discardPluginPackage(package);
+    }
+    { // Removal.
+        const Briefly read(folder/L"plugin.json");
+        CHECK(uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",error));
+    }
+    CHECK(!fs::exists(folder)&&entries(at.staging)==0);
+}
+// Not let go of: nothing is replaced or removed, and what the user turned on stays so.
+void checkStaysHeld(const fs::path& work) {
+    const auto at=fresh(work,L"stays-held");
+    install(at,packed(source(at.root,"1.0.0","one")));
+    const auto folder=at.plugins/L"test.package.sample";
+    const auto approved=installed(at);
+    CHECK(approvePlugin(at.profile,approved,std::wstring(64,L'a')));
+    const auto package=open(at,packed(source(at.root,"2.0.0","two")));
+    const auto handle=keepOpen(folder/L"plugin.json");
+    std::wstring replaced,removed;
+    CHECK(!installPluginPackage(package,at.profile,replaced)&&replaced.find(L"使用中")!=std::wstring::npos);
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",removed)&&
+        removed.find(L"使用中")!=std::wstring::npos);
+    // Asked to stop, it does not wait for the file: waiting for both would take well over this.
+    std::stop_source stopped;
+    stopped.request_stop();
+    const auto before=GetTickCount64();
+    CHECK(!installPluginPackage(package,at.profile,replaced,{},stopped.get_token()));
+    CHECK(!uninstallPlugin(at.plugins,at.staging,at.profile,L"test.package.sample",removed,stopped.get_token()));
+    CHECK(GetTickCount64()-before<900);
+    CloseHandle(handle);
+    CHECK(installed(at).version==L"1.0.0"&&get(folder/L"lib"/L"helper.dll")=="one");
+    CHECK(pluginApproved(at.profile,approved,std::wstring(64,L'a')));
+    discardPluginPackage(package);
+    CHECK(entries(at.staging)==0);
+}
 // Asked to stop, it leaves nothing behind.
 void checkStopped(const fs::path& work) {
     const auto at=fresh(work,L"stopped");
@@ -501,6 +565,8 @@ int wmain(int argc,wchar_t** argv) {
     checkHostileId(work);
     checkPacking(work);
     checkLeftovers(work);
+    checkBrieflyHeld(work);
+    checkStaysHeld(work);
     checkInterrupted(work);
     checkStopped(work);
     checkWork();

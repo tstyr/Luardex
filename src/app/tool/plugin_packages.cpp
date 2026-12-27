@@ -84,6 +84,8 @@ void App::packageWorkAnswered() {
     }
     if(!got)return;
     startGalleryList(); // One that waited for the fetch.
+    // What was fetched is going in: the page was made before that began, and is not made while its folder moves.
+    if(!packageChanging.empty())return;
     pluginPageStale=true;
     refreshPluginPage();
 }
@@ -183,11 +185,17 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
         drop();
         return;
     }
+    // The page is made again before the work starts: that reads every plugin.json, and an open file keeps its
+    // folder from being moved.
+    const std::wstring note=L"プラグインを追加しています…";
     packageChanging=id;
-    startPackageWork(L"プラグインを追加しています…",[this,id,profile=dataPath(),package=std::move(package)](std::stop_token) mutable
+    notePackageWork(note);
+    pluginPageStale=true; // Its row says what is going on.
+    refreshPluginPage();
+    startPackageWork(note,[this,id,profile=dataPath(),package=std::move(package)](std::stop_token stop) mutable
         ->PluginPackageWork::Answer{
         std::wstring error;
-        const bool added=installPluginPackage(*package,profile,error);
+        const bool added=installPluginPackage(*package,profile,error,{},stop);
         package.reset();
         return [this,id,added,error]{
             if(!added){
@@ -195,15 +203,18 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
                 say(settingsOpen()?tool:nullptr,L"追加できませんでした。\n\n"+error,MB_ICONWARNING);
             }else{
                 closePluginEditor(id);
-                // The new one is listed even if it does not match. Words that are not applied stay in the box.
-                if(pluginFilterDraft==pluginFilter)pluginFilterDraft.reset();
+                // The new one is listed even if it does not match. Words that are not applied stay in the box. A
+                // box that only shows the filter is emptied with it: its text would hold the page back.
+                if(pluginFilterDraft.value_or(pluginFilter)==pluginFilter){
+                    if(settingsOpen()&&page==pluginsPage&&!gallery.shown&&pluginFilterEdit)
+                        SetWindowTextW(pluginFilterEdit,L"");
+                    pluginFilterDraft.reset(); // Also what that wrote.
+                }
                 pluginFilter.clear();
             }
             pluginFilesChanged(); // Also after a failure: the list may have been read while the folder was away.
         };
     });
-    pluginPageStale=true; // Its row says what is going on.
-    refreshPluginPage();
 }
 void App::removePlugin(const std::wstring& id) {
     const auto profile=dataPath(),folder=pluginFolder();
@@ -212,10 +223,14 @@ void App::removePlugin(const std::wstring& id) {
     const auto question=id+L"\n\nこのプラグインのフォルダーと中のファイルを削除します。元に戻せません。\n"
         L"プラグインの設定とウィジェットの配置は残ります。\n\n削除しますか？";
     if(MessageBoxW(tool,question.c_str(),L"プラグイン",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK||exiting)return;
+    const std::wstring note=L"プラグインを削除しています…";
     packageChanging=id;
-    startPackageWork(L"プラグインを削除しています…",[this,id,folder,profile](std::stop_token)->PluginPackageWork::Answer{
+    notePackageWork(note);
+    pluginPageStale=true; // Its row says what is going on.
+    refreshPluginPage(); // Before the work starts, as when one is added.
+    startPackageWork(note,[this,id,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
         std::wstring error;
-        const bool removed=uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error);
+        const bool removed=uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error,stop);
         return [this,id,removed,error]{
             if(removed)closePluginEditor(id);
             else{
@@ -225,7 +240,5 @@ void App::removePlugin(const std::wstring& id) {
             pluginFilesChanged();
         };
     });
-    pluginPageStale=true; // Its row says what is going on.
-    refreshPluginPage();
 }
 }
