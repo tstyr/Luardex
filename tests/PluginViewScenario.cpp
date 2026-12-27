@@ -788,6 +788,18 @@ void checkPreviewHeight() {
     const int content = layoutPluginView(*absurd, inside, sizes).height;
     require(dx::ui::settingsSampleCut(content, pad, most) &&
         dx::ui::settingsSampleHeight(content, pad, most) == most, "preview height: an absurd one is cut, and known to be");
+    // With the tallest rows one grid is enough to pass the limit: 82 rows are shown whole, 84 are cut.
+    const auto tallest = [&](size_t count) {
+        std::wstring error;
+        const auto view = parsePluginPreview(column(L"{\"type\":\"grid\",\"columns\":1,\"rowHeight\":48,\"cells\":[" +
+            repeated(L"{\"text\":\"\"}", count) + L"]}"), error);
+        require(view.has_value(), "preview height: a legal preview, tallest rows: " + winrt::to_string(error));
+        return layoutPluginView(*view, inside, sizes).height;
+    };
+    require(tallest(82) == 82 * 48 && !dx::ui::settingsSampleCut(tallest(82), pad, most),
+        "preview height: tallest rows within the limit");
+    require(tallest(84) == 84 * 48 && dx::ui::settingsSampleCut(tallest(84), pad, most) &&
+        dx::ui::settingsSampleHeight(tallest(84), pad, most) == most, "preview height: tallest rows past the limit");
     // A list shows its first rows. Where rows are left out, a preview keeps a line to say how many.
     const auto rowsOf = [&](size_t count, int more) {
         std::wstring error;

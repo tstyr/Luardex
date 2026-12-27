@@ -38,9 +38,9 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
         reason==L"the plugin could not be watched"||reason==L"the plugins could not be run")return L"起動できませんでした（"+words+L"）";
     return L"プラグインに誤りがあります（"+words+L"）";
 }
-// What a widget says of a plugin that is not running. Each fits the narrowest widget.
+// The states a widget gives a plugin that is not running. Each fits the narrowest widget.
 inline constexpr std::wstring_view widgetStopped=L"停止しました",widgetRecovering=L"まもなく再開",
-    widgetAct=L"設定で確認"; // For what only the user can put right, or where the reason does not fit.
+    widgetAct=L"設定で確認"; // For a fault of the folder, which only the user can put right.
 // The few words for why a plugin is not running, where the whole reason does not fit. byUser: stopped with the
 // button in the settings. limited: started again as often as is allowed.
 inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool byUser,bool limited) {
@@ -76,9 +76,10 @@ inline std::wstring widgetStopMessage(bool recovering,PluginError code,PluginHol
     return message+describePluginReason(reason);
 }
 struct WidgetNotice { std::wstring title,body; };
-// The line at the top of such a widget, its name and state, and what goes under it: the whole reason, a few words
-// or nothing, never a part of a sentence, as what to do ends it. width and height: the room for the body.
-// wide(text) is the width of the line at the top, high(text) the height of the body when wrapped to that width.
+// The line at the top of such a widget, its name and state, and what goes under it. Under it goes the whole reason;
+// where that does not fit, the few words; where those do not either, nothing, and the line at the top says them in
+// place of the state, except that one starting again by itself keeps saying so. Never a part of a sentence, as what
+// to do ends it. width and height: the room for the body.
 // A message of one line, as while a widget is loading, is shown as it is.
 template<class Wide,class High>
 WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int width,int height,const Wide& wide,
@@ -88,8 +89,9 @@ WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int w
     const auto next=message.find(L'\n',split+1); // The few words, then the whole reason.
     std::wstring state(message.substr(0,split)),body(message.substr(next+1));
     if(high(body)>height){
-        body=state!=widgetRecovering&&state!=widgetAct&&high(widgetAct)<=height?std::wstring(widgetAct):std::wstring{};
-        if(body.empty()&&state==widgetStopped)state=widgetAct; // The line at the top says what to do.
+        const auto brief=message.substr(split+1,next-split-1);
+        body=brief!=state&&high(brief)<=height?std::wstring(brief):std::wstring{};
+        if(body.empty()&&state!=widgetRecovering)state=brief;
     }
     auto title=std::wstring(name)+L" · "+state;
     // The name may be cut short, the state may not.
