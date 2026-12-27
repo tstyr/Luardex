@@ -3,6 +3,7 @@
 #include "app/tool/settings_layout.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/plugin_state_text.h"
 #include "plugins/plugin_view.h"
 #include "plugins/widget_place.h"
 
@@ -872,11 +873,28 @@ void checkWidgetNotice() {
             widgetStopMessage(stop.recovering, stop.code, stop.hold, stop.byUser, stop.limited, stop.reason);
         const std::wstring state = message.substr(0, message.find(L'\n'));
         const std::wstring whole = describePluginReason(stop.reason);
+        // At the restart limit, what to do goes before the reason, and is told in fewer words where there is
+        // less room.
+        const bool over = stop.limited && !stop.byUser && !stop.recovering && stop.hold == PluginHold::none;
+        const std::wstring advice = L"もう自動では再開しません。設定で再起動できます。";
+        const std::vector<std::wstring> bodies = over
+            ? std::vector<std::wstring>{advice + L"\n" + whole, advice, L"設定で再起動できます", L"設定で再起動"}
+            : std::vector<std::wstring>{whole};
+        const auto known = [&](const std::wstring& body) {
+            return std::find(bodies.begin(), bodies.end(), body) != bodies.end() || (!over && body == brief);
+        };
         for (int w = 120; w <= 480; ++w)
             for (int h = 48; h <= 480; ++h) {
                 const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
-                const auto high = [&](std::wstring_view text) {
-                    return 21 * ((across(text, 14, 8) + width - 1) / width);
+                const auto high = [&](std::wstring_view text) { // Each line of the text wraps by itself.
+                    int lines = 0;
+                    for (size_t at = 0;;) {
+                        const auto end = text.find(L'\n', at);
+                        const auto line = text.substr(at, end == text.npos ? end : end - at);
+                        lines += (across(line, 14, 8) + width - 1) / width;
+                        if (end == text.npos) return 21 * lines;
+                        at = end + 1;
+                    }
                 };
                 const auto notice = widgetNotice(name, message, width, height, wide, high);
                 const auto check = [&](bool ok, const char* what) {
@@ -891,22 +909,78 @@ void checkWidgetNotice() {
                 check(said == state || said == brief, "the state in the title");
                 check(named ? wide(notice.title) <= width : wide(said) <= width, "the state in sight");
                 // Under it a whole text or nothing: a sentence cut short loses what to do, which ends it.
-                check(notice.body.empty() || notice.body == whole || notice.body == brief, "a whole text");
+                check(notice.body.empty() || known(notice.body), "a whole text");
                 check(notice.body.empty() || high(notice.body) <= height, "a text that fits");
                 // Why it stopped is told at every size, unless it is about to start again by itself.
                 check(stop.recovering || said == brief || notice.body == brief || notice.body == whole, "why it stopped");
                 check(!stop.recovering || said == widgetRecovering, "that it starts again");
-                check(high(whole) > height || notice.body == whole, "the reason where there is room");
+                check(high(bodies.front()) > height || notice.body == bodies.front(), "the reason where there is room");
+                // Where the shortest of them fits, that it can be started again is there to read.
+                check(!over || high(bodies.back()) > height || across(bodies.back(), 14, 8) > width ||
+                    notice.body.find(L"再起動") != std::wstring::npos, "that it can be started again");
+                check(!over || said == widgetShortReason(stop.code, stop.hold, stop.byUser, stop.limited),
+                    "that the limit was reached");
                 if (w == 120 && h == 48 && !stop.recovering) smallest.insert(notice.title);
             }
     }
     require(smallest.size() == std::size(stops) - 1, "each stop reads differently in the smallest widget");
+    // At the sizes a widget is often given: the limit at the top, and what to do under it.
+    const auto limited = widgetStopMessage(false, exited, PluginHold::none, false, true, L"the plugin exited");
+    const auto seen = [&](int w, int h) {
+        const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
+        return widgetNotice(name, limited, width, height, wide,
+            [&](std::wstring_view text) { return 21 * ((across(text, 14, 8) + width - 1) / width); });
+    };
+    require(seen(240, 80).title == name + L" · 再開の上限" && seen(240, 80).body == L"設定で再起動できます",
+        "the limit at 240x80");
+    require(seen(120, 80).body == L"設定で再起動", "the limit at 120x80");
+    require(seen(120, 48).title == L"再開の上限 · " + name && seen(120, 48).body.empty(), "the limit at 120x48");
+    // A reason in the plugin's own words is not taken for more than one text.
+    require(widgetStopMessage(false, protocol, PluginHold::none, false, false, L"a\fb").find(L'\f') ==
+        std::wstring::npos, "a form feed in a reason");
     const auto loading = widgetNotice(name, L"読み込み中…", 212, 60, [](std::wstring_view) { return 0; },
         [](std::wstring_view) { return 21; });
     require(loading.title == name && loading.body == L"読み込み中…", "a widget that is loading as before");
 }
 
+// A saved place of a widget, and the line about a plugin on the settings page, where no folder holds the plugin.
+void checkPluginGone() {
+    std::vector<PluginManifestResult> found(3);
+    found[0].manifest.emplace();
+    found[0].manifest->id = L"test.here";
+    found[1].error = L"plugin.json not found";
+    found[1].folder = L"test.broken";
+    require(!pluginNotFound(found, L"test.here"), "a plugin that is there");
+    require(pluginNotFound(found, L"test.gone") && pluginNotFound({}, L"test.here"), "a plugin that is not there");
+    require(pluginNotFound(found, L"test.broken"), "a folder whose plugin.json cannot be read");
+
+    PluginStatus status;
+    status.id = L"test.gone";
+    status.state = PluginState::failed;
+    status.hold = PluginHold::missing;
+    status.phase = L"validate";
+    status.error = L"the plugin was not found in the plugins folder";
+    const auto gone = describePluginRow(true, false, L"", &status, false);
+    require(gone.gone && gone.line == L"見つかりません: 使えるプラグインのフォルダーがありません。オフにできます。",
+        "the line of a plugin that is gone");
+    require(describePluginRow(true, false, L"", &status, true).line ==
+        gone.line + L"ウィジェットの配置は残ります。", "that its places are kept");
+    // Back since the host looked: it is listed, and can be started again.
+    const auto back = describePluginRow(true, true, L"", &status, true);
+    require(!back.gone && back.line == L"停止しました: 使えるプラグインのフォルダーが見つかりません。",
+        "a folder that is back");
+    // Not listed any more while it still runs.
+    status.state = PluginState::running;
+    status.hold = PluginHold::none;
+    status.error.clear();
+    const auto running = describePluginRow(true, false, L"", &status, false);
+    require(!running.gone && running.line == L"実行中", "one that still runs");
+    require(describePluginRow(false, true, L"", nullptr, false).line == L"無効" &&
+        describePluginRow(true, true, L"", nullptr, false).line == L"起動中", "off and starting");
+}
+
 int main() {
+    checkPluginGone();
     checkWidgetPlace();
     checkPreviewHeight();
     checkWidgetGrid();

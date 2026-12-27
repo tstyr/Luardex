@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "plugins/plugin_reason.h"
+#include "plugins/plugin_state_text.h"
 #include "app/tool/settings_choices.h"
 #include "luardex_version.h"
 
@@ -99,14 +100,14 @@ struct App::SettingsPageBuilder {
         add(Kind::choice,{text,control});
     }
 
-    void toggle(const wchar_t* name,int id,bool active,std::wstring_view under={}) {
+    void toggle(const wchar_t* name,int id,bool active,std::wstring_view under={},int underId=0) {
         const auto text=label(name);
         const auto caption=std::wstring(name)+(active?L" オン":L" オフ");
         auto control=action(caption,id);
         SetPropW(control,L"DesktopExtension.SettingToggle",reinterpret_cast<HANDLE>(1));
         if(active)SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1));
         std::vector<HWND> controls{text,control};
-        if(!under.empty())controls.push_back(label(under,SettingsText::note));
+        if(!under.empty())controls.push_back(label(under,SettingsText::note,underId));
         add(Kind::toggle,std::move(controls));
     }
 
@@ -633,6 +634,7 @@ struct App::SettingsPageBuilder {
         text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
             SettingsText::note);
         app.pluginRows.clear();
+        app.pluginRowListed.clear();
         app.pluginPermissionRows.clear();
         app.pluginWidgetRows.clear();
         app.gallery.rows.clear();
@@ -681,34 +683,24 @@ struct App::SettingsPageBuilder {
         const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
             if(app.pluginRows.size()>=static_cast<size_t>(pluginListLimit))return;
             const bool on=std::find(app.cfg.plugins.begin(),app.cfg.plugins.end(),id)!=app.cfg.plugins.end();
-            std::wstring state=L"無効";
-            bool stopped=false; // By the user, with the button below.
-            bool limited=false; // No longer started again on its own.
-            if(const auto unmet=manifest?pluginUnmetRequirement(*manifest):std::wstring{};!unmet.empty())state+=L": "+unmet;
-            if(on){
-                state=L"起動中";
-                for(const auto& plugin:running){
-                    if(plugin.id!=id)continue;
-                    if(plugin.state==PluginState::running)state=L"実行中";
-                    if(plugin.state==PluginState::idle)state=L"待機中（操作すると起動します）";
-                    stopped=plugin.state==PluginState::failed&&plugin.phase==pluginStoppedPhase;
-                    if(plugin.state==PluginState::failed)
-                        state=stopped?L"停止中（再起動で再開します）":L"停止しました: "+describePluginReason(plugin.error);
-                    if(plugin.state==PluginState::recovering)
-                        state=L"まもなく再開します: "+describePluginReason(plugin.error);
-                    limited=plugin.restartLimited;
-                }
-            }
+            const PluginStatus* status=nullptr;
+            for(const auto& plugin:running)if(plugin.id==id)status=&plugin;
+            const auto state=describePluginRow(on,manifest!=nullptr,
+                manifest?pluginUnmetRequirement(*manifest):std::wstring{},status,
+                std::any_of(app.cfg.pluginWidgets.begin(),app.cfg.pluginWidgets.end(),
+                    [&](const PluginWidgetPlacement& placed){return placed.plugin==id;}));
             card();
             const int number=static_cast<int>(app.pluginRows.size());
             const int editId=pluginEdit+number;
-            toggle(name.c_str(),pluginToggle+number,on,state+L"\n"+id);
+            toggle(name.c_str(),pluginToggle+number,on,state.line+L"\n"+id,setting+pluginStateText+number);
             app.pluginRows.push_back(id);
+            app.pluginRowListed.push_back(manifest!=nullptr);
             const auto* listedPlugin=manifest?publishedPlugin(id):nullptr;
             if(manifest){
                 if(app.galleryAvailable())
                     text(app.pluginSizeLine(id),{},setting+pluginSizeText+number,0,SettingsText::note);
-                text(L"受け取る情報: "+pluginPermissionSummary(manifest->permissions),{},0,0,SettingsText::note);
+                text(L"受け取る情報: "+pluginPermissionSummary(manifest->permissions,
+                    pluginStoppedPermissions(app.cfg.pluginStops,id)),{},0,0,SettingsText::note);
             }
             if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
                 const auto update=pluginGalleryRow(*listedPlugin,&have->second);
@@ -723,16 +715,17 @@ struct App::SettingsPageBuilder {
             if(app.gallery.fetching==id)fetchProgress();
             // Its files are being replaced or removed.
             if(app.packageChanging==id)text(app.packageNote(),{},setting+pluginChangingNote);
-            if(on&&app.plugins){
+            // What runs, and the buttons for it, are of no use where there is nothing to start.
+            if(on&&app.plugins&&!state.gone){
                 std::wstring figures,failures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){
                     figures=describePluginUsage(usage);
                     // Counted since the app started, like the figures; nothing of it is saved.
-                    failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,limited);
+                    failures=describePluginFailures(usage.errors+usage.timeouts,usage.lastFailure,state.limited);
                 }
                 text(figures,{},setting+pluginUsageText+number,52,SettingsText::note);
                 if(!failures.empty())text(failures,{},setting+pluginFailureText+number,0,SettingsText::note);
-                if(stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
+                if(state.stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
                 else{
                     const auto target=label(L"対象のプラグイン");
                     add(Kind::named,{target,action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
@@ -778,7 +771,11 @@ struct App::SettingsPageBuilder {
         if(std::any_of(found.begin(),found.end(),[](const PluginManifestResult& result){return !result.manifest;}))card();
         for(const auto& result:found)
             if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error));
-        if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
+        // Not beside one that is turned on and gone: it is listed above.
+        if(found.empty()&&app.cfg.plugins.empty()){
+            card();
+            text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");
+        }
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
         if(app.galleryOffered()&&!found.empty()&&!published)
             footnote(L"公開の一覧の同じ ID に新しい版があると分かったときは、「更新」を表示します。");

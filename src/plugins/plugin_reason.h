@@ -40,7 +40,8 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
 }
 // The states a widget gives a plugin that is not running. Each fits the narrowest widget.
 inline constexpr std::wstring_view widgetStopped=L"停止しました",widgetRecovering=L"まもなく再開",
-    widgetAct=L"設定で確認"; // For a fault of the folder, which only the user can put right.
+    widgetAct=L"設定で確認", // For a fault of the folder, which only the user can put right.
+    widgetLimited=L"再開の上限"; // Not started again any more on its own: the user can.
 // The few words for why a plugin is not running, where the whole reason does not fit. byUser: stopped with the
 // button in the settings. limited: started again as often as is allowed.
 inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool byUser,bool limited) {
@@ -52,7 +53,7 @@ inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool
     case PluginHold::tooMany:return L"数の超過";
     case PluginHold::none:break;
     }
-    if(limited)return L"再開の上限";
+    if(limited)return widgetLimited;
     switch(code){
     case PluginError::manifest:return L"内容に誤り";
     case PluginError::unsupported:return L"非対応";
@@ -65,29 +66,42 @@ inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool
     }
     return widgetStopped;
 }
-// What a widget says instead of its view while its plugin is not running: the state, the few words and the whole
-// reason on lines of their own.
+// What a widget says instead of its view while its plugin is not running: the state, the few words and then what
+// goes under them, on lines of their own. That is the whole reason. At the restart limit it is what the user can
+// do, with the reason and in fewer words, the longest first and a form feed between them.
 inline std::wstring widgetStopMessage(bool recovering,PluginError code,PluginHold hold,bool byUser,bool limited,
     std::wstring_view reason) {
-    std::wstring message(recovering?widgetRecovering:code==PluginError::manifest?widgetAct:widgetStopped);
+    const bool over=limited&&!recovering&&!byUser&&hold==PluginHold::none;
+    std::wstring message(recovering?widgetRecovering:over?widgetLimited:
+        code==PluginError::manifest?widgetAct:widgetStopped);
     message+=L'\n';
     message+=widgetShortReason(code,hold,byUser,limited);
     message+=L'\n';
-    return message+describePluginReason(reason);
+    auto whole=describePluginReason(reason); // Can hold words of the plugin.
+    std::ranges::replace(whole,L'\f',L' ');
+    if(!over)return message+whole;
+    const std::wstring advice=L"もう自動では再開しません。設定で再起動できます。";
+    return message+advice+L'\n'+whole+L'\f'+advice+L"\f設定で再起動できます\f設定で再起動";
 }
 struct WidgetNotice { std::wstring title,body; };
-// The line at the top of such a widget, its name and state, and what goes under it. Under it goes the whole reason;
-// where that does not fit, the few words; where those do not either, nothing, and the line at the top says them in
-// place of the state, except that one starting again by itself keeps saying so. Never a part of a sentence, as what
-// to do ends it. width and height: the room for the body.
+// The line at the top of such a widget, its name and state, and what goes under it. Under it goes the first of the
+// message's texts that fits; where none does, the few words; where those do not either, nothing, and the line at
+// the top says them in place of the state, except that one starting again by itself keeps saying so. Never a part
+// of a sentence, as what to do ends it. width and height: the room for the body.
 // A message of one line, as while a widget is loading, is shown as it is.
 template<class Wide,class High>
 WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int width,int height,const Wide& wide,
     const High& high) {
     const auto split=message.find(L'\n');
     if(split==message.npos)return {std::wstring(name),std::wstring(message)};
-    const auto next=message.find(L'\n',split+1); // The few words, then the whole reason.
-    std::wstring state(message.substr(0,split)),body(message.substr(next+1));
+    const auto next=message.find(L'\n',split+1); // The few words, then the texts.
+    std::wstring state(message.substr(0,split)),body;
+    for(size_t at=next+1;;){
+        const auto end=message.find(L'\f',at);
+        body=message.substr(at,end==message.npos?end:end-at);
+        if(end==message.npos||high(body)<=height)break;
+        at=end+1;
+    }
     if(high(body)>height){
         const auto brief=message.substr(split+1,next-split-1);
         body=brief!=state&&high(brief)<=height?std::wstring(brief):std::wstring{};

@@ -191,9 +191,11 @@ void App::syncDeskWidgets() {
         for(const auto& placed:cfg.pluginWidgets){
             if(!wanted(placed))continue;
             const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
-            if(!declared)continue;
+            // With no folder left for the plugin, its place says so, as it does when the folder goes while the app
+            // runs; nothing is started for it. A plugin that is there without this widget shows nothing.
+            if(!declared&&!pluginNotFound(*deskPlugins,placed.plugin))continue;
             std::vector<PluginValue> values;
-            if(declared->settings){
+            if(declared&&declared->settings){
                 winrt::Windows::Data::Json::JsonObject stored;
                 if(!winrt::Windows::Data::Json::JsonObject::TryParse(placed.settings,stored))stored={};
                 values=pluginValuesFrom(*declared->settings,stored);
@@ -204,7 +206,9 @@ void App::syncDeskWidgets() {
             auto widget=old!=deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
-            widget->name=declared->name;
+            const auto& name=declared?declared->name:placed.plugin;
+            if(widget->window&&widget->name!=name)SetWindowTextW(widget->window,name.c_str());
+            widget->name=name;
             if(!full){
                 // The saved place and not the one being tried out: a drag asks the plugin for nothing.
                 const auto display=widgetDisplay(placed.monitor,screen.rcWork);

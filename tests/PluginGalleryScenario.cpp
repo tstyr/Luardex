@@ -189,6 +189,13 @@ void paging() {
         pluginSizeLabel(3*1024*1024/2)==L"1.5 MB");
     CHECK(pluginPermissionSummary({})==L"なし");
     CHECK(pluginPermissionSummary({L"events:theme",L"events:media"})==L"テーマの変更、再生中のメディア");
+    // What the user turned off is not told, and the line says so. A stop of what is not asked for says nothing.
+    CHECK(pluginPermissionSummary({L"events:theme",L"events:media"},{L"events:media"})==
+        L"テーマの変更（オフで渡していない: 再生中のメディア）");
+    CHECK(pluginPermissionSummary({L"events:theme",L"events:media"},{L"events:media",L"events:theme"})==
+        L"なし（オフで渡していない: テーマの変更、再生中のメディア）");
+    CHECK(pluginPermissionSummary({L"events:theme"},{L"events:media"})==L"テーマの変更");
+    CHECK(pluginPermissionSummary({},{L"events:media"})==L"なし");
 }
 
 // A list can arrive while the user is in the search box, or has left words in it.

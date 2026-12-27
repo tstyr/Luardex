@@ -108,6 +108,9 @@ static_assert(pluginSampleView<pluginViewInstalled&&pluginChangingNote<galleryOp
     galleryGet+20<=pluginUpdate&&pluginUpdate+pluginListLimit<=pluginSizeText);
 // How often each failed, under what it uses; pluginListLimit rows.
 inline constexpr int pluginFailureText=1140;
+// The line under each switch, which follows the plugin while the page waits to be made again; pluginListLimit rows.
+inline constexpr int pluginStateText=1400;
+static_assert(pluginSizeText+pluginListLimit<=pluginStateText);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
