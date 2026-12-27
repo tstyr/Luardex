@@ -425,7 +425,7 @@ private:
     PluginGalleryState gallery;
     bool galleryAvailable() const; // Not in safe mode or a review run.
     bool galleryOffered() const; // And there is a list to show: without it only the installed plugins.
-    void clearGalleryProgress(); // Takes the lines about a fetch out, without building the page again.
+    void clearPackageLines(); // Takes the rows about a fetch or a change of files out, without a rebuild.
     void requestGalleryList(PluginGalleryFetch::List list);
     void startGalleryList();
     void galleryWorkAnswered();

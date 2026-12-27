@@ -8,18 +8,19 @@ namespace dx {
 bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty()&&!pluginFolder().empty(); }
 // Apart from galleryAvailable(): the sizes of the installed plugins are counted without a list as well.
 bool App::galleryOffered() const { return galleryAvailable()&&pluginGalleryUsable(); }
-// The row with the lines about a fetch is taken out of the page, so that no empty band is left of it.
-void App::clearGalleryProgress() {
+// The rows about a fetch, or about files being replaced or removed, are taken out of the page: nothing stays on
+// after the work, also where a rebuild has to wait, and no empty band is left.
+void App::clearPackageLines() {
     if(!settingsOpen()||page!=pluginsPage||!settingsBody.window)return;
-    const HWND first=GetDlgItem(settingsBody.window,setting+galleryProgress);
-    if(!first)return;
-    for(auto row=settingsRows.begin();row!=settingsRows.end();++row){
-        if(row->controls.empty()||row->controls.front()!=first)continue;
+    bool removed=false;
+    for(auto row=settingsRows.begin();row!=settingsRows.end();){
+        const int id=row->controls.empty()?0:GetDlgCtrlID(row->controls.front())-setting;
+        if(id!=galleryProgress&&id!=pluginChangingNote){++row;continue;}
         for(const HWND control:row->controls)DestroyWindow(control);
-        settingsRows.erase(row);
-        break;
+        row=settingsRows.erase(row);
+        removed=true;
     }
-    layoutSettings();
+    if(removed)layoutSettings();
 }
 
 // Written into the lines that are there, so that nothing moves.

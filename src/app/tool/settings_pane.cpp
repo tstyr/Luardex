@@ -721,7 +721,8 @@ struct App::SettingsPageBuilder {
             }
             // The row of the button that was pressed says what is going on: the page is long.
             if(app.gallery.fetching==id)fetchProgress();
-            if(app.packageChanging==id)text(app.packageNote()); // Its files are being replaced or removed.
+            // Its files are being replaced or removed.
+            if(app.packageChanging==id)text(app.packageNote(),{},setting+pluginChangingNote);
             if(on&&app.plugins){
                 std::wstring figures,failures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){

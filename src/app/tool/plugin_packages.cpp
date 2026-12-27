@@ -73,7 +73,7 @@ void App::packageWorkAnswered() {
     packageChanging.clear();
     const bool got=gallery.fetch.getting();
     const bool wanted=!got||gallery.fetch.getDone();
-    if(got)clearGalleryProgress(); // Not left standing behind the question.
+    clearPackageLines(); // Not left standing behind a question, or on after the work.
     if(answer){
         if(wanted)answer();
         // Given up while it was answering: what it holds is removed away from this thread.
