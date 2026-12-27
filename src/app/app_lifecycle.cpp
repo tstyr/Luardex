@@ -118,6 +118,7 @@ void App::shutdown() {
     if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
     trayApps.stop();
     packageWork.stop();
+    galleryWork.stop();
     hoverTray(nullptr);
     trayTip.surface.reset();
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
@@ -170,6 +171,8 @@ void App::shutdown() {
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
+    // A transfer that waits for the server does not end at once; it touches only its own data and the list.
+    if(!galleryWork.finish(left()))log(L"Plugin list work did not end in time");
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
@@ -382,8 +385,21 @@ bool App::handleInput(const MSG& msg) {
             }
         }
         if(handleWeatherKey(msg)||wallpaperKey(msg)||mixerKey(msg)||listKey(msg)||noticeKey(msg))return true;
+        // Enter in the box that searches or filters the plugins. One that commits composed words is left to the
+        // input method.
+        if(inTool&&msg.wParam==VK_RETURN&&msg.hwnd==pluginFilterEdit&&!composingLauncherText(msg.hwnd)){
+            if(!(msg.lParam&(1LL<<30))){
+                settingsCommand(gallery.shown?galleryQueryApply:pluginFilterApply,BN_CLICKED);
+                // The filter of the installed plugins is a new box after this: the caret goes on at its end.
+                if(!gallery.shown&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
+                    const auto end=GetWindowTextLengthW(pluginFilterEdit);
+                    SendMessageW(pluginFilterEdit,EM_SETSEL,end,end);
+                }
+            }
+            return true;
+        }
         if(msg.wParam==VK_ESCAPE){
-            if(inTool&&msg.hwnd==find&&composingLauncherText(find))return false;
+            if(inTool&&(msg.hwnd==find||msg.hwnd==pluginFilterEdit)&&composingLauncherText(msg.hwnd))return false;
             if(pluginPane.window&&GetParent(msg.hwnd)==pluginPane.window&&composingLauncherText(msg.hwnd))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);
             else if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
@@ -429,8 +445,8 @@ int App::run() {
         if(handleInput(msg))continue;
         if(tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd))){
             const auto previousFocus=toolType==Tool::settings?GetFocus():nullptr;
-            const bool imeEditKey=msg.hwnd==find&&msg.message==WM_KEYDOWN&&
-                (msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN)&&composingLauncherText(find);
+            const bool imeEditKey=msg.message==WM_KEYDOWN&&(msg.hwnd==find||msg.hwnd==pluginFilterEdit)&&
+                (msg.wParam==VK_ESCAPE||msg.wParam==VK_RETURN)&&composingLauncherText(msg.hwnd);
             if(!imeEditKey&&IsDialogMessageW(tool,&msg)){
                 // Dialog processing also dispatches mouse messages. Only reveal newly focused controls.
                 if(toolType==Tool::settings){

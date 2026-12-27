@@ -38,6 +38,7 @@ struct App::SettingsPageBuilder {
     App& app;
     const HWND body=app.settingsBody.window;
     using Kind=SettingsColumns;
+    HWND kept{}; // The search box of the gallery, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
         const std::wstring value(text);
@@ -110,6 +111,11 @@ struct App::SettingsPageBuilder {
     }
 
     HWND edit(const std::wstring& value,int id) {
+        // The kept box stays as it is: only its place in the reading order is made again.
+        if(kept&&id==galleryQueryField){
+            SetWindowPos(kept,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            return kept;
+        }
         return app.child(body,L"EDIT",value.c_str(),setting+id,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     }
 
@@ -541,6 +547,87 @@ struct App::SettingsPageBuilder {
         add(Kind::text,{app.pluginSampleWindow});
     }
 
+    // While a listed plugin is fetched; nothing otherwise. Its own ids: what notePackageWork says later is not
+    // written here.
+    void fetchProgress() {
+        const auto [doing,hint]=pluginGalleryProgress(app.gallery.fetch,app.packageNote());
+        if(doing.empty())return;
+        const auto first=label(doing,SettingsText::body,setting+galleryProgress);
+        add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
+    }
+
+    // The list of published plugins. What it says and in what order comes from plugins/plugin_gallery.
+    void pluginGallery() {
+        auto& view=app.gallery;
+        const bool loading=view.fetch.loading();
+        const auto notice=pluginGalleryNotice(view.list,loading);
+        card();
+        fetchProgress();
+        // Both lines can be written again in place (showGalleryNotice).
+        if(!notice.title.empty()){
+            std::vector<HWND> lines{label(notice.title,SettingsText::body,setting+galleryStatus)};
+            if(!notice.next.empty())lines.push_back(label(notice.next,SettingsText::note,setting+galleryStatusHint));
+            add(Kind::text,std::move(lines));
+        }
+        if(notice.folder)command(L"ログと設定の保存先",L"フォルダーを開く",29);
+        const auto* published=view.list&&view.list->index?&*view.list->index:nullptr;
+        if(!loading&&(notice.reload||published))command(L"プラグインの一覧",L"再読み込み",galleryReload);
+        if(view.list&&(view.list->unavailable||view.list->failure==RegistryFailure::notPrepared))
+            command(L"パッケージから追加",L"導入済みを開く",galleryToInstalled);
+        if(!published||published->plugins.empty())return;
+        card();
+        const auto field=app.pluginFilterEdit=edit(view.query,galleryQueryField);
+        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前、作者、タグの一部"));
+        if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+        nameControl(field,L"公開プラグインを検索");
+        add(Kind::field,{field,action(L"検索",galleryQueryApply)});
+        const auto category=view.category.empty()?std::wstring(L"すべて"):pluginCategoryLabel(view.category);
+        choice(L"分類",category,galleryCategoryChoice);
+        const auto shown=pluginGalleryPage(*published,view.query,view.category,view.page,app.installedPlugins());
+        view.page=shown.page;
+        const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
+        bool newerApp=false; // One of the rows needs a newer Luardex.
+        if(!shown.total){
+            card();
+            text(L"一致するプラグインはありません。",L"検索の語を短くするか、分類を変えてください。");
+            command(L"検索と分類",L"条件を消す",galleryClear);
+        }
+        for(const auto& each:shown.rows){
+            const auto& plugin=*each.plugin;
+            const int number=static_cast<int>(view.rows.size());
+            const bool open=view.detail==plugin.id;
+            card();
+            std::vector<HWND> line{label(plugin.name+L" "+
+                (each.version?each.version->version:plugin.versions.front().version))};
+            if(free&&(each.action==PluginGalleryAction::install||each.action==PluginGalleryAction::update))
+                line.push_back(commandButton(each.action==PluginGalleryAction::update?L"更新":L"導入",
+                    galleryGet+number));
+            line.push_back(commandButton(open?L"閉じる":L"詳しく",galleryOpen+number));
+            add(Kind::named,std::move(line));
+            std::wstring under=plugin.author+L" ・ "+pluginCategoryLabel(plugin.category);
+            if(!each.state.empty())under+=L"\n"+each.state;
+            text(plugin.summary,under);
+            view.rows.push_back(plugin.id);
+            newerApp|=each.action==PluginGalleryAction::appUpdate;
+            if(open)for(const auto& [name,what]:pluginGalleryDetail(each))text(name,what);
+        }
+        if(shown.pages>1){
+            card();
+            value(L"ページ",std::to_wstring(shown.page+1)+L" / "+std::to_wstring(shown.pages));
+            std::vector<HWND> turn;
+            if(shown.page)turn.push_back(action(L"前のページ",galleryPrevious));
+            if(shown.page+1<shown.pages)turn.push_back(action(L"次のページ",galleryNext));
+            add(Kind::buttons,std::move(turn));
+        }
+        if(newerApp){
+            card();
+            command(L"本体の更新",L"確認する",galleryUpdates);
+        }
+        for(const auto& skipped:published->skipped)
+            footnote(L"読めない項目を "+std::to_wstring(skipped.count)+L" 件除いています: "+skipped.reason);
+        footnote(L"一覧に載っていることは、安全の保証ではありません。取得しただけでは導入も有効化もしません。");
+    }
+
     void plugins() {
         group(L"プラグイン");
         text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
@@ -548,12 +635,32 @@ struct App::SettingsPageBuilder {
         app.pluginRows.clear();
         app.pluginPermissionRows.clear();
         app.pluginWidgetRows.clear();
+        app.gallery.rows.clear();
         if(app.safe){
             text(L"セーフモードではプラグインを起動しません。");
             return;
         }
+        if(app.galleryAvailable()){
+            // Without a list to show there is only the installed page.
+            if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,!app.gallery.shown),
+                selected(L"ギャラリー",pluginViewGallery,app.gallery.shown)});
+            // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
+            if(const auto wanted=app.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
+                app.requestGalleryList(wanted);
+            if(app.gallery.shown){
+                pluginGallery();
+                return;
+            }
+        }
+        const auto* published=app.gallery.list&&app.gallery.list->index?&*app.gallery.list->index:nullptr;
+        const auto publishedPlugin=[&](const std::wstring& id)->const RegistryPlugin* {
+            if(published)for(const auto& plugin:published->plugins)if(plugin.id==id)return &plugin;
+            return nullptr;
+        };
+        const bool free=!app.gallery.fetch.busy()&&!app.gallery.fetch.getting();
         const auto folder=pluginFolder();
         const auto found=folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
+        const auto listed=app.installedPlugins(found);
         const auto running=app.plugins?app.plugins->status():std::vector<PluginStatus>{};
         const auto installed=[&](const std::wstring& id){
             return std::any_of(found.begin(),found.end(),
@@ -563,9 +670,11 @@ struct App::SettingsPageBuilder {
             return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
         };
         if(!found.empty()||!app.pluginFilter.empty()){
-            const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
+            const auto field=app.pluginFilterEdit=
+                edit(app.pluginFilterDraft.value_or(app.pluginFilter),pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
             if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+            nameControl(field,L"導入済みのプラグインを絞り込む");
             add(Kind::field,{field,action(L"絞り込む",pluginFilterApply)});
         }
         // Each plugin has a card of its own, with everything that concerns it.
@@ -595,6 +704,25 @@ struct App::SettingsPageBuilder {
             const int editId=pluginEdit+number;
             toggle(name.c_str(),pluginToggle+number,on,state+L"\n"+id);
             app.pluginRows.push_back(id);
+            const auto* listedPlugin=manifest?publishedPlugin(id):nullptr;
+            if(manifest){
+                if(app.galleryAvailable())
+                    text(app.pluginSizeLine(id),{},setting+pluginSizeText+number,0,SettingsText::note);
+                text(L"受け取る情報: "+pluginPermissionSummary(manifest->permissions),{},0,0,SettingsText::note);
+            }
+            if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
+                const auto update=pluginGalleryRow(*listedPlugin,&have->second);
+                if(update.action==PluginGalleryAction::update&&free&&app.packageChanging!=id){
+                    text(update.state,{},0,0,SettingsText::note);
+                    const auto what=label(name); // Read out as "name, 更新".
+                    add(Kind::named,{what,commandButton(L"更新",pluginUpdate+number)});
+                }else if(update.action==PluginGalleryAction::appUpdate||update.version)
+                    text(update.state,{},0,0,SettingsText::note);
+            }
+            // The row of the button that was pressed says what is going on: the page is long.
+            if(app.gallery.fetching==id)fetchProgress();
+            // Its files are being replaced or removed.
+            if(app.packageChanging==id)text(app.packageNote(),{},setting+pluginChangingNote);
             if(on&&app.plugins){
                 std::wstring figures,failures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){
@@ -617,11 +745,21 @@ struct App::SettingsPageBuilder {
                 if(app.pluginEditId==id&&app.pluginEditWidget.empty())pluginSettings(*manifest);
                 else command(name.c_str(),L"個別設定",editId);
             }
-            if(manifest&&(!manifest->permissions.empty()||!manifest->preview.empty())){
+            if(manifest&&(!manifest->permissions.empty()||!manifest->preview.empty()||listedPlugin)){
                 const bool open=app.pluginDetailId==id;
-                command(manifest->preview.empty()?L"受け取る情報":manifest->permissions.empty()?L"見本":L"受け取る情報と見本",
+                const bool preview=!manifest->preview.empty(),asks=!manifest->permissions.empty();
+                command(preview&&asks?L"受け取る情報と見本":preview?L"見本":asks?L"受け取る情報":L"公開の一覧の説明",
                     open?L"閉じる":L"詳しく",pluginDetailOpen+number);
-                if(open)pluginDetail(id,*manifest);
+                if(open){
+                    if(listedPlugin){
+                        // The list's words for this id, which need not be those of what is installed.
+                        text(L"公開の一覧の説明",listedPlugin->description);
+                        text(L"公開の一覧の作者",listedPlugin->author);
+                        text(L"公開の一覧にある、同じ ID の項目の内容です。導入したものと同じとは限りません。",{},0,0,
+                            SettingsText::note);
+                    }
+                    pluginDetail(id,*manifest);
+                }
             }
             if(on&&manifest)for(const auto& widget:manifest->widgets)pluginWidget(id,widget);
             // One that is on has to be turned off first: its files are in use.
@@ -642,6 +780,8 @@ struct App::SettingsPageBuilder {
             if(!result.manifest)text(result.folder.filename().wstring(),describePluginReason(result.error));
         if(found.empty()){card();text(L"まだありません。パッケージから追加するか、1 つのプラグインを 1 つのフォルダーにして置いてください。");}
         else if(none&&!app.pluginFilter.empty()){card();text(L"一致するプラグインはありません。");}
+        if(app.galleryOffered()&&!found.empty()&&!published)
+            footnote(L"公開の一覧の同じ ID に新しい版があると分かったときは、「更新」を表示します。");
         group(L"追加と削除");
         const auto note=label(app.packageNote(),SettingsText::body,setting+pluginAddNote);
         add(Kind::command,{note,commandButton(L"追加",pluginAdd)});
@@ -675,6 +815,8 @@ void App::buildSettings() {
         pluginEditId.clear();
         pluginDetailId.clear();
         pluginFilter.clear();
+        pluginFilterDraft.reset();
+        leaveGallery();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();
     pluginPageStale=false;
@@ -707,6 +849,39 @@ void App::buildSettings() {
     case debugPage:builder.debug();break;
     }
     layoutSettings();
+}
+
+// The gallery made again around its search box, which is not touched: a list can arrive while words are typed or
+// composed in it, and the user may have left the box without searching.
+void App::rebuildPluginPage() {
+    const HWND box=gallery.shown&&page==pluginsPage&&settingsBody.window?
+        GetDlgItem(settingsBody.window,setting+galleryQueryField):nullptr;
+    if(!box||toolType!=Tool::settings||toolClosing){buildTool();return;}
+    closeSettingChoices(true);
+    const HWND focused=GetFocus();
+    const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
+    settingsBuilding=IsWindowVisible(tool);
+    for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
+        const HWND next=GetWindow(child,GW_HWNDNEXT);
+        if(child!=box)DestroyWindow(child);
+        child=next;
+    }
+    settingsBody.motion={};
+    settingsRows.clear();pluginFilterEdit=nullptr;
+    pluginPageStale=false;
+    SettingsPageBuilder builder{*this};
+    builder.kept=box;
+    builder.plugins();
+    if(pluginFilterEdit!=box)DestroyWindow(box); // The list is gone, and its box with it.
+    layoutSettings();
+    settingsBuilding=false;
+    RedrawWindow(settingsBody.window,nullptr,nullptr,
+        RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    if(!focusId||(focused==box&&pluginFilterEdit==box))return;
+    if(const auto control=GetDlgItem(settingsBody.window,focusId)){
+        SetFocus(control);
+        ensureSettingVisible(control);
+    }else SetFocus(tool); // As after a rebuild of the window; the caller may choose a neighbour.
 }
 
 void App::layoutSettings() {

@@ -897,6 +897,17 @@ void downloads(const fs::path& root, const Keys& keys) {
     CHECK(profile.server.requests.empty());
 }
 
+// Without a key that can sign a list there is nothing the application could show.
+void usableKeys(const Keys& keys) {
+    CHECK(pluginRegistryHasKey(keys.trusted));
+    CHECK(!pluginRegistryHasKey(std::span<const update::PublicKey>{}));
+    auto retired = keys.trusted;
+    for (auto& key : retired) key.x = {}, key.y = {};
+    CHECK(!pluginRegistryHasKey(retired));
+    retired.push_back(keys.trusted.back());
+    CHECK(pluginRegistryHasKey(retired));
+}
+
 // The package that arrives is compared with the listing again once it is opened.
 void openedPackage(const fs::path& root, const Keys& keys) {
     Profile profile(root, "package", keys);
@@ -918,7 +929,19 @@ void openedPackage(const fs::path& root, const Keys& keys) {
     if (!package) return;
     RegistryPlugin plugin;
     plugin.id = L"io.github.example.one";
+    plugin.name = L"One";
     CHECK(registryPackageMismatch(*package, plugin, version).empty());
+    auto renamed = plugin;
+    renamed.name = L"Another";
+    CHECK(!registryPackageMismatch(*package, renamed, version).empty());
+    auto spoofed = *package; // The list takes no mark that reorders text; a manifest is not held to that.
+    spoofed.manifest.name = L"On\x202e" L"e";
+    CHECK(!registryPackageMismatch(spoofed, plugin, version).empty());
+    auto acting = *package;
+    acting.manifest.quickActions.push_back({L"run", L"Run \x202e" L"cod.exe"});
+    CHECK(!registryPackageMismatch(acting, plugin, version).empty());
+    acting.manifest.quickActions.back().label = L"実行";
+    CHECK(registryPackageMismatch(acting, plugin, version).empty());
     auto wrong = plugin;
     wrong.id = L"io.github.example.two";
     CHECK(!registryPackageMismatch(*package, wrong, version).empty());
@@ -1493,6 +1516,7 @@ int wmain(int argc, wchar_t** argv) {
     joinedNames(root, keys);
     keptCopy(root, keys);
     downloads(root, keys);
+    usableKeys(keys);
     openedPackage(root, keys);
     reasons(root, keys);
     timeLimits(root, keys);

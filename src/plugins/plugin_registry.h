@@ -81,6 +81,8 @@ struct RegistryLoad {
     std::wstring error; // In Japanese. It can come with a kept index.
     RegistryFailure failure{};
 };
+// Whether any list can be used: there is a key that was not retired.
+bool pluginRegistryHasKey(std::span<const update::PublicKey> keys=pluginRegistryKeys());
 // The kept copy, checked again. No network.
 RegistryLoad loadPluginRegistry(const RegistryEnvironment& environment);
 // Asks the server, and keeps what verifies. When nothing comes from it, the kept copy is given with the reason,
@@ -125,6 +127,7 @@ RegistryPackage getRegistryPackage(const RegistryEnvironment& environment,std::w
 // What a gallery calls, each only when the user asks. The keys, addresses and hosts are the ones compiled in,
 // and nothing from outside can change them. They block. While no key is compiled in they ask for nothing.
 RegistryLoad fetchPluginList(const fs::path& data,std::stop_token stop={});
+RegistryLoad keptPluginList(const fs::path& data); // loadPluginRegistry with the same: no network.
 RegistryPackage fetchListedPlugin(const fs::path& data,std::wstring_view id,std::wstring_view version,
     const fs::path& plugins,std::stop_token stop={});
 
