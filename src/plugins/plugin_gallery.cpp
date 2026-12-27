@@ -205,13 +205,13 @@ std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const Plug
     return lines;
 }
 
-PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit) {
+PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit,std::stop_token stop) {
     PluginFolderSize size;
     std::error_code error;
     size_t seen=0;
     // Without follow_directory_symlink a link to a folder is not entered.
     for(fs::recursive_directory_iterator at(folder,error),end;!error&&at!=end;at.increment(error)){
-        if(++seen>limit){size.more=true;break;}
+        if(stop.stop_requested()||++seen>limit){size.more=true;break;}
         std::error_code unread;
         if(at->is_symlink(unread)||!at->is_regular_file(unread))continue;
         const auto bytes=at->file_size(unread);
@@ -221,11 +221,14 @@ PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit) {
     return size;
 }
 
-std::map<std::wstring,PluginFolderSize> pluginInstalledSizes(const fs::path& plugins) {
+std::map<std::wstring,PluginFolderSize> pluginInstalledSizes(const fs::path& plugins,std::stop_token stop) {
     std::map<std::wstring,PluginFolderSize> sizes;
-    if(plugins.empty())return sizes;
-    for(const auto& found:discoverPlugins(plugins))
-        if(found.manifest)sizes[found.manifest->id]=pluginFolderSize(found.folder);
+    if(plugins.empty()||stop.stop_requested())return sizes;
+    for(const auto& found:discoverPlugins(plugins,stop)){
+        if(stop.stop_requested())return {};
+        if(found.manifest)sizes[found.manifest->id]=pluginFolderSize(found.folder,pluginSizeEntries,stop);
+    }
+    if(stop.stop_requested())return {};
     return sizes;
 }
 
