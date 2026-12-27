@@ -1658,7 +1658,9 @@ LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_
         const auto paint=[&](HDC output){
             const auto face=app.settingsInset(hwnd==app.find?app.settingsPanel():c.card);
             ui::fill(output,area,face);
-            if(composingLauncherText(hwnd))return;
+            // Only its own composition. The boxes share one input context, so a box without the keyboard would
+            // take what is composed in another for its own, and be left without its cue.
+            if((GetPropW(hwnd,launcherImeActive)||GetFocus()==hwnd)&&composingLauncherText(hwnd))return;
             area.left+=LOWORD(SendMessageW(hwnd,EM_GETMARGINS,0,0))+app.p(2); // The caret stands before it.
             surfaceText(output,cue.data(),area,app.font,ui::readable(c.quiet,c.text,face));
         };
