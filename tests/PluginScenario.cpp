@@ -2576,7 +2576,8 @@ void checkState(const fs::path& program,const fs::path& root) {
     PluginManager manager(plugins,[]{},quick(),{},profile);
     const auto refused=[&](std::wstring_view id){
         for(const auto& status:manager.status())
-            if(status.id==id)return status.state==PluginState::failed&&status.code==PluginError::manifest&&!status.pid;
+            if(status.id==id)return status.state==PluginState::failed&&status.code==PluginError::manifest&&
+                status.hold==PluginHold::approval&&!status.pid;
         return false;
     };
     manager.setTheme({true,false,RGB(1,2,3)});
@@ -2614,6 +2615,17 @@ void checkState(const fs::path& program,const fs::path& root) {
     require(approve(*minimal.manifest),"changed program approved");
     manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
     require(eventually([&]{return shows(manager,L"test.state.minimal",L"none none");}),"approved program runs again");
+
+    // Why one was not started is told apart where the code is the same or says too little.
+    std::vector<std::wstring> absent;
+    for(size_t i=0;i<=pluginMaxRunning;++i)absent.push_back(L"test.state.absent"+std::to_wstring(i));
+    manager.setEnabled(absent);
+    require(eventually([&]{
+        const auto all=manager.status();
+        return all.size()==absent.size()&&std::all_of(all.begin(),all.end()-1,[](const PluginStatus& status){
+            return status.state==PluginState::failed&&status.hold==PluginHold::missing;
+        })&&all.back().state==PluginState::failed&&all.back().hold==PluginHold::tooMany;
+    }),"a plugin that is not there, and one too many");
 }
 
 

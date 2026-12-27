@@ -483,7 +483,7 @@ void checkApproval(const Setup& setup) {
     const auto starts = host.usage(id).starts;
     host.pass(10000);
     require(eventually([&] { return host.status(id).state == PluginState::failed; }) &&
-        host.status(id).code == PluginError::manifest && !host.status(id).pid &&
+        host.status(id).code == PluginError::manifest && host.status(id).hold == PluginHold::approval && !host.status(id).pid &&
         host.status(id).error.find(L"再承認") != std::wstring::npos && host.usage(id).starts == starts,
         "a changed program was started again");
     host.pass(pluginRestartWindowMs);

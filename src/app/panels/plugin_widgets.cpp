@@ -357,9 +357,9 @@ void App::updateDeskWidgets() {
             if(each.id!=widget->plugin)continue;
             // A new process has not been sent the inputs the old one was.
             if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
-            const bool manifest=each.code==PluginError::manifest;
-            if(each.state==PluginState::failed)failed=widgetStopMessage(false,manifest,each.error);
-            if(each.state==PluginState::recovering)failed=widgetStopMessage(true,manifest,each.error);
+            const bool recovering=each.state==PluginState::recovering;
+            if(recovering||each.state==PluginState::failed)failed=widgetStopMessage(recovering,each.code,each.hold,
+                each.phase==pluginStoppedPhase,each.restartLimited,each.error);
             for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
         bool changed=false;

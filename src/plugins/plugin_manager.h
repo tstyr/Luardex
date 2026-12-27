@@ -73,6 +73,7 @@ struct PluginStatus {
     ULONGLONG restartAt{};
     DWORD restartDelayMs{};
     bool restartLimited{}; // Failed for good: it was started again as often as one window allows.
+    PluginHold hold{};     // Why it was not started, where code does not tell it.
     bool operator==(const PluginStatus&) const=default;
 };
 

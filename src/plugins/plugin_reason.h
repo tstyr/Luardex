@@ -41,11 +41,39 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
 // What a widget says of a plugin that is not running. Each fits the narrowest widget.
 inline constexpr std::wstring_view widgetStopped=L"停止しました",widgetRecovering=L"まもなく再開",
     widgetAct=L"設定で確認"; // For what only the user can put right, or where the reason does not fit.
-// What a widget says instead of its view while its plugin is not running: the state and the reason on lines of
-// their own.
-inline std::wstring widgetStopMessage(bool recovering,bool manifest,std::wstring_view reason) {
-    std::wstring message(recovering?widgetRecovering:manifest?widgetAct:widgetStopped);
-    return message+L'\n'+describePluginReason(reason);
+// The few words for why a plugin is not running, where the whole reason does not fit. byUser: stopped with the
+// button in the settings. limited: started again as often as is allowed.
+inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool byUser,bool limited) {
+    if(byUser)return L"停止中";
+    switch(hold){
+    case PluginHold::approval:return L"再承認が必要";
+    case PluginHold::missing:return L"見つかりません"; // The folder, or a plugin.json that can be read.
+    case PluginHold::changed:return L"内容が変更";
+    case PluginHold::tooMany:return L"数の超過";
+    case PluginHold::none:break;
+    }
+    if(limited)return L"再開の上限";
+    switch(code){
+    case PluginError::manifest:return L"内容に誤り";
+    case PluginError::unsupported:return L"非対応";
+    case PluginError::launch:return L"起動失敗";
+    case PluginError::rpc: case PluginError::protocol:return L"応答が不正";
+    case PluginError::timeout:return L"応答なし";
+    case PluginError::exited:return L"異常終了";
+    case PluginError::capacity:return L"送りすぎ";
+    case PluginError::none:break;
+    }
+    return widgetStopped;
+}
+// What a widget says instead of its view while its plugin is not running: the state, the few words and the whole
+// reason on lines of their own.
+inline std::wstring widgetStopMessage(bool recovering,PluginError code,PluginHold hold,bool byUser,bool limited,
+    std::wstring_view reason) {
+    std::wstring message(recovering?widgetRecovering:code==PluginError::manifest?widgetAct:widgetStopped);
+    message+=L'\n';
+    message+=widgetShortReason(code,hold,byUser,limited);
+    message+=L'\n';
+    return message+describePluginReason(reason);
 }
 struct WidgetNotice { std::wstring title,body; };
 // The line at the top of such a widget, its name and state, and what goes under it: the whole reason, a few words
@@ -57,7 +85,8 @@ WidgetNotice widgetNotice(std::wstring_view name,std::wstring_view message,int w
     const High& high) {
     const auto split=message.find(L'\n');
     if(split==message.npos)return {std::wstring(name),std::wstring(message)};
-    std::wstring state(message.substr(0,split)),body(message.substr(split+1));
+    const auto next=message.find(L'\n',split+1); // The few words, then the whole reason.
+    std::wstring state(message.substr(0,split)),body(message.substr(next+1));
     if(high(body)>height){
         body=state!=widgetRecovering&&state!=widgetAct&&high(widgetAct)<=height?std::wstring(widgetAct):std::wstring{};
         if(body.empty()&&state==widgetStopped)state=widgetAct; // The line at the top says what to do.

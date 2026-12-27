@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <set>
 #include <string>
 
 using namespace dx;
@@ -811,45 +812,83 @@ void checkWidgetNotice() {
         for (const wchar_t c : text) width += c >= 0x2000 ? japanese : other;
         return width;
     };
-    const std::wstring name = L"付箋メモ", act{widgetAct};
+    const auto wide = [&](std::wstring_view text) { return across(text, 12, 7); };
+    const int narrowest = widgetPartsRoom(120, 48).width;
+    // Whatever a plugin stopped for has a few words of its own that fit the narrowest widget.
+    for (int code = 0; code <= static_cast<int>(PluginError::capacity); ++code)
+        for (const auto hold : {PluginHold::none, PluginHold::approval, PluginHold::missing, PluginHold::changed,
+                 PluginHold::tooMany})
+            for (int flags = 0; flags < 4; ++flags) {
+                const auto brief = widgetShortReason(static_cast<PluginError>(code), hold, flags & 1, flags & 2);
+                require(!brief.empty() && brief != widgetAct && wide(brief) <= narrowest,
+                    "the few words for error " + std::to_string(code));
+            }
+
+    const std::wstring name = L"付箋メモ";
     struct Stop {
-        bool recovering, manifest;
-        const wchar_t* reason;
+        bool recovering;
+        PluginError code;
+        PluginHold hold;
+        bool byUser, limited;
+        const wchar_t *reason, *brief;
     };
-    const Stop stops[]{{false, true, L"再承認が必要です。オフにしてからオンにしてください。"},
-        {false, true, L"the manifest changed; verify the plugin and enable it again"},
-        {false, true, L"the plugin was not found in the plugins folder"}, {false, false, L"the plugin exited"},
-        {false, false, L"an error of the author's own that goes on for a good while, as some of them do"},
-        {true, false, L"the plugin did not answer in time"}};
+    using enum PluginError;
+    const Stop stops[]{
+        {false, manifest, PluginHold::approval, false, false, L"再承認が必要です。オフにしてからオンにしてください。",
+            L"再承認が必要"},
+        {false, manifest, PluginHold::changed, false, false,
+            L"the manifest changed; verify the plugin and enable it again", L"内容が変更"},
+        {false, manifest, PluginHold::missing, false, false, L"the plugin was not found in the plugins folder",
+            L"見つかりません"},
+        {false, capacity, PluginHold::tooMany, false, false, L"too many plugins are turned on", L"数の超過"},
+        {false, capacity, PluginHold::none, false, false, L"the plugin exceeded its input queue budget", L"送りすぎ"},
+        {false, none, PluginHold::none, true, false, L"停止中です。「再起動」で再開します。", L"停止中"},
+        {false, exited, PluginHold::none, false, false, L"the plugin exited", L"異常終了"},
+        {false, exited, PluginHold::none, false, true, L"the plugin exited", L"再開の上限"},
+        {false, timeout, PluginHold::none, false, false, L"the plugin did not answer in time", L"応答なし"},
+        {false, protocol, PluginHold::none, false, false,
+            L"an error of the author's own that goes on for a good while, as some of them do", L"応答が不正"},
+        {false, launch, PluginHold::none, false, false, L"the plugin could not be started (5)", L"起動失敗"},
+        {false, unsupported, PluginHold::none, false, false, L"this app has nowhere to show the plugin", L"非対応"},
+        {true, timeout, PluginHold::none, false, false, L"the plugin did not answer in time", L"応答なし"}};
+    std::set<std::wstring> smallest;
     for (const auto& stop : stops) {
-        const auto message = widgetStopMessage(stop.recovering, stop.manifest, stop.reason);
+        const std::wstring brief = stop.brief;
+        require(widgetShortReason(stop.code, stop.hold, stop.byUser, stop.limited) == brief,
+            "the few words: " + winrt::to_string(brief));
+        const auto message =
+            widgetStopMessage(stop.recovering, stop.code, stop.hold, stop.byUser, stop.limited, stop.reason);
         const std::wstring state = message.substr(0, message.find(L'\n'));
-        const std::wstring whole = message.substr(message.find(L'\n') + 1);
+        const std::wstring whole = describePluginReason(stop.reason);
         for (int w = 120; w <= 480; ++w)
             for (int h = 48; h <= 480; ++h) {
                 const int width = widgetPartsRoom(w, h).width, height = std::max(0, widgetPartsRoom(w, h).height - 24);
-                const auto wide = [&](std::wstring_view text) { return across(text, 12, 7); };
                 const auto high = [&](std::wstring_view text) {
                     return 21 * ((across(text, 14, 8) + width - 1) / width);
                 };
                 const auto notice = widgetNotice(name, message, width, height, wide, high);
-                const auto at = " at " + std::to_string(w) + "x" + std::to_string(h) + ": " + winrt::to_string(state);
+                const auto check = [&](bool ok, const char* what) {
+                    if (ok) return; // The words are put together only for a failure: this runs a million times.
+                    require(false, std::string(what) + " at " + std::to_string(w) + "x" + std::to_string(h) + ": " +
+                        winrt::to_string(brief));
+                };
                 // The state is in the line at the top, and is not the part of it that is cut off.
                 const bool named = notice.title.starts_with(name + L" · ");
                 const std::wstring said = named ? notice.title.substr(name.size() + 3)
                                                 : notice.title.substr(0, notice.title.find(L" · "));
-                require(said == state || said == act, "the state in the title" + at);
-                require(named ? wide(notice.title) <= width : wide(said) <= width, "the state in sight" + at);
+                check(said == state || said == brief, "the state in the title");
+                check(named ? wide(notice.title) <= width : wide(said) <= width, "the state in sight");
                 // Under it a whole text or nothing: a sentence cut short loses what to do, which ends it.
-                require(notice.body.empty() || notice.body == whole || notice.body == act, "a whole text" + at);
-                require(notice.body.empty() || high(notice.body) <= height, "a text that fits" + at);
-                // Unless the plugin comes back by itself, what to do is there: in so many words, or in the reason.
-                require(stop.recovering || said == act || notice.body == act || notice.body == whole,
-                    "what to do" + at);
-                // The whole reason wherever it fits.
-                require(high(whole) > height || notice.body == whole, "the reason where there is room" + at);
+                check(notice.body.empty() || notice.body == whole || notice.body == brief, "a whole text");
+                check(notice.body.empty() || high(notice.body) <= height, "a text that fits");
+                // Why it stopped is told at every size, unless it is about to start again by itself.
+                check(stop.recovering || said == brief || notice.body == brief || notice.body == whole, "why it stopped");
+                check(!stop.recovering || said == widgetRecovering, "that it starts again");
+                check(high(whole) > height || notice.body == whole, "the reason where there is room");
+                if (w == 120 && h == 48 && !stop.recovering) smallest.insert(notice.title);
             }
     }
+    require(smallest.size() == std::size(stops) - 1, "each stop reads differently in the smallest widget");
     const auto loading = widgetNotice(name, L"読み込み中…", 212, 60, [](std::wstring_view) { return 0; },
         [](std::wstring_view) { return 21; });
     require(loading.title == name && loading.body == L"読み込み中…", "a widget that is loading as before");
