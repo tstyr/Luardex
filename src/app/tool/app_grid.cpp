@@ -693,7 +693,7 @@ void App::revealGridHeading(int kind) {
 void App::toggleGridSection(int kind) {
     if(toolClosing||kind<0||kind>=launcher::sectionKinds)return;
     cfg.launcherCollapsed^=1<<kind;
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+    settingsChanged();
     stopGridScroll();
     beginGridFade();
     filterGrid();
@@ -1017,7 +1017,7 @@ void App::launcherCommand(int id) {
     }
     if(id==gridModeId){
         cfg.launcherList=!cfg.launcherList;
-        dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         beginGridFade();
         gridOffset=0;filterGrid();return;
     }

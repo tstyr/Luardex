@@ -122,8 +122,7 @@ bool App::contextLauncher(HWND button,POINT position) {
         }
     }
     if(command==2||command==3||command==5||command==6){
-        dirtyConfig=true;
-        SetTimer(bar,saveTimer,350,nullptr);
+        settingsChanged();
         if(command!=3)beginGridFade();
         fillResults();
     }

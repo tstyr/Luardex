@@ -124,6 +124,7 @@ void App::timer(UINT_PTR id) {
     case controlTipTimer:showControlTip();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
+        settingsSave.tick(bar,cfg);
         updateImeIndicator();
         refreshOverview();
         followVolume();
@@ -236,19 +237,7 @@ void App::timer(UINT_PTR id) {
     case updateTimer:pollUpdater();break;
     case updateStartTimer:KillTimer(bar,updateStartTimer);checkForUpdatesQuietly();break;
     case updateNoticeTimer:removeUpdateNotice();break;
-    case saveTimer:
-        KillTimer(bar,saveTimer);
-        if(!safe&&!exercise&&reviewAssets.empty()){
-            if(cfg.save(settingsUnread)){dirtyConfig=false;saveFailures=0;}
-            else{
-                log(L"Settings save failed");
-                // Another program, such as a backup or a virus scanner, may hold the file for a moment.
-                dirtyConfig=true;
-                if(++saveFailures<=3)SetTimer(bar,saveTimer,2000u*saveFailures,nullptr);
-                else saveFailures=0; // The next change, or the end of the program, tries again.
-            }
-        }
-        break;
+    case saveTimer:settingsSave.timer(bar,cfg);break;
     case frameTimer:
         if(wallpaper){
             wallpaper->render();
@@ -528,7 +517,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
                 if(id==launcherWidthSetting)cfg.launcherWidth=value;
                 if(id==launcherHeightSetting)cfg.launcherHeight=value;
                 if(id==launcherSpeedSetting)cfg.launcherSpeed=value;
-                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+                settingsChanged();
             }
             return 0;
         }
@@ -540,7 +529,7 @@ std::optional<LRESULT> App::handleHorizontalScroll(HWND hwnd, WPARAM w, LPARAM l
                 if(id==60)cfg.corner=value;
                 if(id==61)cfg.spacing=value;
                 if(id==62)cfg.surfaceOpacity=value;
-                dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);
+                settingsChanged();
                 // layoutBar() and layoutDropdown() skip the backing when the geometry is unchanged,
                 // as for an opacity or corner change.
                 measureBar();layoutBar();syncSurface(bar);layoutDropdown();syncSurface(dropdown);layoutDock();
@@ -996,7 +985,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd!=bar)return 0;
         sessionEnding=w!=0; // Still true once Windows ends the session: nothing is hidden any more.
         if(w){
-            saveDirtyConfig(); // The process ends without shutdown().
+            settingsSave.flush(bar,cfg); // The process ends without shutdown().
             // History is erased and saved on its own thread, which Windows does not wait for.
             if(services&&!services->waitForHistory(std::chrono::milliseconds(1500)))
                 log(L"Notification history was not written or erased before the session ended");

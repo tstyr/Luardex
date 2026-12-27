@@ -4,6 +4,7 @@
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/lifetime.h"
+#include "app/settings_save.h"
 #include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
@@ -218,7 +219,7 @@ public:
     std::wstring healthToken;
     StartPriority* startPriority{}; // Of wWinMain, which outlives this: raised until startedDue.
     bool settingsDamaged{};
-    Config::Unread settingsUnread; // From the start; see Config::save().
+    SettingsSave settingsSave;
     std::wstring testVideo,gameRule,testCity,initialRoute,reviewAssets;
     int run();
     static LRESULT CALLBACK callback(HWND window,UINT msg,WPARAM w,LPARAM l);
@@ -836,7 +837,6 @@ private:
     int hideFailures{},videoRetries{};
     VideoLosses videoLosses;
     void videoClosed();
-    int saveFailures{}; // Of the settings, since the last success. Bounds the retries.
     bool sessionEnding{};
     // The virtual screen. The desktop windows move with it even when the primary monitor does not change.
     RECT desktopArea{};
@@ -1142,7 +1142,7 @@ private:
     ULONGLONG started{ticks()},dismissAfter{},noticeUntil{};
     bool registered{},shellHidden{},sessionRehide{},temporaryTray{},guard{},barGlass{},dropdownGlass{},dockGlass{},opaque{},contrast{},full{},locked{},screenOff{},sleeping{};
     PowerSaving powerSaving; // The battery saver or the energy saver of Windows.
-    bool dirtyConfig{},history{},exiting{},searchIndexStarted{};
+    bool history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
     HANDLE updater{};
@@ -1238,7 +1238,7 @@ private:
     void init();
     void endStartPriority();
     void shutdown();
-    void saveDirtyConfig();
+    void settingsChanged();
     void display();
     void material();
     void reserve();

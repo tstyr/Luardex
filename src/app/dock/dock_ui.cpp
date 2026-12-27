@@ -389,7 +389,7 @@ void App::contextDock(int at) {
     if(choice==3&&IsWindow(item.windows.front()))PostMessageW(item.windows.front(),WM_CLOSE,0,0);
     if(choice==4&&pin!=cfg.pins.end()&&pin!=cfg.pins.begin())std::iter_swap(pin,pin-1);
     if(choice==5&&pin!=cfg.pins.end()&&pin+1!=cfg.pins.end())std::iter_swap(pin,pin+1);
-    if(choice){dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();}
+    if(choice){settingsChanged();refreshWindows();}
 }
 void App::closePreview() {
     dockUi.previewDue=0;
@@ -720,7 +720,7 @@ void App::reorderDock(int from,int to) {
     auto insert=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](const auto& path){return equal(path,destination);});
     if(insert!=cfg.pins.end()&&from<to)++insert;
     cfg.pins.insert(insert,source);
-    dirtyConfig=true;SetTimer(bar,saveTimer,350,nullptr);refreshWindows();
+    settingsChanged();refreshWindows();
 }
 
 // The raised button covers parts of its neighbours. Every button paints on one keyed surface, so the key
