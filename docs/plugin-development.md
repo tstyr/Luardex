@@ -89,6 +89,8 @@ LuardexPluginTool.exe inspect --package .\sample.luardex-plugin --json
 
 `smoke` と `test` は、プラグインに実行ごとの一時フォルダーを保存先（`dataFolder`）として渡し、終わると消します。実際のプロファイルは使いません。残して中を見る場合や、前の実行の内容を読ませる場合は、`--data-dir FOLDER` を付けます。
 
+`plugin.json` の名前と説明には、[使える記号の規則](plugins.md#名前と説明に使える記号)があります。使えない記号があると、`validate`、`smoke`、`test`、`pack`、`inspect` は終了コード 3 で項目と記号を示します。`new` は、`--name` にそうした記号があるか見える文字がないと、何も作らず終了コード 3 で理由を英語で示します（項目と記号は示しません）。`preview` の中の文字と、動作中にプラグインが送る文字は対象外です。
+
 | 終了コード | 意味 |
 | --- | --- |
 | 0 | 要求された工程をすべて実施 |
