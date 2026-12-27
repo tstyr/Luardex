@@ -131,6 +131,7 @@ void checkPackInstallUpdate(const fs::path& work) {
             std::wstring_view(L"新しく追加します。"),std::wstring_view(L"作者を証明しません")})
             CHECK(asked.find(part)!=std::wstring::npos);
         CHECK(asked.find(L"実行許可は取り消し")==std::wstring::npos);
+        CHECK(asked.ends_with(L"\n\n追加しますか？"));
         CHECK(installPluginPackage(package,at.profile,error));
     }
     auto current=installed(at);
@@ -147,6 +148,7 @@ void checkPackInstallUpdate(const fs::path& work) {
     {
         const auto package=open(at,second);
         CHECK(package.change==PluginChange::update&&package.installedVersion==L"1.0.0");
+        CHECK(describePluginPackage(package).ends_with(L"\n\n更新しますか？"));
         CHECK(installPluginPackage(package,at.profile,error));
     }
     current=installed(at);

@@ -546,17 +546,22 @@ struct App::SettingsPageBuilder {
         add(Kind::text,{app.pluginSampleWindow});
     }
 
+    // While a listed plugin is fetched; nothing otherwise. Its own ids: what notePackageWork says later is not
+    // written here.
+    void fetchProgress() {
+        const auto [doing,hint]=pluginGalleryProgress(app.gallery.fetch,app.packageNote());
+        if(doing.empty())return;
+        const auto first=label(doing,SettingsText::body,setting+galleryProgress);
+        add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
+    }
+
     // The list of published plugins. What it says and in what order comes from plugins/plugin_gallery.
     void pluginGallery() {
         auto& view=app.gallery;
         const bool loading=view.fetch.loading();
         const auto notice=pluginGalleryNotice(view.list,loading);
         card();
-        // While a listed plugin is fetched. Its own ids: what notePackageWork says later is not written here.
-        if(const auto [doing,hint]=pluginGalleryProgress(view.fetch,app.packageNote());!doing.empty()){
-            const auto first=label(doing,SettingsText::body,setting+galleryProgress);
-            add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
-        }
+        fetchProgress();
         // Both lines can be written again in place (showGalleryNotice).
         if(!notice.title.empty()){
             std::vector<HWND> lines{label(notice.title,SettingsText::body,setting+galleryStatus)};
@@ -667,6 +672,7 @@ struct App::SettingsPageBuilder {
             const auto field=app.pluginFilterEdit=edit(app.pluginFilter,pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
             if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+            nameControl(field,L"導入済みのプラグインを絞り込む");
             add(Kind::field,{field,action(L"絞り込む",pluginFilterApply)});
         }
         // Each plugin has a card of its own, with everything that concerns it.
@@ -711,6 +717,8 @@ struct App::SettingsPageBuilder {
                 }else if(update.action==PluginGalleryAction::appUpdate||update.version)
                     text(update.state,{},0,0,SettingsText::note);
             }
+            // The row of the button that was pressed says what is going on: the page is long.
+            if(app.gallery.fetching==id)fetchProgress();
             if(on&&app.plugins){
                 std::wstring figures,failures;
                 for(const auto& usage:app.plugins->usage())if(usage.id==id){

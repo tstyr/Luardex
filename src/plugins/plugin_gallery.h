@@ -113,6 +113,7 @@ struct PluginGalleryState {
     bool sized{};                     // sizes are those of the files that are there.
     std::map<std::wstring,PluginFolderSize> sizes;
     PluginGalleryFetch fetch;
+    std::wstring fetching;            // The listed plugin that is being fetched, while fetch.getting().
     // What the page has to ask for, as it is shown now: none when it has it or it is on the way.
     PluginGalleryFetch::List wanted() const;
     // Leaves what is running to end by itself; the caller stops it.

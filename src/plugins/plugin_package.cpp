@@ -243,7 +243,8 @@ std::wstring describePluginPackage(const PluginPackage& package) {
     return manifest.name+L" "+manifest.version+L"\n"+manifest.id+L"\n\n"+change+L"\n\n"+
         describePluginDeclaration(manifest)+L"\n\nパッケージの SHA-256:\n"+package.sha256+
         L"\nSHA-256 は同じファイルかを確かめる値で、作者を証明しません。\n"
-        L"追加しただけでは実行しません。使うときは一覧で有効にします。\n\n追加しますか？";
+        L"追加しただけでは実行しません。使うときは一覧で有効にします。\n\n"+
+        (package.change==PluginChange::update?L"更新しますか？":L"追加しますか？");
 }
 
 bool installPluginPackage(const PluginPackage& package,const fs::path& profile,std::wstring& error,

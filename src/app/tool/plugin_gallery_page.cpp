@@ -8,16 +8,22 @@ namespace dx {
 bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty()&&!pluginFolder().empty(); }
 // Apart from galleryAvailable(): the sizes of the installed plugins are counted without a list as well.
 bool App::galleryOffered() const { return galleryAvailable()&&pluginGalleryUsable(); }
+// The row with the lines about a fetch is taken out of the page, so that no empty band is left of it.
 void App::clearGalleryProgress() {
-    if(!settingsOpen()||page!=pluginsPage||!gallery.shown||!settingsBody.window)return;
-    for(const int id:{galleryProgress,galleryProgressHint})
-        if(const auto text=GetDlgItem(settingsBody.window,setting+id)){
-            SetWindowTextW(text,L"");
-            InvalidateRect(text,nullptr,TRUE);
-        }
+    if(!settingsOpen()||page!=pluginsPage||!settingsBody.window)return;
+    const HWND first=GetDlgItem(settingsBody.window,setting+galleryProgress);
+    if(!first)return;
+    for(auto row=settingsRows.begin();row!=settingsRows.end();++row){
+        if(row->controls.empty()||row->controls.front()!=first)continue;
+        for(const HWND control:row->controls)DestroyWindow(control);
+        settingsRows.erase(row);
+        break;
+    }
+    layoutSettings();
 }
 
-// Written into the lines that are there, so that nothing moves; empty when there is nothing to say any more.
+// Written into the lines that are there, so that nothing moves. A list that came leaves nothing to say: the
+// first line then says so instead of standing empty.
 void App::showGalleryNotice() {
     if(!settingsBody.window)return;
     const auto notice=pluginGalleryNotice(gallery.list,gallery.fetch.loading());
@@ -27,7 +33,7 @@ void App::showGalleryNotice() {
         SetWindowTextW(text,value.c_str());
         InvalidateRect(text,nullptr,TRUE);
     };
-    show(galleryStatus,notice.title);
+    show(galleryStatus,notice.title.empty()?std::wstring(L"一覧を確認しました。"):notice.title);
     show(galleryStatusHint,notice.next);
 }
 
@@ -216,6 +222,9 @@ bool App::handlePluginGallery(int id) {
     if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version);
     else rebuildPluginPage(); // It changed since the page was built.
     keepPluginFocus(id>=pluginUpdate?pluginToggle+(id-pluginUpdate):galleryOpen+(id-galleryGet));
+    // On the installed page the lines stand where the pressed button was; all of them are brought into view.
+    if(!gallery.shown&&settingsBody.window)
+        if(const HWND line=GetDlgItem(settingsBody.window,setting+galleryProgressHint))ensureSettingVisible(line);
     return true;
 }
 } // namespace dx

@@ -88,6 +88,7 @@ void App::packageWorkAnswered() {
 void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
     const auto profile=dataPath(),folder=pluginFolder();
     if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
+    gallery.fetching=id;
     startPackageWork(L"プラグインを取得しています…",[this,id,version,profile,folder](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryPackage(profile,id,version,folder,stop);
