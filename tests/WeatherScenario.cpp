@@ -89,6 +89,9 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         {L"三春町", {entry(L"三春町", L"PPL", L"JP", L"神奈川県")}},
         {L"双葉町", {entry(L"双葉町", L"PPL", L"JP", L"福島県", 6000), entry(L"双葉町", L"PPL", L"JP", L"北海道", 7000)}},
         {L"清水町", {entry(L"清水町", L"PPL", L"JP", L"北海道", 9784), entry(L"清水町", L"PPL", L"JP", L"静岡県")}},
+        {L"大田", {entry(L"大田", L"PPL", L"JP", L"沖縄県"), entry(L"大田", L"PPL", L"JP", L"長野県")}},
+        {L"大田市", {entry(L"大田市", L"PPL", L"JP", L"島根県", 34354)}},
+        {L"太宰府", {entry(L"太宰府", L"PPLA2", L"JP", L"福岡県", 71022)}},
         {L"原市", {entry(L"原市", L"PPL", L"JP", L"群馬県")}},
         {L"坂市", {entry(L"坂市", L"PPL", L"JP", L"青森県")}},
         {L"関町", {entry(L"関町", L"PPL", L"JP", L"熊本県", 9000)}},
@@ -232,6 +235,8 @@ void places() {
     expect(L"双葉 福島県", L"双葉町 福島県", L"双葉/100 双葉市/10 双葉町/10");
     // A namesake elsewhere counts although it tells no people.
     expect(L"清水", L"", L"清水/10 清水市/10 清水町/10");
+    // A city without the mark of a seat, with fewer people than a new city needs.
+    expect(L"大田", L"大田市 島根県", L"大田/10 大田市/10");
     expect(L"原", L"", L"原/10 原市/10");
     expect(L"坂", L"", L"坂/10 坂市/10");
     expect(L"関", L"", L"関/10 関市/10");
@@ -242,6 +247,9 @@ void places() {
     // The prefecture can be written first.
     expect(L"神奈川県 横浜市", L"横浜市 神奈川県", L"横浜市/100");
     expect(L"青森県　横浜", L"横浜 青森県", L"横浜/100 横浜市/10");
+    // Only the names of the prefectures are taken for one: 太宰府 ends like one.
+    expect(L"福岡県 太宰府", L"太宰府 福岡県", L"太宰府/100");
+    expect(L"太宰府 福岡県", L"太宰府 福岡県", L"太宰府/100");
 
     bool retryFailed = false;
     try {
@@ -282,6 +290,16 @@ void places() {
         partly = places.size() == 1 && places.front().name == L"仙台";
     } catch (const winrt::hresult_error&) {}
     require(partly, "one broken entry took the answer with it");
+
+    // Where nothing of an answer can be read, the search failed: that says nothing about the name.
+    bool unreadable = false;
+    try {
+        dx::weatherPlaces(winrt::Windows::Data::Json::JsonObject::Parse(L"{\"results\":[{\"admin1\":\"x\"},5]}"));
+    } catch (const winrt::hresult_error&) {
+        unreadable = true;
+    }
+    require(unreadable && dx::weatherPlaces(winrt::Windows::Data::Json::JsonObject::Parse(L"{\"results\":[]}")).empty(),
+        "an unreadable answer was taken for no place");
 
     require(dx::weatherRetryDelay(true, 0) >= dx::weatherRenewal && dx::weatherRetryDelay(false, 1) == 60000 &&
         dx::weatherRetryDelay(false, 5) == 960000, "how long to wait before the next request");

@@ -1,6 +1,8 @@
 #pragma once
 #include "core/common.h"
+#include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <optional>
 
@@ -61,17 +63,22 @@ inline std::wstring_view weatherTrimmed(std::wstring_view text) {
     const auto from=text.find_first_not_of(spaces);
     return from==std::wstring_view::npos?std::wstring_view{}:text.substr(from,text.find_last_not_of(spaces)-from+1);
 }
+inline bool weatherPrefecture(std::wstring_view word) {
+    static constexpr std::wstring_view prefectures[]{L"北海道",L"青森県",L"岩手県",L"宮城県",L"秋田県",L"山形県",L"福島県",
+        L"茨城県",L"栃木県",L"群馬県",L"埼玉県",L"千葉県",L"東京都",L"神奈川県",L"新潟県",L"富山県",L"石川県",L"福井県",
+        L"山梨県",L"長野県",L"岐阜県",L"静岡県",L"愛知県",L"三重県",L"滋賀県",L"京都府",L"大阪府",L"兵庫県",L"奈良県",
+        L"和歌山県",L"鳥取県",L"島根県",L"岡山県",L"広島県",L"山口県",L"徳島県",L"香川県",L"愛媛県",L"高知県",L"福岡県",
+        L"佐賀県",L"長崎県",L"熊本県",L"大分県",L"宮崎県",L"鹿児島県",L"沖縄県"};
+    return std::find(std::begin(prefectures),std::end(prefectures),word)!=std::end(prefectures);
+}
 // The name to search and the prefecture written after or before it, as in "横浜 青森県". Both are parts of `city`.
 struct WeatherCityName { std::wstring_view name,region; };
 inline WeatherCityName weatherCityName(std::wstring_view city) {
     constexpr std::wstring_view spaces=L" \u3000";
-    const auto prefecture=[](std::wstring_view word){
-        return word==L"北海道"||(word.size()>2&&std::wstring_view(L"都府県").find(word.back())!=std::wstring_view::npos);
-    };
     const auto name=weatherTrimmed(city);
-    if(const auto gap=name.find_last_of(spaces);gap!=std::wstring_view::npos&&prefecture(name.substr(gap+1)))
+    if(const auto gap=name.find_last_of(spaces);gap!=std::wstring_view::npos&&weatherPrefecture(name.substr(gap+1)))
         return {weatherTrimmed(name.substr(0,gap)),name.substr(gap+1)};
-    if(const auto gap=name.find_first_of(spaces);gap!=std::wstring_view::npos&&prefecture(name.substr(0,gap)))
+    if(const auto gap=name.find_first_of(spaces);gap!=std::wstring_view::npos&&weatherPrefecture(name.substr(0,gap)))
         return {weatherTrimmed(name.substr(gap+1)),name.substr(0,gap)};
     return {name,{}};
 }

@@ -23,7 +23,8 @@ inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json:
     std::vector<WeatherPlace> places;
     if(!answer.HasKey(L"results"))return places;
     constexpr double none=std::numeric_limits<double>::quiet_NaN();
-    for(const auto& entry:answer.GetNamedArray(L"results")){
+    const auto results=answer.GetNamedArray(L"results");
+    for(const auto& entry:results){
         try{
             const auto place=entry.GetObject();
             places.push_back({std::wstring(place.GetNamedString(L"name")),std::wstring(place.GetNamedString(L"admin1",L"")),
@@ -33,6 +34,8 @@ inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json:
             // An entry without a name, or with another kind of value, is left out. The others are as good without it.
         }
     }
+    // With nothing to read in an answer that has entries, the search failed: that says nothing about the name.
+    if(places.empty()&&results.Size())throw winrt::hresult_error(E_INVALIDARG);
     return places;
 }
 
@@ -125,7 +128,8 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
                 longer.push_back(std::move(place));
     };
     searchAs(name==L"東京"?L"都":L"市",
-        [&](const WeatherPlace& place){return seat(place)||place.population>=50000;}); // A city has 50,000 or more.
+        // Some cities are listed without the mark of a seat, also small ones. A hamlet called 市 tells no people.
+        [&](const WeatherPlace& place){return seat(place)||place.population>=5000;});
     // A town of one character, or of a name that two prefectures have, is not guessed.
     if(longer.empty()&&first==found.end()&&(!region.empty()||name.size()>=2)){
         searchAs(L"町",[](const WeatherPlace&){return true;});
