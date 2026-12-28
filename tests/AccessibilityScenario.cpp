@@ -6,7 +6,11 @@
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
+#include <psapi.h>
+#include <string_view>
+#include <memory>
 #include <thread>
 
 using Microsoft::WRL::ComPtr;
@@ -27,6 +31,16 @@ struct Host {
     int position{};
     std::atomic<int> presses{}, reads{}, level{};
 } host;
+
+// Keep the UI thread alive throughout. An apartment shutdown can mask resources retained by a client.
+constexpr UINT newPage = WM_APP + 1, closePage = WM_APP + 2;
+HWND page{};
+bool closeOnRead{}; // only accessed by the window thread
+std::atomic<int> liveReaders{}, createdReaders{};
+struct Reader {
+    Reader() { ++liveReaders; ++createdReaders; }
+    ~Reader() { --liveReaders; }
+};
 
 AccessibleReaders readers() {
     return {[](HWND control) -> AccessibleTraits {
@@ -54,7 +68,27 @@ LRESULT CALLBACK sliderProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, D
     return DefSubclassProc(hwnd, msg, w, l);
 }
 LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == newPage) {
+        closeOnRead = w != 0;
+        page = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, hostClass, L"Page", WS_POPUP,
+            0, 0, 160, 80, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        return reinterpret_cast<LRESULT>(page);
+    }
+    if (msg == closePage) {
+        const auto result = DestroyWindow(page);
+        page = nullptr;
+        return result;
+    }
     if (msg == WM_GETOBJECT) {
+        if (hwnd == page && static_cast<LONG>(l) == OBJID_CLIENT)
+            return answerAccessible(hwnd, w, l, {{}, [reader = std::make_shared<Reader>()](HWND target) {
+                if (closeOnRead) {
+                    closeOnRead = false;
+                    DestroyWindow(target);
+                    page = nullptr;
+                }
+                return std::vector<AccessibleText>{{std::wstring(1024, L'x'), {0, 0, 100, 20}}};
+            }}).value_or(0);
         if (hwnd == host.pane)
             return answerScroll(hwnd, w, l, {[](HWND) { return AccessibleScroll{host.position, 100, 300, 20}; },
                 [](HWND, int position) { host.position = position; }}).value_or(0);
@@ -300,9 +334,81 @@ void msaa() {
     check(under(50, 40) == L"トグル", "the control under a covering window is found");
     check(under(50, 180) == L"描画だけの文字", "the text under a covering window is found");
 }
+
+// Process counters are diagnostics only. COM, UIA and heap caches also contribute to PrivateUsage.
+void resources(int pages) {
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    DWORD handles{};
+    const auto process = GetCurrentProcess();
+    if (!GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)) ||
+        !GetProcessHandleCount(process, &handles)) {
+        check(false, "read process counters");
+        return;
+    }
+    std::printf("sample pages=%d privateBytes=%zu handles=%lu gdi=%lu user=%lu\n",
+        pages, memory.PrivateUsage, handles, GetGuiResources(process, GR_GDIOBJECTS), GetGuiResources(process, GR_USEROBJECTS));
+}
+
+void lifetime(IUIAutomation* client, int rounds) {
+    VARIANT first{}; first.vt = VT_I4; first.lVal = 1;
+    int staleNames{}, staleParents{}, staleHits{}, retained{}, peak{};
+    for (int i = 0; i < rounds; ++i) {
+        if (i % 100 == 0) resources(i);
+        const auto target = reinterpret_cast<HWND>(SendMessageW(host.window, newPage, 0, 0));
+        ComPtr<IUIAutomationElement> element;
+        ComPtr<IAccessible> root, text;
+        ComPtr<IDispatch> child;
+        long count{};
+        if (!target || FAILED(client->ElementFromHandle(target, &element)) || !element ||
+            FAILED(AccessibleObjectFromWindow(target, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&root))) ||
+            !root || root->get_accChildCount(&count) != S_OK || count != 1 ||
+            root->get_accChild(first, &child) != S_OK || !child || FAILED(child.As(&text)) ||
+            nameOf(text.Get()).size() != 1024 || liveReaders == 0) {
+            check(false, "the lifetime fixture is readable before close");
+            if (target) SendMessageW(host.window, closePage, 0, 0);
+            return;
+        }
+        if (!SendMessageW(host.window, closePage, 0, 0)) {
+            check(false, "the page closed");
+            return;
+        }
+        peak = std::max(peak, liveReaders.load());
+        if (liveReaders) ++retained;
+        if (!nameOf(text.Get()).empty()) ++staleNames;
+        ComPtr<IDispatch> parent;
+        if (text->get_accParent(&parent) != CO_E_OBJNOTCONNECTED || parent) ++staleParents;
+        VARIANT hit{};
+        if (root->accHitTest(4, 4, &hit) != CO_E_OBJNOTCONNECTED) ++staleHits;
+        VariantClear(&hit);
+    }
+    resources(rounds);
+    std::printf("pages=%d created=%d retainedAtClose=%d peakLiveAfterClose=%d liveAtEnd=%d stale=%d/%d/%d\n",
+        rounds, createdReaders.load(), retained, peak, liveReaders.load(), staleNames, staleParents, staleHits);
+    check(!retained, "closing the page drops readers while clients still hold the elements");
+    check(!staleNames && !staleParents, "a closed page exposes neither the old label nor its parent");
+    check(!staleHits, "a closed page does not hit test a defunct handle");
+}
+// Destroying the window from the callback must not destroy the callback mid-call or publish its result.
+void reentrantClose() {
+    const auto target = reinterpret_cast<HWND>(SendMessageW(host.window, newPage, 1, 0));
+    ComPtr<IAccessible> root;
+    long count = -1;
+    check(target && SUCCEEDED(AccessibleObjectFromWindow(target, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&root))) &&
+        root && root->get_accChildCount(&count) == CO_E_OBJNOTCONNECTED && count == 0 && !liveReaders,
+        "a window closed during enumeration returns no children and drops its reader");
+    if (IsWindow(target)) SendMessageW(host.window, closePage, 0, 0);
+}
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    int rounds = 8;
+    if (argc > 2) return 2;
+    if (argc == 2) {
+        const std::string_view arg(argv[1]);
+        const auto end = arg.data() + arg.size();
+        const auto result = std::from_chars(arg.data(), end, rounds);
+        if (result.ec != std::errc{} || result.ptr != end || rounds < 1 || rounds > 10000) return 2;
+    }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const auto ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -316,6 +422,8 @@ int main() {
         if (client) automation(client.Get());
         if (client) sample(client.Get());
         msaa();
+        if (client) lifetime(client.Get(), rounds);
+        reentrantClose();
         ComPtr<IAccessible> kept;
         AccessibleObjectFromWindow(host.toggle, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&kept));
         SendMessageW(host.window, WM_CLOSE, 0, 0);
