@@ -1,4 +1,5 @@
 #include "graphics/motion_stage.h"
+#include "graphics/dib_canvas.h"
 
 #include <dcomp.h>
 #include <dwmapi.h>
@@ -27,30 +28,6 @@ bool registered(const wchar_t* name) {
     return RegisterClassW(&type) || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
 }
 
-// A picture to draw into, and the DC that holds it.
-struct Canvas {
-    HDC dc{};
-    HBITMAP bitmap{};
-    HGDIOBJ previous{};
-    DWORD* pixels{};
-
-    Canvas(int width, int height) {
-        BITMAPINFO info{};
-        info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32, BI_RGB};
-        dc = CreateCompatibleDC(nullptr);
-        if (dc) bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
-        if (bitmap) previous = SelectObject(dc, bitmap);
-        if (!previous || previous == HGDI_ERROR) { previous = nullptr; pixels = nullptr; }
-    }
-    Canvas(const Canvas&) = delete;
-    Canvas& operator=(const Canvas&) = delete;
-    ~Canvas() {
-        if (previous) SelectObject(dc, previous);
-        if (bitmap) DeleteObject(bitmap);
-        if (dc) DeleteDC(dc);
-    }
-    explicit operator bool() const { return pixels != nullptr; }
-};
 }
 
 struct MotionStage::State {
@@ -121,7 +98,7 @@ int MotionStage::add(int width, int height, const Paint& paint, const Pose& pose
     State::Layer layer;
     layer.width = width; layer.height = height;
     {
-        Canvas canvas(width, height);
+        DibCanvas canvas(width, height);
         if (!canvas || !paint(canvas.dc, canvas.pixels, width, height)) return -1;
         GdiFlush();
         layer.window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -204,7 +181,7 @@ bool paintTransparent(DWORD* pixels, int width, int height, const std::function<
     if (!pixels || width <= 0 || height <= 0) return false;
     const size_t count = static_cast<size_t>(width) * height;
     const RECT area{0, 0, width, height};
-    Canvas black(width, height), white(width, height);
+    DibCanvas black(width, height), white(width, height);
     if (!black || !white) return false;
     for (auto [canvas, under] : {std::pair{&black, RGB(0, 0, 0)}, std::pair{&white, RGB(255, 255, 255)}}) {
         SetDCBrushColor(canvas->dc, under);

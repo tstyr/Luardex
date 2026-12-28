@@ -1,6 +1,7 @@
 #include "app/dock/dock_space.h"
 
 #include <cmath>
+#include <unordered_set>
 
 namespace dx {
 bool dockPreviewContains(RECT preview, LONG anchorTop, POINT point) {
@@ -34,17 +35,40 @@ std::optional<DockPreviewLayout> dockPreviewLayout(SIZE natural, SIZE imageLimit
     return DockPreviewLayout{{cardWidth, header + h + inset}, {left, header, left + w, header + h}};
 }
 
+size_t dockPreviewCapacity(SIZE limit, int minWidth, int inset, int header) {
+    const int w = std::max(minWidth, 2 * inset + 1), h = header + inset + 1;
+    if (w <= 0 || h <= 0 || limit.cx < w || limit.cy < h) return 0;
+    return static_cast<size_t>(limit.cx / w) * (limit.cy / h);
+}
+
+void orderDockPreview(std::vector<HWND>& windows, const std::vector<HWND>& previous) {
+    if (windows.size() < 2 || previous.empty() || windows == previous) return;
+    std::unordered_set<HWND> remaining(windows.begin(), windows.end());
+    std::vector<HWND> ordered;
+    ordered.reserve(windows.size());
+    for (auto window : previous) if (remaining.erase(window)) ordered.push_back(window);
+    for (auto window : windows) if (remaining.contains(window)) ordered.push_back(window);
+    windows = std::move(ordered);
+}
+
 namespace {
 struct PreviewRow { size_t first{}, count{}; LONG width{}, height{}; };
 
-DockPreviewGrid arrangePreviews(const std::vector<SIZE>& naturals, SIZE imageLimit, LONG maxWidth, int minWidth,
+DockPreviewGrid arrangePreviews(const std::vector<SIZE>& naturals, SIZE imageLimit, SIZE limit, int minWidth,
                                 int inset, int header) {
     std::vector<DockPreviewLayout> single;
     std::vector<PreviewRow> rows;
+    LONG top = 0;
     for (const auto natural : naturals) {
         const auto layout = dockPreviewLayout(natural, imageLimit, minWidth, inset, header);
         if (!layout) return {};
-        if (rows.empty() || rows.back().width + layout->card.cx > maxWidth) rows.push_back({single.size()});
+        // Appending can only increase a row's height or start a new one. The first overflow already
+        // gives us the longest prefix that fits, even when a taller capture would raise the current row.
+        if (layout->card.cx > limit.cx) break;
+        const bool wrap = !rows.empty() && layout->card.cx > limit.cx - rows.back().width;
+        if (wrap) top += rows.back().height;
+        if (layout->card.cy > limit.cy - top) break;
+        if (rows.empty() || wrap) rows.push_back({single.size()});
         auto& row = rows.back();
         ++row.count;
         row.width += layout->card.cx;
@@ -71,27 +95,19 @@ DockPreviewGrid arrangePreviews(const std::vector<SIZE>& naturals, SIZE imageLim
 
 DockPreviewGrid dockPreviewGrid(const std::vector<SIZE>& naturals, SIZE imageLimit, SIZE limit, int minWidth,
                                 int inset, int header) {
-    if (std::any_of(naturals.begin(), naturals.end(), [](SIZE size) { return size.cx <= 0 || size.cy <= 0; }))
+    if (naturals.empty() || std::any_of(naturals.begin(), naturals.end(), [](SIZE size) { return size.cx <= 0 || size.cy <= 0; }))
         return {};
     constexpr int smallestInRow = 60, smallest = 40; // Percent of the usual size.
-    const auto arrange = [&](const std::vector<SIZE>& sources, int percent) {
-        return arrangePreviews(sources, {imageLimit.cx * percent / 100, imageLimit.cy * percent / 100},
-            limit.cx, minWidth, inset, header);
-    };
-    const auto fits = [&](const DockPreviewGrid& grid) {
-        return !grid.cells.empty() && grid.card.cx <= limit.cx && grid.card.cy <= limit.cy;
-    };
-    for (int percent = 100; percent >= smallestInRow; percent -= 10) {
-        auto grid = arrange(naturals, percent);
-        if (fits(grid) && grid.cells.front().cell.top == grid.cells.back().cell.top) return grid;
-    }
+    DockPreviewGrid wrapped;
     for (int percent = 100; percent >= smallest; percent -= 10) {
-        auto grid = arrange(naturals, percent);
-        if (fits(grid)) return grid;
-    }
-    for (auto shown = naturals; !shown.empty(); shown.pop_back()) {
-        auto grid = arrange(shown, smallest);
-        if (fits(grid)) return grid;
+        auto grid = arrangePreviews(naturals, {imageLimit.cx * percent / 100, imageLimit.cy * percent / 100},
+            limit, minWidth, inset, header);
+        if (grid.cells.size() == naturals.size()) {
+            if (grid.cells.front().cell.top == grid.cells.back().cell.top) return grid;
+            if (wrapped.cells.empty()) wrapped = std::move(grid);
+        }
+        if (percent <= smallestInRow && !wrapped.cells.empty()) return wrapped;
+        if (percent == smallest) return grid;
     }
     return {};
 }

@@ -40,6 +40,13 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(noticeMode(snapshot)!=NoticeMode::list){
+        // A banner owns a copy of its notice, independent of the service's list.
+        banner={};
+        bannerArrival={};
+        if(requestedPanel==Panel::fresh)setPanel(Panel::closed);
+        if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+    }
     if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);
@@ -911,10 +918,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(cfg.clockWidget&&w!=SPI_SETWORKAREA)updateWidgets(); // Date format may have changed.
         }
         if(hwnd==bar&&!exiting){
-            // A work-area change, often our own reservation, needs no new material. The monitor rectangle
-            // is left to display(), which compares it with the previous one.
+            // A work-area change, often our own reservation, needs no new material. layoutDock() reads
+            // the work area once the reservations have been adjusted.
             if(msg!=WM_SETTINGCHANGE||w!=SPI_SETWORKAREA)material();
-            else if(MONITORINFO latest{sizeof(latest)};GetMonitorInfoW(monitor,&latest))screen.rcWork=latest.rcWork;
             reserve();
             if(dockRegistered)reserveDock();
             layoutDock();

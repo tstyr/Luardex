@@ -546,6 +546,19 @@ void PluginManager::publishLocked(const PluginStatus& status) {
             run={PluginQuickActionState::failed,next.state==PluginState::failed?L"停止しました":
                 L"停止しました。まもなく再開します",false};
     if(*at!=next){
+        // The saved view is only for input before the first drawing on return. A failed process
+        // cannot use it again. A drawing already in flight when the widget left is not a return.
+        if(!leftWidgets_.empty()&&(next.state!=PluginState::running||at->widgets!=next.widgets)){
+            std::erase_if(leftWidgets_,[&](const LeftWidget& left){
+                if(left.generation!=next.generation)return false;
+                if(next.state!=PluginState::running)return true;
+                return std::any_of(next.widgets.begin(),next.widgets.end(),[&](const PluginWidgetState& state){
+                    return state.id==left.widget&&state.view;
+                })&&std::any_of(widgets_.begin(),widgets_.end(),[&](const PluginWidgetRequest& request){
+                    return request.plugin==left.plugin&&request.widget==left.widget;
+                });
+            });
+        }
         *at=std::move(next);
         if(changed_)changed_();
     }
@@ -656,7 +669,7 @@ void PluginManager::run() {
                 });
                 // The view kept of a widget that left goes with its plugin: it can hold what the user plays or reads.
                 std::erase_if(leftWidgets_,[&](const LeftWidget& left){
-                    return std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==left.plugin;});
+                    return std::none_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.generation==left.generation;});
                 });
                 // Turned off and on again is counted from zero too.
                 for(auto& [id,record]:records_)

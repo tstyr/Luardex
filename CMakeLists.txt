@@ -248,6 +248,13 @@ if(BUILD_TESTING)
   set_property(TARGET NoticeTimingScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   add_test(NAME notice-timing COMMAND NoticeTimingScenario)
   set_tests_properties(notice-timing PROPERTIES TIMEOUT 30)
+  # A successful compile can still leave Ninja unaware of changes to headers. Use a small translation
+  # unit with a direct project include so the check works without touching any source or rebuilding.
+  if(CMAKE_GENERATOR STREQUAL "Ninja Multi-Config" AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    add_test(NAME ninja-header-dependencies COMMAND "${CMAKE_MAKE_PROGRAM}" -t deps
+      "CMakeFiles/NoticeTimingScenario.dir/$<CONFIG>/tests/NoticeTimingScenario.cpp.obj")
+    set_tests_properties(ninja-header-dependencies PROPERTIES PASS_REGULAR_EXPRESSION "notice_timing[.]h" TIMEOUT 15)
+  endif()
 
   add_executable(TypographyScenario tests/TypographyScenario.cpp src/graphics/design.cpp)
   target_compile_features(TypographyScenario PRIVATE cxx_std_20)
@@ -441,6 +448,15 @@ if(BUILD_TESTING)
   target_link_libraries(AccessibilityScenario PRIVATE user32 comctl32 oleacc uiautomationcore ole32 oleaut32 uuid)
   add_test(NAME accessibility COMMAND AccessibilityScenario)
   set_tests_properties(accessibility PROPERTIES TIMEOUT 30)
+
+  # Interactive, driven by tests/hardware/Measure-SettingsLifetime.ps1. Never open settings on CI.
+  add_executable(SettingsLifetimeScenario tests/hardware/SettingsLifetimeScenario.cpp)
+  target_include_directories(SettingsLifetimeScenario PRIVATE src)
+  target_compile_features(SettingsLifetimeScenario PRIVATE cxx_std_20)
+  target_compile_definitions(SettingsLifetimeScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(SettingsLifetimeScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET SettingsLifetimeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(SettingsLifetimeScenario PRIVATE user32 ole32 uiautomationcore uuid)
 
   add_executable(WifiScenario tests/WifiScenario.cpp src/services/wifi.cpp)
   target_include_directories(WifiScenario PRIVATE src)

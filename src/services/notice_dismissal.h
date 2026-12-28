@@ -9,8 +9,12 @@ namespace dx {
 // after the removal, older reads may still hold them. If such a later read does too, Windows kept the notice.
 class DismissedNotices {
 public:
-    void add(const NoticeKey& key) {if(!hides(key))entries_.push_back({key});}
-    // Windows was asked to remove it at that tick. Whether it did is told by the next list read alone: an error
+    bool add(const NoticeKey& key) {
+        if(hides(key))return false;
+        entries_.push_back({key});
+        return true;
+    }
+    // Windows was asked to remove it at this point in the session. Only the next list read tells: an error
     // can also mean that the notice was gone already.
     void asked(const NoticeKey& key,unsigned long long at) {
         for(auto& entry:entries_)if(entry.key==key){entry.asked=true;entry.at=at;}
@@ -18,7 +22,7 @@ public:
     bool hides(const NoticeKey& key) const {
         return std::any_of(entries_.begin(),entries_.end(),[&](const Entry& entry){return entry.key==key;});
     }
-    // Takes the closed notices out of a list whose read began at that tick. Returns the ones Windows kept: they
+    // Takes the closed notices out of a list whose read began at that point. Returns the ones Windows kept: they
     // stay in the list and are shown again, but they did not just arrive.
     std::vector<NoticeKey> reconcile(std::vector<Notice>& list,unsigned long long readBegan) {
         std::vector<NoticeKey> kept;

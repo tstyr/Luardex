@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <memory>
 #include <new>
 #include <type_traits>
 
@@ -19,7 +20,7 @@ using Microsoft::WRL::ComPtr;
 constexpr wchar_t windowMark[] = L"DesktopExtension.AccessibleMark";
 HANDLE markWindow(HWND window) {
     if (const auto known = GetPropW(window, windowMark)) return known;
-    static INT_PTR last = 0;
+    static std::atomic<UINT_PTR> last{};
     const auto mark = reinterpret_cast<HANDLE>(++last);
     return SetPropW(window, windowMark, mark) ? mark : nullptr;
 }
@@ -40,6 +41,70 @@ bool outsideParent(HWND window) {
 }
 BSTR copy(const std::wstring& value) { return SysAllocStringLen(value.data(), static_cast<UINT>(value.size())); }
 bool isSelf(const VARIANT& child) { return child.vt == VT_I4 && child.lVal == CHILDID_SELF; }
+
+// Clients may keep several independent MSAA objects for one HWND (#394). The window only
+// observes them. Releasing the client first still frees the readers and the child enumeration.
+struct Response {
+    bool closed{};
+    virtual void drop() = 0;
+protected:
+    ~Response() = default;
+};
+struct Responses {
+    bool closing{};
+    std::vector<std::weak_ptr<Response>> items;
+};
+LRESULT CALLBACK releaseResponses(HWND window, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR context) {
+    auto& responses = *reinterpret_cast<Responses*>(context);
+    if (responses.closing && msg == WM_GETOBJECT) return 0;
+    if (msg != WM_NCDESTROY || responses.closing) return DefSubclassProc(window, msg, w, l);
+    std::unique_ptr<Responses> cleanup(&responses);
+    responses.closing = true;
+    // Releasing even one standard object can dispatch messages. Invalidate every response first.
+    for (const auto& weak : responses.items)
+        if (auto item = weak.lock()) item->closed = true;
+    for (const auto& weak : responses.items)
+        if (auto item = weak.lock()) item->drop();
+    RemovePropW(window, windowMark);
+    RemoveWindowSubclass(window, releaseResponses, id);
+    return DefSubclassProc(window, msg, w, l);
+}
+bool observe(HWND window, HANDLE mark, const std::shared_ptr<Response>& response) {
+    if (!mark || GetPropW(window, windowMark) != mark) return false;
+    DWORD_PTR context{};
+    if (!GetWindowSubclass(window, releaseResponses, 1, &context)) {
+        auto responses = std::make_unique<Responses>();
+        context = reinterpret_cast<DWORD_PTR>(responses.get());
+        if (!SetWindowSubclass(window, releaseResponses, 1, context)) return false;
+        responses.release();
+    }
+    auto& responses = *reinterpret_cast<Responses*>(context);
+    if (responses.closing) return false;
+    auto& items = responses.items;
+    if (items.size() == items.capacity())
+        std::erase_if(items, [](const auto& weak) { return weak.expired(); });
+    items.push_back(response);
+    return true;
+}
+
+// Only this small link lives as long as the COM object. Calls on the window STA take their
+// own reference so that reentrant destruction cannot free data still in use on the stack.
+template<class T>
+class WindowData {
+    struct Link final : Response {
+        std::shared_ptr<T> value;
+        void drop() override { value.reset(); }
+    };
+    std::shared_ptr<Link> link_;
+
+public:
+    WindowData(HWND window, HANDLE mark, T value) {
+        link_ = std::make_shared<Link>();
+        link_->value = std::make_shared<T>(std::move(value));
+        if (!observe(window, mark, link_)) link_.reset();
+    }
+    std::shared_ptr<T> get() const { return link_ && !link_->closed ? link_->value : nullptr; }
+};
 
 // IAccessible without the parts that only containers and late-bound clients use.
 class AccessibleBase : public IAccessible {
@@ -71,8 +136,16 @@ private:
 
 class PaintedText final : public AccessibleBase {
 public:
+    static HRESULT create(IAccessible* parent, HWND window, HANDLE mark, const AccessibleText& value,
+        IDispatch** output) try {
+        ComPtr<PaintedText> object;
+        object.Attach(new PaintedText(parent, window, mark, value));
+        if (!object->data_.get()) return CO_E_OBJNOTCONNECTED;
+        *output = object.Detach();
+        return S_OK;
+    } catch (const std::bad_alloc&) { return E_OUTOFMEMORY; }
     PaintedText(IAccessible* parent, HWND window, HANDLE mark, AccessibleText value)
-        : parent_(parent), window_(window), mark_(mark), value_(std::move(value)) {}
+        : window_(window), data_(window, mark, {parent, std::move(value)}) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override {
         if (!object) return E_POINTER;
         *object = nullptr;
@@ -81,22 +154,29 @@ public:
         AddRef();
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE get_accParent(IDispatch** parent) override { return parent_.CopyTo(parent); }
+    HRESULT STDMETHODCALLTYPE get_accParent(IDispatch** parent) override {
+        if (!parent) return E_POINTER;
+        *parent = nullptr;
+        const auto data = data_.get();
+        return data ? data->parent.CopyTo(parent) : CO_E_OBJNOTCONNECTED;
+    }
     HRESULT STDMETHODCALLTYPE get_accChildCount(long* count) override {
         if (!count) return E_POINTER;
         *count = 0;
-        return S_OK;
+        return data_.get() ? S_OK : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT, IDispatch** child) override {
         if (!child) return E_POINTER;
         *child = nullptr;
-        return S_FALSE;
+        return data_.get() ? S_FALSE : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE get_accName(VARIANT child, BSTR* name) override {
         if (!name) return E_POINTER;
         *name = nullptr;
         if (!isSelf(child)) return E_INVALIDARG;
-        *name = copy(value_.text);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        *name = copy(data->value.text);
         return *name ? S_OK : E_OUTOFMEMORY;
     }
     HRESULT STDMETHODCALLTYPE get_accValue(VARIANT, BSTR* value) override { return none(value); }
@@ -106,6 +186,7 @@ public:
     HRESULT STDMETHODCALLTYPE get_accDefaultAction(VARIANT, BSTR* value) override { return none(value); }
     HRESULT STDMETHODCALLTYPE get_accRole(VARIANT, VARIANT* role) override { return number(role, ROLE_SYSTEM_STATICTEXT); }
     HRESULT STDMETHODCALLTYPE get_accState(VARIANT, VARIANT* state) override {
+        if (!data_.get()) return CO_E_OBJNOTCONNECTED;
         return number(state, STATE_SYSTEM_READONLY | (IsWindowVisible(window_) ? 0 : STATE_SYSTEM_INVISIBLE));
     }
     HRESULT STDMETHODCALLTYPE get_accFocus(VARIANT* child) override { return empty(child); }
@@ -114,37 +195,43 @@ public:
     HRESULT STDMETHODCALLTYPE accLocation(long* left, long* top, long* wide, long* high, VARIANT) override {
         if (!left || !top || !wide || !high) return E_POINTER;
         *left = *top = *wide = *high = 0;
-        if (GetPropW(window_, windowMark) != mark_) return CO_E_OBJNOTCONNECTED;
-        auto area = value_.area;
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        auto area = data->value.area;
         MapWindowPoints(window_, HWND_DESKTOP, reinterpret_cast<POINT*>(&area), 2);
         *left = area.left; *top = area.top; *wide = width(area); *high = height(area);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE accNavigate(long, VARIANT, VARIANT* end) override { return empty(end); }
-    HRESULT STDMETHODCALLTYPE accHitTest(long, long, VARIANT* child) override { return number(child, CHILDID_SELF); }
+    HRESULT STDMETHODCALLTYPE accHitTest(long, long, VARIANT* child) override {
+        return data_.get() ? number(child, CHILDID_SELF) : CO_E_OBJNOTCONNECTED;
+    }
     HRESULT STDMETHODCALLTYPE accDoDefaultAction(VARIANT) override { return DISP_E_MEMBERNOTFOUND; }
 
 private:
-    static HRESULT none(BSTR* value) {
+    HRESULT none(BSTR* value) const {
         if (!value) return E_POINTER;
         *value = nullptr;
-        return S_FALSE;
+        return data_.get() ? S_FALSE : CO_E_OBJNOTCONNECTED;
     }
-    static HRESULT empty(VARIANT* value) {
+    HRESULT empty(VARIANT* value) const {
         if (!value) return E_POINTER;
         VariantInit(value);
-        return S_FALSE;
+        return data_.get() ? S_FALSE : CO_E_OBJNOTCONNECTED;
     }
-    static HRESULT number(VARIANT* value, LONG content) {
+    HRESULT number(VARIANT* value, LONG content) const {
         if (!value) return E_POINTER;
+        if (!data_.get()) return CO_E_OBJNOTCONNECTED;
         value->vt = VT_I4;
         value->lVal = content;
         return S_OK;
     }
-    ComPtr<IAccessible> parent_;
+    struct Contents {
+        ComPtr<IAccessible> parent;
+        AccessibleText value;
+    };
     HWND window_;
-    HANDLE mark_;
-    AccessibleText value_;
+    WindowData<Contents> data_;
 };
 
 // The standard object of a window with the traits and the painted text of ours. The standard one counts the child
@@ -153,7 +240,8 @@ private:
 class AccessibleWindow final : public AccessibleBase, public IOleWindow {
 public:
     AccessibleWindow(HWND window, HANDLE mark, ComPtr<IAccessible> standard, AccessibleReaders readers, HWND covered)
-        : window_(window), mark_(mark), standard_(std::move(standard)), readers_(std::move(readers)), covered_(covered) {}
+        : window_(window), mark_(mark), data_(window, mark, {std::move(standard), std::move(readers), covered}) {}
+    bool connected() const { return data_.get() != nullptr; }
     ULONG STDMETHODCALLTYPE AddRef() override { return AccessibleBase::AddRef(); }
     ULONG STDMETHODCALLTYPE Release() override { return AccessibleBase::Release(); }
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** object) override {
@@ -168,34 +256,39 @@ public:
     }
     HRESULT STDMETHODCALLTYPE GetWindow(HWND* window) override {
         if (!window) return E_POINTER;
-        *window = gone() ? nullptr : window_;
+        *window = connected() ? window_ : nullptr;
         return *window ? S_OK : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE ContextSensitiveHelp(BOOL) override { return E_NOTIMPL; }
 
-    HRESULT STDMETHODCALLTYPE get_accParent(IDispatch** parent) override { return standard_->get_accParent(parent); }
+    HRESULT STDMETHODCALLTYPE get_accParent(IDispatch** parent) override {
+        if (!parent) return E_POINTER;
+        *parent = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accParent(parent) : CO_E_OBJNOTCONNECTED;
+    }
     HRESULT STDMETHODCALLTYPE get_accChildCount(long* count) override {
         if (!count) return E_POINTER;
         *count = 0;
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        children_.clear();
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        data->children.clear();
         for (auto child = ::GetWindow(window_, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT))
-            if (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) children_.push_back(child);
-        texts_ = readers_.texts ? readers_.texts(window_) : std::vector<AccessibleText>{};
-        *count = static_cast<long>(children_.size() + texts_.size());
+            if (GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) data->children.push_back(child);
+        data->texts = data->readers.texts ? data->readers.texts(window_) : std::vector<AccessibleText>{};
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
+        *count = static_cast<long>(data->children.size() + data->texts.size());
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accChild(VARIANT child, IDispatch** object) override {
         if (!object) return E_POINTER;
         *object = nullptr;
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        if (const auto* text = textAt(child)) {
-            *object = new (std::nothrow) PaintedText(this, window_, mark_, *text);
-            return *object ? S_OK : E_OUTOFMEMORY;
-        }
-        const auto at = child.vt == VT_I4 ? child.lVal - 1 : -1;
-        if (at < 0 || static_cast<size_t>(at) >= children_.size()) return standard_->get_accChild(child, object);
-        const auto target = children_[static_cast<size_t>(at)];
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        if (const auto* text = data->textAt(child)) return PaintedText::create(this, window_, mark_, *text, object);
+        const auto at = child.vt == VT_I4 && child.lVal > 0 ? child.lVal - 1 : -1;
+        if (at < 0 || static_cast<size_t>(at) >= data->children.size()) return data->standard->get_accChild(child, object);
+        const auto target = data->children[static_cast<size_t>(at)];
         // The handle may be another window's by now.
         if (GetParent(target) != window_) return S_FALSE;
         return AccessibleObjectFromWindow(target, static_cast<DWORD>(OBJID_CLIENT), __uuidof(IDispatch),
@@ -204,62 +297,100 @@ public:
     HRESULT STDMETHODCALLTYPE get_accName(VARIANT child, BSTR* name) override {
         if (!name) return E_POINTER;
         *name = nullptr;
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        const auto* text = textAt(child);
-        const auto own = isSelf(child) ? traits().name : text ? text->text : std::wstring{};
-        if (own.empty()) return standard_->get_accName(child, name);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        const auto* text = data->textAt(child);
+        const auto own = isSelf(child) ? data->traits(window_).name : text ? text->text : std::wstring{};
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
+        if (own.empty()) return data->standard->get_accName(child, name);
         *name = copy(own);
         return *name ? S_OK : E_OUTOFMEMORY;
     }
-    HRESULT STDMETHODCALLTYPE get_accValue(VARIANT child, BSTR* value) override { return standard_->get_accValue(child, value); }
-    HRESULT STDMETHODCALLTYPE get_accDescription(VARIANT child, BSTR* value) override { return standard_->get_accDescription(child, value); }
-    HRESULT STDMETHODCALLTYPE get_accHelp(VARIANT child, BSTR* value) override { return standard_->get_accHelp(child, value); }
+    HRESULT STDMETHODCALLTYPE get_accValue(VARIANT child, BSTR* value) override {
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accValue(child, value) : CO_E_OBJNOTCONNECTED;
+    }
+    HRESULT STDMETHODCALLTYPE get_accDescription(VARIANT child, BSTR* value) override {
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accDescription(child, value) : CO_E_OBJNOTCONNECTED;
+    }
+    HRESULT STDMETHODCALLTYPE get_accHelp(VARIANT child, BSTR* value) override {
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accHelp(child, value) : CO_E_OBJNOTCONNECTED;
+    }
     HRESULT STDMETHODCALLTYPE get_accKeyboardShortcut(VARIANT child, BSTR* value) override {
-        return standard_->get_accKeyboardShortcut(child, value);
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accKeyboardShortcut(child, value) : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE get_accDefaultAction(VARIANT child, BSTR* value) override {
-        return standard_->get_accDefaultAction(child, value);
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        const auto data = data_.get();
+        return data ? data->standard->get_accDefaultAction(child, value) : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE get_accRole(VARIANT child, VARIANT* role) override {
         if (!role) return E_POINTER;
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        const LONG own = isSelf(child) ? traits().role : textAt(child) ? ROLE_SYSTEM_STATICTEXT : 0;
-        if (!own) return standard_->get_accRole(child, role);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        const LONG own = isSelf(child) ? data->traits(window_).role : data->textAt(child) ? ROLE_SYSTEM_STATICTEXT : 0;
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
+        if (!own) return data->standard->get_accRole(child, role);
         role->vt = VT_I4;
         role->lVal = own;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE get_accState(VARIANT child, VARIANT* state) override {
         if (!state) return E_POINTER;
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        const auto status = standard_->get_accState(child, state);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        const auto status = data->standard->get_accState(child, state);
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
         if (SUCCEEDED(status) && isSelf(child) && state->vt == VT_I4)
-            state->lVal |= traits().states | (outsideParent(window_) ? STATE_SYSTEM_OFFSCREEN : 0);
+            state->lVal |= data->traits(window_).states | (outsideParent(window_) ? STATE_SYSTEM_OFFSCREEN : 0);
         return status;
     }
-    HRESULT STDMETHODCALLTYPE get_accFocus(VARIANT* child) override { return standard_->get_accFocus(child); }
-    HRESULT STDMETHODCALLTYPE get_accSelection(VARIANT* child) override { return standard_->get_accSelection(child); }
+    HRESULT STDMETHODCALLTYPE get_accFocus(VARIANT* child) override {
+        const auto data = data_.get();
+        return data ? data->standard->get_accFocus(child) : CO_E_OBJNOTCONNECTED;
+    }
+    HRESULT STDMETHODCALLTYPE get_accSelection(VARIANT* child) override {
+        const auto data = data_.get();
+        return data ? data->standard->get_accSelection(child) : CO_E_OBJNOTCONNECTED;
+    }
     HRESULT STDMETHODCALLTYPE accSelect(long flags, VARIANT child) override {
-        if (gone()) return CO_E_OBJNOTCONNECTED;
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
         if (isSelf(child) && (flags & (SELFLAG_TAKESELECTION | SELFLAG_ADDSELECTION))) {
-            const auto current = traits();
+            const auto current = data->traits(window_);
             if (current.role == ROLE_SYSTEM_RADIOBUTTON || current.role == ROLE_SYSTEM_PAGETAB)
                 return current.states & (STATE_SYSTEM_CHECKED | STATE_SYSTEM_SELECTED) ? S_OK : press();
         }
-        return standard_->accSelect(flags, child);
+        return data->standard->accSelect(flags, child);
     }
     HRESULT STDMETHODCALLTYPE accLocation(long* left, long* top, long* wide, long* high, VARIANT child) override {
-        return standard_->accLocation(left, top, wide, high, child);
+        const auto data = data_.get();
+        return data ? data->standard->accLocation(left, top, wide, high, child) : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE accNavigate(long direction, VARIANT start, VARIANT* end) override {
-        return standard_->accNavigate(direction, start, end);
+        const auto data = data_.get();
+        return data ? data->standard->accNavigate(direction, start, end) : CO_E_OBJNOTCONNECTED;
     }
     HRESULT STDMETHODCALLTYPE accHitTest(long x, long y, VARIANT* child) override {
         if (!child) return E_POINTER;
-        if (covered_) {
-            VariantInit(child);
+        VariantInit(child);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        if (data->covered) {
             ComPtr<IAccessible> below;
-            if (gone() || FAILED(AccessibleObjectFromWindow(covered_, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&below))))
+            if (FAILED(AccessibleObjectFromWindow(data->covered, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&below))))
                 return S_FALSE;
             const auto status = below->accHitTest(x, y, child);
             // The other window itself: its number would be taken for ours.
@@ -269,14 +400,15 @@ public:
             }
             return status;
         }
-        const auto status = standard_->accHitTest(x, y, child);
-        if (status != S_OK || !isSelf(*child) || !readers_.texts || gone()) return status;
+        const auto status = data->standard->accHitTest(x, y, child);
+        if (status != S_OK || !isSelf(*child) || !data->readers.texts || !connected()) return status;
         POINT point{x, y};
         ScreenToClient(window_, &point);
-        for (auto& text : readers_.texts(window_)) {
+        for (auto& text : data->readers.texts(window_)) {
             if (!PtInRect(&text.area, point)) continue;
-            const auto object = new (std::nothrow) PaintedText(this, window_, mark_, std::move(text));
-            if (!object) return E_OUTOFMEMORY;
+            IDispatch* object{};
+            const auto result = PaintedText::create(this, window_, mark_, text, &object);
+            if (FAILED(result)) return result;
             child->vt = VT_DISPATCH;
             child->pdispVal = object;
             break;
@@ -284,30 +416,38 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE accDoDefaultAction(VARIANT child) override {
-        if (gone()) return CO_E_OBJNOTCONNECTED;
-        return isSelf(child) && isButton(window_) ? press() : standard_->accDoDefaultAction(child);
+        const auto data = data_.get();
+        if (!data) return CO_E_OBJNOTCONNECTED;
+        return isSelf(child) && isButton(window_) ? press() : data->standard->accDoDefaultAction(child);
     }
 
 private:
-    bool gone() const { return GetPropW(window_, windowMark) != mark_; }
-    AccessibleTraits traits() const { return readers_.traits ? readers_.traits(window_) : AccessibleTraits{}; }
-    const AccessibleText* textAt(const VARIANT& child) const {
-        const auto at = child.vt == VT_I4 ? child.lVal - static_cast<long>(children_.size()) - 1 : -1;
-        return at >= 0 && static_cast<size_t>(at) < texts_.size() ? &texts_[static_cast<size_t>(at)] : nullptr;
-    }
+    struct Contents {
+        ComPtr<IAccessible> standard;
+        AccessibleReaders readers;
+        HWND covered;
+        std::vector<HWND> children;
+        std::vector<AccessibleText> texts;
+
+        const AccessibleText* textAt(const VARIANT& child) const {
+            if (child.vt != VT_I4 || child.lVal <= 0 || static_cast<size_t>(child.lVal) <= children.size()) return nullptr;
+            const auto at = static_cast<size_t>(child.lVal - 1) - children.size();
+            return at < texts.size() ? &texts[at] : nullptr;
+        }
+        AccessibleTraits traits(HWND window) const {
+            return readers.traits ? readers.traits(window) : AccessibleTraits{};
+        }
+    };
     // Posted, as a press on the glass is: the command may open a menu or replace the button.
     HRESULT press() const {
+        if (!connected()) return CO_E_OBJNOTCONNECTED;
         if (!IsWindowEnabled(window_) || !IsWindowVisible(window_)) return E_FAIL;
         return PostMessageW(GetParent(window_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(window_), BN_CLICKED),
             reinterpret_cast<LPARAM>(window_)) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
     }
     HWND window_;
     HANDLE mark_;
-    ComPtr<IAccessible> standard_;
-    AccessibleReaders readers_;
-    HWND covered_;
-    std::vector<HWND> children_;
-    std::vector<AccessibleText> texts_;
+    WindowData<Contents> data_;
 };
 
 // What Windows says of a window, with one pattern of ours instead of what it has for the class.
@@ -479,7 +619,7 @@ private:
 } // namespace
 
 namespace {
-std::optional<LRESULT> answer(HWND window, WPARAM w, LPARAM l, const AccessibleReaders& readers, HWND covered) {
+std::optional<LRESULT> answer(HWND window, WPARAM w, LPARAM l, const AccessibleReaders& readers, HWND covered) try {
     if (static_cast<LONG>(l) != OBJID_CLIENT) return std::nullopt;
     const auto mark = markWindow(window);
     ComPtr<IAccessible> standard;
@@ -488,11 +628,11 @@ std::optional<LRESULT> answer(HWND window, WPARAM w, LPARAM l, const AccessibleR
     const auto status = type ? CreateStdAccessibleProxyW(window, type, OBJID_CLIENT, IID_PPV_ARGS(&standard)) :
         CreateStdAccessibleObject(window, OBJID_CLIENT, IID_PPV_ARGS(&standard));
     if (!mark || FAILED(status) || !standard) return std::nullopt;
-    ComPtr<IAccessible> object;
+    ComPtr<AccessibleWindow> object;
     object.Attach(new (std::nothrow) AccessibleWindow(window, mark, std::move(standard), readers, covered));
-    if (!object) return std::nullopt;
-    return LresultFromObject(__uuidof(IAccessible), w, object.Get());
-}
+    if (!object || !object->connected()) return std::nullopt;
+    return LresultFromObject(__uuidof(IAccessible), w, static_cast<IAccessible*>(object.Get()));
+} catch (const std::bad_alloc&) { return std::nullopt; }
 // Put on a window once it has handed out a provider: UI Automation keeps what it knows of the window until it is
 // told that the window is gone. A slider also reports its value, as Windows does for a trackbar it answers for itself.
 constexpr UINT_PTR watchId = 0x55494131, sliderWatchId = 0x55494132;

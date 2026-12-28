@@ -5,7 +5,6 @@
 
 namespace dx {
 using namespace winrt;
-using namespace winrt::Windows::UI::Notifications::Management;
 
 namespace {
 bool packageIdentity() {
@@ -21,37 +20,22 @@ Services::Services(HWND owner) : state_(std::make_shared<State>(owner)) {
     if(!mta&&FAILED(CoIncrementMTAUsage(&mta)))log(L"MTA could not be kept alive");
 }
 Services::~Services() {
+    {
+        std::lock_guard guard(state_->lock);
+        state_->owner = nullptr;
+    }
+    stopNotifications();
     state_->writer.finish();
     std::lock_guard guard(state_->lock);
-    state_->owner = nullptr;
     try {
         if(state_->manager){state_->manager.CurrentSessionChanged(state_->current);state_->manager.SessionsChanged(state_->sessions);}
-        if (state_->listener && state_->notification.value) state_->listener.NotificationChanged(state_->notification);
     } catch (...) {}
     service_detail::unbind(*state_);
 }
 void Services::start(bool notifications) {
     service_detail::initMedia(state_);
     log(state_->values.identity ? L"Package identity present" : L"No package identity");
-    if (!notifications) return;
-    try {
-        auto listener = UserNotificationListener::Current();
-        const auto access = listener.GetAccessStatus();
-        {
-            std::lock_guard lock(state_->lock);
-            state_->listener = listener;
-            state_->values.notificationEnabled = true;
-            state_->values.access = static_cast<int>(access);
-        }
-        log(L"Notification access on startup=" + std::to_wstring(static_cast<int>(access)));
-        if (access == UserNotificationListenerAccessStatus::Allowed) service_detail::bindNotices(state_);
-    } catch (const hresult_error& e) {
-        std::lock_guard lock(state_->lock);
-        state_->values.notificationEnabled = true;
-        state_->values.access = -2;
-        state_->changed(2);
-        log(L"Notification startup probe " + errorHex(e.code()));
-    }
+    if (notifications) service_detail::connectNotices(state_, false);
 }
 ServiceSnapshot Services::snapshot() const { std::lock_guard guard(state_->lock); return state_->values; }
 }

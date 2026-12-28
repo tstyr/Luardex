@@ -30,3 +30,15 @@ Linux と Windows では `wchar_t` の幅が違います。UTF-16 の境界、�
 プラグインとの通信、描画、更新と復旧は Windows で確認してください。
 [Windows のビルドと CTest](../../CONTRIBUTING.md) と
 [Windows 11 実機の検証手順](../../docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md) も参照してください。
+
+## SDK の JSON を検査する
+
+[Plugin SDK schemas](../../.github/workflows/sdk-schema.yml) は、公開する Draft 2020-12 スキーマと、
+サンプル・雛形の manifest と台本を Ubuntu で検査します。SDK 内の参照は同梱のファイルから
+解決します。リポジトリのルートで、Linux の Python 3.12 を使って再現できます。
+
+    python3.12 -m venv work/sdk-schema-venv
+    work/sdk-schema-venv/bin/python -m pip install --only-binary=:all: --require-hashes -r tests/portable/sdk-schema-requirements.txt
+    work/sdk-schema-venv/bin/python tests/portable/test_plugin_script_schema.py -v
+
+検査用の Python パッケージは本体や SDK の配布物に含まれません。

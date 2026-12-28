@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/display_area.h"
 
 namespace dx {
 ui::Material App::materialFor(bool soft,bool media,float density) const {
@@ -102,14 +103,20 @@ void App::material() {
 void App::display() {
     auto old=screen.rcMonitor;
     monitor=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
-    GetMonitorInfoW(monitor,&screen);
     MONITORINFOEXW output{};output.cbSize=sizeof(output);
-    if(GetMonitorInfoW(monitor,&output)){
+    DWORD refresh{};
+    if(GetMonitorInfoW(monitor,&output)&&(output.dwFlags&MONITORINFOF_PRIMARY)&&validWorkArea(output.rcMonitor,output.rcWork)){
+        screen={sizeof(screen),output.rcMonitor,output.rcWork,output.dwFlags};
         DEVMODEW mode{};mode.dmSize=sizeof(mode);
-        if(EnumDisplaySettingsW(output.szDevice,ENUM_CURRENT_SETTINGS,&mode)&&mode.dmDisplayFrequency>=30)
-            displayHz=mode.dmDisplayFrequency;
+        if(EnumDisplaySettingsW(output.szDevice,ENUM_CURRENT_SETTINGS,&mode))refresh=mode.dmDisplayFrequency;
+    }else{
+        RECT work{};
+        if(!SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0))work={};
+        screen=primaryFallback(screen,{GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN)},work);
+        log(L"Primary monitor unavailable; using fallback display area");
     }
-    auto found=GetDpiForWindow(bar); dpi=found?found:96;
+    if(refresh>=30)displayHz=refresh;
+    if(const auto found=GetDpiForWindow(bar))dpi=found;
     const auto chosen=appearanceFace();
     const auto face=ui::installedFace(chosen);
     ui::useJapaneseFace(chosen);
@@ -132,6 +139,7 @@ void App::display() {
     for (auto& item:barItems) if(item.button) SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     for(const auto& item:trayButtons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     hoverTray(nullptr);
+    hoverDock(-1); // Retire thumbnails and hit areas measured with the previous scale.
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     // The settings on their way out would keep the fonts that are deleted below.
     if (tool&&toolClosing&&toolType==Tool::settings) DestroyWindow(tool);
@@ -141,13 +149,12 @@ void App::display() {
     layoutDeskWidgets();
     placeWidgetField(); // An open one gets the new font and size.
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);
-    MONITORINFOEXW mi{}; mi.cbSize=sizeof(mi); GetMonitorInfoW(monitor,&mi);
-    DEVMODEW mode{}; mode.dmSize=sizeof(mode); EnumDisplaySettingsW(mi.szDevice,ENUM_CURRENT_SETTINGS,&mode);
     log(L"Display "+std::to_wstring(width(screen.rcMonitor))+L"x"+std::to_wstring(height(screen.rcMonitor))+
-        L" dpi="+std::to_wstring(dpi)+L" refresh="+std::to_wstring(mode.dmDisplayFrequency));
+        L" dpi="+std::to_wstring(dpi)+L" refresh="+std::to_wstring(refresh));
     reserve();
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
+    if(initialized)updateDockHover();
     fitControlCenter(); // The panel was built before the bar and the work area had their places.
     fitLauncher(); // Likewise. The work area may follow later, so the next tick looks once more.
     launcherMoved=tool&&toolType==Tool::apps;

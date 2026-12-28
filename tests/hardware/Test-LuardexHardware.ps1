@@ -1,4 +1,4 @@
-# Checks that the helpers refuse what they should. Starts no Luardex: a harmless program under its name stands in, so
+﻿# Checks that the helpers refuse what they should. Starts no Luardex: a harmless program under its name stands in, so
 # this can run beside a working Luardex.
 $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot 'LuardexHardware.psm1') -Force -PassThru

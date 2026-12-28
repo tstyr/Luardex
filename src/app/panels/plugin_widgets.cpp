@@ -3,6 +3,7 @@
 // painted here from the parts alone, without child controls, so that a click never takes the focus from the
 // window the user is working in.
 #include "app/app.h"
+#include "app/display_area.h"
 #include "app/panels/plugin_widgets.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/widget_idle.h"
@@ -144,7 +145,7 @@ void App::deskWorkAreaChanged(const DeskWidget& widget) {
     const HMONITOR shown=MonitorFromWindow(widget.window,MONITOR_DEFAULTTONEAREST);
     if(!GetMonitorInfoW(shown,&info))return;
     if(!widgetPlaceOutdated(widget.placedWork,info.rcWork))return;
-    if(shown==monitor)screen.rcWork=info.rcWork; // The bar may hear of it after the widgets.
+    if(shown==monitor)updateWorkArea(screen,info); // The bar may hear of it after the widgets.
     queueDeskPlacement(widget.window);
 }
 

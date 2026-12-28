@@ -1,4 +1,4 @@
-# Helpers for docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md. They start and read Luardex and keep a record; they
+﻿# Helpers for docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md. They start and read Luardex and keep a record; they
 # send no input and take no pictures. Whatever they look for and do not find is an error, never a pass.
 $ErrorActionPreference = 'Stop'
 $script:run = $null
