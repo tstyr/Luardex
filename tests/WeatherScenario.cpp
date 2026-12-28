@@ -69,8 +69,15 @@ const std::map<std::wstring, std::vector<std::wstring>>& answers() {
         {L"ハルシュタット", {entry(L"ハルシュタット", L"PPL", L"AT", L"オーバーエスターライヒ州", 800)}},
         {L"上海", {entry(L"上海", L"PPLA", L"CN", L"上海", 24874500)}},
         {L"横浜市役所", {entry(L"横浜市役所", L"PRK", L"JP", L"神奈川県")}},
-        // Larger ones further down do not count for a name that is asked as before.
+        // Similar-sized or distant namesakes must not be selected without a prefecture.
         {L"中村町", {entry(L"中村町", L"PPL", L"JP", L"高知県", 100), entry(L"中村町", L"PPLA", L"JP", L"東京都", 900000)}},
+        {L"品川区", {entry(L"品川区", L"PPL", L"JP", L"愛媛県", 422488)}},
+        {L"中区", {entry(L"中区", L"PPL", L"JP", L"宮城県"), entry(L"中区", L"PPLL", L"JP", L"熊本県")}},
+        {L"南区", {entry(L"南区", L"PPL", L"JP", L"宮城県"), entry(L"南区", L"PPLL", L"JP", L"福岡県")}},
+        {L"日の出町", {entry(L"日の出町", L"PPL", L"JP", L"静岡県"), entry(L"日の出町", L"PPL", L"JP", L"神奈川県")}},
+        {L"二宮町", {entry(L"二宮町", L"PPLX", L"JP", L"兵庫県")}},
+        {L"福岡県", {entry(L"福岡県営春日公園", L"PRK", L"JP", L"福岡県")}},
+        {L"利島村", {entry(L"利島村", L"PPL", L"JP", L"東京都", 327)}},
         {L"バレンシア", {entry(L"バレンシア", L"PPLA", L"ES", L"バレンシア州", 800000), entry(L"バレンシア", L"PPLA", L"VE", L"カラボボ州", 1400000)}},
         // For names that end like a division and are not found as they are.
         {L"仙台", {entry(L"仙台", L"PPLA", L"JP", L"宮城県", 1096704)}},
@@ -170,7 +177,16 @@ void places() {
     expect(L"ハルシュタット", L"ハルシュタット オーバーエスターライヒ州", L"ハルシュタット/4");
     expect(L"New York", L"", L"New York/4");
     expect(L"上海", L"上海 上海", L"上海/10");
-    expect(L"中村町", L"中村町 高知県", L"中村町/4");
+    expect(L"箱根町", L"箱根町 神奈川県", L"箱根町/4");
+    expect(L"利島村", L"利島村 東京都", L"利島村/4");
+    expect(L"中村町", L"", L"中村町/4");
+    expect(L"中村町 高知県", L"中村町 高知県", L"中村町/100");
+    expect(L"品川区", L"", L"品川区/4 品川/10");
+    expect(L"中区", L"", L"中区/4");
+    expect(L"南区", L"", L"南区/4");
+    expect(L"日の出町", L"", L"日の出町/4");
+    expect(L"二宮町", L"", L"二宮町/4");
+    expect(L"福岡県", L"福岡市 福岡県", L"福岡県/4 福岡/10 福岡市/10");
     expect(L"バレンシア", L"バレンシア バレンシア州", L"バレンシア/4");
 
     // A prefecture after the name keeps to it.
