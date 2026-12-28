@@ -39,12 +39,8 @@ inline std::vector<WeatherPlace> weatherPlaces(const winrt::Windows::Data::Json:
     return places;
 }
 
-// A Japanese name without the 市 and the like that says what it names. Katakana or Latin letters alone are how places
-// abroad are written.
-inline bool weatherShortName(std::wstring_view name) {
-    // These are whole names of cities although they end like a division, and are not found as they are.
-    for(const auto* city:{L"京都",L"別府",L"大村",L"大府"})
-        if(name==city)return true;
+// Katakana or Latin letters alone are how places abroad are usually written.
+inline bool weatherJapaneseName(std::wstring_view name) {
     bool japanese=false;
     for(const wchar_t c:name){
         const bool kanji=(c>=0x3400&&c<=0x9fff)||(c>=0xf900&&c<=0xfaff)||c==L'々';
@@ -52,7 +48,15 @@ inline bool weatherShortName(std::wstring_view name) {
         if(!kanji&&!hiragana&&!katakana)return false;
         japanese=japanese||kanji||hiragana;
     }
-    return japanese&&std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos;
+    return japanese;
+}
+
+// A Japanese name without the 市 or other suffix that identifies the division.
+inline bool weatherShortName(std::wstring_view name) {
+    // These are whole names of cities although they end like a division, and are not found as they are.
+    for(const auto* city:{L"京都",L"別府",L"大村",L"大府"})
+        if(name==city)return true;
+    return weatherJapaneseName(name)&&std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos;
 }
 
 // Whether a place listed without the last character of the typed name can be the division that name says. Hamlets of
@@ -72,9 +76,24 @@ inline bool weatherDivisionPlace(const WeatherPlace& place,std::wstring_view typ
     }
 }
 
-// search(name, count) gives what the service finds for a name, best first. A name of a place abroad or one that ends
-// like a division is searched once and its first answer is taken; where that gives none for such a division, it is
-// searched once more without its last character. A short Japanese name takes at most two searches more. A prefecture
+// GeoNames also uses names such as 日の出町 for neighborhoods. A full name needs evidence that the
+// result is the administrative place meant by the query, even when the spelling matches.
+inline bool weatherNamedDivision(const WeatherPlace& place,std::wstring_view name,std::wstring_view region) {
+    if(place.country!=L"JP"||!place.kind.starts_with(L"PPL")||weatherTrimmed(place.name)!=name)return false;
+    if(weatherPrefecture(name))
+        return place.region==name&&(place.kind==L"PPLA"||place.kind==L"PPLC");
+    if(!region.empty())return place.region==region;
+    if(!weatherPrefecture(place.region))return false;
+    const bool seat=place.kind.starts_with(L"PPLA")||place.kind==L"PPLC";
+    switch(name.back()){
+    case L'市': return seat||place.population>0;
+    case L'区': return place.region==L"東京都"&&(seat||place.population>=100000);
+    default: return seat||place.population>0;
+    }
+}
+
+// search(name, count) gives what the service finds for a name, best first. A Japanese administrative
+// name may also be listed without its suffix. A short Japanese name takes at most two searches more. A prefecture
 // before or after a space, as in "横浜 青森県", keeps only the places there. Empty when there is no place: without
 // a prefecture, a place that does not show it is the one meant is left alone rather than taken from another. What
 // a search throws goes to the caller: without its answer the choice could fall on another town.
@@ -83,6 +102,9 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
     const auto written=weatherCityName(city);
     const auto name=written.name,region=written.region;
     const bool shortName=weatherShortName(name);
+    const bool prefecture=weatherPrefecture(name);
+    const bool division=!shortName&&!name.empty()&&(prefecture||
+        (std::wstring_view(L"市区町村").find(name.back())!=std::wstring_view::npos&&weatherJapaneseName(name.substr(0,name.size()-1))));
     const auto divided=[&]()->std::optional<WeatherPlace>{
         // The search wants two characters or more.
         if(name.size()<3||std::wstring_view(L"市都府県区町村").find(name.back())==std::wstring_view::npos)return std::nullopt;
@@ -103,6 +125,26 @@ std::optional<WeatherPlace> weatherFindPlace(std::wstring_view city,Search&& sea
         if(elsewhere)best.reset();
         return best;
     };
+    if(division){
+        const auto found=search(std::wstring(region.empty()?city:name),region.empty()?4u:100u);
+        const WeatherPlace* first{};
+        for(const auto& place:found){
+            if(!weatherNamedDivision(place,name,region))continue;
+            if(first&&first->region!=place.region)return std::nullopt;
+            if(!first)first=&place;
+        }
+        if(first)return *first;
+        // A misleading full name supplies no reason to pick another prefecture for a town or village.
+        if(region.empty()&&!found.empty()&&(name.back()==L'町'||name.back()==L'村'))return std::nullopt;
+        if(auto place=divided())return place;
+        // Some capitals, such as 福岡市, are indexed only with 市 and aren't in the stem search.
+        if(prefecture&&!found.empty()&&region.empty()){
+            const auto stem=name.substr(0,name.size()-1);
+            for(auto& place:search(std::wstring(stem)+L"市",10u))
+                if(weatherDivisionPlace(place,name,true))return std::move(place);
+        }
+        return std::nullopt;
+    }
     if(region.empty()&&!shortName){
         auto found=search(std::wstring(city),4u);
         if(found.empty())return divided();
