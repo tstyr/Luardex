@@ -1,34 +1,56 @@
-"""Check the SDK script schema with python3 tests/portable/test_plugin_script_schema.py (requires jsonschema)."""
+"""Check the published SDK schemas and the JSON shipped with samples and templates."""
 import json
 import unittest
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SCHEMA = ROOT / "sdk/schemas/script.schema.json"
+SCHEMAS = ROOT / "sdk/schemas"
 
 
-class PluginScriptSchemaTest(unittest.TestCase):
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+class SdkSchemaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
-        Draft202012Validator.check_schema(schema)
-        cls.validator = Draft202012Validator(schema)
+        cls.schemas = {path.name: read_json(path) for path in sorted(SCHEMAS.glob("*.schema.json"))}
+        # Resolve the relative references in the SDK with local files. Registry defaults to no retrieval.
+        cls.registry = Registry().with_resources(
+            (name, Resource.from_contents(schema)) for name, schema in cls.schemas.items()
+        )
+        cls.script_validator = cls.validator_for("script.schema.json")
+
+    @classmethod
+    def validator_for(cls, name):
+        return Draft202012Validator(cls.schemas[name], registry=cls.registry)
+
+    def test_schemas(self):
+        for name, schema in self.schemas.items():
+            with self.subTest(schema=name):
+                Draft202012Validator.check_schema(schema)
+
+    def check_fixtures(self, filename, validator):
+        for folder in ("samples/plugins", "sdk/templates"):
+            paths = sorted((ROOT / folder).glob(f"*/{filename}"))
+            self.assertTrue(paths, f"No {filename} files in {folder}")
+            for path in paths:
+                with self.subTest(path=path.relative_to(ROOT)):
+                    validator.validate(read_json(path))
+
+    def test_manifests(self):
+        self.check_fixtures("plugin.json", self.validator_for("manifest.schema.json"))
+
+    def test_script_fixtures(self):
+        self.check_fixtures("test.json", self.script_validator)
 
     def check_step(self, expected, **step):
         with self.subTest(step=step):
-            self.assertEqual(expected, self.validator.is_valid({"steps": [step]}))
-
-    def test_samples_and_templates(self):
-        fixtures = []
-        for directory in ("samples/plugins", "sdk/templates"):
-            fixtures.extend(sorted((ROOT / directory).glob("*/test.json")))
-        self.assertTrue(fixtures)
-        for path in fixtures:
-            with self.subTest(path=path.relative_to(ROOT)):
-                self.validator.validate(json.loads(path.read_text(encoding="utf-8-sig")))
+            self.assertEqual(expected, self.script_validator.is_valid({"steps": [step]}))
 
     def test_search(self):
         self.check_step(False, do="search")
