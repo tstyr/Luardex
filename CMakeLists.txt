@@ -449,6 +449,15 @@ if(BUILD_TESTING)
   add_test(NAME accessibility COMMAND AccessibilityScenario)
   set_tests_properties(accessibility PROPERTIES TIMEOUT 30)
 
+  # Interactive, driven by tests/hardware/Measure-SettingsLifetime.ps1. Never open settings on CI.
+  add_executable(SettingsLifetimeScenario tests/hardware/SettingsLifetimeScenario.cpp)
+  target_include_directories(SettingsLifetimeScenario PRIVATE src)
+  target_compile_features(SettingsLifetimeScenario PRIVATE cxx_std_20)
+  target_compile_definitions(SettingsLifetimeScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(SettingsLifetimeScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET SettingsLifetimeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(SettingsLifetimeScenario PRIVATE user32 ole32 uiautomationcore uuid)
+
   add_executable(WifiScenario tests/WifiScenario.cpp src/services/wifi.cpp)
   target_include_directories(WifiScenario PRIVATE src)
   target_compile_features(WifiScenario PRIVATE cxx_std_20)
