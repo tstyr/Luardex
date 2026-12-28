@@ -42,12 +42,18 @@ if ($AppOnly) {
 # output streams itself: with this script redirected to a file, Windows PowerShell takes a mere warning for an error.
 $command = '(call "{0}" -arch=x64 -host_arch=x64 -winsdk=10.0.26100.0 && {1} && {2}) 2>&1' -f $devCmd, $configure, $build
 
+# CMake detects the localized /showIncludes prefix using the input code page, while cl writes it
+# using the output code page. A mismatch can leave Ninja with no header dependencies at all.
+$oldInput = [Console]::InputEncoding
+$alignEncoding = $oldInput.CodePage -ne [Console]::OutputEncoding.CodePage
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    if ($alignEncoding) { [Console]::InputEncoding = [Console]::OutputEncoding }
     & $env:ComSpec /d /c $command
     if ($LASTEXITCODE -ne 0) {
         throw "Ninja build failed with exit code $LASTEXITCODE."
     }
 } finally {
     Pop-Location
+    if ($alignEncoding) { [Console]::InputEncoding = $oldInput }
 }
