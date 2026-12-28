@@ -2368,6 +2368,12 @@ void checkStops(const fs::path& testPlugin, const fs::path& root) {
 void checkWeather() {
     Forecast forecast;
     require(!pluginWeather(true, forecast).available, "weather: nothing has arrived");
+    forecast.notFound = true;
+    const auto missing = pluginWeatherEvent(pluginWeather(true, forecast));
+    require(!missing.GetNamedBoolean(L"available") && missing.GetNamedBoolean(L"notFound") && missing.Size() == 2,
+        "weather: an unknown location is reported without its name");
+    require(pluginWeatherEvent(pluginWeather(false, forecast)).Size() == 1, "weather: no error is sent while disabled");
+    forecast.notFound = false;
     forecast.place = L"Test city\r\n";
     forecast.current = L"20°";
     forecast.updated = L"2000-01-02 03:04";

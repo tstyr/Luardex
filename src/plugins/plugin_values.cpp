@@ -393,7 +393,11 @@ void setNumber(JsonObject& object,const wchar_t* key,std::optional<int> value) {
 }
 PluginWeather pluginWeather(bool inUse,const Forecast& forecast) {
     PluginWeather weather;
-    if(!inUse||forecast.current.empty())return weather; // Empty until a reading has arrived.
+    if(!inUse)return weather;
+    if(forecast.current.empty()){
+        weather.notFound=forecast.notFound;
+        return weather;
+    }
     weather.available=true;
     weather.stale=forecast.stale;
     weather.city=forecast.place;
@@ -416,7 +420,10 @@ PluginWeather pluginWeather(bool inUse,const Forecast& forecast) {
 JsonObject pluginWeatherEvent(const PluginWeather& weather) {
     JsonObject event;
     event.SetNamedValue(L"available",JsonValue::CreateBooleanValue(weather.available));
-    if(!weather.available)return event;
+    if(!weather.available){
+        if(weather.notFound)event.SetNamedValue(L"notFound",JsonValue::CreateBooleanValue(true));
+        return event;
+    }
     event.SetNamedValue(L"city",eventText(weather.city,100));
     event.SetNamedValue(L"stale",JsonValue::CreateBooleanValue(weather.stale));
     if(!weather.updated.empty())event.SetNamedValue(L"updated",eventText(weather.updated,16));

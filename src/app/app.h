@@ -748,6 +748,7 @@ private:
     void drawSettingsPlate(HDC dc,RECT row) const;
     void updateSettingsHeaderRule();
     void layoutSettings();
+    void updateWeatherSettings();
     void themeSettingsList(HWND list) const;
     void openSettingChoices(int id,std::vector<SettingOption> options,int selected);
     void closeSettingChoices(bool restoreFocus=false);

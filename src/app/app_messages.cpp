@@ -23,7 +23,7 @@ void App::serviceChanged(WPARAM reason) {
         forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
         sendPluginWeather();
         if(panel==Panel::weather)layoutDropdown();
-        if(tool&&toolType==Tool::settings&&page==8&&GetFocus()!=cityEdit)buildTool();
+        if(tool&&toolType==Tool::settings&&page==8&&!toolClosing)updateWeatherSettings();
         return;
     }
     if(!services)return;

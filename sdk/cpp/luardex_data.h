@@ -83,8 +83,8 @@ struct Network {
 struct Apps {
     std::vector<std::wstring> names;
 };
-// weather.changed, with events:weather: the forecast the application shows for the city set there. Nothing but
-// available is set while it shows none. Temperatures are Celsius and codes are WMO weather codes.
+// weather.changed, with events:weather: the forecast the application shows for the city set there.
+// Temperatures are Celsius and codes are WMO weather codes.
 struct Weather {
     struct Day {
         std::wstring date; // YYYY-MM-DD at the city.
@@ -101,6 +101,7 @@ struct Weather {
     std::optional<int> temperature, code;
     std::vector<Day> days;     // At most 7, today first.
     std::vector<Hour> hours;   // At most 8, the hours to come.
+    bool notFound{};          // No matching place. Older hosts omit this flag.
 };
 
 inline Theme readTheme(const JsonObject& sent) {
@@ -150,6 +151,7 @@ inline Weather readWeather(const JsonObject& sent) {
     };
     Weather weather;
     weather.available = data::flag(sent, L"available");
+    weather.notFound = !weather.available && data::flag(sent, L"notFound");
     weather.stale = data::flag(sent, L"stale");
     weather.city = data::text(sent, L"city");
     weather.updated = data::text(sent, L"updated");
