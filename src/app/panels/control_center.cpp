@@ -394,7 +394,8 @@ void App::drawControlTile(HDC dc,RECT r,const ControlTile& tile) const {
         else ui::icon(dc,tile.glyph,at,mark);
         const int left=inset+d+p(8),right=left+controlTileText(tile,static_cast<int>(width(r)));
         surfaceText(dc,tile.caption,{left,p(8),right,p(31)},font,ink);
-        surfaceText(dc,tile.status,{left,p(30),right,p(52)},smallFont,c.quiet);
+        surfaceText(dc,tile.status,{left,p(30),right,p(52)},smallFont,
+            tile.kind==ControlTile::Kind::connection?c.text:c.quiet);
         outline(r,height(r)/2);
         break;
     }
