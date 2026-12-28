@@ -54,6 +54,17 @@ void checkChanges() {
     // The veil moves from one plate to another: both places are repainted.
     changed = changedPlates(std::vector<Plate>{first, first, second}, std::vector<Plate>{first, second, second});
     require(changed.left == 0 && changed.right == 40, "both ends of a moved veil are repainted");
+
+    const Plate middle{{12, 1, 28, 9}, 3, RGB(4, 5, 6), 80};
+    const std::vector<Plate> withHover{first, middle, second};
+    changed = changedPlates(before, withHover);
+    require(EqualRect(&changed, &middle.area), "only the inserted hover veil changes");
+    changed = changedPlates(withHover, before);
+    require(EqualRect(&changed, &middle.area), "only the removed hover veil changes");
+    const Plate tint{middle.area, middle.radius, RGB(90, 90, 90), 40};
+    changed = changedPlates(std::vector<Plate>{first, middle, tint, second},
+        std::vector<Plate>{first, tint, middle, second});
+    require(EqualRect(&changed, &middle.area), "unchanged ends stay outside the reorder");
 }
 
 struct Canvas {
@@ -88,6 +99,18 @@ void checkKeyedPaint() {
     Canvas opaque;
     paintOverUnderlay(opaque.dc, {0, 0, 8, 4}, under, RGB(36, 39, 45), false, draw);
     require(opaque.at(5, 2) == 0x00203040, "without a key the underlay is shown");
+
+    // A painter may fail after the temporary DIB was selected. Neither its DC nor the bitmap may escape.
+    struct Interrupted {};
+    const auto before = GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS);
+    for (int i = 0; i < 16; ++i) {
+        try {
+            paintOverUnderlay(keyed.dc, {0, 0, 8, 4}, under, 0, true, [](HDC, RECT) { throw Interrupted{}; });
+            require(false, "the painter's failure reaches its caller");
+        } catch (const Interrupted&) {}
+    }
+    require(GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS) == before, "temporary DCs and bitmaps released on failure");
+    require(keyed.at(1, 1) == 0x00C86432, "an unfinished frame is not shown");
 }
 
 void checkUnderlayBeforeDrawing() {

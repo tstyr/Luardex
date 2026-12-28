@@ -29,7 +29,7 @@ DockImages::Image IconPacker::unpack(const std::vector<BYTE>& packed, const RECT
 void IconPacker::release() {
     if (packer_) CloseCompressor(std::exchange(packer_, nullptr));
     if (unpacker_) CloseDecompressor(std::exchange(unpacker_, nullptr));
-    room_ = {};
+    std::vector<BYTE>().swap(room_);
 }
 
 struct SharpIcons::State {

@@ -56,7 +56,14 @@ public:
         auto& entry = entries_[target];
         const bool there = entry.bytes || !entry.packed.empty();
         // Nor does an icon that is there make way for one that could not be loaded.
-        if (there && (entry.side >= side || !picture->pixels)) { entry.used = ++use_; return; }
+        if (there && (entry.side >= side || !picture->pixels)) {
+            entry.used = ++use_;
+            // A smaller tile also means a smaller budget, even when this icon needs no replacement.
+            // If it no longer fits packed, keep the requested icon open just as find() would.
+            if (!entry.picture && entry.packed.size() > budget_ / packedShare) find(target);
+            else fit(target);
+            return;
+        }
         // Made before anything is counted: there may be no memory for it.
         auto smaller = DockImages::reduced(*picture, side);
         auto kept = smaller.pixels ? std::make_shared<const DockImages::Image>(std::move(smaller)) : picture;
@@ -148,7 +155,8 @@ private:
     }
     void dropPacked(Entry& entry) {
         packed_ -= entry.packed.size();
-        entry.packed = {};
+        // Clearing a vector leaves its allocation on the shelf, outside the budget just returned.
+        std::vector<BYTE>().swap(entry.packed);
     }
     Entries::iterator drop(Entries::iterator entry) {
         bytes_ -= entry->second.bytes;

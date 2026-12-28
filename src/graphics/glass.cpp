@@ -1,5 +1,6 @@
 #include "graphics/glass.h"
 #include "graphics/control_input.h"
+#include "graphics/dib_canvas.h"
 #include <commctrl.h>
 #include <cstring>
 #include <utility>
@@ -218,6 +219,22 @@ COLORREF underPlates(COLORREF under, std::span<const Plate> plates, int x, int y
     return RGB(static_cast<BYTE>(r + .5f), static_cast<BYTE>(g + .5f), static_cast<BYTE>(b + .5f));
 }
 RECT changedPlates(std::span<const Plate> before, std::span<const Plate> after) {
+    // Most updates leave every plate in place or insert/remove one hover veil. Match both ends
+    // before allocating a table, so those cases need one scan and no allocation.
+    while (!before.empty() && !after.empty() && before.front() == after.front()) {
+        before = before.subspan(1);
+        after = after.subspan(1);
+    }
+    while (!before.empty() && !after.empty() && before.back() == after.back()) {
+        before = before.first(before.size() - 1);
+        after = after.first(after.size() - 1);
+    }
+    RECT changed{};
+    if (before.empty() || after.empty() || (before.size() == 1 && after.size() == 1)) {
+        for (const auto& plate : before) UnionRect(&changed, &changed, &plate.area);
+        for (const auto& plate : after) UnionRect(&changed, &changed, &plate.area);
+        return changed;
+    }
     // Only plates outside the longest common subsequence can change a pixel. Equal plates may repeat (a
     // hover veil can match the card under it), so whether a plate is present somewhere does not tell.
     const size_t n = before.size(), m = after.size();
@@ -226,7 +243,6 @@ RECT changedPlates(std::span<const Plate> before, std::span<const Plate> after) 
     for (size_t i = n; i-- > 0;)
         for (size_t j = m; j-- > 0;)
             at(i, j) = before[i] == after[j] ? at(i + 1, j + 1) + 1 : std::max(at(i + 1, j), at(i, j + 1));
-    RECT changed{};
     for (size_t i = 0, j = 0; i < n || j < m;) {
         if (i < n && j < m && before[i] == after[j]) { ++i; ++j; }
         else if (j == m || (i < n && at(i + 1, j) >= at(i, j + 1))) UnionRect(&changed, &changed, &before[i++].area);
@@ -238,30 +254,18 @@ void paintOverUnderlay(HDC target, const RECT& area, std::span<const DWORD> unde
     const std::function<void(HDC, RECT)>& paint) {
     const int w = width(area), h = height(area);
     if (w <= 0 || h <= 0 || under.size() < static_cast<size_t>(w) * h) return;
-    const auto memory = CreateCompatibleDC(target);
-    if (!memory) return;
-    BITMAPINFO info{};
-    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-    DWORD* pixels{};
-    const auto bitmap = CreateDIBSection(target, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
-    if (bitmap && pixels) {
-        const auto previous = SelectObject(memory, bitmap);
-        const size_t count = static_cast<size_t>(w) * h;
-        std::memcpy(pixels, under.data(), count * sizeof(DWORD));
-        paint(memory, {0, 0, w, h});
-        if (keyed) {
-            GdiFlush();
-            const DWORD through = (static_cast<DWORD>(GetRValue(key)) << 16) | (GetGValue(key) << 8) | GetBValue(key);
-            for (size_t i = 0; i < count; ++i)
-                if ((pixels[i] & 0xFFFFFF) == (under[i] & 0xFFFFFF)) pixels[i] = through;
-        }
-        BitBlt(target, area.left, area.top, w, h, memory, 0, 0, SRCCOPY);
-        SelectObject(memory, previous);
+    DibCanvas canvas(w, h, target);
+    if (!canvas) return;
+    const size_t count = static_cast<size_t>(w) * h;
+    std::memcpy(canvas.pixels, under.data(), count * sizeof(DWORD));
+    paint(canvas.dc, {0, 0, w, h});
+    if (keyed) {
+        GdiFlush();
+        const DWORD through = (static_cast<DWORD>(GetRValue(key)) << 16) | (GetGValue(key) << 8) | GetBValue(key);
+        for (size_t i = 0; i < count; ++i)
+            if ((canvas.pixels[i] & 0xFFFFFF) == (under[i] & 0xFFFFFF)) canvas.pixels[i] = through;
     }
-    if (bitmap) DeleteObject(bitmap);
-    DeleteDC(memory);
+    BitBlt(target, area.left, area.top, w, h, canvas.dc, 0, 0, SRCCOPY);
 }
 float SurfaceShape::distance(float x, float y) const {
     const auto halfW = width * .5f, halfH = height * .5f;
@@ -369,7 +373,9 @@ void GlassSurface::repaintArea(RECT pixels) {
     for (LONG y = pixels.top; y < pixels.bottom; ++y) {
         const auto at = shader.row(y + .5f - fringe_);
         auto* row = pixels_ + static_cast<size_t>(y) * stride_;
-        for (LONG x = pixels.left; x < pixels.right; ++x) row[x] = shader.pixel(x, at);
+        // The same flat middle as rasterize(), often the entire width of a hovered row.
+        alongRow(pixels.left, pixels.right, 0, width_, fringe_ + radius_ + 2,
+            [&](int x) { return shader.pixel(x, at); }, [&](int x, DWORD value) { row[x] = value; });
     }
     composePlates(pixels);
 }
