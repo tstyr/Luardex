@@ -4,6 +4,7 @@
 
 #include <fstream>
 #include <chrono>
+#include <cstdio>
 #include <thread>
 
 namespace {
@@ -34,9 +35,8 @@ void gate() {
     const HANDLE reached = OpenEventW(EVENT_MODIFY_STATE, FALSE, name);
     GetEnvironmentVariableW(L"LUARDEX_TEST_RELEASE", name, 128);
     const HANDLE release = OpenEventW(SYNCHRONIZE, FALSE, name);
-    if (!reached || !release) std::exit(7);
-    SetEvent(reached);
-    WaitForSingleObject(release, 15000);
+    if (!reached || !release || !SetEvent(reached) || WaitForSingleObject(release, 15000) != WAIT_OBJECT_0)
+        std::exit(7);
     CloseHandle(reached);
     CloseHandle(release);
 }
@@ -274,7 +274,12 @@ int main(int argc, char** argv) {
             }
             luardex::JsonObject result;
             result.SetNamedValue(L"apiVersion", luardex::JsonValue::CreateNumberValue(mode == "wrong-api" ? 99 : 0));
+            if (mode == "closed-input" && std::fclose(stdin) != 0) return 6;
             respond(message, result);
+            if (mode == "closed-input") {
+                Sleep(60000); // Its output stays open, but nothing the host sends can reach it now.
+                return 0;
+            }
             // A runaway plugin: every processor it may have, until it is ended.
             if (mode == "spin")
                 for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
@@ -417,10 +422,10 @@ int main(int argc, char** argv) {
                 theme=data.GetNamedBoolean(L"highContrast")?L"contrast":data.GetNamedBoolean(L"light")?L"light":L"dark";
                 theme+=L" "+std::wstring(data.GetNamedString(L"accent"));
             }
-        } else if (method == L"quickAction" && mode == "quick") {
+        } else if (method == L"quickAction" && (mode == "quick" || mode == "gated-quick")) {
             const std::wstring action{message.GetNamedObject(L"params").GetNamedString(L"id", L"")};
             if (action == L"slow") {
-                Sleep(400);
+                if (mode == "gated-quick") gate();
                 raw(message, "{\"message\":\"done " + std::to_string(++presses) + "\"}");
             } else if (action == L"no") raw(message, R"({"ok":false,"message":"cannot\nnow"})");
             else if (action == L"crash") return 3;
