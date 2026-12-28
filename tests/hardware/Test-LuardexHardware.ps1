@@ -1,4 +1,4 @@
-﻿# Checks that the helpers refuse what they should. Starts no Luardex: a harmless program under its name stands in, so
+# Checks that the helpers refuse what they should. Starts no Luardex: a harmless program under its name stands in, so
 # this can run beside a working Luardex.
 $ErrorActionPreference = 'Stop'
 $module = Import-Module (Join-Path $PSScriptRoot 'LuardexHardware.psm1') -Force -PassThru
@@ -66,6 +66,28 @@ try {
     Check 'a line that moved to the previous log is found' (@(Get-LuardexLog 'Input answered').Count -eq 1)
     Save-LuardexLog 'HW-A01' | Out-Null
     Check 'a kept log names no user' ((Get-Content -LiteralPath (Join-Path $folder 'HW-A01.log') -Raw -Encoding UTF8) -match 'for \*\*\*')
+
+    $trace = @(
+        '2026-01-02 10:00:02.000 [1] CapsuleTrace,start,1000'
+        'CapsuleTrace,frame,1.0,0.1,0.2,0.3'
+        'CapsuleTrace,frame,6.0,0.1,0.2,0.3'
+        'CapsuleTrace,end,1007,ok,2,2,capsule'
+    )
+    Set-Content -LiteralPath (Join-Path $folder 'diagnostics.previous.log') -Encoding UTF8 -Value (@(
+        '2026-01-02 09:59:59.999 [1] Earlier run'
+        'An earlier continuation'
+    ) + $trace)
+    Set-Content -LiteralPath (Join-Path $folder 'diagnostics.log') -Encoding UTF8 -Value @(
+        'A continuation without a record in this file'
+        '2026-01-02 10:00:03.000 [1] Current run'
+    )
+    Save-LuardexLog 'HW-P03' | Out-Null
+    $savedTrace = Join-Path $folder 'HW-P03.log'
+    $kept = @(Get-Content -LiteralPath $savedTrace -Encoding UTF8)
+    Check 'only records in the current run and their continuations are kept' ($kept.Count -eq 5 -and
+        $kept[0] -eq $trace[0] -and $kept[3] -eq $trace[3] -and $kept[4] -like '*Current run')
+    $traceReport = & (Join-Path $PSScriptRoot '../Read-CapsuleTrace.ps1') -Path $savedTrace
+    Check 'a kept capsule trace can still be analyzed' ($traceReport.Samples -eq 2 -and $traceReport.IntervalP95Ms -eq 5)
 
     Refuses 'a pass that does not count' { Write-HardwareResult -Id HW-A01 -Result pass -Attempts 3/3 -Seen x -Evidence HW-A01.log } 'not a pass'
     & $module { $script:run.counts = $true }
