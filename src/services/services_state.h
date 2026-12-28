@@ -1,7 +1,7 @@
 #pragma once
 #include "services/services.h"
 #include "services/history.h"
-#include "services/notice_dismissal.h"
+#include "services/notice_session.h"
 #include <mutex>
 #include <winrt/Windows.Media.Control.h>
 #include <winrt/Windows.UI.Notifications.Management.h>
@@ -28,18 +28,9 @@ struct Services::State {
         if(values.access==1){values.recent=history.entries;changed(2);}
     }};
     winrt::Windows::UI::Notifications::Management::UserNotificationListener listener{nullptr};
-    unsigned long long mediaGeneration{}, noticeGeneration{};
-    ULONGLONG lastPoll{};
+    unsigned long long mediaGeneration{};
     unsigned long long arrivals{};
-    std::vector<NoticeKey> arrived; // Until takeArrivals().
-    bool synced{}, syncing{}, noticeDirty{}, accessRunning{};
-    // Reading by ID between list reads. probeFrom is the newest ID known; 0 until one is seen.
-    struct Probed { unsigned id{}; long long time{}; ULONGLONG at{}; };
-    std::vector<Probed> probed; // found by ID, kept until a list read that started later has seen them
-    unsigned probeFrom{};
-    DismissedNotices dismissed;
-    bool probing{};
-    long probeError{};          // the last error logged, so a repeated one is logged once
+    NoticeSession inbox;
     void changed(WPARAM reason) const { if (owner) PostMessageW(owner, WM_SERVICE, reason, 0); }
 };
 
@@ -47,6 +38,6 @@ namespace service_detail {
 winrt::fire_and_forget initMedia(std::shared_ptr<Services::State> state);
 // Called with State::lock held.
 void unbind(Services::State& state);
-void bindNotices(const std::shared_ptr<Services::State>& state);
+void connectNotices(const std::shared_ptr<Services::State>& state, bool ask);
 }
 }

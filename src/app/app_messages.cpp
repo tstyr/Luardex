@@ -40,6 +40,13 @@ void App::serviceChanged(WPARAM reason) {
     // The bell's caption follows the notice count, but its badge is drawn from unread.
     if(next.unread!=snapshot.unread)InvalidateRect(barItems[5].button,nullptr,FALSE);
     snapshot=std::move(next);
+    if(noticeMode(snapshot)!=NoticeMode::list){
+        // A banner owns a copy of its notice, independent of the service's list.
+        banner={};
+        bannerArrival={};
+        if(requestedPanel==Panel::fresh)setPanel(Panel::closed);
+        if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
+    }
     if(playbackChanged||mediaDetailsChanged)sendPluginMedia();
     if(const bool poll=services->wantsNotificationPolling();poll!=noticePolling){
         if(!poll)KillTimer(bar,noticeTimer);

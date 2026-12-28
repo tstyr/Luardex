@@ -49,19 +49,18 @@ long long sinceMs(std::chrono::steady_clock::time_point start) {
 // A poll that meets a running read is dropped; an event asks for one more read after it.
 fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     unsigned long long generation{};
-    std::vector<Notice> known;
+    unsigned long long readOrder{};
     {
         std::lock_guard guard(state->lock);
-        if (!state->owner || !state->listener || !state->values.notificationEnabled) co_return;
-        if (state->syncing) { if (!poll) state->noticeDirty = true; co_return; }
-        state->syncing = true; generation = state->noticeGeneration;
-        known = state->values.notices;
+        if (!state->owner || !state->listener || !state->values.notificationEnabled || state->inbox.requesting) co_return;
+        if (state->inbox.syncing) { if (!poll) state->inbox.dirty = true; co_return; }
+        state->inbox.syncing = true; generation = state->inbox.generation;
+        readOrder = ++state->inbox.order;
     }
     // Reading and parsing stay off the thread that asked, which is usually the UI thread.
     co_await resume_background();
     const long long startedAt = clock::now().time_since_epoch().count();
     const auto readStart = std::chrono::steady_clock::now();
-    const ULONGLONG listTick = ticks();
     auto access = UserNotificationListenerAccessStatus::Unspecified;
     std::vector<Notice> list;
     bool success = false;
@@ -76,14 +75,22 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
             auto snapshot = co_await listener.GetNotificationsAsync(NotificationKinds::Toast);
             windowsMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::steady_clock::now() - windowsStart).count();
+            std::vector<Notice> known;
+            {
+                std::lock_guard guard(state->lock);
+                if (!state->owner || generation != state->inbox.generation) co_return;
+                known = state->values.notices;
+            }
+            std::sort(known.begin(), known.end(), [](const Notice& a, const Notice& b) { return keyOf(a) < keyOf(b); });
             for (const auto& notification : snapshot) {
                 try {
                     const auto id = notification.Id();
                     const long long created = notification.CreationTime().time_since_epoch().count();
                     // Parsing crosses processes, so a notification read before is reused.
-                    const auto seen = std::find_if(known.begin(), known.end(),
-                        [&](const Notice& item) { return item.id == id && item.time == created; });
-                    if (seen != known.end()) { list.push_back(*seen); continue; }
+                    const NoticeKey key{id, created};
+                    const auto seen = std::lower_bound(known.begin(), known.end(), key,
+                        [](const Notice& item, const NoticeKey& value) { return keyOf(item) < value; });
+                    if (seen != known.end() && keyOf(*seen) == key) { list.push_back(*seen); continue; }
                     if (auto notice = readNotice(notification, id, created)) list.push_back(std::move(*notice));
                 } catch (...) {}
             }
@@ -97,44 +104,44 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     bool retry = false;
     {
         std::lock_guard guard(state->lock);
-        state->syncing = false;
-        retry = std::exchange(state->noticeDirty, false);
-        if (generation == state->noticeGeneration && state->owner) {
+        if (!state->owner || !state->inbox.finishRead(generation, retry)) co_return;
+        {
             const int status = success ? static_cast<int>(access) :
                 (access == UserNotificationListenerAccessStatus::Allowed ? -2 : static_cast<int>(access));
             if (success) {
                 // Found by ID after this read began: the list was taken too early to hold them.
-                for(const auto& found:state->probed){
-                    if(found.at<listTick)continue;
+                for(const auto& found:state->inbox.probed){
+                    if(found.at<readOrder)continue;
                     const auto same=[&](const Notice& item){return item.id==found.id&&item.time==found.time;};
                     if(std::any_of(list.begin(),list.end(),same))continue;
                     const auto shown=std::find_if(state->values.notices.begin(),state->values.notices.end(),same);
                     if(shown!=state->values.notices.end())list.push_back(*shown);
                 }
-                std::erase_if(state->probed,[&](const S::Probed& found){return found.at<listTick;});
-                std::sort(list.begin(), list.end(), [](const Notice& a, const Notice& b) { return a.time > b.time; });
+                std::erase_if(state->inbox.probed,[&](const NoticeSession::Probed& found){return found.at<readOrder;});
+                if(!state->inbox.probed.empty())
+                    std::sort(list.begin(), list.end(), [](const Notice& a, const Notice& b) { return a.time > b.time; });
                 if (list.size() > 500) list.resize(500);
-                const auto returned=state->dismissed.reconcile(list,listTick);
-                const unsigned probeBefore=state->probeFrom;
+                const auto returned=state->inbox.dismissed.reconcile(list,readOrder);
+                const unsigned probeBefore=state->inbox.probeFrom;
                 unsigned newestId=0;
                 for(const auto& notice:list)newestId=std::max(newestId,notice.id);
                 // With nothing in Action Center, collected history still tells roughly where the IDs are.
-                if(list.empty()&&!state->probeFrom)
-                    for(const auto& entry:state->history.entries)state->probeFrom=std::max(state->probeFrom,entry.id);
+                if(list.empty()&&!state->inbox.probeFrom)
+                    for(const auto& entry:state->history.entries)state->inbox.probeFrom=std::max(state->inbox.probeFrom,entry.id);
                 bool kept=false;
                 size_t arrival=0;
                 long long newest=0;
                 unsigned newestArrivalId=0;
                 for(const auto& notice:list) {
                     auto exists=[&](const Notice& item){return sameNotice(item,notice);};
-                    if(state->synced&&std::none_of(state->values.notices.begin(),state->values.notices.end(),exists)&&
+                    if(state->inbox.synced&&std::none_of(state->values.notices.begin(),state->values.notices.end(),exists)&&
                         std::find(returned.begin(),returned.end(),keyOf(notice))==returned.end()){
-                        state->arrived.push_back(keyOf(notice));
+                        state->inbox.arrived.push_back(keyOf(notice));
                         ++arrival;newest=std::max(newest,notice.time);newestArrivalId=std::max(newestArrivalId,notice.id);
                     }
                     kept=collect(*state,notice)||kept;
                 }
-                state->probeFrom=probeStartAfterList(state->probeFrom,newestId,newestArrivalId);
+                state->inbox.probeFrom=probeStartAfterList(state->inbox.probeFrom,newestId,newestArrivalId);
                 // Numbers only: how often the list still comes first, and how far past the probe the ID was.
                 if(arrival&&probeBefore&&!state->values.identity)
                     log(L"Notice list read found "+std::to_wstring(arrival)+L" arrival(s) before the ID read; newest ID is "+
@@ -143,8 +150,8 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 state->history.prune(); state->values.recent=state->history.entries;
                 // Saving encrypts and flushes the file, so it happens after the UI has been told.
                 if(kept)state->writer.changed();
-                const bool changed=!state->synced||arrival||!returned.empty()||list.size()!=state->values.notices.size()||state->values.access!=status;
-                state->synced=true;state->values.notices=std::move(list);
+                const bool changed=!state->inbox.synced||arrival||!returned.empty()||list.size()!=state->values.notices.size()||state->values.access!=status;
+                state->inbox.synced=true;state->values.notices=std::move(list);
                 state->values.unread=std::min<size_t>(500,state->values.unread+arrival);
                 state->values.access=status;
                 if(arrival){
@@ -161,10 +168,9 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
                 }
             } else {
                 // A repeated failure or a standing denial does not repaint the UI again.
-                const bool changed=state->synced||!state->values.notices.empty()||!state->values.recent.empty()||state->values.access!=status;
-                state->synced = false;
-                state->values.notices.clear(); state->values.recent.clear();
-                state->values.access=status;
+                const bool changed=state->inbox.synced||!state->values.notices.empty()||!state->values.recent.empty()||state->values.access!=status;
+                if (status == -2) state->inbox.readFailed(state->values);
+                else state->inbox.reset(state->values, status);
                 if(changed)state->changed(2);
             }
         }
@@ -173,18 +179,28 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
 }
 
 // Every call crosses processes, so a long list is removed off the UI thread and read again once, at the end.
-fire_and_forget removeNotices(std::shared_ptr<S> state, std::vector<NoticeKey> keys) {
+fire_and_forget removeNotices(std::shared_ptr<S> state, std::vector<NoticeKey> keys, NoticeSession::Generation generation) {
     co_await resume_background();
     HRESULT failure{};
     size_t failed{};
     for (const auto& key : keys) {
+        {
+            std::lock_guard guard(state->lock);
+            if (!state->owner || !state->inbox.canDismiss(generation, key)) co_return;
+        }
         try {
             const auto listener = UserNotificationListener::Current();
-            if (listener.GetAccessStatus() == UserNotificationListenerAccessStatus::Allowed) listener.RemoveNotification(key.first);
+            if (listener.GetAccessStatus() == UserNotificationListenerAccessStatus::Allowed) {
+                {
+                    std::lock_guard guard(state->lock);
+                    if (!state->owner || !state->inbox.canDismiss(generation, key)) co_return;
+                }
+                listener.RemoveNotification(key.first);
+            }
         } catch (const hresult_error& e) { failure = static_cast<HRESULT>(e.code()); ++failed; }
         std::lock_guard guard(state->lock);
-        if (!state->owner) co_return;
-        state->dismissed.asked(key, ticks());
+        if (!state->owner || generation != state->inbox.generation) co_return;
+        state->inbox.dismissed.asked(key, ++state->inbox.order);
     }
     if (failed) log(L"Remove notification failed " + errorHex(failure) + L"; count=" + std::to_wstring(failed));
     syncNotices(state);
@@ -196,10 +212,10 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
     unsigned from{};
     {
         std::lock_guard guard(state->lock);
-        if (!state->owner || !state->listener || !state->values.notificationEnabled || !state->synced) co_return;
-        if (state->probing || !state->probeFrom ||
+        if (!state->owner || !state->listener || !state->values.notificationEnabled || !state->inbox.synced) co_return;
+        if (state->inbox.probing || !state->inbox.probeFrom ||
             state->values.access != static_cast<int>(UserNotificationListenerAccessStatus::Allowed)) co_return;
-        state->probing = true; generation = state->noticeGeneration; from = state->probeFrom;
+        state->inbox.probing = true; generation = state->inbox.generation; from = state->inbox.probeFrom;
     }
     co_await resume_background();
     const long long startedAt = clock::now().time_since_epoch().count();
@@ -229,22 +245,23 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
     const auto fetchMs = sinceMs(readStart);
     {
         std::lock_guard guard(state->lock);
-        state->probing = false;
-        if (failure && failure != state->probeError) log(L"Notice ID read error " + errorHex(failure));
-        state->probeError = failure;
-        if (generation != state->noticeGeneration || !state->owner || !state->synced) co_return;
-        if (probe.newest() != from) state->probeFrom = std::max(state->probeFrom, probe.newest());
+        if (generation != state->inbox.generation || !state->owner) co_return;
+        state->inbox.probing = false;
+        if (!state->inbox.synced) co_return;
+        if (failure && failure != state->inbox.probeError) log(L"Notice ID read error " + errorHex(failure));
+        state->inbox.probeError = failure;
+        if (probe.newest() != from) state->inbox.probeFrom = std::max(state->inbox.probeFrom, probe.newest());
         bool kept = false;
         size_t arrival = 0;
         long long newest = 0;
-        const auto now = ticks();
+        const auto now = ++state->inbox.order;
         for (auto& notice : found) {
             const auto same = [&](const Notice& item) { return sameNotice(item, notice); };
             if (std::any_of(state->values.notices.begin(), state->values.notices.end(), same)) continue;
-            if (state->dismissed.hides(keyOf(notice))) continue;
-            state->arrived.push_back(keyOf(notice));
+            if (state->inbox.dismissed.hides(keyOf(notice))) continue;
+            state->inbox.arrived.push_back(keyOf(notice));
             ++arrival; newest = std::max(newest, notice.time);
-            state->probed.push_back({notice.id, notice.time, now});
+            state->inbox.probed.push_back({notice.id, notice.time, now});
             kept = collect(*state, notice) || kept;
             state->values.notices.push_back(std::move(notice));
         }
@@ -264,108 +281,120 @@ fire_and_forget probeNotices(std::shared_ptr<S> state) {
 }
 }
 
-void service_detail::bindNotices(const std::shared_ptr<S>& state) {
+namespace {
+void bindNotices(const std::shared_ptr<S>& state, NoticeSession::Generation generation) {
+    UserNotificationListener listener{nullptr};
     {
         std::lock_guard guard(state->lock);
-        if (!state->listener || state->notification.value || !state->values.notificationEnabled) return;
-        // Without package identity the subscription failed with 0x80070490 and took the process down at
-        // startup, so the portable build does not try it (docs/known-issues.md).
-        if (state->values.identity) {
-            std::weak_ptr<S> weak = state;
-            try {
-                state->notification = state->listener.NotificationChanged([weak](auto&&, auto&&) {
-                    if (auto active = weak.lock()) syncNotices(active);
-                });
-            } catch (const hresult_error& e) { log(L"Notification event subscription " + errorHex(e.code())); }
-        } else {
-            log(L"Portable notification polling enabled");
-        }
+        if (!state->owner || generation != state->inbox.generation || !state->listener) return;
+        // The portable build cannot subscribe (docs/known-issues.md).
+        if (state->values.identity && !state->notification.value) listener = state->listener;
     }
-    syncNotices(state);
+    if (listener) {
+        // Do not hold the lock across calls that may themselves dispatch a notification.
+        std::weak_ptr<S> weak = state;
+        try {
+            const auto event = listener.NotificationChanged([weak](auto&&, auto&&) {
+                if (auto active = weak.lock()) syncNotices(active);
+            });
+            {
+                std::lock_guard guard(state->lock);
+                if (state->owner && generation == state->inbox.generation && !state->notification.value) {
+                    state->notification = event;
+                    return;
+                }
+            }
+            listener.NotificationChanged(event);
+        } catch (const hresult_error& e) { log(L"Notification event subscription " + errorHex(e.code())); }
+    }
 }
 
-namespace {
-fire_and_forget requestAccess(std::shared_ptr<S> state) {
+// Only an explicit request on a packaged build may show the Windows permission dialog.
+fire_and_forget requestAccess(std::shared_ptr<S> state, NoticeSession::Generation generation, bool ask) {
+    UserNotificationListener listener{nullptr};
+    int status = -2;
     try {
-        auto listener = UserNotificationListener::Current();
-        const auto access = co_await listener.RequestAccessAsync();
-        {
-            std::lock_guard guard(state->lock);
-            if (!state->owner || !state->values.notificationEnabled) co_return;
-            state->accessRunning = false;
-            state->listener = listener;
-            state->values.access = static_cast<int>(access);
-            ++state->noticeGeneration;
-            state->changed(2);
-        }
-        log(L"Notification access status=" + std::to_wstring(static_cast<int>(access)));
-        if (access == UserNotificationListenerAccessStatus::Allowed) service_detail::bindNotices(state);
-        syncNotices(state);
+        listener = UserNotificationListener::Current();
+        auto access = listener.GetAccessStatus();
+        if (ask && access != UserNotificationListenerAccessStatus::Allowed)
+            access = co_await listener.RequestAccessAsync();
+        status = static_cast<int>(access);
     } catch (const hresult_error& e) {
-        std::lock_guard guard(state->lock);
-        state->accessRunning = false;
-        state->values.access = -2; state->changed(2);
         log(L"Notification access request " + errorHex(e.code()));
     }
+    {
+        std::lock_guard guard(state->lock);
+        if (!state->owner || !state->inbox.finishRequest(generation, state->values, status)) co_return;
+        if (!state->listener) state->listener = listener;
+        state->changed(2);
+    }
+    log(L"Notification access status=" + std::to_wstring(status));
+    if (status == static_cast<int>(UserNotificationListenerAccessStatus::Allowed)) {
+        bindNotices(state, generation);
+        syncNotices(state);
+    }
 }
 }
 
-void Services::requestNotifications() {
+void service_detail::connectNotices(const std::shared_ptr<S>& state, bool ask) {
+    NoticeSession::Generation generation;
     {
-        std::lock_guard guard(state_->lock);
-        if (state_->accessRunning) return;
-        state_->accessRunning = true;
-        state_->values.notificationEnabled = true;
+        std::lock_guard guard(state->lock);
+        if (!state->owner || state->inbox.requesting) return;
+        state->values.notificationEnabled = true;
+        state->inbox.requesting = true;
+        generation = state->inbox.generation;
+        ask = ask && state->values.identity;
     }
-    try {
-        auto listener = UserNotificationListener::Current();
-        const auto access = listener.GetAccessStatus();
-        if (access == UserNotificationListenerAccessStatus::Allowed || !state_->values.identity) {
-            {
-                std::lock_guard lock(state_->lock);
-                state_->listener = listener;
-                state_->accessRunning = false;
-                state_->values.access = static_cast<int>(access);
-                state_->changed(2);
-            }
-            if (access == UserNotificationListenerAccessStatus::Allowed) service_detail::bindNotices(state_);
-            return;
-        }
-        requestAccess(state_);
-    } catch (const hresult_error& e) {
-        std::lock_guard lock(state_->lock);
-        state_->accessRunning = false; state_->values.access = -2; state_->changed(2);
-        log(L"Notification connection failed " + errorHex(e.code()));
-    }
+    requestAccess(state, generation, ask);
 }
+
+void Services::requestNotifications() { service_detail::connectNotices(state_, true); }
+
 void Services::stopNotifications() {
-    UserNotificationListener listener{nullptr}; event_token event{};
+    UserNotificationListener listener{nullptr};
+    event_token event{};
     {
         std::lock_guard lock(state_->lock);
-        listener = state_->listener;
+        listener = std::exchange(state_->listener, nullptr);
         event = std::exchange(state_->notification, {});
-        state_->listener = nullptr;
-        state_->values.notificationEnabled = false; state_->values.access = -1;
-        state_->values.notices.clear(); state_->values.recent.clear();
-        state_->synced = false; state_->accessRunning = false; state_->lastPoll = 0; ++state_->noticeGeneration;
-        state_->probed.clear(); state_->dismissed.clear(); state_->arrived.clear();
+        state_->values.notificationEnabled = false;
+        state_->inbox.reset(state_->values, -1);
         state_->changed(2);
     }
-    try { if (listener && event.value) listener.NotificationChanged(event); } catch (...) {}
+    try { if (listener && event.value) listener.NotificationChanged(event); }
+    catch (const hresult_error& e) { log(L"Notification unsubscribe " + errorHex(e.code())); }
 }
+
 void Services::checkPermission() {
-    bool refresh = false;
+    UserNotificationListener listener{nullptr};
+    NoticeSession::Generation generation;
     {
         std::lock_guard lock(state_->lock);
-        try {
-            if (!state_->listener || !state_->values.notificationEnabled) return;
-            const auto access = static_cast<int>(state_->listener.GetAccessStatus());
-            // -2 is a failed read while access stays allowed; pollNotifications retries it.
-            const bool failed = access == static_cast<int>(UserNotificationListenerAccessStatus::Allowed) && state_->values.access == -2;
-            refresh = !state_->syncing && state_->values.access != access && !failed;
-        } catch (...) {}
+        if (!state_->values.notificationEnabled || state_->inbox.requesting) return;
+        listener = state_->listener;
+        generation = state_->inbox.generation;
     }
-    if (refresh) syncNotices(state_);
+    if (!listener) {
+        service_detail::connectNotices(state_, false);
+        return;
+    }
+    int access;
+    try { access = static_cast<int>(listener.GetAccessStatus()); }
+    catch (const hresult_error&) { return; } // A temporary error is not a revocation.
+    {
+        std::lock_guard lock(state_->lock);
+        if (generation != state_->inbox.generation || state_->inbox.requesting || state_->values.access == access) return;
+        if (access != static_cast<int>(UserNotificationListenerAccessStatus::Allowed)) {
+            // A slow list read must not keep old content visible or publish it after revocation.
+            state_->inbox.reset(state_->values, access);
+            state_->changed(2);
+            return;
+        }
+        if (state_->inbox.syncing || state_->values.access == -2) return; // Timer retries failed reads.
+    }
+    bindNotices(state_, generation);
+    syncNotices(state_);
 }
 bool Services::wantsNotificationPolling() const {
     std::lock_guard lock(state_->lock);
@@ -383,8 +412,8 @@ void Services::pollNotifications(bool hidden) {
         const auto now = ticks();
         const auto interval = noticePollInterval(idle, hidden, state_->values.access == -2);
         // The timer may fire a little early; do not push the read to the next tick for that.
-        if (state_->lastPoll && now - state_->lastPoll + noticePollMs / 4 < interval) return;
-        state_->lastPoll = now;
+        if (state_->inbox.lastPoll && now - state_->inbox.lastPoll + noticePollMs / 4 < interval) return;
+        state_->inbox.lastPoll = now;
     }
     syncNotices(state_, true);
     probeNotices(state_);
@@ -438,13 +467,18 @@ int Services::probeNotifications() {
 }
 void Services::closeNotifications(const std::vector<NoticeKey>& keys) {
     if (keys.empty()) return;
+    NoticeSession::Generation generation;
+    std::vector<NoticeKey> pending;
     {
         std::lock_guard guard(state_->lock);
-        for (const auto& key : keys) state_->dismissed.add(key);
-        std::erase_if(state_->values.notices, [&](const Notice& notice) { return state_->dismissed.hides(keyOf(notice)); });
+        if (!state_->values.notificationEnabled || state_->values.access != 1) return;
+        generation = state_->inbox.generation;
+        for (const auto& key : keys) if (state_->inbox.dismissed.add(key)) pending.push_back(key);
+        if (pending.empty()) return;
+        std::erase_if(state_->values.notices, [&](const Notice& notice) { return state_->inbox.dismissed.hides(keyOf(notice)); });
         state_->changed(2);
     }
-    removeNotices(state_, keys);
+    removeNotices(state_, std::move(pending), generation);
 }
 void Services::persistHistory(bool enabled) {
     std::lock_guard lock(state_->lock);
@@ -456,13 +490,13 @@ bool Services::waitForHistory(std::chrono::milliseconds limit) { return state_->
 void Services::removeFromHistory(const std::vector<NoticeKey>& keys) {
     std::lock_guard lock(state_->lock);
     state_->history.remove(keys);
-    state_->values.recent=state_->history.entries;
+    if(state_->values.access==1)state_->values.recent=state_->history.entries;
     state_->writer.changed();
     state_->changed(2);
 }
 std::vector<NoticeKey> Services::takeArrivals() {
     std::lock_guard lock(state_->lock);
-    return std::exchange(state_->arrived, {});
+    return std::exchange(state_->inbox.arrived, {});
 }
 void Services::markRead() {
     std::lock_guard lock(state_->lock); state_->values.unread=0; state_->changed(5);
