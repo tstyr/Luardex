@@ -208,12 +208,15 @@ inline luardex::View draw(const std::optional<luardex::Weather>& received, long 
     luardex::View view;
     const int width = room.width;
     if (!received || !received->available) {
-        // The application says only that it has none, not whether no city is set or none has arrived yet.
-        const std::wstring head = !received ? L"天気を待っています" : L"天気がまだありません";
+        const bool unknown = received && received->notFound;
+        const std::wstring head = unknown ? L"都市が見つかりません" :
+            !received ? L"天気を待っています" : L"天気がまだありません";
         const bool wide = textWidth(head, 14) <= width;
-        view.text(wide ? head : L"天気なし", L"strong");
+        view.text(wide ? head : unknown ? L"都市なし" : L"天気なし", L"strong");
         int used = textLine;
-        if (!received)
+        if (unknown)
+            addReason(view, {L"設定の「天気」で都市名と都道府県を確認してください", L"設定の「天気」で都市を変更"}, used, room);
+        else if (!received)
             addReason(view, {L"本体から天気の情報が届くと表示します", L"本体の情報を待っています"}, used, room);
         else addReason(view, {L"都市が未設定か、まだ取得できていません。設定の「天気」で都市を保存し、"
                 L"「トップバーに表示」か「ウィジェットに表示」をオンにしてください",

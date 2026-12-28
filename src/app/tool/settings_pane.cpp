@@ -21,6 +21,7 @@ constexpr int settingsNavInset=3;
 // what a name stands at.
 enum class SettingsText {body,note,heading,value};
 constexpr wchar_t settingText[] = L"DesktopExtension.SettingText";
+constexpr int weatherStatusId=15000,weatherObservationId=15001,weatherObservationLabelId=15002,weatherHintId=15003;
 
 bool isClass(HWND control,const wchar_t* name) {
     wchar_t cls[32]{};
@@ -69,8 +70,8 @@ struct App::SettingsPageBuilder {
     void card() {
         if(!app.settingsRows.empty()&&app.settingsRows.back().grouped)add(Kind::gap,{},false);
     }
-    void footnote(std::wstring_view value) {
-        add(Kind::footnote,{label(value,SettingsText::note)},false);
+    void footnote(std::wstring_view value,int id=0) {
+        add(Kind::footnote,{label(value,SettingsText::note,id)},false);
     }
     void text(std::wstring_view value,std::wstring_view under={},int id=0,int height=0,
         SettingsText style=SettingsText::body) {
@@ -78,9 +79,9 @@ struct App::SettingsPageBuilder {
         if(!under.empty())controls.push_back(label(under,SettingsText::note));
         add(Kind::text,std::move(controls),true,height);
     }
-    void value(const wchar_t* name,std::wstring_view what) {
-        const auto caption=label(name);
-        add(Kind::value,{caption,label(what,SettingsText::value)});
+    void value(const wchar_t* name,std::wstring_view what,int id=0,int captionId=0) {
+        const auto caption=label(name,SettingsText::body,captionId);
+        add(Kind::value,{caption,label(what,SettingsText::value,id)});
     }
 
     HWND commandButton(std::wstring_view caption,int id) {
@@ -311,13 +312,9 @@ struct App::SettingsPageBuilder {
         group(L"予報地点");
         app.cityEdit=edit(app.cfg.city,96);
         add(Kind::field,{app.cityEdit,action(L"保存して更新",42)});
-        const bool unknown=app.forecast.current.empty()&&!app.forecast.busy&&app.forecast.notFound;
-        value(L"現在の天気",app.forecast.current.empty()?
-            std::wstring(app.forecast.busy?L"取得中":unknown?L"見つかりません":L"未取得"):
-            app.forecast.place+L"  "+app.forecast.current);
-        if(!app.forecast.updated.empty())value(app.forecast.stale?L"前回の取得":L"観測時刻",app.forecast.updated);
-        footnote(unknown?weatherNotFoundHint(app.cfg.city):
-            L"市区町村を入力すると、Open-Meteo で検索します。町は「横浜 青森県」のように都道府県を添えて選べます。");
+        value(L"現在の天気",L"",weatherStatusId);
+        value(L"観測時刻",L"",weatherObservationId,weatherObservationLabelId);
+        footnote(L"",weatherHintId);
         group(L"表示と出典");
         toggle(L"トップバーに表示",43,app.cfg.weatherBar);
         toggle(L"ウィジェットに表示",34,app.cfg.weatherWidget);
@@ -848,6 +845,27 @@ void App::buildSettings() {
     case launcherPage:builder.launcherSettings();break;
     case debugPage:builder.debug();break;
     }
+    if(page==8)updateWeatherSettings();
+    else layoutSettings();
+}
+
+void App::updateWeatherSettings() {
+    // Only replace the text controls. The city edit keeps its focus, caret and IME state.
+    const bool unknown=forecast.current.empty()&&!forecast.busy&&forecast.notFound;
+    const auto set=[&](int id,const std::wstring& text){
+        const auto label=GetDlgItem(settingsBody.window,id);
+        if(label&&windowText(label)!=text){
+            SetWindowTextW(label,text.c_str());
+            InvalidateRect(label,nullptr,FALSE);
+        }
+    };
+    set(weatherStatusId,forecast.current.empty()?
+        std::wstring(forecast.busy?L"取得中":unknown?L"見つかりません":L"未取得"):
+        forecast.place+L"  "+forecast.current);
+    set(weatherObservationLabelId,forecast.stale&&!forecast.updated.empty()?L"前回の取得":L"観測時刻");
+    set(weatherObservationId,forecast.updated.empty()?L"—":forecast.updated);
+    set(weatherHintId,unknown?weatherNotFoundHint(cfg.city):
+        L"市区町村を入力すると、Open-Meteo で検索します。町は「横浜 青森県」のように都道府県を添えて選べます。");
     layoutSettings();
 }
 

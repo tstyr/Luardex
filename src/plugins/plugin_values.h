@@ -122,7 +122,7 @@ struct PluginWeatherHour {
     bool operator==(const PluginWeatherHour&) const=default;
 };
 struct PluginWeather {
-    bool available{};       // Without it nothing else is sent: the weather is not in use, or nothing has arrived.
+    bool available{};       // Without a forecast, only the availability and optional failure reason are sent.
     bool stale{};           // The last request failed; these are the values from before it.
     std::wstring city;      // As the application shows it.
     std::wstring updated;   // YYYY-MM-DD HH:MM of the reading, at the place.
@@ -130,6 +130,7 @@ struct PluginWeather {
     std::optional<int> temperature,code; // Celsius, and the WMO weather code.
     std::vector<PluginWeatherDay> days;   // At most 7, today first.
     std::vector<PluginWeatherHour> hours; // At most 8, the hours to come.
+    bool notFound{};        // No matching location. No name or coordinates are sent in this case.
     bool operator==(const PluginWeather&) const=default;
 };
 struct Forecast;
