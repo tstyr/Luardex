@@ -246,9 +246,14 @@ function Read-LuardexLog {
     foreach ($name in 'diagnostics.previous.log', 'diagnostics.log') { # The log is moved aside when it is full.
         $file = Join-Path (Get-Run).logs $name
         if (-not (Test-Path -LiteralPath $file)) { continue }
+        # Each file starts with a new record. Keep continuation lines only for a record in the requested run.
+        $includeRecord = $false
         foreach ($line in Get-Content -LiteralPath $file -Encoding UTF8) {
             $time = [datetime]::MinValue
-            if ($line.Length -gt 23 -and [datetime]::TryParseExact($line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', $culture, 'None', [ref]$time) -and $time -ge $After) { $line }
+            if ($line.Length -ge 23 -and [datetime]::TryParseExact($line.Substring(0, 23), 'yyyy-MM-dd HH:mm:ss.fff', $culture, 'None', [ref]$time)) {
+                $includeRecord = $time -ge $After
+            }
+            if ($includeRecord) { $line }
         }
     }
 }
