@@ -1,4 +1,6 @@
 #include "app/dock/dock_space.h"
+#include "app/display_area.h"
+#include "app/saved_apps.h"
 
 #include <cstdio>
 
@@ -13,6 +15,25 @@ void require(bool condition, const char* message) {
         std::fprintf(stderr, "%s\n", message);
         ++failures;
     }
+}
+
+void checkSavedApps() {
+    using Change = SavedAppChange;
+    std::vector<std::wstring> apps{L"a.exe", L"b.exe", L"c.exe"};
+    const auto edit = [&](Change action) { return changeSavedApp(apps, L"B.exe", 3, action); };
+    require(!edit(Change::add) && apps.size() == 3, "an existing pin cannot be added twice");
+    require(!changeSavedApp(apps, L"d.exe", 3, Change::add), "the current limit applies at selection time");
+    apps = {L"c.exe", L"a.exe"}; // The list has been replaced since the menu opened.
+    require(!edit(Change::remove) && !edit(Change::earlier) && !edit(Change::later) &&
+        apps == std::vector<std::wstring>{L"c.exe", L"a.exe"}, "a stale command cannot touch the replacement");
+    require(edit(Change::add) && !edit(Change::later), "adding appends and the last app stays at the end");
+    apps = {L"c.exe", L"b.exe", L"a.exe"};
+    require(edit(Change::earlier) && apps.front() == L"b.exe" && !edit(Change::earlier),
+        "an app that moved is found by path in the current list");
+    require(edit(Change::later) && apps[1] == L"b.exe", "an app can still move right");
+    apps = {L"b.exe", L"B.exe"};
+    require(!edit(Change::add) && edit(Change::remove) && apps.empty(),
+        "pins are case-insensitive and removing one also clears old duplicate entries");
 }
 
 void checkStates() {
@@ -109,13 +130,45 @@ void checkPreviewGrid() {
 
     const SIZE narrow{300, 400};
     const auto capped = grid(std::vector<SIZE>(60, wide), narrow);
-    require(!capped.cells.empty() && capped.cells.size() < 60 && inside(capped, narrow),
+    require(capped.cells.size() == 8 && inside(capped, narrow),
         "a small screen shows the windows that fit");
+    const auto taller = grid({wide, wide, wide, tall, wide}, {300, 200});
+    require(taller.cells.size() == 3 && taller.card.cy == 200 && inside(taller, {300, 200}),
+        "a taller capture that would overflow the second row leaves its first window in place");
+    const auto wrapped = grid(std::vector<SIZE>(4, wide), {590, 400});
+    require(wrapped.cells.size() == 4 && wrapped.card.cx == 532 && wrapped.cells.back().cell.top > 0,
+        "two full-size rows win over one row shrunk below 60 percent");
+    const auto crowded = grid(std::vector<SIZE>(100'000, wide), narrow);
+    require(crowded.cells.size() == capped.cells.size() && inside(crowded, narrow),
+        "a long tail of unshown windows does not change the preview");
+    require(dockPreviewCapacity(narrow, 126, 8, 36) == 16 &&
+        dockPreviewCapacity({126, 45}, 126, 8, 36) == 1 &&
+        dockPreviewCapacity({125, 45}, 126, 8, 36) == 0 &&
+        dockPreviewCapacity({300, -1}, 126, 8, 36) == 0,
+        "the thumbnail budget includes each title and at least one pixel of image");
+    for (const UINT dpi : {96u, 120u, 144u, 192u}) {
+        const auto p = [dpi](int units) { return dip(units, dpi); };
+        const int inset = p(8), header = p(36), minWidth = p(126);
+        const auto capacity = dockPreviewCapacity(narrow, minWidth, inset, header);
+        const auto tiny = dockPreviewGrid(std::vector<SIZE>(capacity + 1, {1, 1}), {p(250), p(166)},
+            narrow, minWidth, inset, header);
+        require(tiny.cells.size() == capacity, "the budget still permits every one-pixel capture that fits");
+    }
     require(grid({}, desktop).cells.empty() && grid({wide, {0, 100}}, desktop).cells.empty(),
         "no windows or invalid geometry has no layout");
 }
 
 void checkPreviewInteraction() {
+    // Addresses are only identities; no window is created.
+    int slots[5]{};
+    const auto id = [&](int slot) { return reinterpret_cast<HWND>(&slots[slot]); };
+    std::vector<HWND> windows{id(3), id(2), id(4), id(0)};
+    orderDockPreview(windows, {id(0), id(1), id(2)});
+    require(windows == std::vector<HWND>{id(0), id(2), id(3), id(4)},
+        "the surviving windows keep their slots and new ones follow in Z order");
+    orderDockPreview(windows, {});
+    require(windows == std::vector<HWND>{id(0), id(2), id(3), id(4)},
+        "opening a preview leaves the original order intact");
     const RECT preview{-600, 600, -330, 760};
     require(dockPreviewContains(preview, 780, {-470, 700}), "the preview itself keeps the Dock open");
     require(dockPreviewContains(preview, 780, {-450, 772}), "crossing the gap keeps the preview open");
@@ -140,6 +193,33 @@ void checkPreviewInteraction() {
     require(!dockPreviewAhead(preview, icon, {-420, 810}) && !dockPreviewAhead(preview, icon, {-460, 820}),
         "level and downward moves do not lead to the preview");
     require(!dockPreviewAhead({}, icon, {-470, 800}), "a missing preview is never ahead");
+}
+
+void checkDisplayChange() {
+    const RECT primary{0, 0, 2560, 1600}, work{0, 81, 2560, 1528};
+    MONITORINFO screen{sizeof(screen), primary, work, MONITORINFOF_PRIMARY};
+    // The new monitor can be smaller, so checking that the work area fits in the old one is not sufficient.
+    updateWorkArea(screen, {sizeof(screen), {0, 0, 1920, 1080}, {0, 54, 1920, 1032}, MONITORINFOF_PRIMARY});
+    updateWorkArea(screen, {sizeof(screen), primary, {}, MONITORINFOF_PRIMARY});
+    updateWorkArea(screen, {sizeof(screen), primary, {-1, 0, 2560, 1600}, MONITORINFOF_PRIMARY});
+    require(EqualRect(&screen.rcWork, &work), "a partial or mismatched reading keeps the last work area");
+    require(dockBottomEdge(screen.rcMonitor, screen.rcWork, false, std::nullopt) == 1528,
+        "a failed refresh cannot send the Dock above the monitor");
+    const RECT next{0, 81, 2560, 1430};
+    updateWorkArea(screen, {sizeof(screen), primary, next, MONITORINFOF_PRIMARY});
+    require(EqualRect(&screen.rcWork, &next), "an AppBar change on the same display is applied immediately");
+    const auto same = primaryFallback(screen, {2560, 1600}, {});
+    require(EqualRect(&same.rcWork, &next), "a missing system work area keeps a matching reading");
+    const auto resized = primaryFallback(screen, {1920, 1080}, work);
+    require(EqualRect(&resized.rcMonitor, &resized.rcWork) && resized.rcMonitor.bottom == 1080,
+        "a stale work area cannot extend beyond a resized primary display");
+    const auto startup = primaryFallback({}, {2560, 1600}, work);
+    require(EqualRect(&startup.rcMonitor, &primary) && EqualRect(&startup.rcWork, &work),
+        "the initial fallback respects the taskbar before the first monitor reading");
+    MONITORINFO secondary{sizeof(secondary), {-1920, -1200, 0, -120}, {-1920, -1200, 0, -120}};
+    const RECT above{-1920, -1200, 0, -180};
+    updateWorkArea(secondary, {sizeof(secondary), secondary.rcMonitor, above});
+    require(EqualRect(&secondary.rcWork, &above), "negative work-area coordinates are valid");
 }
 
 void checkGeometry() {
@@ -211,9 +291,11 @@ void checkSlide() {
 }
 
 int main() {
+    checkSavedApps();
     checkStates();
     checkWishes();
     checkSettling();
+    checkDisplayChange();
     checkGeometry();
     checkPreviewInteraction();
     checkPreviewLayout();

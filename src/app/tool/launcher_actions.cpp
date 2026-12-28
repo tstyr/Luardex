@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/saved_apps.h"
 #include <shobjidl.h>
 
 namespace dx {
@@ -73,12 +74,13 @@ bool App::contextLauncher(HWND button,POINT position) {
     if(entry&&entry->kind==AppKind::file)return contextFile(button,position,*entry);
     if(!entry||entry->kind!=AppKind::application)return false;
     const auto app=*entry;
+    const auto dockPath=launcherDockPath(app); // Resolve the Shell link before reading either list.
     const auto favorite=std::find_if(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),
         [&](const auto& target){return equal(target,app.target);});
     const bool saved=favorite!=cfg.launcherFavorites.end();
-    const auto dockPath=launcherDockPath(app);
-    const auto pin=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](const auto& path){return equal(path,dockPath);});
-    const bool pinned=pin!=cfg.pins.end();
+    const bool earlier=saved&&favorite!=cfg.launcherFavorites.begin();
+    const bool later=saved&&std::next(favorite)!=cfg.launcherFavorites.end();
+    const bool pinned=dockPinned(dockPath);
     std::error_code error;
     const auto parentPath=fs::path(app.target).parent_path();
     const bool canBrowse=parentPath.is_absolute()&&fs::is_directory(parentPath,error);
@@ -90,8 +92,8 @@ bool App::contextLauncher(HWND button,POINT position) {
     if(canBrowse)menu.add(4,L"ファイルの場所を開く");
     if(saved){
         menu.rule();
-        menu.add(5,L"お気に入り順で前に移動",favorite!=cfg.launcherFavorites.begin());
-        menu.add(6,L"お気に入り順で後に移動",std::next(favorite)!=cfg.launcherFavorites.end());
+        menu.add(5,L"お気に入り順で前に移動",earlier);
+        menu.add(6,L"お気に入り順で後に移動",later);
     }
     if(position.x==-1&&position.y==-1){
         RECT bounds{};
@@ -104,24 +106,15 @@ bool App::contextLauncher(HWND button,POINT position) {
     if(!tool||toolType==Tool::settings||toolClosing)return true;
     if(command==1)launchGridApp(app);
     if(command==4&&canBrowse)launchTarget(parentPath.wstring());
-    if(command==2){
-        if(saved)std::erase_if(cfg.launcherFavorites,[&](const auto& target){return equal(target,app.target);});
-        else if(cfg.launcherFavorites.size()<128)cfg.launcherFavorites.push_back(app.target);
-    }
+    bool changed=false;
+    if(command==2)changed=changeSavedApp(cfg.launcherFavorites,app.target,128,saved?SavedAppChange::remove:SavedAppChange::add);
     if(command==3&&!dockPath.empty()){
-        if(pinned)std::erase_if(cfg.pins,[&](const auto& target){return equal(target,dockPath);});
-        else if(cfg.pins.size()<24)cfg.pins.push_back(dockPath);
-        refreshWindows();
+        changed=changeSavedApp(cfg.pins,dockPath,24,pinned?SavedAppChange::remove:SavedAppChange::add);
+        if(changed)refreshWindows();
     }
-    if((command==5||command==6)&&saved){
-        const auto found=std::find_if(cfg.launcherFavorites.begin(),cfg.launcherFavorites.end(),
-            [&](const auto& target){return equal(target,app.target);});
-        if(found!=cfg.launcherFavorites.end()){
-            if(command==5&&found!=cfg.launcherFavorites.begin())std::iter_swap(found,std::prev(found));
-            if(command==6&&std::next(found)!=cfg.launcherFavorites.end())std::iter_swap(found,std::next(found));
-        }
-    }
-    if(command==2||command==3||command==5||command==6){
+    if((command==5||command==6)&&saved)
+        changed=changeSavedApp(cfg.launcherFavorites,app.target,128,command==5?SavedAppChange::earlier:SavedAppChange::later);
+    if(changed){
         settingsChanged();
         if(command!=3)beginGridFade();
         fillResults();

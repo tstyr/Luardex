@@ -1,9 +1,18 @@
 #include "app/app.h"
+#include "app/display_area.h"
+#include "app/saved_apps.h"
+#include <memory>
+#include <type_traits>
 
 namespace dx {
 namespace {
 constexpr int dockPreviewDelay=280;
 constexpr int dockPreviewPollMs=45;
+
+// A menu can outlive one of its windows. A recycled HWND alone is not enough to act on another app.
+bool matchesDockWindow(HWND window,const std::wstring& exe) {
+    return IsWindowVisible(window)&&equal(processPath(window),exe);
+}
 
 std::wstring dockAppName(const std::wstring& path) {
     ComPtr<IPropertyStore> properties;
@@ -134,10 +143,11 @@ void App::refreshWindows() {
 }
 void App::layoutDock() {
     if(!dock)return;
+    // The Shell may still be changing the work area. Position the Dock and poll its edge from the
+    // same last good reading, even when the monitor handle has just become invalid.
     MONITORINFO displayInfo{sizeof(displayInfo)};
-    GetMonitorInfoW(monitor,&displayInfo);
-    const int bottom=dockBottomEdge(screen.rcMonitor,displayInfo.rcWork,shellHidden,
-        dockRegistered?std::optional<LONG>(dockReserved.bottom):std::nullopt)-p(dockMargin);
+    if(GetMonitorInfoW(monitor,&displayInfo))updateWorkArea(screen,displayInfo);
+    const int bottom=dockEdge()-p(dockMargin);
     const int count=std::max(1,static_cast<int>(dockChildren.size()));
     const int slot=std::clamp((width(screen.rcMonitor)-p(42))/count,p(25),p(58));
     const int w=2*p(11)+slot*count,h=p(dockHeight),x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2;
@@ -362,7 +372,9 @@ void App::selectDock(int at) {
     const int choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
     PostMessageW(dock,WM_NULL,0,0);
     dockUi.menuOpen=false;
-    if(choice>0&&static_cast<size_t>(choice)<=item.windows.size())activate(item.windows[choice-1]);
+    if(exiting)return;
+    if(choice>0&&static_cast<size_t>(choice)<=item.windows.size()&&matchesDockWindow(item.windows[choice-1],item.exe))
+        activate(item.windows[choice-1]);
     refreshDockVisibility();
 }
 void App::contextDock(int at) {
@@ -371,25 +383,31 @@ void App::contextDock(int at) {
     if(tool&&toolType==Tool::apps)closeTool();
     if(--at<0||static_cast<size_t>(at)>=dockItems.size())return;
     auto item=dockItems[at];
-    auto pin=std::find_if(cfg.pins.begin(),cfg.pins.end(),[&](auto& value){return equal(value,item.exe);});
+    const bool pinned=dockPinned(item.exe);
     SurfaceMenu menu(palette().card);
-    menu.add(1,pin==cfg.pins.end()?L"Dock にピン留め":L"ピン留めを外す");
+    menu.add(1,pinned?L"ピン留めを外す":L"Dock にピン留め",pinned||cfg.pins.size()<24);
     menu.add(2,L"アプリを起動");
-    if(item.windows.size()==1)menu.add(3,L"ウィンドウを閉じる");
-    if(pin!=cfg.pins.end()){menu.add(4,L"左へ移動");menu.add(5,L"右へ移動");}
+    DWORD owner{};
+    if(item.windows.size()==1&&GetWindowThreadProcessId(item.windows.front(),&owner))menu.add(3,L"ウィンドウを閉じる");
+    if(pinned){menu.add(4,L"左へ移動");menu.add(5,L"右へ移動");}
     POINT point{};GetCursorPos(&point);
     dockUi.menuOpen=true;SetForegroundWindow(dock);
     const UINT choice=TrackPopupMenu(menu.get(),TPM_RETURNCMD|TPM_NONOTIFY|TPM_BOTTOMALIGN,point.x,dockRect.top,0,dock,nullptr);
     dockUi.menuOpen=false;
-    if(choice==1){
-        if(pin!=cfg.pins.end())cfg.pins.erase(pin);
-        else if(cfg.pins.size()<24)cfg.pins.push_back(item.exe);
-    }
+    if(exiting||!choice)return;
+    bool changed=false;
+    if(choice==1)changed=changeSavedApp(cfg.pins,item.exe,24,pinned?SavedAppChange::remove:SavedAppChange::add);
     if(choice==2)launchTarget(item.exe);
-    if(choice==3&&IsWindow(item.windows.front()))PostMessageW(item.windows.front(),WM_CLOSE,0,0);
-    if(choice==4&&pin!=cfg.pins.end()&&pin!=cfg.pins.begin())std::iter_swap(pin,pin-1);
-    if(choice==5&&pin!=cfg.pins.end()&&pin+1!=cfg.pins.end())std::iter_swap(pin,pin+1);
-    if(choice){settingsChanged();refreshWindows();}
+    if(choice==3&&owner&&item.windows.size()==1){
+        const auto target=item.windows.front();
+        DWORD current{};
+        if(GetWindowThreadProcessId(target,&current)&&current==owner&&matchesDockWindow(target,item.exe)&&
+            !PostMessageW(target,WM_CLOSE,0,0))log(L"Could not close the Dock window");
+    }
+    if(pinned&&(choice==4||choice==5))
+        changed=changeSavedApp(cfg.pins,item.exe,24,choice==4?SavedAppChange::earlier:SavedAppChange::later);
+    if(changed)settingsChanged();
+    refreshWindows();
 }
 void App::closePreview() {
     dockUi.previewDue=0;
@@ -443,14 +461,17 @@ void App::dockPreviewCommand(HWND control) {
     const bool closing = tile->close == control;
     const auto windows = dockPreviewWindows();
     if (!target || std::find(windows.begin(), windows.end(), target) == windows.end()) return;
+    // The list comes from the last window scan. The HWND may since have gone to another app.
+    const auto exe = dockItems[dockUi.hovered - 1].exe;
     // With other windows left the preview stays, and is laid out again once this one is gone.
     if (!closing || windows.size() == 1) hoverDock(-1);
     if (closing) {
+        if (!matchesDockWindow(target, exe)) return;
         if (!PostMessageW(target, WM_CLOSE, 0, 0)) log(L"Could not close the Dock preview window");
         return;
     }
     if (tool && toolType == Tool::apps) closeTool();
-    activate(target);
+    if (matchesDockWindow(target, exe)) activate(target);
 }
 
 std::vector<HWND> App::dockPreviewWindows() const {
@@ -460,10 +481,7 @@ std::vector<HWND> App::dockPreviewWindows() const {
     for(const auto hwnd:dockItems[dockUi.hovered-1].windows)
         if(IsWindowVisible(hwnd))result.push_back(hwnd);
     // The Dock lists windows by Z-order. Those on the open preview keep their places when it changes.
-    std::stable_sort(result.begin(),result.end(),[&](HWND a,HWND b){
-        return std::find(previewWindows.begin(),previewWindows.end(),a)<
-            std::find(previewWindows.begin(),previewWindows.end(),b);
-    });
+    orderDockPreview(result,previewWindows);
     return result;
 }
 void App::showDockPreview() {
@@ -497,53 +515,61 @@ bool App::showPreviewTiles(int centerX,LONG anchorTop) {
     const int inset=p(ui::dockPreviewInset),header=p(ui::dockPreviewHeader),gap=p(13);
     const SIZE limit{width(screen.rcMonitor)-2*p(9),anchorTop-screen.rcMonitor.top-gap};
     const SIZE imageLimit{std::min<LONG>(p(250),limit.cx-2*inset),std::min<LONG>(p(166),limit.cy-header-inset)};
-    struct Capture { HWND window; HTHUMBNAIL thumbnail; };
+    const int minWidth=std::min<LONG>(p(126),limit.cx);
+    const auto capacity=dockPreviewCapacity(limit,minWidth,inset,header);
+    if(!capacity)return false;
+    // The tile takes ownership only after DWM, both buttons and the clipping region are ready.
+    using Thumbnail=std::unique_ptr<std::remove_pointer_t<HTHUMBNAIL>,decltype(&DwmUnregisterThumbnail)>;
+    struct Capture { HWND window; Thumbnail thumbnail; };
     std::vector<Capture> captures;
     std::vector<SIZE> sizes;
     for(const auto source:previewWindows){
-        HTHUMBNAIL thumbnail{};
-        if(FAILED(DwmRegisterThumbnail(previewImage,source,&thumbnail)))continue;
+        HTHUMBNAIL handle{};
+        if(FAILED(DwmRegisterThumbnail(previewImage,source,&handle)))continue;
+        Thumbnail thumbnail(handle,DwmUnregisterThumbnail);
         SIZE natural{};
-        if(FAILED(DwmQueryThumbnailSourceSize(thumbnail,&natural))||natural.cx<=0||natural.cy<=0){
-            DwmUnregisterThumbnail(thumbnail);
-            continue;
-        }
-        captures.push_back({source,thumbnail});
+        if(FAILED(DwmQueryThumbnailSourceSize(handle,&natural))||natural.cx<=0||natural.cy<=0)continue;
+        captures.push_back({source,std::move(thumbnail)});
         sizes.push_back(natural);
+        if(sizes.size()>capacity)break; // One extra tells the layout that even the smallest grid must be cut.
     }
-    const auto grid=dockPreviewGrid(sizes,imageLimit,limit,std::min<LONG>(p(126),limit.cx),inset,header);
+    const auto grid=dockPreviewGrid(sizes,imageLimit,limit,minWidth,inset,header);
+    if(grid.cells.empty())return false;
     const int w=grid.card.cx,h=grid.card.cy;
     const int radius=std::max(0,p(cardCorner())-inset),closeSize=p(ui::dockPreviewClose),edge=p(ui::dockPreviewEdge);
     // One window shows every capture, cut to the pictures so that the titles below stay visible.
-    const auto pictures=CreateRectRgn(0,0,0,0);
+    std::unique_ptr<std::remove_pointer_t<HRGN>,decltype(&DeleteObject)> pictures(CreateRectRgn(0,0,0,0),DeleteObject);
+    if(!pictures)return false;
     size_t shown=0;
-    for(size_t i=0;i<captures.size();++i){
-        const auto [source,thumbnail]=captures[i];
-        bool visible=pictures&&i<grid.cells.size();
-        if(visible){
-            DWM_THUMBNAIL_PROPERTIES props{};
-            props.dwFlags=DWM_TNP_RECTDESTINATION|DWM_TNP_VISIBLE|DWM_TNP_OPACITY;
-            props.fVisible=TRUE;
-            props.opacity=255;
-            props.rcDestination=grid.cells[i].image;
-            visible=SUCCEEDED(DwmUpdateThumbnailProperties(thumbnail,&props));
-        }
-        if(visible&&shown==previewTiles.size()){
+    for(size_t i=0;i<grid.cells.size();++i){
+        auto& [source,thumbnail]=captures[i];
+        const auto& [cell,image]=grid.cells[i];
+        DWM_THUMBNAIL_PROPERTIES props{};
+        props.dwFlags=DWM_TNP_RECTDESTINATION|DWM_TNP_VISIBLE|DWM_TNP_OPACITY;
+        props.fVisible=TRUE;
+        props.opacity=255;
+        props.rcDestination=image;
+        if(FAILED(DwmUpdateThumbnailProperties(thumbnail.get(),&props)))continue;
+        if(shown==previewTiles.size()){
             DockPreviewTile added;
             added.open=button(preview,L"",previewOpenId,0,0,0);
             added.close=button(preview,L"",previewCloseId,0,0,0);
+            if(!added.open||!added.close){
+                if(added.open)DestroyWindow(added.open);
+                if(added.close)DestroyWindow(added.close);
+                break;
+            }
             previewTiles.push_back(added);
         }
-        if(!visible){DwmUnregisterThumbnail(thumbnail);continue;}
-        auto& tile=previewTiles[shown++];
-        tile.target=source;tile.thumbnail=thumbnail;
-        const auto& [cell,image]=grid.cells[i];
         const int iw=width(image),ih=height(image);
-        if(const auto shape=ui::SurfaceShape{iw,ih,std::min(radius,std::min(iw,ih)/2)}.region()){
-            OffsetRgn(shape,image.left,image.top);
-            CombineRgn(pictures,pictures,shape,RGN_OR);
-            DeleteObject(shape);
-        }
+        const auto shape=ui::SurfaceShape{iw,ih,std::min(radius,std::min(iw,ih)/2)}.region();
+        if(!shape)continue;
+        const bool clipped=OffsetRgn(shape,image.left,image.top)!=ERROR&&
+            CombineRgn(pictures.get(),pictures.get(),shape,RGN_OR)!=ERROR;
+        DeleteObject(shape);
+        if(!clipped){closePreview();return false;}
+        auto& tile=previewTiles[shown++];
+        tile.target=source;tile.thumbnail=thumbnail.release();
         // The app's name is enough for its only window; several are told apart by their titles.
         auto title=previewWindows.size()>1?windowText(source):dockTip.lines[0];
         if(title.empty())title=dockTip.lines[0];
@@ -559,17 +585,17 @@ bool App::showPreviewTiles(int centerX,LONG anchorTop) {
         ShowWindow(previewTiles[i].open,SW_HIDE);
         ShowWindow(previewTiles[i].close,SW_HIDE);
     }
-    if(!shown){
-        if(pictures)DeleteObject(pictures);
-        return false;
-    }
+    if(!shown)return false;
+    if(!SetWindowRgn(previewImage,pictures.get(),TRUE)){closePreview();return false;}
+    pictures.release(); // Owned by Windows from here.
     const int x=std::clamp(centerX-w/2,static_cast<int>(screen.rcMonitor.left)+p(9),
         static_cast<int>(screen.rcMonitor.right)-w-p(9));
     const int y=anchorTop-h-gap;
     crop(preview,w,h,p(cardCorner()));
-    SetWindowPos(preview,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
-    if(!SetWindowRgn(previewImage,pictures,TRUE))DeleteObject(pictures);
-    SetWindowPos(previewImage,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    if(!SetWindowPos(preview,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW)||
+       !SetWindowPos(previewImage,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW)){
+        closePreview();return false;
+    }
     RedrawWindow(preview,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     SetTimer(bar,dockPreviewTimer,dockPreviewPollMs,nullptr);
     return true;
