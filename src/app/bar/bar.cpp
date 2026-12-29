@@ -112,7 +112,8 @@ void App::measureBar() {
 
 void App::startBarMotion(int total) {
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"retargeted");
-    motion.retarget(total,ui::widthDuration,animationsEnabled());
+    // Startup still owns the window thread. Show the final width until the frame loop can run.
+    motion.retarget(total,ui::widthDuration,initialized&&animationsEnabled());
     if(!motion.active()){
         layoutBar();
         return;
