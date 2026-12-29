@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/accessibility.h"
 
 // A field of a plugin's view: a line of text the user types. In a panel it is an EDIT control of the view. The window
 // of a widget holds no controls and never becomes active, so that a small window with the control opens over the field
@@ -20,6 +21,13 @@ bool composingPluginField(HWND edit) {
 // drawing takes the system's gray for its text, whatever colour the parent sets.
 LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
+    if(msg==WM_GETOBJECT&&!app.exiting){
+        const auto name=[&app](HWND field){
+            const auto [node,filling]=app.viewField(field);
+            return node&&node->type==ViewType::field?node->text:std::wstring{};
+        };
+        if(const auto answer=answerEdit(edit,w,l,name))return *answer;
+    }
     if(msg==WM_PAINT&&(!GetWindowTextLengthW(edit)||!IsWindowEnabled(edit))){
         std::array<wchar_t,luardex::wire::placeholderUnits+1> hint{};
         SendMessageW(edit,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(hint.data()),static_cast<LPARAM>(hint.size()));
@@ -129,19 +137,20 @@ void App::showTyped(HWND edit,const std::wstring& text,bool& filling) {
 void App::fieldTyped(HWND edit) {
     RemovePropW(edit,textWaiting); // What the user typed since takes the place of it.
 }
-void App::settleField(HWND edit) {
-    if(composingLauncherText(edit))return; // The next one has begun.
-    const ViewNode* node{};
-    bool* filling{};
-    if(edit==widgetField.edit){
-        node=viewPart(widgetField.widget->view,widgetField.id);
-        filling=&widgetField.filling;
-    }else for(auto* pane:{&pluginPane,&debugViewPane}){
+std::pair<const ViewNode*,bool*> App::viewField(HWND edit) {
+    if(edit==widgetField.edit&&widgetField.widget)
+        return {viewPart(widgetField.widget->view,widgetField.id),&widgetField.filling};
+    for(auto* pane:{&pluginPane,&debugViewPane}){
         const auto at=std::find(pane->controls.begin(),pane->controls.end(),edit);
         if(!pane->window||at==pane->controls.end())continue;
-        node=pane->layout.parts[static_cast<size_t>(at-pane->controls.begin())].node;
-        filling=&pane->filling;
+        const auto index=static_cast<size_t>(at-pane->controls.begin());
+        if(index<pane->layout.parts.size())return {pane->layout.parts[index].node,&pane->filling};
     }
+    return {};
+}
+void App::settleField(HWND edit) {
+    if(composingLauncherText(edit))return; // The next one has begun.
+    const auto [node,filling]=viewField(edit);
     if(!node||node->type!=ViewType::field)return;
     if(GetPropW(edit,textWaiting))showTyped(edit,node->typed,*filling);
     else if(fieldText(edit)!=node->typed) // Taken back without a word: as if typed.

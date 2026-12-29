@@ -109,6 +109,12 @@ LRESULT CALLBACK hostProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     return DefWindowProcW(hwnd, msg, w, l);
 }
 
+LRESULT CALLBACK editProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_GETOBJECT)
+        if (const auto reply = answerEdit(hwnd, w, l, [](HWND) { return L"テストの入力欄"; })) return *reply;
+    return DefSubclassProc(hwnd, msg, w, l);
+}
+
 void serve(HANDLE ready) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW type{};
@@ -141,14 +147,13 @@ void serve(HANDLE ready) {
         WS_POPUP | WS_VISIBLE, 230, 130, 180, 80, nullptr, nullptr, type.hInstance, nullptr);
     host.edit = CreateWindowExW(0, L"EDIT", L"入力済み", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
         10, 10, 150, 28, host.editHost, nullptr, type.hInstance, nullptr);
-    nameControl(host.edit, L"テストの入力欄");
+    SetWindowSubclass(host.edit, editProc, 1, 0);
     ShowWindow(host.window, SW_SHOWNOACTIVATE);
     SetEvent(ready);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     DestroyWindow(host.cover);
     DestroyWindow(host.sample);
-    nameControl(host.edit, {});
     DestroyWindow(host.editHost);
     CoUninitialize();
 }
@@ -199,6 +204,11 @@ void editName(IUIAutomation* client) {
     BSTR text{};
     check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"入力済み",
         "the native edit keeps its typed text in the value pattern");
+    SysFreeString(text);
+    check(value && SUCCEEDED(value->SetValue(L"編集値")), "the edit accepts a value through UIA");
+    text = nullptr;
+    check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"編集値" &&
+        nameOf(edit.Get()) == L"テストの入力欄", "changing the value does not change the name");
     SysFreeString(text);
 }
 

@@ -2,7 +2,6 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <oleacc.h>
-#include <initguid.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -576,6 +575,46 @@ private:
     AccessibleScroller scroller_;
 };
 
+class EditWindow final : public PatternWindow<IValueProvider, UIA_ValuePatternId, UIA_EditControlTypeId> {
+public:
+    EditWindow(HWND window, HANDLE mark, std::function<std::wstring(HWND)> name)
+        : PatternWindow(window, mark), name_(window, mark, std::move(name)) {}
+    HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID id, VARIANT* value) override {
+        if (id != UIA_NamePropertyId) return PatternWindow::GetPropertyValue(id, value);
+        if (!value) return E_POINTER;
+        VariantInit(value);
+        if (const auto name = name_.get()) {
+            value->vt = VT_BSTR;
+            value->bstrVal = copy((*name)(window_));
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetValue(LPCWSTR value) override {
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!IsWindowEnabled(window_)) return UIA_E_ELEMENTNOTENABLED;
+        if (GetWindowLongPtrW(window_, GWL_STYLE) & ES_READONLY) return UIA_E_INVALIDOPERATION;
+        const auto limit = static_cast<size_t>(SendMessageW(window_, EM_GETLIMITTEXT, 0, 0));
+        if (!value || wcslen(value) > limit) return E_INVALIDARG;
+        return SetWindowTextW(window_, value) ? S_OK : UIA_E_INVALIDOPERATION;
+    }
+    HRESULT STDMETHODCALLTYPE get_Value(BSTR* value) override {
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        std::wstring text(static_cast<size_t>(GetWindowTextLengthW(window_)) + 1, L'\0');
+        text.resize(static_cast<size_t>(GetWindowTextW(window_, text.data(), static_cast<int>(text.size()))));
+        *value = copy(text);
+        return *value ? S_OK : E_OUTOFMEMORY;
+    }
+    HRESULT STDMETHODCALLTYPE get_IsReadOnly(BOOL* value) override {
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        return give(value, !IsWindowEnabled(window_) || (GetWindowLongPtrW(window_, GWL_STYLE) & ES_READONLY) ? TRUE : FALSE);
+    }
+
+private:
+    WindowData<std::function<std::wstring(HWND)>> name_;
+};
+
 // A trackbar set from outside does not tell its parent, so the value would show without taking effect.
 class SliderWindow final : public PatternWindow<IRangeValueProvider, UIA_RangeValuePatternId, UIA_SliderControlTypeId> {
 public:
@@ -697,18 +736,17 @@ std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l) {
     return answerPattern<SliderWindow>(window, w, l);
 }
 
+std::optional<LRESULT> answerEdit(HWND window, WPARAM w, LPARAM l,
+    const std::function<std::wstring(HWND)>& name) {
+    return answerPattern<EditWindow>(window, w, l, name);
+}
+
 void nameControl(HWND control, const std::wstring& name) {
     ComPtr<IAccPropServices> services;
     if (!control || FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&services)))) return;
-    // Native Edit controls report a UI Automation name and a value independently. Keep the MSAA
-    // annotation too so that clients using either API get the label rather than the typed text.
-    const MSAAPROPID properties[]{PROPID_ACC_NAME, Name_Property_GUID};
-    const int count = isClass(control, L"Edit") ? 2 : 1;
     if (name.empty()) {
-        services->ClearHwndProps(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, properties, count);
-    } else {
-        for (int i = 0; i < count; ++i)
-            services->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, properties[i], name.c_str());
-    }
+        const MSAAPROPID property = PROPID_ACC_NAME;
+        services->ClearHwndProps(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, &property, 1);
+    } else services->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME, name.c_str());
 }
 } // namespace dx

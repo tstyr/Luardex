@@ -626,6 +626,7 @@ private:
     // changed the text. settleField(): the composition is over, and the field and the view are to hold the same.
     static void showTyped(HWND edit,const std::wstring& text,bool& filling);
     static void fieldTyped(HWND edit);
+    std::pair<const ViewNode*,bool*> viewField(HWND edit);
     void settleField(HWND edit);
     // Whether a field of the panel has the keyboard and this point is on a window of an input method, such as its
     // candidates. Pressing there is part of typing.
