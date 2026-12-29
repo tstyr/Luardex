@@ -9,6 +9,11 @@ constexpr wchar_t fieldClass[]=L"DesktopExtension.WidgetField";
 constexpr UINT_PTR pauseTimer=1; // Of the window over a field, while a live one is typed in.
 constexpr int textInset=10;      // DIP, between the edge of a field and its text.
 constexpr wchar_t textWaiting[]=L"DesktopExtension.FieldTextWaiting"; // The plugin set a text during a composition.
+
+// Edit controls may share an IME context. Only the focused control can use it as a fallback.
+bool composingPluginField(HWND edit) {
+    return (GetPropW(edit,launcherImeActive)||GetFocus()==edit)&&composingLauncherText(edit);
+}
 }
 
 // The control draws the empty field itself: the native cue is too faint on a dark one. A disabled one, too: the native
@@ -29,7 +34,7 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
                 reinterpret_cast<WPARAM>(out),reinterpret_cast<LPARAM>(edit)));
             const COLORREF face=GetBkColor(out),ink=GetTextColor(out);
             FillRect(out,&area,brush);
-            if(composingLauncherText(edit))return;
+            if(composingPluginField(edit))return;
             RECT text=area;
             text.left+=LOWORD(SendMessageW(edit,EM_GETMARGINS,0,0));
             // Nothing is sent from here on.
@@ -115,7 +120,7 @@ std::wstring App::fieldText(HWND edit) {
 void App::showTyped(HWND edit,const std::wstring& text,bool& filling) {
     if(fieldText(edit)==text){RemovePropW(edit,textWaiting);return;}
     // Setting it moves the caret, and would end a composition.
-    if(composingLauncherText(edit)){SetPropW(edit,textWaiting,reinterpret_cast<HANDLE>(1));return;}
+    if(composingPluginField(edit)){SetPropW(edit,textWaiting,reinterpret_cast<HANDLE>(1));return;}
     RemovePropW(edit,textWaiting);
     filling=true;
     SetWindowTextW(edit,text.c_str());
