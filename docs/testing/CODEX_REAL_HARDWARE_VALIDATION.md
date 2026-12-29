@@ -1,12 +1,14 @@
-# Windows 11 実機検証の指示書（Codex 向け）
+# Luardex の Windows 11 実機検証手順書
 
-Windows 11 の実機を操作できる担当（Codex など）が、まだ確かめていない項目を上から順に行うための指示書です。人が手早く試すときは [Windows 11 での確認手順](../windows11-check.md) を使います。番号（`1-1` など）はその手順書のもの、`HW-A01` などはこの指示書のものです。
+**実行前のチェックリストです。** 実機を操作する人と Codex が同じ手順で検証し、1 台で終わらない場合も残りを引き継げるようにしています。対象は [main の `7b9a2a5`](https://github.com/tstyr/Luardex/commit/7b9a2a5) と、2026-12-27 JST 時点で確認した PR です。公開済みの alpha.8、試験用の統合版、各 PR の結果を混ぜません。
 
-- 対象: `main` の `7ce46c8`（2026-12-27。`v0.1.0-alpha.8` に、通知センターと新着表示の作り直しと、6 節の取り込み済みの機能を加えたもの）から先。検証するときは、その時点の最新の `main` を使い、コミットを記録します。
-- 作成時点（2026-12-25）で、**alpha.5 以降の版を Windows 11 の実機で通して確かめた記録はありません**。この指示書の項目は、結果が書き足されるまですべて未検証です。
-- 自動テストと Windows Server 2025 での確認は、Windows 11 の合格の代わりになりません。
+**最初に** [安全と中止条件](#1-守ること) → [版ごとの試験範囲](#版ごとの試験範囲) → [準備](#2-準備) → [全項目の進行表](#4-進める順) の順に読みます。[索引](#項目別の索引) から手順に移ると、機材、操作、判定、復旧、再検証が分かります。異常時は [復旧](#復旧)、記録は [報告](#9-報告) へ進みます。
 
-目次: [1. 守ること](#1-守ること) · [2. 準備](#2-準備) · [3. 共通の手順](#3-共通の手順) · [4. 進める順](#4-進める順) · [5. 項目](#5-項目) · [6. 今回追加した機能](#6-今回追加した機能) · [7. 過去の合格の扱い](#7-過去の合格の扱い) · [8. Issue との対応](#8-issue-との対応) · [9. 報告](#9-報告)
+- 既存 63 項目に、ギャラリー等 3 項目と、機能をまたぐ試験・PR の確認 16 項目を加えた **82 項目**です。判定は全件「未実施」から始めます。各項目の「これまで」は参考記録です。
+- Windows Server 2025、仮想環境、RDP、CI の結果は実機合格に数えません。Windows 11 実機の結果をこの文書に埋め込まず、対象ごとに `report.md` と証跡を残します。
+- 短時間での確認には [Windows 11 での確認手順](../windows11-check.md) を使えます。`1-1` などの番号はそちらのものです。
+
+[1. 守ること](#1-守ること) · [2. 準備](#2-準備) · [3. 共通の手順](#3-共通の手順) · [4. 進める順](#4-進める順) · [5. 項目](#5-項目) · [6. 今回追加した機能](#6-今回追加した機能) · [6.1 横断試験](#61-機能をまたぐ試験と-pr-の確認) · [7. 過去の合格の扱い](#7-過去の合格の扱い) · [8. Issue との対応](#8-issue-との対応) · [9. 報告](#9-報告)
 
 ## 1. 守ること
 
@@ -29,13 +31,77 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 
 ## 2. 準備
 
+### 実行前に控えるもの
+
+- [ ] 試験用アカウントでローカルに対話サインイン。試験対象以外の Luardex とガードがない。作業を保存し、標準タスクバーを戻すキーとコマンドを手元に置いた。
+- [ ] 通常用と開発用の設定・控えを、停止中に試験先とは別の保護された場所に保全した。プロファイルの削除、初期化、強制終了には使い捨ての試験データだけを使う。共有の復旧記録はコピーから書き戻さない。
+- [ ] 標準タスクバー、自動非表示、作業領域、主画面、解像度、倍率、Hz、明暗、透明効果、モーション、壁紙、音量、無線、権限、電源の初期状態を控えた。
+- [ ] 通信、通知の削除、ペアリング、サインアウト、Explorer 再起動、更新・アンインストールなど影響のある操作は実施範囲と復元手順を利用者と合意した。未同意の操作を飛ばしたら記録する。
+- [ ] 証跡には試験名と合成データを用意した。環境や設定が違う組ごとに新しい保存先を使う。個人の情報があるログや全画面の録画を公開しない。
+
+### 版ごとの試験範囲
+
+**この文書を開いたまま、試験する版ごとに別の作業フォルダーと証跡フォルダーを使います。** 版を替える前に本体・ガード・子の終了とタスクバーの復旧を確認します。試験途中にビルドを差し替えません。
+
+| 対象 | 最初に記録するもの | 実施範囲 |
+| --- | --- | --- |
+| 公開版 [alpha.8](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.8) | タグ、`8cd7adc` の完全な SHA、ZIP と EXE の SHA-256 | HW-U02、A01〜A08、P02 の比較元、X02 の旧版。公開時に無かった機能は比較対象外 |
+| main または配布候補 | 完全な SHA、Actions の実行番号またはビルド条件、EXE の SHA-256 | 4 節の全段。未採用の PR にだけ存在する動作は対象外と明記 |
+| 個別 PR | 比較元と先端の SHA、差分、ビルド条件 | 安全確認の後、下表で指定した組を両版で実行。PR の CI が試した一時マージと先端を区別 |
+| 複数 PR の組合せ | 基点、取り込み順、各先端、統合コミット、競合解消箇所 | 該当する行の和に HW-X10 を加える。候補とするなら全段を改めて実行 |
+
+2026-12-27 JST に確認した未マージ PR。番号順で、優先順位は 4 節の通りです。先端が変わったら差分を読み直し、表の SHA と異なることを記録します。取り込み後は実際の候補で再確認します。
+
+| PR | 先端 | 変わる点と確認先（項目番号の HW- は省略） |
+| --- | --- | --- |
+| [PR 294](https://github.com/tstyr/Luardex/pull/294) | `148d045` | ライセンスの提案。実行時の変更なし。採用判断は権利者に委ねる。採用時だけ携帯版と SDK の ZIP の LICENSE.txt を照合。インストーラーと更新物は別に棚卸し |
+| [PR 449](https://github.com/tstyr/Luardex/pull/449) | `7798105` | 描画面・アイコンの保持と部分描画 → C01、D04、P03、P04、X04 |
+| [PR 451](https://github.com/tstyr/Luardex/pull/451) | `0362d4e` | プラグイン停止・通信終了・表示の寿命 → G04、W04、X07、X10、X12 |
+| [PR 452](https://github.com/tstyr/Luardex/pull/452) | `78d5a78` | 作業領域、プレビュー、メニュー → B02〜B05、C03、W01、X03 |
+| [PR 454](https://github.com/tstyr/Luardex/pull/454) | `2f89bbe` | alpha.8 の監査案。製品変更なし。U02、A07、X01、X02、X11 で実物と照合 |
+| [PR 456](https://github.com/tstyr/Luardex/pull/456) | `eceb227` | 日本語 MSVC の差分ビルド → U01、X12。配布 EXE だけでは判定不可 |
+| [PR 457](https://github.com/tstyr/Luardex/pull/457) | `9c4ec70` | 通知の許可・停止・削除 → F01、F02、F06、X05 |
+| [PR 472](https://github.com/tstyr/Luardex/pull/472) | `b63c215` | 予報地点の選択 → F05、W06、X06。[#478](https://github.com/tstyr/Luardex/issues/478) は独立した再現例 |
+| [PR 474](https://github.com/tstyr/Luardex/pull/474) | `e1491a6` | SDK のスキーマ検査。Windows 本体の変更なし。対応する Linux の SDK 検査結果を記録し、実機の作者操作は X11 |
+| [PR 475](https://github.com/tstyr/Luardex/pull/475) | `d29915e` | 閉じた画面の読み取り → D07、P05、X08、X09 |
+| [PR 476](https://github.com/tstyr/Luardex/pull/476) | `3763241` | 計測器のみ → X09。対象アプリと計測器の SHA を別々に記録 |
+| [PR 477](https://github.com/tstyr/Luardex/pull/477) | `21ad91b` | 受け取る情報・停止理由・設定の行更新 → W04、W10、W11、X07、X10 |
+| [PR 480](https://github.com/tstyr/Luardex/pull/480) | `b440bc2` | ストップウォッチのサンプル → X16、W06、X11 |
+
+**更新確認**　リポジトリ直下で次を読み、追加された PR は「製品・試験・配布・文書」のどれに触るかと、対応する試験番号を作業記録に追記します。Issue が開いていても、実装済みで実機確認だけが残るものがあります。
+
+```powershell
+git fetch origin main
+git rev-parse origin/main
+gh pr list --repo tstyr/Luardex --state open --limit 200 --json number,headRefOid,baseRefName,title
+gh issue list --repo tstyr/Luardex --state open --limit 200 --json number,title
+```
+
+例として [PR 475](https://github.com/tstyr/Luardex/pull/475) の先端を調べる場合。作業中のブランチは切り替えません。外部の変更はビルドスクリプトやテストも含めて内容と出所を確認し、信頼できる版だけを専用の環境で実行します。
+
+```powershell
+$number = 475
+git fetch origin "refs/pull/$number/head"
+if ($LASTEXITCODE) { throw 'PR を取得できません。' }
+$commit = (git rev-parse FETCH_HEAD).Trim()
+git diff --stat "origin/main...$commit"
+git diff "origin/main...$commit"
+# 内容の確認後に次へ。新しいフォルダーで HW-U01 のビルドを行う
+$tree = "../hw-pr-$number-$($commit.Substring(0,7))"
+git worktree add --detach $tree $commit
+if ($LASTEXITCODE) { throw '別の空きフォルダーが必要です。' }
+Set-Location -LiteralPath $tree
+```
+
+この文書がない版では、最新版の指示書の絶対パスを `$instructions` に控え、9 節の出力に使用します。比較元に補助モジュールがない場合も、指示書と同じ版のモジュールを絶対パスで読み込みます。対象の EXE は必ず試験する版を指定します。
+
 ### 機材の表
 
 持っているものに印を付け、ないものに関わる項目は「実行できない」と記録します。
 
 | 機材 | 使う項目 |
 | --- | --- |
-| Windows 11 25H2 か 26H2 の x64 PC（必須） | すべて |
+| Windows 11 x64 の実機（必須。エディションとビルドを記録） | すべて |
 | 倍率の違う 2 枚の画面 | HW-B04、HW-B05、HW-A04、HW-W01、HW-W06 |
 | 120 Hz 以上の画面 | HW-P03、HW-C01 |
 | 60 Hz の画面 | HW-P03 |
@@ -46,19 +112,38 @@ Windows 11 の実機を操作できる担当（Codex など）が、まだ確か
 | タッチパッド、タッチ画面 | HW-C02、HW-G03 |
 | 実際のゲーム 1 本 | HW-F03 |
 | Spotify、Apple Music などの再生アプリ | HW-E01、HW-W07 |
-| Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake 4.2 以上、Ninja | HW-U01、HW-U03 |
+| Visual Studio 2022 Build Tools、Windows SDK 10.0.26100、CMake 4.2 以上、Ninja | HW-U01、HW-U03、HW-X09、HW-X11、HW-X12 |
 
 ### 版の入手
 
-ビルド済みの版を使います。GitHub CLI にサインインしていれば、リポジトリのフォルダーで次を実行します。Artifacts は 14 日（配布物は 7 日）で消えるので、消えていたら `main` の新しい実行を使います。
+以下は **main 用**です。試験専用のクリーンな作業フォルダーで、1 ブロックずつ内容を確認して実行します。実行中の作業ツリーは切り替えません。PR で試すときは上の手順と HW-U01 でビルドし、`$app` を `(Resolve-Path ./work/ninja/Release/Luardex.exe).Path` にします。配布物だけの PC は ZIP と EXE を公開値に照合し、`$app` と対応する完全な `$commit` を指定して補助スクリプトへ進みます。
 
 ```powershell
-git fetch origin; git switch --detach origin/main
+$ErrorActionPreference = 'Stop'
+git fetch origin main
+if ($LASTEXITCODE) { throw 'main の取得に失敗しました。' }
 $commit = (git rev-parse HEAD).Trim()
+if ($commit -ne (git rev-parse origin/main).Trim() -or (git status --porcelain)) {
+    throw '最新の origin/main を別のクリーンな作業先に用意してください。'
+}
 $run = gh run list --repo tstyr/Luardex --workflow windows-release.yml --branch main --status success --commit $commit --json databaseId --jq '.[0].databaseId'
-if (-not $run) { throw 'このコミットの成功した実行がありません。' }
-gh run download $run --repo tstyr/Luardex --name "portable-x64-$commit" --dir "work/hardware/portable-$commit"
-Expand-Archive "work/hardware/portable-$commit/Luardex-win-x64.zip" "work/hardware/app-$commit"
+if ($LASTEXITCODE -or !$run) { throw 'このコミットの成功した実行がありません。' }
+$download = "work/hardware/portable-$commit"
+$out = "work/hardware/app-$commit"
+if ((Test-Path $download) -or (Test-Path $out)) { throw '別の空の作業先を使ってください。' }
+gh run download $run --repo tstyr/Luardex --name "portable-x64-$commit" --dir $download
+if ($LASTEXITCODE) { throw '成果物を取得できません。期限切れなら同じコミットをビルドしてください。' }
+$zip = "$download/Luardex-win-x64.zip"
+$checks = Get-Content -LiteralPath "$zip.sha256"
+function Test-HardwareDigest($path) {
+    $name = Split-Path $path -Leaf
+    $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+    if ($checks -notcontains "$hash  $name") { throw "ハッシュ不一致 $name" }
+}
+Test-HardwareDigest $zip
+Expand-Archive -LiteralPath $zip -DestinationPath $out
+$app = (Resolve-Path "$out/Luardex.exe").Path
+Test-HardwareDigest $app
 ```
 
 プラグインの項目では、同じ実行の `plugin-sdk-x64-<コミット>` も取り出し、[公式サンプルの手順](../../samples/plugins/README.md#ビルドと導入)でビルドします。
@@ -75,15 +160,36 @@ Get-ChildItem "$env:LOCALAPPDATA\Packages\*\LocalCache\Local\DesktopExtension*" 
 
 ```powershell
 # リポジトリのルートで。まず、スクリプト自身の確認（Luardex は起動しない）
-powershell -NoProfile -ExecutionPolicy Bypass -File tests/hardware/Test-LuardexHardware.ps1
+powershell -NoProfile -File tests/hardware/Test-LuardexHardware.ps1
+if ($LASTEXITCODE) { throw '補助スクリプトを確認してください。' }
 
 Import-Module ./tests/hardware/LuardexHardware.psm1 -Force
-Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $commit
+Initialize-HardwareRun -App $app -Commit $commit
 ```
 
 最後の行が出したフォルダーが証跡の置き場です（以下「証跡フォルダー」）。`environment-<日時>.json` に OS のビルド、CPU、GPU、画面ごとの解像度・倍率・Hz、リモート デスクトップかどうかを書きます。利用者名、PC 名、機器名は書きません。PowerShell を開き直したら、同じ 2 行を `-Evidence <そのフォルダー>` を付けて実行します。Luardex を動かしたまま続けるとき（サインインし直した後など）は、`-Attach` も付けます。
 
-`Show-All`、`Show-Log`、`Show-NormalHash`、`Show-Blocker` は [既存の手順書の準備](../windows11-check.md#準備)のものです。使う項目では、展開したフォルダーで先に貼り付けます。
+HW-A01 の前に `Show-NormalHash` を定義します。HW-A05 は次の `Show-Blocker` だけを別の PowerShell に貼り、同意と保存を確認した後に呼び出します。
+
+```powershell
+function Show-NormalHash {
+    $normal = Join-Path $env:LOCALAPPDATA 'DesktopExtension'
+    if (Test-Path -LiteralPath $normal) {
+        Get-ChildItem -LiteralPath $normal -File |
+            Where-Object Name -Match '^(settings[.]json|notification-history[.]dat)' |
+            Sort-Object Name | Get-FileHash |
+            ForEach-Object { $_.Hash + '  ' + (Split-Path $_.Path -Leaf) }
+    }
+}
+function Show-Blocker {
+    Add-Type -AssemblyName System.Windows.Forms
+    $form = New-Object Windows.Forms.Form -Property @{ Text = 'サインアウトを止める窓'; Width = 420; Height = 120 }
+    $form.add_FormClosing({ $_.Cancel = $_.CloseReason -eq 'WindowsShutDown' })
+    try { [void]$form.ShowDialog() } finally { $form.Dispose() }
+}
+```
+
+以下の例の `<…>` は実際の値に置き換えます。`$app`・`$commit`・証跡フォルダーを版ごとに控えます。**手順内のコードをまとめて実行しません。** 起動が書かれていない画面試験は、本体が停止中なら `Start-Luardex -Arguments '--keep-taskbar'` で開始します。タスクバーやガードを試す場合は一度終了し、当該項目の起動条件を優先します。別の版、別の起動条件、独立して本体を起動するスクリプトに移る前は `Stop-Luardex` で終了します。すでに UI から終了した場合は `@(Get-LuardexProcess -All).Count` が 0 か確認します。
 
 | 関数 | すること |
 | --- | --- |
@@ -144,16 +250,42 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 ## 4. 進める順
 
-| 段 | 項目 | 理由 |
-| --- | --- | --- |
-| 1 | HW-U02、HW-A01〜A08 | 標準タスクバーが戻らない不具合は、ほかのすべてより重い。ここで不合格なら止める |
-| 2 | HW-B01〜B05 | 倍率と画面の構成は、残りの全項目の見た目に関わる |
-| 3 | HW-F01〜F06、HW-P01 | [ベータの条件](../backlog.md#ベータの条件)に残る項目 |
-| 4 | HW-C、HW-D、HW-E | ふだん使う画面 |
-| 5 | HW-G、HW-W | プラグインと、今回追加した機能 |
-| 6 | HW-P02〜P06、HW-U01、HW-U03 | 時間のかかる計測、ビルド、配布 |
+各段を終えたら 9 節の結果表を保存します。チェックは記録を終えた印で、合否は結果表を見ます。機材を替えたら最初に安全確認をやり直します。U01 が必要な場合は、操作試験と計測を止めて先にビルドします。
 
-サインアウトを伴う HW-A06 と、長時間の HW-P06 は、それぞれ区切りの最後に置くと準備のやり直しが減ります。
+| 段 | この順で実行 | 確認する内容 |
+| --- | --- | --- |
+| 1 | HW-U02、A01〜A08 | 初回起動、通常設定との分離、タスクバーと Explorer の復旧、サインイン。復旧・終了・設定の保全に失敗したら中止 |
+| 2 | HW-X01〜X02、B01〜B05、X03 | 設定の移行と切り戻し、作業領域、Dock、DPI |
+| 3 | HW-F01〜F06、X05、X06、X13、P01 | 通知・権限、電源、天気、壁紙、既定の負荷 |
+| 4 | HW-C01〜C05、D01〜D08、E01〜E06、X04、X08、X14〜X15 | 全画面、入出力、支援技術、周辺機器、起動 |
+| 5 | HW-G01〜G06、W01〜W13、X07、X10〜X11、X16 | サンプル、作者操作、承認、復旧、ギャラリー。W12 と X16 は提供条件を確認 |
+| 6 | HW-U01、X12、P02〜P06、X09、U03 | ビルド、比較、長時間常駐、UIA 計測、インストールと削除 |
+
+- [ ] 第 1 段の前後で全画面のタスクバー・作業領域、通常設定とプロセスを照合した。
+- [ ] 第 2〜4 段の画面ごとの結果を保存した。B01 は 100・125・150・175・200% × 明暗。選べない倍率も記録した。
+- [ ] 第 5 段で有効にしたプラグインと停止中の権限を記録し、負荷測定前に指定の構成に戻した。
+- [ ] 第 6 段は他のビルドや画面操作と重ねず、通常起動、セーフモード、動画・プラグイン使用時を分けた。
+- [ ] 9 節で全件を照合した。使えなかった機材や、更新用の鍵・試験対象がない場合を合格に含めていない。
+
+HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、スリープを挟むと計測が延びるため別枠にします。既定の性能目標は [開発ルール](../../AGENTS.md) と照合し、Private Working Set と Private Bytes、MB と MiB、本体のみと関連プロセス合計を区別します。
+
+### 項目別の索引
+
+| 分野 | 手順へ移動 |
+| --- | --- |
+| 復旧 | [A01 設定の分離](#hw-a01-起動終了ふだんの設定との分離) · [A02 タスクバー](#hw-a02-標準タスクバーを隠す戻す隠し直す) · [A03 強制終了](#hw-a03-強制終了とガードによる復旧) · [A04 Explorer](#hw-a04-エクスプローラーの再起動) · [A05 取消](#hw-a05-サインアウトの取り消し) · [A06 再サインイン](#hw-a06-サインアウトとサインイン直後の起動) · [A07 破損](#hw-a07-壊れた設定開けない記録) · [A08 終了待ち](#hw-a08-応答しない相手がいる終了) |
+| 画面 | [B01 倍率と明暗](#hw-b01-全画面を-100125150175200-と明暗で見る) · [B02 解像度変更](#hw-b02-開いたまま倍率と解像度を変える) · [B03 端の入力](#hw-b03-端のぎりぎりを押す) · [B04 Snap](#hw-b04-作業領域最大化スナップalttab) · [B05 複数画面](#hw-b05-倍率の違う-2-枚の画面) |
+| ランチャー | [C01 初回表示](#hw-c01-ランチャーの開閉と最初のアイコン) · [C02 ページ](#hw-c02-ページフォルダータッチパッド) · [C03 並べ替え](#hw-c03-お気に入り並べ替え絞り込み見出し) · [C04 IME](#hw-c04-検索と日本語入力) · [C05 窓形式](#hw-c05-ウィンドウ形式のランチャー) |
+| 共通操作 | [D01 テーマ](#hw-d01-windows-のテーマコントラスト透明効果動き) · [D02 全設定](#hw-d02-設定の全ページ) · [D03 書体](#hw-d03-書体の一覧) · [D04 バー](#hw-d04-トップバーとパネルの切り替え) · [D05 コントロール](#hw-d05-コントロールセンターの最初の画面) · [D06 常駐アプリ](#hw-d06-常駐アプリと標準の通知領域) · [D07 読み上げ](#hw-d07-読み上げとキーボード) · [D08 明暗比](#hw-d08-文字の明暗比) |
+| デバイス | [E01 メディア](#hw-e01-メディアの表示と操作波形) · [E02 ミキサー](#hw-e02-アプリごとの音量) · [E03 出力](#hw-e03-オーディオ出力の一覧) · [E04 Wi-Fi](#hw-e04-wi-fi-の一覧接続切断) · [E05 Bluetooth](#hw-e05-bluetooth-の一覧とペアリング) · [E06 明るさ](#hw-e06-明るさと電池) |
+| 日常利用 | [F01 通知](#hw-f01-windows-の通知との連携) · [F02 履歴](#hw-f02-通知の履歴の保存) · [F03 ゲーム](#hw-f03-動画の壁紙と実際のゲーム) · [F04 電源](#hw-f04-ロックスリープ休止画面の電源) · [F05 天気](#hw-f05-天気とネットワークの切断) · [F06 カード](#hw-f06-通知センターのカード) |
+| プラグイン | [G01 導入](#hw-g01-プラグインの導入承認更新) · [G02 パネル](#hw-g02-プラグインのパネル) · [G03 配置](#hw-g03-ウィジェットとデスクトップ) · [G04 異常](#hw-g04-プラグインの異常と終了) · [G05 環境変化](#hw-g05-表示中の環境の変化) · [G06 保存先](#hw-g06-プラグインのデータの保存先) |
+| 性能 | [P01 待機](#hw-p01-待機中の負荷) · [P02 版比較](#hw-p02-前の版との比較) · [P03 動き](#hw-p03-動きの滑らかさ) · [P04 100 回](#hw-p04-100-回の開閉とハンドル) · [P05 メモリ](#hw-p05-画面を開くたびに増えるメモリ) · [P06 8 時間](#hw-p06-長時間の常駐) |
+| 配布 | [U01 ビルド](#hw-u01-2-台目でのビルドと-ctest) · [U02 初回展開](#hw-u02-携帯版の展開と最初の起動) · [U03 更新と削除](#hw-u03-インストーラー更新修復戻す) |
+| 拡張機能 | [W01 配置編集](#hw-w01-ウィジェットの配置の編集) · [W02 部品](#hw-w02-プラグインの画面の部品) · [W03 静的一覧](#hw-w03-プラグインの静的な一覧) · [W04 再開](#hw-w04-落ちたプラグインの自動再開と起動時の保護) · [W05 ファイル検索](#hw-w05-ファイル検索のウィジェット) · [W06 節約](#hw-w06-隠れたウィジェットの停止と節約) · [W07 音楽](#hw-w07-音楽のウィジェット) |
+| 公式サンプルと設定 | [W08 メモなど](#hw-w08-メモやることgithub) · [W09 時計など](#hw-w09-時計cpu-とメモリgpu天気カレンダー) · [W10 許可](#hw-w10-プラグインに渡す情報の許可と見本) · [W11 導入済み](#hw-w11-導入済みの一覧とギャラリーの有無) · [W12 公開一覧](#hw-w12-公開一覧からの導入と更新の中止) · [W13 行高と停止理由](#hw-w13-止まった案内スライダーと表の行高) |
+| 設定と画面 | [X01 取り込み](#hw-x01-設定の取り込み初期化と控えの保護) · [X02 旧版往復](#hw-x02-alpha7alpha8-と候補版の設定往復) · [X03 Dock](#hw-x03-dock-のプレビューとメニューを出したまま対象を変える) · [X04 ホバー](#hw-x04-ホバーの描き残しとアイコンの再取得) · [X05 通知の競合](#hw-x05-許可の切り替え中に届く通知と削除) · [X06 同名の都市](#hw-x06-短い都市名と同名の市区町村) · [X07 停止中の入力](#hw-x07-プラグイン停止中の表示と設定入力) · [X08 旧要素](#hw-x08-閉じた設定画面を読み続けるクライアント) |
+| 計測と互換性 | [X09 UIA 計測](#hw-x09-設定切り替え時の参照の保持期間とメモリ) · [X10 併用](#hw-x10-複数プラグインの同時利用と情報の停止) · [X11 SDK](#hw-x11-sdk-の作者操作とローカルパッケージの診断) · [X12 差分ビルド](#hw-x12-日本語の差分ビルドと不安定な検査の再現) · [X13 壁紙](#hw-x13-壁紙の原本履歴お気に入り) · [X14 追加時計](#hw-x14-追加時計カレンダー監視と標準ウィジェット) · [X15 全経路](#hw-x15-起動直後の入力全経路と常駐負荷) · [X16 ラップ](#hw-x16-ストップウォッチのラップと非表示中の計測) |
 
 ## 5. 項目
 
@@ -172,12 +304,18 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   ```powershell
   $before = @(Show-NormalHash); if (-not $before.Count) { Write-Warning 'ふだんの設定がない PC です。分離は確かめられないので「一部」と書きます。' }
   Start-Luardex -Arguments '--keep-taskbar','--settings' | Select-Object Id
+  # 外観を変えてから終了し、再起動後に値を確認
   Stop-Luardex
-  Compare-Object $before @(Show-NormalHash)   # 何も出なければ同じ
+  Start-Luardex -Arguments '--keep-taskbar','--settings' | Select-Object Id
+  # 「一般」の「終了」を押し、本体とガードの終了後に続行
+  if (@(Get-LuardexProcess -All).Count) { throw '終了していません。' }
+  if ($before.Count) { Compare-Object $before @(Show-NormalHash) }
   Get-ChildItem "$env:LOCALAPPDATA\DesktopExtension.Dev" | Select-Object Name, Length, LastWriteTime
-  # 6) から先。了承を得てから
+  # 6) から先。最終回のみ、通常設定があり了承を得た場合だけ
+  if (Test-Path "$env:LOCALAPPDATA\DesktopExtension.hw-copy") { throw '以前の控えが残っています。' }
   Copy-Item "$env:LOCALAPPDATA\DesktopExtension" "$env:LOCALAPPDATA\DesktopExtension.hw-copy" -Recurse
-  Start-Process "work/hardware/app-$commit/Luardex.exe"; Start-Sleep 5
+  Start-Process -FilePath $app
+  Start-Sleep -Seconds 5
   Invoke-Luardex '--exit'                     # 4。相手は動いたまま
   ```
 
@@ -303,7 +441,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
   ```powershell
   Import-Module ./tests/hardware/LuardexHardware.psm1 -Force
-  Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $commit -Evidence <証跡フォルダー> -Attach
+  Initialize-HardwareRun -App $app -Commit $commit -Evidence <証跡フォルダー> -Attach
   Get-LuardexLog 'Input answered'; Get-LuardexLog 'input ready after'; Get-TaskbarState
   ```
 
@@ -326,7 +464,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
   ```powershell
   $settings = "$env:LOCALAPPDATA\DesktopExtension.Dev\settings.json"
-  Copy-Item $settings "$settings.hw-copy"
+  if (Test-Path "$settings.hw-copy") { throw '試行ごとに開発用の試験データを分けてください。' }
+  Copy-Item $settings "$settings.hw-copy" -ErrorAction Stop
   $old = @(Get-ChildItem "$settings.invalid-*").Count
   Set-Content $settings '{ "broken": ' -Encoding UTF8
   Start-Luardex -Arguments '--keep-taskbar' | Out-Null; Stop-Luardex
@@ -355,6 +494,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**:
 
   ```powershell
+  # Wi-Fi と Bluetooth の詳細は手で開いた直後にも Stop-Luardex で測る
   foreach ($page in 'control','apps','wallpaper','mixer') {
       Start-Luardex | Out-Null; Wait-Taskbar -Visible $false | Out-Null
       Open-LuardexRoute $page -Seconds 0.3 | Out-Null
@@ -370,7 +510,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。
 - **再検証**: V2。
 
-### HW-B01 全画面を 100・125・150・200% と明暗で見る
+### HW-B01 全画面を 100・125・150・175・200% と明暗で見る
 
 - **関連**: [#3](https://github.com/tstyr/Luardex/issues/3)、[#241](https://github.com/tstyr/Luardex/issues/241)（175%）、[#307](https://github.com/tstyr/Luardex/issues/307)、[#341](https://github.com/tstyr/Luardex/issues/341)、PR 234（`0519a99`）、320（`250f582`）、342〜345、347、348。手順 3-1
 - **目的**: すべての画面で、文字の切れ、重なり、はみ出しがないことを確かめる。
@@ -585,7 +725,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **これまで**: Windows 11 では alpha.4 の 14 ページ。作り直した 17 ページは Windows Server 2025 だけ。
 - **未確認**: 最小の幅、キーボードだけの操作、リサイズ中の表示、設定の検索での日本語入力、上書きのエクスポート。
 - **機材・権限**: 標準の利用者権限。
-- **操作**（操作＋目視）: 1) 設定をいちばん小さくする。2) 全ページをホイールで最後まで送る。3) <kbd>Tab</kbd>、矢印、<kbd>Space</kbd>、<kbd>Enter</kbd> だけで、各ページの全部品に届くことを見る。4) 各ページで 1 つずつ値を変え、起動し直して残ることを見る。5) 検索欄で「たすくばー」を変換して探す。6) 同じ名前へ 2 回エクスポートする。
+- **操作**（操作＋目視）: 1) 設定をいちばん小さくする。2) 全ページをホイールで最後まで送る。3) <kbd>Tab</kbd>、矢印、<kbd>Space</kbd>、<kbd>Enter</kbd> だけで、各ページの全部品に届くことを見る。4) 保存できる全ページで 1 つずつ値を変え、起動し直して残ることを見る。読み取り専用のページは表示内容を確かめる。5) 検索欄で「たすくばー」を変換して探す。6) 同じ名前へ 2 回エクスポートする。
 - **コマンド**: 4) の前後で `Get-FileHash "$env:LOCALAPPDATA\DesktopExtension.Dev\settings.json"`。
 - **期待**: 切れ、重なり、届かない部品がない。変えた値だけが変わる。
 - **合否**: 合格 = 17 ページ（ふだんの 16 と、HW-P03 の方法で出した「デバッグ」）すべて。不合格 = ページごとに記録する。
@@ -815,7 +955,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
   ```powershell
   $from = Get-Date                                       # 切り取りを始める前
-  Get-LuardexLog 'Notice latency ms' -Last 1 -After $from  # 終わった後
+  Get-LuardexLog 'Notice latency ms' -Last 30 -After $from  # 終わった後
   Get-LuardexLog 'Notification' -Last 5 -After $from
   ```
 
@@ -927,13 +1067,13 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、PR 230、232、280、303（`2b8b101`）、358（`e226a4c`）、379（`1ba95cf`）。手順 8-1
 - **目的**: 導入の前に中身と権限を示し、承認したものだけが動き、変わったら承認をやり直すことを確かめる。
 - **これまで**: CTest（`plugin-package`、`plugin-host` ほか）と Windows Server 2025。
-- **未確認**: Windows 11 での `.dxplugin` のダブルクリックと取り込み、実行ファイルを差し替えたとき、古い SDK で作ったものとの同時利用、入れ替えの途中での強制終了、保護機能が止めたとき。
+- **未確認**: Windows 11 の設定画面からの `.luardex-plugin` の取り込み、実行ファイルを差し替えたとき、古い SDK で作ったものとの同時利用、入れ替えの途中での強制終了、保護機能が止めたとき。
 - **機材・権限**: 公式サンプルのビルド。`v0.1.0-alpha.7` の SDK で作ったサンプルを 1 つ。
 - **操作**（操作）: 1) 4 つのサンプルを加え、確認画面の権限、表示先、発行元の表示を見る。2) 承認しないで閉じる。3) 承認する。4) 実行ファイルを 1 バイト変えて起動し直す。5) 新しい版へ更新し、途中で本体を強制終了して起動し直す。6) 古い SDK の 1 つと並べて使う。7) 削除する。
 - **コマンド**:
 
   ```powershell
-  <SDK のフォルダー>\bin\LuardexPluginTool.exe validate --plugin-dir <サンプルのフォルダー>\dist\clock
+  & '<SDK のフォルダー>\bin\LuardexPluginTool.exe' validate --plugin-dir '<サンプルのフォルダー>\dist\clock'
   Get-Content "$env:LOCALAPPDATA\DesktopExtension.Dev\plugins.log" -Encoding UTF8 -Tail 20
   ```
 
@@ -1146,13 +1286,15 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
 - **関連**: [#394](https://github.com/tstyr/Luardex/issues/394)
 - **目的**: Windows Server 2025 で見つかった増加（29 画面 × 20 周で約 6 MB）が Windows 11 でも起きるか、UI Automation を使うプログラムがない PC と、実際のスクリーン リーダーを使う PC ではどうかを確かめる。
-- **これまで**: alpha.8 で 38.0 → 43.9 MB（リモート デスクトップ、動画の壁紙なし）。原因は、ほかのプログラムが UI Automation で読んでいる最中に画面が閉じると、部品 1 個につき約 2 KB が残ること（PR 413、[理由と測定](../ui-automation.md#画面が閉じたあとに残るメモリ)）。直しは入れていない。
+- **これまで**: alpha.8 で 38.0 → 43.9 MB（リモート デスクトップ、動画の壁紙なし）。原因は、ほかのプログラムが UI Automation で読んでいる最中に画面が閉じると、部品 1 個につき約 2 KB が残ること（PR 413、[理由と測定](../ui-automation.md#画面が閉じたあとに残るメモリ)）。古い応答の寿命とプロセス全体のメモリは HW-X08、HW-X09 で分けて見る。
 - **未確認**: Windows 11 の値、ナレーターや画面操作の道具を止めた状態、ナレーターを使っている状態。
 - **機材・権限**: 約 20 分触らずに置けること。
-- **操作**（自動）: 1) ナレーター、画面操作の道具、パスワード管理ソフトなどを止める。2) 下のコマンドを実行する。3) 道具を動かした状態でも測り、差を見る。
+- **操作**（自動）: 1) ナレーターや画面操作の道具を使っていない試験環境を用意する。常用の保護機能は止めない。2) 下のコマンドを実行する。3) 道具を動かした状態でも測り、差を見る。
 - **コマンド**:
 
   ```powershell
+  # 各条件で本体を新規に起動し、保存先を変える
+  if (@($pages).Count -ne 27) { throw 'HW-B01 の配列を先に定義してください。' }
   # $pages は HW-B01 のもの（27 画面）。Issue は 29 画面なので、1 画面あたりの増え方で比べる
   $rows = foreach ($round in 0..20) { if ($round) { $pages | ForEach-Object { Open-LuardexRoute $_ -Seconds 0.8 | Out-Null } }
       Get-LuardexObjects | Select-Object @{ n = 'round'; e = { $round } }, privateMiB, gdi, handles }
@@ -1160,8 +1302,8 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   tasklist /m UIAutomationCore.dll
   ```
 
-- **期待**: 値の記録が目的。2 周目から 20 周目の増加が 1 MB 以内なら、Windows 11 では起きないと書く。
-- **合否**: 合格 = 1 MB 以内。不合格 = 超える。1 画面あたりの KB と、道具の有無での差を書く。
+- **期待**: 値の記録が目的。2 周目から 20 周目の増加が 1 MiB 以内なら、この条件では基準内だったと書く。
+- **合否**: 合格 = 1 MiB 以内。不合格 = 超える。1 画面あたりの KB と、道具の有無での差を書く。
 - **証跡**: E4。`tasklist` の結果はプログラムの種類だけにする。
 - **復旧**: R2。
 - **再現性**: 2 回。
@@ -1202,8 +1344,12 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **コマンド**:
 
   ```powershell
-  ./Build.ps1; ctest --preset win-x64-release --no-tests=error --output-on-failure
-  ./Build.ps1 -Configuration Debug; ctest --test-dir work/ninja -C Debug --no-tests=error --output-on-failure
+  ./Build.ps1
+  ctest --preset win-x64-release --no-tests=error --output-on-failure
+  if ($LASTEXITCODE) { throw 'Release の失敗ログを保全してください。' }
+  ./Build.ps1 -Configuration Debug
+  ctest --test-dir work/ninja -C Debug --no-tests=error --output-on-failure
+  if ($LASTEXITCODE) { throw 'Debug の失敗ログを保全してください。' }
   ```
 
 - **期待**: 両方とも全件合格。件数は、そのコミットの CI と同じ。
@@ -1225,13 +1371,14 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 
   ```powershell
   Get-FileHash Luardex-win-x64.zip -Algorithm SHA256
-  Set-Location '<展開したフォルダー>'                       # 「試験 用」
+  Push-Location -LiteralPath '<展開したフォルダー>'                       # 「試験 用」
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$PWD\start-dev.lnk")
   $link.TargetPath = "$PWD\Luardex.exe"; $link.Arguments = '--dev-profile'; $link.Save()
   # start-dev.lnk をエクスプローラーから開いた後
   $own = @(Get-Process Luardex | Where-Object Path -eq "$PWD\Luardex.exe"); if (-not $own.Count) { throw '動いていません。' }
   $own.Modules | Where-Object FileName -notlike "$env:SystemRoot*" | Select-Object ModuleName, FileName -Unique
-  .\Luardex.exe --dev-profile --exit
+  Start-Process -FilePath .\Luardex.exe -ArgumentList '--dev-profile','--exit' -Wait -PassThru | Select-Object ExitCode
+  Pop-Location
   ```
 
 - **期待**: 起動する。Windows の外から読むのは `Luardex.exe` だけ（入力方式やオーバーレイの DLL は除く）。
@@ -1254,13 +1401,15 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
   ```powershell
   $data = "$env:LOCALAPPDATA\DesktopExtension.Dev"; $kept = "$data.hw-kept"
   if (Test-Path $kept) { throw '前の回の控えが残っています。先に戻します。' }
-  if (Test-Path $data) { Rename-Item $data $kept }
+  if (Test-Path "$data.hw-U03") { throw '前回の試験結果を先に保全してください。' }
+  if (Test-Path $data) { Rename-Item -LiteralPath $data -NewName (Split-Path $kept -Leaf) -ErrorAction Stop }
   ./packaging/Build-Distribution.ps1 -Output work/hardware/distribution
   ./packaging/Test-Distribution.ps1 -Distribution work/hardware/distribution -Installer
   & (Get-Item work/hardware/distribution/Luardex-*-setup-x64.exe).FullName --dev-profile      # 1)〜4) はここから
   ctest --test-dir work/ninja -C Release -R 'update|setup' --no-tests=error --output-on-failure
   # 全部終わった後。試験で作られたフォルダーは消さずに別名で残す
-  if (Test-Path $data) { Rename-Item $data "$data.hw-U03" }; if (Test-Path $kept) { Rename-Item $kept $data }
+  if (Test-Path $data) { Rename-Item -LiteralPath $data -NewName (Split-Path "$data.hw-U03" -Leaf) -ErrorAction Stop }
+  if (Test-Path $kept) { Rename-Item -LiteralPath $kept -NewName (Split-Path $data -Leaf) -ErrorAction Stop }
   ```
 
 - **期待**: 管理者権限を求めない。削除の後、置いたものだけが消え、設定は選んだとおりになる。標準タスクバーが戻っている。
@@ -1286,6 +1435,9 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | HW-W08 | メモ、やること、GitHub のウィジェット | [#408](https://github.com/tstyr/Luardex/issues/408) | 取り込み済み（`8c03edc`） |
 | HW-W09 | 時計、CPU とメモリ、GPU、天気、カレンダー | [#407](https://github.com/tstyr/Luardex/issues/407) | 取り込み済み（`57539f7`、大きさの直しは `14b36ec`） |
 | HW-W10 | プラグインに渡す情報の許可と、有効にする前の見本 | [#404](https://github.com/tstyr/Luardex/issues/404) | 取り込み済み（`8e65d1f`） |
+| HW-W11 | 導入済みの一覧 | [#404](https://github.com/tstyr/Luardex/issues/404) | 取り込み済み（`565ba5f`） |
+| HW-W12 | 公開一覧からの導入・更新 | [#404](https://github.com/tstyr/Luardex/issues/404) | 画面は取り込み済み。公開元と鍵が必要 |
+| HW-W13 | 停止の案内、数値と行高 | [#445](https://github.com/tstyr/Luardex/issues/445) | 取り込み済み（`7b9a2a5`）。[PR 477](https://github.com/tstyr/Luardex/pull/477) は追加の確認 |
 
 ### HW-W01 ウィジェットの配置の編集
 
@@ -1362,7 +1514,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **目的**: 一覧の読み取り、作成のスクリプト、閲覧のページが、Windows 11 の実際の環境でも同じ結果になることを確かめる。
 - **これまで**: CTest `plugin-registry`、`registry-build`（CI は PowerShell 7 の `registry-build-pwsh` も）。ページは、PC-W の内蔵ブラウザーで、合成した項目を使って明暗、幅 375 px、検索、分類を見た。
 - **未確認**: Windows 11 のすべて。Edge での表示、200%、キーボードだけの操作。**本物の公開先、本番の鍵、公開のジョブは、まだ存在しないため確かめられない。**
-- **機材・権限**: ビルドの環境（P2）。一覧はアプリの画面につながっていないので、本体では確かめられない（#404 で行う）。
+- **機材・権限**: HW-U01 のビルド環境。ここでは静的サイトを試し、設定内のギャラリーは HW-W11、HW-W12 で確かめる。
 - **操作**（コマンド＋目視）:
   1) 下のコマンドで、CTest と、PowerShell 5.1・7 のそれぞれからの検査を通す。
   2) `registry/site` のファイルと、`index.json` という名前にした `tests/registry/expected-index.json` を、リポジトリの外の空のフォルダーに置く。そのフォルダーを 127.0.0.1 だけで配信し、Edge で開く（`file://` では読めない）。
@@ -1381,7 +1533,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **証跡**: E4、E2 で 3) の全部の組。
 - **復旧**: 作ったフォルダーを消し、配信のプログラムを止める。本体の設定は変わらない。
 - **再現性**: S1。
-- **再検証**: V1。公開先と鍵ができたら、取得から導入までを新しい項目にする。
+- **再検証**: V1。公開先と鍵ができたら HW-W12 も行う。
 
 ### HW-W04 落ちたプラグインの自動再開と起動時の保護
 
@@ -1550,6 +1702,438 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 - **再現性**: S1。3) と 4) は S2。
 - **再検証**: V1、HW-G01、CTest `plugin-host`。
 
+### HW-W11 導入済みの一覧とギャラリーの有無
+
+- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[PR 470](https://github.com/tstyr/Luardex/pull/470)、[PR 477](https://github.com/tstyr/Luardex/pull/477)、[ギャラリー](../plugins.md#ギャラリー)
+- **目的**: 鍵の有無による画面の違いと許可の表示を確かめる。
+- **これまで**: `565ba5f` で設定に追加。`src/plugins/registry_keys.h` の一覧鍵は空。
+- **未確認**: 実機での容量、権限、検索中の行更新。
+- **機材・権限**: HW-G01 のサンプルを 2 件以上。1 件は無効にする。
+- **操作**
+  1) 「プラグイン」を開く。鍵のない版は導入済みの内容だけで、ギャラリーへの切り替えが出ないことを見る。
+  2) 名前で絞り、空欄に戻す。容量が確認中から変わり、表示先と受け取る情報が宣言に合うか調べる。
+  3) W10 で情報を 1 つ止め、次に全部止める。再起動して見比べる。[PR 477](https://github.com/tstyr/Luardex/pull/477) 入りなら未宣言の情報は列挙せず、止めたものを分け、全停止時は「なし」を示す。
+- **コマンド**: `Open-LuardexRoute settings-plugins`。ビルド環境では `ctest --test-dir work/ninja -C Release -R '^plugin-gallery$' --no-tests=error --output-on-failure`。
+- **期待**: 選んだ ID だけに作用する。容量の更新で行とボタンが入れ替わらない。
+- **合否**: 表示と実際の許可が一致すること。鍵のない版で W12 を合格にしない。
+- **証跡**: E2 で絞り込み前後と権限。鍵の有無だけを記録。
+- **復旧**: 情報の許可と有効状態を戻す。R2。
+- **再現性**: S1。100・200% と明暗。
+- **再検証**: V1、G01、W10、X07。
+
+### HW-W12 公開一覧からの導入と更新の中止
+
+- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[PR 470](https://github.com/tstyr/Luardex/pull/470)、`src/app/tool/plugin_gallery_page.cpp`、`src/plugins/plugin_gallery_source.cpp`
+- **目的**: 取得の途中でやめても既存の版と承認を守る。
+- **これまで**: 静的サイトの試験は W03。製品の一覧への接続とは別。
+- **未確認**: 公開元と鍵を備えた版での一連の操作。
+- **機材・権限**: 正規の一覧を使える試験版と更新可能な承認済みの試験パッケージ。なければ「実行できない」。検証を無効にしない。
+- **操作**
+  1) 検索、タグ、分類、詳細、21 件以上ならページ送りを試す。最低対応版、容量、作者、情報の許可を照合する。
+  2) 取得中にページ移動、設定を閉じる、通信断を別々に試す。次に取得して確認画面で取り消す。
+  3) 導入後、有効化の前後で子の有無を比べる。同じ ID の新しい版は作者の表示を見て、無効にしてから更新する。
+  4) 一覧の控えがある状態とない状態でオフラインからやり直す。
+- **コマンド**: `Open-LuardexRoute settings-plugins`。G04 の `Get-Plugin` で PID を比較する。
+- **期待**: 未承認で起動しない。既存の作者と公開一覧の作者を区別でき、失敗理由と再試行方法が分かる。
+- **合否**: 中止後に遅れて導入される、元の版が使えない、承認が勝手に戻る場合は不合格。未試行の分岐があれば一部。
+- **証跡**: E2、E1。版、段階、前後の PID 数を記録。
+- **復旧**: 通信を戻し、試験用だけを無効化・削除する。R5。
+- **再現性**: S1。取得中止は S2。
+- **再検証**: V1、G01、W03、W11。
+
+### HW-W13 止まった案内、スライダーと表の行高
+
+- **関連**: [PR 466](https://github.com/tstyr/Luardex/pull/466)、[PR 477](https://github.com/tstyr/Luardex/pull/477)、[#445](https://github.com/tstyr/Luardex/issues/445)、[#473](https://github.com/tstyr/Luardex/issues/473)、[部品の仕様](../plugin-protocol.md)
+- **目的**: 小さい面でも停止理由、数値、表の各行を読み分ける。
+- **これまで**: `7b9a2a5` で停止理由の短縮、`showValue` と `rowHeight` を追加。
+- **未確認**: 実フォント、倍率、ナレーターと再起動中の表示。
+- **機材・権限**: W02 の試験ビュー、W04 の再開上限まで止められるサンプル。
+- **操作**
+  1) 同じ値の slider を既定と `showValue=false` で並べる。パネルで操作しナレーターでも値を聞く。
+  2) grid を既定・26・48 DIP で表示し、最終行まで送る。高さを変え、下のボタンと重ならないか見る。
+  3) 置いたウィジェットを手動停止、再開待ち、上限到達の順に見る。120×48、120×80、240×80 DIP に近いサイズと広い面で比較。
+  4) [PR 477](https://github.com/tstyr/Luardex/pull/477) 入りでは上限時に「再開の上限」、入る範囲で設定からの再起動を案内するか確認。手動停止は別の理由になる。
+- **コマンド**: `Get-LuardexWindow -Class PluginWidget | Select-Object Width,Height,Dpi`。物理 px を 96 倍して DPI で割る。
+- **期待**: 値を隠してもパネルの読み上げと操作は残る。表の既定は 26 DIP。停止理由は収まる文に切り替わる。
+- **合否**: 二重の値、途中で切れた理由、誤操作、旧ビューが残れば不合格。ウィジェットの slider 自体の読み上げは対応外。
+- **証跡**: E2 で各高さと状態、読み上げは合成値の記録。
+- **復旧**: 設定で試験用を再起動し、寸法を戻す。
+- **再現性**: S1。明暗、100・150・200%。
+- **再検証**: W02、W04、D07、X07。
+
+## 6.1 機能をまたぐ試験と PR の確認
+
+各番号は 2 節の版ごとの範囲を確認して選びます。文中の短い番号は同じ文書内の `HW-` で始まる項目です。
+
+### HW-X01 設定の取り込み、初期化と控えの保護
+
+- **関連**: [PR 454](https://github.com/tstyr/Luardex/pull/454)、[#8](https://github.com/tstyr/Luardex/issues/8)、`src/services/config.cpp`、`src/app/tool/settings_commands.cpp`
+- **目的**: 設定の置き換えで個人データやプラグインへの許可を失わない。
+- **これまで**: 読み込みと退避の分岐は `config-data`。A07 は破損とロックを扱う。
+- **未確認**: 実ファイルへの連続保存と再起動後の状態。
+- **機材・権限**: 専用アカウント。停止中に開発用フォルダー全体を別名で保全し、空の環境に合成データを用意。既存の控えを上書きしない。
+- **操作**
+  1) 「一般」で設定を書き出す。明暗、倍率と Dock の予約を変更し、W10 の情報を止めてから取り込む。壊れたコピーでも試す。
+  2) 初期化を一度取り消してから実行。永続履歴を削除するかの確認では、取消と承諾を別の試行にする。
+  3) 各試行とも、本体とガードの終了後に試験用の初期状態へ戻す。本体ファイル欠損＋正常な控え、両方破損、控えをロック＋本体破損で A07 を行う。保存前、異なる値で 2 回保存後、再起動後を区別する。
+  4) セーフモードでは通常の変更と明示的な取り込み・初期化を別試行にする。
+- **コマンド**
+
+  ```powershell
+  Get-ChildItem "$env:LOCALAPPDATA\DesktopExtension.Dev" -Filter 'settings.json*' -File |
+      ForEach-Object { [pscustomobject]@{ name=$_.Name; bytes=$_.Length; hash=(Get-FileHash -LiteralPath $_.FullName).Hash } }
+  ```
+
+- **期待**: 取り込みで他の PC の有効化を引き継がない。初期化でプラグインは無効、情報の停止と壁紙原本は維持。履歴削除の取消時は保存を継続。読める控えがあれば復元し、両方読めなければタスクバーを隠さない。
+- **合否**: 正常な値・原本の消失、未承認の有効化、ロック中の上書きは中止。破損した控えが退避されるか、後の保存で置き換わるかも記録し、保全を確認できなければ一部。
+- **証跡**: E1、E4。ロック中のハッシュは取得せず解放後に比べる。設定そのものは共有しない。
+- **復旧**: R2、R4。試験データを別名へ移してから元の開発用フォルダーを戻す。
+- **再現性**: 各組 1 回。失敗時は原本を保存して止める。
+- **再検証**: V2、F02、W10、X02。
+
+### HW-X02 alpha.7、alpha.8 と候補版の設定往復
+
+- **関連**: [PR 454](https://github.com/tstyr/Luardex/pull/454)、[#417](https://github.com/tstyr/Luardex/issues/417)、[#403](https://github.com/tstyr/Luardex/issues/403)、[alpha.8 の記録](../alpha8-release.md)
+- **目的**: 旧版で開くだけの場合と、保存して戻る場合の差を見つける。
+- **これまで**: 公開版と現在の設定にはキーの差がある。
+- **未確認**: 実際の終了時保存、切り戻し、再移行。
+- **機材・権限**: X01 と同じ専用環境。各版の配布元・ハッシュを照合。プラグインは無効にし、合成通知だけを使う。
+- **操作**
+  1) 別フォルダーの alpha.7 で明暗、倍率、ピン、時計を設定。終了して alpha.8、次に候補版を同じ開発プロファイルで順に起動。
+  2) 候補版で `hideNoticeText`、`quietNotices`、`widgetPause`、`widgetSaver` を既定と異なる値にして終了し、開発データを保全。
+  3) 試行 A は alpha.8 で何も変えず終了。B は同じ控えからやり直し、alpha.8 で明暗だけを変えて保存し終了。各回とも候補へ戻り、通知の本文、アプリ別停止、節約設定、並び順を照合。
+  4) 同じ版の SDK・サンプルで G01 を行い、新しい機能を要求する版を旧版に入れる場合は拒否や代替表示を記録する。
+- **コマンド**: 各 EXE で `Initialize-HardwareRun` をやり直し、`Start-Luardex -Arguments '--keep-taskbar','--settings'` → 操作 → `Stop-Luardex`。各段階で X01 の一覧を採る。
+- **期待**: 共通の値は保持。新しいキーの欠損時の既定は順に false、空配列、true、true。旧版保存で消えたキーと画面への影響を区別する。
+- **合否**: 往路と復路を別に判定。安全に戻せない、本文が再表示される、許可が変わる場合は出荷判断を保留。対応手順が決まるまで往復を合格にしない。
+- **証跡**: E4 で版順、消えたキー名、復元可否。A・B の画像は合成データだけ。
+- **復旧**: R2、R4。旧版で上書きしたデータを使い続けず候補用の控えを戻す。
+- **再現性**: A・B 各 1 往復。
+- **再検証**: A01、A07、X01、F01、W06。
+
+### HW-X03 Dock のプレビューとメニューを出したまま対象を変える
+
+- **関連**: [PR 452](https://github.com/tstyr/Luardex/pull/452)、[#3](https://github.com/tstyr/Luardex/issues/3)、[#106](https://github.com/tstyr/Luardex/issues/106)、`src/app/dock/dock_ui.cpp`、`src/app/tool/launcher_actions.cpp`
+- **目的**: メニューの選択先や配置が、途中で変わった別の窓に移らないことを見る。
+- **これまで**: `dock-space` で配置と保存済み項目を検査。
+- **未確認**: DWM の実画像、アプリの終了、モニター変更の重なり。
+- **機材・権限**: 未保存データのない試験用の Win32 アプリ 2 種、ストアアプリ、異なる倍率の 2 画面。
+- **操作**
+  1) 同じアプリを 1 窓、次に複数窓にして、起動・最小化・復元・プレビューからの選択と閉じる操作を試す。ピン留め、左右移動、解除を確認。
+  2) 1 窓の右クリックメニュー中に、その試験用窓だけを別操作で終了させる。別の窓を開いてから残った「閉じる」を選ぶ。メニューが閉じた場合も記録。
+  3) ランチャーのお気に入り追加・並べ替え、Dock 追加でも試す。対象が消える場合とメニューを取り消す場合を分ける。
+  4) 左または上に副画面を配置。プレビュー中に主画面、倍率、接続を変える。常時表示・自動非表示、予約の有無、下端バーの有無を変えて B04 を再実行。
+- **コマンド**: `Open-LuardexRoute dock`、`Get-LuardexWindow -Class Preview -Visible`、`Get-TaskbarState`。操作前後に `Get-LuardexObjects`。
+- **期待**: 残った窓、保存順、表示先が一致。古いプレビューや余白が残らず、別の窓を閉じない。
+- **合否**: 違う窓への操作は直ちに中止。対象消失を起こせなければ該当分は一部。
+- **証跡**: E3、E5。タイトルは合成し、接続変更の順も記録。
+- **復旧**: ピン、配置、倍率、主画面、予約を戻す。R1、R2。
+- **再現性**: 通常は S1、対象消失は S2。
+- **再検証**: B02〜B05、C03、W01。
+
+### HW-X04 ホバーの描き残しとアイコンの再取得
+
+- **関連**: [PR 449](https://github.com/tstyr/Luardex/pull/449)、`src/graphics/motion_stage.cpp`、`src/graphics/dib_canvas.h`、`src/app/tool/launcher_icons.cpp`
+- **目的**: 部分描画の位置と解放後のアイコンを調べる。
+- **これまで**: `surface-plates`、`icon-image`、`control-input` で画像と入力を検査。
+- **未確認**: 実際の DWM、異なる Hz と倍率、キャッシュの入れ替え。
+- **機材・権限**: 明暗、透過と不透明、60 Hz と利用可能な高 Hz。異なる絵のアプリを複数ページ分。
+- **操作**
+  1) 静止、1 枚だけホバー、隣に移動、端から外れる、移動中に閉じる、の順に繰り返す。
+  2) ページ移動、検索、絞り込み解除を往復。読み込み中に倍率を変更し、別のページで閉じて開き直す。
+  3) トップバーとパネルを素早く交互に開き、壁紙の明暗、透明効果、動きの抑制を切り替える。
+  4) P03 と P04 を同じ設定の比較元と候補で測る。アニメーションなしは静止画で判定。
+- **コマンド**: `Get-LuardexObjects` を暖機後、10・50・100 回後と閉じた 30 秒後に記録。P03 のトレースは対象の動きだけに使う。
+- **期待**: 元の位置が消え、境界に線が残らない。後から別ページの絵に変わらず、操作位置と一致。
+- **合否**: 残像、透明な穴、誤った絵、繰り返す資源増加、P03・P04 の基準超過は不合格。
+- **証跡**: E2 の同じ領域の前後、E3、E4。フレーム間隔の中央値、P95、最大、処理時間を併記。
+- **復旧**: 元のテーマ、壁紙、倍率、Hz を復元。R2。
+- **再現性**: 各条件 S1、開閉は P04 の回数。
+- **再検証**: C01、D01、D04、P03、P04。
+
+### HW-X05 許可の切り替え中に届く通知と削除
+
+- **関連**: [PR 457](https://github.com/tstyr/Luardex/pull/457)、[#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416)、[#417](https://github.com/tstyr/Luardex/issues/417)、[#156](https://github.com/tstyr/Luardex/issues/156)
+- **目的**: 遅れて返る許可、一覧、個別照会、削除の結果が次のセッションを変えない。
+- **これまで**: `notice-view` と `notice-timing` に合成データの試験がある。
+- **未確認**: 実際の OS の許可とイベント、ポータブル版の遅延。
+- **機材・権限**: 専用アカウントと試験用送信元 2 種。OS 側からも消えてよい合成通知だけを用意。許可可能な版とポータブル版を区別。
+- **操作**
+  1) A1、A2、B1 と番号を振って連続配信。A を閉じ、同じカードを再操作し、一覧を開いたまま OS から B を消す。
+  2) 取得中・複数削除中・許可確認中に連携をオフ。操作できるときだけ、直後に再びオンにし、新しい A3 を送る。別試行で OS の権限取消と再許可も行う。
+  3) 本文非表示、アプリ別新着停止、履歴の有無を変え、復帰時の一覧とバナーを分けて比較。
+  4) F01 の間隔で操作中と放置中の遅延を分けて測る。
+- **コマンド**: `Open-LuardexRoute notifications`。開始時刻を取り、F01 のログと F02 の履歴確認を使う。専用環境では `Invoke-Luardex '--diagnose-notifications'` の終了値も別記する（0 は取得あり、5 は未許可、6 は空、7 は OS 呼び出し失敗）。
+- **期待**: 無効化後の旧バナー・未読は消える。再許可後の一覧は OS に残る分と一致。古い完了通知で別の項目や新着を消さない。OS に渡した削除は取り消せない。
+- **合否**: 取り違え、二重表示、本文の漏れ、操作不能は不合格。ダイアログが操作を遮った場合など、競合を作れなかった条件は一部。遅延は F01 で判定。
+- **証跡**: E1、E4。番号、件数、操作順、受信から表示までの中央値・P95・最大と欠測数。通知内容は残さない。
+- **復旧**: 権限と履歴設定を復元。R2。
+- **再現性**: S2。初回許可の分岐は実施できた回数を明記。
+- **再検証**: F01、F02、F06、P01。
+
+### HW-X06 短い都市名と同名の市区町村
+
+- **関連**: [PR 472](https://github.com/tstyr/Luardex/pull/472)、[#471](https://github.com/tstyr/Luardex/issues/471)、[#478](https://github.com/tstyr/Luardex/issues/478)、`src/services/weather.cpp`
+- **目的**: 検索に成功しても異なる県を表示する問題を捉える。
+- **これまで**: `weather-values` は合成した候補で選び方を検査。
+- **未確認**: 実サービスの応答、都市変更と古い応答の競合。
+- **機材・権限**: 通信の了承。現在地は使わず次の公開地名を入力する。
+- **操作**
+  1) 設定の「天気」で「東京」「大阪」「京都」「横浜」「福岡」「仙台市」を順に保存して更新。横浜は神奈川、福岡は福岡県か見る。
+  2) 「横浜 青森県」「青森県　横浜」「中野市 長野県」と県指定なし、「品川区」「日の出町」と東京都を添えた場合、海外の都市、該当なしの入力を比較。
+  3) 応答前に次の都市へ変更し、通信断と復帰、再起動を試す。設定の「現在の天気」とパネルで県を確認。地名の出ないトップバーでは状態だけを見て、許可済みの天気ウィジェットとも照合。
+- **コマンド**: `Open-LuardexRoute settings-weather` → `Open-LuardexRoute weather`。`ctest --test-dir work/ninja -C Release -R '^weather-values$' --no-tests=error --output-on-failure`。
+- **期待**: 指定県と矛盾せず、取得不能・古い観測値が分かる。曖昧な「中野市」では勝手に県を決めず、見つからない場合は都道府県を添える案内も確認する。先に送った別の都市に戻らない。
+- **合否**: 他県を正しい地点として出したら不合格。判別材料がない場合は一部。#478 の再現有無は #471 と分け、通信障害と混同しない。
+- **証跡**: E2。固定した試験地名、期待した県、実際の県、時刻、成功・該当なし・通信失敗の別。
+- **復旧**: 試験開始時の通信と天気設定に戻す。
+- **再現性**: 各入力 1 回。失敗時だけ間隔を空けて再確認。
+- **再検証**: F05、W06、W09。
+
+### HW-X07 プラグイン停止中の表示と設定入力
+
+- **関連**: [PR 451](https://github.com/tstyr/Luardex/pull/451)、[PR 477](https://github.com/tstyr/Luardex/pull/477)、[#473](https://github.com/tstyr/Luardex/issues/473)、[#393](https://github.com/tstyr/Luardex/issues/393)
+- **目的**: 終了した子のビューや操作が次の子に残らない。
+- **これまで**: `plugin-host`、`plugin-recovery` と W04 の再開試験がある。
+- **未確認**: IME の変換中に状態が更新される場合と、起動時からフォルダーがない場合。
+- **機材・権限**: 試験用の複製だけを使用。G04 の PID 照合、W04 の停止手順を先に確認する。
+- **操作**
+  1) 設定の絞り込み欄で変換中に子の状態を変える。パネル・ウィジェットに固有の値を出し、停止、再起動、異常終了を別々に試す。
+  2) 再開待ちで古い位置を押す。再開後、復帰直後の入力を 1 回、続いて 2 回行い反映回数を見る。
+  3) 終了中に置いた試験用プラグインのフォルダーだけを検索対象外へ退避し再起動。配置を保持したまま元へ戻し、承認状態を確認。
+  4) [PR 477](https://github.com/tstyr/Luardex/pull/477) 入りなら「見つかりません」と ID、設定でオフにできる案内があり、使用量や停止・再起動が出ないことを見る。
+- **コマンド**: `Get-Plugin | Select-Object Id,StartTime`（G04 で定義）。`Get-LuardexWindow -Class PluginWidget`。終了直前と再開後の子を区別する。
+- **期待**: 古い表示は操作できない。状態と使用量が同じ子を示し、行更新で変換やフォーカスを失わない。別の子は動き続ける。
+- **合否**: 二重入力、古い操作の再送、残存、設定や配置の意図しない消失は不合格。再起動で保存しない値が初期化されるのは仕様。
+- **証跡**: E1、E2、E4。停止方法、子の世代、各回の反映数。テスト中の検索語は残さない。
+- **復旧**: 本体終了後に退避した試験用だけを戻し、必要な再承認を確認。R5。
+- **再現性**: 切り替えは S2。退避は 1 回。
+- **再検証**: G02〜G05、W04、W10、W13、X12。
+
+### HW-X08 閉じた設定画面を読み続けるクライアント
+
+- **関連**: [PR 475](https://github.com/tstyr/Luardex/pull/475)、[#394](https://github.com/tstyr/Luardex/issues/394)、[読み上げの仕組み](../ui-automation.md)
+- **目的**: 古い要素で閉じた画面を読めず、新しい画面は操作できることを見る。
+- **これまで**: `accessibility` は UIA と MSAA の参照を保持する試験。画面破棄中の列挙も対象。
+- **未確認**: ナレーターと支援ツールでの読取りと再取得。
+- **機材・権限**: ナレーター、Windows SDK の Inspect または同等の検査ツール。合成文字だけを使用。
+- **操作**
+  1) 「一般」のボタンと描画文字を調べ、キーボードで「外観」に移り、トグル直後の再構築と閉じて開き直す操作を繰り返す。
+  2) 旧要素を保持できるツールで、古い名前、親と座標判定の再照会を試す。画面に残ったキャッシュと新しい応答は区別する。
+  3) 新しい要素を取り直し、名前、役割、選択状態、読み順、ガラス面の入力、プラグインの見本、キーボードでの復帰を確認。
+- **コマンド**: `ctest --test-dir work/ninja -C Release -R '^accessibility$' --no-tests=error --output-on-failure`。HW-D07 と併用。
+- **期待**: 破棄した要素は取得不能になり、現行の要素は読めて操作できる。MSAA の切断応答と UIA 経由の表示は同じエラー表記とは限らない。
+- **合否**: 旧要素が別の窓を指す、古い内容への新しい応答、停止、無音のままなら不合格。古い参照を固定できない場合、実機のその分岐は一部。
+- **証跡**: E4。ツール、応答種別、実行件数を記録。読み上げた個人情報は録音しない。
+- **復旧**: ツールを閉じ、ナレーターを元の状態に戻す。R2。
+- **再現性**: S2。
+- **再検証**: D07、P05、X09。
+
+### HW-X09 設定切り替え時の参照の保持期間とメモリ
+
+- **関連**: [PR 476](https://github.com/tstyr/Luardex/pull/476)、[PR 475](https://github.com/tstyr/Luardex/pull/475)、[#394](https://github.com/tstyr/Luardex/issues/394)、[計測器の手順](https://github.com/tstyr/Luardex/blob/3763241/docs/testing/settings-lifetime.md)
+- **目的**: 同じ実画面で UIA 要素を解放する時機だけを変え、P05 と切り分ける。
+- **これまで**: Server の予備比較では #475 適用後も切り替え後まで保持すると Private Bytes が増加した。
+- **未確認**: Windows 11 のクライアントと、他の負荷が少ないときの推移。
+- **機材・権限**: #476 の Release ビルドと、画面番号が互換な比較元 A・対象 B。通常の Luardex はすべて終了。別の PowerShell を使う。
+- **操作**
+  1) 計測器の作業フォルダー直下で、対象 EXE とそのソースの完全な SHA を指定。計測器自身の SHA も別に控える。
+  2) 次の組を A → B → B → A の順で実行する。各条件は新しい本体。起動前後に A01 のハッシュと X01 の設定一覧を比べる。
+  3) 10 回目と 100 回目の同じ画面、偶数回どうしと奇数回どうしを比較。ナレーターありでも繰り返す。試験中はビルドや別のテストを行わない。
+- **コマンド**
+
+  ```powershell
+  $app = (Resolve-Path -LiteralPath '<対象 EXE のパス>').Path
+  $target = '<対象の完全な SHA>'
+  foreach ($mode in 'none','release','hold') {
+      ./tests/hardware/Measure-SettingsLifetime.ps1 -App $app -Commit $target -Mode $mode -Turns 100 -PauseMs 380
+  }
+  ```
+
+- **期待**: `none` は UIA なし、`release` は切り替え前に解放、`hold` は切り替え後まで保持。各 CSV の turn は 1〜100。セーフモードの本体だけの値。
+- **合否**: 計測の合格はナレーターの有無ごとに 12 試行すべてで正常終了、欠測なし、残存なし、設定不変。増加量と持続性は別判定。増加が続けば要追跡とし #394 の解消扱いにしない。
+- **証跡**: E4。`work/hardware` の各 CSV から privateBytes、workingSetBytes、handles、gdi、user の差と transitionUs の中央値・P95・最大を記録。時間はメッセージ処理のみで、DWM の表示完了は含まない。
+- **復旧**: 異常時は試験用 PID を確認して R2。結果記録には元の PowerShell を使い CSV を証跡フォルダーに区別して写す。
+- **再現性**: ナレーターの有無それぞれ 3 条件 × 4 試行 × 100 回。比較元がなければ単体分だけ一部。
+- **再検証**: P04、P05、X08。
+
+### HW-X10 複数プラグインの同時利用と情報の停止
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、[#220](https://github.com/tstyr/Luardex/issues/220)、[#404](https://github.com/tstyr/Luardex/issues/404)、[PR 451](https://github.com/tstyr/Luardex/pull/451)、[プラグインの検証](../plugin-validation.md)
+- **目的**: 検索、クイックアクション、イベント、パネルの仕事が混ざらないことを確かめる。
+- **これまで**: `src/plugins/plugin_manager.cpp` が子を管理し、`src/app/tool/plugin_search.cpp` が候補を表示する。
+- **未確認**: 実際の日本語入力、電源・接続変更と、別の子の終了が重なるとき。
+- **機材・権限**: SDK の cpp-search、クイックアクション対応の試験サンプル、pc-status、pomodoro、hydration、system-monitor。各操作は試験値のみ。
+- **操作**
+  1) 検索に異なる合成語を続けて入力。IME 変換中、確定後、候補待ちに閉じた後を比べる。入力中に検索語の許可を停止・再許可。
+  2) クイックアクションを表示だけ、1 回、素早く 2 回の順に試す。待ちや失敗で同じ操作が勝手に再送されないか、子側の受信回数と照合。
+  3) タイマーの開始・一時停止、水分量の変更、パネル開閉と検索を並行。電源、ネットワーク、画面構成、前面アプリの変更を、対応する宣言と許可の有無で比べる。
+  4) 1 つを停止して残りを操作。再起動、W06 の非表示、セーフモードでも比べる。
+- **コマンド**: `Open-LuardexRoute search`、G04 の `Get-Plugin`、`Measure-LuardexIdle -Seconds 60`。通信は試験側の種別・件数だけを使う。
+- **期待**: 古い候補、停止中の検索語、許可外のイベントが後から渡らない。アクションの表示だけで専用の子は起動しない。
+- **合否**: 別の子への入力、二重実行、全体の停止、許可外の情報、終了後の子の残存は不合格。受信側を観測できないものは一部。
+- **証跡**: E1、E4。子ごとの PID 数、受信数、CPU とメモリの合計。アプリ名、通信先や入力内容は残さない。
+- **復旧**: 通信と電源を戻し、追加分だけ無効にする。R2。
+- **再現性**: 通常 S1、二重押しと終了は S2。
+- **再検証**: C04、D05、G04、W04、W06、W10、X07。
+
+### HW-X11 SDK の作者操作とローカルパッケージの診断
+
+- **関連**: [PR 467](https://github.com/tstyr/Luardex/pull/467)、[PR 468](https://github.com/tstyr/Luardex/pull/468)、[PR 469](https://github.com/tstyr/Luardex/pull/469)、[PR 474](https://github.com/tstyr/Luardex/pull/474)、[#446](https://github.com/tstyr/Luardex/issues/446)、[CLI](../plugin-development.md#cli)
+- **目的**: ビルド済みの SDK で作者がエラー箇所を見つけ、直したものだけを導入できるか確認する。
+- **これまで**: 公開スキーマの Linux 検査と Windows の CLI・画面は別の経路。
+- **未確認**: 空白と日本語を含む作業先での実際の表示、競合する一時ファイルの有無。
+- **機材・権限**: 候補版と同じ SDK。信頼できる公式サンプルだけを、空の作業フォルダーに複製。
+- **操作**
+  1) 開発手順で cpp-topbar、cpp-panel、cpp-search、cpp-widgets の各雛形を作りビルド。正常な複製では validate、smoke、台本付きなら test を行う。
+  2) 失敗用コピーの plugin.json の name に JSON の `\u200B` を 1 個だけ追加し、validate と pack の終了コード、項目名、理由を確認。直して再実行。
+  3) 正常な成果物を pack。2 つのターミナルで同じファイルを同時に inspect し、ID、版、宣言、ハッシュを比較。
+  4) 設定から追加して確認画面で取り消す。G01 で導入し削除する。#474 の CI 結果は別欄へ。
+- **コマンド**
+
+  ```powershell
+  $tool = '<SDK フォルダー>\bin\LuardexPluginTool.exe'
+  $dist = '<ビルドしたプラグインのフォルダー>'
+  & $tool validate --plugin-dir $dist --json
+  "validate = $LASTEXITCODE"
+  & $tool pack --plugin-dir $dist --out .\sample.luardex-plugin --json
+  "pack = $LASTEXITCODE"
+  # 正常な pack の後だけ
+  & $tool inspect --package .\sample.luardex-plugin --json
+  "inspect = $LASTEXITCODE"
+  ```
+
+- **期待**: 正常時は 0、使用禁止の記号は 3。pack と inspect だけでは子が実行されず、検査先が混ざらない。
+- **合否**: 同じ入力の判定不一致、中止後の導入、別の一時ファイルの破損は不合格。出力先は試行ごとに空の場所を使う。
+- **証跡**: E4 でツールの版と終了コード。出力は個人パスを伏せる。
+- **復旧**: 試験用を無効化し、成果物を区別して保管する。
+- **再現性**: 各雛形 1 回。同時検査は S1。
+- **再検証**: G01、W03、W11、`plugin-authoring`、`plugin-package`、`plugin-text`。
+
+### HW-X12 日本語の差分ビルドと不安定な検査の再現
+
+- **関連**: [PR 456](https://github.com/tstyr/Luardex/pull/456)、[PR 451](https://github.com/tstyr/Luardex/pull/451)、[#393](https://github.com/tstyr/Luardex/issues/393)、`Build.ps1`、`CMakeLists.txt`
+- **目的**: 古いオブジェクトを使った見かけの合格と、子の処理の遅れを区別する。
+- **これまで**: #456 の追加試験は Ninja の依存一覧に `notice_timing.h` があるか調べる。
+- **未確認**: 日本語 MSVC の実際の入力・出力コードページと対話セッションでの連続試験。
+- **機材・権限**: U01 の開発機。専用 worktree で行い、利用中のビルド先は使わない。
+- **操作**
+  1) 入出力のコードページを記録。初回ビルド後に次を実行。#456 なしでは最初の依存試験は対象外。
+  2) 専用の複製で `src/services/notice_timing.h` の更新日時だけを進める。再ビルドのログに `NoticeTimingScenario.cpp` が現れるか確認。変更なしでもう一度実行。
+  3) U01 の全件後に下の反復を Release と Debug で行う。同時に別の CTest を走らせない。初回の失敗ログを退避してから単独で再確認する。
+- **コマンド**
+
+  ```powershell
+  [Console]::InputEncoding.CodePage
+  [Console]::OutputEncoding.CodePage
+  ctest --test-dir work/ninja -C Release -R '^ninja-header-dependencies$' --no-tests=error --output-on-failure
+  # 上の結果を保存し、手順 2 と U01 の後に続ける
+  foreach ($cfg in 'Release','Debug') {
+      ctest --test-dir work/ninja -C $cfg -R '^(plugin-host|plugin-authoring|plugin-recovery|plugin-author)$' --repeat until-fail:10 --no-tests=error --output-on-failure
+      if ($LASTEXITCODE) { throw '失敗時のログを退避してください。' }
+  }
+  ```
+
+- **期待**: 入力と出力のコードページが呼び出し前の値に戻る。変更時だけ再コンパイルされ、反復で失敗しない。
+- **合否**: 未登録、実行漏れ、タイムアウトを成功に含めない。古いキャッシュだけで失敗したら記録後に `./Build.ps1 -Fresh` で 1 回作り直して区別。
+- **証跡**: E4。コンパイラー、コードページ、再ビルド行、構成、テストごとの回数、初回失敗時の段階。
+- **復旧**: 専用の作業先だけを残し、手動で変えた端末の設定は元に戻す。
+- **再現性**: 両構成で各 10 回。再実行で初回失敗を消さない。
+- **再検証**: U01、G04、X07、X10。
+
+### HW-X13 壁紙の原本、履歴、お気に入り
+
+- **関連**: `src/app/app_wallpaper.cpp`、`src/app/panels/wallpaper_panel.cpp`、`src/desktop/wallpaper.cpp`
+- **目的**: 静止画と動画を往復しても元ファイル、選択と表示先が一致するか確かめる。
+- **これまで**: F03 は再生の休止を扱う。`--open gallery` は設定の壁紙ページを開く。
+- **未確認**: 実際の壁紙変更、ファイルの移動、プレビューと一覧の同期。
+- **機材・権限**: 壁紙の変更に了承を得た試験環境。元の背景の種類と戻し方を確認し、別フォルダーに同名で絵の違う試験画像と動画のコピーを置く。
+- **操作**
+  1) パネルから追加し、履歴・ギャラリー・お気に入りを移動。右クリックと Enter、F、Delete の結果を比べる。
+  2) 設定から前後のページを移動し、静止画 → 動画 → 静止画と適用。アクセントの自動取得を切り替え、再起動。
+  3) 終了中に未使用の試験画像のコピーだけを別名にして再度適用する。案内を確認して元へ戻す。
+  4) 動画の再生・停止と終了、F03、F04、A04 の後に一覧と実際の背景を比較。
+- **コマンド**: `Open-LuardexRoute wallpaper`、`Open-LuardexRoute gallery`。`Get-FileHash` で試験用原本の前後を比較。
+- **期待**: 同名でも別ファイルを選べる。ライブラリから外しても原本は残り、見つからない項目で他の画像を適用しない。
+- **合否**: 原本消失は中止。誤ったプレビュー、動画の二重表示、履歴と選択の混同は不合格。
+- **証跡**: E2、E4。色で区別した画像と一致の有無だけを残す。
+- **復旧**: 動画を終了し、OS の背景とアクセント設定を手動でも確認して戻す。R2。
+- **再現性**: S1。複数画面でも 1 回。
+- **再検証**: D01、F03、F04、X01。
+
+### HW-X14 追加時計、カレンダー、監視と標準ウィジェット
+
+- **関連**: `src/app/panels/calendar_ui.cpp`、`src/desktop/widget.cpp`、`src/services/metrics.cpp`
+- **目的**: 本体標準の表示を、似た機能を持つプラグインと分けて確かめる。
+- **これまで**: プラグイン側の時計やカレンダーは W09。
+- **未確認**: 週の始まり、日付変更、構成と表示先の組合せ。
+- **機材・権限**: Windows の追加時計 0・1・2 個、日付をまたげる環境。元の設定を控え、システム時計は進めない。
+- **操作**
+  1) 「トップバー」で追加時計を切り替え、異なる時差で Windows と照合。カレンダーで前後の月、年越し、うるう年の 2 月、今月への復帰を試す。
+  2) 標準の日付・時計、システム情報、天気を個別にオン。背景透過と不透明度を調整し、Win+D、倍率変更、再起動、ロック復帰を試す。
+  3) CPU と RAM のバー表示を切り替え、監視パネルを開く。負荷が上下するときにタスク マネージャーと同じ傾向で、閉じて戻っても更新されるかを見る。
+  4) 日付をまたいで現在日の印、時差と時計の復帰を見る。アプリごとに IME を切り替えてトップバーも照合。
+- **コマンド**: `Open-LuardexRoute calendar`、`Open-LuardexRoute monitor`、`Get-LuardexWindow -Class Widget -Visible`。
+- **期待**: 週の先頭と日付が OS に合い、時計が重ならず、無効にした表示が復活しない。監視値は更新間隔の差を見込む。
+- **合否**: 桁欠け、古い日付の残留、入力を遮る透明領域、再開後の停止は不合格。日付をまたげなければ一部。
+- **証跡**: E2、E5。追加時計の名前や実際の所在地は残さない。
+- **復旧**: 追加時計、IME、表示設定とウィジェット配置を復元する。
+- **再現性**: S1。日付変更は 1 回。
+- **再検証**: D04、F04、G03、W09。
+
+### HW-X15 起動直後の入力、全経路と常駐負荷
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2)、`src/app/app_ids.h`、`src/app/app_lifecycle.cpp`、`src/app/app_messages.cpp`
+- **目的**: 起動の速さと使える状態を別々に確かめる。
+- **これまで**: 現行の `routes` は 29 個。B01 の 27 個に `settings` と `dock` を加えたもの。
+- **未確認**: 実機の初回起動、温まった後の連続起動、ショートカットと GPU。
+- **機材・権限**: 既定設定の試験環境。電源、Hz、他の負荷、動画・プラグイン有無を記録。初回と 2 回目以降を分ける。
+- **操作**
+  1) ログイン直後と通常の起動で、バー表示直後に時計と Dock を操作。Ctrl+Alt+Space、Esc、Ctrl+Alt+Shift+F12 を確認。F11 は A02 の条件のみ。
+  2) B01 の配列定義を実行し、下のコマンドで 29 個すべてを開く。対応する画面、フォーカス、端の入力、Esc を手でも確認。
+  3) 起動済みで別の起動を試し、二重起動や画面の複製がないことを確認。
+  4) P01 の各組でタスク マネージャー等から関連プロセスの GPU 使用率と動き続けるエンジンの有無を記録。
+- **コマンド**
+
+  ```powershell
+  Get-LuardexLog 'Bar and Dock input ready after' -Last 1
+  Get-LuardexLog 'Input answered' -Last 1
+  if (@($pages | Sort-Object -Unique).Count -ne 27) { throw 'HW-B01 の配列を先に定義してください。' }
+  foreach ($route in (@('settings','dock') + $pages)) {
+      $route
+      Open-LuardexRoute $route | Select-Object Class,Width,Height,Dpi
+      if ($route -eq 'dock') { Get-LuardexWindow -Visible -Class Dock }
+      Start-Sleep -Seconds 3
+  }
+  ```
+
+- **期待**: 既定で入力準備まで 1 秒以内が目標。途中のログだけでなく初回操作が反映される。待機時 GPU は可能な限りゼロ。
+- **合否**: 応答なし、別画面、二重実行は不合格。`Input answered` でプロセス開始から応答までが 1 秒を超えた場合も記録し、目標未達とする。ウィンドウの存在だけで画面内容を合格にしない。
+- **証跡**: E1、E4、E5。初回、以後の中央値・最大、GPU の測定間隔と範囲。起動時の診断値と外部から見た応答を分ける。
+- **復旧**: R2。A02 のタスクバー状態と電源設定を戻す。
+- **再現性**: 初回 1 回、通常起動 10 回。全経路は 1 周以上。
+- **再検証**: A01、B01、P01〜P03。
+
+### HW-X16 ストップウォッチのラップと非表示中の計測
+
+- **関連**: [PR 480](https://github.com/tstyr/Luardex/pull/480)、[#479](https://github.com/tstyr/Luardex/issues/479)、`samples/plugins/stopwatch`
+- **目的**: 同じ計測をパネルとウィジェットから操作し、非表示中の時間も確認する。
+- **これまで**: PR の `plugin-sample-stopwatch` と `plugin-sample-stopwatch-script` が対象。基点の main にはない。
+- **未確認**: 実キーボード、最小サイズ、再表示時の時刻と負荷。
+- **機材・権限**: このサンプルを含む SDK と試験用本体。別の時計を用意。
+- **操作**
+  1) 公式サンプルの手順で `dist/stopwatch` を導入して有効にする。トップバーからキーボードでパネルを開き、開始する。
+  2) ウィジェットと交互にラップを 6 回以上記録。停止して 10 秒待ち、再開する。
+  3) 両方を非表示にして 60 秒以上計測し続け、戻した時刻を比較。停止中と非表示中の描き直し回数を調べる。
+  4) 最小・通常・大で確認し、リセットする。計測中に子を再起動する。
+- **コマンド**: `ctest --test-dir work/ninja -C Release -R '^plugin-sample-stopwatch(-script)?$' --no-tests=error --output-on-failure`。設定の使用量でも確認。
+- **期待**: 両面は同じ時間を示す。広い面では直近 5 件の区間時間を表示。停止時間は加算せず非表示の計測時間は加算。小さい面でも時間と開始・停止に届く。
+- **合否**: 両面で状態がずれる、非表示中も定期描画を続ける、リセットや子の終了後にラップが残る場合は不合格。
+- **証跡**: E2、E4。隠した実時間と経過の差、サイズと更新回数。
+- **復旧**: 試験用だけを無効化し、配置を戻す。
+- **再現性**: S1。倍率 100・200%。
+- **再検証**: G02、W06、W13。
+
 ## 7. 過去の合格の扱い
 
 [要求・検証台帳](../requirements.md)の F01〜F20 のうち、F08 を除く 19 件には Windows 11 の記録があります。ただし、大半は alpha.2〜alpha.4（2026-12-16〜17、26300、150%、120 Hz、1 画面）と 2026-12-22 のもので、その後に作り直されています。**いまの版の合格としては使えません。**
@@ -1601,7 +2185,7 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#191](https://github.com/tstyr/Luardex/issues/191) アプリの一覧 | C03 | [#340](https://github.com/tstyr/Luardex/issues/340) 全画面のランチャー | C02、C03、D07、P02 |
 | [#220](https://github.com/tstyr/Luardex/issues/220) クイックアクション | D05 | [#341](https://github.com/tstyr/Luardex/issues/341) 設定 | B01、D02、D07 |
 | [#241](https://github.com/tstyr/Luardex/issues/241) プラグインのパネル | B01、F04、G02、G05 | [#346](https://github.com/tstyr/Luardex/issues/346) 検索欄と設定の見た目 | C01、D01、D02、D08 |
-| [#251](https://github.com/tstyr/Luardex/issues/251) ウィジェット | B05、D01、F04、G03、G05 | [#393](https://github.com/tstyr/Luardex/issues/393) 揺れるテスト | CI だけ。実機の対象外 |
+| [#251](https://github.com/tstyr/Luardex/issues/251) ウィジェット | B05、D01、F04、G03、G05 | [#393](https://github.com/tstyr/Luardex/issues/393) 揺れるテスト | X12（開発機の反復）、X07（実画面） |
 | [#253](https://github.com/tstyr/Luardex/issues/253) 配布と更新 | U03 | [#394](https://github.com/tstyr/Luardex/issues/394) 増えるメモリ | P05 |
 | [#257](https://github.com/tstyr/Luardex/issues/257) ランチャーの窓 | B05、C05 | [#398](https://github.com/tstyr/Luardex/issues/398) 配置の編集 | W01 |
 | [#399](https://github.com/tstyr/Luardex/issues/399) プラグインの画面の部品 | W02 | [#402](https://github.com/tstyr/Luardex/issues/402) 自動再開と保護 | W04 |
@@ -1612,10 +2196,14 @@ Initialize-HardwareRun -App "work/hardware/app-$commit/Luardex.exe" -Commit $com
 | [#437](https://github.com/tstyr/Luardex/issues/437) 曲名の遅れ | W07 | [#439](https://github.com/tstyr/Luardex/issues/439) パネルの最後の文字 | W02 |
 | [#415](https://github.com/tstyr/Luardex/issues/415)、[#416](https://github.com/tstyr/Luardex/issues/416) 通知センター | F06 | [#417](https://github.com/tstyr/Luardex/issues/417) 新着のまとめ | F01 |
 | [#432](https://github.com/tstyr/Luardex/issues/432) プラグインのデータの保存先 | G06 | | |
+| [#471](https://github.com/tstyr/Luardex/issues/471)、[#478](https://github.com/tstyr/Luardex/issues/478) 予報地点 | F05、X06 | [#473](https://github.com/tstyr/Luardex/issues/473) 状態表示 | W11、W13、X07 |
+| [#479](https://github.com/tstyr/Luardex/issues/479) ストップウォッチ | X16 | [#446](https://github.com/tstyr/Luardex/issues/446) 作者の診断 | X11 |
 
 Issue のない、マージ済みで実機が未確認の変更は、各項目の「関連」に PR とコミットで書いています。見た目の好みと公開ライセンス（[PR 294](https://github.com/tstyr/Luardex/pull/294)）は所有者の判断で、この検証では決めません。
 
 ## 9. 報告
+
+まず `Export-HardwareReport docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md` を実行すれば、空の一覧を作れます。別の版のツリーからは `Export-HardwareReport -Instructions $instructions` を使います。以下の数値は書式例です。実測した値に直すまで実行しないでください。
 
 1. 1 項目が終わるたびに記録します。`-Evidence` は証跡フォルダーの中の名前です。`pass` は、Windows 11 で、全部の試行が成功し、証跡があるときだけ書けます。
 
@@ -1630,7 +2218,24 @@ Issue のない、マージ済みで実機が未確認の変更は、各項目�
    Export-HardwareReport docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md
    ```
 
-3. `report.md` と `environment-<日時>.json` を読み直し、個人の情報がないことを確かめてから、新しい Issue に貼ります。画像と録画は、共有してよいものだけを添えます。
+3. `report.md` と `environment-<日時>.json` を読み直し、個人の情報がないことを確かめてから、共有する場合は利用者の確認後に既存の Issue か新しい報告に添えます。画像と録画は、共有してよいものだけを添えます。
 4. 不合格は 1 件ずつ Issue にします。題名は `[実機] HW-B04 最大化したウィンドウが Dock の下に入る` のようにし、コミット、環境、操作、期待、結果、`成功/試行`、証跡、試した復旧を書きます。同じ内容の Issue があれば、そこへ足します。
 5. 合格した項目は、[要求・検証台帳](../requirements.md)の該当行に、版、OS のビルド、倍率、Hz、日付を添えて反映します。1 つの PR に、同じ日の結果をまとめてかまいません。
 6. 途中で終えるときは、最後の項目、残りの項目、戻していない Windows の設定、起動したままのものを書きます。[引き継ぎ手順](../melo-handoff.md)
+
+### 残件と復元の確認
+
+`Export-HardwareReport` は見出しごとに最後の記録を 1 行だけ出します。複数の PC、版、倍率や分岐は同じ ID の最後の成功で上書きせず、条件別の証跡と `results.jsonl` を保持し、その版について集計した判定も残します。`-Conditions` は JSONL に残ります。表だけを渡す場合は次の要約にも条件を転記します。
+
+| 試験対象 | 基点・先端・統合 SHA、含む PR と除外した PR、SDK、取得元、SHA-256 |
+| --- | --- |
+| 環境と実施期間 | OS ビルド、GPU とドライバー、電源、画面位置、倍率、Hz、テーマ、支援ツール |
+| 件数 | 合格 __ ／ 不合格 __ ／ 一部 __ ／ 実行できない __ ／ 未実施 __ ＝ 指示書の見出し数 |
+| 残件 | ID、機材・権限不足、対象版に機能なし、次の条件、担当 |
+| 不具合 | ID、最初に失敗した版、最短操作、期待、実際、成功数／試行数、復旧の結果、証跡、関連 Issue |
+| 復元 | タスクバー、作業領域、通常設定、開発データ、壁紙、時刻・音声・無線、権限、自動起動、残存プロセス |
+| 判定 | 継続可／要再試験／中止、判断理由、未解決の重大項目 |
+
+- 試行ゼロは「未実施」のまま理由を残します。前提を確認して機材不足だった場合は `blocked` で `0/1` とし、前提確認だけだったことを書きます。対象版に存在しない機能は備考に「対象外」と根拠を書き、合格数には足しません。
+- 最後に `Get-TaskbarState` と `Show-NormalHash` を開始時と比べ、`@(Get-LuardexProcess -All).Count` と試験用の子の数が 0 か確認します。変更した OS 設定を元に戻し、試験用ショートカットと自動起動の登録を点検します。
+- タスクバー復旧不能、設定・原本の消失、終了不能、許可外の情報送信や別対象への操作があれば、後の成功で相殺しません。利用者の環境を戻し、未公開の記録を保全します。[報告手順](../../SECURITY.md) に従い、機密を含む報告は公開しません。出荷やマージは別の判断です。
