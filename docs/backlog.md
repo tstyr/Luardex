@@ -46,7 +46,6 @@
 - **英語の画面表示** — 今は日本語だけです。文字列をまとめる仕組みから必要です。
 - **背景の本物のぼかし** — 今は壁紙の色、透過、縁、影の合成です。待機時の負荷を増やさない方法が条件です。
 - **複数画面** — トップバーと Dock を画面ごとに出すかを選べるようにする。
-- **プラグインのクイックアクションをコントロールセンターにも並べる** — ランチャーからは実行できます（[#220](https://github.com/tstyr/Luardex/issues/220)）。
 - **壁紙を切り替えるときのクロスフェード**
 - **プラグインの公開の一覧を使えるようにする** — ギャラリーは実装済みですが、公開先と本番の鍵がないので製品では出ません（[#400](https://github.com/tstyr/Luardex/issues/400)、[#404](https://github.com/tstyr/Luardex/issues/404)）。GitHub Pages の有効化と鍵の作成は所有者が行います。公開の前に、次を足します。
   - 公開済みの版の SHA-256 と URL が変わったら、一覧の検査で止める
@@ -54,8 +53,6 @@
   - `Build-Registry.ps1` で、パッケージの中の名前と一覧の名前を照合する
   - `package_tool manifest` で `revokedKeyIds` を書けるようにする
   - リリースの公開の手順で、`VERSION.json` のコミットを確かめる
-- **天気の都市の残り** — 名前のまま別の県の場所になるもの（[#478](https://github.com/tstyr/Luardex/issues/478)）と、ウィジェットに「見つからない」理由を出すこと（[#482](https://github.com/tstyr/Luardex/issues/482)）。
-- **パネルの入力欄が 2 つ以上あるときの、変換中の表示**（[#483](https://github.com/tstyr/Luardex/issues/483)）
 - **画面が閉じたあとに残る UI Automation の部品を減らす** — 人が操作する速さでは増えなかったため、後回しにしています。試した方法と理由は [UI Automation での検証](ui-automation.md#切り離しを入れていない理由) にあります（[#394](https://github.com/tstyr/Luardex/issues/394)）。
 
 終えたものは [変更履歴](../CHANGELOG.md)、要求ごとの実装と確認の状況は [要求・検証台帳](requirements.md) にあります。
