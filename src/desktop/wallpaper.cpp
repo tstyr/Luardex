@@ -2,7 +2,10 @@
 #include "core/storage.h"
 #include "graphics/motion.h"
 #include <gdiplus.h>
+// Load mfobjects.h through mfapi.h so the SDK restores the original structure packing.
 #include <mfapi.h>
+#include <mfidl.h>
+#include <mfmediaengine.h>
 #include <shlwapi.h>
 #include <wrl/implements.h>
 
@@ -109,6 +112,11 @@ void DesktopHost::inspect() {
         log(L"DesktopHost parent=" + windowClassName(GetParent(host)) + L" area " +
             std::to_wstring(width(rect)) + L"x" + std::to_wstring(height(rect)));
     }
+}
+Wallpaper::Wallpaper(HWND owner) : owner_(owner) {}
+Wallpaper::~Wallpaper() {
+    cancelFade();
+    close();
 }
 static HRESULT createDevice(ComPtr<ID3D11Device>& device) {
     constexpr UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
