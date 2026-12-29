@@ -28,33 +28,40 @@ DWORD pixelOf(COLORREF color) { return static_cast<DWORD>(GetRValue(color)) << 1
 
 // The contrast of text on a colour and on the plate over it, from tables: asked once for every pixel of a screen.
 struct Guard {
-    explicit Guard(const BackdropTone& tone) : base(tone.base), text(luminance(tone.text)) {
+    Guard(const BackdropTone& tone, double least) : base(tone.base) {
+        const double text = luminance(tone.text) + .05;
+        darker = text / least;
+        lighter = text * least;
+        constexpr double weights[]{.2126, .7152, .0722};
         const int channels[3]{GetRValue(tone.text), GetGValue(tone.text), GetBValue(tone.text)};
         for (int channel = 0; channel < 3; ++channel)
             for (int value = 0; value < 256; ++value) {
-                direct[channel][value] = linear(value);
+                direct[channel][value] = weights[channel] * linear(value);
                 // Rounded as ui::mix rounds, which draws the plate.
-                plate[channel][value] = linear(static_cast<int>(std::lround(value + (channels[channel] - value) * backdropPlate)));
+                plate[channel][value] = weights[channel] * linear(static_cast<int>(std::lround(value + (channels[channel] - value) * backdropPlate)));
             }
     }
-    double ratio(double first) const { return (std::max(first, text) + .05) / (std::min(first, text) + .05); }
-    bool readable(int r, int g, int b, double least) const {
-        return ratio(.2126 * direct[0][r] + .7152 * direct[1][g] + .0722 * direct[2][b]) >= least &&
-            ratio(.2126 * plate[0][r] + .7152 * plate[1][g] + .0722 * plate[2][b]) >= least;
+    bool enough(double background) const {
+        // Compare against the two luminance thresholds without dividing at every pixel.
+        return background + .05 <= darker || background + .05 >= lighter;
+    }
+    bool readable(int r, int g, int b) const {
+        return enough(direct[0][r] + direct[1][g] + direct[2][b]) &&
+            enough(plate[0][r] + plate[1][g] + plate[2][b]);
     }
     // Towards the base colour, no further than is needed.
-    DWORD fixed(int r, int g, int b, double least) const {
+    DWORD fixed(int r, int g, int b) const {
         constexpr int steps = 16;
         const int to[3]{GetRValue(base), GetGValue(base), GetBValue(base)};
         for (int step = 0; step < steps; ++step) {
-            if (readable(r, g, b, least)) break;
+            if (readable(r, g, b)) break;
             const int left = steps - step;
             r += (to[0] - r) / left; g += (to[1] - g) / left; b += (to[2] - b) / left;
         }
         return static_cast<DWORD>(r) << 16 | static_cast<DWORD>(g) << 8 | static_cast<DWORD>(b);
     }
     COLORREF base;
-    double text;
+    double darker, lighter;
     double direct[3][256], plate[3][256];
 };
 
@@ -238,7 +245,7 @@ void blurBackdrop(BackdropPixels& pixels, int width, int height) {
 }
 
 void toneBackdrop(BackdropPixels& pixels, const BackdropTone& tone) {
-    const Guard guard(tone);
+    const Guard guard(tone, toneNeed);
     const bool dark = luminance(tone.text) > luminance(tone.base);
     // The whole range of the picture goes into the part where text can be read: the dark end of it for light
     // text, the light end for dark text. The curve is steep where the picture is already there and flat towards
@@ -255,7 +262,7 @@ void toneBackdrop(BackdropPixels& pixels, const BackdropTone& tone) {
             const double toned = dark ? channel[at] * scale : 255 - (255 - channel[at]) * scale;
             value[at] = std::clamp(static_cast<int>(std::lround(toned + (base[at] - toned) * wash)), 0, 255);
         }
-        pixel = guard.fixed(value[0], value[1], value[2], toneNeed);
+        pixel = guard.fixed(value[0], value[1], value[2]);
     }
 }
 
@@ -266,7 +273,7 @@ void spreadBackdrop(const BackdropPixels& tiny, int smallWidth, int smallHeight,
         std::fill(out, out + static_cast<size_t>(width) * height, pixelOf(tone.base));
         return;
     }
-    const Guard guard(tone);
+    const Guard guard(tone, need);
     // A cubic B-spline: every value lies between those of the pixels around it, and the slope has no corners,
     // which a straight line between the pixels would show as a faint grid.
     struct Tap { int at[4]; float weight[4]; };
@@ -286,11 +293,18 @@ void spreadBackdrop(const BackdropPixels& tiny, int smallWidth, int smallHeight,
         return all;
     };
     const auto across = taps(width, smallWidth), down = taps(height, smallHeight);
-    // First every tiny row at the full width, then the rows between them.
-    std::vector<float> rows(static_cast<size_t>(smallHeight) * width * 3);
-    for (int y = 0; y < smallHeight; ++y) {
+    // A vertical tap uses at most four consecutive source rows. Their indices have distinct
+    // remainders modulo four, even when the first or last row is repeated at the edge.
+    const size_t stride = static_cast<size_t>(width) * 3;
+    std::vector<float> rows(std::min(4, smallHeight) * stride);
+    int loaded[4]{-1, -1, -1, -1};
+    const auto row = [&](int y) -> const float* {
+        const int slot = y % 4;
+        auto* first = rows.data() + slot * stride;
+        if (loaded[slot] == y) return first;
+        loaded[slot] = y;
         const auto* source = tiny.data() + static_cast<size_t>(y) * smallWidth;
-        auto* target = rows.data() + static_cast<size_t>(y) * width * 3;
+        auto* target = first;
         for (int x = 0; x < width; ++x, target += 3) {
             const auto& tap = across[x];
             float r{}, g{}, b{};
@@ -300,12 +314,13 @@ void spreadBackdrop(const BackdropPixels& tiny, int smallWidth, int smallHeight,
             }
             target[0] = r; target[1] = g; target[2] = b;
         }
-    }
+        return first;
+    };
     unsigned noise = 0x9E3779B9u;
     for (int y = 0; y < height; ++y) {
         const auto& tap = down[y];
         const float* line[4]{};
-        for (int part = 0; part < 4; ++part) line[part] = rows.data() + static_cast<size_t>(tap.at[part]) * width * 3;
+        for (int part = 0; part < 4; ++part) line[part] = row(tap.at[part]);
         auto* target = out + static_cast<size_t>(y) * width;
         for (int x = 0; x < width; ++x) {
             float value[3]{};
@@ -319,8 +334,8 @@ void spreadBackdrop(const BackdropPixels& tiny, int smallWidth, int smallHeight,
             const float grain = (noise >> 8) * (1.f / 16777216.f);
             const int r = std::clamp(static_cast<int>(value[0] + grain), 0, 255), g = std::clamp(static_cast<int>(value[1] + grain), 0, 255),
                 b = std::clamp(static_cast<int>(value[2] + grain), 0, 255);
-            target[x] = guard.readable(r, g, b, need) ? static_cast<DWORD>(r) << 16 | static_cast<DWORD>(g) << 8 | static_cast<DWORD>(b)
-                : guard.fixed(r, g, b, need);
+            target[x] = guard.readable(r, g, b) ? static_cast<DWORD>(r) << 16 | static_cast<DWORD>(g) << 8 | static_cast<DWORD>(b)
+                : guard.fixed(r, g, b);
         }
     }
 }

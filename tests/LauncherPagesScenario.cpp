@@ -302,6 +302,19 @@ void checkBackdrop() {
             }
         }
     }
+    // A vertical gradient exercises row reuse, duplicated edge taps and skipped source rows.
+    // Cubic B-splines reproduce a linear ramp away from the two clamped endpoints.
+    BackdropPixels ramp;
+    for(int y=0;y<32;++y)ramp.push_back(static_cast<DWORD>(y*2)*0x010101);
+    for(const int rows:{5,32,201}){
+        BackdropPixels scaled(rows);
+        spreadBackdrop(ramp,1,32,scaled.data(),1,rows,night);
+        for(int y=0;y<rows;++y){
+            const double source=(y+.5)*32/rows-.5;
+            const int value=static_cast<int>(scaled[y]&255);
+            require(std::abs(value-2*std::clamp(source,0.,31.))<=1.5,"vertical colour follows its source rows");
+        }
+    }
     // Two neighbouring steps of a colour across a wide screen: grain, not one edge.
     BackdropPixels steps{0x282828,0x292929};
     std::vector<DWORD> row(512);
