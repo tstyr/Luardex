@@ -189,7 +189,9 @@ void checkBarState(const fs::path& root) {
     require(!restoreBarState(path, bar) && fs::exists(path), "without a taskbar the record must be kept");
 
     for (const std::string_view damaged : {"", "garbage", "DesktopExtension taskbar-space 1\n",
-             "DesktopExtension taskbar-space 1\n2", "DesktopExtension taskbar-space 1\n9\n"}) {
+             "DesktopExtension taskbar-space 1\n2", "DesktopExtension taskbar-space 1\n9\n",
+             "DesktopExtension taskbar-space 1\n0\r", "DesktopExtension taskbar-space 1\n0\nextra",
+             "DesktopExtension taskbar-space 1\n1\n"}) {
         write(path, damaged);
         state = 3;
         require(restoreBarState(path, bar) && state == 2u && !fs::exists(path),
