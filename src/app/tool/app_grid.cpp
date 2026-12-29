@@ -329,7 +329,7 @@ void App::buildLauncher() {
         toolChildren.push_back(gridScroll);
         SetWindowSubclass(gridScroll,gridScrollSkin,1,reinterpret_cast<DWORD_PTR>(this));
     }
-    buildSearchList();
+    if(!toolList)buildSearchList();
     indexApps();
     fillResults();
     // "Always show scroll bars" in the accessibility settings of Windows.
