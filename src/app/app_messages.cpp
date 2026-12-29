@@ -648,8 +648,6 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         break;
     case WM_SIZE:
         if(hwnd==tool&&toolType==Tool::settings&&w!=SIZE_MINIMIZED){
-            const int unit=std::max(1,p(96));
-            settingsSize={MulDiv(LOWORD(l),96,unit),MulDiv(HIWORD(l),96,unit)};
             endToolFade(); // The image no longer matches the window's size.
             crop(tool,LOWORD(l),HIWORD(l),p(ui::panelRadius));
             layoutSettings();
@@ -883,8 +881,18 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;
     case WM_TIMER:if(hwnd==bar)timer(w);return 0;
+    case WM_SIZING:
+        if(hwnd==tool&&toolType==Tool::settings)settingsResizing=true;
+        break;
     case WM_EXITSIZEMOVE:
-        if(hwnd==tool&&toolType!=Tool::settings&&!launcherStarted){
+        if(hwnd==tool&&toolType==Tool::settings){
+            RECT client{};
+            if(std::exchange(settingsResizing,false)&&GetClientRect(tool,&client)){
+                // Only remember a resize the user made. A DPI change can send WM_SIZE before the bar has its new scale.
+                const int unit=std::max(1,p(96));
+                settingsSize={MulDiv(width(client),96,unit),MulDiv(height(client),96,unit)};
+            }
+        }else if(hwnd==tool&&!launcherStarted){
             RECT moved{};
             if(GetWindowRect(hwnd,&moved)){
                 if(appSearch)OffsetRect(&browserBounds,moved.left-toolFinal.left,moved.top-toolFinal.top);
@@ -1056,6 +1064,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const bool wasLauncher=toolType==Tool::apps;
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
+            settingsResizing=false;
             settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
             leaveGallery(); // Nothing is fetched for a page that is gone.
             pluginFilterDraft.reset(); // Opened again, the box shows what is applied.

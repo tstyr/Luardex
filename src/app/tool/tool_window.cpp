@@ -75,7 +75,7 @@ RECT App::settingsRoom(HWND window) const {
 
 void App::fitSettings() {
     RECT bounds{};
-    if(!tool||toolType!=Tool::settings||toolClosing||IsIconic(tool)||!GetWindowRect(tool,&bounds))return;
+    if(!tool||toolType!=Tool::settings||toolClosing||settingsResizing||IsIconic(tool)||!GetWindowRect(tool,&bounds))return;
     const auto room=settingsRoom(tool);
     const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
         [this](int value){return p(value);});
@@ -83,11 +83,7 @@ void App::fitSettings() {
     const auto x=std::clamp(bounds.left,room.left,std::max(room.left,room.right-size.width));
     const auto y=std::clamp(bounds.top,room.top,std::max(room.top,room.bottom-size.height));
     const RECT wanted{x,y,x+size.width,y+size.height};
-    if(!EqualRect(&bounds,&wanted)){
-        const auto remembered=settingsSize;
-        SetWindowPos(tool,nullptr,x,y,size.width,size.height,SWP_NOZORDER|SWP_NOACTIVATE);
-        settingsSize=remembered; // WM_SIZE lays the page out but this is not a user resize.
-    }
+    if(!EqualRect(&bounds,&wanted))SetWindowPos(tool,nullptr,x,y,size.width,size.height,SWP_NOZORDER|SWP_NOACTIVATE);
 }
 
 // Where the bar and the Dock are is known only after the display change. The Dock coming and going does not
