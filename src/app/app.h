@@ -272,6 +272,8 @@ private:
     std::vector<DockPreviewTile> previewTiles;
     HMONITOR monitor{};
     MONITORINFO screen{sizeof(screen)};
+    bool readingDisplays{};
+    std::vector<std::pair<std::wstring,std::wstring>> shellDisplays() const;
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
     HFONT editFont{}; // font for the text of EDIT controls, which GDI draws (ui::createInputFont).

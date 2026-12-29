@@ -229,6 +229,11 @@ struct App::SettingsPageBuilder {
     }
 
     void bar() {
+        group(L"ディスプレイ");
+        const auto displays=app.shellDisplays();
+        const auto chosen=std::find_if(displays.begin(),displays.end(),[&](const auto& item){return item.first==app.cfg.shellDisplay;});
+        choice(L"トップバーと Dock の位置",chosen==displays.end()?L"メインに表示中":chosen->second,shellDisplaySetting);
+        footnote(L"選んだディスプレイが外れている間はメインに表示し、つなぎ直すと元の位置に戻します。");
         group(L"表示する項目");
         toggle(L"Windows の追加時計を表示",63,app.cfg.showAdditionalClocks);
         toggle(L"常駐アプリを表示",64,app.cfg.showTrayApps);

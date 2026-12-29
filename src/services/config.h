@@ -27,6 +27,7 @@ struct Config {
     bool dockWorkArea{}, dockIndicator{true};
     int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
+    std::wstring shellDisplay; // Device interface path, empty for the primary display.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     // The arrival of a notification: without its text, and not at all for these apps (quietEntry()). Only for what
     // Luardex itself shows; Windows has settings of its own for its banners.

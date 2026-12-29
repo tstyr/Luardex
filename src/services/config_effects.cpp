@@ -6,7 +6,7 @@ ConfigEffects configEffects(const Config& before, const Config& after) {
     effects.history = before.persistNotices != after.persistNotices;
     effects.eraseHistory = before.persistNotices && !after.persistNotices;
     effects.notifications = before.notificationAccess != after.notificationAccess;
-    effects.display = before.uiScale != after.uiScale || before.face != after.face;
+    effects.display = before.uiScale != after.uiScale || before.face != after.face || before.shellDisplay != after.shellDisplay;
     effects.reserve = before.reserveTop != after.reserveTop;
     effects.hideTaskbar = !before.hideTaskbar && after.hideTaskbar;
     effects.clocks = before.showAdditionalClocks != after.showAdditionalClocks;

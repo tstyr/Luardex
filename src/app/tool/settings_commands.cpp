@@ -320,6 +320,7 @@ void App::selectSettingChoice(int optionIndex) {
     }
     switch(id){
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
+    case shellDisplaySetting:cfg.shellDisplay=std::move(value.data);break;
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;
     case launcherPositionSetting:cfg.launcherPosition=value.value;break;
@@ -344,6 +345,17 @@ void App::selectSettingChoice(int optionIndex) {
 
 bool App::handleBarSettings(int id,SettingsChange& change) {
     switch(id){
+    case shellDisplaySetting:{
+        const auto screens=shellDisplays();
+        std::vector<SettingOption> options;
+        int selected=-1;
+        for(const auto& [path,name]:screens){
+            if(path==cfg.shellDisplay)selected=static_cast<int>(options.size());
+            options.push_back({name,0,path});
+        }
+        openSettingChoices(id,std::move(options),selected);
+        return true;
+    }
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
         if(!toolList)return true;
@@ -573,7 +585,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
     sendPluginWeather(); // Also when the weather was just turned off.
     // display() also rebuilds the tool window and reserves the work area.
-    if(id==47||id==52||change.effects.display){display();layoutSettings();}
+    if(id==47||id==52||id==shellDisplaySetting||change.effects.display){display();layoutSettings();sendPluginDisplay();}
     else{
         if(change.effects.reserve)reserve();
         if(change.rebuild)buildTool();

@@ -328,6 +328,11 @@ void checkStoredValues(const dx::fs::path& directory) {
     const dx::Config defaults;
     require(defaults.pins.size() == 2 && defaults.pins[0].ends_with(L"explorer.exe") &&
         defaults.pins[1].ends_with(L"notepad.exe"), "first run and reset must have the default pins");
+    dx::Config display;
+    display.shellDisplay=L"test-display-interface";
+    require(display.exportTo(exported) && dx::Config::importFrom(exported, current) &&
+        current.shellDisplay==display.shellDisplay && dx::configEffects(defaults,current).display,
+        "saved display choice did not round-trip");
     dx::Config pins;
     writeFixture(fixture, R"({"light":true})");
     require(dx::Config::importFrom(fixture, pins) && pins.pins == defaults.pins, "file without pins lost the defaults");
