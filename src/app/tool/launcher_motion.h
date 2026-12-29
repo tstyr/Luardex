@@ -1,5 +1,7 @@
 #pragma once
 
+#include "graphics/motion.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -7,7 +9,7 @@ namespace dx::launcher {
 
 // Motion tokens of the launcher, in milliseconds at the default speed. Each eases out with ui::ease, except
 // the hover and press levels, which are short enough to move at a steady pace.
-inline constexpr double showMs = 190, hideMs = 140;
+inline constexpr double showMs = ui::motion::launcherOpen, hideMs = ui::motion::launcherClose;
 inline constexpr double hoverMs = 120, pressMs = 75;
 inline constexpr double contentMs = 130; // The old content fading over the new.
 inline constexpr double scrollBarMs = 140;
