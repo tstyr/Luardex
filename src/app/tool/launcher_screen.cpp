@@ -79,10 +79,7 @@ void App::placeScreenHeader() {
         SetWindowPos(back,nullptr,box.left,box.top,std::max(1,static_cast<int>(width(box))),std::max(1,static_cast<int>(height(box))),
             SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     }
-    if(const auto mode=GetDlgItem(tool,gridModeId))ShowWindow(mode,SW_HIDE); // The pages have no list.
-    if(gridScroll)ShowWindow(gridScroll,SW_HIDE);
-    for(const auto title:gridHeadings)if(title)ShowWindow(title,SW_HIDE);
-    updateGridDots();
+    if(appSearch)updateGridDots(); // When there is a page, showGridPage places the dots with its tiles.
 }
 
 // The pages of the apps and folders in gridMatches, between the bar and the Dock.
