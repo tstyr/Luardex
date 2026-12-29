@@ -411,6 +411,8 @@ void checkWorker() {
         const auto waited=backdrop.request({path,{},{320,200},night});
         const auto answer=backdrop.wait(waited,std::chrono::seconds(15));
         require(answer&&*answer==BackdropTrouble::none,"a picture can be waited for");
+        require(backdrop.request({path,{},{320,200},night},waited)==waited,
+            "building the controls keeps the finished picture before its message arrives");
         picture=backdrop.take(waited);
         require(picture.bitmap&&picture.size.cx==320,"and is there after the wait");
         require(!picture.read,"it was made from the tiny picture that is kept");
@@ -419,6 +421,11 @@ void checkWorker() {
         require(!backdrop.wait(waited+1,std::chrono::milliseconds(20)),"a wait for what nobody asked for ends");
         require(!backdrop.wait(0,std::chrono::milliseconds(20)),"no request, no answer");
         require(answered(waited)&&!backdrop.take(waited).bitmap,"the message still comes, and finds nothing more to take");
+        const auto taken=backdrop.request({path,{},{320,200},night},waited);
+        require(taken&&taken!=waited,"a consumed picture is not handed out again");
+        require(backdrop.wait(taken,std::chrono::seconds(15))==BackdropTrouble::none,"another picture was made");
+        require(backdrop.request({path,{},{321,200},night},taken)!=taken,
+            "a different size replaces the unclaimed picture");
         const auto lost=backdrop.request({path+L".lost",{},{320,200},night});
         const auto reason=backdrop.wait(lost,std::chrono::seconds(15));
         require(reason&&*reason==BackdropTrouble::unreadable,"a wait ends as well when there is no picture");

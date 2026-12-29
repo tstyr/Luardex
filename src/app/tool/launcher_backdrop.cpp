@@ -392,7 +392,7 @@ Backdrop::Picture Backdrop::take(unsigned number) {
     state_->ready = {};
     return picture;
 }
-unsigned Backdrop::request(Request request) {
+unsigned Backdrop::request(Request request, unsigned opening) {
     if (request.size.cx <= 0 || request.size.cy <= 0) return 0;
     unsigned number{};
     {
@@ -402,9 +402,13 @@ unsigned Backdrop::request(Request request) {
             return a.video == b.video && a.chosen == b.chosen && a.size.cx == b.size.cx && a.size.cy == b.size.cy &&
                 a.tone.base == b.tone.base && a.tone.text == b.tone.text;
         };
-        // Neither answered nor cancelled since.
-        if (state_->lastNumber && state_->lastNumber == state_->latest && state_->answeredNumber != state_->latest &&
-            same(request, state_->last)) return state_->latest;
+        // Building the controls asks again. A fast worker can already have finished
+        // while its message is still queued. Keep that bitmap only for the same opening.
+        const bool unclaimed = opening && opening == state_->readyNumber && opening == state_->latest &&
+            state_->ready.bitmap;
+        if (state_->lastNumber && state_->lastNumber == state_->latest &&
+            (state_->answeredNumber != state_->latest || unclaimed) && same(request, state_->last))
+            return state_->latest;
         number = ++state_->latest;
         if (!number) number = ++state_->latest; // 0 means that nothing was asked for.
         if (state_->ready.bitmap) DeleteObject(state_->ready.bitmap);

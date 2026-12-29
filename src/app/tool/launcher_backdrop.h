@@ -107,7 +107,9 @@ public:
     void attach(HWND owner, UINT message);
     // Replaces a request that is still waiting. Returns its number, or 0 when no thread could be started. Asked
     // for the very picture that is being made, it returns the number of that one and does not begin again.
-    unsigned request(Request request);
+    // Pass the number already requested during this opening to keep an identical
+    // picture that finished before the window had a chance to take it.
+    unsigned request(Request request, unsigned opening = 0);
     // Waits for the answer to that request, so that a picture that is almost there is used from the start.
     // Nothing when it does not come in that time; the message comes in either case.
     std::optional<BackdropTrouble> wait(unsigned number, std::chrono::milliseconds most);

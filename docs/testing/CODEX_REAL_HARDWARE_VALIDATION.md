@@ -617,15 +617,22 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
   ```powershell
   foreach ($wait in 0,10,30) {
-      Start-Luardex -Arguments '--keep-taskbar' | Out-Null; Start-Sleep $wait
-      Open-LuardexRoute 'apps' | Select-Object Class, Width, Height
-      Get-LuardexLog 'Launcher opened in' -Last 1; Stop-Luardex
+      1..3 | ForEach-Object {
+          "wait=$wait run=$_"
+          Start-Luardex -Arguments '--keep-taskbar' | Out-Null
+          try {
+              Start-Sleep $wait
+              Open-LuardexRoute 'apps' | Select-Object Class, Width, Height
+              Get-LuardexLog 'Launcher opened in' -Last 1
+              Get-LuardexLog 'Launcher stages' -Last 1
+          } finally { Stop-Luardex }
+      }
   }
   ```
 
 - **期待**: 下からせり上がり、途中からでも自然に折り返す。アイコンが後から現れたり、黒い四角や無地の背景が先に見えたりしない。
 - **合否**: 合格 = 3 つの待ち時間が 3/3 で欠けがなく、10 回の開閉で開かない回が 0。`Launcher opened in` の最大が 120 ms 以下。不合格 = 欠け、ちらつき、開かない、120 ms を超える（数値を添えて報告する）。
-- **証跡**: E3 の録画、E4 で ms の一覧。
+- **証跡**: E3 の録画、E4 で ms の一覧。[#491](https://github.com/tstyr/Luardex/issues/491) の切り分けには各回の `Launcher stages` も残す。`backdrop ready` は描画時点の状態で、待ち時間は `stages` の `backdrop` で確認する。
 - **復旧**: <kbd>Esc</kbd>、R2。
 - **再現性**: S1、素早い開閉は S2。
 - **再検証**: V1 と HW-P03。
