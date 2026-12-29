@@ -575,6 +575,46 @@ private:
     AccessibleScroller scroller_;
 };
 
+class EditWindow final : public PatternWindow<IValueProvider, UIA_ValuePatternId, UIA_EditControlTypeId> {
+public:
+    EditWindow(HWND window, HANDLE mark, std::function<std::wstring(HWND)> name)
+        : PatternWindow(window, mark), name_(window, mark, std::move(name)) {}
+    HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID id, VARIANT* value) override {
+        if (id != UIA_NamePropertyId) return PatternWindow::GetPropertyValue(id, value);
+        if (!value) return E_POINTER;
+        VariantInit(value);
+        if (const auto name = name_.get()) {
+            value->vt = VT_BSTR;
+            value->bstrVal = copy((*name)(window_));
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetValue(LPCWSTR value) override {
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!IsWindowEnabled(window_)) return UIA_E_ELEMENTNOTENABLED;
+        if (GetWindowLongPtrW(window_, GWL_STYLE) & ES_READONLY) return UIA_E_INVALIDOPERATION;
+        const auto limit = static_cast<size_t>(SendMessageW(window_, EM_GETLIMITTEXT, 0, 0));
+        if (!value || wcslen(value) > limit) return E_INVALIDARG;
+        return SetWindowTextW(window_, value) ? S_OK : UIA_E_INVALIDOPERATION;
+    }
+    HRESULT STDMETHODCALLTYPE get_Value(BSTR* value) override {
+        if (!value) return E_POINTER;
+        *value = nullptr;
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        std::wstring text(static_cast<size_t>(GetWindowTextLengthW(window_)) + 1, L'\0');
+        text.resize(static_cast<size_t>(GetWindowTextW(window_, text.data(), static_cast<int>(text.size()))));
+        *value = copy(text);
+        return *value ? S_OK : E_OUTOFMEMORY;
+    }
+    HRESULT STDMETHODCALLTYPE get_IsReadOnly(BOOL* value) override {
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        return give(value, !IsWindowEnabled(window_) || (GetWindowLongPtrW(window_, GWL_STYLE) & ES_READONLY) ? TRUE : FALSE);
+    }
+
+private:
+    WindowData<std::function<std::wstring(HWND)>> name_;
+};
+
 // A trackbar set from outside does not tell its parent, so the value would show without taking effect.
 class SliderWindow final : public PatternWindow<IRangeValueProvider, UIA_RangeValuePatternId, UIA_SliderControlTypeId> {
 public:
@@ -694,6 +734,11 @@ std::optional<LRESULT> answerScroll(HWND window, WPARAM w, LPARAM l, const Acces
 
 std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l) {
     return answerPattern<SliderWindow>(window, w, l);
+}
+
+std::optional<LRESULT> answerEdit(HWND window, WPARAM w, LPARAM l,
+    const std::function<std::wstring(HWND)>& name) {
+    return answerPattern<EditWindow>(window, w, l, name);
 }
 
 void nameControl(HWND control, const std::wstring& name) {
