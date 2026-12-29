@@ -41,9 +41,11 @@ RECT App::toolPlacement(Tool type,const RECT& work) const {
     if(type==Tool::apps&&launcherFull)return screen.rcMonitor;
     const bool settings=type==Tool::settings;
     if(settings){
-        const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(work),height(work)},
+        // Like the windowed launcher, settings must fit beneath the bar even when it reserves no work area.
+        const auto room=launcherRoom().value_or(work);
+        const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
             [this](int value){return p(value);});
-        const int x=work.left+(width(work)-size.width)/2,y=work.top+(height(work)-size.height)/2;
+        const int x=room.left+(width(room)-size.width)/2,y=room.top+(height(room)-size.height)/2;
         return {x,y,x+size.width,y+size.height};
     }
     const int wide=lp(type==Tool::search?668:cfg.launcherWidth);
