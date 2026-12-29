@@ -121,7 +121,8 @@ void App::positionScreen() {
     SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
         std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
-    while(gridButtons.size()<std::min<size_t>(gridPages.perPage(),gridMaxItems)){
+    const auto needed=std::min({gridMatches.size(),gridPages.perPage(),static_cast<size_t>(gridMaxItems)});
+    while(gridButtons.size()<needed){
         const auto item=first+gridButtons.size();
         // Start with the accessible name already in place. Binding the new page can then keep these
         // controls hidden until the batch that shows them, without toggling WM_SETREDRAW for each caption.
@@ -132,13 +133,6 @@ void App::positionScreen() {
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
         SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
         gridButtons.push_back(tile);
-        if(gridTooltip){
-            TTTOOLINFOW tip{sizeof(tip)};
-            tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
-            tip.hwnd=gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
-            tip.lpszText=LPSTR_TEXTCALLBACKW;
-            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
-        }
     }
     gridBindingsDirty=true;
     showGridPage(gridOffset);

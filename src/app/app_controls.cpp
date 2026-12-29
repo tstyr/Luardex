@@ -95,6 +95,24 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         SetPropW(hwnd,buttonHover,reinterpret_cast<HANDLE>(1));
         TRACKMOUSEEVENT event{sizeof(event),TME_LEAVE,hwnd,0};
         TrackMouseEvent(&event);InvalidateRect(hwnd,nullptr,FALSE);
+        if(app.gridTooltip&&app.launcherScreen()&&GetParent(hwnd)==app.gridViewport){
+            const int id=GetDlgCtrlID(hwnd);
+            if(id>=gridItemId&&id<gridItemId+gridMaxItems){
+                TTTOOLINFOW tip{sizeof(tip)};
+                tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+                tip.hwnd=app.gridViewport;
+                tip.uId=reinterpret_cast<UINT_PTR>(hwnd);
+                if(!SendMessageW(app.gridTooltip,TTM_GETTOOLINFOW,0,reinterpret_cast<LPARAM>(&tip))){
+                    // A tile becomes a tooltip tool when it is first pointed at, without delaying the first frame.
+                    tip.lpszText=LPSTR_TEXTCALLBACKW;
+                    if(SendMessageW(app.gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip))){
+                        const auto point=GetMessagePos();
+                        MSG move{hwnd,msg,w,l,static_cast<DWORD>(GetMessageTime()),{GET_X_LPARAM(point),GET_Y_LPARAM(point)}};
+                        SendMessageW(app.gridTooltip,TTM_RELAYEVENT,0,reinterpret_cast<LPARAM>(&move));
+                    }
+                }
+            }
+        }
     }
     if(msg==WM_MOUSELEAVE&&RemovePropW(hwnd,buttonHover)){
         InvalidateRect(hwnd,nullptr,FALSE);
