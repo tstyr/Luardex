@@ -109,8 +109,8 @@ void App::showTool(Tool type) {
     searchReveal.reset();searchRevealAmount=1.;
     gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
     KillTimer(bar,searchTimer);
-    SetWindowTextW(tool,type==Tool::settings?L"Luardex 設定":type==Tool::search?
-        L"Luardex 検索":L"Luardex アプリ一覧");
+    SetWindowTextW(tool,uiText(type==Tool::settings?L"Luardex 設定":type==Tool::search?
+        L"Luardex 検索":L"Luardex アプリ一覧").c_str());
     const auto style=GetWindowLongPtrW(tool,GWL_STYLE);
     SetWindowLongPtrW(tool,GWL_STYLE,type==Tool::settings?style|WS_THICKFRAME:style&~WS_THICKFRAME);
     const COLORREF border=DWMWA_COLOR_NONE;
@@ -487,7 +487,7 @@ void App::drawTool(HDC dc,RECT rect) {
     const int tile=p(frame::titleTile),right=column.left+column.width;
     drawSettingsTile(dc,symbolAt(column.left,p(24),tile),page,p(12),p(frame::titleGlyph));
     const int left=column.left+tile+p(ui::space::m);
-    surfaceText(dc,pages[page],{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
+    surfaceText(dc,uiText(pages[page]),{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
     constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{
         L"設定を保存、復元、初期化します。",L"表面の素材と表示の密度を調整します。",L"カプセルに表示する情報を整理します。",
         L"表示方法とピン留めを管理します。",L"静止画・動画と再生ルールを選びます。",L"時計、天気、監視をデスクトップに配置します。",
@@ -496,7 +496,7 @@ void App::drawTool(HDC dc,RECT rect) {
         L"標準タスクバーの表示と復旧手順です。",L"このビルドの情報を表示します。",L"追加した機能の有効・無効を切り替えます。",L"アプリ一覧の表示、履歴、動きを調整します。",
         L"動き、部品、見た目を確かめる開発用の機能です。"};
     static_assert(descriptions.back()!=nullptr,"every settings page needs a description");
-    surfaceText(dc,descriptions[page],{left,p(53),right,p(73)},smallFont,c.quiet);
+    surfaceText(dc,uiText(descriptions[page]),{left,p(53),right,p(73)},smallFont,c.quiet);
     if(settingsBody.scroll>0)ui::fill(dc,{sidebar+1,header-1,rect.right,header},highContrast()?c.line:ui::mix(ground,c.text,.1));
     ui::card(dc,rect,p(ui::panelRadius),CLR_INVALID,highContrast()?c.line:ui::mix(ground,c.text,.12));
 }

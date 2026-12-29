@@ -19,6 +19,7 @@ inline constexpr std::array fontChoices{L"Segoe UI",L"Yu Gothic UI",L"Meiryo UI"
 struct SettingOption {
     std::wstring label;
     int value{};
+    std::wstring data;
 };
 
 // The row of the font choices that lists the installed faces instead of naming one.

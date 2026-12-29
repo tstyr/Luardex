@@ -328,6 +328,11 @@ void checkStoredValues(const dx::fs::path& directory) {
     const dx::Config defaults;
     require(defaults.pins.size() == 2 && defaults.pins[0].ends_with(L"explorer.exe") &&
         defaults.pins[1].ends_with(L"notepad.exe"), "first run and reset must have the default pins");
+    dx::Config display;
+    display.shellDisplay=L"test-display-interface";
+    require(display.exportTo(exported) && dx::Config::importFrom(exported, current) &&
+        current.shellDisplay==display.shellDisplay && dx::configEffects(defaults,current).display,
+        "saved display choice did not round-trip");
     dx::Config pins;
     writeFixture(fixture, R"({"light":true})");
     require(dx::Config::importFrom(fixture, pins) && pins.pins == defaults.pins, "file without pins lost the defaults");
@@ -335,6 +340,19 @@ void checkStoredValues(const dx::fs::path& directory) {
     require(dx::Config::importFrom(fixture, pins) && pins.pins.empty(), "removed pins came back");
     require(pins.exportTo(exported) && dx::Config::importFrom(exported, pins) && pins.pins.empty(),
         "removed pins came back after saving");
+
+    dx::Config layout;
+    layout.layoutMode=static_cast<int>(dx::LayoutMode::game);
+    layout.layoutApps[1]=L"example-game.exe";
+    require(layout.exportTo(exported) && dx::Config::importFrom(exported, current) &&
+        current.layoutMode==layout.layoutMode && current.layoutApps==layout.layoutApps,"layout settings did not round-trip");
+    require(layout.exportLayout(fixture) && dx::Config::importLayout(fixture)==layout.layoutMode,
+        "shared layout did not round-trip");
+    require(readFixture(fixture).find("example-game")==std::string::npos,"shared layout leaked an application rule");
+    for(const auto json:{R"({"layoutVersion":1,"mode":3.5})",R"({"layoutVersion":2,"mode":1})",R"({"schemaVersion":1})"}){
+        writeFixture(fixture,json);
+        require(!dx::Config::importLayout(fixture),"an incompatible profile was imported");
+    }
 }
 
 void checkSafeModeSave(const dx::fs::path& directory) {

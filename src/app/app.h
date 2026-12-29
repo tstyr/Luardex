@@ -1,6 +1,7 @@
 #pragma once
 // App and the shared implementation helpers.
 #include "app/app_ids.h"
+#include "app/ui_text.h"
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/lifetime.h"
@@ -214,7 +215,18 @@ inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
 class App {
 public:
     Config cfg;
+    LayoutMode activeLayout{};
+    HWND layoutForeground{};
+    DWORD layoutForegroundPid{};
+    bool layoutAppRead{};
+    std::wstring layoutForegroundExe;
+    bool dockAlways() const { return cfg.dockAlways&&!layoutProfile(activeLayout).autoDock; }
+    void updateLayoutProfile(HWND foreground);
+    std::wstring uiText(std::wstring_view text) const {
+        return std::wstring(cfg.englishInterface?uiEnglish(text):text);
+    }
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
+    bool firstRunSetup{};
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;
     StartPriority* startPriority{}; // Of wWinMain, which outlives this: raised until startedDue.
@@ -232,7 +244,7 @@ private:
     RECT dockReserved{};
     RECT dockIndicatorBounds{};
     bool dockRegistered{},dockSpaceFailed{};
-    bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed; }
+    bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed&&!layoutProfile(activeLayout).hideDock; }
     void updateDockSpace();
     void applyDockSpace();
     void reserveDock();
@@ -272,6 +284,8 @@ private:
     std::vector<DockPreviewTile> previewTiles;
     HMONITOR monitor{};
     MONITORINFO screen{sizeof(screen)};
+    bool readingDisplays{};
+    std::vector<std::pair<std::wstring,std::wstring>> shellDisplays() const;
     RECT dockRect{},reservedRect{};
     HFONT font{},bold{},heading{},smallFont{};
     HFONT editFont{}; // font for the text of EDIT controls, which GDI draws (ui::createInputFont).
@@ -1444,6 +1458,8 @@ private:
     // The list of the notification panel (panels/notice_pane.cpp).
     int noticePaneHeight() const;
     SIZE noticePanelSize() const;
+    void animateNoticeStack();
+    void finishNoticeStack();
     void noticeWidgets();
     void updateNoticePanel();
     void showNotices();
