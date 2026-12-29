@@ -19,17 +19,17 @@ ctest --preset win-x64-release
 .\work\ninja\Release\Luardex.exe --keep-taskbar --settings
 ```
 
-Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug をビルドするには `.\Build.ps1 -Configuration Debug` を実行します。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。アプリの動きだけを確かめるときは `.\Build.ps1 -AppOnly` で `Luardex.exe` だけを作れます。テスト、サンプル、プラグインの検証ツール、更新、インストーラーは作らないので、PR の前と `ctest` の前には指定なしでビルドしてください。
+Ninja Multi-Config は Release と Debug をそれぞれ `work/ninja/Release` と `work/ninja/Debug` に生成します。Debug は `.\Build.ps1 -Configuration Debug` でビルドし、`ctest --preset win-x64-debug --parallel 4` でテストします。構成に失敗したキャッシュからやり直すときは `.\Build.ps1 -Fresh` を使います。アプリの動きだけを確かめるときは `.\Build.ps1 -AppOnly` で `Luardex.exe` だけを作れます。テスト、サンプル、プラグインの検証ツール、更新、インストーラーは作らないので、PR の前と `ctest` の前には指定なしでビルドしてください。
 
 日本語の MSVC でヘッダーを編集しても再コンパイルされない場合や、`ninja-header-dependencies` が失敗した場合は、同じ構成を一度 `-Fresh` 付きでビルドしてください。以前の CMake キャッシュに、文字化けしたインクルード行の識別文字列が残ることがあります。`Build.ps1` はコンソールの入力と出力のコードページが違うときだけ、実行中の入力を出力に合わせ、終了時に戻します。
 
-メモリの扱いを変えたときは、`.\Build.ps1 -Sanitize` で AddressSanitizer 付きのビルドを `work/asan` に作り、`ctest --test-dir work/asan -C Release --parallel 4` で CTest を実行します（隣の DLL を読まないことを確かめる 2 件を除く）。解放後の使用や範囲外の読み書きがあれば、そのテストが場所を示して失敗します。プラグインの子プロセスで起きたときは、場所は表示されません。CI も、文書だけの変更を除いて実行します。Visual Studio Installer の「C++ AddressSanitizer」が必要です。このビルドは遅く、メモリを多く使うので、性能の計測と配布には使いません。 [定義](cmake/LuardexSanitize.cmake)
+メモリの扱いを変えたときは、`.\Build.ps1 -Sanitize` で AddressSanitizer 付きのビルドを `work/asan` に作り、`ctest --preset win-x64-asan --parallel 4` で CTest を実行します（隣の DLL を読まないことを確かめる 2 件を除く）。解放後の使用や範囲外の読み書きがあれば、そのテストが場所を示して失敗します。プラグインの子プロセスで起きたときは、場所は表示されません。CI も、文書だけの変更を除いて実行します。Visual Studio Installer の「C++ AddressSanitizer」が必要です。このビルドは遅く、メモリを多く使うので、性能の計測と配布には使いません。 [定義](cmake/LuardexSanitize.cmake)
 
 標準ライブラリと Windows のヘッダーは、本体、更新の共通部分、テストで使う 1 つのプリコンパイル済みヘッダーにまとめています。新しいテストを足して、それらのヘッダーを読み込むときは、`CMakeLists.txt` の `luardex_use_precompiled` にも加えます。加えなくても動きますが、1 ファイルごとのコンパイルが遅くなります。 [定義](cmake/LuardexPrecompiled.cmake)
 
 各ソースには、使うヘッダーの `#include` をこれまでどおり書きます。書き漏れは、別のビルド先で `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` を指定してビルドすると確認できます。
 
-CI は CTest を並列に実行します。手元でも `ctest --preset win-x64-release --parallel 4` で同じように実行できます。新しいテストのフォルダー、ウィンドウクラス、ミューテックスなどの名前は、ほかのテストと重ならないようにします（プロセス ID を含めるなど）。共有を避けられないテストには `RESOURCE_LOCK`、計測のように単独で動かす必要があるテストには `RUN_SERIAL` を指定します。
+CI は CTest を並列に実行します。Release、Debug、AddressSanitizer のテストプリセットはどれも、失敗時に出力を表示し、テストが 0 件ならエラーにします。手元でも `ctest --preset win-x64-release --parallel 4` で同じように実行できます。新しいテストのフォルダー、ウィンドウクラス、ミューテックスなどの名前は、ほかのテストと重ならないようにします（プロセス ID を含めるなど）。共有を避けられないテストには `RESOURCE_LOCK`、計測のように単独で動かす必要があるテストには `RUN_SERIAL` を指定します。
 
 開発版を起動する前に稼働中の Luardex を終了してください。同じ Windows セッションでは単一インスタンスを共有します。設定を隔離する場合は下の開発プロファイルを使います。ソース構造と担当範囲は [アーキテクチャ](docs/architecture.md) を参照してください。
 
