@@ -168,7 +168,7 @@ RECT App::noticeCellArea(const NoticeCell& cell) const {
 
 // A stack says how many it closes, and so does the head of an opened one.
 std::wstring App::noticeCloseLabel(const NoticeCell& cell) const {
-    if(cell.kind==NoticeCell::Kind::card)return history?L"履歴から除く":L"通知を閉じる";
+    if(cell.kind==NoticeCell::Kind::card)return uiText(history?L"履歴から除く":L"通知を閉じる");
     return std::to_wstring(cell.members.size())+(history?L" 件を除く":L" 件を閉じる");
 }
 
@@ -184,7 +184,7 @@ RECT App::noticeMainArea(const NoticeCell& cell) const {
     auto area=noticeCellArea(cell);
     if(cell.kind==NoticeCell::Kind::head){
         area.right=noticeCloseArea(cell).left-p(ui::space::xs);
-        area.left=area.right-ui::textWidth(L"表示を減らす",smallFont)-p(20);
+        area.left=area.right-ui::textWidth(uiText(L"表示を減らす"),smallFont)-p(20);
         const int middle=(area.top+area.bottom)/2;
         area.top=middle-p(ui::hitTarget)/2;area.bottom=area.top+p(ui::hitTarget);
     }
@@ -546,7 +546,7 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
     const auto& cell=pane.cells[at];
     using Kind=NoticeCell::Kind;
     if(cell.kind==Kind::section){
-        ui::label(dc,cell.key==L"section\nfresh"?L"新着":L"以前",{p(ui::rowInset),r.top+p(4),r.right,r.bottom-p(2)},smallFont,c.quiet,oneLine);
+        ui::label(dc,uiText(cell.key==L"section\nfresh"?L"新着":L"以前"),{p(ui::rowInset),r.top+p(4),r.right,r.bottom-p(2)},smallFont,c.quiet,oneLine);
         return;
     }
     const auto& notice=visibleNotices[cell.members.front()];
@@ -566,7 +566,7 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
         ui::label(dc,notice.app,{p(ui::rowInset),r.top,less.left-p(ui::space::s),r.bottom},headline,c.text,oneLine);
         if((hot&&pane.hoverClose)||focusClose)ui::card(dc,close,pill,hot&&pane.hoverClose?c.hover:CLR_INVALID,focusClose?c.focus:CLR_INVALID);
         if(focusMain)ui::card(dc,less,pill,CLR_INVALID,c.focus);
-        ui::label(dc,L"表示を減らす",less,smallFont,c.quiet,oneLine|DT_CENTER);
+        ui::label(dc,uiText(L"表示を減らす"),less,smallFont,c.quiet,oneLine|DT_CENTER);
         ui::label(dc,noticeCloseLabel(cell),close,smallFont,c.accent,oneLine|DT_CENTER);
         return;
     }
@@ -646,7 +646,7 @@ void App::paintNotices(HDC dc) {
     }
     if(pane.cells.empty())draw(client,[&](HDC out,RECT r){
         r.right-=p(barRoom);
-        ui::label(out,history?L"履歴はありません":L"通知はありません",r,font,palette().quiet,oneLine|DT_CENTER);
+        ui::label(out,uiText(history?L"履歴はありません":L"通知はありません"),r,font,palette().quiet,oneLine|DT_CENTER);
     });
     ui::fill(dc,client,dropdownGlass?paintKey:palette().base);
     RestoreDC(dc,saved);

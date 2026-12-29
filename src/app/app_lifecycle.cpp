@@ -12,8 +12,8 @@ void App::updateWidgets() {
 
 void App::init() {
     auto popup=(inspection?WS_EX_APPWINDOW:WS_EX_TOOLWINDOW)|WS_EX_TOPMOST|WS_EX_NOACTIVATE;
-    bar=window(barClass,L"Luardex トップバー",WS_POPUP|WS_CLIPCHILDREN,popup);
-    dropdown=window(dropdownClass,L"Luardex 詳細",WS_POPUP|WS_CLIPCHILDREN,popup);
+    bar=window(barClass,uiText(L"Luardex トップバー").c_str(),WS_POPUP|WS_CLIPCHILDREN,popup);
+    dropdown=window(dropdownClass,uiText(L"Luardex 詳細").c_str(),WS_POPUP|WS_CLIPCHILDREN,popup);
     dock=window(dockClass,L"Luardex Dock",WS_POPUP|WS_CLIPCHILDREN,popup);
     if(!safe) dockIndicator=window(dockIndicatorClass,L"",WS_POPUP,
         WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED|WS_EX_TOPMOST);

@@ -124,6 +124,7 @@ Config interpret(const JsonObject& json) {
     flag(L"glass", c.glass);
     flag(L"light", c.light);
     flag(L"systemTheme", c.systemTheme);
+    flag(L"englishInterface", c.englishInterface);
     flag(L"wallAccent", c.wallAccent);
     flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
@@ -226,6 +227,7 @@ std::string serialize(const Config& c) {
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
     flag(L"systemTheme", c.systemTheme);
+    flag(L"englishInterface", c.englishInterface);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar); flag(L"clockWidget", c.clockWidget);
     flag(L"statsWidget", c.statsWidget); flag(L"weatherWidget", c.weatherWidget);

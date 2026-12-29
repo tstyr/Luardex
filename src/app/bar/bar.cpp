@@ -44,10 +44,11 @@ void App::measureBar() {
     clock=clockText();
     auto clockCaption=clock;
     for(const auto& entry:additionalClocks)if(!entry.time.empty())clockCaption+=L"、"+entry.name+L" "+entry.time;
-    const std::array<std::wstring,9> captions{L"検索",L"タスクビュー",
-        media.title.empty()?L"メディア":media.title,
+    const std::array<std::wstring,9> captions{uiText(L"検索"),uiText(L"タスクビュー"),
+        media.title.empty()?uiText(L"メディア"):media.title,
         L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram),clockCaption,
-        snapshot.notices.empty()?L"通知":L"通知 "+std::to_wstring(snapshot.notices.size()),L"操作",L"",forecast.current.empty()?L"天気":forecast.current};
+        snapshot.notices.empty()?uiText(L"通知"):uiText(L"通知")+L" "+std::to_wstring(snapshot.notices.size()),
+        uiText(L"操作"),L"",forecast.current.empty()?uiText(L"天気"):forecast.current};
     if(!measuredMediaWidth||measuredMediaTitle!=media.title){
         measuredMediaTitle=media.title;
         const int titleWidth=MulDiv(ui::textWidth(media.title,font),96,std::max(1,p(96)));

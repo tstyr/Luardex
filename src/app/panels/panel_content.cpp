@@ -143,7 +143,7 @@ void App::audioChanged(HWND ctrl) {
 }
 
 void App::drawPanelTitle(HDC dc,std::wstring_view title,int right,bool below) const {
-    surfaceText(dc,title,{p(below?54:ui::panelInset),p(12),right,p(43)},plainHeading,palette().text);
+    surfaceText(dc,uiText(title),{p(below?54:ui::panelInset),p(12),right,p(43)},plainHeading,palette().text);
 }
 
 void App::drawPanelLink(HDC dc,const RECT& box,std::wstring_view caption,bool hot,bool focused) const {

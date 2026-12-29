@@ -43,7 +43,7 @@ struct App::SettingsPageBuilder {
     HWND kept{}; // The search box of the gallery, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
-        const std::wstring value(text);
+        const auto value=app.uiText(text);
         const auto control=app.child(body,L"STATIC",value.c_str(),id,0,0,1,1,
             (style==SettingsText::value?SS_RIGHT:SS_LEFT)|SS_NOPREFIX);
         if(control){
@@ -54,7 +54,7 @@ struct App::SettingsPageBuilder {
     }
 
     HWND action(std::wstring_view text,int id) {
-        const std::wstring value(text);
+        const auto value=app.uiText(text);
         return app.button(body,value.c_str(),setting+id,0,0,1);
     }
 
@@ -103,7 +103,7 @@ struct App::SettingsPageBuilder {
 
     void toggle(const wchar_t* name,int id,bool active,std::wstring_view under={},int underId=0) {
         const auto text=label(name);
-        const auto caption=std::wstring(name)+(active?L" オン":L" オフ");
+        const auto caption=app.uiText(name)+app.uiText(active?L" オン":L" オフ");
         auto control=action(caption,id);
         SetPropW(control,L"DesktopExtension.SettingToggle",reinterpret_cast<HANDLE>(1));
         if(active)SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1));
@@ -195,6 +195,8 @@ struct App::SettingsPageBuilder {
     }
 
     void general() {
+        group(L"言語");
+        choice(L"画面の言語",app.cfg.englishInterface?L"English":L"日本語",languageChoiceSetting);
         group(L"ランチャー");
         command(L"アプリ・ファイル・設定",L"アプリ検索",1);
         command(L"インストール済みアプリ",L"アプリ一覧",2);
@@ -798,13 +800,14 @@ void App::buildSettings() {
     // The search field is above the list of pages, so it also comes first for the keyboard.
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     toolChildren.push_back(find);
-    SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(settingsSearchCue)); // Also with the focus, like the launcher.
+    const auto cue=uiText(settingsSearchCue);
+    SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str())); // Also with the focus, like the launcher.
     // Zero margins keep typed text aligned with the custom-drawn cue.
     SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,MAKELPARAM(0,0));
     if(find)SetWindowSubclass(find,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(this));
-    nameControl(find,settingsSearchCue);
-    settingsNav.window=makePane(L"カテゴリー");
-    settingsBody.window=makePane(L"設定ページ");
+    nameControl(find,cue);
+    settingsNav.window=makePane(uiText(L"カテゴリー").c_str());
+    settingsBody.window=makePane(uiText(L"設定ページ").c_str());
     if(!settingsBody.window||!settingsNav.window)return;
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
@@ -823,7 +826,7 @@ void App::buildSettings() {
     // A page left when the debug menu was hidden in another way falls back to the first.
     if(page>=settingsPageCount())page=0;
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
-        settingsLinks.push_back(button(settingsNav.window,pages[static_cast<size_t>(place.page)],nav+place.page,0,0,1));
+        settingsLinks.push_back(button(settingsNav.window,uiText(pages[static_cast<size_t>(place.page)]).c_str(),nav+place.page,0,0,1));
 
     SettingsPageBuilder builder{*this};
     switch(page){
@@ -854,8 +857,9 @@ void App::updateWeatherSettings() {
     const bool unknown=forecast.current.empty()&&!forecast.busy&&forecast.notFound;
     const auto set=[&](int id,const std::wstring& text){
         const auto label=GetDlgItem(settingsBody.window,id);
-        if(label&&windowText(label)!=text){
-            SetWindowTextW(label,text.c_str());
+        const auto shown=uiText(text);
+        if(label&&windowText(label)!=shown){
+            SetWindowTextW(label,shown.c_str());
             InvalidateRect(label,nullptr,FALSE);
         }
     };

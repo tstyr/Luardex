@@ -1,6 +1,7 @@
 #pragma once
 // App and the shared implementation helpers.
 #include "app/app_ids.h"
+#include "app/ui_text.h"
 #include "core/storage.h"
 #include "app/app_types.h"
 #include "app/lifetime.h"
@@ -214,6 +215,9 @@ inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
 class App {
 public:
     Config cfg;
+    std::wstring uiText(std::wstring_view text) const {
+        return std::wstring(cfg.englishInterface?uiEnglish(text):text);
+    }
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;

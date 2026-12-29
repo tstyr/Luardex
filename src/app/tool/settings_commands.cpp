@@ -177,6 +177,9 @@ void App::animateToggle() {
 
 bool App::handleGeneralSettings(int id,SettingsChange& change) {
     switch(id){
+    case languageChoiceSetting:
+        openSettingChoices(id,{{L"日本語",0},{L"English",1}},cfg.englishInterface?1:0);
+        return true;
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
     case 3:{
@@ -319,6 +322,12 @@ void App::selectSettingChoice(int optionIndex) {
         return;
     }
     switch(id){
+    case languageChoiceSetting:
+        cfg.englishInterface=value.value==1;
+        SetWindowTextW(tool,uiText(L"Luardex 設定").c_str());
+        SetWindowTextW(bar,uiText(L"Luardex トップバー").c_str());
+        SetWindowTextW(dropdown,uiText(L"Luardex 詳細").c_str());
+        break;
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;

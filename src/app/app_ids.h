@@ -113,6 +113,7 @@ inline constexpr int pluginStateText=1400;
 static_assert(pluginSizeText+pluginListLimit<=pluginStateText);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
+inline constexpr int languageChoiceSetting=293;
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
 // window hides them.
 inline constexpr int widgetSaverSetting=275, widgetPauseSetting=276;

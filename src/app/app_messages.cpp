@@ -258,7 +258,8 @@ void App::timer(UINT_PTR id) {
         if(toolType!=Tool::settings){fillResults();break;}
         auto query=windowText(find);
         if(query.empty())break;
-        for(size_t i=0;i<static_cast<size_t>(settingsPageCount());++i)if(matchesSearch(pages[i],query)){
+        for(size_t i=0;i<static_cast<size_t>(settingsPageCount());++i)
+            if(matchesSearch(pages[i],query)||(cfg.englishInterface&&matchesSearch(uiText(pages[i]),query))){
             if(page!=static_cast<int>(i)){
                 page=static_cast<int>(i);buildTool();
                 // The box was rebuilt with the page; put the query back so that typing can go on.
@@ -566,9 +567,9 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
     if(hwnd==bar||hwnd==dropdown||hwnd==dock){
         if(hwnd!=dock){
             const auto menu=CreatePopupMenu();
-            AppendMenuW(menu,MF_STRING,1,L"設定");
-            AppendMenuW(menu,MF_STRING,2,L"標準タスクバーを一時表示");
-            AppendMenuW(menu,MF_STRING,3,L"終了");
+            AppendMenuW(menu,MF_STRING,1,uiText(L"設定").c_str());
+            AppendMenuW(menu,MF_STRING,2,uiText(L"標準タスクバーを一時表示").c_str());
+            AppendMenuW(menu,MF_STRING,3,uiText(L"終了").c_str());
             // An open panel owns its menu and so keeps keyboard focus. The notification popup takes no focus
             // and may time out under the menu, so the bar owns that one.
             const auto owner=hwnd==dropdown&&panel!=Panel::fresh?dropdown:bar;
