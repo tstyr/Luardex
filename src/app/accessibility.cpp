@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <oleacc.h>
+#include <initguid.h>
 #include <uiautomation.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -699,9 +700,15 @@ std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l) {
 void nameControl(HWND control, const std::wstring& name) {
     ComPtr<IAccPropServices> services;
     if (!control || FAILED(CoCreateInstance(CLSID_AccPropServices, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&services)))) return;
+    // Native Edit controls report a UI Automation name and a value independently. Keep the MSAA
+    // annotation too so that clients using either API get the label rather than the typed text.
+    const MSAAPROPID properties[]{PROPID_ACC_NAME, Name_Property_GUID};
+    const int count = isClass(control, L"Edit") ? 2 : 1;
     if (name.empty()) {
-        const MSAAPROPID property = PROPID_ACC_NAME;
-        services->ClearHwndProps(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, &property, 1);
-    } else services->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, PROPID_ACC_NAME, name.c_str());
+        services->ClearHwndProps(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, properties, count);
+    } else {
+        for (int i = 0; i < count; ++i)
+            services->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, properties[i], name.c_str());
+    }
 }
 } // namespace dx

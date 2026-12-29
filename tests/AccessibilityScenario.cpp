@@ -26,7 +26,7 @@ void check(bool passed, const char* what) {
 }
 
 struct Host {
-    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{};
+    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{}, editHost{}, edit{};
     bool on{}, chosen{};
     int position{};
     std::atomic<int> presses{}, reads{}, level{};
@@ -137,12 +137,19 @@ void serve(HANDLE ready) {
     host.sample = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"見本", WS_POPUP | WS_VISIBLE, 230, 20,
         180, 100, nullptr, nullptr, type.hInstance, nullptr);
     SetWindowSubclass(host.sample, controlProc, 1, 0);
+    host.editHost = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, hostClass, L"入力の確認",
+        WS_POPUP | WS_VISIBLE, 230, 130, 180, 80, nullptr, nullptr, type.hInstance, nullptr);
+    host.edit = CreateWindowExW(0, L"EDIT", L"入力済み", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
+        10, 10, 150, 28, host.editHost, nullptr, type.hInstance, nullptr);
+    nameControl(host.edit, L"テストの入力欄");
     ShowWindow(host.window, SW_SHOWNOACTIVATE);
     SetEvent(ready);
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) DispatchMessageW(&msg);
     DestroyWindow(host.cover);
     DestroyWindow(host.sample);
+    nameControl(host.edit, {});
+    DestroyWindow(host.editHost);
     CoUninitialize();
 }
 std::wstring nameOf(IUIAutomationElement* element) {
@@ -181,6 +188,19 @@ struct ValueListener final : IUIAutomationPropertyChangedEventHandler {
         return S_OK;
     }
 } listener;
+
+void editName(IUIAutomation* client) {
+    ComPtr<IUIAutomationElement> edit;
+    client->ElementFromHandle(host.edit, &edit);
+    check(edit && nameOf(edit.Get()) == L"テストの入力欄", "the native edit reports the label as its UIA name");
+    if (!edit) return;
+    ComPtr<IUIAutomationValuePattern> value;
+    edit->GetCurrentPatternAs(UIA_ValuePatternId, IID_PPV_ARGS(&value));
+    BSTR text{};
+    check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"入力済み",
+        "the native edit keeps its typed text in the value pattern");
+    SysFreeString(text);
+}
 
 void automation(IUIAutomation* client) {
     ComPtr<IUIAutomationElement> root, toggle, choice, hidden, plain, pane;
@@ -421,6 +441,7 @@ int main(int argc, char** argv) {
         check(client != nullptr, "UI Automation is available");
         if (client) automation(client.Get());
         if (client) sample(client.Get());
+        if (client) editName(client.Get());
         msaa();
         if (client) lifetime(client.Get(), rounds);
         reentrantClose();
