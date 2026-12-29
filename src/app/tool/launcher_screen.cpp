@@ -120,8 +120,13 @@ void App::positionScreen() {
     // the new content is painted. Without it the screen stays as it is until everything changes at once, below.
     SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
         std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
+    const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
     while(gridButtons.size()<std::min<size_t>(gridPages.perPage(),gridMaxItems)){
-        const auto tile=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|BS_OWNERDRAW|WS_TABSTOP,0,0,1,1,gridViewport,
+        const auto item=first+gridButtons.size();
+        // Start with the accessible name already in place. Binding the new page can then keep these
+        // controls hidden until the batch that shows them, without toggling WM_SETREDRAW for each caption.
+        const auto name=item<last?gridMatches[item].name.c_str():L"";
+        const auto tile=CreateWindowExW(0,L"BUTTON",name,WS_CHILD|BS_OWNERDRAW|WS_TABSTOP,0,0,1,1,gridViewport,
             reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(gridButtons.size()))),instance(),nullptr);
         if(!tile)break;
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
