@@ -750,6 +750,7 @@ private:
     std::vector<SettingsRow> settingsRows;
     std::vector<HWND> settingsLinks;
     SIZE settingsSize{};
+    bool settingsResizing{};
     int settingsBuiltPage{-1};
     bool settingsLayout{}, settingsBuilding{}, systemLight{true};
     bool settingsHeaderRule{}; // The page is scrolled, so a line divides it from the header.
@@ -1674,6 +1675,8 @@ private:
     void dropTool();
     // Where a window of this kind opens, for the present scale and work area.
     RECT toolPlacement(Tool type,const RECT& work) const;
+    RECT settingsRoom(HWND window) const;
+    void fitSettings();
     std::optional<RECT> launcherRoom() const;
     bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
