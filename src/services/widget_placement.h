@@ -1,0 +1,48 @@
+#pragma once
+#include "core/common.h"
+#include "desktop/widget_stack.h"
+
+// The built-in widgets as the settings keep them: a list, in which each entry has an id of its own, so that there can
+// be more than one of a kind.
+namespace dx {
+inline constexpr size_t builtInPlacementLimit=12;
+inline constexpr std::wstring_view widgetStyleCard=L"card",widgetStyleClear=L"clear";
+inline constexpr std::array<std::wstring_view,builtInWidgetCount> builtInWidgetNames{L"clock",L"weather",L"stats"};
+
+struct WidgetPlacement {
+    std::wstring id;                    // Stays with the widget for as long as it exists.
+    BuiltInWidget kind{};
+    bool shown{};
+    std::wstring style{widgetStyleCard}; // One that this version does not know is kept, and drawn as a card.
+    int opacity{94};
+    bool automatic{true};               // Stands with the others of its corner. Otherwise at the place below.
+    int corner{widgetCornerRight};
+    std::wstring monitor;               // Device path of the display; empty is the primary one.
+    int x{},y{};                        // As those of a plugin's widget: DIP from the top left of the work area.
+    bool transparent() const { return style==widgetStyleClear; }
+    void clear(bool on){ style=on?widgetStyleClear:widgetStyleCard; }
+    void stand(int where){ automatic=true;corner=where; }
+    bool operator==(const WidgetPlacement&) const=default;
+};
+
+inline std::wstring newWidgetId(const std::vector<WidgetPlacement>& taken,BuiltInWidget kind) {
+    for(size_t number=1;;++number){
+        const auto id=std::wstring(builtInWidgetNames[static_cast<size_t>(kind)])+L"-"+std::to_wstring(number);
+        if(std::none_of(taken.begin(),taken.end(),[&](const auto& other){return other.id==id;}))return id;
+    }
+}
+// The first of a kind, which the settings page changes. Added when there is none.
+inline WidgetPlacement& firstWidget(std::vector<WidgetPlacement>& widgets,BuiltInWidget kind) {
+    const auto found=std::find_if(widgets.begin(),widgets.end(),[&](const auto& each){return each.kind==kind;});
+    if(found!=widgets.end())return *found;
+    WidgetPlacement added;
+    added.id=newWidgetId(widgets,kind);
+    added.kind=kind;
+    return widgets.emplace_back(std::move(added));
+}
+inline std::vector<WidgetPlacement> standardWidgets() {
+    std::vector<WidgetPlacement> result;
+    for(size_t kind=0;kind<builtInWidgetCount;++kind)firstWidget(result,static_cast<BuiltInWidget>(kind));
+    return result;
+}
+}

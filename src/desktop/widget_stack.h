@@ -13,24 +13,28 @@ inline constexpr int builtInWidgetEdge=24;                                 // Fr
 inline constexpr int builtInWidgetBelowBar=44,builtInWidgetAboveDock=49;   // On top of that, up and down.
 inline constexpr std::array<int,builtInWidgetCount> builtInWidgetHeights{148,87,49};
 
-struct WidgetTile { bool shown{}; int corner{}; };
+inline SIZE builtInWidgetSize(BuiltInWidget kind,UINT dpi) {
+    const auto px=[&](int value){return MulDiv(value,static_cast<int>(dpi),96);};
+    return {px(builtInWidgetWidth),px(builtInWidgetHeights[static_cast<size_t>(kind)])};
+}
 
-// On screen, in pixels. One that is not shown gets an empty rectangle and leaves no gap.
-inline std::array<RECT,builtInWidgetCount> stackWidgets(const RECT& display,UINT dpi,
-    const std::array<WidgetTile,builtInWidgetCount>& tiles) {
+struct WidgetTile { BuiltInWidget kind{}; int corner{}; };
+
+// On screen, in pixels. The tiles of a corner stand in the order given.
+inline std::vector<RECT> stackWidgets(const RECT& display,UINT dpi,const std::vector<WidgetTile>& tiles) {
     const auto px=[&](int value){return MulDiv(value,static_cast<int>(dpi),96);};
     const int wide=px(builtInWidgetWidth),gap=px(builtInWidgetGap),edge=px(builtInWidgetEdge);
-    std::array<RECT,builtInWidgetCount> boxes{};
+    std::vector<RECT> boxes(tiles.size());
     for(int corner=0;corner<4;++corner){
         int total=0;
-        for(size_t i=0;i<tiles.size();++i)
-            if(tiles[i].shown&&tiles[i].corner==corner)total+=(total?gap:0)+px(builtInWidgetHeights[i]);
+        for(const auto& tile:tiles)
+            if(tile.corner==corner)total+=(total?gap:0)+builtInWidgetSize(tile.kind,dpi).cy;
         const LONG left=(corner&widgetCornerRight)?display.right-wide-edge:display.left+edge;
         LONG top=(corner&widgetCornerTop)?display.top+edge+px(builtInWidgetBelowBar):
             display.bottom-total-edge-px(builtInWidgetAboveDock);
         for(size_t i=0;i<tiles.size();++i){
-            if(!tiles[i].shown||tiles[i].corner!=corner)continue;
-            const int high=px(builtInWidgetHeights[i]);
+            if(tiles[i].corner!=corner)continue;
+            const int high=builtInWidgetSize(tiles[i].kind,dpi).cy;
             boxes[i]={left,top,left+wide,top+high};
             top+=high+gap;
         }

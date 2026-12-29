@@ -95,22 +95,18 @@ bool WidgetWindow::update(const WidgetStyle& style,const RECT& box,int opacity,W
     if(!IsWindowVisible(window_))ShowWindow(window_,SW_SHOWNOACTIVATE);
     return true;
 }
-void WidgetHost::clear(){
-    for(auto& window:windows_)window.clear();
-    shown_={};
-}
+void WidgetHost::clear(){shown_.clear();}
 bool WidgetHost::needsTick() const {
     if(!asked_)return true; // The start leaves the widgets to the first tick.
-    // Weather, settings and display changes arrive separately. Still recover if Explorer
-    // destroys a child window or the desktop was unavailable at startup.
-    for(size_t i=0;i<windows_.size();++i)
-        if(shown_[i]&&!windows_[i].visible()&&windows_[i].due())return true;
-    const auto seen=[&](BuiltInWidget kind){
-        const auto at=static_cast<size_t>(kind);
-        return shown_[at]&&windows_[at].visible();
-    };
-    if(seen(BuiltInWidget::stats))return true;
-    if(!seen(BuiltInWidget::clock))return false;
+    bool clock=false;
+    for(const auto& each:shown_){
+        // Weather, settings and display changes arrive separately. Still recover if Explorer
+        // destroys a child window or the desktop was unavailable at startup.
+        if(!each.window->visible()){if(each.window->due())return true;continue;}
+        if(each.kind==BuiltInWidget::stats)return true;
+        clock=clock||each.kind==BuiltInWidget::clock;
+    }
+    if(!clock)return false;
     SYSTEMTIME now{};
     GetLocalTime(&now);
     return now.wMinute!=time_.wMinute||now.wHour!=time_.wHour||now.wDay!=time_.wDay||
@@ -120,29 +116,42 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     asked_=true;
     if(!EqualRect(&display,&display_))relayout();
     display_=display;
-    std::array<WidgetTile,builtInWidgetCount> tiles{};
-    for(size_t i=0;i<items.size();++i)tiles[i]={items[i].shown,items[i].corner};
+    std::vector<WidgetTile> tiles;
+    for(const auto& item:items)if(!item.spot)tiles.push_back({item.kind,item.corner});
     const auto boxes=stackWidgets(display,dpi,tiles);
+    // Those that stay keep their windows; the rest go with the old list.
+    auto before=std::exchange(shown_,{});
+    for(const auto& item:items){
+        const auto kept=std::find_if(before.begin(),before.end(),[&](const Shown& each){
+            return each.window&&each.id==item.id&&each.kind==item.kind;
+        });
+        shown_.push_back({item.id,item.kind,kept==before.end()?std::make_unique<WidgetWindow>():std::move(kept->window)});
+    }
+    before.clear();
+    if(std::any_of(items.begin(),items.end(),[](const WidgetItem& item){return item.kind==BuiltInWidget::clock;}))
+        GetLocalTime(&time_);
     bool attached=true;
+    size_t tile=0;
     for(size_t i=0;i<items.size();++i){
         const auto& item=items[i];
-        shown_[i]=item.shown;
-        if(!item.shown){windows_[i].clear();continue;}
-        const auto kind=static_cast<BuiltInWidget>(i);
+        const RECT box=item.spot?item.spot->box:boxes[tile++];
         WidgetLines lines{item.text};
-        if(kind==BuiltInWidget::clock){
-            GetLocalTime(&time_);
+        if(item.kind==BuiltInWidget::clock){
             lines={localTime(time_),localDate(time_)};
             addWeek(lines,time_);
         }
-        attached&=windows_[i].update({kind,dpi,item.transparent,face},boxes[i],item.opacity,std::move(lines));
+        attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.transparent,face},box,
+            item.opacity,std::move(lines));
     }
     return attached;
 }
-unsigned WidgetHost::pictures(BuiltInWidget kind) const {return windows_[static_cast<size_t>(kind)].pictures();}
+unsigned WidgetHost::pictures(const std::wstring& id) const {
+    for(const auto& each:shown_)if(each.id==id)return each.window->pictures();
+    return 0;
+}
 std::vector<RECT> WidgetHost::areas() const {
     std::vector<RECT> result;
-    for(const auto& window:windows_)if(const auto box=window.area())result.push_back(*box);
+    for(const auto& each:shown_)if(const auto box=each.window->area())result.push_back(*box);
     return result;
 }
 LRESULT CALLBACK WidgetWindow::proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {

@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "services/layout_profile.h"
+#include "services/widget_placement.h"
 
 namespace dx {
 // Explorer and Notepad. Used for first run, reset and files without a pins key; a saved [] stays empty.
@@ -16,20 +17,19 @@ struct PluginWidgetPlacement {
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
-// How one built-in widget looks and where it stands: the corner is as widget_stack.h counts them.
-struct WidgetLook {
-    bool transparent{};
-    int corner{1}, opacity{94};
-    bool operator==(const WidgetLook&) const=default;
-};
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
 inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
-    bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{};
-    WidgetLook clockLook, weatherLook, statsLook;
+    bool weatherBar{};
+    std::vector<WidgetPlacement> widgets{standardWidgets()}; // The built-in ones; at least one of each kind.
+    WidgetPlacement& widget(BuiltInWidget kind) { return firstWidget(widgets,kind); }
+    // Whether any of the kind is on, so that what it shows has to be kept up to date.
+    bool shows(BuiltInWidget kind) const {
+        return std::any_of(widgets.begin(),widgets.end(),[&](const auto& each){return each.shown&&each.kind==kind;});
+    }
     bool systemTheme{};
     bool englishInterface{};
     // Reserve work area for the expanded Dock and release the hidden taskbar's. Off keeps the Dock overlaid.

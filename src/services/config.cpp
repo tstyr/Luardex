@@ -88,11 +88,54 @@ JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
     }
     return result;
 }
-// What the keys of each built-in widget begin with.
-template<class Settings>
-auto widgetLooks(Settings& c) {
-    return std::array{std::pair{std::wstring(L"clockWidget"), &c.clockLook},
-        std::pair{std::wstring(L"weatherWidget"), &c.weatherLook}, std::pair{std::wstring(L"statsWidget"), &c.statsLook}};
+// The keys that the versions with one widget of each kind have: whether it is on, and what those of its look begin with.
+std::wstring widgetKey(size_t kind) { return std::wstring(builtInWidgetNames[kind]) + L"Widget"; }
+// As readPlacements(). An entry of a kind that this version does not know is left out.
+std::vector<WidgetPlacement> readWidgets(const JsonObject& json, bool& whole) {
+    std::vector<WidgetPlacement> result;
+    for (const auto& value : json.GetNamedArray(L"widgets")) {
+        if (result.size() == builtInPlacementLimit) { whole = false; break; }
+        if (value.ValueType() != JsonValueType::Object) { whole = false; continue; }
+        const auto entry = value.GetObject();
+        const auto kind = std::find(builtInWidgetNames.begin(), builtInWidgetNames.end(), shortText(entry, L"kind", 32));
+        if (kind == builtInWidgetNames.end()) { whole = false; continue; }
+        const auto flag = [&](const wchar_t* key, bool otherwise) {
+            return holds(entry, key, JsonValueType::Boolean) ? entry.GetNamedBoolean(key) : otherwise;
+        };
+        WidgetPlacement placed;
+        placed.kind = static_cast<BuiltInWidget>(kind - builtInWidgetNames.begin());
+        placed.id = shortText(entry, L"id", 32);
+        // One that was copied by hand becomes a widget of its own.
+        if (placed.id.empty() || std::any_of(result.begin(), result.end(), [&](const auto& other) { return other.id == placed.id; }))
+            placed.id = newWidgetId(result, placed.kind);
+        placed.shown = flag(L"shown", false);
+        if (const auto style = shortText(entry, L"style", 32); !style.empty()) placed.style = style;
+        placed.opacity = numberOr(entry, L"opacity", 94, 35, 100);
+        placed.automatic = flag(L"automatic", true);
+        placed.corner = numberOr(entry, L"corner", widgetCornerRight, 0, 3);
+        placed.monitor = shortText(entry, L"monitor", 512);
+        placed.x = numberOr(entry, L"x", 0, -32000, 32000);
+        placed.y = numberOr(entry, L"y", 0, -32000, 32000);
+        result.push_back(std::move(placed));
+    }
+    return result;
+}
+JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
+    JsonArray result;
+    for (const auto& placed : input) {
+        JsonObject entry;
+        const auto text = [&](const wchar_t* key, std::wstring_view value) {
+            entry.SetNamedValue(key, JsonValue::CreateStringValue(value));
+        };
+        const auto number = [&](const wchar_t* key, int value) { entry.SetNamedValue(key, JsonValue::CreateNumberValue(value)); };
+        const auto flag = [&](const wchar_t* key, bool value) { entry.SetNamedValue(key, JsonValue::CreateBooleanValue(value)); };
+        text(L"id", placed.id); text(L"kind", builtInWidgetNames[static_cast<size_t>(placed.kind)]);
+        flag(L"shown", placed.shown); text(L"style", placed.style); number(L"opacity", placed.opacity);
+        flag(L"automatic", placed.automatic); number(L"corner", placed.corner);
+        text(L"monitor", placed.monitor); number(L"x", placed.x); number(L"y", placed.y);
+        result.Append(entry);
+    }
+    return result;
 }
 Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
@@ -142,23 +185,37 @@ Config interpret(const JsonObject& json) {
     flag(L"reduceMotion", c.reduceMotion);
     flag(L"remoteMotion", c.remoteMotion);
     flag(L"weatherBar", c.weatherBar);
-    flag(L"clockWidget", c.clockWidget);
-    flag(L"statsWidget", c.statsWidget);
-    flag(L"weatherWidget", c.weatherWidget);
     // Before each widget had its own, one set of these served all three. It is what a widget without values starts
     // from; a version that knows only this set finds the clock's place and background there (serialize()). The
     // opacity is still that of the widgets of plugins.
-    WidgetLook shared;
-    flag(L"widgetTransparent", shared.transparent);
-    number(L"widgetCorner", shared.corner, 0, 3);
+    bool sharedClear{};
+    int sharedCorner{widgetCornerRight};
+    flag(L"widgetTransparent", sharedClear);
+    number(L"widgetCorner", sharedCorner, 0, 3);
     number(L"widgetOpacity", c.widgetOpacity, 35, 100);
-    shared.opacity = c.widgetOpacity;
-    for (const auto& [name, look] : widgetLooks(c)) {
-        *look = shared;
-        flag((name + L"Transparent").c_str(), look->transparent);
-        number((name + L"Corner").c_str(), look->corner, 0, 3);
-        number((name + L"Opacity").c_str(), look->opacity, 35, 100);
+    // A version that knows no list saves none, so these keys are then what the user last chose.
+    auto listed = std::vector<WidgetPlacement>{};
+    if (usable(L"widgets", JsonValueType::Array)) {
+        bool whole = true;
+        listed = readWidgets(json, whole);
+        if (!whole) c.ignored.emplace_back(L"widgets");
     }
+    for (size_t kind = 0; kind < builtInWidgetCount; ++kind) {
+        const auto name = widgetKey(kind);
+        auto& placed = c.widget(static_cast<BuiltInWidget>(kind));
+        bool clear = sharedClear;
+        placed.corner = sharedCorner;
+        placed.opacity = c.widgetOpacity;
+        flag(name.c_str(), placed.shown);
+        flag((name + L"Transparent").c_str(), clear);
+        number((name + L"Corner").c_str(), placed.corner, 0, 3);
+        number((name + L"Opacity").c_str(), placed.opacity, 35, 100);
+        placed.clear(clear);
+        if (std::any_of(listed.begin(), listed.end(), [&](const auto& each) { return each.kind == placed.kind; })) continue;
+        placed.id = newWidgetId(listed, placed.kind);
+        listed.push_back(placed);
+    }
+    c.widgets = std::move(listed);
     number(L"layoutMode", c.layoutMode, 0, static_cast<int>(layoutNames.size()-1));
     for(size_t i=0;i<c.layoutApps.size();++i)
         c.layoutApps[i]=shortText(json,(L"layoutApp"+std::to_wstring(i)).c_str(),260);
@@ -251,16 +308,21 @@ std::string serialize(const Config& c) {
     text(L"shellDisplay",c.shellDisplay);
     flag(L"englishInterface", c.englishInterface);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
-    flag(L"weatherBar", c.weatherBar); flag(L"clockWidget", c.clockWidget);
-    flag(L"statsWidget", c.statsWidget); flag(L"weatherWidget", c.weatherWidget);
-    const auto look = [&](const std::wstring& name, const WidgetLook& value) {
-        flag((name + L"Transparent").c_str(), value.transparent);
+    flag(L"weatherBar", c.weatherBar);
+    json.SetNamedValue(L"widgets", widgetList(c.widgets));
+    const auto look = [&](const std::wstring& name, const WidgetPlacement& value, int opacity) {
+        flag((name + L"Transparent").c_str(), value.transparent());
         json.SetNamedValue(name + L"Corner", JsonValue::CreateNumberValue(value.corner));
-        json.SetNamedValue(name + L"Opacity", JsonValue::CreateNumberValue(value.opacity));
+        json.SetNamedValue(name + L"Opacity", JsonValue::CreateNumberValue(opacity));
     };
-    // The place and background are for the versions before each widget had its own.
-    look(L"widget", {c.clockLook.transparent, c.clockLook.corner, c.widgetOpacity});
-    for (const auto& [name, value] : widgetLooks(c)) look(name, *value);
+    // For the versions that have one widget of each kind, and those that have one look for all: the first of each.
+    auto widgets = c.widgets;
+    for (size_t kind = 0; kind < builtInWidgetCount; ++kind) {
+        const auto& first = firstWidget(widgets, static_cast<BuiltInWidget>(kind));
+        if (!kind) look(L"widget", first, c.widgetOpacity);
+        flag(widgetKey(kind).c_str(), first.shown);
+        look(widgetKey(kind), first, first.opacity);
+    }
     json.SetNamedValue(L"uiScale",JsonValue::CreateNumberValue(c.uiScale));
     json.SetNamedValue(L"corner",JsonValue::CreateNumberValue(c.corner));
     json.SetNamedValue(L"spacing",JsonValue::CreateNumberValue(c.spacing));
