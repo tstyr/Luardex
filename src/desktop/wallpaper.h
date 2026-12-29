@@ -2,10 +2,11 @@
 #include "core/common.h"
 #include <d3d11.h>
 #include <dxgi1_2.h>
-#include <mfidl.h>
-#include <mfmediaengine.h>
 #include <future>
 #include <thread>
+
+struct IMFDXGIDeviceManager;
+struct IMFMediaEngine;
 
 namespace dx {
 class DesktopHost {
@@ -25,10 +26,10 @@ public:
     bool prepare(UINT message);
     // Whether that thread is done. Asked from time to time too: a message can get lost.
     bool prepared() const { return prepared_.valid() && prepared_.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
-    explicit Wallpaper(HWND owner) : owner_(owner) {}
-    ~Wallpaper() { cancelFade(); close(); }
+    explicit Wallpaper(HWND owner);
+    ~Wallpaper();
     bool open(const std::wstring& path, RECT monitor);
-    void close();
+    void close() noexcept;
     void show(bool value);
     bool reconnect(RECT display);
     void updatePolicy(bool suspend, ULONGLONG now);
@@ -43,7 +44,7 @@ public:
     std::wstring status() const { return status_; }
     HRESULT staticImage(const std::wstring& path,HMONITOR monitor,bool animate);
     void advanceFade(ULONGLONG now);
-    void cancelFade();
+    void cancelFade() noexcept;
     bool fading() const { return fadeWindow_!=nullptr; }
 private:
     HWND owner_{}, child_{}, parent_{};

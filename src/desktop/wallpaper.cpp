@@ -2,7 +2,10 @@
 #include "core/storage.h"
 #include "graphics/motion.h"
 #include <gdiplus.h>
+// Load mfobjects.h through mfapi.h so the SDK restores the original structure packing.
 #include <mfapi.h>
+#include <mfidl.h>
+#include <mfmediaengine.h>
 #include <shlwapi.h>
 #include <wrl/implements.h>
 
@@ -110,6 +113,11 @@ void DesktopHost::inspect() {
             std::to_wstring(width(rect)) + L"x" + std::to_wstring(height(rect)));
     }
 }
+Wallpaper::Wallpaper(HWND owner) : owner_(owner) {}
+Wallpaper::~Wallpaper() {
+    cancelFade();
+    close();
+}
 static HRESULT createDevice(ComPtr<ID3D11Device>& device) {
     constexpr UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
     return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0,
@@ -199,25 +207,29 @@ bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     log(L"Wallpaper host attached; Media Foundation D3D11 frame server");
     return true;
 }
-void Wallpaper::close() {
-    if (frames_) {
-        std::wstring result=L"Wallpaper submitted frames="+std::to_wstring(frames_);
-        ComPtr<IMFMediaEngineEx> statistics;
-        if(engine_&&SUCCEEDED(engine_.As(&statistics))){
-            for(auto [key,label]:{std::pair{MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,L", engine rendered="},
-                                 std::pair{MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED,L", engine dropped="}}){
-                PROPVARIANT data{};
-                if(SUCCEEDED(statistics->GetStatistics(key,&data))){
-                    if(data.vt==VT_UI4)result+=label+std::to_wstring(data.ulVal);
-                    if(data.vt==VT_UI8)result+=label+std::to_wstring(data.uhVal.QuadPart);
+void Wallpaper::close() noexcept {
+    try {
+        if (frames_) {
+            std::wstring result=L"Wallpaper submitted frames="+std::to_wstring(frames_);
+            ComPtr<IMFMediaEngineEx> statistics;
+            if(engine_&&SUCCEEDED(engine_.As(&statistics))){
+                for(auto [key,label]:{std::pair{MF_MEDIA_ENGINE_STATISTIC_FRAMES_RENDERED,L", engine rendered="},
+                                     std::pair{MF_MEDIA_ENGINE_STATISTIC_FRAMES_DROPPED,L", engine dropped="}}){
+                    PROPVARIANT data{};
+                    if(SUCCEEDED(statistics->GetStatistics(key,&data))){
+                        if(data.vt==VT_UI4)result+=label+std::to_wstring(data.ulVal);
+                        if(data.vt==VT_UI8)result+=label+std::to_wstring(data.uhVal.QuadPart);
+                    }
+                    PropVariantClear(&data);
                 }
-                PropVariantClear(&data);
             }
+            log(result);
         }
-        log(result);
+    } catch (...) {
+        OutputDebugStringW(L"Wallpaper frame statistics could not be logged.\n");
     }
     prepared_ = {};
-    if (preparing_.joinable()) preparing_.join();
+    preparing_ = {}; // Joins the previous preparation thread before releasing its resources.
     if (engine_) { engine_->Shutdown(); engine_.Reset(); }
     swap_.Reset(); manager_.Reset(); device_.Reset();
     if (child_ && IsWindow(child_)) DestroyWindow(child_);
@@ -336,7 +348,7 @@ bool Wallpaper::prepareFade(const std::wstring& path,RECT screen,DESKTOP_WALLPAP
     return true;
 }
 
-void Wallpaper::cancelFade() {
+void Wallpaper::cancelFade() noexcept {
     if(fadeWindow_)DestroyWindow(std::exchange(fadeWindow_,nullptr));
     if(fadeBitmap_)DeleteObject(std::exchange(fadeBitmap_,nullptr));
     fadeStarted_=0;
