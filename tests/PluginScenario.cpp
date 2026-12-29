@@ -2687,10 +2687,10 @@ void checkState(const fs::path& program,const fs::path& root) {
 
 
 // What an SDK plugin answers to these lines, and what its connected callback was told.
-std::vector<luardex::Host> serve(const std::string& lines, std::vector<std::string>& answers) {
+std::vector<luardex::Host> serve(const std::string& lines, std::vector<std::string>& answers,
+    luardex::Plugin plugin = {}) {
     std::stringstream input(lines), output;
     std::vector<luardex::Host> seen;
-    luardex::Plugin plugin;
     plugin.render = [](std::wstring_view) { return luardex::Items{}; };
     plugin.connected = [&](const luardex::Host& host) { seen.push_back(host); };
     const auto tied = std::cin.tie();
@@ -2704,8 +2704,56 @@ std::vector<luardex::Host> serve(const std::string& lines, std::vector<std::stri
     return seen;
 }
 
+void checkSearchCallbacks() {
+    luardex::Plugin plugin;
+    int legacy = 0;
+    plugin.search = [&](std::wstring_view) { ++legacy; return luardex::Results{}; };
+    plugin.activate = [&](std::wstring_view) { ++legacy; };
+    std::vector<std::uint64_t> asked, cancelled, chosen;
+    plugin.searchWithContext = [&](const luardex::SearchRequest& request) {
+        require(request.query == L"abc" && request.limit == (asked.empty() ? 1u : 8u), "SDK query and limit");
+        asked.push_back(request.generation);
+        luardex::Results results;
+        results.add(L"one", L"One").add(L"two", L"Two");
+        return results;
+    };
+    plugin.activateWithContext = [&](std::wstring_view id, std::uint64_t generation) {
+        require(id == L"one", "SDK result id");
+        chosen.push_back(generation);
+    };
+    plugin.cancelSearch = [&](std::uint64_t generation) { cancelled.push_back(generation); };
+    std::vector<std::string> answers;
+    serve(R"({"jsonrpc":"2.0","method":"search.cancel","params":{"generation":3}}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"a.b"}}
+{"jsonrpc":"2.0","id":2,"method":"search","params":{"query":"abc","generation":4294967297,"limit":1}}
+{"jsonrpc":"2.0","method":"search.activate","params":{"id":"one","generation":4294967297}}
+{"jsonrpc":"2.0","method":"search.cancel","params":{"generation":4294967297}}
+{"jsonrpc":"2.0","method":"search.cancel","params":{}}
+{"jsonrpc":"2.0","method":"search.cancel","params":{"generation":-1}}
+{"jsonrpc":"2.0","method":"search.activate","params":{"id":"one","generation":0.5}}
+{"jsonrpc":"2.0","id":3,"method":"search","params":{"query":"abc","generation":9007199254740992}}
+{"jsonrpc":"2.0","id":4,"method":"search","params":{"query":"abc","limit":0}}
+{"jsonrpc":"2.0","id":5,"method":"search","params":{"query":"abc","limit":9}}
+{"jsonrpc":"2.0","id":6,"method":"search","params":{"query":"abc","limit":1.5}}
+{"jsonrpc":"2.0","id":7,"method":"search","params":{"query":"abc"}}
+)", answers, plugin);
+    require(legacy == 0 && asked == std::vector<std::uint64_t>{4294967297ULL, 0} &&
+        chosen == std::vector<std::uint64_t>{4294967297ULL} && cancelled == chosen, "SDK search generations");
+    require(answers.size() == 7, "only requests get replies");
+    const auto first = parsePluginMessage(answers[1]), last = parsePluginMessage(answers.back());
+    require(first && first->body.GetNamedArray(L"results").Size() == 1 &&
+        first->body.GetNamedArray(L"results").GetObjectAt(0).GetNamedString(L"id") == L"one" &&
+        last && last->body.GetNamedArray(L"results").Size() == 2, "SDK response obeys the requested limit");
+    for (size_t i = 2; i < 6; ++i) {
+        const auto error = parsePluginMessage(answers[i]);
+        require(error && error->kind == PluginMessage::Kind::failure && error->body.GetNamedNumber(L"code") == -32602,
+            "invalid search parameters");
+    }
+}
+
 void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const fs::path& hello,
     const fs::path& appResource, const fs::path& fixtures, const fs::path& folder) {
+    checkSearchCallbacks();
     fs::create_directories(folder);
     write(folder / "plugin.exe", "x");
     const auto parsed = [&](const std::string& extra) {
