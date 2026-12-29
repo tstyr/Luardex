@@ -96,7 +96,7 @@ void App::layoutWidgetToolbar() {
     if(GetMonitorInfoW(MonitorFromRect(&box,MONITOR_DEFAULTTONEAREST),&info))box=keepWidgetWithin(info.rcWork,box);
     if(!sized||box.left!=now.left||box.top!=now.top)
         SetWindowPos(widgetToolbar,HWND_TOPMOST,box.left,box.top,wide,high,SWP_NOACTIVATE);
-    crop(widgetToolbar,wide,high,p(14));
+    crop(widgetToolbar,wide,high,p(ui::cardRadius));
     constexpr int count=static_cast<int>(std::size(arrangeButtons)),each=(toolbarWide-32)/count;
     for(int i=0;i<count;++i)
         SetWindowPos(GetDlgItem(widgetToolbar,arrangeButtons[i].first),nullptr,p(16+i*each),p(50),p(each-8),p(33),
@@ -535,7 +535,7 @@ LRESULT CALLBACK App::widgetToolbarProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
             const auto c=self->palette();
             ui::fill(out,client,c.base);
-            ui::card(out,client,self->p(14),CLR_INVALID,c.line);
+            ui::card(out,client,self->p(ui::cardRadius),CLR_INVALID,c.line);
             ui::label(out,L"ドラッグで移動、右下の角で大きさを変更。Alt でそろえずに置き、Esc で取りやめます。",
                 {self->p(16),self->p(12),client.right-self->p(16),self->p(40)},self->smallFont,c.quiet,
                 DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
