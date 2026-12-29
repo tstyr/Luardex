@@ -61,15 +61,30 @@ fs::path dataPath() {
 }
 bool atomicWrite(const fs::path& path, const std::string& bytes, bool backup) {
     if (path.empty() || path.parent_path().empty()) return false;
-    fs::path temp = path; temp += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(ticks());
-    HANDLE file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (file == INVALID_HANDLE_VALUE) return false;
+    // A previous save may still be between CloseHandle and ReplaceFile, or the file
+    // may have been kept for manual recovery. Never truncate either one.
+    fs::path base = path;
+    base += L".tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(ticks());
+    fs::path temp = base;
+    HANDLE file{};
+    for (unsigned attempt = 0;; ++attempt) {
+        file = CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE) break;
+        if (GetLastError() != ERROR_FILE_EXISTS || attempt == 31) return false;
+        temp = base;
+        temp += L"-" + std::to_wstring(attempt + 1);
+    }
     DWORD written{};
     bool ok = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)
         && written == bytes.size() && FlushFileBuffers(file);
     CloseHandle(file);
     fs::path old = path; old += L".bak";
-    if (ok && backup && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+    bool exists = false;
+    if (ok && backup) {
+        exists = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
+        if (!exists && GetLastError() != ERROR_FILE_NOT_FOUND) ok = false;
+    }
+    if (ok && exists) {
         const auto replace = [&](DWORD flags) {
             return ReplaceFileW(path.c_str(), temp.c_str(), old.c_str(), flags, nullptr, nullptr) != FALSE;
         };
@@ -86,7 +101,10 @@ bool atomicWrite(const fs::path& path, const std::string& bytes, bool backup) {
             }
         }
     } else if (ok) {
-        ok = MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+        // A concurrent first save may have created the destination since the check.
+        // Never overwrite it without the backup the caller requested.
+        const DWORD flags = MOVEFILE_WRITE_THROUGH | (backup ? 0 : MOVEFILE_REPLACE_EXISTING);
+        ok = MoveFileExW(temp.c_str(), path.c_str(), flags) != FALSE;
     }
     if (!ok) DeleteFileW(temp.c_str());
     return ok;
