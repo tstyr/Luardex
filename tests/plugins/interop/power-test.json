@@ -1,0 +1,6 @@
+{
+  "steps": [
+    {"do":"event","name":"power.changed","data":{"source":"battery","percent":72,"resumes":0}},
+    {"do":"topbar","contains":"text \"72%\""}
+  ]
+}

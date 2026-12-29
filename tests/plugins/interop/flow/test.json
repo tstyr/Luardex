@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"do":"topbar","contains":"text \"未選択\""},
+    {"do":"search","query":"メモ","contains":"result row-1 \"公開メモ\""},
+    {"do":"activate","id":"row-1"},
+    {"do":"topbar","contains":"text \"公開メモ\""}
+  ]
+}
