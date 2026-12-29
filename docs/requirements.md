@@ -157,6 +157,8 @@ P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届
 
 公式サンプルの「音楽」（#405）に、ジャケット、位置、シーク、手元の歌詞を加えた。CTest `music-sample` と、偽の再生元を使った開発プロファイルの実アプリ（Windows Server 2025、150%）で確認した。**実際の音楽アプリと Windows 11 実機は未確認**（実機検証待ち、HW-W07）。曲の替わり目に曲名が遅れる点は #437 で扱う。[確認の記録](plugin-validation.md#音楽のサンプル4052026-12-26)
 
+「音楽」のウィジェットに現在の歌詞だけを表示する設定を追加した。Linux の模擬 SDK で、合成した `.lrc` の行切り替え、巻き戻し、一時停止中の更新停止、ファイルや位置情報がない場合の案内を確認した。Windows の CTest `music-sample` に表示の検査を追加した。実際の Spotify での再生位置と、設定の保存・切り替え、小さいウィジェットの表示は実機検証待ち（HW-W07）。[設定手順](../samples/plugins/README.md#歌詞)
+
 隠れたウィジェットの停止、節約の間隔、天気の共有（#403）を加えた。CTest `window-events`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%）で、停止と復帰、端に寄せた位置、設定の切り替え、待機時の負荷を確認した。節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、Windows 11 実機は未確認（実機検証待ち、HW-W06）。[確認の記録](plugin-validation.md#隠れたウィジェットの停止4032026-12-25)
 
 ファイル検索の公式サンプル（#406）を加えた。CTest `file-search-logic`・`file-search-backends` と、偽の Everything を使った開発プロファイルの実アプリ（Windows Server 2025）で確認した。**本物の Everything と動いている Windows Search は未確認**で、Windows 11 実機も未確認（実機検証待ち、HW-W05）。[確認の記録](plugin-validation.md#ファイル検索のサンプル4062026-12-25)

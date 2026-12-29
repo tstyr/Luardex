@@ -177,6 +177,26 @@ inline void words(luardex::View& view, const std::wstring& line, size_t most, bo
     else view.label(text);
 }
 
+inline void currentLyric(luardex::View& view, const Playing& playing, int width, Shown& drawn) {
+    const auto state = playing.lyrics ? playing.lyrics->state : LyricsState::noFolder;
+    if (state != LyricsState::found) {
+        view.label(lyricsNote(state));
+        return;
+    }
+    const auto& lyrics = playing.lyrics->lyrics;
+    if (!lyrics.synced) {
+        view.label(L"時刻付きの .lrc が必要です");
+        return;
+    }
+    if (!playing.positioned) {
+        view.label(L"再生の位置を取得できません");
+        return;
+    }
+    drawn.lines = true;
+    const auto at = lineAt(lyrics, playing.position);
+    words(view, at ? lyrics.lines[*at].text : L"", columns(width), true);
+}
+
 inline void lyrics(luardex::View& view, const Playing& playing, const Layout& layout, int width, Shown& drawn) {
     const bool panel = layout.shape == Layout::Shape::panel;
     const auto state = playing.lyrics ? playing.lyrics->state : LyricsState::noFolder;
@@ -220,7 +240,8 @@ inline void lyrics(luardex::View& view, const Playing& playing, const Layout& la
 }
 
 // drawn is told what of the position this view shows, to decide when it has to be drawn again.
-inline luardex::View draw(const Playing& playing, Surface surface, luardex::Size room, Shown& drawn) {
+inline luardex::View draw(const Playing& playing, Surface surface, luardex::Size room, Shown& drawn,
+    bool currentLyricOnly = false) {
     drawn = {};
     drawn.at = playing.position;
     luardex::View view;
@@ -232,6 +253,10 @@ inline luardex::View draw(const Playing& playing, Surface surface, luardex::Size
     if (playing.unavailable || !playing.found) {
         view.label(playing.unavailable ? (narrow ? L"読み取れません" : L"この PC では再生の情報を読み取れません") :
             narrow ? L"再生なし" : L"再生中のメディアはありません");
+        return view;
+    }
+    if (surface == Surface::widget && currentLyricOnly) {
+        drawing::currentLyric(view, playing, room.width, drawn);
         return view;
     }
     const Layout layout = layoutFor(surface, room, playing);

@@ -548,11 +548,12 @@ struct Drawn {
     Shown shown;
 };
 
-Drawn hostDraws(const Playing& playing, Surface surface, luardex::Size room, int textHeight = 21) {
+Drawn hostDraws(const Playing& playing, Surface surface, luardex::Size room, int textHeight = 21,
+    bool currentLyricOnly = false) {
     Drawn result;
     luardex::View view;
     try {
-        view = draw(playing, surface, room, result.shown);
+        view = draw(playing, surface, room, result.shown, currentLyricOnly);
     } catch (const std::invalid_argument& refused) {
         std::fprintf(stderr, "%s\n", refused.what());
         require(false, "the view can be built");
@@ -737,6 +738,43 @@ void checkViews() {
     require(says(hostDraws(gone, Surface::widget, {292, 156}), L"再生中のメディアはありません"), "the player ended");
     require(timeText(0) == L"0:00" && timeText(61'999) == L"1:01" && timeText(3'661'000) == L"1:01:01", "times");
 }
+
+void checkCurrentLyric() {
+    Playing playing = song();
+    const auto widget = [&] { return hostDraws(playing, Surface::widget, {292, 48}, 21, true); };
+    const auto line = [&](long long position, std::wstring_view expected) {
+        playing.position = position;
+        const auto drawn = widget();
+        const auto text = parts(drawn, dx::ViewType::text);
+        require(drawn.root->children.size() == 1 && text.size() == 1 && text[0]->node->text == expected &&
+            text[0]->node->style == dx::ViewStyle::strong && text[0]->box.bottom <= 48,
+            "a short widget shows just the current line");
+        require(drawn.shown.lines && !drawn.shown.position && drawn.shown.at == position,
+            "redraw at lyric boundaries instead of drawing a running clock");
+    };
+    line(9999, L"\u266A");
+    line(10000, L"one");
+    line(79999, L"two");
+    line(80000, L"three");
+    line(60000, L"two"); // Seek backwards.
+
+    const auto panel = hostDraws(playing, Surface::panel, {332, 600}, 21, true);
+    require(panel.shown.position && says(panel, L"three") && count(panel, dx::ViewType::button) == 3,
+        "playback controls and surrounding lines are still available on the panel");
+
+    playing.lyrics = file(LyricsState::found, L"[00:01]words\n[00:02]");
+    line(2000, L"\u266A");
+    playing.positioned = false;
+    const auto withoutPosition = widget();
+    require(!withoutPosition.shown.lines && says(withoutPosition, L"再生の位置を取得できません"), "missing position");
+    playing.positioned = true;
+    playing.lyrics = file(LyricsState::found, L"without timestamps");
+    const auto untimed = widget();
+    require(!untimed.shown.lines && says(untimed, L"時刻付きの .lrc が必要です"), "untimed file");
+    playing.lyrics = file(LyricsState::missing);
+    const auto missing = widget();
+    require(!missing.shown.lines && says(missing, L"歌詞ファイルがありません"), "missing file");
+}
 }
 
 int main() {
@@ -751,6 +789,7 @@ int main() {
     checkLoader();
     checkSchedule();
     checkViews();
+    checkCurrentLyric();
     std::puts("music sample ok");
     return 0;
 }

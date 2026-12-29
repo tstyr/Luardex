@@ -3,7 +3,7 @@
   "apiVersion": 0,
   "id": "io.github.luardex.media-control",
   "name": "音楽",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "entry": "LuardexMediaControlPlugin.exe",
   "contributes": ["topbar", "panel", "widget"],
   "requires": ["panel", "widget", "native-ui", "settings", "view-image", "widget-size"],
@@ -11,7 +11,8 @@
   "settings": {
     "schemaVersion": 1,
     "fields": [
-      {"key": "lyrics-folder", "label": "歌詞（.lrc）のフォルダー（フルパス）", "type": "string", "default": ""}
+      {"key": "lyrics-folder", "label": "歌詞（.lrc）のフォルダー（フルパス）", "type": "string", "default": ""},
+      {"key": "current-lyric-only", "label": "ウィジェットに現在の歌詞1行だけを表示", "type": "boolean", "default": false}
     ]
   },
   "widgets": [{"id": "media", "name": "音楽", "width": 320, "height": 184}]

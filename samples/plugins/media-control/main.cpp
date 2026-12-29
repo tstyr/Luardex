@@ -81,7 +81,7 @@ public:
         }
         signal_->raise(due::lyrics);
     }
-    luardex::View view(Surface surface, luardex::Size room) {
+    luardex::View view(Surface surface, luardex::Size room, bool currentLyricOnly = false) {
         std::unique_lock lock(signal_->mutex);
         // A view that has just come back is drawn with what plays now, if that can be read quickly; otherwise with
         // what it showed before, and again when it has been read.
@@ -94,7 +94,7 @@ public:
         playing.position = pending_ ? *pending_ : positionAt(latest_.timeline, now);
         aimOn(surface) = aimOf(playing);
         Shown& drawn = drawnOn(surface);
-        auto result = draw(playing, surface, room, drawn);
+        auto result = draw(playing, surface, room, drawn, currentLyricOnly);
         drawn.drawn = now;
         lock.unlock();
         signal_->raise(due::schedule);
@@ -416,6 +416,7 @@ private:
 
 int main() {
     Watcher watcher;
+    bool currentLyricOnly = false;
     luardex::Plugin plugin;
     plugin.render = [](std::wstring_view) {
         luardex::Items items;
@@ -424,10 +425,11 @@ int main() {
     };
     plugin.event = luardex::onEvents({.settings = [&](const luardex::Settings& values) {
         watcher.folder(values.text(L"lyrics-folder"));
+        currentLyricOnly = values.flag(L"current-lyric-only");
     }});
     plugin.panel = [&](std::wstring_view) { return watcher.view(Surface::panel, panelRoom); };
     plugin.widget = [&](std::wstring_view, const luardex::JsonObject&) {
-        return watcher.view(Surface::widget, luardex::widgetSize().value_or(usualRoom));
+        return watcher.view(Surface::widget, luardex::widgetSize().value_or(usualRoom), currentLyricOnly);
     };
     plugin.panelState = [&](std::wstring_view, bool open) { watcher.show(Surface::panel, open); };
     plugin.widgetState = [&](std::wstring_view, bool visible) { watcher.show(Surface::widget, visible); };
