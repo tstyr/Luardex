@@ -842,6 +842,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         endStartPriority();
         if(const auto age=processAge())log(L"Input answered "+std::to_wstring(age->first)+L" ms after the process started; processor time "+
             std::to_wstring(age->second)+L" ms");
+        if(firstRunSetup&&initialRoute.empty()&&!showSettings&&!tool&&!exiting&&
+            dataProfile()==DataProfile::product)showTool(Tool::settings);
         return 0;
     case healthDue:if(hwnd==bar&&!exiting)reportHealth();return 0;
     case updateNoticeMessage:if(hwnd==bar&&!exiting)updateNoticeEvent(LOWORD(l));return 0;

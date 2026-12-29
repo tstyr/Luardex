@@ -215,6 +215,7 @@ class App {
 public:
     Config cfg;
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
+    bool firstRunSetup{};
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;
     StartPriority* startPriority{}; // Of wWinMain, which outlives this: raised until startedDue.

@@ -124,6 +124,20 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
         }
         if(app.softMaterial)app.cfg.glass=false;
         if(!app.testCity.empty()){app.cfg.city=app.testCity;app.cfg.weatherBar=true;}
+        if(!app.safe&&!app.exercise&&!app.inspection&&app.healthToken.empty()&&app.reviewAssets.empty()&&
+            app.testVideo.empty()&&app.testCity.empty()&&app.gameRule.empty()&&!app.notificationProbe){
+            const auto folder=dataPath();
+            const auto missing=[](const fs::path& file){
+                if(GetFileAttributesW(file.c_str())!=INVALID_FILE_ATTRIBUTES)return false;
+                const auto error=GetLastError();
+                return error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND;
+            };
+            if(!folder.empty()&&missing(folder/L"settings.json")&&missing(folder/L"settings.json.bak")&&!app.settingsDamaged){
+                app.firstRunSetup=true;
+                app.cfg.hideTaskbar=false;
+                app.cfg.reserveTop=false;
+            }
+        }
         return startup.result=app.run();
     }catch(const winrt::hresult_error& error){log(L"Fatal startup error "+errorHex(error.code()));}
     catch(...){log(L"Fatal startup error");}

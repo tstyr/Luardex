@@ -179,6 +179,13 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
     switch(id){
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
+    case firstRunKeepTaskbarSetting:case firstRunHideTaskbarSetting:
+        if(!firstRunSetup||safe||(id==firstRunHideTaskbarSetting&&noTaskbar))return true;
+        firstRunSetup=false;
+        cfg.hideTaskbar=id==firstRunHideTaskbarSetting;
+        if(cfg.hideTaskbar)taskbar(true);
+        change.changed=true;
+        break;
     case 3:{
         auto path=selectFile(tool,L"Luardex 設定\0*.json\0",true);
         if(!path.empty()&&!cfg.exportTo(path,false))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
@@ -192,6 +199,9 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(!Config::importFrom(path,next,true)){
                 MessageBoxW(tool,L"設定ファイルを読み込めませんでした。",L"設定",MB_OK|MB_ICONWARNING);return true;
             }
+            if(MessageBoxW(tool,L"現在の機能設定と外観を、選んだファイルの内容で置き換えます。"
+                L"現在の設定を別に保存するには、先にエクスポートしてください。",L"設定をインポート",
+                MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK)return true;
             next.logIgnored();
         }else if(MessageBoxW(tool,L"機能設定と外観を初期化します。壁紙の原本は保持されます。",L"初期化",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return true;
         // Stopping persistence deletes the saved history: confirm as toggle 46 does, otherwise keep saving.
@@ -212,6 +222,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
+        firstRunSetup=false;
         // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
         next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
