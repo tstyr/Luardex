@@ -19,12 +19,24 @@ function Assert-Exit([int]$Expected, [int]$Actual) {
     if ($Actual -ne $Expected) { throw "Expected exit code $Expected, received $Actual." }
 }
 
-function Test-Plugin([int]$Expected, [string[]]$Arguments) {
+function Test-Plugin([int]$Expected, [string[]]$Arguments, [string]$Sample) {
     $output = & $Tool @Arguments --json
-    Assert-Exit $Expected $LASTEXITCODE
-    $document = $output | ConvertFrom-Json
+    $actual = $LASTEXITCODE
+    # Include only the operation and short identifiers. Paths, drawn content and logs stay out of CI.
+    $context = "LuardexPluginTool $($Arguments[0])"
+    if ($Sample -cmatch '^[a-z0-9-]+$') { $context += " sample=$Sample" }
+    try { $document = $output | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw "$context returned invalid JSON (exit $actual)." }
+    if ($actual -ne $Expected) {
+        foreach ($field in 'phase', 'code') {
+            if ($document.$field -is [string] -and $document.$field -cmatch '^[a-zA-Z0-9_-]{1,48}$') {
+                $context += " $field=$($document.$field)"
+            }
+        }
+        throw "$context expected exit code $Expected, received $actual."
+    }
     if ($document.exitCode -ne $Expected -or $document.ok -ne ($Expected -eq 0)) {
-        throw 'Structured result disagrees with the process exit code.'
+        throw "$context structured result disagrees with the process exit code."
     }
     $document
 }
@@ -113,7 +125,7 @@ try {
         $folders = @(Get-ChildItem -LiteralPath $sampleDist -Directory)
         if (!$folders) { throw 'The sample build installed nothing.' }
         foreach ($folder in $folders) {
-            $sampleResults[$folder.Name] = Test-Plugin 0 @('smoke', '--plugin-dir', $folder.FullName)
+            $sampleResults[$folder.Name] = Test-Plugin 0 @('smoke', '--plugin-dir', $folder.FullName) -Sample $folder.Name
         }
     }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent ([IO.Path]::GetFullPath($Report))) | Out-Null
