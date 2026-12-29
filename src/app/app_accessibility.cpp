@@ -18,12 +18,24 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     if(parent==settingsNav.window&&parent)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(id==nav+page?STATE_SYSTEM_SELECTED:0)};
     if(parent==settingsBody.window&&parent){
+        // The rows of the built-in widgets are alike, so each control says which widget it is for.
+        std::wstring name;
+        if(const int look=id-setting-widgetLookFirst;page==5&&look>=0&&look<widgetLookCount*widgetLookStride){
+            constexpr const wchar_t* widgetNames[widgetLookCount]{L"日付・時計",L"天気",L"システム情報"};
+            const int what=look%widgetLookStride;
+            name=uiText(widgetNames[look/widgetLookStride])+L"、";
+            if(what==widgetLookFainter||what==widgetLookStronger)
+                for(const auto& row:settingsRows)
+                    if(row.controls.size()==3&&(row.controls[1]==control||row.controls[2]==control))
+                        name+=windowText(row.controls[0])+L"、";
+            name+=withoutState(windowText(control));
+        }
         if(GetPropW(control,L"DesktopExtension.SettingToggle"))
-            return {withoutState(windowText(control)),ROLE_SYSTEM_CHECKBUTTON,
+            return {name.empty()?withoutState(windowText(control)):name,ROLE_SYSTEM_CHECKBUTTON,
                 GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
         const bool material=page==1&&(id==setting+6||id==setting+7);
         if(material||GetPropW(control,segmentRow))
-            return {{},ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
+            return {name,ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
         if(tile!=galleryButtons.end())
             return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
@@ -36,7 +48,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
             if(behindName&&(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
                 return {windowText(row.controls[0])+L"、"+windowText(control)};
         }
-        return {};
+        return {name};
     }
     // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.
     if(parent==dropdown){

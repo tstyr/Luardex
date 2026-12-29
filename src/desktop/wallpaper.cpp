@@ -77,14 +77,15 @@ private:
     DWORD error_{};
 };
 }
-HWND DesktopHost::attach(HWND child, RECT display) {
+HWND DesktopHost::attach(HWND child, RECT display, HWND after) {
     HWND parent = findDesktopHost();
     if (!parent) return nullptr;
     SetLastError(0);
-    if (!SetParent(child, parent) && GetLastError() != 0) return nullptr;
+    // Windows hides the child for a moment, even when it is there already.
+    if (GetAncestor(child, GA_PARENT) != parent && !SetParent(child, parent) && GetLastError() != 0) return nullptr;
     POINT origin{display.left, display.top};
     ScreenToClient(parent, &origin);
-    if (!SetWindowPos(child, HWND_BOTTOM, origin.x, origin.y, width(display), height(display), SWP_NOACTIVATE)) return nullptr;
+    if (!SetWindowPos(child, after, origin.x, origin.y, width(display), height(display), SWP_NOACTIVATE)) return nullptr;
     return parent;
 }
 HWND DesktopHost::icons() {

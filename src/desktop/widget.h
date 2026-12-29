@@ -1,34 +1,62 @@
 #pragma once
 #include "core/common.h"
+#include "desktop/widget_picture.h"
+#include "graphics/motion_stage.h"
 #include <optional>
+#include <vector>
+
 namespace dx {
-struct WidgetState {
-    bool time{}, stats{}, weather{}, transparent{};
+struct WidgetItem {
+    bool shown{}, transparent{};
     int corner{}, opacity{94};
-    std::wstring forecast, currentStats;
+    std::wstring text; // The weather and the CPU and RAM; the clock takes the time itself.
 };
-class WidgetHost {
+using WidgetItems=std::array<WidgetItem,builtInWidgetCount>; // By BuiltInWidget.
+
+// One built-in widget: a window on the desktop that is placed, painted and brought back on its own.
+class WidgetWindow {
 public:
-    ~WidgetHost();
-    bool needsTick() const;
-    bool update(RECT display, UINT dpi, const WidgetState& state);
+    WidgetWindow()=default;
+    WidgetWindow(const WidgetWindow&)=delete; // Its window keeps a pointer to it.
+    WidgetWindow& operator=(const WidgetWindow&)=delete;
+    ~WidgetWindow(){clear();}
+    // False when the desktop did not take the window. It is tried again after a while.
+    bool update(const WidgetStyle& style,const RECT& box,int opacity,WidgetLines lines);
     void clear();
-    void relayout() { display_={}; retry_=0; } // The next update() places the window again.
-    std::optional<RECT> area() const { // On screen, while it is shown.
-        RECT box{};
-        if(!window_||!IsWindowVisible(window_)||!GetWindowRect(window_,&box))return std::nullopt;
-        return box;
-    }
+    void relayout(){anew_=true;retry_=0;} // The next update() looks for the desktop again.
+    bool visible() const {return window_&&IsWindowVisible(window_);}
+    bool due() const {return ticks()>=retry_;}
+    std::optional<RECT> area() const; // On screen, while it is shown.
+    unsigned pictures() const {return pictures_;} // Drawn so far, for the tests.
 private:
-    HWND window_{};
-    UINT dpi_{96};
-    RECT display_{};
-    WidgetState state_;
-    SYSTEMTIME shown_{};
+    HWND window_{},parent_{};
+    ui::WindowPicture picture_;
+    bool anew_{true}; // The desktop may be another one than parent_.
+    WidgetStyle style_;
+    RECT box_{};
+    int opacity_{};
+    WidgetLines lines_; // As shown. A change of them is a reason to draw.
+    unsigned pictures_{};
     ULONGLONG retry_{};
     bool attachFailed();
-    std::wstring clock_, date_; // As shown.
     static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
-    void paint(HWND hwnd);
+    bool place(const RECT& box);
+    bool present();
+};
+
+class WidgetHost {
+public:
+    bool needsTick() const;
+    bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={});
+    void clear();
+    void relayout(){for(auto& window:windows_)window.relayout();}
+    unsigned pictures(BuiltInWidget kind) const;
+    std::vector<RECT> areas() const; // One for each that is on screen.
+private:
+    std::array<WidgetWindow,builtInWidgetCount> windows_;
+    std::array<bool,builtInWidgetCount> shown_{}; // As last asked for.
+    bool asked_{};                                // Not before the first tick after the start.
+    RECT display_{};
+    SYSTEMTIME time_{}; // That the clock shows.
 };
 }

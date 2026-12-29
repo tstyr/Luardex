@@ -307,14 +307,24 @@ struct App::SettingsPageBuilder {
     void widgets() {
         group(L"表示する情報");
         toggle(L"日付・時計",32,app.cfg.clockWidget);
-        toggle(L"システム情報",33,app.cfg.statsWidget);
         toggle(L"天気",34,app.cfg.weatherWidget);
-        group(L"見た目と位置");
-        toggle(L"背景透過型",35,app.cfg.widgetTransparent);
-        segments(L"位置",{selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
-            selected(L"左上",38,app.cfg.widgetCorner==2),selected(L"右上",39,app.cfg.widgetCorner==3)});
+        toggle(L"システム情報",33,app.cfg.statsWidget);
+        footnote(L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。");
+        widgetLook(L"日付・時計",0,app.cfg.clockLook);
+        widgetLook(L"天気",1,app.cfg.weatherLook);
+        widgetLook(L"システム情報",2,app.cfg.statsLook);
+        group(L"プラグインのウィジェット");
         const auto opacity=label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%");
         add(Kind::named,{opacity,action(L"下げる",40),action(L"上げる",41)});
+    }
+    void widgetLook(const wchar_t* name,int widget,const WidgetLook& look) {
+        const int first=widgetLookFirst+widget*widgetLookStride;
+        const auto corner=[&](const wchar_t* text,int at){return selected(text,first+widgetLookCorner+at,look.corner==at);};
+        group(name);
+        toggle(L"背景透過型",first+widgetLookTransparent,look.transparent);
+        segments(L"位置",{corner(L"左下",0),corner(L"右下",1),corner(L"左上",2),corner(L"右上",3)});
+        const auto opacity=label(L"不透明度 "+std::to_wstring(look.opacity)+L"%");
+        add(Kind::named,{opacity,action(L"下げる",first+widgetLookFainter),action(L"上げる",first+widgetLookStronger)});
     }
 
     void media() {

@@ -191,7 +191,7 @@ POINT App::defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>&
         taken.push_back({dip(box.left-screen.rcWork.left),dip(box.top-screen.rcWork.top),
             dip(box.right-screen.rcWork.left),dip(box.bottom-screen.rcWork.top)});
     };
-    if(const auto built=widgets.area())keepOff(*built); // The built-in widgets.
+    for(const auto& built:widgets.areas())keepOff(built); // The built-in widgets.
     // The bar covers the top of the work area unless it reserves it.
     if(RECT box{};bar&&GetWindowRect(bar,&box))keepOff(box);
     return freeWidgetSpot(work,size,taken);

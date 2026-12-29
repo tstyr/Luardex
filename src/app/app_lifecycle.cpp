@@ -4,11 +4,18 @@
 namespace dx {
 void App::updateWidgets() {
     const bool show=!layoutProfile(activeLayout).hideWidgets;
-    WidgetState state{show&&cfg.clockWidget,show&&cfg.statsWidget,show&&cfg.weatherWidget,cfg.widgetTransparent,cfg.widgetCorner,cfg.widgetOpacity,
-        {},{}};
-    if(state.weather)state.forecast=forecast.current.empty()?L"未取得":forecast.current;
-    if(state.stats)state.currentStats=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
-    if(!widgets.update(screen.rcMonitor,dpi,state))log(L"Widget desktop attachment unavailable");
+    const auto item=[&](bool on,const WidgetLook& look){
+        return WidgetItem{show&&on,look.transparent,look.corner,look.opacity,{}};
+    };
+    WidgetItems items{item(cfg.clockWidget,cfg.clockLook),item(cfg.weatherWidget,cfg.weatherLook),
+        item(cfg.statsWidget,cfg.statsLook)};
+    auto& weatherItem=items[static_cast<size_t>(BuiltInWidget::weather)];
+    auto& statsItem=items[static_cast<size_t>(BuiltInWidget::stats)];
+    if(weatherItem.shown)weatherItem.text=forecast.current.empty()?L"未取得":forecast.current;
+    if(statsItem.shown)statsItem.text=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+    LOGFONTW shell{}; // The face that display() has chosen.
+    if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))shell={};
+    if(!widgets.update(screen.rcMonitor,dpi,items,shell.lfFaceName))log(L"Widget desktop attachment unavailable");
 }
 
 void App::init() {

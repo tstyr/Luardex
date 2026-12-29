@@ -211,6 +211,7 @@ void App::display() {
     desktopArea=desktop;
     // Explorer may resize the desktop windows after this message, so the next tick places them once more.
     if(moved&&initialized)desktopMoved=true;
+    if(initialized)updateWidgets(); // Another scale or face.
     if (wallpaper&&wallpaper->active()&&(moved||!EqualRect(&old,&screen.rcMonitor))&&!wallpaper->reconnect(screen.rcMonitor))
         startVideo(video);
 }

@@ -41,7 +41,7 @@ add_executable(DesktopExtension WIN32
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp src/services/audio_mixer.cpp
   src/services/services.cpp src/services/config.cpp src/services/media_session.cpp src/services/ime_status.cpp
   src/services/notifications.cpp src/services/app_catalog.cpp src/services/metrics.cpp src/services/weather.cpp src/services/launcher_usage.cpp
-  src/desktop/widget.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
+  src/desktop/widget.cpp src/desktop/widget_picture.cpp src/graphics/design.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp src/graphics/panel_motion.cpp src/graphics/glass.cpp src/graphics/icon_images.cpp
   src/services/wifi.cpp src/app/panels/list_pane.cpp src/app/panels/network_page.cpp src/app/panels/output_page.cpp
   src/services/bluetooth.cpp src/app/panels/bluetooth_page.cpp
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/app/panels/notice_pane.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
@@ -274,6 +274,18 @@ if(BUILD_TESTING)
   target_link_libraries(MotionScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
   add_test(NAME motion COMMAND MotionScenario)
   set_tests_properties(motion PROPERTIES TIMEOUT 30)
+
+  # The built-in widgets, on a desktop of the test's own.
+  add_executable(BuiltInWidgetScenario tests/BuiltInWidgetScenario.cpp src/desktop/widget.cpp
+    src/desktop/widget_picture.cpp src/graphics/motion_stage.cpp src/graphics/design.cpp src/resources/app.manifest)
+  target_include_directories(BuiltInWidgetScenario PRIVATE src)
+  target_compile_features(BuiltInWidgetScenario PRIVATE cxx_std_20)
+  target_compile_definitions(BuiltInWidgetScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(BuiltInWidgetScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET BuiltInWidgetScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(BuiltInWidgetScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
+  add_test(NAME built-in-widgets COMMAND BuiltInWidgetScenario)
+  set_tests_properties(built-in-widgets PROPERTIES TIMEOUT 30)
 
   add_executable(IconImageScenario tests/IconImageScenario.cpp src/graphics/icon_images.cpp src/app/tool/launcher_icons.cpp)
   target_include_directories(IconImageScenario PRIVATE src)

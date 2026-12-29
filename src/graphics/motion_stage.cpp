@@ -177,6 +177,48 @@ bool MotionStage::commit() {
     return true;
 }
 
+struct WindowPicture::State {
+    HWND window{}, holder{}; // The holder has the picture and is never seen itself.
+    ComPtr<IDCompositionDesktopDevice> device;
+    ComPtr<IDCompositionTarget> target;
+    ComPtr<IDCompositionVisual2> visual;
+    ~State() {
+        visual.Reset(); target.Reset(); device.Reset();
+        if (holder && IsWindow(holder)) DestroyWindow(holder);
+    }
+};
+
+WindowPicture::WindowPicture() = default;
+WindowPicture::~WindowPicture() = default;
+void WindowPicture::close() { state_.reset(); }
+
+bool WindowPicture::show(HWND window, HDC dc, SIZE size, BYTE opacity) {
+    const auto give = [&](HWND holder) {
+        POINT origin{};
+        BLENDFUNCTION blend{AC_SRC_OVER, 0, opacity, AC_SRC_ALPHA};
+        return UpdateLayeredWindow(holder, nullptr, nullptr, &size, dc, &origin, 0, &blend, ULW_ALPHA) != FALSE;
+    };
+    if (state_ && state_->window == window) return give(state_->holder);
+    close();
+    const auto create = deviceCreator();
+    auto state = std::make_unique<State>();
+    state->window = window;
+    if (!create || !registered(layerClass) || FAILED(create(nullptr, IID_PPV_ARGS(&state->device)))) return false;
+    state->holder = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+        layerClass, L"", WS_POPUP, 0, 0, size.cx, size.cy, nullptr, nullptr, instance(), nullptr);
+    const BOOL cloak = TRUE;
+    if (!state->holder || FAILED(DwmSetWindowAttribute(state->holder, DWMWA_CLOAK, &cloak, sizeof(cloak))) ||
+        !give(state->holder)) return false;
+    ShowWindow(state->holder, SW_SHOWNOACTIVATE);
+    ComPtr<IUnknown> picture;
+    if (FAILED(state->device->CreateSurfaceFromHwnd(state->holder, &picture)) ||
+        FAILED(state->device->CreateVisual(&state->visual)) || FAILED(state->visual->SetContent(picture.Get())) ||
+        FAILED(state->device->CreateTargetForHwnd(window, TRUE, &state->target)) ||
+        FAILED(state->target->SetRoot(state->visual.Get())) || FAILED(state->device->Commit())) return false;
+    state_ = std::move(state);
+    return true;
+}
+
 bool paintTransparent(DWORD* pixels, int width, int height, const std::function<void(HDC, COLORREF)>& draw) {
     if (!pixels || width <= 0 || height <= 0) return false;
     const size_t count = static_cast<size_t>(width) * height;
