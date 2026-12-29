@@ -101,7 +101,8 @@ bool taskbarTucked(RECT taskbar, RECT monitor, LONG sliver) {
 std::string barStateRecord(UINT previous) {
     return std::string(barStateHeader) + "\n" + std::to_string(previous) + "\n";
 }
-bool restoreBarState(const fs::path& path, const BarState& bar) {
+bool restoreBarState(const fs::path& path, const BarState& bar, std::optional<UINT>* changedState) {
+    if (changedState) changedState->reset();
     char bytes[128]{};
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -136,7 +137,9 @@ bool restoreBarState(const fs::path& path, const BarState& bar) {
         bar.set(target);
         if (bar.get() != std::optional<UINT>(target)) return false;
     }
-    return DeleteFileW(path.c_str()) != FALSE;
+    if (!DeleteFileW(path.c_str())) return false;
+    if (changedState && recorded && *current != target) *changedState = target;
+    return true;
 }
 bool settleJournal(const fs::path& path, JournalAction action) {
     if (action == JournalAction::keep) return true;

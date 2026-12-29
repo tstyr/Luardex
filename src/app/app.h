@@ -297,6 +297,8 @@ private:
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
     TaskbarRestore trayRestore;
+    std::optional<UINT> recentlyRestoredTraySpace;
+    ULONGLONG traySpaceRecheckUntil{};
     bool peekAfterRestore{},trayRestoreSoon{};
     TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;

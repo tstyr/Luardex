@@ -35,7 +35,8 @@ struct BarState {
 };
 std::string barStateRecord(UINT previous);
 // True when there is nothing left to undo, and the file is gone. False keeps the file for a later attempt.
-bool restoreBarState(const fs::path& path, const BarState& bar);
+// On success, changedState records the state applied to undo a valid journal, if one was changed.
+bool restoreBarState(const fs::path& path, const BarState& bar, std::optional<UINT>* changedState = nullptr);
 // An auto-hidden taskbar that is not slid out shows no more than `sliver` pixels on its monitor.
 bool taskbarTucked(RECT taskbar, RECT monitor, LONG sliver);
 
