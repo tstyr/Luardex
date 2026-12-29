@@ -41,3 +41,6 @@ scenario(settings-layout ../SettingsLayoutScenario.cpp "${src}/app/tool/settings
 scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}/update/package_path.cpp")
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
+
+scenario(widget-arrange ../WidgetArrangeScenario.cpp)
+target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")

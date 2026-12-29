@@ -403,7 +403,24 @@ void checkDisplayChange() {
     require(seenTo == 3, "two reports of one change are answered once");
 }
 
+void checkFreeSpace() {
+    const SIZE tile{200, 100};
+    const auto place = [&](SIZE area, const std::vector<RECT>& taken, LONG x, LONG y) {
+        const POINT found = dx::freeWidgetSpot(area, tile, taken);
+        require(found.x == x && found.y == y, "free spot " + std::to_string(found.x) + "," + std::to_string(found.y));
+    };
+    place(work, {{700, 0, 1000, 600}}, 352, 16); // Keep the usual column order.
+    // The only free space is between the columns sampled from the right.
+    place({600, 300}, {{0, 0, 200, 300}, {432, 0, 600, 300}}, 216, 16);
+    // The only free space starts between two vertical grid lines.
+    place({300, 300}, {{0, 0, 300, 89}, {0, 221, 300, 300}}, 84, 105);
+    place({220, 110}, {}, 4, 10); // Less room than the margins.
+    place({120, 80}, {}, 0, 0);
+    place(work, {{0, 0, 1000, 600}}, 784, 16); // Full.
+}
+
 int main() {
+    checkFreeSpace();
     checkHeldAxis();
     checkSizeWhileAway();
     checkWithinWorkArea();
