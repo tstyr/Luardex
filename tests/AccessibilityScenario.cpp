@@ -17,7 +17,7 @@ using Microsoft::WRL::ComPtr;
 using namespace dx;
 
 namespace {
-constexpr int toggleId = 1, choiceId = 2, hiddenId = 3, plainId = 4, listId = 5, sliderId = 6;
+constexpr int toggleId = 1, choiceId = 2, hiddenId = 3, plainId = 4, listId = 5, sliderId = 6, noticeId = 7;
 constexpr wchar_t hostClass[] = L"LuardexAccessibilityScenario";
 int failures = 0;
 void check(bool passed, const char* what) {
@@ -26,7 +26,7 @@ void check(bool passed, const char* what) {
 }
 
 struct Host {
-    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{}, editHost{}, edit{};
+    HWND window{}, toggle{}, choice{}, hidden{}, plain{}, pane{}, cover{}, slider{}, sample{}, editHost{}, edit{}, notice{};
     bool on{}, chosen{};
     int position{};
     std::atomic<int> presses{}, reads{}, level{};
@@ -115,6 +115,14 @@ LRESULT CALLBACK editProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWO
     return DefSubclassProc(hwnd, msg, w, l);
 }
 
+LRESULT CALLBACK noticeProc(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR) {
+    if (msg == WM_GETOBJECT) {
+        if (const auto reply = answerButton(hwnd, w, l)) return *reply;
+        if (const auto reply = answerAccessible(hwnd, w, l, readers())) return *reply;
+    }
+    return DefSubclassProc(hwnd, msg, w, l);
+}
+
 void serve(HANDLE ready) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW type{};
@@ -148,6 +156,10 @@ void serve(HANDLE ready) {
     host.edit = CreateWindowExW(0, L"EDIT", L"入力済み", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
         10, 10, 150, 28, host.editHost, nullptr, type.hInstance, nullptr);
     SetWindowSubclass(host.edit, editProc, 1, 0);
+    host.notice = CreateWindowExW(0, L"BUTTON", L"通知をすべて表示",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 10, 42, 150, 28, host.editHost,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(noticeId)), type.hInstance, nullptr);
+    SetWindowSubclass(host.notice, noticeProc, 1, 0);
     ShowWindow(host.window, SW_SHOWNOACTIVATE);
     SetEvent(ready);
     MSG msg{};
@@ -176,6 +188,24 @@ std::wstring nameOf(IAccessible* object) {
 bool pressesReach(int wanted) {
     for (int i = 0; i < 100 && host.presses < wanted; ++i) Sleep(10);
     return host.presses == wanted;
+}
+
+void noticeButton(IUIAutomation* client) {
+    ComPtr<IUIAutomationElement> element;
+    CONTROLTYPEID role{};
+    ComPtr<IUIAutomationInvokePattern> invoke;
+    check(SUCCEEDED(client->ElementFromHandle(host.notice, &element)) && element &&
+        SUCCEEDED(element->get_CurrentControlType(&role)) && role == UIA_ButtonControlTypeId &&
+        nameOf(element.Get()) == L"通知をすべて表示" &&
+        SUCCEEDED(element->GetCurrentPatternAs(UIA_InvokePatternId, IID_PPV_ARGS(&invoke))) && invoke,
+        "a notice exposes its caption and an actionable button role");
+    if (!invoke) return;
+    const auto count = host.presses.load();
+    check(SUCCEEDED(invoke->Invoke()) && pressesReach(count + 1), "invoking the notice posts its command");
+    SetWindowTextW(host.notice, L"表示を減らす");
+    check(nameOf(element.Get()) == L"表示を減らす", "the reused notice control exposes its current caption");
+    EnableWindow(host.notice, FALSE);
+    check(invoke->Invoke() == UIA_E_ELEMENTNOTENABLED, "a disabled notice cannot be invoked");
 }
 
 // Lives as long as the process, so that it need not be counted.
@@ -455,6 +485,7 @@ int main(int argc, char** argv) {
         if (client) sample(client.Get());
         if (client) editName(client.Get());
         msaa();
+        if (client) noticeButton(client.Get());
         if (client) lifetime(client.Get(), rounds);
         reentrantClose();
         ComPtr<IAccessible> kept;

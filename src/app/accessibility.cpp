@@ -30,6 +30,12 @@ bool isClass(HWND window, const wchar_t* name) {
     return CompareStringOrdinal(type, -1, name, -1, TRUE) == CSTR_EQUAL;
 }
 bool isButton(HWND window) { return isClass(window, L"Button"); }
+
+// A press may open a menu or replace the button, so do not do that on a client's call stack.
+HRESULT postButtonPress(HWND window) {
+    return PostMessageW(GetParent(window), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(window), BN_CLICKED),
+        reinterpret_cast<LPARAM>(window)) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+}
 // Scrolled or clipped away, though Windows still counts it as visible.
 bool outsideParent(HWND window) {
     if (!(GetWindowLongPtrW(window, GWL_STYLE) & WS_CHILD)) return false;
@@ -438,12 +444,10 @@ private:
             return readers.traits ? readers.traits(window) : AccessibleTraits{};
         }
     };
-    // Posted, as a press on the glass is: the command may open a menu or replace the button.
     HRESULT press() const {
         if (!connected()) return CO_E_OBJNOTCONNECTED;
         if (!IsWindowEnabled(window_) || !IsWindowVisible(window_)) return E_FAIL;
-        return PostMessageW(GetParent(window_), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(window_), BN_CLICKED),
-            reinterpret_cast<LPARAM>(window_)) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+        return postButtonPress(window_);
     }
     HWND window_;
     HANDLE mark_;
@@ -573,6 +577,25 @@ private:
         return S_OK;
     }
     AccessibleScroller scroller_;
+};
+
+class ButtonWindow final : public PatternWindow<IInvokeProvider, UIA_InvokePatternId, UIA_ButtonControlTypeId> {
+public:
+    using PatternWindow::PatternWindow;
+    HRESULT STDMETHODCALLTYPE GetPropertyValue(PROPERTYID id, VARIANT* value) override {
+        if (id != UIA_NamePropertyId) return PatternWindow::GetPropertyValue(id, value);
+        if (!value) return E_POINTER;
+        VariantInit(value);
+        if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
+        value->vt = VT_BSTR;
+        value->bstrVal = copy(windowText(window_));
+        return value->bstrVal ? S_OK : E_OUTOFMEMORY;
+    }
+    HRESULT STDMETHODCALLTYPE Invoke() override {
+        if (gone() || !IsWindowVisible(window_)) return UIA_E_ELEMENTNOTAVAILABLE;
+        if (!IsWindowEnabled(window_)) return UIA_E_ELEMENTNOTENABLED;
+        return postButtonPress(window_);
+    }
 };
 
 class EditWindow final : public PatternWindow<IValueProvider, UIA_ValuePatternId, UIA_EditControlTypeId> {
@@ -734,6 +757,10 @@ std::optional<LRESULT> answerScroll(HWND window, WPARAM w, LPARAM l, const Acces
 
 std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l) {
     return answerPattern<SliderWindow>(window, w, l);
+}
+
+std::optional<LRESULT> answerButton(HWND window, WPARAM w, LPARAM l) {
+    return answerPattern<ButtonWindow>(window, w, l);
 }
 
 std::optional<LRESULT> answerEdit(HWND window, WPARAM w, LPARAM l,
