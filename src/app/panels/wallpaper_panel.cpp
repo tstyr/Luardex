@@ -1,5 +1,7 @@
 #include "app/app.h"
 #include "core/background.h"
+#include "core/worker_apartment.h"
+#include <type_traits>
 
 namespace dx {
 namespace {
@@ -33,11 +35,14 @@ std::wstring pictureOn(const RECT& area) {
     for(UINT i=0;i<count&&path.empty();++i){
         PWSTR device{},found{};
         RECT rect{};
-        if(SUCCEEDED(desktop->GetMonitorDevicePathAt(i,&device))&&device&&*device&&
-            desktop->GetMonitorRECT(device,&rect)==S_OK&&EqualRect(&rect,&area)&&
-            SUCCEEDED(desktop->GetWallpaper(device,&found))&&found)path=found;
-        CoTaskMemFree(device);
-        CoTaskMemFree(found);
+        const auto result=desktop->GetMonitorDevicePathAt(i,&device);
+        using ShellString=std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)>;
+        const ShellString devicePath(device,CoTaskMemFree);
+        if(FAILED(result)||!device||!*device||desktop->GetMonitorRECT(device,&rect)!=S_OK||!EqualRect(&rect,&area))
+            continue;
+        const auto read=desktop->GetWallpaper(device,&found);
+        const ShellString wallpaper(found,CoTaskMemFree);
+        if(SUCCEEDED(read)&&found)path=found;
     }
     return path;
 }
@@ -58,27 +63,29 @@ void App::watchWallpaper() {
     if(!GetMonitorInfoW(monitor,&info))return;
     const std::shared_ptr<void> stop(CreateEventW(nullptr,TRUE,FALSE,nullptr),[](HANDLE event){if(event)CloseHandle(event);});
     if(!stop)return;
+    auto updates=std::make_shared<WallpaperUpdates>();
+    wallPane.updates=updates;
     wallPane.stopWatch=stop;
-    if(!runInBackground(L"wallpaper watch",[owner=bar,area=info.rcMonitor,stop]{
-        if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
-        HKEY key{};
-        const auto changed=CreateEventW(nullptr,FALSE,FALSE,nullptr);
-        if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Control Panel\\Desktop",0,KEY_NOTIFY,&key)!=ERROR_SUCCESS)key=nullptr;
-        for(;;){
-            // Asked for before the question, so that nothing falls between them.
-            const bool heard=changed&&key&&RegNotifyChangeKeyValue(key,FALSE,REG_NOTIFY_CHANGE_LAST_SET,changed,TRUE)==ERROR_SUCCESS;
-            auto path=std::make_unique<std::wstring>(pictureOn(area));
-            if(!PostMessageW(owner,wallpaperFound,0,reinterpret_cast<LPARAM>(path.get())))break;
-            (void)path.release();
-            if(!heard){log(L"Wallpaper changes are not followed");break;}
-            const HANDLE either[]{stop.get(),changed};
-            if(WaitForMultipleObjects(2,either,FALSE,INFINITE)!=WAIT_OBJECT_0+1)break;
-            if(WaitForSingleObject(stop.get(),wallpaperSettleMs)!=WAIT_TIMEOUT)break; // Several values are written for one change.
-        }
-        if(key)RegCloseKey(key);
-        if(changed)CloseHandle(changed);
-        CoUninitialize();
+    if(!runInBackground(L"wallpaper watch",[owner=bar,area=info.rcMonitor,stop,updates]{
+        try{
+            const WorkerApartment apartment;
+            const winrt::handle changed{CreateEventW(nullptr,FALSE,FALSE,nullptr)};
+            HKEY key{};
+            if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Control Panel\\Desktop",0,KEY_NOTIFY,&key)!=ERROR_SUCCESS)key=nullptr;
+            const std::unique_ptr<std::remove_pointer_t<HKEY>,decltype(&RegCloseKey)> watched(key,RegCloseKey);
+            while(WaitForSingleObject(stop.get(),0)==WAIT_TIMEOUT){
+                // Ask before the query, so that nothing falls between them.
+                const bool heard=changed&&key&&
+                    RegNotifyChangeKeyValue(key,FALSE,REG_NOTIFY_CHANGE_LAST_SET,changed.get(),TRUE)==ERROR_SUCCESS;
+                if(!updates->publish(pictureOn(area),[owner]{return PostMessageW(owner,wallpaperFound,0,0);}))break;
+                if(!heard){log(L"Wallpaper changes are not followed");break;}
+                const HANDLE either[]{stop.get(),changed.get()};
+                if(WaitForMultipleObjects(2,either,FALSE,INFINITE)!=WAIT_OBJECT_0+1)break;
+                if(WaitForSingleObject(stop.get(),wallpaperSettleMs)!=WAIT_TIMEOUT)break;
+            }
+        }catch(...){log(L"Wallpaper query failed");}
     })){
+        wallPane.updates.reset();
         wallPane.stopWatch.reset();
         log(L"Wallpaper changes are not followed");
     }
@@ -156,6 +163,7 @@ void App::wallpaperWidgets() {
 }
 
 void App::closeWallpapers(const WallpaperPane& pane) {
+    if(pane.updates)pane.updates->close();
     if(pane.stopWatch)SetEvent(pane.stopWatch.get());
     // The gallery of the settings draws from the same pictures.
     if(thumbs&&!(tool&&toolType==Tool::settings&&page==4))thumbs->release();

@@ -1,6 +1,7 @@
 #pragma once
 // The pictures of the wallpaper page: a grid that scrolls. The pane draws all of it; the buttons take the input.
 #include "core/common.h"
+#include "app/panels/wallpaper_updates.h"
 #include "services/wallpaper_library.h"
 #include <memory>
 
@@ -13,6 +14,7 @@ struct WallpaperPane {
     std::vector<HWND> tiles;        // One for every item, by place.
     int content{},scroll{},hover{-1},barGrab{};
     bool barDragging{};
+    std::shared_ptr<WallpaperUpdates> updates;
     std::shared_ptr<void> stopWatch; // An event: ends the thread that follows the wallpaper of Windows.
 };
 } // namespace dx
