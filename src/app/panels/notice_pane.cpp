@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/accessibility.h"
 #include "core/background.h"
 #include "services/media_source.h"
 
@@ -764,6 +765,7 @@ LRESULT CALLBACK App::noticeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
     };
     switch(msg){
     case WM_GETOBJECT:
+        if(hwnd!=pane.bar)if(const auto answer=answerButton(hwnd,w,l))return *answer;
         if(const auto answer=app.answerAutomation(hwnd,w,l))return *answer;
         break;
     case WM_ERASEBKGND:return 1;

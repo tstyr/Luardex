@@ -41,6 +41,8 @@ std::optional<LRESULT> answerCover(HWND window, HWND covered, WPARAM w, LPARAM l
 std::optional<LRESULT> answerScroll(HWND window, WPARAM w, LPARAM l, const AccessibleScroller& scroller);
 // For a trackbar: a value set through it reaches the parent, as one set by hand does.
 std::optional<LRESULT> answerSlider(HWND window, WPARAM w, LPARAM l);
+// An owner-drawn button can lose the native provider for its role and action.
+std::optional<LRESULT> answerButton(HWND window, WPARAM w, LPARAM l);
 // An owner-drawn Edit can lose the native UI Automation wrapper while keeping its Win32 input behavior.
 std::optional<LRESULT> answerEdit(HWND window, WPARAM w, LPARAM l,
     const std::function<std::wstring(HWND)>& name);
