@@ -17,6 +17,7 @@ inline constexpr int change = 160;  // A switch, the choice in a row, another pa
 inline constexpr int morph = 220;   // A surface that changes its size.
 inline constexpr int open = 240;    // A surface arrives.
 inline constexpr int close = 170;   // And leaves.
+inline constexpr int launcherOpen = 190, launcherClose = 140; // The windowed launcher and search.
 inline constexpr int show = 480;    // The full screen launcher arrives, row by row.
 inline constexpr int showRow = 28;  // Each row of it starts that much after the one above.
 inline constexpr int stage = 320;   // Something on the whole screen changes: a folder in the launcher.
