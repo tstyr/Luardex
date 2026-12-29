@@ -64,7 +64,14 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
-    if(widgetPanel&&parent==widgetPanel)return {{},ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
+    if(widgetPanel&&parent==widgetPanel){
+        const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
+        if(id<20)return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(chosen?STATE_SYSTEM_SELECTED:0)};
+        if(id>=40&&id<50)return {}; // A field, which has a name of its own.
+        if(id<60)return {{},ROLE_SYSTEM_RADIOBUTTON,chosen?STATE_SYSTEM_CHECKED:0};
+        if(id==70)return {uiText(L"表示する画面")+L"、"+windowText(control)};
+        return {id<70?uiText(L"画面にそろえる")+L"、"+windowText(control):std::wstring{}};
+    }
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
     return {};
 }

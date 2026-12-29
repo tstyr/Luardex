@@ -15,7 +15,7 @@ constexpr wchar_t guideClass[]=L"DesktopExtension.WidgetGuide";
 constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3,arrangeUndo=4,arrangeRedo=5,arrangeLook=6;
 constexpr int cornerSize=24,toolbarWide=664,toolbarHigh=96; // DIP.
 // The buttons of the bar, from the left.
-constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},{arrangeLook,L"見た目"},
+constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},{arrangeLook,L"編集"},
     {arrangeKeep,L"確定"},{arrangeCancel,L"キャンセル"},{arrangeReset,L"既定に戻す"}};
 }
 
@@ -232,7 +232,8 @@ void App::finishWidgetArrange(bool keep) {
             }
         for(auto& placed:cfg.widgets)
             for(const auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==placed.id){
-                placed.automatic=draft.automatic;placed.size=draft.size;placed.style=draft.style;
+                placed.automatic=draft.automatic;placed.corner=draft.corner;placed.size=draft.size;placed.style=draft.style;
+                placed.opacity=draft.opacity;
                 if(draft.automatic)continue;
                 placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
             }
@@ -253,7 +254,7 @@ void App::finishWidgetArrange(bool keep) {
 WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetDraft)
-        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style});
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity});
     return places;
 }
 
@@ -267,7 +268,7 @@ void App::stepWidgetHistory(bool redo) {
         for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
             draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
             draft.width=place.width;draft.height=place.height;
-            draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;
+            draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;draft.opacity=place.opacity;
         }
     placeWidgetDrafts();
     hideWidgetGuides();
@@ -282,7 +283,7 @@ void App::placeWidgetDrafts() {
     }
 }
 
-void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change) {
+void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,const std::wstring& run) {
     auto* widget=selectedWidget();
     if(!widgetToolbar||!widget)return;
     endWidgetDrags();
@@ -291,13 +292,14 @@ void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change) {
     if(auto* draft=draftOf(*widget))change(*draft);
     draftBuiltInWidgets(); // Those of a corner make room for another size.
     placeWidgetDrafts();
-    widgetHistory.endRun();
-    widgetHistory.record(before,widgetPlaces());
+    if(run.empty())widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces(),run);
     hideWidgetGuides();
     updateWidgetHistoryButtons();
 }
 
 void App::selectWidget(size_t which) {
+    commitWidgetFields(); // They are of the one before.
     widgetSelected=which;
     for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     updateWidgetPanel();

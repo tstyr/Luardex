@@ -11,6 +11,7 @@ struct WidgetPlace {
     int x{},y{},width{},height{};
     bool automatic{}; // A built-in one that stands in its corner.
     std::wstring size{},style{}; // And the names of its size and look.
+    int opacity{};
     bool operator==(const WidgetPlace&) const=default;
 };
 using WidgetPlaces=std::vector<WidgetPlace>; // Every widget, at one moment.
