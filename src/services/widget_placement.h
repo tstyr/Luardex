@@ -6,7 +6,7 @@
 // be more than one of a kind.
 namespace dx {
 inline constexpr size_t builtInPlacementLimit=12;
-inline constexpr std::wstring_view widgetStyleCard=L"card",widgetStyleClear=L"clear";
+inline constexpr std::array<std::wstring_view,widgetLookKinds> widgetStyleNames{L"card",L"light",L"accent",L"clear"};
 inline constexpr std::array<std::wstring_view,builtInWidgetCount> builtInWidgetNames{L"clock",L"weather",L"stats"};
 
 inline constexpr std::array<std::wstring_view,widgetSizeCount> widgetSizeNames{L"standard",L"small",L"medium",L"large"};
@@ -15,19 +15,26 @@ inline WidgetSize widgetSizeNamed(std::wstring_view name) {
     return found==widgetSizeNames.end()?WidgetSize::standard:static_cast<WidgetSize>(found-widgetSizeNames.begin());
 }
 
+inline WidgetLook widgetStyleNamed(std::wstring_view name) {
+    const auto found=std::find(widgetStyleNames.begin(),widgetStyleNames.end(),name);
+    return found==widgetStyleNames.end()?WidgetLook::card:static_cast<WidgetLook>(found-widgetStyleNames.begin());
+}
+
 struct WidgetPlacement {
     std::wstring id;                    // Stays with the widget for as long as it exists.
     BuiltInWidget kind{};
     bool shown{};
-    std::wstring style{widgetStyleCard}; // One that this version does not know is kept, and drawn as a card.
+    std::wstring style{widgetStyleNames[0]}; // One that this version does not know is kept, and drawn as a card.
     std::wstring size{widgetSizeNames[0]}; // Likewise, and drawn in the standard size.
     int opacity{94};
     bool automatic{true};               // Stands with the others of its corner. Otherwise at the place below.
     int corner{widgetCornerRight};
     std::wstring monitor;               // Device path of the display; empty is the primary one.
     int x{},y{};                        // As those of a plugin's widget: DIP from the top left of the work area.
-    bool transparent() const { return style==widgetStyleClear; }
-    void clear(bool on){ style=on?widgetStyleClear:widgetStyleCard; }
+    WidgetLook look() const { return widgetStyleNamed(style); }
+    void dress(WidgetLook to){ style=widgetStyleNames[static_cast<size_t>(to)]; }
+    bool transparent() const { return look()==WidgetLook::clear; }
+    void clear(bool on){ dress(on?WidgetLook::clear:WidgetLook::card); }
     WidgetSize sized() const { return widgetSizeNamed(size); }
     void resize(WidgetSize to){ size=widgetSizeNames[static_cast<size_t>(to)]; }
     void stand(int where){ automatic=true;corner=where; }

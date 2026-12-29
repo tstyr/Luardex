@@ -511,12 +511,15 @@ private:
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
     // app/panels/plugin_widget_edit.cpp.
     HWND widgetToolbar{};                  // Set while arranging.
+    HWND widgetPanel{};                    // The looks and sizes of the selected widget. app/panels/widget_panel.cpp.
     // The places being tried out. The settings keep the old ones until they are confirmed.
     struct WidgetDraft : PluginWidgetPlacement {
         bool automatic{};                  // Of a built-in one, as these.
         int corner{};
         BuiltInWidget kind{};
-        std::wstring size;                 // Its name, as in the settings.
+        std::wstring size,style;           // Their names, as in the settings.
+        int opacity{94};
+        WidgetLook look() const { return widgetStyleNamed(style); }
         WidgetSize sized() const { return widgetSizeNamed(size); }
         bool operator==(const WidgetDraft&) const=default;
     };
@@ -543,6 +546,17 @@ private:
     void endWidgetDrag(DeskWidget& widget);
     void endWidgetDrags();
     WidgetPlaces widgetPlaces() const;     // Of the draft.
+    void placeWidgetDrafts();              // All of them, after more than one changed.
+    void changeWidgetDraft(const std::function<void(WidgetDraft&)>& change); // Of the selected one, as one step.
+    void selectWidget(size_t which);
+    DeskWidget* selectedWidget() { return widgetSelected<deskWidgets.size()?deskWidgets[widgetSelected].get():nullptr; }
+    void toggleWidgetPanel();
+    void updateWidgetPanel();              // After the selection or what it shows changed.
+    void layoutWidgetPanel();
+    bool widgetPanelKey(const MSG& msg);
+    void drawWidgetPanelButton(const DRAWITEMSTRUCT& item);
+    void drawWidgetSample(HDC dc,const RECT& area,const WidgetDraft& draft);
+    static LRESULT CALLBACK widgetPanelProc(HWND,UINT,WPARAM,LPARAM);
     void stepWidgetHistory(bool redo);
     void layoutWidgetToolbar();
     void updateWidgetHistoryButtons();
@@ -1815,6 +1829,7 @@ private:
     void serviceChanged(WPARAM value);
     void updateWidgets();
     WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size) const;
+    COLORREF widgetAccent() const;
     std::wstring shellFace() const; // That display() has chosen.
     // On screen, for a built-in widget at a place of its own.
     WidgetItem::Spot builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& monitor,int x,int y) const;

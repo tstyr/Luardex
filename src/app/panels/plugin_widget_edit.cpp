@@ -12,10 +12,10 @@ namespace dx {
 namespace {
 constexpr wchar_t toolbarClass[]=L"DesktopExtension.WidgetToolbar";
 constexpr wchar_t guideClass[]=L"DesktopExtension.WidgetGuide";
-constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3,arrangeUndo=4,arrangeRedo=5;
-constexpr int cornerSize=24,toolbarWide=560,toolbarHigh=96; // DIP.
+constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3,arrangeUndo=4,arrangeRedo=5,arrangeLook=6;
+constexpr int cornerSize=24,toolbarWide=664,toolbarHigh=96; // DIP.
 // The buttons of the bar, from the left.
-constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},
+constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},{arrangeLook,L"見た目"},
     {arrangeKeep,L"確定"},{arrangeCancel,L"キャンセル"},{arrangeReset,L"既定に戻す"}};
 }
 
@@ -63,7 +63,7 @@ void App::draftBuiltInWidgets() {
         if(draft==widgetDraft.end()){
             WidgetDraft added;
             added.widget=placed.id;added.monitor=placed.monitor;added.x=placed.x;added.y=placed.y;
-            added.automatic=placed.automatic;added.corner=placed.corner;added.kind=placed.kind;added.size=placed.size;
+            added.automatic=placed.automatic;added.corner=placed.corner;added.kind=placed.kind;added.size=placed.size;added.style=placed.style;added.opacity=placed.opacity;
             draft=widgetDraft.insert(widgetDraft.end(),std::move(added));
         }
         measureBuiltInDraft(*draft);
@@ -96,11 +96,9 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
     const auto* draft=draftOf(widget);
     RECT client{};
     if(!draft||!widget.window||!GetClientRect(widget.window,&client)||IsRectEmpty(&client))return;
-    const auto placed=std::find_if(cfg.widgets.begin(),cfg.widgets.end(),[&](const auto& each){return each.id==widget.widget;});
-    if(placed==cfg.widgets.end())return;
     SIZE size{static_cast<LONG>(width(client)),static_cast<LONG>(height(client))};
-    const auto picture=drawWidget({draft->kind,widget.dpi?widget.dpi:dpi,placed->transparent(),shellFace(),
-        draft->sized()},size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
+    const auto picture=drawWidget({draft->kind,widget.dpi?widget.dpi:dpi,draft->look(),shellFace(),
+        draft->sized(),draft->look()==WidgetLook::accent?widgetAccent():COLORREF{}},size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
     ui::DibCanvas marks(size.cx,size.cy);
     if(!picture||!marks){log(L"Widget to arrange could not be drawn");return;}
     const DeskScale scale(*this,widget);
@@ -108,7 +106,7 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
         log(L"Marks of the arranged widget could not be drawn");
         return;
     }
-    const DWORD opacity=static_cast<DWORD>(std::clamp(placed->opacity,35,100));
+    const DWORD opacity=static_cast<DWORD>(std::clamp(draft->opacity,35,100));
     for(LONG i=0;i<size.cx*size.cy;++i){
         const DWORD under=picture->pixels[i],over=marks.pixels[i],left=255-(over>>24);
         const auto channel=[&](int shift){return ((over>>shift&255)+(under>>shift&255)*opacity/100*left/255)<<shift;};
@@ -198,6 +196,7 @@ void App::layoutWidgetToolbar() {
 
 void App::updateWidgetHistoryButtons() {
     if(!widgetToolbar)return;
+    updateWidgetPanel(); // What was done may show there too.
     const bool canUndo=widgetHistory.canUndo(),canRedo=widgetHistory.canRedo();
     const HWND undo=GetDlgItem(widgetToolbar,arrangeUndo),redo=GetDlgItem(widgetToolbar,arrangeRedo);
     const HWND focused=GetFocus(); // Before the buttons change: disabling one may take the focus away.
@@ -233,7 +232,7 @@ void App::finishWidgetArrange(bool keep) {
             }
         for(auto& placed:cfg.widgets)
             for(const auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==placed.id){
-                placed.automatic=draft.automatic;placed.size=draft.size;
+                placed.automatic=draft.automatic;placed.size=draft.size;placed.style=draft.style;
                 if(draft.automatic)continue;
                 placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
             }
@@ -254,7 +253,7 @@ void App::finishWidgetArrange(bool keep) {
 WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetDraft)
-        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size});
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style});
     return places;
 }
 
@@ -268,15 +267,40 @@ void App::stepWidgetHistory(bool redo) {
         for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
             draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
             draft.width=place.width;draft.height=place.height;
-            draft.automatic=place.automatic;draft.size=place.size;
+            draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;
         }
-    for(const auto& widget:deskWidgets){
-        if(!widget->window)continue;
-        if(const auto* placed=draftOf(*widget))placeDeskWidget(*widget,*placed,GetWindow(widget->window,GW_OWNER));
-        InvalidateRect(widget->window,nullptr,FALSE);
-    }
+    placeWidgetDrafts();
     hideWidgetGuides();
     updateWidgetHistoryButtons();
+}
+
+void App::placeWidgetDrafts() {
+    for(const auto& widget:deskWidgets){
+        if(!widget->window)continue;
+        if(const auto* placed=draftOf(*widget))placeDeskWidget(*widget,WidgetDraft(*placed),GetWindow(widget->window,GW_OWNER));
+        InvalidateRect(widget->window,nullptr,FALSE);
+    }
+}
+
+void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change) {
+    auto* widget=selectedWidget();
+    if(!widgetToolbar||!widget)return;
+    endWidgetDrags();
+    for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    const auto before=widgetPlaces();
+    if(auto* draft=draftOf(*widget))change(*draft);
+    draftBuiltInWidgets(); // Those of a corner make room for another size.
+    placeWidgetDrafts();
+    widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces());
+    hideWidgetGuides();
+    updateWidgetHistoryButtons();
+}
+
+void App::selectWidget(size_t which) {
+    widgetSelected=which;
+    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
+    updateWidgetPanel();
 }
 
 POINT App::defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>& others) const {
@@ -435,8 +459,7 @@ LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_LBUTTONDOWN:{
         endWidgetDrags();
         for(size_t i=0;i<deskWidgets.size();++i){
-            if(deskWidgets[i].get()==&widget)widgetSelected=i;
-            if(deskWidgets[i]->window)InvalidateRect(deskWidgets[i]->window,nullptr,FALSE);
+            if(deskWidgets[i].get()==&widget)selectWidget(i);
             draftOf(*deskWidgets[i]); // So that the state before the drag lists every widget.
         }
         widgetHistory.endRun();
@@ -543,6 +566,7 @@ void App::paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) 
 // a step, with Shift they resize it, and F6 picks the next one. With Alt the step is one DIP and nothing lines
 // up; those arrows arrive as system keys.
 bool App::widgetArrangeKey(const MSG& msg) {
+    if(widgetPanelKey(msg))return true;
     if(!widgetToolbar||(msg.hwnd!=widgetToolbar&&!IsChild(widgetToolbar,msg.hwnd)))return false;
     // The lines that an arrow showed go when it is let go. The release itself is left to the controls.
     if((msg.message==WM_KEYUP||msg.message==WM_SYSKEYUP)&&msg.wParam>=VK_LEFT&&msg.wParam<=VK_DOWN){
@@ -558,7 +582,7 @@ bool App::widgetArrangeKey(const MSG& msg) {
         // A held Enter presses once: it must not go on from undo or redo to keeping.
         if(HIWORD(msg.lParam)&KF_REPEAT)return true;
         const int id=GetDlgCtrlID(GetFocus());
-        const bool other=id==arrangeCancel||id==arrangeReset||id==arrangeUndo||id==arrangeRedo;
+        const bool other=id==arrangeCancel||id==arrangeReset||id==arrangeUndo||id==arrangeRedo||id==arrangeLook;
         SendMessageW(widgetToolbar,WM_COMMAND,MAKEWPARAM(other?id:arrangeKeep,BN_CLICKED),0);
         return true;
     }
@@ -569,10 +593,9 @@ bool App::widgetArrangeKey(const MSG& msg) {
     if(deskWidgets.empty())return false;
     if(msg.wParam==VK_F6){
         endWidgetDrags();
-        widgetSelected=(widgetSelected+1)%deskWidgets.size();
+        selectWidget((widgetSelected+1)%deskWidgets.size());
         widgetHistory.endRun();
         hideWidgetGuides();
-        for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
         return true;
     }
     if(!x&&!y)return false;
@@ -624,6 +647,7 @@ LRESULT CALLBACK App::widgetToolbarProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(LOWORD(w)==arrangeKeep)self->finishWidgetArrange(true);
         else if(LOWORD(w)==arrangeCancel)self->finishWidgetArrange(false);
         else if(LOWORD(w)==arrangeReset)self->resetWidgetPlaces();
+        else if(LOWORD(w)==arrangeLook)self->toggleWidgetPanel();
         else if(LOWORD(w)==arrangeUndo)self->stepWidgetHistory(false);
         else if(LOWORD(w)==arrangeRedo)self->stepWidgetHistory(true);
         return 0;

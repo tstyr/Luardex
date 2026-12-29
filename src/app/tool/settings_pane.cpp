@@ -326,7 +326,8 @@ struct App::SettingsPageBuilder {
         const int first=widgetLookFirst+widget*widgetLookStride;
         const auto corner=[&](const wchar_t* text,int at){return selected(text,first+widgetLookCorner+at,look.automatic&&look.corner==at);};
         group(name);
-        toggle(L"背景透過型",first+widgetLookTransparent,look.transparent());
+        const auto style=[&](const wchar_t* text,int at){return selected(text,first+widgetLookStyle+at,static_cast<int>(look.look())==at);};
+        segments(L"スタイル",{style(L"ダーク",0),style(L"ライト",1),style(L"アクセント",2),style(L"透過",3)});
         const auto size=[&](const wchar_t* text,int at){return selected(text,first+widgetLookSize+at,static_cast<int>(look.sized())==at);};
         segments(L"大きさ",{size(L"標準",0),size(L"小",1),size(L"中",2),size(L"大",3)});
         segments(L"位置",{corner(L"左下",0),corner(L"右下",1),corner(L"左上",2),corner(L"右上",3)});

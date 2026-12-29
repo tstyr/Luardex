@@ -169,6 +169,18 @@ private:
     std::vector<std::pair<int,HFONT>> made_;
 };
 
+ui::Theme colours(const WidgetStyle& style) {
+    if(style.look==WidgetLook::light)return ui::day;
+    auto theme=ui::night;
+    if(style.look!=WidgetLook::accent)return theme;
+    // White has to be read on it, whichever colour was chosen.
+    theme.text=RGB(255,255,255);
+    theme.base=ui::readable(style.accent,RGB(0,0,0),theme.text,5.5);
+    theme.quiet=ui::readable(ui::mix(theme.base,theme.text,.72),theme.text,theme.base);
+    theme.line=ui::mix(theme.base,theme.text,.18);
+    return theme;
+}
+
 constexpr unsigned shadowMost=215;
 // Two averages over 2*reach+1 pixels each way, which together fall off smoothly.
 void soften(std::vector<BYTE>& values,SIZE size,int reach) {
@@ -199,7 +211,7 @@ std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,con
     const auto canvas=[&]{return std::unique_ptr<ui::DibCanvas>(new(std::nothrow) ui::DibCanvas(size.cx,size.cy));};
     auto picture=canvas();
     if(!picture||!*picture)return nullptr;
-    const auto& theme=ui::night;
+    const auto theme=colours(style);
     const RECT all{0,0,size.cx,size.cy};
     const size_t count=static_cast<size_t>(size.cx)*static_cast<size_t>(size.cy);
     const int radius=dip(ui::widgetRadius,style.dpi);
@@ -221,7 +233,7 @@ std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,con
             dip(part.area.top,style.dpi),dip(part.area.right,style.dpi),dip(part.area.bottom,style.dpi)},
             part.ink==Ink::text?text:quiet);
     };
-    if(!style.transparent){
+    if(style.look!=WidgetLook::clear){
         // What is drawn has no transparency. The same shape in white on black tells how much of each pixel it covers.
         auto shape=canvas();
         if(!shape||!*shape)return nullptr;

@@ -10,7 +10,7 @@ struct WidgetPlace {
     std::wstring plugin,widget,monitor;
     int x{},y{},width{},height{};
     bool automatic{}; // A built-in one that stands in its corner.
-    std::wstring size{}; // And the name of its size.
+    std::wstring size{},style{}; // And the names of its size and look.
     bool operator==(const WidgetPlace&) const=default;
 };
 using WidgetPlaces=std::vector<WidgetPlace>; // Every widget, at one moment.

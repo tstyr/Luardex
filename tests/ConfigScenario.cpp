@@ -74,6 +74,7 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     clock.y = -8;
     c.widget(Kind::weather).stand(0);
     c.widget(Kind::weather).clear(true);
+    c.widget(Kind::stats).dress(dx::WidgetLook::accent);
     dx::WidgetPlacement second;
     second.id = dx::newWidgetId(c.widgets, Kind::clock);
     second.kind = Kind::clock;
@@ -82,6 +83,7 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     c.widgets.push_back(second);
     require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent() &&
         c.widget(Kind::clock).sized() == dx::WidgetSize::standard && c.widget(Kind::stats).sized() == dx::WidgetSize::large &&
+        c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
         c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
     // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
