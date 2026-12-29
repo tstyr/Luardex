@@ -50,6 +50,24 @@ private:
     std::unique_ptr<State> state_;
 };
 
+// Shows a finished picture in a window that has no surface of its own (WS_EX_NOREDIRECTIONBITMAP). A child window of
+// Explorer's desktop needs this: Windows does not show what UpdateLayeredWindow gives to one. Like the stage it holds
+// no graphics device. A new picture takes the place of the old one in one step.
+class WindowPicture {
+public:
+    WindowPicture();
+    WindowPicture(const WindowPicture&) = delete;
+    WindowPicture& operator=(const WindowPicture&) = delete;
+    ~WindowPicture();
+    // dc: premultiplied pixels. The first call for a window connects to it. False when the picture is not shown.
+    bool show(HWND window, HDC dc, SIZE size, BYTE opacity);
+    void close(); // Before the window goes.
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
+
 // Finds the premultiplied picture that draw() makes on nothing. GDI leaves no transparency behind, so it draws
 // once over black and once over white: where the two differ, what lies under shows through. draw is told the
 // colour under it, for the text that has to know. False when memory or a drawing surface is missing.

@@ -16,18 +16,26 @@ struct PluginWidgetPlacement {
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
+// How one built-in widget looks and where it stands: the corner is as widget_stack.h counts them.
+struct WidgetLook {
+    bool transparent{};
+    int corner{1}, opacity{94};
+    bool operator==(const WidgetLook&) const=default;
+};
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
 inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
-    bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{}, widgetTransparent{};
+    bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{};
+    WidgetLook clockLook, weatherLook, statsLook;
     bool systemTheme{};
     bool englishInterface{};
     // Reserve work area for the expanded Dock and release the hidden taskbar's. Off keeps the Dock overlaid.
     bool dockWorkArea{}, dockIndicator{true};
-    int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
+    int widgetOpacity{94}; // Of the widgets of plugins.
+    int uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     std::wstring shellDisplay; // Device interface path, empty for the primary display.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};

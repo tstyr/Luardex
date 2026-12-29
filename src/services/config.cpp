@@ -88,6 +88,12 @@ JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
     }
     return result;
 }
+// What the keys of each built-in widget begin with.
+template<class Settings>
+auto widgetLooks(Settings& c) {
+    return std::array{std::pair{std::wstring(L"clockWidget"), &c.clockLook},
+        std::pair{std::wstring(L"weatherWidget"), &c.weatherLook}, std::pair{std::wstring(L"statsWidget"), &c.statsLook}};
+}
 Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
     if (version != 0 && version != 1) throw hresult_invalid_argument();
@@ -139,7 +145,20 @@ Config interpret(const JsonObject& json) {
     flag(L"clockWidget", c.clockWidget);
     flag(L"statsWidget", c.statsWidget);
     flag(L"weatherWidget", c.weatherWidget);
-    flag(L"widgetTransparent", c.widgetTransparent);
+    // Before each widget had its own, one set of these served all three. It is what a widget without values starts
+    // from; a version that knows only this set finds the clock's place and background there (serialize()). The
+    // opacity is still that of the widgets of plugins.
+    WidgetLook shared;
+    flag(L"widgetTransparent", shared.transparent);
+    number(L"widgetCorner", shared.corner, 0, 3);
+    number(L"widgetOpacity", c.widgetOpacity, 35, 100);
+    shared.opacity = c.widgetOpacity;
+    for (const auto& [name, look] : widgetLooks(c)) {
+        *look = shared;
+        flag((name + L"Transparent").c_str(), look->transparent);
+        number((name + L"Corner").c_str(), look->corner, 0, 3);
+        number((name + L"Opacity").c_str(), look->opacity, 35, 100);
+    }
     number(L"layoutMode", c.layoutMode, 0, static_cast<int>(layoutNames.size()-1));
     for(size_t i=0;i<c.layoutApps.size();++i)
         c.layoutApps[i]=shortText(json,(L"layoutApp"+std::to_wstring(i)).c_str(),260);
@@ -150,8 +169,6 @@ Config interpret(const JsonObject& json) {
     number(L"surfaceOpacity", c.surfaceOpacity, 75, 100);
     text(L"face", c.face);
     c.face.resize(std::min<size_t>(c.face.size(), LF_FACESIZE - 1));
-    number(L"widgetCorner", c.widgetCorner, 0, 3);
-    number(L"widgetOpacity", c.widgetOpacity, 35, 100);
     flag(L"showMetrics", c.showMetrics);
     flag(L"showMedia", c.showMedia);
     flag(L"showNotifications", c.showNotifications);
@@ -236,15 +253,20 @@ std::string serialize(const Config& c) {
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar); flag(L"clockWidget", c.clockWidget);
     flag(L"statsWidget", c.statsWidget); flag(L"weatherWidget", c.weatherWidget);
-    flag(L"widgetTransparent", c.widgetTransparent);
+    const auto look = [&](const std::wstring& name, const WidgetLook& value) {
+        flag((name + L"Transparent").c_str(), value.transparent);
+        json.SetNamedValue(name + L"Corner", JsonValue::CreateNumberValue(value.corner));
+        json.SetNamedValue(name + L"Opacity", JsonValue::CreateNumberValue(value.opacity));
+    };
+    // The place and background are for the versions before each widget had its own.
+    look(L"widget", {c.clockLook.transparent, c.clockLook.corner, c.widgetOpacity});
+    for (const auto& [name, value] : widgetLooks(c)) look(name, *value);
     json.SetNamedValue(L"uiScale",JsonValue::CreateNumberValue(c.uiScale));
     json.SetNamedValue(L"corner",JsonValue::CreateNumberValue(c.corner));
     json.SetNamedValue(L"spacing",JsonValue::CreateNumberValue(c.spacing));
     json.SetNamedValue(L"surfaceOpacity",JsonValue::CreateNumberValue(c.surfaceOpacity));
     json.SetNamedValue(L"tint",JsonValue::CreateNumberValue(c.tint));
     text(L"face",c.face);
-    json.SetNamedValue(L"widgetCorner", JsonValue::CreateNumberValue(c.widgetCorner));
-    json.SetNamedValue(L"widgetOpacity", JsonValue::CreateNumberValue(c.widgetOpacity));
     flag(L"reduceMotion", c.reduceMotion); flag(L"remoteMotion", c.remoteMotion);
     flag(L"showMetrics", c.showMetrics); flag(L"showMedia", c.showMedia);
     flag(L"showNotifications", c.showNotifications); flag(L"hideNoticeText", c.hideNoticeText);

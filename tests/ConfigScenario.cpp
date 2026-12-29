@@ -120,6 +120,25 @@ void checkConfig(const dx::fs::path& directory) {
     require(dx::Config::importFrom(fixture, below) && below.launcherStyle == 0,
         "a launcher style below its range must become the full screen");
 
+    // One place, background and opacity served all built-in widgets before; each starts from it.
+    writeFixture(fixture, R"({"clockWidget":true,"widgetTransparent":true,"widgetCorner":2,"widgetOpacity":60})");
+    dx::Config looks;
+    const dx::WidgetLook before{true, 2, 60};
+    require(dx::Config::importFrom(fixture, looks) && looks.clockLook == before && looks.weatherLook == before &&
+        looks.statsLook == before && looks.widgetOpacity == 60, "the look of the widgets of previous settings was lost");
+    looks.clockLook = {false, 0, 100};
+    looks.weatherLook = {true, 3, 35};
+    looks.statsLook = {false, 1, 70};
+    dx::Config looksAgain;
+    require(looks.exportTo(exported) && dx::Config::importFrom(exported, looksAgain) && looksAgain.clockLook == looks.clockLook &&
+        looksAgain.weatherLook == looks.weatherLook && looksAgain.statsLook == looks.statsLook && looksAgain.widgetOpacity == 60,
+        "the widgets did not keep a look of their own");
+    writeFixture(fixture, R"({"widgetCorner":3,"weatherWidgetCorner":9,"weatherWidgetOpacity":1,"statsWidgetCorner":"0"})");
+    require(dx::Config::importFrom(fixture, looks) && looks.clockLook == dx::WidgetLook{false, 3, 94} &&
+        looks.weatherLook == dx::WidgetLook{false, 3, 35} && looks.statsLook.corner == 3 &&
+        looks.ignored == std::vector<std::wstring>{L"statsWidgetCorner"}, "limits of the widgets' own look");
+    require(dx::Config{}.clockLook == dx::WidgetLook{false, 1, 94}, "the default look changed");
+
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.
     writeFixture(fixture, R"({"gallery":["C:\\a.png","C:\\b.png","c:\\A.PNG"]})");
