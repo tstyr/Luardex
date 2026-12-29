@@ -70,6 +70,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(id>=40&&id<50)return {}; // A field, which has a name of its own.
         if(id<60)return {{},ROLE_SYSTEM_RADIOBUTTON,chosen?STATE_SYSTEM_CHECKED:0};
         if(id==70)return {uiText(L"表示する画面")+L"、"+windowText(control)};
+        if(id>=80)return {uiText(L"追加")+L"、"+windowText(control)};
         return {id<70?uiText(L"画面にそろえる")+L"、"+windowText(control):std::wstring{}};
     }
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};

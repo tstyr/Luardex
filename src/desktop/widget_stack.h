@@ -48,12 +48,16 @@ inline WidgetSize nextWidgetSize(WidgetSize size,bool larger) {
 struct WidgetTile { BuiltInWidget kind{}; int corner{}; WidgetSize size{}; };
 
 // A widget that has been moved leaves its corner, and those that stood there with it stay where they are: they would
-// otherwise close the gap under the pointer. moved, and each of all: anything with automatic and corner.
+// otherwise close the gap under the pointer. moved, and each of all: anything with automatic and corner. One that says it
+// is not visible has no place yet, and keeps its corner.
 template<class Draft,class Drafts>
 void leaveWidgetCorner(Draft& moved,Drafts& all) {
     if(!moved.automatic)return;
     const int corner=moved.corner;
-    for(auto& each:all)if(each.automatic&&each.corner==corner)each.automatic=false;
+    for(auto& each:all){
+        if constexpr(requires{each.visible;})if(!each.visible)continue;
+        if(each.automatic&&each.corner==corner)each.automatic=false;
+    }
 }
 
 // On screen, in pixels. The tiles of a corner stand in the order given, and go on in another column further in when

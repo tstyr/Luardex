@@ -551,9 +551,9 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     switch(id){
     case widgetSaverSetting:cfg.widgetSaver=!cfg.widgetSaver;change.changed=true;break;
     case widgetPauseSetting:cfg.widgetPause=!cfg.widgetPause;change.changed=true;break;
-    case 32:{auto& on=cfg.widget(BuiltInWidget::clock).shown;on=!on;}change.changed=true;break;
-    case 33:{auto& on=cfg.widget(BuiltInWidget::stats).shown;on=!on;}change.changed=true;break;
-    case 34:{auto& on=cfg.widget(BuiltInWidget::weather).shown;on=!on;}change.changed=true;break;
+    case 32:showWidgets(cfg.widgets,BuiltInWidget::clock,!cfg.shows(BuiltInWidget::clock));change.changed=true;break;
+    case 33:showWidgets(cfg.widgets,BuiltInWidget::stats,!cfg.shows(BuiltInWidget::stats));change.changed=true;break;
+    case 34:showWidgets(cfg.widgets,BuiltInWidget::weather,!cfg.shows(BuiltInWidget::weather));change.changed=true;break;
     case 40:case 41:cfg.widgetOpacity=std::clamp(cfg.widgetOpacity+(id==40?-10:10),35,100);change.changed=true;break; // Plugins'.
     default:return false;
     }

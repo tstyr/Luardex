@@ -53,6 +53,10 @@ void checkLeaving() {
     std::vector<Draft> moved{{false, 1}, {true, 1}};
     dx::leaveWidgetCorner(moved[0], moved);
     require(moved[1].automatic, "one that had left its corner took another along");
+    struct Arranged { bool automatic; int corner; bool visible; };
+    std::vector<Arranged> some{{true, 1, true}, {true, 1, false}, {true, 1, true}};
+    dx::leaveWidgetCorner(some[0], some);
+    require(!some[0].automatic && some[1].automatic && !some[2].automatic, "one that is not shown has no place to stay at");
 }
 void checkSizes() {
     using S = dx::WidgetSize;
