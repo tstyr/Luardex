@@ -148,6 +148,8 @@ void serve(HANDLE ready) {
     nameControl(host.slider, L"大きさ");
     host.cover = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, hostClass, L"", WS_POPUP, 20, 20, 200, 300,
         nullptr, nullptr, type.hInstance, nullptr);
+    // Once any fixture is visible, a desktop accessibility client can request its properties before our test client starts.
+    check(host.reads == 0, "nothing is read before the fixture is visible");
     host.sample = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"見本", WS_POPUP | WS_VISIBLE, 230, 20,
         180, 100, nullptr, nullptr, type.hInstance, nullptr);
     SetWindowSubclass(host.sample, controlProc, 1, 0);
@@ -476,7 +478,6 @@ int main(int argc, char** argv) {
     const auto ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     std::thread owner(serve, ready);
     WaitForSingleObject(ready, 10000);
-    check(host.reads == 0, "nothing is read before a client asks");
     {
         ComPtr<IUIAutomation> client;
         CoCreateInstance(CLSID_CUIAutomation8, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&client));
