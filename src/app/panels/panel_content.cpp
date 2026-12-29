@@ -374,6 +374,9 @@ void App::panelCommand(int id,int event) {
         history=id==noticePast;
         noticePane.cells.clear();noticePane.hover=-1;noticePane.scroll=0; // Another list, from its top.
         showNotices();
+        // Layout alone may not repaint the tab whose selection just changed.
+        for(const int tab:{noticeNow,noticePast})
+            if(const auto button=GetDlgItem(dropdown,detail+tab))InvalidateRect(button,nullptr,FALSE);
     }
     if(id==noticeCloseAll&&noticePane.window){
         std::vector<size_t> all(visibleNotices.size());
