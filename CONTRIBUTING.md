@@ -8,11 +8,12 @@
 - CMake 4.2 以上と Ninja。Visual Studio Installer の「Windows 用 C++ CMake ツール」に Ninja が含まれます。alpha.4 の実績は CMake 4.4.4、MSVC 14.44.35207 です。 [検証環境](docs/environment.md)
 - C++20 と Windows SDK を使用します。FFmpeg は動画試験素材を作る場合、Python と Pillow はブランド素材を再生成する場合に使います。
 
-招待を受けて GitHub にサインインしたら、PowerShell で実行します。`Build.ps1` が MSVC x64 と Windows SDK の環境を読み込みます。
+招待を受けて GitHub にサインインしたら、PowerShell で実行します。`cmake --version` で、その PowerShell から 4.2 以上が使えることを確認してください。Visual Studio 付属の CMake が古い場合は、別に用意した CMake 4.2 以上の `bin` を PATH で優先します。`Build.ps1` が MSVC x64 と Windows SDK の環境を読み込みます。
 
 ```powershell
 git clone https://github.com/tstyr/Luardex.git
 Set-Location Luardex
+cmake --version
 .\Build.ps1
 ctest --preset win-x64-release
 .\work\ninja\Release\Luardex.exe --keep-taskbar --settings
