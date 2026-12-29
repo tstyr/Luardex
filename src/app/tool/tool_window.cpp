@@ -196,9 +196,6 @@ void App::showTool(Tool type) {
         const auto waiting=measure?std::chrono::steady_clock::now():began;
         awaitBackdrop();
         const auto painting=measure?std::chrono::steady_clock::now():began;
-        // Paint the grid together, as on a page turn. It validates its tiles after a successful copy,
-        // so the final redraw only paints the header, dots and other remaining controls.
-        if(launcherScreen())paintGridPage();
         // Paint while still transparent so that the fade starts from a complete launcher.
         RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         GdiFlush();
