@@ -1,6 +1,6 @@
 # Luardex の開発ルール
 
-Codex Cloud、Codex CLI、Claude Code などで共通に適用します。開発の入口は [引き継ぎガイド](docs/handoff.md) です。
+Codex Cloud、Codex CLI、Claude Code などで共通に適用します。着手時は [開発状況](docs/status.md) → [担当別の資料](docs/development/workflow.md#担当別の参照先) の順で確認します。資料一覧は [ドキュメント索引](docs/README.md) です。
 
 ## 製品方針
 
@@ -16,13 +16,14 @@ Codex Cloud、Codex CLI、Claude Code などで共通に適用します。開発
 - 新規コミットの前に `git var GIT_AUTHOR_IDENT` と `git var GIT_COMMITTER_IDENT` を確認します。本人に関連付けられるメールをリポジトリ単位で使います。Codex Cloud とローカル環境でそれぞれ確認し、既存コミットの作者と履歴を維持します。 [開発ガイド](CONTRIBUTING.md#issue-からマージまで)
 - 手書きするコミットと Squash Merge の最終メッセージは、件名を `type(scope): 要約` とし、本文に変更理由を書きます。関連 Issue があれば `Refs:` に記録します。 [コミットメッセージ](CONTRIBUTING.md#コミットメッセージ)
 - 作業前に Issue、作業中の PR、担当範囲を確認し、終わりに変更点と検証結果を残します。melo の接続を利用できる場合は共有コンテキストも参照できます。 [引き継ぎ手順](docs/melo-handoff.md)
-- PR の「Merged」表示だけで作業完了と判定しません。積み重ねた PR は親ブランチへマージしても `main` に届きません。子 PR は親のマージ後にベースを `main` へ変え、完了前に `git fetch` して `git merge-base --is-ancestor <PR の先頭コミット> origin/main` を確認します。Squash Merge した場合は内容の差分で確認します。取りこぼしの回収は、最新の `main` からブランチを作ってマージコミットで取り込み、回収 PR も Squash Merge しません。 [開発ガイド](CONTRIBUTING.md#issue-からマージまで)
-- エラーを握り潰さず、Windows API の失敗時は現在の動作と代替経路を確認します。ダミーは完成扱いにせず、要求台帳と PR で実装済み・未実装、検証済み・未検証を区別します。 [開発ガイド](CONTRIBUTING.md) · [要求・検証台帳](docs/requirements.md)
+- 積み重ね PR は親と比較ベースを明記し、作業完了前に変更が main に到達したことを確認します。 [共同開発とレビュー](docs/development/workflow.md#並行開発とレビュー)
+- エラーを握り潰さず、Windows API の失敗時は現在の動作と代替経路を確認します。ダミーは完成扱いにせず、要求台帳と PR で実装済み・未実装、検証済み・未検証を区別します。 [開発ガイド](CONTRIBUTING.md) · [要求台帳](docs/requirements.md)
 
 ## 性能と検証
 
-- 目標はアイドル時の関連プロセス合計の Private Working Set 30 MB 以下、アイドル CPU 平均 0.1% 以下、入力準備まで 1 秒以内、アイドル GPU 負荷を可能な限りゼロとし、60 Hz から高リフレッシュレートまで対応することです。実測値には条件、計測時間、集計範囲を添えます。 [alpha.4 性能比較](docs/alpha4-performance.md)
-- UI 変更は Windows 11 実機で明暗、DPI、Hz、入力範囲を確認します。アニメーションではフレーム間隔、最大遅延、処理時間を記録します。実機を使えないときは対象を「実機検証待ち」として引き継ぎます。 [実機検証](docs/alpha4-validation.md)
+- 数値目標、測定条件と過去の結果は [性能目標](docs/performance-targets.md) を参照します。
+- 実装・CI・Cloud の結果と実機の判定を分け、Windows 11 の候補 SHA と実機 ID を [実機台帳](docs/testing/実機検証項目.md) に記録します。UI 変更は明暗、DPI、Hz、入力範囲で確認します。
+- 完了時の更新先、テストの記録と未完了作業の引き継ぎは [共同開発の手順](docs/development/workflow.md#並行開発とレビュー) に従います。
 
 ## プラグインの開発
 

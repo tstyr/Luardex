@@ -1,58 +1,16 @@
-# ベータまでのバックログ
+# 開発ロードマップ
 
-基準は `v0.1.0-alpha.8`。次の版で何を終えるか、どの Issue がそれに当たるかをまとめます。状態は [Issues](https://github.com/tstyr/Luardex/issues) を正とし、ここには順番と理由だけを書きます。
+受け入れ条件の詳細、担当、着手・完了の状態は [Issues](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen) と [PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr+is%3Aopen) に記録します。候補の完成度は [リリース判定](release/readiness.md) と [実機台帳](testing/実機検証項目.md) で確認します。
 
-## ベータの条件
+1. **復旧とデータ保全**　タスクバー・AppBar・Explorer の異常系を先に閉じ、NTFS／ReFS の設定・バックアップ、旧版への切り戻しを候補で確認する。 [#6](https://github.com/tstyr/Luardex/issues/6) · [#494](https://github.com/tstyr/Luardex/issues/494) · [#495](https://github.com/tstyr/Luardex/issues/495)
+2. **標準操作の品質**　混在 DPI、高 Hz、ランチャーの初回入力、実通知とデバイス、電源、支援技術を確認する。機能追加と性能改善は比較条件を固定する。 [#2](https://github.com/tstyr/Luardex/issues/2) · [#3](https://github.com/tstyr/Luardex/issues/3) · [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [#491](https://github.com/tstyr/Luardex/issues/491)
+3. **配布とプラグインを公開範囲に合わせる**　同一候補の出荷証跡を集め、公開前にライセンス、発行元、対応 OS、更新の復帰を確認する。プラグインは権限、旧 SDK、画面、障害分離、運用手順の確認を続ける。 [#253](https://github.com/tstyr/Luardex/issues/253) · [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #294](https://github.com/tstyr/Luardex/pull/294)
+4. **正式版と拡張**　SDK の互換性と非推奨手順、サポート範囲、配布運用を固める。描画とモジュール分割は受け入れ試験を先に揃え、依存する PR が落ち着いた境界ごとに進める。 [分割計画](refactoring-plan.md) · [構成監査](development/repository-review.md)
 
-次のすべてを満たしたら、ベータと呼びます。
+以前の候補には画面ごとのバーや Dock、追加ローカライズ、描画効果、公開ギャラリー、UIA の参照保持改善が含まれていました。main の画面選択・英語の主要画面・静止壁紙の遷移を踏まえ、残りは現行動作を確認してから Issue に記録します。公開ギャラリーの条件は [レジストリ](plugin-registry.md)、UIA の経緯は [参照保持の測定](ui-automation.md) を参照します。
 
-1. **Windows 11 の実機で、下の「実機での確認」を終えている。** alpha.8 までの開発は主に Windows Server 2025 で確かめており、これがいちばん大きな残りです。
-2. 標準タスクバーが戻らない、設定を失う、本体が終了できない、といった重大な不具合が残っていない。
-3. 公開ライセンスが決まり、配布物に同梱している。
-4. 配布物に署名しているか、署名しない理由と確かめ方を利用者へ示している。
+<a name="ベータの条件"></a>
+<a name="実機での確認"></a>
+<a name="ベータまでに直すもの"></a>
 
-## 実機での確認
-
-コードを変えずに進められます。操作と合格の目安は、同じ番号で [Windows 11 での確認手順](windows11-check.md) にまとめています。1 台の Windows 11 で、上から順に行うと準備が無駄になりません。
-
-| 順 | 確かめること | Issue |
-| --- | --- | --- |
-| 1 | 展開、起動、終了、復旧のショートカットとコマンド。通常版と開発プロファイルの切り替え | [#1](https://github.com/tstyr/Luardex/issues/1) · [#8](https://github.com/tstyr/Luardex/issues/8) |
-| 2 | 本体の強制終了、Explorer の再起動、サインアウト（取り消しを含む） | [#6](https://github.com/tstyr/Luardex/issues/6) |
-| 3 | 100・125・200% と、倍率の違う複数画面。Dock の作業領域の確保 | [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) · [#106](https://github.com/tstyr/Luardex/issues/106) |
-| 4 | ランチャー（全画面の表示と動き、検索、間隔と並び順、初めて開いたときのアイコン） | [#142](https://github.com/tstyr/Luardex/issues/142) · [#191](https://github.com/tstyr/Luardex/issues/191) · [#340](https://github.com/tstyr/Luardex/issues/340) · [#346](https://github.com/tstyr/Luardex/issues/346) · [#257](https://github.com/tstyr/Luardex/issues/257) · [#265](https://github.com/tstyr/Luardex/issues/265) · [#273](https://github.com/tstyr/Luardex/issues/273) · [#285](https://github.com/tstyr/Luardex/issues/285) · [#300](https://github.com/tstyr/Luardex/issues/300) |
-| 5 | 設定、トップバー、パネル（明暗、書体、常駐アプリ、キーボード操作、読み上げ） | [#107](https://github.com/tstyr/Luardex/issues/107) · [#149](https://github.com/tstyr/Luardex/issues/149) · [#187](https://github.com/tstyr/Luardex/issues/187) · [#341](https://github.com/tstyr/Luardex/issues/341) · [#307](https://github.com/tstyr/Luardex/issues/307) · [#314](https://github.com/tstyr/Luardex/issues/314) · [#269](https://github.com/tstyr/Luardex/issues/269) |
-| 6 | 音量、出力、Wi-Fi、Bluetooth の実際の機器 | [#278](https://github.com/tstyr/Luardex/issues/278) · [#281](https://github.com/tstyr/Luardex/issues/281) · [#295](https://github.com/tstyr/Luardex/issues/295) · [#311](https://github.com/tstyr/Luardex/issues/311) |
-| 7 | 実際のゲーム、スリープからの復帰、実際の通知 | [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) |
-| 8 | プラグインのパネル、ウィジェット、検索の候補 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#271](https://github.com/tstyr/Luardex/issues/271) |
-| 9 | 待機時の PWS と CPU、カプセルのフレーム間隔。サインイン直後の起動の時間（診断ログの `Input answered`） | [#2](https://github.com/tstyr/Luardex/issues/2) |
-
-この表にない項目、合否の基準、証跡と復旧の手順は、[実機検証の指示書](testing/CODEX_REAL_HARDWARE_VALIDATION.md) に項目ごとにまとめています。
-
-結果には、Windows のビルド番号、表示倍率、リフレッシュ レート、画面の数、使った版（配布 ZIP かコミット）を添えます。 [結果の用紙](windows11-check.md#結果の用紙) · [実機検証の例](alpha4-validation.md)
-
-## ベータまでに直すもの
-
-| 内容 | 理由 | Issue |
-| --- | --- | --- |
-| 通知の遅れ | ポータブル版で 15 秒以上遅れることがあり、alpha.7 で読む間隔と読み方を見直した（[7b10eca](https://github.com/tstyr/Luardex/commit/7b10eca)）。残りは、Windows 11 の実機で遅れが縮んだかを確かめること | [#156](https://github.com/tstyr/Luardex/issues/156) |
-| 更新とインストーラー | 仕組みはあるが、本番の署名鍵がなく、公開していない | [#253](https://github.com/tstyr/Luardex/issues/253) |
-| 公開ライセンスの決定 | 決まるまで、再配布と改変版の配布を許可できない。権利者全員の同意が要る | [PR 294](https://github.com/tstyr/Luardex/pull/294) |
-
-## その後の候補
-
-着手する前に Issue を作り、範囲と完了条件を書きます。
-
-- **英語の画面表示** — 今は日本語だけです。文字列をまとめる仕組みから必要です。
-- **背景の本物のぼかし** — 今は壁紙の色、透過、縁、影の合成です。待機時の負荷を増やさない方法が条件です。
-- **複数画面** — トップバーと Dock を画面ごとに出すかを選べるようにする。
-- **壁紙を切り替えるときのクロスフェード**
-- **プラグインの公開の一覧を使えるようにする** — ギャラリーは実装済みですが、公開先と本番の鍵がないので製品では出ません（[#400](https://github.com/tstyr/Luardex/issues/400)、[#404](https://github.com/tstyr/Luardex/issues/404)）。GitHub Pages の有効化と鍵の作成は所有者が行います。公開の前に、次を足します。
-  - 公開済みの版の SHA-256 と URL が変わったら、一覧の検査で止める
-  - 公開のジョブで、できた署名を確かめる
-  - `Build-Registry.ps1` で、パッケージの中の名前と一覧の名前を照合する
-  - `package_tool manifest` で `revokedKeyIds` を書けるようにする
-  - リリースの公開の手順で、`VERSION.json` のコミットを確かめる
-- **画面が閉じたあとに残る UI Automation の部品を減らす** — 人が操作する速さでは増えなかったため、後回しにしています。試した方法と理由は [UI Automation での検証](ui-automation.md#切り離しを入れていない理由) にあります（[#394](https://github.com/tstyr/Luardex/issues/394)）。
-
-終えたものは [変更履歴](../CHANGELOG.md)、要求ごとの実装と確認の状況は [要求・検証台帳](requirements.md) にあります。
+整理前の出荷チェックリスト、9段階の確認項目と候補一覧は [旧バックログ（調査時の main）](https://github.com/tstyr/Luardex/blob/3fb513dab8046872c532c9f95c2a76a8f3ed425e/docs/backlog.md) にあります。
