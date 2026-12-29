@@ -138,8 +138,6 @@ void serve(HANDLE ready) {
     host.choice = make(L"BUTTON", L"選択肢", choiceId, {10, 50, 100, 80}, BS_OWNERDRAW);
     host.hidden = make(L"BUTTON", L"範囲外", hiddenId, {10, 400, 100, 430}, BS_OWNERDRAW);
     host.plain = make(L"BUTTON", L"ボタン", plainId, {10, 90, 100, 120}, BS_OWNERDRAW);
-    host.notice = make(L"BUTTON", L"通知をすべて表示", noticeId, {10, 180, 150, 210}, BS_OWNERDRAW | WS_TABSTOP);
-    SetWindowSubclass(host.notice, noticeProc, 1, 0);
     host.pane = make(hostClass, L"一覧", listId, {110, 10, 190, 110}, 0);
     for (const auto control : {host.toggle, host.choice, host.hidden, host.plain}) SetWindowSubclass(control, controlProc, 1, 0);
     host.slider = CreateWindowExW(0, TRACKBAR_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP, 0, 60, 80, 30, host.pane,
@@ -158,6 +156,10 @@ void serve(HANDLE ready) {
     host.edit = CreateWindowExW(0, L"EDIT", L"入力済み", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
         10, 10, 150, 28, host.editHost, nullptr, type.hInstance, nullptr);
     SetWindowSubclass(host.edit, editProc, 1, 0);
+    host.notice = CreateWindowExW(0, L"BUTTON", L"通知をすべて表示",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 10, 42, 150, 28, host.editHost,
+        reinterpret_cast<HMENU>(static_cast<INT_PTR>(noticeId)), type.hInstance, nullptr);
+    SetWindowSubclass(host.notice, noticeProc, 1, 0);
     ShowWindow(host.window, SW_SHOWNOACTIVATE);
     SetEvent(ready);
     MSG msg{};
