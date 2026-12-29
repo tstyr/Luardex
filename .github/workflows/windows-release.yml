@@ -93,6 +93,31 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The hardware checks use the compiled official samples with the portable build from this job.
+      - name: Collect the official plugin samples
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = Select-String -LiteralPath samples/plugins/CMakeLists.txt -Pattern '^luardex_sample\(([a-z0-9-]+) ' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value }
+          if (!$names) { throw 'No official samples are listed.' }
+          foreach ($name in $names) {
+            $source = Join-Path work/ninja/samples "$name/Release"
+            $manifest = Get-Content -LiteralPath (Join-Path $source plugin.json) -Raw | ConvertFrom-Json
+            $target = Join-Path work/plugin-samples $name
+            $null = New-Item -ItemType Directory -Path $target
+            Copy-Item -LiteralPath (Join-Path $source plugin.json), (Join-Path $source $manifest.entry) -Destination $target
+          }
+
+      - name: Keep the official samples for hardware checks
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plugin-samples-x64-${{ github.sha }}
+          path: work/plugin-samples
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Package the portable archive
         shell: pwsh
         run: ./packaging/Build-Portable.ps1 -Output work/portable/Luardex-win-x64.zip
