@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "services/layout_profile.h"
 
 namespace dx {
 // Explorer and Notepad. Used for first run, reset and files without a pins key; a saved [] stays empty.
@@ -23,10 +24,12 @@ struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
     bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{}, widgetTransparent{};
     bool systemTheme{};
+    bool englishInterface{};
     // Reserve work area for the expanded Dock and release the hidden taskbar's. Off keeps the Dock overlaid.
     bool dockWorkArea{}, dockIndicator{true};
     int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
+    std::wstring shellDisplay; // Device interface path, empty for the primary display.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     // The arrival of a notification: without its text, and not at all for these apps (quietEntry()). Only for what
     // Luardex itself shows; Windows has settings of its own for its banners.
@@ -36,6 +39,8 @@ struct Config {
     bool showAdditionalClocks{true}, showTrayApps{true};
     bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
     bool widgetPause{true}; // Do not draw the widgets of plugins that a maximized or full-screen window hides.
+    int layoutMode{};
+    std::array<std::wstring,3> layoutApps; // Exact executable names, work, game, and simple respectively.
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
     bool launcherList{},launcherRecent{true},launcherMotion{true},launcherSmooth{true};
@@ -78,6 +83,8 @@ struct Config {
     bool exportTo(const fs::path& path,bool backup=true) const;
     // userFile: a file picked by the user must contain at least one setting that can be used.
     static bool importFrom(const fs::path& path, Config& config, bool userFile=false);
+    bool exportLayout(const fs::path& path) const;
+    static std::optional<int> importLayout(const fs::path& path);
     // For safe mode, where load() does not read the file. stored() is the file, else its .bak.
     static Config stored(const fs::path& path);
     // exportTo(), but an unreadable file is first set aside as load() does, so that it does not become the .bak.

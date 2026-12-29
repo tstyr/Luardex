@@ -133,10 +133,10 @@ bool App::updateSettingToggle(int id,int was) {
         if(!SetPropW(control,L"DesktopExtension.SettingOn",reinterpret_cast<HANDLE>(1)))return false;
     }else RemovePropW(control,L"DesktopExtension.SettingOn");
     auto label=windowText(control);
-    std::wstring_view suffix=was?L" オン":L" オフ";
+    const auto suffix=uiText(was?L" オン":L" オフ");
     if(label.ends_with(suffix)){
         label.resize(label.size()-suffix.size());
-        label+=enabled?L" オン":L" オフ";
+        label+=uiText(enabled?L" オン":L" オフ");
         SetWindowTextW(control,label.c_str());
     }
     slideSettingToggle(id,was,true);
@@ -177,8 +177,57 @@ void App::animateToggle() {
 
 bool App::handleGeneralSettings(int id,SettingsChange& change) {
     switch(id){
+    case languageChoiceSetting:
+        openSettingChoices(id,{{L"日本語",0},{L"English",1}},cfg.englishInterface?1:0);
+        return true;
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
+    case firstRunKeepTaskbarSetting:case firstRunHideTaskbarSetting:
+        if(!firstRunSetup||safe||(id==firstRunHideTaskbarSetting&&noTaskbar))return true;
+        firstRunSetup=false;
+        cfg.hideTaskbar=id==firstRunHideTaskbarSetting;
+        if(cfg.hideTaskbar)taskbar(true);
+        change.changed=true;
+        break;
+    case layoutFirstSetting:{
+        std::vector<SettingOption> options;
+        for(const auto name:layoutNames)options.push_back({std::wstring(name),static_cast<int>(options.size())});
+        openSettingChoices(id,std::move(options),cfg.layoutMode);
+        return true;
+    }
+    case layoutExportSetting:{
+        const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0",true);
+        if(!path.empty()&&!cfg.exportLayout(path))
+            MessageBoxW(tool,L"プロファイルを書き出せませんでした。",L"レイアウト",MB_OK|MB_ICONWARNING);
+        return true;
+    }
+    case layoutImportSetting:{
+        const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0");
+        if(path.empty())return true;
+        const auto mode=Config::importLayout(path);
+        if(!mode){MessageBoxW(tool,L"プロファイルを読み込めませんでした。",L"レイアウト",MB_OK|MB_ICONWARNING);return true;}
+        cfg.layoutMode=*mode;
+        change.changed=true;
+        break;
+    }
+    case layoutRuleApply:case layoutRuleApply+1:case layoutRuleApply+2:{
+        const auto index=id-layoutRuleApply;
+        const auto edit=GetDlgItem(settingsBody.window,setting+layoutRuleFirst+index);
+        if(!edit)return true;
+        auto name=windowText(edit);
+        const auto from=name.find_first_not_of(L" \t");
+        name=from==std::wstring::npos?std::wstring{}:name.substr(from,name.find_last_not_of(L" \t")-from+1);
+        if(!name.empty()&&(name.size()<5||name.find_first_of(L"\\/:*?\"<>|")!=std::wstring::npos||
+            !equal(name.substr(name.size()-4),L".exe"))){
+            MessageBoxW(tool,L"game.exe のように、実行ファイルの名前を入力してください。",L"アプリ別レイアウト",MB_OK|MB_ICONWARNING);
+            SetFocus(edit);
+            return true;
+        }
+        for(auto& existing:cfg.layoutApps)if(equal(existing,name))existing.clear();
+        cfg.layoutApps[index]=std::move(name);
+        change.changed=true;
+        break;
+    }
     case 3:{
         auto path=selectFile(tool,L"Luardex 設定\0*.json\0",true);
         if(!path.empty()&&!cfg.exportTo(path,false))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
@@ -192,6 +241,9 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(!Config::importFrom(path,next,true)){
                 MessageBoxW(tool,L"設定ファイルを読み込めませんでした。",L"設定",MB_OK|MB_ICONWARNING);return true;
             }
+            if(MessageBoxW(tool,L"現在の機能設定と外観を、選んだファイルの内容で置き換えます。"
+                L"現在の設定を別に保存するには、先にエクスポートしてください。",L"設定をインポート",
+                MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK)return true;
             next.logIgnored();
         }else if(MessageBoxW(tool,L"機能設定と外観を初期化します。壁紙の原本は保持されます。",L"初期化",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return true;
         // Stopping persistence deletes the saved history: confirm as toggle 46 does, otherwise keep saving.
@@ -212,6 +264,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             if(id==4)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
+        firstRunSetup=false;
         // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
         next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
@@ -319,7 +372,15 @@ void App::selectSettingChoice(int optionIndex) {
         return;
     }
     switch(id){
+    case layoutFirstSetting:cfg.layoutMode=value.value;break;
+    case languageChoiceSetting:
+        cfg.englishInterface=value.value==1;
+        SetWindowTextW(tool,uiText(L"Luardex 設定").c_str());
+        SetWindowTextW(bar,uiText(L"Luardex トップバー").c_str());
+        SetWindowTextW(dropdown,uiText(L"Luardex 詳細").c_str());
+        break;
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
+    case shellDisplaySetting:cfg.shellDisplay=std::move(value.data);break;
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;
     case launcherPositionSetting:cfg.launcherPosition=value.value;break;
@@ -344,6 +405,17 @@ void App::selectSettingChoice(int optionIndex) {
 
 bool App::handleBarSettings(int id,SettingsChange& change) {
     switch(id){
+    case shellDisplaySetting:{
+        const auto screens=shellDisplays();
+        std::vector<SettingOption> options;
+        int selected=-1;
+        for(const auto& [path,name]:screens){
+            if(path==cfg.shellDisplay)selected=static_cast<int>(options.size());
+            options.push_back({name,0,path});
+        }
+        openSettingChoices(id,std::move(options),selected);
+        return true;
+    }
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
         if(!toolList)return true;
@@ -573,7 +645,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
     sendPluginWeather(); // Also when the weather was just turned off.
     // display() also rebuilds the tool window and reserves the work area.
-    if(id==47||id==52||change.effects.display){display();layoutSettings();}
+    if(id==47||id==52||id==shellDisplaySetting||change.effects.display){display();layoutSettings();sendPluginDisplay();}
     else{
         if(change.effects.reserve)reserve();
         if(change.rebuild)buildTool();

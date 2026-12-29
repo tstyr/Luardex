@@ -124,6 +124,8 @@ Config interpret(const JsonObject& json) {
     flag(L"glass", c.glass);
     flag(L"light", c.light);
     flag(L"systemTheme", c.systemTheme);
+    c.shellDisplay=shortText(json,L"shellDisplay",512);
+    flag(L"englishInterface", c.englishInterface);
     flag(L"wallAccent", c.wallAccent);
     flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
@@ -138,6 +140,9 @@ Config interpret(const JsonObject& json) {
     flag(L"statsWidget", c.statsWidget);
     flag(L"weatherWidget", c.weatherWidget);
     flag(L"widgetTransparent", c.widgetTransparent);
+    number(L"layoutMode", c.layoutMode, 0, static_cast<int>(layoutNames.size()-1));
+    for(size_t i=0;i<c.layoutApps.size();++i)
+        c.layoutApps[i]=shortText(json,(L"layoutApp"+std::to_wstring(i)).c_str(),260);
     number(L"uiScale", c.uiScale, 80, 130);
     number(L"corner", c.corner, 16, 32);
     number(L"spacing", c.spacing, 6, 16);
@@ -226,6 +231,8 @@ std::string serialize(const Config& c) {
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
     flag(L"systemTheme", c.systemTheme);
+    text(L"shellDisplay",c.shellDisplay);
+    flag(L"englishInterface", c.englishInterface);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar); flag(L"clockWidget", c.clockWidget);
     flag(L"statsWidget", c.statsWidget); flag(L"weatherWidget", c.weatherWidget);
@@ -244,6 +251,8 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"quietNotices", strings(c.quietNotices));
     flag(L"showAdditionalClocks", c.showAdditionalClocks); flag(L"showTrayApps", c.showTrayApps);
     flag(L"widgetSaver", c.widgetSaver); flag(L"widgetPause", c.widgetPause);
+    json.SetNamedValue(L"layoutMode",JsonValue::CreateNumberValue(c.layoutMode));
+    for(size_t i=0;i<c.layoutApps.size();++i)text((L"layoutApp"+std::to_wstring(i)).c_str(),c.layoutApps[i]);
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video); text(L"image", c.image); text(L"city", c.city);
     json.SetNamedValue(L"gallery", strings(c.gallery));
@@ -297,6 +306,27 @@ std::vector<std::wstring> defaultPins() {
     if (!GetWindowsDirectoryW(windows, MAX_PATH)) return {};
     return {(fs::path(windows) / L"explorer.exe").wstring(), (fs::path(windows) / L"system32" / L"notepad.exe").wstring()};
 }
+bool Config::exportLayout(const fs::path& path) const {
+    JsonObject json;
+    json.SetNamedValue(L"layoutVersion",JsonValue::CreateNumberValue(1));
+    json.SetNamedValue(L"mode",JsonValue::CreateNumberValue(layoutMode));
+    return atomicWrite(path,to_string(json.Stringify()),false);
+}
+
+std::optional<int> Config::importLayout(const fs::path& path) try {
+    std::ifstream file(path,std::ios::binary);
+    char bytes[1024];
+    file.read(bytes,sizeof(bytes));
+    if(!file.eof()||file.bad()||!file.gcount())return std::nullopt;
+    std::string_view data(bytes,static_cast<size_t>(file.gcount()));
+    if(data.starts_with("\xEF\xBB\xBF"))data.remove_prefix(3);
+    const auto json=JsonObject::Parse(to_hstring(data));
+    if(json.GetNamedNumber(L"layoutVersion")!=1)return std::nullopt;
+    const auto mode=json.GetNamedNumber(L"mode");
+    for(int i=0;i<static_cast<int>(layoutNames.size());++i)if(mode==i)return i;
+    return std::nullopt;
+} catch(const hresult_error&) { return std::nullopt; }
+
 namespace {
 // held: the file is there, but another program keeps it from being read. It says nothing about the content.
 enum class Loaded { yes, held, unusable };

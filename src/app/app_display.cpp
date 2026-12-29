@@ -1,5 +1,7 @@
 #include "app/app.h"
 #include "app/display_area.h"
+#include "app/panels/plugin_widgets.h"
+#include <shellscalingapi.h>
 
 namespace dx {
 ui::Material App::materialFor(bool soft,bool media,float density) const {
@@ -100,12 +102,49 @@ void App::material() {
     if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
 }
 
+std::vector<std::pair<std::wstring,std::wstring>> App::shellDisplays() const {
+    using Choices=std::vector<std::pair<std::wstring,std::wstring>>;
+    Choices screens{{L"",L"メイン ディスプレイ"}};
+    EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR handle,HDC,LPRECT,LPARAM value)->BOOL{
+        auto& displays=*reinterpret_cast<Choices*>(value);
+        MONITORINFOEXW info{};info.cbSize=sizeof(info);
+        if(!GetMonitorInfoW(handle,&info)||(info.dwFlags&MONITORINFOF_PRIMARY))return TRUE;
+        const auto path=displayDevicePath(handle);
+        if(path.empty())return TRUE;
+        DISPLAY_DEVICEW display{sizeof(display)};
+        std::wstring label=info.szDevice;
+        if(EnumDisplayDevicesW(info.szDevice,0,&display,0)&&*display.DeviceString)
+            label=std::wstring(display.DeviceString)+L" ("+label+L")";
+        displays.emplace_back(path,std::move(label));
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&screens));
+    return screens;
+}
+
 void App::display() {
+    if(readingDisplays)return;
+    readingDisplays=true;
+    struct Reading { bool& busy; ~Reading(){busy=false;} } reading{readingDisplays};
+    if(wallpaper)wallpaper->cancelFade();
     auto old=screen.rcMonitor;
-    monitor=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
+    const auto primary=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
+    struct Match { const std::wstring& path; HMONITOR monitor{}; } wanted{cfg.shellDisplay};
+    if(!cfg.shellDisplay.empty())EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR handle,HDC,LPRECT,LPARAM value)->BOOL{
+        auto& match=*reinterpret_cast<Match*>(value);
+        if(displayDevicePath(handle)!=match.path)return TRUE;
+        match.monitor=handle;
+        return FALSE;
+    },reinterpret_cast<LPARAM>(&wanted));
+    const auto previousMonitor=monitor;
+    monitor=wanted.monitor?wanted.monitor:primary;
     MONITORINFOEXW output{};output.cbSize=sizeof(output);
     DWORD refresh{};
-    if(GetMonitorInfoW(monitor,&output)&&(output.dwFlags&MONITORINFOF_PRIMARY)&&validWorkArea(output.rcMonitor,output.rcWork)){
+    const auto read=[&](HMONITOR handle){
+        return GetMonitorInfoW(handle,&output)&&validWorkArea(output.rcMonitor,output.rcWork);
+    };
+    bool ready=read(monitor);
+    if(!ready&&monitor!=primary){monitor=primary;ready=read(monitor);}
+    if(ready){
         screen={sizeof(screen),output.rcMonitor,output.rcWork,output.dwFlags};
         DEVMODEW mode{};mode.dmSize=sizeof(mode);
         if(EnumDisplaySettingsW(output.szDevice,ENUM_CURRENT_SETTINGS,&mode))refresh=mode.dmDisplayFrequency;
@@ -116,7 +155,13 @@ void App::display() {
         log(L"Primary monitor unavailable; using fallback display area");
     }
     if(refresh>=30)displayHz=refresh;
-    if(const auto found=GetDpiForWindow(bar))dpi=found;
+    if(previousMonitor&&previousMonitor!=monitor){
+        unreserve();
+        unreserveDock();
+    }
+    UINT across{},down{};
+    if(SUCCEEDED(GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&across,&down))&&across)dpi=across;
+    else if(const auto found=GetDpiForWindow(bar))dpi=found;
     const auto chosen=appearanceFace();
     const auto face=ui::installedFace(chosen);
     ui::useJapaneseFace(chosen);
@@ -180,7 +225,7 @@ void App::settleDesktop() {
 }
 
 void App::reserve() {
-    if (!reservedWindow||!cfg.reserveTop||safe) { unreserve(); return; }
+    if (!reservedWindow||!cfg.reserveTop||safe||layoutProfile(activeLayout).hideBar) { unreserve(); return; }
     APPBARDATA data{sizeof(data),reservedWindow,appbarMessage,ABE_TOP};
     if (!registered) registered=SHAppBarMessage(ABM_NEW,&data)!=0;
     if (!registered) return;

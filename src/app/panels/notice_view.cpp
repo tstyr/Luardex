@@ -2,6 +2,23 @@
 #include <map>
 
 namespace dx {
+std::vector<int> noticeStackOffsets(const std::vector<NoticeCell>& before,const std::vector<NoticeCell>& next,
+    const NoticeCell& toggled,int beforeScroll,int scroll,int step) {
+    std::map<std::wstring_view,int> old;
+    for(const auto& cell:before)old.emplace(cell.key,cell.top-beforeScroll);
+    std::vector<int> offsets;
+    offsets.reserve(next.size());
+    int depth=0;
+    for(const auto& cell:next){
+        const int target=cell.top-scroll;
+        if(const auto found=old.find(cell.key);found!=old.end())offsets.push_back(found->second-target);
+        else if(cell.group==toggled.group){
+            const int source=toggled.top-beforeScroll+step*std::min(depth++,3);
+            offsets.push_back(std::min(0,source-target));
+        }else offsets.push_back(0);
+    }
+    return offsets;
+}
 NoticeMode noticeMode(const ServiceSnapshot& snapshot) {
     return !snapshot.notificationEnabled?NoticeMode::off:snapshot.access!=1?NoticeMode::blocked:NoticeMode::list;
 }

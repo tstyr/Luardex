@@ -174,7 +174,7 @@ void App::syncDeskWidgets() {
     }
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
-    const bool none=safe||exercise||!reviewAssets.empty()||!plugins;
+    const bool none=safe||exercise||!reviewAssets.empty()||!plugins||layoutProfile(activeLayout).hideWidgets;
     if(none||full||widgetToolbar)closeWidgetField();
     if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<std::unique_ptr<DeskWidget>> next;

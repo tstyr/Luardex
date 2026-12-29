@@ -46,6 +46,15 @@ void checkCells() {
     require(open[2].lines == 2, "a long text must stop at two lines");
     require(cellsOf({chat3, mail}, {dx::noticeGroup(chat3)})[0].kind == Kind::card, "a single notice needs no head");
 
+    const auto opening=dx::noticeStackOffsets(closed,open,closed.front(),0,0,4);
+    require(opening.size()==open.size() && opening[0]==0 &&
+        open[1].top+opening[1]==4 && open[2].top+opening[2]==8 &&
+        open[3].top+opening[3]==closed[1].top,
+        "the revealed cards should start under the stack and push its neighbor down");
+    const auto closing=dx::noticeStackOffsets(open,closed,open.front(),10,0,4);
+    require(closing.size()==closed.size() && closing[0]==-10 && closed[1].top+closing[1]==open[3].top-10,
+        "a closing stack should account for the previous scroll and lift the next card");
+
     require(dx::noticeGroup({1, 1, L"A"}) != dx::noticeGroup({1, 1, L"B"}), "apps without an ID are told apart by name");
     require(dx::noticeGroup({1, 1, L"A", L"", L"", L"x"}) == dx::noticeGroup({1, 1, L"B", L"", L"", L"x"}), "an ID goes before the name");
 }
