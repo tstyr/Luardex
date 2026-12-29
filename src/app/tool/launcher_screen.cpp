@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "app/accessibility.h"
 #include "app/tool/launcher_initials.h"
+#include "app/tool/launcher_tiles.h"
 
 // The launcher that covers the screen (Config::launcherStyle 0). It shares the window, the search and the
 // items with the launcher in a window (app_grid.cpp); here are its layout, its drawing and its movement.
@@ -121,7 +122,7 @@ void App::positionScreen() {
     SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
         std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
-    while(gridButtons.size()<std::min<size_t>(gridPages.perPage(),gridMaxItems)){
+    while(gridButtons.size()<std::min<size_t>(gridPages.last(0),gridMaxItems)){
         const auto item=first+gridButtons.size();
         // Start with the accessible name already in place. Binding the new page can then keep these
         // controls hidden until the batch that shows them, without toggling WM_SETREDRAW for each caption.
@@ -158,26 +159,19 @@ void App::showGridPage(int sheet) {
     const auto focus=slotOf(GetFocus());
     if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
     visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
-    auto batch=BeginDeferWindowPos(static_cast<int>(gridButtons.size()));
-    for(size_t slot=0;slot<gridButtons.size();++slot){
+    for(size_t slot=0;slot<visible;++slot){
         const auto tile=gridButtons[slot];
-        const bool show=slot<visible;
-        if(show){
-            launcherFades.erase(tile);
-            if(windowText(tile)!=visibleGrid[slot].name){
-                // A button paints itself as soon as its text changes: every tile of the page, one after another.
-                // All of them are painted together below.
-                SendMessageW(tile,WM_SETREDRAW,FALSE,0);
-                SetWindowTextW(tile,visibleGrid[slot].name.c_str());
-                SendMessageW(tile,WM_SETREDRAW,TRUE,0);
-            }
-        }else if(!(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE))continue;
-        const auto bounds=show?gridPages.bounds(gridFirst+slot):RECT{0,0,1,1};
-        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOREDRAW|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
-        if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
-        else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
+        launcherFades.erase(tile);
+        if(windowText(tile)!=visibleGrid[slot].name){
+            // A button paints itself as soon as its text changes. Paint the page together below.
+            SendMessageW(tile,WM_SETREDRAW,FALSE,0);
+            SetWindowTextW(tile,visibleGrid[slot].name.c_str());
+            SendMessageW(tile,WM_SETREDRAW,TRUE,0);
+        }
     }
-    if(batch)EndDeferWindowPos(batch);
+    if(!launcher::positionTiles(gridButtons,visible,nullptr,
+        [&](size_t slot){return gridPages.bounds(gridFirst+slot);}))
+        log(L"Launcher page placement failed");
     // The focus stays on a tile that can be seen, or goes back to the field.
     if(focus<gridButtons.size()&&focus>=visible){
         // A button paints itself as soon as it gets the focus, here before the rest of its page.

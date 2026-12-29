@@ -14,13 +14,14 @@ void require(bool value,const char* rule) {
 int main() {
     for(const int dpi:{96,120,144,192}){
         for(const int width:{1280,1920,2560,3840}){
-            for(const auto count:{0u,100u,500u,1000u}){
+            for(const auto count:{0u,1u,5u,100u,500u,1000u}){
                 const auto layout=dx::launcher::measure(width/2,400,dx::dip(104,dpi),dx::dip(96,dpi),count,false);
                 require(layout.columns>=1&&layout.columns<=12,"column count is bounded");
                 require(layout.offset(-1)==0&&layout.offset(INT_MAX)==layout.maximum(),"scroll stays within the content");
                 require(layout.last(layout.maximum())==count,"the end reaches the final row");
                 const auto first=layout.first(layout.maximum());
                 require(first<=count&&layout.last(layout.maximum())-first<=layout.poolSize(),"partial rows fit the native pool");
+                require(layout.poolSize()<=count,"no new controls for empty slots");
                 if(count){
                     const auto bounds=layout.bounds(count-1,layout.reveal(count-1,0));
                     require(bounds.top>=0&&bounds.bottom<=layout.height,"keyboard reveal keeps the last row visible");

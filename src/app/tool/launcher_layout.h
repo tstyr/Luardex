@@ -128,7 +128,7 @@ struct Layout {
             // The regular pool already covers regular rows on either side of this section.
             pool += std::min(section.count, static_cast<size_t>(height / heightIn(section) + 2) * columnsIn(section));
         }
-        return pool;
+        return std::min(pool, count);
     }
 
     // The section that holds an item.
@@ -252,6 +252,6 @@ struct ScrollMotion {
 inline Layout measure(int width, int height, int targetWidth, int rowHeight, size_t count, bool list) {
     width = std::max(1, width);
     return {width, std::max(1, height), list ? 1 : std::clamp(width / std::max(1, targetWidth), 1, 12),
-        std::max(1, rowHeight), count};
+        std::max(1, rowHeight), count, {}};
 }
 }
