@@ -70,7 +70,13 @@ bool atomicWrite(const fs::path& path, const std::string& bytes, bool backup) {
     CloseHandle(file);
     fs::path old = path; old += L".bak";
     if (ok && backup && GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        ok = ReplaceFileW(path.c_str(), temp.c_str(), old.c_str(), 0, nullptr, nullptr) != FALSE;
+        const auto replace = [&](DWORD flags) {
+            return ReplaceFileW(path.c_str(), temp.c_str(), old.c_str(), flags, nullptr, nullptr) != FALSE;
+        };
+        ok = replace(0);
+        // ReFS refuses to carry over the attributes and access rights of the old file, and Windows reports that as
+        // access denied (#533). A file that may really not be written is refused the second time as well.
+        if (!ok && GetLastError() == ERROR_ACCESS_DENIED) ok = replace(REPLACEFILE_IGNORE_MERGE_ERRORS);
         // A partial failure can leave the original under the backup name and nothing at path.
         if (!ok && GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() == ERROR_FILE_NOT_FOUND) {
             ok = MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_WRITE_THROUGH) != FALSE;

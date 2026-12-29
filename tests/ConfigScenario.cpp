@@ -489,15 +489,48 @@ BOOL WINAPI partialReplace(LPCWSTR replaced, LPCWSTR replacement, LPCWSTR backup
     return FALSE;
 }
 
-bool writeWithPartialFailure(const dx::fs::path& path, const std::string& bytes) {
+// As on ReFS, which takes the new file only without the attributes of the old one.
+std::vector<DWORD> replaceFlags;
+void* realReplace{};
+BOOL WINAPI mergeRefused(LPCWSTR replaced, LPCWSTR replacement, LPCWSTR backup, DWORD flags, LPVOID a, LPVOID b) {
+    replaceFlags.push_back(flags);
+    if (flags & REPLACEFILE_IGNORE_MERGE_ERRORS)
+        return reinterpret_cast<decltype(&ReplaceFileW)>(realReplace)(replaced, replacement, backup, flags, a, b);
+    SetLastError(ERROR_ACCESS_DENIED);
+    return FALSE;
+}
+
+bool writeThrough(decltype(&ReplaceFileW) replacement, const dx::fs::path& path, const std::string& bytes) {
     DWORD protect{};
     require(VirtualProtect(&__imp_ReplaceFileW, sizeof(void*), PAGE_READWRITE, &protect), "could not patch ReplaceFileW");
     void* const original = __imp_ReplaceFileW;
-    __imp_ReplaceFileW = reinterpret_cast<void*>(&partialReplace);
+    __imp_ReplaceFileW = reinterpret_cast<void*>(replacement);
+    realReplace = original;
     const bool result = dx::atomicWrite(path, bytes, true);
     __imp_ReplaceFileW = original;
     VirtualProtect(&__imp_ReplaceFileW, sizeof(void*), protect, &protect);
     return result;
+}
+
+bool writeWithPartialFailure(const dx::fs::path& path, const std::string& bytes) {
+    return writeThrough(&partialReplace, path, bytes);
+}
+
+void checkRefusedMerge(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto target = directory / "settings.json";
+    const auto backup = directory / "settings.json.bak";
+    writeFixture(target, "old");
+    require(writeThrough(&mergeRefused, target, "new"), "refused merge: the new data was not saved");
+    require(replaceFlags == std::vector<DWORD>{0, REPLACEFILE_IGNORE_MERGE_ERRORS}, "refused merge: wrong attempts");
+    require(readFixture(target) == "new" && readFixture(backup) == "old", "refused merge: wrong contents");
+
+    // A file that may not be written stays as it is, with either attempt.
+    require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_READONLY), "could not protect the file");
+    const bool saved = dx::atomicWrite(target, "newer", true);
+    SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
+    require(!saved && readFixture(target) == "new", "a protected file was replaced or reported as saved");
+    require(filesContaining(directory, L".tmp-").empty(), "refused merge: a temporary file was left behind");
 }
 
 void checkPartialReplace(const dx::fs::path& directory) {
@@ -1088,6 +1121,7 @@ void checkLauncherUsage(const dx::fs::path& directory) {
 void checkWriteLoss(const dx::fs::path& directory) {
     dx::fs::remove_all(directory); // Leftovers from an earlier run would satisfy the checks.
     checkPartialReplace(directory / "replace");
+    checkRefusedMerge(directory / "refused-merge");
     checkMissingSettings(directory / "settings");
     checkHeldSettings(directory / "held");
     checkHistory(directory / "history");
