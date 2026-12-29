@@ -179,6 +179,45 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
     switch(id){
     case 1:showTool(Tool::search);return true;
     case 2:showTool(Tool::apps);return true;
+    case layoutFirstSetting:{
+        std::vector<SettingOption> options;
+        for(const auto name:layoutNames)options.push_back({std::wstring(name),static_cast<int>(options.size())});
+        openSettingChoices(id,std::move(options),cfg.layoutMode);
+        return true;
+    }
+    case layoutExportSetting:{
+        const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0",true);
+        if(!path.empty()&&!cfg.exportLayout(path))
+            MessageBoxW(tool,L"プロファイルを書き出せませんでした。",L"レイアウト",MB_OK|MB_ICONWARNING);
+        return true;
+    }
+    case layoutImportSetting:{
+        const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0");
+        if(path.empty())return true;
+        const auto mode=Config::importLayout(path);
+        if(!mode){MessageBoxW(tool,L"プロファイルを読み込めませんでした。",L"レイアウト",MB_OK|MB_ICONWARNING);return true;}
+        cfg.layoutMode=*mode;
+        change.changed=true;
+        break;
+    }
+    case layoutRuleApply:case layoutRuleApply+1:case layoutRuleApply+2:{
+        const auto index=id-layoutRuleApply;
+        const auto edit=GetDlgItem(settingsBody.window,setting+layoutRuleFirst+index);
+        if(!edit)return true;
+        auto name=windowText(edit);
+        const auto from=name.find_first_not_of(L" \t");
+        name=from==std::wstring::npos?std::wstring{}:name.substr(from,name.find_last_not_of(L" \t")-from+1);
+        if(!name.empty()&&(name.size()<5||name.find_first_of(L"\\/:*?\"<>|")!=std::wstring::npos||
+            !equal(name.substr(name.size()-4),L".exe"))){
+            MessageBoxW(tool,L"game.exe のように、実行ファイルの名前を入力してください。",L"アプリ別レイアウト",MB_OK|MB_ICONWARNING);
+            SetFocus(edit);
+            return true;
+        }
+        for(auto& existing:cfg.layoutApps)if(equal(existing,name))existing.clear();
+        cfg.layoutApps[index]=std::move(name);
+        change.changed=true;
+        break;
+    }
     case 3:{
         auto path=selectFile(tool,L"Luardex 設定\0*.json\0",true);
         if(!path.empty()&&!cfg.exportTo(path,false))MessageBoxW(tool,L"設定を書き出せませんでした。",L"設定",MB_OK|MB_ICONWARNING);
@@ -319,6 +358,7 @@ void App::selectSettingChoice(int optionIndex) {
         return;
     }
     switch(id){
+    case layoutFirstSetting:cfg.layoutMode=value.value;break;
     case appearanceScaleChoice:cfg.uiScale=value.value;break;
     case launcherDensitySetting:cfg.launcherDensity=value.value;break;
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;

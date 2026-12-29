@@ -248,7 +248,7 @@ int App::endDockDrag() {
 }
 void App::layoutDockIndicator() {
     if(!dockIndicator)return;
-    if(!cfg.dockIndicator||full||exiting||IsRectEmpty(&dockRect)){
+    if(!cfg.dockIndicator||full||layoutProfile(activeLayout).hideDock||exiting||IsRectEmpty(&dockRect)){
         if(IsWindowVisible(dockIndicator))ShowWindow(dockIndicator,SW_HIDE);
         dockIndicatorBounds={};
         return;
@@ -266,7 +266,8 @@ void App::refreshDockVisibility() {
     bool overlap=tracker.overlaps(dockRect,dynamicDockSpace());
     if(overlap!=dockUi.overlap)log(overlap?L"Dock overlap":L"Dock clear");
     dockUi.overlap=overlap;
-    dockPresence=dockState({full,cfg.dockAlways,dockUi.overlap,dockUi.forced,dockUi.menuOpen||(tool&&toolType==Tool::apps)});
+    const bool hidden=full||layoutProfile(activeLayout).hideDock;
+    dockPresence=dockState({hidden,dockAlways(),dockUi.overlap,dockUi.forced,dockUi.menuOpen||(tool&&toolType==Tool::apps)});
     const bool show=dockVisible(dockPresence);
     if(show!=dockUi.shown){
         dockUi.shown=show;
@@ -283,11 +284,11 @@ void App::refreshDockVisibility() {
             RedrawWindow(dock,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         } else hoverDock(-1);
         const double target=show?0.0:static_cast<double>(dockHiddenOffset());
-        if(dockMotionEnabled()&&!full)startDockMove(target);
+        if(dockMotionEnabled()&&!hidden)startDockMove(target);
         else{dockUi.to=target;finishDockMove();}
         log(show?L"Dock shown":L"Dock hidden");
     }
-    if(!full&&((dockUi.overlap&&!cfg.dockAlways)||panel!=Panel::closed))
+    if(!full&&((!hidden&&dockUi.overlap&&!dockAlways())||panel!=Panel::closed))
         SetTimer(bar,edgeTimer,dockUi.edgePace=dockEdgePace,nullptr);
     else {KillTimer(bar,edgeTimer);dockUi.edgePace=0;dockUi.edgeSince=0;dockUi.forced=false;}
     updateDockSpace();

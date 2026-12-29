@@ -335,6 +335,19 @@ void checkStoredValues(const dx::fs::path& directory) {
     require(dx::Config::importFrom(fixture, pins) && pins.pins.empty(), "removed pins came back");
     require(pins.exportTo(exported) && dx::Config::importFrom(exported, pins) && pins.pins.empty(),
         "removed pins came back after saving");
+
+    dx::Config layout;
+    layout.layoutMode=static_cast<int>(dx::LayoutMode::game);
+    layout.layoutApps[1]=L"example-game.exe";
+    require(layout.exportTo(exported) && dx::Config::importFrom(exported, current) &&
+        current.layoutMode==layout.layoutMode && current.layoutApps==layout.layoutApps,"layout settings did not round-trip");
+    require(layout.exportLayout(fixture) && dx::Config::importLayout(fixture)==layout.layoutMode,
+        "shared layout did not round-trip");
+    require(readFixture(fixture).find("example-game")==std::string::npos,"shared layout leaked an application rule");
+    for(const auto json:{R"({"layoutVersion":1,"mode":3.5})",R"({"layoutVersion":2,"mode":1})",R"({"schemaVersion":1})"}){
+        writeFixture(fixture,json);
+        require(!dx::Config::importLayout(fixture),"an incompatible profile was imported");
+    }
 }
 
 void checkSafeModeSave(const dx::fs::path& directory) {

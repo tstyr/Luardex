@@ -198,6 +198,20 @@ struct App::SettingsPageBuilder {
         group(L"ランチャー");
         command(L"アプリ・ファイル・設定",L"アプリ検索",1);
         command(L"インストール済みアプリ",L"アプリ一覧",2);
+        group(L"レイアウト");
+        choice(L"基本のプロファイル",layoutNames[app.cfg.layoutMode],layoutFirstSetting);
+        footnote(L"作業は Dock を自動で隠します。ゲームはバー、Dock、ウィジェットを隠し、動画と新着表示を止めます。"
+            L"シンプルは時計と操作ボタンを表示します。Ctrl + Alt + Shift + L で設定を開けます。");
+        command(L"プロファイルを共有",L"書き出す",layoutExportSetting);
+        command(L"共有されたプロファイル",L"読み込む",layoutImportSetting);
+        group(L"アプリ別のレイアウト");
+        footnote(L"前面のアプリに合わせて自動で切り替えます。例: game.exe。空欄のルールは使いません。");
+        for(size_t i=0;i<app.cfg.layoutApps.size();++i){
+            const auto id=layoutRuleFirst+static_cast<int>(i);
+            const auto box=edit(app.cfg.layoutApps[i],id);
+            if(box)SendMessageW(box,EM_SETLIMITTEXT,259,0);
+            add(Kind::field,{box,action(std::wstring(layoutNames[i+1])+L"に登録",layoutRuleApply+static_cast<int>(i))});
+        }
         group(L"設定ファイル");
         command(L"現在の設定を保存",L"エクスポート",3);
         command(L"保存済みの設定を読み込む",L"インポート",4);

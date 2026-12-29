@@ -214,6 +214,13 @@ inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
 class App {
 public:
     Config cfg;
+    LayoutMode activeLayout{};
+    HWND layoutForeground{};
+    DWORD layoutForegroundPid{};
+    bool layoutAppRead{};
+    std::wstring layoutForegroundExe;
+    bool dockAlways() const { return cfg.dockAlways&&!layoutProfile(activeLayout).autoDock; }
+    void updateLayoutProfile(HWND foreground);
     bool safe{},noTaskbar{},exercise{},showSettings{},inspection{},softMaterial{},notificationProbe{},traceCapsule{};
     // Set by the command line and the settings load, for the health check of an update.
     std::wstring healthToken;
@@ -232,7 +239,7 @@ private:
     RECT dockReserved{};
     RECT dockIndicatorBounds{};
     bool dockRegistered{},dockSpaceFailed{};
-    bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed; }
+    bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed&&!layoutProfile(activeLayout).hideDock; }
     void updateDockSpace();
     void applyDockSpace();
     void reserveDock();

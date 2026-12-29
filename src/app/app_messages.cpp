@@ -65,7 +65,7 @@ void App::serviceChanged(WPARAM reason) {
     const auto idleOrFresh=[](Panel value){return value==Panel::closed||value==Panel::fresh;};
     // Those that come behind a panel or a game are counted by the bell and not shown afterwards.
     std::optional<NoticeBanner> arrival;
-    if(!arrived.empty()&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications){
+    if(!arrived.empty()&&idleOrFresh(requestedPanel)&&idleOrFresh(panel)&&!full&&cfg.showNotifications&&!layoutProfile(activeLayout).quiet){
         const bool shown=panel==Panel::fresh&&requestedPanel==Panel::fresh;
         arrival=nextBanner(shown?std::optional(banner):std::nullopt,snapshot.notices,arrived,cfg.quietNotices);
     }
@@ -210,7 +210,7 @@ void App::timer(UINT_PTR id) {
             (tool&&toolType==Tool::apps)||
             pressingDockPreview();
         if(interacting)dockUi.insideAt=now;
-        if(atEdge&&dockUi.overlap&&!cfg.dockAlways&&!full){
+        if(atEdge&&dockUi.overlap&&!dockAlways()&&!full&&!layoutProfile(activeLayout).hideDock){
             // The pointer rests here since the last input, which the slower look may have missed.
             if(!dockUi.edgeSince)dockUi.edgeSince=now-std::min(inputRest(),dockEdgeHold);
             if(now-dockUi.edgeSince>=dockEdgeHold&&!dockUi.forced){dockUi.forced=true;dockUi.insideAt=now;refreshDockVisibility();}
@@ -862,6 +862,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(w==1)taskbar(false,true);
         else if(w==2)showTool(Tool::search);
         else if(w==3)taskbar(true);
+        else if(w==4)showTool(Tool::settings);
         return 0;
     case ui::WM_SURFACE_OBJECT:{
         const auto* query=ui::surfaceObjectQuery();

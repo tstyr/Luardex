@@ -107,8 +107,46 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     }
 }
 
+void App::updateLayoutProfile(HWND foreground) {
+    DWORD pid{};
+    if(foreground)GetWindowThreadProcessId(foreground,&pid);
+    // Opening Luardex settings to edit a rule must not deactivate that rule.
+    if(pid!=GetCurrentProcessId()&&(foreground!=layoutForeground||pid!=layoutForegroundPid)){
+        layoutForeground=foreground;
+        layoutForegroundPid=pid;
+        layoutForegroundExe.clear();
+        layoutAppRead=false;
+    }
+    auto next=static_cast<LayoutMode>(cfg.layoutMode);
+    const bool hasRules=std::any_of(cfg.layoutApps.begin(),cfg.layoutApps.end(),[](const auto& name){return !name.empty();});
+    if(layoutForeground&&hasRules){
+        if(!layoutAppRead){
+            layoutForegroundExe=filename(processPath(layoutForeground));
+            layoutAppRead=true;
+        }
+        if(!layoutForegroundExe.empty())
+            for(size_t i=0;i<cfg.layoutApps.size();++i)
+                if(equal(cfg.layoutApps[i],layoutForegroundExe)){next=static_cast<LayoutMode>(i+1);break;}
+    }
+    if(safe)next=LayoutMode::regular;
+    if(activeLayout==next)return;
+    activeLayout=next;
+    const auto mode=layoutProfile(next);
+    ShowWindow(bar,full||mode.hideBar?SW_HIDE:SW_SHOWNOACTIVATE);
+    if(mode.hideBar){hoverTray(nullptr);barSurface.hide();}
+    if(mode.hideBar||(mode.quiet&&panel==Panel::fresh))setPanel(Panel::closed);
+    measureBar();
+    if(!mode.hideBar&&!full)syncSurface(bar);
+    reserve();
+    refreshDockVisibility();
+    updateWidgets();
+    syncDeskWidgets();
+    updateSpectrumActivity();
+}
+
 void App::policy() {
     auto active=GetForegroundWindow();
+    updateLayoutProfile(active);
     const bool foregroundFull=tracker.fullscreen(active);
     const auto activeMonitor=MonitorFromWindow(active,MONITOR_DEFAULTTONULL);
     // Focus on another monitor leaves a full-screen window on the primary one as it was.
@@ -122,9 +160,9 @@ void App::policy() {
     const bool suppress=monitorFull||locked||screenOff||sleeping;
     if (full!=suppress) {
         full=suppress;
-        ShowWindow(bar,full?SW_HIDE:SW_SHOWNOACTIVATE);
+        ShowWindow(bar,full||layoutProfile(activeLayout).hideBar?SW_HIDE:SW_SHOWNOACTIVATE);
         if(full){hoverTray(nullptr);barSurface.hide();dockSurface.hide();setPanel(Panel::closed);}
-        else syncSurface(bar);
+        else if(!layoutProfile(activeLayout).hideBar)syncSurface(bar);
         if (full) closePreview();
         updateSpectrumActivity();
         refreshDockVisibility();
@@ -133,7 +171,7 @@ void App::policy() {
     if (!wallpaper||!wallpaper->loaded()) return;
     const bool game=foregroundFull&&knownGame(active,gameRule.empty()?cfg.game:gameRule,cfg.keepPlaying);
     const bool covered=monitorFull||(IsZoomed(active)&&MonitorFromWindow(active,MONITOR_DEFAULTTONULL)==monitor);
-    const bool pause=locked||screenOff||sleeping||game||(cfg.saver&&covered);
+    const bool pause=locked||screenOff||sleeping||game||layoutProfile(activeLayout).pauseVideo||(cfg.saver&&covered);
     const bool wasPaused=wallpaper->paused();
     wallpaper->updatePolicy(pause,ticks());
     if (wallpaper->paused()) KillTimer(bar,frameTimer);

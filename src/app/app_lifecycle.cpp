@@ -3,7 +3,8 @@
 
 namespace dx {
 void App::updateWidgets() {
-    WidgetState state{cfg.clockWidget,cfg.statsWidget,cfg.weatherWidget,cfg.widgetTransparent,cfg.widgetCorner,cfg.widgetOpacity,
+    const bool show=!layoutProfile(activeLayout).hideWidgets;
+    WidgetState state{show&&cfg.clockWidget,show&&cfg.statsWidget,show&&cfg.weatherWidget,cfg.widgetTransparent,cfg.widgetCorner,cfg.widgetOpacity,
         {},{}};
     if(state.weather)state.forecast=forecast.current.empty()?L"未取得":forecast.current;
     if(state.stats)state.currentStats=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
@@ -52,6 +53,8 @@ void App::init() {
     // Only beside a working recovery key, and not where the taskbar is left alone.
     else if(!safe&&!noTaskbar&&!RegisterHotKey(bar,3,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,VK_F11))log(L"Taskbar hide hotkey unavailable; use settings");
     if(!RegisterHotKey(bar,2,MOD_CONTROL|MOD_ALT|MOD_NOREPEAT,VK_SPACE))log(L"Launcher hotkey unavailable; use bar");
+    if(!RegisterHotKey(bar,4,MOD_CONTROL|MOD_ALT|MOD_SHIFT|MOD_NOREPEAT,'L'))
+        log(L"Settings hotkey unavailable; use --open settings");
     WTSRegisterSessionNotification(bar,NOTIFY_FOR_THIS_SESSION);
     displayNotice=RegisterPowerSettingNotification(bar,&GUID_SESSION_DISPLAY_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
     // The battery saver and the energy saver, for the widgets of plugins. Each notification tells its state at once.
@@ -126,7 +129,7 @@ void App::shutdown() {
     if(savingNotice)UnregisterPowerSettingNotification(savingNotice);
     if(energyNotice)UnregisterPowerSettingNotification(energyNotice);
     WTSUnRegisterSessionNotification(bar);
-    UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);UnregisterHotKey(bar,3);
+    UnregisterHotKey(bar,1);UnregisterHotKey(bar,2);UnregisterHotKey(bar,3);UnregisterHotKey(bar,4);
     // Destroying these waits without a limit, for the history write and for the graphics driver, so that is left
     // until the taskbar is back.
     auto retiring=std::move(services);

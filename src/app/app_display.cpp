@@ -180,7 +180,7 @@ void App::settleDesktop() {
 }
 
 void App::reserve() {
-    if (!reservedWindow||!cfg.reserveTop||safe) { unreserve(); return; }
+    if (!reservedWindow||!cfg.reserveTop||safe||layoutProfile(activeLayout).hideBar) { unreserve(); return; }
     APPBARDATA data{sizeof(data),reservedWindow,appbarMessage,ABE_TOP};
     if (!registered) registered=SHAppBarMessage(ABM_NEW,&data)!=0;
     if (!registered) return;
