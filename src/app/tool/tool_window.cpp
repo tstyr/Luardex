@@ -42,7 +42,7 @@ RECT App::toolPlacement(Tool type,const RECT& work) const {
     const bool settings=type==Tool::settings;
     if(settings){
         // Like the windowed launcher, settings must fit beneath the bar even when it reserves no work area.
-        const auto room=launcherRoom().value_or(work);
+        const auto room=settingsRoom(nullptr);
         const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
             [this](int value){return p(value);});
         const int x=room.left+(width(room)-size.width)/2,y=room.top+(height(room)-size.height)/2;
@@ -62,6 +62,32 @@ RECT App::toolPlacement(Tool type,const RECT& work) const {
         } // Otherwise it stays in the middle.
     }
     return {x,y,x+w,y+h};
+}
+
+RECT App::settingsRoom(HWND window) const {
+    if(window){
+        const auto display=MonitorFromWindow(window,MONITOR_DEFAULTTONEAREST);
+        MONITORINFO current{sizeof(current)};
+        if(display!=monitor&&GetMonitorInfoW(display,&current))return current.rcWork;
+    }
+    return launcherRoom().value_or(screen.rcWork);
+}
+
+void App::fitSettings() {
+    RECT bounds{};
+    if(!tool||toolType!=Tool::settings||toolClosing||IsIconic(tool)||!GetWindowRect(tool,&bounds))return;
+    const auto room=settingsRoom(tool);
+    const auto size=ui::settingsWindowSize({settingsSize.cx,settingsSize.cy},{width(room),height(room)},
+        [this](int value){return p(value);});
+    // Keep the position chosen by the user where it still fits after the display changes.
+    const auto x=std::clamp(bounds.left,room.left,std::max(room.left,room.right-size.width));
+    const auto y=std::clamp(bounds.top,room.top,std::max(room.top,room.bottom-size.height));
+    const RECT wanted{x,y,x+size.width,y+size.height};
+    if(!EqualRect(&bounds,&wanted)){
+        const auto remembered=settingsSize;
+        SetWindowPos(tool,nullptr,x,y,size.width,size.height,SWP_NOZORDER|SWP_NOACTIVATE);
+        settingsSize=remembered; // WM_SIZE lays the page out but this is not a user resize.
+    }
 }
 
 // Where the bar and the Dock are is known only after the display change. The Dock coming and going does not

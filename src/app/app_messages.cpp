@@ -640,8 +640,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_GETMINMAXINFO:
         if(hwnd==tool&&toolType==Tool::settings){
             auto limits=reinterpret_cast<MINMAXINFO*>(l);
-            limits->ptMinTrackSize={std::min(p(ui::settingsFrame::minWidth),width(screen.rcWork)),
-                std::min(p(ui::settingsFrame::minHeight),height(screen.rcWork))};
+            const auto room=settingsRoom(hwnd);
+            limits->ptMinTrackSize={std::min(p(ui::settingsFrame::minWidth),width(room)),
+                std::min(p(ui::settingsFrame::minHeight),height(room))};
             return 0;
         }
         break;
