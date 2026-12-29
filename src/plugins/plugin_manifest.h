@@ -28,10 +28,22 @@ struct PluginPermissionText { std::wstring name,detail; };
 PluginPermissionText describePluginPermission(std::wstring_view permission);
 
 // A desktop widget a manifest declares. The size is what it starts out with, in DIP.
+// Sizes and looks a widget offers for the user to pick from while arranging. A size is only a shortcut; a look is told
+// to the plugin, which draws the widget accordingly.
+struct PluginWidgetSize { std::wstring name; int width{},height{}; };
+struct PluginWidgetStyle { std::wstring id,name; };
+inline constexpr size_t pluginWidgetChoices=4; // Of each.
 struct PluginWidget {
     std::wstring id,name;
     int width{},height{};
     std::optional<PluginSettings> settings; // Values are kept for each placed widget.
+    std::vector<PluginWidgetSize> sizes{};
+    std::vector<PluginWidgetStyle> styles{};
+    // The look to draw: the one that was picked while it is still offered, otherwise the first. Empty without any.
+    std::wstring styled(std::wstring_view picked) const {
+        for(const auto& each:styles)if(each.id==picked)return each.id;
+        return styles.empty()?std::wstring{}:styles.front().id;
+    }
 };
 inline constexpr size_t pluginWidgetLimit=4; // For one plugin.
 inline constexpr int widgetMinWidth=120,widgetMaxWidth=480,widgetMinHeight=48,widgetMaxHeight=480;
@@ -84,7 +96,7 @@ struct PluginHostInfo {
 // This build of Luardex. A feature is listed only once the application really provides it.
 inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.8",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events",
     L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather",L"data-folder",
-    L"view-slider-value",L"view-row-height"}}; }
+    L"view-slider-value",L"view-row-height",L"widget-style"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host=luardexPluginHost());
 // The names "contributes" can hold in a plugin.json this build reads.

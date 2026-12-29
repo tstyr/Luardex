@@ -15,6 +15,7 @@ struct PluginWidgetPlacement {
     int x{}, y{}, width{}, height{};  // DIP, from the top left of that display's work area.
     bool visible{true};
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
+    std::wstring style{};             // The look that was picked of those it offers; empty is the first.
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.

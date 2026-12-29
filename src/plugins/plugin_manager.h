@@ -33,6 +33,7 @@ struct PluginWidgetRequest {
     std::wstring plugin,widget;
     std::vector<PluginValue> values; // Its settings, in the order the manifest declares them.
     std::optional<WidgetRoom> room;  // The space for its parts. A change asks the plugin to draw it again.
+    std::wstring style{};            // The look that was picked, as is.
     bool operator==(const PluginWidgetRequest&) const=default;
 };
 // A widget of a plugin while it is on screen.

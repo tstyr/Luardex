@@ -64,6 +64,7 @@ std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& 
             const std::wstring settings{entry.GetNamedObject(L"settings").Stringify()};
             if (settings.size() <= 4096) placed.settings = settings;
         }
+        placed.style = shortText(entry, L"style", 32);
         result.push_back(std::move(placed));
     }
     return result;
@@ -81,6 +82,7 @@ JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
         text(L"plugin", placed.plugin); text(L"widget", placed.widget); text(L"monitor", placed.monitor);
         number(L"x", placed.x); number(L"y", placed.y); number(L"width", placed.width); number(L"height", placed.height);
         entry.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(placed.visible));
+        if (!placed.style.empty()) text(L"style", placed.style);
         JsonObject settings;
         if (!placed.settings.empty() && JsonObject::TryParse(placed.settings, settings))
             entry.SetNamedValue(L"settings", settings);

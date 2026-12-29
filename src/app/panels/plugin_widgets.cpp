@@ -220,11 +220,11 @@ void App::syncDeskWidgets() {
             widget->name=name;
             widget->undeclared=!declared;
             if(!full){
-                // The saved place and not the one being tried out: a drag asks the plugin for nothing.
+                // While arranging, what is being tried out as of the last choice: a drag asks the plugin for nothing.
                 const auto display=widgetDisplay(placed.monitor,screen.rcWork);
                 const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
                 placeRequest(widget->request,placed.plugin,placed.widget,std::move(values),
-                    widgetPartsRoom(width(spot),height(spot)));
+                    widgetPartsRoom(width(spot),height(spot)),placed.style);
             }
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));

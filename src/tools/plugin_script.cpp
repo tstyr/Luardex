@@ -17,7 +17,7 @@ constexpr Shape shapes[]{
     {L"press",Kind::press,L"id redraw within "},
     {L"panel",Kind::panel,L"id contains lacks changes "},
     {L"close-panel",Kind::closePanel,L"id "},
-    {L"widget",Kind::widget,L"id settings size contains lacks changes "},
+    {L"widget",Kind::widget,L"id settings size style contains lacks changes "},
     {L"hide-widget",Kind::hideWidget,L"id "},
     {L"use",Kind::use,L"panel widget id value item text committed redraw within "},
     {L"settings",Kind::settings,L"values redraw within "},
@@ -144,6 +144,10 @@ ScriptStep readStep(const JsonObject& json,const PluginManifest& manifest) {
             known(step.data,manifest.widget(step.id)->settings,L"the widget");
         }
         if(json.HasKey(L"size"))step.size=placedSize(json);
+        if(json.HasKey(L"style")){
+            step.style=button(L"style");
+            if(manifest.widget(step.id)->styled(step.style)!=step.style)refuse(L"no style \""+step.style+L"\" is declared");
+        }
         break;
     case Kind::hideWidget:
         step.id=button(L"id");

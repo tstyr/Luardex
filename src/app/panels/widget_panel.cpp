@@ -10,7 +10,7 @@
 namespace dx {
 namespace {
 constexpr wchar_t lookPanelClass[]=L"DesktopExtension.WidgetPanel";
-constexpr int tabFirst=10,styleFirst=20,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
+constexpr int tabFirst=10,styleFirst=20,givenSizeFirst=24,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
     panelCopy=72,panelRemove=73,addFirst=80,offerFirst=90;
 enum PanelPage { looksPage,placePage,addPage };
 enum PanelField { fieldX,fieldY,fieldWide,fieldHigh,fieldOpacity };
@@ -46,15 +46,21 @@ PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
 bool within(int id,int first,size_t count) { return id>=first&&id<first+static_cast<int>(count); }
 }
 
+const PluginWidget* App::selectedDeclaration() {
+    const auto* widget=selectedWidget();
+    if(!widget||widget->builtIn()||!deskPlugins)return nullptr;
+    for(const auto& found:*deskPlugins)if(found.manifest&&found.manifest->id==widget->plugin)
+        return found.manifest->widget(widget->widget);
+    return nullptr;
+}
+
 // What the settings have for the selected widget besides what is arranged here.
 bool App::widgetHasSettings() {
     const auto* widget=selectedWidget();
     if(!widget)return false;
     if(const auto* draft=widget->builtIn()?draftOf(*widget):nullptr)return draft->kind==BuiltInWidget::weather;
-    if(!deskPlugins)return false;
-    for(const auto& found:*deskPlugins)if(found.manifest&&found.manifest->id==widget->plugin)
-        if(const auto* declared=found.manifest->widget(widget->widget))return declared->settings.has_value();
-    return false;
+    const auto* declared=selectedDeclaration();
+    return declared&&declared->settings;
 }
 
 // Keeps what was arranged first: the settings window would end the arranging.
@@ -93,6 +99,7 @@ void App::toggleWidgetPanel() {
     };
     for(size_t i=0;i<tabNames.size();++i)add(tabNames[i],tabFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<styleNames.size();++i)add(styleNames[i],styleFirst+static_cast<int>(i),!i);
+    for(size_t i=0;i<pluginWidgetChoices;++i)add(L"",givenSizeFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<sizeNames.size();++i)add(sizeNames[i],sizeFirst+static_cast<int>(i),!i);
     const auto field=[&](PanelField which){
         const auto edit=child(widgetPanel,L"EDIT",L"",fieldFirst+which,0,0,1,1,WS_TABSTOP|WS_GROUP|ES_AUTOHSCROLL|ES_NUMBER);
@@ -149,6 +156,8 @@ void App::layoutWidgetPanel() {
     };
     row(tabFirst,tabNames.size(),tabTop,static_cast<int>(tabNames.size()));
     row(styleFirst,styleNames.size(),contentTop+captionHigh,static_cast<int>(styleNames.size()));
+    const auto* offered=selectedDeclaration(); // Without looks to pick from, its sizes go up.
+    row(givenSizeFirst,pluginWidgetChoices,(offered&&offered->styles.empty()?contentTop+captionHigh:sampleTop),static_cast<int>(pluginWidgetChoices));
     for(int i=0;i<static_cast<int>(sizeNames.size());++i)
         place(sizeFirst+i,panelPad+i%2*(sampleWide+sampleGap),sampleTop+i/2*(sampleHigh+sampleGap),sampleWide,sampleHigh);
     const auto* selected=selectedWidget();
@@ -201,7 +210,22 @@ void App::updateWidgetPanel() {
         for(size_t i=0;i<count;++i)show(first+static_cast<int>(i),visible,visible&&chosen(i));
     };
     each(tabFirst,tabNames.size(),true,[&](size_t i){return static_cast<int>(i)==widgetPanelPage;});
-    each(styleFirst,styleNames.size(),looks&&draft&&builtIn,[&](size_t i){return static_cast<size_t>(draft->look())==i;});
+    const auto* offered=looks&&draft?selectedDeclaration():nullptr;
+    const auto called=[&](int id,const std::wstring& name){
+        if(const auto control=GetDlgItem(widgetPanel,id);control&&windowText(control)!=name)SetWindowTextW(control,name.c_str());
+    };
+    for(size_t i=0;i<styleNames.size();++i){
+        const int id=styleFirst+static_cast<int>(i);
+        const bool there=looks&&draft&&(builtIn||(offered&&i<offered->styles.size()));
+        if(there)called(id,builtIn?uiText(styleNames[i]):offered->styles[i].name);
+        show(id,there,there&&(builtIn?static_cast<size_t>(draft->look())==i:offered->styled(draft->style)==offered->styles[i].id));
+    }
+    for(size_t i=0;i<pluginWidgetChoices;++i){
+        const int id=givenSizeFirst+static_cast<int>(i);
+        const bool there=offered&&i<offered->sizes.size();
+        if(there)called(id,offered->sizes[i].name);
+        show(id,there,there&&offered->sizes[i].width==draft->width&&offered->sizes[i].height==draft->height);
+    }
     each(sizeFirst,sizeNames.size(),looks&&draft&&builtIn,[&](size_t i){return static_cast<size_t>(draft->sized())==i;});
     const bool numbers=widgetPanelPage==placePage&&draft;
     each(cornerFirst,cornerNames.size(),numbers&&builtIn,
@@ -486,7 +510,18 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             return 0;
         }
         const auto* widget=self->selectedWidget();
-        if(!widget||!widget->builtIn())return 0;
+        if(!widget)return 0;
+        if(!widget->builtIn()){
+            const auto* offered=self->selectedDeclaration();
+            if(!offered)return 0;
+            if(const auto at=static_cast<size_t>(id-styleFirst);within(id,styleFirst,offered->styles.size()))
+                self->changeWidgetDraft([style=offered->styles[at].id](WidgetDraft& draft){draft.style=style;});
+            else if(within(id,givenSizeFirst,offered->sizes.size()))
+                self->changeWidgetDraft([size=offered->sizes[static_cast<size_t>(id-givenSizeFirst)]](WidgetDraft& draft){
+                    draft.width=size.width;draft.height=size.height;
+                });
+            return 0;
+        }
         if(within(id,styleFirst,styleNames.size()))self->changeWidgetDraft([&](WidgetDraft& draft){
             const auto look=static_cast<WidgetLook>(id-styleFirst);
             if(look!=draft.look())draft.style=widgetStyleNames[static_cast<size_t>(look)]; // A name not known here is kept.
@@ -529,7 +564,11 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(!widget)return;
             if(self->widgetPanelPage==looksPage){
                 if(!builtIn){
-                    line(self->uiText(L"このウィジェットの大きさは、右下の印をドラッグして変えられます。"),contentTop,60,self->font,c.quiet,DT_WORDBREAK);
+                    const auto* offered=self->selectedDeclaration();
+                    int top=contentTop;
+                    if(offered&&!offered->styles.empty()){caption(L"スタイル",top-2);top=sampleTop-captionHigh;}
+                    if(offered&&!offered->sizes.empty()){caption(L"大きさ",top-2);top+=captionHigh+rowHigh+8;}
+                    line(self->uiText(L"このウィジェットの大きさは、右下の印をドラッグして変えられます。"),top,60,self->font,c.quiet,DT_WORDBREAK);
                     return;
                 }
                 caption(L"スタイル",contentTop-2);

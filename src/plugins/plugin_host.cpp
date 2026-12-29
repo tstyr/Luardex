@@ -493,7 +493,7 @@ std::optional<ViewNode> PluginProcess::renderPanel(std::wstring_view panel) {
     return renderView(params,L"panel");
 }
 std::optional<ViewNode> PluginProcess::renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values,
-    std::optional<WidgetRoom> room) {
+    std::optional<WidgetRoom> room,std::wstring_view style) {
     const auto* declared=manifest_.widget(widget);
     if(!declared)return std::nullopt;
     JsonObject params;
@@ -506,6 +506,8 @@ std::optional<ViewNode> PluginProcess::renderWidget(std::wstring_view widget,con
         size.SetNamedValue(L"height",JsonValue::CreateNumberValue(room->height));
         params.SetNamedValue(L"size",size);
     }
+    if(!declared->styles.empty()&&std::find(host_.features.begin(),host_.features.end(),L"widget-style")!=host_.features.end())
+        params.SetNamedValue(L"style",JsonValue::CreateStringValue(winrt::hstring(declared->styled(style))));
     return renderView(params,L"widget");
 }
 std::optional<ViewNode> PluginProcess::renderView(const JsonObject& params,const wchar_t* what) {
