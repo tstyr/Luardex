@@ -1,6 +1,5 @@
 // Arranging the widgets on screen, those of plugins and the built-in ones, for which others stand in meanwhile: they
-// come above the windows, are dragged to move and, those of plugins, by their lower right corner to resize, and a
-// small bar undoes, keeps or cancels the result. They line up with each other and
+// come above the windows, are dragged to move and by their lower right corner to resize, and a small bar undoes, keeps or cancels the result. They line up with each other and
 // with the screen, or with a grid; Alt leaves them where they are put. Nothing reaches the plugins while
 // arranging.
 
@@ -43,6 +42,17 @@ bool App::arrangingOff() const {
     return safe||exercise||!reviewAssets.empty()||layoutProfile(activeLayout).hideWidgets;
 }
 
+void App::measureBuiltInDraft(WidgetDraft& draft) const {
+    // Their pixels leave out the interface scale of the settings, which the places are counted with.
+    const SIZE size=builtInWidgetSize(draft.kind,draft.sized(),96);
+    draft.width=MulDiv(size.cx,100,cfg.uiScale);draft.height=MulDiv(size.cy,100,cfg.uiScale);
+}
+
+void App::sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const {
+    if(size!=draft.sized())draft.size=widgetSizeNames[static_cast<size_t>(size)]; // A name not known here is kept.
+    measureBuiltInDraft(draft);
+}
+
 void App::draftBuiltInWidgets() {
     std::vector<WidgetTile> tiles;
     std::vector<std::wstring> ids;
@@ -53,13 +63,11 @@ void App::draftBuiltInWidgets() {
         if(draft==widgetDraft.end()){
             WidgetDraft added;
             added.widget=placed.id;added.monitor=placed.monitor;added.x=placed.x;added.y=placed.y;
-            added.automatic=placed.automatic;added.corner=placed.corner;added.kind=placed.kind;
+            added.automatic=placed.automatic;added.corner=placed.corner;added.kind=placed.kind;added.size=placed.size;
             draft=widgetDraft.insert(widgetDraft.end(),std::move(added));
         }
-        // Their pixels leave out the interface scale of the settings, which the places are counted with.
-        const SIZE size=builtInWidgetSize(draft->kind,96);
-        draft->width=MulDiv(size.cx,100,cfg.uiScale);draft->height=MulDiv(size.cy,100,cfg.uiScale);
-        if(draft->automatic){tiles.push_back({draft->kind,draft->corner});ids.push_back(placed.id);}
+        measureBuiltInDraft(*draft);
+        if(draft->automatic){tiles.push_back({draft->kind,draft->corner,draft->sized()});ids.push_back(placed.id);}
     }
     const auto boxes=stackWidgets(screen.rcMonitor,dpi,tiles);
     for(size_t i=0;i<ids.size();++i)for(auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==ids[i]){
@@ -91,8 +99,8 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
     const auto placed=std::find_if(cfg.widgets.begin(),cfg.widgets.end(),[&](const auto& each){return each.id==widget.widget;});
     if(placed==cfg.widgets.end())return;
     SIZE size{static_cast<LONG>(width(client)),static_cast<LONG>(height(client))};
-    const auto picture=drawWidget({draft->kind,widget.dpi?widget.dpi:dpi,placed->transparent(),shellFace()},size,
-        widgetLines(draft->kind,builtInText(draft->kind)));
+    const auto picture=drawWidget({draft->kind,widget.dpi?widget.dpi:dpi,placed->transparent(),shellFace(),
+        draft->sized()},size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
     ui::DibCanvas marks(size.cx,size.cy);
     if(!picture||!marks){log(L"Widget to arrange could not be drawn");return;}
     const DeskScale scale(*this,widget);
@@ -225,7 +233,7 @@ void App::finishWidgetArrange(bool keep) {
             }
         for(auto& placed:cfg.widgets)
             for(const auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==placed.id){
-                placed.automatic=draft.automatic;
+                placed.automatic=draft.automatic;placed.size=draft.size;
                 if(draft.automatic)continue;
                 placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
             }
@@ -246,7 +254,7 @@ void App::finishWidgetArrange(bool keep) {
 WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetDraft)
-        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic});
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size});
     return places;
 }
 
@@ -260,7 +268,7 @@ void App::stepWidgetHistory(bool redo) {
         for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
             draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
             draft.width=place.width;draft.height=place.height;
-            draft.automatic=place.automatic;
+            draft.automatic=place.automatic;draft.size=place.size;
         }
     for(const auto& widget:deskWidgets){
         if(!widget->window)continue;
@@ -296,8 +304,8 @@ void App::resetWidgetPlaces() {
     for(const auto& widget:deskWidgets)draftOf(*widget); // So that both states list the same widgets.
     const auto before=widgetPlaces();
     std::vector<PluginWidgetPlacement> placedSoFar;
-    // The built-in ones go back to their corners first; the others keep off them.
-    for(auto& draft:widgetDraft)if(draft.plugin.empty())draft.automatic=true;
+    // The built-in ones go back to their corners and the standard size first; the others keep off them.
+    for(auto& draft:widgetDraft)if(draft.plugin.empty()){draft.automatic=true;sizeBuiltInDraft(draft,WidgetSize::standard);}
     draftBuiltInWidgets();
     for(const auto& widget:deskWidgets)if(widget->builtIn())if(const auto* placed=draftOf(*widget)){
         placedSoFar.push_back(*placed);
@@ -343,7 +351,11 @@ void App::arrangeWidgetAt(DeskWidget& widget,const std::wstring& path,const RECT
     auto* placed=draftOf(widget); // After the others: taking one of them in may move the draft.
     const WidgetDraft before=*placed;
     std::vector<LONG> columns,rows;
-    if(sizing){
+    if(sizing&&widget.builtIn()){
+        // One of the sizes it has. The saved place stays, also where the display has no room for the new size there.
+        const auto dip=[&](LONG value){return static_cast<LONG>(MulDiv(static_cast<int>(value),cfg.uiScale,100));};
+        sizeBuiltInDraft(*placed,nearestWidgetSize(placed->kind,{dip(wanted.right-wanted.left),dip(wanted.bottom-wanted.top)}));
+    }else if(sizing){
         // The upper left corner stays; only the size changes.
         const RECT shown=shownIn(*placed);
         const auto snap=alignWidgetSize(room,{shown.left,shown.top},
@@ -410,7 +422,6 @@ void App::endWidgetDrags() {
 LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     const POINT at{GET_X_LPARAM(l),GET_Y_LPARAM(l)};
     const auto onCorner=[&](POINT point){
-        if(widget.builtIn())return false; // They have one size.
         RECT client{};GetClientRect(hwnd,&client);
         const int corner=dip(cornerSize,deskScale(widget.dpi));
         return point.x>=client.right-corner&&point.y>=client.bottom-corner;
@@ -524,7 +535,6 @@ void App::paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) 
         ui::card(dc,ring,p(18)-i,CLR_INVALID,c.accent);
         InflateRect(&ring,-1,-1);
     }
-    if(widget.builtIn())return; // It has one size.
     const RECT corner{client.right-p(18),client.bottom-p(18),client.right-p(8),client.bottom-p(8)};
     ui::card(dc,corner,p(3),c.accent);
 }
@@ -574,7 +584,6 @@ bool App::widgetArrangeKey(const MSG& msg) {
     if(!placed)return true;
     // The keys work in DIP: a step through pixels would be lost to rounding at some scales.
     const bool sizing=GetKeyState(VK_SHIFT)<0;
-    if(sizing&&widget.builtIn())return true; // It has one size.
     const auto display=widgetDisplay(placed->monitor,screen.rcWork);
     const SIZE room=widgetRoom(display.work,std::max(1u,deskScale(display.dpi)));
     const RECT shown=keepWidgetInside(room,
@@ -582,7 +591,12 @@ bool App::widgetArrangeKey(const MSG& msg) {
     const LONG step=alt?1:widgetGrid;
     RECT wanted=shown;
     std::wstring path=placed->monitor;
-    if(sizing){wanted.right+=x*step;wanted.bottom+=y*step;}
+    if(sizing&&widget.builtIn()){ // To the next of its sizes.
+        auto next=*placed;
+        sizeBuiltInDraft(next,nextWidgetSize(next.sized(),x+y>0));
+        wanted.right=wanted.left+next.width;wanted.bottom=wanted.top+next.height;
+    }
+    else if(sizing){wanted.right+=x*step;wanted.bottom+=y*step;}
     else{
         OffsetRect(&wanted,x*step,y*step);
         const RECT stopped=keepWidgetInside(room,wanted);

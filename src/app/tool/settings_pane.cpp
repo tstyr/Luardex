@@ -327,6 +327,8 @@ struct App::SettingsPageBuilder {
         const auto corner=[&](const wchar_t* text,int at){return selected(text,first+widgetLookCorner+at,look.automatic&&look.corner==at);};
         group(name);
         toggle(L"背景透過型",first+widgetLookTransparent,look.transparent());
+        const auto size=[&](const wchar_t* text,int at){return selected(text,first+widgetLookSize+at,static_cast<int>(look.sized())==at);};
+        segments(L"大きさ",{size(L"標準",0),size(L"小",1),size(L"中",2),size(L"大",3)});
         segments(L"位置",{corner(L"左下",0),corner(L"右下",1),corner(L"左上",2),corner(L"右上",3)});
         const auto opacity=label(L"不透明度 "+std::to_wstring(look.opacity)+L"%");
         add(Kind::named,{opacity,action(L"下げる",first+widgetLookFainter),action(L"上げる",first+widgetLookStronger)});

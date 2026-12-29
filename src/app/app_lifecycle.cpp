@@ -4,9 +4,9 @@
 #include <oleacc.h>
 
 namespace dx {
-std::wstring App::builtInText(BuiltInWidget kind) const {
-    if(kind==BuiltInWidget::weather)return forecast.current.empty()?L"未取得":forecast.current;
-    if(kind==BuiltInWidget::stats)return L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size) const {
+    if(kind==BuiltInWidget::weather)return weatherContent(size,forecast);
+    if(kind==BuiltInWidget::stats)return statsContent(size,metrics.cpu,metrics.ram,metrics.history);
     return {};
 }
 std::wstring App::shellFace() const {
@@ -14,11 +14,11 @@ std::wstring App::shellFace() const {
     if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))return {};
     return shell.lfFaceName;
 }
-WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,const std::wstring& path,int x,int y) const {
+WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& path,int x,int y) const {
     // Without its display it is shown on the primary one; what is saved stays as it is.
     const auto display=widgetDisplay(path,screen.rcWork);
     const UINT scale=std::max(1u,deskScale(display.dpi)),pixels=display.dpi?display.dpi:dpi;
-    const SIZE size=builtInWidgetSize(kind,pixels);
+    const SIZE size=builtInWidgetSize(kind,sized,pixels);
     RECT box=widgetPixels(display.work,{x,y,x,y},scale);
     box.right=box.left+size.cx;box.bottom=box.top+size.cy;
     return {keepWidgetWithin(display.work,box),pixels};
@@ -32,9 +32,9 @@ void App::updateWidgets() {
     WidgetItems items;
     for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
         if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
-        WidgetItem item{placed.id,placed.kind,placed.transparent(),placed.opacity,placed.corner,{},{}};
-        if(!placed.automatic)item.spot=builtInSpot(placed.kind,placed.monitor,placed.x,placed.y);
-        item.text=builtInText(placed.kind);
+        WidgetItem item{placed.id,placed.kind,placed.transparent(),placed.opacity,placed.corner,{},{},placed.sized()};
+        if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
+        item.content=builtInContent(placed.kind,item.size);
         items.push_back(std::move(item));
     }
     if(!widgets.update(screen.rcMonitor,dpi,items,shellFace()))log(L"Widget desktop attachment unavailable");

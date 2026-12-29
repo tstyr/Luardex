@@ -110,6 +110,7 @@ std::vector<WidgetPlacement> readWidgets(const JsonObject& json, bool& whole) {
             placed.id = newWidgetId(result, placed.kind);
         placed.shown = flag(L"shown", false);
         if (const auto style = shortText(entry, L"style", 32); !style.empty()) placed.style = style;
+        if (const auto size = shortText(entry, L"size", 32); !size.empty()) placed.size = size;
         placed.opacity = numberOr(entry, L"opacity", 94, 35, 100);
         placed.automatic = flag(L"automatic", true);
         placed.corner = numberOr(entry, L"corner", widgetCornerRight, 0, 3);
@@ -130,7 +131,7 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
         const auto number = [&](const wchar_t* key, int value) { entry.SetNamedValue(key, JsonValue::CreateNumberValue(value)); };
         const auto flag = [&](const wchar_t* key, bool value) { entry.SetNamedValue(key, JsonValue::CreateBooleanValue(value)); };
         text(L"id", placed.id); text(L"kind", builtInWidgetNames[static_cast<size_t>(placed.kind)]);
-        flag(L"shown", placed.shown); text(L"style", placed.style); number(L"opacity", placed.opacity);
+        flag(L"shown", placed.shown); text(L"style", placed.style); text(L"size", placed.size); number(L"opacity", placed.opacity);
         flag(L"automatic", placed.automatic); number(L"corner", placed.corner);
         text(L"monitor", placed.monitor); number(L"x", placed.x); number(L"y", placed.y);
         result.Append(entry);

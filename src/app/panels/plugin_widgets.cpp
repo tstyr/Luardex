@@ -298,7 +298,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     const UINT scale=std::max(1u,deskScale(display.dpi));
     const RECT spot=shownSpot(display.work,scale,placed);
     const auto* standIn=widget.builtIn()?draftOf(widget):nullptr;
-    const RECT box=standIn?builtInSpot(standIn->kind,placed.monitor,placed.x,placed.y).box:widgetPixels(display.work,spot,scale);
+    const RECT box=standIn?builtInSpot(standIn->kind,standIn->sized(),placed.monitor,placed.x,placed.y).box:widgetPixels(display.work,spot,scale);
     const bool rescaled=widget.dpi!=display.dpi;
     widget.dpi=display.dpi;
     widget.placedDpi=display.dpi?display.dpi:dpi;

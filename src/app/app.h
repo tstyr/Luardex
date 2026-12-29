@@ -516,9 +516,13 @@ private:
         bool automatic{};                  // Of a built-in one, as these.
         int corner{};
         BuiltInWidget kind{};
+        std::wstring size;                 // Its name, as in the settings.
+        WidgetSize sized() const { return widgetSizeNamed(size); }
         bool operator==(const WidgetDraft&) const=default;
     };
     std::vector<WidgetDraft> widgetDraft;
+    void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
+    void measureBuiltInDraft(WidgetDraft& draft) const; // Its width and height from the size it has.
     void draftBuiltInWidgets();            // Adds those that are missing, and puts the automatic ones in their corners.
     void syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner);
     void paintBuiltInStandIn(DeskWidget& widget);
@@ -1810,10 +1814,10 @@ private:
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();
-    std::wstring builtInText(BuiltInWidget kind) const;
+    WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size) const;
     std::wstring shellFace() const; // That display() has chosen.
     // On screen, for a built-in widget at a place of its own.
-    WidgetItem::Spot builtInSpot(BuiltInWidget kind,const std::wstring& monitor,int x,int y) const;
+    WidgetItem::Spot builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& monitor,int x,int y) const;
     void timer(UINT_PTR id);
     LRESULT handle(HWND window,UINT msg,WPARAM w,LPARAM l);
     LRESULT handlePaint(HWND hwnd);

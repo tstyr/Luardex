@@ -4,25 +4,6 @@
 
 namespace dx {
 namespace {
-std::wstring localTime(const SYSTEMTIME& now) {
-    wchar_t text[64]{};
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,&now,L"HH':'mm",text,static_cast<int>(std::size(text)));
-    return text;
-}
-std::wstring localDate(const SYSTEMTIME& now) {
-    wchar_t text[128]{};
-    GetDateFormatEx(LOCALE_NAME_USER_DEFAULT,DATE_LONGDATE,&now,nullptr,text,static_cast<int>(std::size(text)),nullptr);
-    return text;
-}
-// The days of this week, one for each name of a day. Those of another month are left out.
-void addWeek(WidgetLines& lines,const SYSTEMTIME& today) {
-    for(int i=0;i<7;++i) {
-        const int day=static_cast<int>(today.wDay)-static_cast<int>(today.wDayOfWeek)+i;
-        SYSTEMTIME check=today;check.wDay=static_cast<WORD>(day);
-        FILETIME value{};
-        lines.push_back(day>=1&&day<=31&&SystemTimeToFileTime(&check,&value)?std::to_wstring(day):L"—");
-    }
-}
 const wchar_t* windowName(BuiltInWidget kind) {
     switch(kind){
     case BuiltInWidget::clock:return L"時計ウィジェット";
@@ -66,7 +47,7 @@ bool WidgetWindow::place(const RECT& box) {
 // The new picture takes the place of the old one in one step, so nothing half drawn is ever on screen.
 bool WidgetWindow::present() {
     SIZE size{width(box_),height(box_)};
-    const auto picture=drawWidget(style_,size,lines_);
+    const auto picture=drawWidget(style_,size,content_);
     if(!picture){log(L"Widget picture unavailable");return false;}
     if(!picture_.show(window_,picture->dc,size,static_cast<BYTE>(std::clamp(opacity_,35,100)*255/100))){
         log(L"Widget picture not shown");
@@ -75,13 +56,13 @@ bool WidgetWindow::present() {
     ++pictures_;
     return true;
 }
-bool WidgetWindow::update(const WidgetStyle& style,const RECT& box,int opacity,WidgetLines lines) {
+bool WidgetWindow::update(const WidgetStyle& style,const RECT& box,int opacity,WidgetContent content) {
     if(!due())return true;
     const bool fresh=!window_||!IsWindow(window_);
     const bool moved=fresh||anew_||!EqualRect(&box,&box_);
-    const bool redraw=fresh||style!=style_||opacity!=opacity_||lines!=lines_||
+    const bool redraw=fresh||style!=style_||opacity!=opacity_||content!=content_||
         width(box)!=width(box_)||height(box)!=height(box_);
-    style_=style;box_=box;opacity_=opacity;lines_=std::move(lines);
+    style_=style;box_=box;opacity_=opacity;content_=std::move(content);
     if(fresh){
         WNDCLASSW cls{};cls.lpfnWndProc=proc;cls.hInstance=instance();cls.lpszClassName=L"DesktopExtension.Widget";
         RegisterClassW(&cls);
@@ -95,13 +76,11 @@ bool WidgetWindow::update(const WidgetStyle& style,const RECT& box,int opacity,W
     if(!IsWindowVisible(window_))ShowWindow(window_,SW_SHOWNOACTIVATE);
     return true;
 }
-WidgetLines widgetLines(BuiltInWidget kind,const std::wstring& text) {
-    if(kind!=BuiltInWidget::clock)return {text};
+WidgetContent widgetContent(BuiltInWidget kind,WidgetSize size,const WidgetContent& given) {
+    if(kind!=BuiltInWidget::clock)return given;
     SYSTEMTIME now{};
     GetLocalTime(&now);
-    WidgetLines lines{localTime(now),localDate(now)};
-    addWeek(lines,now);
-    return lines;
+    return clockContent(size,now);
 }
 void WidgetHost::clear(){shown_.clear();concealed_=false;}
 void WidgetHost::conceal(){
@@ -131,7 +110,7 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     if(!EqualRect(&display,&display_))relayout();
     display_=display;
     std::vector<WidgetTile> tiles;
-    for(const auto& item:items)if(!item.spot)tiles.push_back({item.kind,item.corner});
+    for(const auto& item:items)if(!item.spot)tiles.push_back({item.kind,item.corner,item.size});
     const auto boxes=stackWidgets(display,dpi,tiles);
     // Those that stay keep their windows; the rest go with the old list.
     auto before=std::exchange(shown_,{});
@@ -149,8 +128,8 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     for(size_t i=0;i<items.size();++i){
         const auto& item=items[i];
         const RECT box=item.spot?item.spot->box:boxes[tile++];
-        attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.transparent,face},box,
-            item.opacity,widgetLines(item.kind,item.text));
+        attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.transparent,face,item.size},box,
+            item.opacity,widgetContent(item.kind,item.size,item.content));
     }
     return attached;
 }

@@ -11,16 +11,6 @@ std::wstring weatherValue(std::optional<int> value,const wchar_t* unit) {
     return value?std::to_wstring(*value)+unit:L"—";
 }
 
-std::wstring_view weatherWeekday(const std::wstring& date) {
-    using namespace std::chrono;
-    unsigned y{},m{},d{};
-    if(swscanf_s(date.c_str(),L"%u-%u-%u",&y,&m,&d)!=3)return L"—";
-    const auto day=year{static_cast<int>(y)}/m/d;
-    if(!day.ok())return L"—";
-    constexpr std::array names{L"日",L"月",L"火",L"水",L"木",L"金",L"土"};
-    return names[weekday{sys_days{day}}.c_encoding()];
-}
-
 std::wstring_view weatherDayName(const Forecast& forecast,int day) {
     if(forecast.updated.compare(0,10,forecast.days.front().date)==0){
         if(day==0)return L"今日";
