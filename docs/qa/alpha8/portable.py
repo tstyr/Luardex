@@ -9,6 +9,7 @@ import subprocess
 import sys
 import zipfile
 
+from git_revision import ROOT, resolve_commit
 
 # GitHub Releases asset digests of the checksum lists, recorded 2026-12-26.
 PINS = {
@@ -20,10 +21,6 @@ PINS = {
 def check(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=Path(__file__).resolve().parents[3])
 
 
 def checked(path, digest):
@@ -67,8 +64,8 @@ def verify(folder, number, pin):
         check(re.fullmatch("[0-9a-f]{64}", digest) and name not in entries, "invalid checksum list")
         entries[name] = digest
     check(entries.keys() == {portable, source, "Luardex.exe"}, "unexpected checksum targets")
-    sha = git("rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}").strip()
-    print(tag, sha.decode())
+    sha = resolve_commit(f"refs/tags/{tag}")
+    print(tag, sha)
     with zipfile.ZipFile(io.BytesIO(checked(folder / portable, entries[portable]))) as archive:
         check(sorted(archive.namelist()) == ["Luardex.exe", "START-HERE.txt"], "unexpected portable contents")
         exe = archive.read("Luardex.exe")
@@ -80,10 +77,13 @@ def verify(folder, number, pin):
             check(token.encode() in guide, f"missing guide text: {token}")
 
     # Compare all file names and bytes, allowing only LF -> CRLF for text exported on Windows.
-    reference = git("-c", "core.autocrlf=false", "archive", "--format=zip", sha.decode())
+    reference = subprocess.check_output(
+        ["git", "-c", "core.autocrlf=false", "archive", "--format=zip", "--", sha],
+        cwd=ROOT,
+    )
     with zipfile.ZipFile(io.BytesIO(reference)) as tree, \
             zipfile.ZipFile(io.BytesIO(checked(folder / source, entries[source]))) as dist:
-        check(dist.comment == sha, "source ZIP commit mismatch")
+        check(dist.comment == sha.encode("ascii"), "source ZIP commit mismatch")
         files = members(tree)
         check(members(dist) == {prefix + "/" + f for f in files}, "source file list differs")
         crlf = 0
