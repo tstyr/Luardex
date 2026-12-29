@@ -171,7 +171,10 @@ void App::showTool(Tool type) {
         SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
         SetWindowPos(tool,HWND_TOP,x,y,w,h,SWP_SHOWWINDOW|SWP_FRAMECHANGED);
     }
+    const bool measure=launcher&&type==Tool::apps&&dataProfile()==DataProfile::development;
+    const auto building=measure?std::chrono::steady_clock::now():began;
     buildTool();
+    const auto built=measure?std::chrono::steady_clock::now():began;
     if(launcher||atOnce)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
     SetForegroundWindow(tool);
     if(find)SetFocus(find);
@@ -190,18 +193,26 @@ void App::showTool(Tool type) {
         toolSurface.present(toolFinal,255);
     }
     if(launcher){
+        const auto waiting=measure?std::chrono::steady_clock::now():began;
         awaitBackdrop();
-        // Painted while still transparent, so that the fade starts from a complete launcher and none of it
-        // passes during the painting.
+        const auto painting=measure?std::chrono::steady_clock::now():began;
+        // Paint the grid together, as on a page turn. It validates its tiles after a successful copy,
+        // so the final redraw only paints the header, dots and other remaining controls.
+        if(launcherScreen())paintGridPage();
+        // Paint while still transparent so that the fade starts from a complete launcher.
         RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
         GdiFlush();
-        if(type==Tool::apps&&dataProfile()==DataProfile::development){
-            // For checks on other computers: a launcher that opens again has nothing left to load.
-            const auto took=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-began).count();
+        if(measure){
+            const auto painted=std::chrono::steady_clock::now();
+            const auto ms=[](auto from,auto to){
+                return std::to_wstring(std::chrono::duration_cast<std::chrono::milliseconds>(to-from).count());
+            };
             size_t loading{};
             {std::lock_guard lock(index.mutex);loading=index.pending.size();}
-            log(L"Launcher opened in "+std::to_wstring(took)+L" ms, icons to load "+std::to_wstring(loading)+
+            log(L"Launcher opened in "+ms(began,painted)+L" ms, icons to load "+std::to_wstring(loading)+
                 (backdropPicture.bitmap?L", backdrop ready":backdropAsked?L", backdrop late":L", no backdrop"));
+            log(L"Launcher stages (ms): window "+ms(began,building)+L", controls "+ms(building,built)+
+                L", focus "+ms(built,waiting)+L", backdrop "+ms(waiting,painting)+L", paint "+ms(painting,painted));
         }
         if(gridMotionEnabled())startLauncherMotion();
         else finishLauncherMotion();
