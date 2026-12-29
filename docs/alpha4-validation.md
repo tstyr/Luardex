@@ -33,5 +33,5 @@
 ## 再検証の入口
 
 - 配布 ZIP の EXE で通常の UI を開く。外観を直接開くには `--open settings-appearance`。Alt+Space の「サイズ変更」はウィンドウ枠のドラッグと同じレイアウトを通る。
-- ソースの Release ビルドから `WindowScenario.exe check-geometry <結果ファイル>` を実行する。検証中の設定を前面に置き、`WindowScenario.exe check-settings <結果ファイル> appearance` で外観ページの子領域を確認できる。壁紙ページの引数は `wallpaper`。
+- ソースの Release ビルドから `WindowScenario.exe check-geometry <結果ファイル>` を実行する。検証中の設定を前面に置き、`WindowScenario.exe check-settings <結果ファイル> appearance` で外観ページの子領域を確認できる。壁紙ページの引数は `wallpaper`。`WindowScenario.exe check-settings-resize <結果ファイル>` は、開いている設定で四辺と四隅がサイズ変更として扱われ、中央が通常の入力領域のままであることを確認する。
 - `tests/Smoke.ps1` の `-Case Taskbar` と `-Case Video` に、`-BinaryDirectory` で Release ディレクトリを指定する。動画試験には検証 ZIP の `fixtures/05 Motion Test.mp4` を `work/m0-h264-1080p30.mp4` にコピーする。ウィンドウが通常サイズで開いた場合は Win+↑ で最大化する。全画面での停止を観測できない場合は `WindowScenario.exe` が前面にあるか確認する。タスクバー試験は標準タスクバーを一時的に隠し、最後に復旧する。

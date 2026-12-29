@@ -17,6 +17,36 @@ ULONGLONG inputRest() {
     LASTINPUTINFO last{sizeof(last)};
     return GetLastInputInfo(&last)?GetTickCount()-last.dwTime:0;
 }
+
+// Settings draws its own frame, so Windows needs to be told where its sizing border is.
+LRESULT settingsResizeHit(HWND window,POINT point) {
+    RECT client{};
+    if(!GetClientRect(window,&client)||!PtInRect(&client,point)||IsZoomed(window))return HTCLIENT;
+    const auto dpi=GetDpiForWindow(window);
+    const int edge=std::max(1,MulDiv(6,dpi,96));
+    const int corner=MulDiv(ui::panelRadius,dpi,96);
+    if(point.y<edge){
+        if(point.x<corner)return HTTOPLEFT;
+        if(point.x>=client.right-corner)return HTTOPRIGHT;
+        return HTTOP;
+    }
+    if(point.y>=client.bottom-edge){
+        if(point.x<corner)return HTBOTTOMLEFT;
+        if(point.x>=client.right-corner)return HTBOTTOMRIGHT;
+        return HTBOTTOM;
+    }
+    if(point.x<edge){
+        if(point.y<corner)return HTTOPLEFT;
+        if(point.y>=client.bottom-corner)return HTBOTTOMLEFT;
+        return HTLEFT;
+    }
+    if(point.x>=client.right-edge){
+        if(point.y<corner)return HTTOPRIGHT;
+        if(point.y>=client.bottom-corner)return HTBOTTOMRIGHT;
+        return HTRIGHT;
+    }
+    return HTCLIENT;
+}
 }
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
@@ -734,9 +764,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             POINT position{GET_X_LPARAM(l),GET_Y_LPARAM(l)};ScreenToClient(hwnd,&position);
             // Neither window has a title bar: the strip over the launcher's search field and the header of
             // the settings move them. The settings have their search field up there as well.
-            if(toolType==Tool::settings&&find){
-                const auto field=settingsEditFrame(find);
-                if(PtInRect(&field,position))break;
+            if(toolType==Tool::settings){
+                if(const auto edge=settingsResizeHit(hwnd,position);edge!=HTCLIENT)return edge;
+                if(find){
+                    const auto field=settingsEditFrame(find);
+                    if(PtInRect(&field,position))break;
+                }
             }
             if(position.y>=0&&position.y<(toolType==Tool::settings?p(ui::settingsFrame::header):lp(14))&&!launcherScreen()&&ChildWindowFromPointEx(hwnd,position,CWP_SKIPINVISIBLE)==hwnd)return HTCAPTION;
         }

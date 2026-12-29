@@ -398,6 +398,34 @@ int locateActiveSettings(const std::wstring& path) {
     result<<bounds.left<<L","<<bounds.top<<L","<<bounds.right<<L","<<bounds.bottom<<L"\n";
     return 0;
 }
+int checkSettingsResize(const std::wstring& path) {
+    const auto settings=FindWindowW(L"DesktopExtension.Panel",L"Luardex 設定");
+    RECT bounds{};
+    if(!settings||!IsWindowVisible(settings)||!GetWindowRect(settings,&bounds))return 7;
+    std::wofstream result(path,std::ios::app);
+    if(!result)return 4;
+    const auto dpi=GetDpiForWindow(settings);
+    const int inset=MulDiv(2,dpi,96),corner=MulDiv(18,dpi,96);
+    const auto left=bounds.left+inset,right=bounds.right-inset-1;
+    const auto top=bounds.top+inset,bottom=bounds.bottom-inset-1;
+    const auto x=(bounds.left+bounds.right)/2,y=(bounds.top+bounds.bottom)/2;
+    const struct { POINT point; DWORD_PTR expected; } checks[]{
+        {{left,y},HTLEFT},{{right,y},HTRIGHT},{{x,top},HTTOP},{{x,bottom},HTBOTTOM},
+        {{left,bounds.top+corner},HTTOPLEFT},{{right,bounds.top+corner},HTTOPRIGHT},
+        {{left,bounds.bottom-corner},HTBOTTOMLEFT},{{right,bounds.bottom-corner},HTBOTTOMRIGHT},
+        {{x,y},HTCLIENT}
+    };
+    bool passed=true;
+    for(const auto& check:checks){
+        DWORD_PTR hit{};
+        const auto replied=SendMessageTimeoutW(settings,WM_NCHITTEST,0,MAKELPARAM(check.point.x,check.point.y),
+            SMTO_ABORTIFHUNG,500,&hit);
+        result<<L"settings resize dpi="<<dpi<<L" expected="<<check.expected<<L" actual="<<hit
+            <<(replied&&hit==check.expected?L" PASS\n":L" FAIL\n");
+        passed=passed&&replied&&hit==check.expected;
+    }
+    return passed?0:8;
+}
 int checkSettings(const std::wstring& path,const std::wstring& page) {
     const auto settings=FindWindowW(L"DesktopExtension.Panel",L"Luardex 設定");
     if(!settings||!IsWindowVisible(settings))return 7;
@@ -476,6 +504,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int) {
     if(mode==L"locate-tooltip")return locateSurface(detail,L"DesktopExtension.Tooltip");
     if(mode==L"locate-settings")return locateActiveSettings(detail);
     if(mode==L"locate-dock")return locateSurface(detail,L"DesktopExtension.Dock");
+    if(mode==L"check-settings-resize")return checkSettingsResize(detail);
     if(mode==L"check-settings")return checkSettings(detail,page);
     if(mode==L"stage")scene=detail.empty()?L"light":detail;
     WNDCLASSW cls{};cls.hInstance=instance;cls.lpfnWndProc=message;cls.lpszClassName=fixtureClass;
