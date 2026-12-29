@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[3]
+from git_revision import ROOT, resolve_commit
 
 # GitHub Releases asset digests of the checksum lists, recorded 2026-12-26.
 PINS = {
@@ -64,12 +64,8 @@ def verify(folder, number, pin):
         check(re.fullmatch("[0-9a-f]{64}", digest) and name not in entries, "invalid checksum list")
         entries[name] = digest
     check(entries.keys() == {portable, source, "Luardex.exe"}, "unexpected checksum targets")
-    sha = subprocess.check_output(
-        ["git", "rev-parse", "--verify", "--end-of-options", f"refs/tags/{tag}^{{commit}}"],
-        cwd=ROOT,
-    ).strip()
-    check(re.fullmatch(rb"[0-9a-f]{40}(?:[0-9a-f]{24})?", sha), "expected a full Git commit ID")
-    print(tag, sha.decode())
+    sha = resolve_commit(f"refs/tags/{tag}")
+    print(tag, sha)
     with zipfile.ZipFile(io.BytesIO(checked(folder / portable, entries[portable]))) as archive:
         check(sorted(archive.namelist()) == ["Luardex.exe", "START-HERE.txt"], "unexpected portable contents")
         exe = archive.read("Luardex.exe")
@@ -82,12 +78,12 @@ def verify(folder, number, pin):
 
     # Compare all file names and bytes, allowing only LF -> CRLF for text exported on Windows.
     reference = subprocess.check_output(
-        ["git", "-c", "core.autocrlf=false", "archive", "--format=zip", "--", sha.decode("ascii")],
+        ["git", "-c", "core.autocrlf=false", "archive", "--format=zip", "--", sha],
         cwd=ROOT,
     )
     with zipfile.ZipFile(io.BytesIO(reference)) as tree, \
             zipfile.ZipFile(io.BytesIO(checked(folder / source, entries[source]))) as dist:
-        check(dist.comment == sha, "source ZIP commit mismatch")
+        check(dist.comment == sha.encode("ascii"), "source ZIP commit mismatch")
         files = members(tree)
         check(members(dist) == {prefix + "/" + f for f in files}, "source file list differs")
         crlf = 0

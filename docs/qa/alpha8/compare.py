@@ -1,11 +1,10 @@
 """Static comparison of tagged releases and a local revision. No checkout or execution."""
 import argparse
 import json
-from pathlib import Path
 import re
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[3]
+from git_revision import ROOT, resolve_commit
 
 
 def sample_count(doc):
@@ -20,16 +19,11 @@ def sample_count(doc):
 
 
 def snapshot(ref):
-    sha = subprocess.check_output(
-        ["git", "rev-parse", "--verify", "--end-of-options", ref + "^{commit}"],
-        cwd=ROOT, text=True,
-    ).strip()
-    if not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", sha):
-        raise ValueError("expected a full Git commit ID")
+    sha = resolve_commit(ref)
 
     def read(path):
         return subprocess.check_output(
-            ["git", "cat-file", "blob", f"{sha}:{path}"], cwd=ROOT, text=True,
+            ["git", "cat-file", "blob", "--", f"{sha}:{path}"], cwd=ROOT, text=True,
         )
 
     config = read("src/services/config.cpp")
