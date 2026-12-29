@@ -29,7 +29,7 @@ public:
     explicit Wallpaper(HWND owner);
     ~Wallpaper();
     bool open(const std::wstring& path, RECT monitor);
-    void close();
+    void close() noexcept;
     void show(bool value);
     bool reconnect(RECT display);
     void updatePolicy(bool suspend, ULONGLONG now);
@@ -44,7 +44,7 @@ public:
     std::wstring status() const { return status_; }
     HRESULT staticImage(const std::wstring& path,HMONITOR monitor,bool animate);
     void advanceFade(ULONGLONG now);
-    void cancelFade();
+    void cancelFade() noexcept;
     bool fading() const { return fadeWindow_!=nullptr; }
 private:
     HWND owner_{}, child_{}, parent_{};
