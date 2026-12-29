@@ -70,13 +70,17 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             }
         }
     } else {
-        const auto hr=Wallpaper::staticImage(path,monitor);
+        const auto hr=wallpaper?wallpaper->staticImage(path,monitor,animationsEnabled()&&!safe&&!full):E_UNEXPECTED;
         if (FAILED(hr)) {
             error=L"静止画を適用できませんでした。 "+errorHex(hr);
             status=error;
             if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
         } else {
             cfg.image=wallpaperNow=path;cfg.video.clear();startVideo({});refreshWallpaperTint();
+            if(wallpaper&&wallpaper->fading()){
+                scheduleFrame();
+                if(!frameArmed)wallpaper->cancelFade();
+            }
         }
     }
     if (adding||error.empty()) {

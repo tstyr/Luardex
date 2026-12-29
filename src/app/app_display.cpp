@@ -101,6 +101,7 @@ void App::material() {
 }
 
 void App::display() {
+    if(wallpaper)wallpaper->cancelFade();
     auto old=screen.rcMonitor;
     monitor=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
     MONITORINFOEXW output{};output.cbSize=sizeof(output);

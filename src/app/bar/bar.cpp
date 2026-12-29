@@ -237,6 +237,10 @@ void App::animate() {
     animateLauncherFades();
     animateDockMove();
     animateWeatherHours();
+    if(wallpaper&&wallpaper->fading()){
+        if(animationsEnabled()&&!full)wallpaper->advanceFade(ticks());
+        else wallpaper->cancelFade();
+    }
     const auto scrollTime=ui::SettingsScrollMotion::Clock::now();
     const auto settleScroll=[this](SettingsPane& pane) {
         if(!pane.motion.active())return;
@@ -250,8 +254,9 @@ void App::animate() {
         else settleScroll(*pane);
     }
     if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||searchReveal||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
-        settingsNav.motion.active()||settingsBody.motion.active())scheduleFrame();
+        settingsNav.motion.active()||settingsBody.motion.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
     if(!frameArmed){
+        if(wallpaper&&wallpaper->fading())wallpaper->cancelFade();
         frameDue=0;weatherHourSlide.reset();
         if(gridScrollMotion.active)scrollGrid(gridScrollTarget,false);
         if(launcherStarted)finishLauncherMotion();

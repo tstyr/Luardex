@@ -25,7 +25,7 @@ public:
     // Whether that thread is done. Asked from time to time too: a message can get lost.
     bool prepared() const { return prepared_.valid() && prepared_.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
     explicit Wallpaper(HWND owner) : owner_(owner) {}
-    ~Wallpaper() { close(); }
+    ~Wallpaper() { cancelFade(); close(); }
     bool open(const std::wstring& path, RECT monitor);
     void close();
     void show(bool value);
@@ -40,7 +40,10 @@ public:
     bool paused() const { return paused_; }
     bool loaded() const { return loaded_; }
     std::wstring status() const { return status_; }
-    static HRESULT staticImage(const std::wstring& path, HMONITOR monitor);
+    HRESULT staticImage(const std::wstring& path,HMONITOR monitor,bool animate);
+    void advanceFade(ULONGLONG now);
+    void cancelFade();
+    bool fading() const { return fadeWindow_!=nullptr; }
 private:
     HWND owner_{}, child_{}, parent_{};
     bool started_{}, loaded_{}, failed_{}, paused_{true}, deviceLost_{};
@@ -52,5 +55,9 @@ private:
     ComPtr<IDXGISwapChain1> swap_;
     ComPtr<IMFDXGIDeviceManager> manager_;
     ComPtr<IMFMediaEngine> engine_;
+    HWND fadeWindow_{};
+    HBITMAP fadeBitmap_{};
+    ULONGLONG fadeStarted_{};
+    bool prepareFade(const std::wstring& path,RECT screen,DESKTOP_WALLPAPER_POSITION position,COLORREF color);
 };
 }

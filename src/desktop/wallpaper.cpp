@@ -1,5 +1,7 @@
 #include "desktop/wallpaper.h"
 #include "core/storage.h"
+#include "graphics/motion.h"
+#include <gdiplus.h>
 #include <mfapi.h>
 #include <shlwapi.h>
 #include <wrl/implements.h>
@@ -30,6 +32,29 @@ HWND findDesktopHost() {
         if (shellWorker(worker)) return worker;
     }
     return nullptr;
+}
+LRESULT CALLBACK wallpaperFadeProc(HWND window,UINT message,WPARAM w,LPARAM l) {
+    if(message==WM_NCCREATE)
+        SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(
+            reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
+    if(message==WM_NCHITTEST)return HTTRANSPARENT;
+    if(message==WM_MOUSEACTIVATE)return MA_NOACTIVATE;
+    if(message==WM_ERASEBKGND)return 1;
+    if(message!=WM_PAINT)return DefWindowProcW(window,message,w,l);
+    PAINTSTRUCT paint{};
+    const auto dc=BeginPaint(window,&paint);
+    if(const auto buffer=CreateCompatibleDC(dc)){
+        const auto bitmap=reinterpret_cast<HBITMAP>(GetWindowLongPtrW(window,GWLP_USERDATA));
+        RECT bounds{};
+        GetClientRect(window,&bounds);
+        if(const auto old=SelectObject(buffer,bitmap);old&&old!=HGDI_ERROR){
+            BitBlt(dc,0,0,width(bounds),height(bounds),buffer,0,0,SRCCOPY);
+            SelectObject(buffer,old);
+        }
+        DeleteDC(buffer);
+    }
+    EndPaint(window,&paint);
+    return 0;
 }
 LRESULT CALLBACK videoProc(HWND window, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_NCHITTEST) return HTTRANSPARENT;
@@ -105,6 +130,7 @@ bool Wallpaper::prepare(UINT message) {
     return true;
 }
 bool Wallpaper::open(const std::wstring& path, RECT monitor) {
+    cancelFade();
     auto prepared = std::exchange(prepared_, {}); // Let go of at the end, whatever happens.
     close(); deviceLost_ = false;
     auto fail = [&](const wchar_t* context, HRESULT result) {
@@ -273,7 +299,59 @@ void Wallpaper::render() {
         log(L"Wallpaper frame failed " + errorHex(hr));
     }
 }
-HRESULT Wallpaper::staticImage(const std::wstring& path, HMONITOR monitor) {
+bool Wallpaper::prepareFade(const std::wstring& path,RECT screen,DESKTOP_WALLPAPER_POSITION position,COLORREF color) {
+    const int w=width(screen),h=height(screen);
+    // A single old frame, kept only through the transition. Video, tiled and spanning images keep their normal path.
+    if(w<=0||h<=0||static_cast<long long>(w)*h>16'000'000||position==DWPOS_TILE||position==DWPOS_SPAN)return false;
+    Gdiplus::Image source(path.c_str());
+    if(source.GetLastStatus()!=Gdiplus::Ok||!source.GetWidth()||!source.GetHeight())return false;
+    constexpr wchar_t className[]=L"DesktopExtension.WallpaperFade";
+    const auto instance=GetModuleHandleW(nullptr);
+    WNDCLASSW type{};type.hInstance=instance;type.lpszClassName=className;type.lpfnWndProc=wallpaperFadeProc;
+    if(!RegisterClassW(&type)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
+    Gdiplus::Bitmap frame(w,h,PixelFormat32bppRGB);
+    const Gdiplus::Color backdrop(GetRValue(color),GetGValue(color),GetBValue(color));
+    const double sw=source.GetWidth(),sh=source.GetHeight();
+    double sx=w/sw,sy=h/sh;
+    if(position==DWPOS_CENTER)sx=sy=1.;
+    else if(position==DWPOS_FIT)sx=sy=std::min(sx,sy);
+    else if(position==DWPOS_FILL)sx=sy=std::max(sx,sy);
+    const float drawWidth=static_cast<float>(sw*sx),drawHeight=static_cast<float>(sh*sy);
+    {
+        Gdiplus::Graphics graphics(&frame);
+        graphics.Clear(backdrop);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        if(graphics.DrawImage(&source,Gdiplus::RectF((w-drawWidth)/2,(h-drawHeight)/2,drawWidth,drawHeight))!=Gdiplus::Ok)
+            return false;
+    }
+    if(frame.GetHBITMAP(backdrop,&fadeBitmap_)!=Gdiplus::Ok)return false;
+    fadeWindow_=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW,
+        className,L"",WS_POPUP,0,0,w,h,nullptr,nullptr,instance,fadeBitmap_);
+    if(!fadeWindow_)return false;
+    SetWindowLongPtrW(fadeWindow_,GWL_STYLE,WS_CHILD);
+    if(!DesktopHost::attach(fadeWindow_,screen)||!SetLayeredWindowAttributes(fadeWindow_,0,255,LWA_ALPHA))return false;
+    ShowWindow(fadeWindow_,SW_SHOWNOACTIVATE);
+    UpdateWindow(fadeWindow_);
+    return true;
+}
+
+void Wallpaper::cancelFade() {
+    if(fadeWindow_)DestroyWindow(std::exchange(fadeWindow_,nullptr));
+    if(fadeBitmap_)DeleteObject(std::exchange(fadeBitmap_,nullptr));
+    fadeStarted_=0;
+}
+
+void Wallpaper::advanceFade(ULONGLONG now) {
+    constexpr auto duration=static_cast<ULONGLONG>(ui::motion::open);
+    if(!fadeWindow_)return;
+    const auto age=now-fadeStarted_;
+    if(!fadeStarted_||age>=duration||!IsWindow(fadeWindow_)){cancelFade();return;}
+    const auto alpha=static_cast<BYTE>(std::lround(255.*(1.-ui::ease(static_cast<double>(age)/duration))));
+    if(!SetLayeredWindowAttributes(fadeWindow_,0,alpha,LWA_ALPHA))cancelFade();
+}
+
+HRESULT Wallpaper::staticImage(const std::wstring& path,HMONITOR monitor,bool animate) {
+    cancelFade();
     ComPtr<IDesktopWallpaper> desktop;
     HRESULT hr = CoCreateInstance(CLSID_DesktopWallpaper, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&desktop));
     if (FAILED(hr)) return hr;
@@ -287,7 +365,19 @@ HRESULT Wallpaper::staticImage(const std::wstring& path, HMONITOR monitor) {
         if (FAILED(desktop->GetMonitorDevicePathAt(i, &device))) continue;
         RECT rect{};
         if (device && *device && desktop->GetMonitorRECT(device, &rect) == S_OK && EqualRect(&rect, &info.rcMonitor)) {
+            if(animate&&!active()){
+                PWSTR previous{};
+                DESKTOP_WALLPAPER_POSITION position{};
+                COLORREF color{};
+                const bool known=desktop->GetWallpaper(device,&previous)==S_OK&&previous&&*previous&&!equal(path,previous)&&
+                    SUCCEEDED(desktop->GetPosition(&position))&&SUCCEEDED(desktop->GetBackgroundColor(&color));
+                const bool prepared=known&&prepareFade(previous,rect,position,color);
+                CoTaskMemFree(previous);
+                if(!prepared)cancelFade();
+            }
             hr = desktop->SetWallpaper(device, path.c_str());
+            if(SUCCEEDED(hr)&&fadeWindow_)fadeStarted_=ticks();
+            else cancelFade();
             CoTaskMemFree(device);
             return hr;
         }
