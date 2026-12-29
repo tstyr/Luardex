@@ -24,6 +24,12 @@ struct NoticePane {
     bool barDragging{};
     bool hoverClose{};
     bool arranging{};       // Controls are being placed; the focus may move without the user.
+    // The button and reading order already describe the destination. Only drawing uses these offsets.
+    struct StackMotion {
+        ULONGLONG started{};
+        int previousContent{};
+        std::vector<int> from;
+    } stackMotion;
 };
 // The pictures of the apps, read off the UI thread. Kept only while they are on screen.
 struct NoticeIcons {

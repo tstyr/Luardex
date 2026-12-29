@@ -7,6 +7,7 @@ namespace {
 constexpr wchar_t noticeClass[]=L"DesktopExtension.NoticePane";
 constexpr wchar_t noticeProp[]=L"DesktopExtension.NoticePaneState";
 constexpr UINT_PTR settleTimer=1;
+constexpr int stackDuration=ui::motion::change;
 // DIPs. The cards lie between the title and the line with the commands of the page.
 constexpr int panelWide=430,listTop=52,listSide=12,listBottom=50,emptyHeight=88,barRoom=12;
 constexpr int iconSide=32,closeInset=6,segmentWide=68;
@@ -38,7 +39,8 @@ void veil(HDC dc,RECT area,int radius,const ui::Plate& plate) {
 
 int App::noticePaneHeight() const {
     const int most=std::max(p(160),static_cast<int>(height(screen.rcWork))*7/10-p(listTop+listBottom));
-    return std::min(noticePane.content>0?noticePane.content:p(emptyHeight),most);
+    const auto content=std::max(noticePane.content,noticePane.stackMotion.previousContent);
+    return std::min(content>0?content:p(emptyHeight),most);
 }
 
 SIZE App::noticePanelSize() const {
@@ -91,6 +93,7 @@ void App::updateNoticePanel() {
 void App::showNotices() {
     auto& pane=noticePane;
     if(!pane.window)return;
+    if(pane.stackMotion.started)pane.stackMotion={};
     visibleNotices=noticeRows(snapshot,history);
     if(!history&&!visibleNotices.empty())noticeSeen=std::max(noticeSeen,visibleNotices.front().time);
     // Two lines are drawn only where both have room, so the font decides, not the usual 20.
@@ -277,6 +280,8 @@ void App::scrollNotices(int to) {
     if(!pane.window)return;
     RECT client{};
     GetClientRect(pane.window,&client);
+    if(pane.stackMotion.started)finishNoticeStack();
+    GetClientRect(pane.window,&client);
     to=listScrollClamp(to,pane.content,static_cast<int>(height(client)));
     if(to==pane.scroll)return;
     UpdateWindow(pane.window); // What waits to be drawn is still meant for the old place.
@@ -334,6 +339,7 @@ void App::pressNotice(HWND control) {
     const int at=noticeOf(control,&close);
     if(at<0)return;
     const auto cell=pane.cells[static_cast<size_t>(at)]; // The list may change at once.
+    if(pane.stackMotion.started)finishNoticeStack();
     if(close){
         const auto now=ticks();
         if(noticeDismissRepeated(noticeDismissedAt,now,GetDoubleClickTime()))return;
@@ -348,11 +354,47 @@ void App::pressNotice(HWND control) {
         return;
     }
     const bool opening=cell.kind==NoticeCell::Kind::stack;
+    const bool animate=animationsEnabled()&&!highContrast()&&!pane.barDragging&&!dropdownVisual.motion.started;
+    const auto before=animate?pane.cells:std::vector<NoticeCell>{};
+    const int previousScroll=pane.scroll,previousContent=pane.content;
+    if(animate)pane.stackMotion.previousContent=previousContent;
     if(opening)pane.expanded.insert(cell.group);
     else pane.expanded.erase(cell.group);
     const bool focused=GetFocus()==control;
     showNotices();
     if(focused)focusNotice(noticeAt((opening?L"head\n":L"stack\n")+cell.group));
+    if(animate){
+        auto offsets=noticeStackOffsets(before,pane.cells,cell,previousScroll,pane.scroll,p(ui::space::xs));
+        if(std::any_of(offsets.begin(),offsets.end(),[](int offset){return offset!=0;})){
+            pane.stackMotion={ticks(),previousContent,std::move(offsets)};
+            scheduleFrame();
+            if(!frameArmed)finishNoticeStack();
+        }else{
+            pane.stackMotion={};
+            layoutDropdown();
+        }
+    }
+}
+
+void App::animateNoticeStack() {
+    auto& pane=noticePane;
+    if(!pane.stackMotion.started||!pane.window)return;
+    if(!animationsEnabled()||!IsWindowVisible(pane.window)||ticks()-pane.stackMotion.started>=stackDuration){
+        finishNoticeStack();
+        return;
+    }
+    InvalidateRect(pane.window,nullptr,FALSE);
+}
+
+void App::finishNoticeStack() {
+    auto& pane=noticePane;
+    if(!pane.stackMotion.started)return;
+    pane.stackMotion={};
+    if(!pane.window)return;
+    layoutDropdown();
+    layoutNotices();
+    updateNoticeHover();
+    InvalidateRect(pane.window,nullptr,FALSE);
 }
 
 bool App::noticeKey(const MSG& msg) {
@@ -558,7 +600,7 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
         const auto control=close?slot->close:slot->main;
         return control&&GetFocus()==control&&!(SendMessageW(control,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     };
-    const bool hot=static_cast<int>(at)==pane.hover,focusMain=focusOn(false),focusClose=focusOn(true);
+    const bool hot=!pane.stackMotion.started&&static_cast<int>(at)==pane.hover,focusMain=focusOn(false),focusClose=focusOn(true);
     const auto close=shift(noticeCloseArea(cell));
     const int pill=p(ui::hitTarget)/2;
     if(cell.kind==Kind::head){
@@ -580,8 +622,9 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
         const int saved=SaveDC(dc);
         IntersectClipRect(dc,0,from,r.right,card.bottom+reach);
         const RECT behind{r.left+inset,card.bottom-2*radius,r.right-inset,card.bottom+reach};
-        if(highContrast())ui::card(dc,behind,radius,c.card,c.line);
-        else{veil(dc,behind,radius,group);if(depth==1)veil(dc,behind,radius,group);}
+        const int inner=ui::innerRadius(radius,inset,1);
+        if(highContrast())ui::card(dc,behind,inner,c.card,c.line);
+        else{veil(dc,behind,inner,group);if(depth==1)veil(dc,behind,inner,group);}
         RestoreDC(dc,saved);
     }
     veil(dc,card,radius,group);
@@ -639,8 +682,11 @@ void App::paintNotices(HDC dc) {
         const int wide=p(pane.barDragging?6:4),x=(r.right-wide)/2;
         ui::card(out,{x,thumb.top,x+wide,thumb.top+thumb.height},wide/2,ui::mix(palette().quiet,palette().base,pane.barDragging?0:.35));
     });
+    const auto& motion=pane.stackMotion;
+    const double remaining=motion.started?1.-ui::ease(std::clamp(double(ticks()-motion.started)/stackDuration,0.,1.)):0.;
     for(size_t i=0;i<pane.cells.size();++i){
-        const auto area=noticeCellArea(pane.cells[i]);
+        auto area=noticeCellArea(pane.cells[i]);
+        if(i<motion.from.size())OffsetRect(&area,0,static_cast<int>(std::lround(motion.from[i]*remaining)));
         if(area.bottom<=0||area.top>=client.bottom)continue;
         draw(area,[&](HDC out,RECT r){drawNoticeCell(out,r,i);});
     }
@@ -677,6 +723,7 @@ LRESULT CALLBACK App::noticeProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(const auto* item=reinterpret_cast<DRAWITEMSTRUCT*>(l);item&&item->CtlType==ODT_MENU&&item->itemData)self->drawMenuItem(*item,false);
         return TRUE;
     case WM_CONTEXTMENU:
+        if(pane->stackMotion.started){self->finishNoticeStack();return 0;}
         if(self->noticeMenu(reinterpret_cast<HWND>(w),l))return 0;
         break;
     case WM_MOUSEMOVE:{
@@ -727,6 +774,7 @@ LRESULT CALLBACK App::noticeSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         RemoveWindowSubclass(hwnd,noticeSkin,key);
         return DefSubclassProc(hwnd,msg,w,l);
     case WM_LBUTTONDOWN:case WM_LBUTTONDBLCLK:
+        if(pane.stackMotion.started){app.finishNoticeStack();return 0;}
         // The outline of the focus is for the keyboard.
         SendMessageW(GetAncestor(hwnd,GA_ROOT),WM_CHANGEUISTATE,MAKEWPARAM(UIS_SET,UISF_HIDEFOCUS),0);
         app.hideTip(app.trayTip);

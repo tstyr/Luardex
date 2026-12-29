@@ -40,6 +40,9 @@ int noticeStep(const std::vector<NoticeCell>& cells,int from,int step);
 int noticeScrollKept(const std::vector<NoticeCell>& before,const std::vector<NoticeCell>& after,const std::wstring& key,int scroll);
 // The cells between which the window lies, with one more on both sides for the keyboard. {0,0}: none.
 std::pair<size_t,size_t> noticeWindow(const std::vector<NoticeCell>& cells,int scroll,int view);
+// Initial vertical offsets after a stack opens or closes, in viewport coordinates.
+std::vector<int> noticeStackOffsets(const std::vector<NoticeCell>& before,const std::vector<NoticeCell>& next,
+    const NoticeCell& toggled,int beforeScroll,int scroll,int step);
 
 // Closing a card moves the next one under the pointer, so the second press of a double-click would act on a
 // notice the user did not choose. True when a press follows the previous one that acted this closely.

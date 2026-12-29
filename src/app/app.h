@@ -1444,6 +1444,8 @@ private:
     // The list of the notification panel (panels/notice_pane.cpp).
     int noticePaneHeight() const;
     SIZE noticePanelSize() const;
+    void animateNoticeStack();
+    void finishNoticeStack();
     void noticeWidgets();
     void updateNoticePanel();
     void showNotices();
