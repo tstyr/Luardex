@@ -5,7 +5,8 @@ param(
     # Only Luardex.exe: no tests, samples, plugin tool, updater or installer.
     [switch]$AppOnly,
     # With AddressSanitizer, in work/asan. For the tests only.
-    [switch]$Sanitize
+    [switch]$Sanitize,
+    [switch]$PackageToolOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,6 +38,8 @@ if ($Fresh) {
 $build = '"{0}" --build {1} --config {2} --parallel' -f $cmake, $folder, $Configuration
 if ($AppOnly) {
     $build += " --target DesktopExtension"
+} elseif ($PackageToolOnly) {
+    $build += " --target LuardexPackageTool"
 }
 # Run configure and build in the same child shell so both inherit the SDK and MSVC environment. It joins the two
 # output streams itself: with this script redirected to a file, Windows PowerShell takes a mere warning for an error.

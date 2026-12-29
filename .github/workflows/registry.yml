@@ -9,6 +9,8 @@ on:
       - 'registry/**'
       - 'tests/registry/**'
       - 'packaging/Build-PluginPackages.ps1'
+      - 'src/plugins/registry_keys.h'
+      - 'src/tools/package_tool.cpp'
       - '.github/workflows/registry.yml'
   workflow_dispatch:
 
@@ -27,6 +29,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check published package versions
+        shell: pwsh
+        env:
+          REGISTRY_BASE: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: |
+          python registry/Check-PublishedVersions.py $env:REGISTRY_BASE
+          if ($LASTEXITCODE -ne 0) { throw 'A published package URL or digest changed.' }
 
       - name: Check the list and its scripts in Windows PowerShell
         shell: powershell
@@ -44,7 +55,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: check
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       pages: write
@@ -57,9 +68,19 @@ jobs:
         with:
           persist-credentials: false
 
-      # The files in registry/published are the ones that were signed: they go out byte for byte. What is checked
-      # here is that there is a signature and that the index is the one the entries and revoked keys of this commit
-      # build; not that the signature is right, nor that the sequence rose.
+      - name: Build the registry signature verifier
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $registryTools = Join-Path $env:RUNNER_TEMP 'registry-tools'
+          python -m venv $registryTools
+          $pin = Join-Path $registryTools 'cmake.txt'
+          'cmake==4.4.4 --hash=sha256:ad8e0a38b5707e27882701146bdfffecacd80e7703fa0fc36c77528518d545af' | Set-Content -LiteralPath $pin
+          & (Join-Path $registryTools 'Scripts/python.exe') -m pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes -r $pin
+          $env:PATH = "$(Join-Path $registryTools 'Scripts');$env:PATH"
+          ./Build.ps1 -PackageToolOnly
+
+      # Publish the signed bytes only after rebuilding the index and checking the signature against the client keys.
       - name: Assemble the signed list and the page
         shell: powershell
         run: |
@@ -81,6 +102,8 @@ jobs:
           if ((Get-Sha256 $rebuilt) -ne (Get-Sha256 registry/published/index.json)) {
             throw 'index.json is not what the entries build: build and sign it again.'
           }
+          & ./work/ninja/Release/LuardexPackageTool.exe verify-registry registry/published/index.json registry/published/index.json.sig
+          if ($LASTEXITCODE -ne 0) { throw 'The registry signature does not verify with the app public keys.' }
           New-Item -ItemType Directory -Path work/pages | Out-Null
           Copy-Item -LiteralPath registry/site/index.html, registry/site/style.css, registry/site/app.js, `
             registry/published/index.json, registry/published/index.json.sig -Destination work/pages

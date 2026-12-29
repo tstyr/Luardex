@@ -8,11 +8,13 @@
 //       checks a release as an updater would, with an earlier version installed
 //   LuardexPackageTool keys
 //       lists the production public keys built in: "<keyId> <generation> <base64 X and Y>"; fails if none
+//   LuardexPackageTool verify-registry <index> <signature>
 #include "update/files.h"
 #include "update/package.h"
 #include "update/policy.h"
 #include "update/trusted_keys.h"
 #include "core/storage.h"
+#include "plugins/registry_keys.h"
 #include <windows.h>
 #include <wincrypt.h>
 #include <algorithm>
@@ -135,12 +137,29 @@ int verify(const std::vector<std::wstring>& a) {
     std::fputws((offer.manifest->version.text() + L" verified\n").c_str(), stdout);
     return 0;
 }
+
+int verifyRegistry(const std::vector<std::wstring>& a) {
+    if(a.size()!=3)return fail(L"verify-registry: wrong arguments");
+    const auto keys=dx::pluginRegistryKeys();
+    if(keys.empty())return fail(L"no production registry signing key is built in");
+    const auto index=readSmallFile(a[1],2*1024*1024);
+    const auto detached=readSmallFile(a[2],8*1024);
+    if(!index||!detached)return fail(L"cannot read the registry files");
+    try{
+        const auto document=JsonObject::Parse(winrt::to_hstring(*index));
+        std::vector<std::wstring> revoked;
+        if(document.HasKey(L"revokedKeyIds"))
+            for(const auto& name:document.GetNamedArray(L"revokedKeyIds"))revoked.emplace_back(name.GetString());
+        const auto verified=verifyManifest(*index,*detached,keys,revoked);
+        return verified.valid?0:fail(L"invalid registry signature: "+verified.error);
+    }catch(const winrt::hresult_error&){return fail(L"registry index is invalid");}
+}
 }
 
 int wmain(int argc, wchar_t** argv) {
     const std::vector<std::wstring> arguments(argv + 1, argv + argc);
     winrt::init_apartment();
-    if (arguments.empty()) return fail(L"usage: pack | payload | manifest | verify | keys");
+    if (arguments.empty()) return fail(L"usage: pack | payload | manifest | verify | verify-registry | keys");
     if (arguments[0] == L"keys") return listKeys();
     if (arguments[0] == L"pack") {
         std::vector<PackSource> parts;
@@ -170,5 +189,6 @@ int wmain(int argc, wchar_t** argv) {
     }
     if (arguments[0] == L"manifest") return manifest(arguments);
     if (arguments[0] == L"verify") return verify(arguments);
+    if (arguments[0] == L"verify-registry") return verifyRegistry(arguments);
     return fail(L"unknown command");
 }
