@@ -4,28 +4,40 @@
 #include <oleacc.h>
 
 namespace dx {
+std::wstring App::builtInText(BuiltInWidget kind) const {
+    if(kind==BuiltInWidget::weather)return forecast.current.empty()?L"未取得":forecast.current;
+    if(kind==BuiltInWidget::stats)return L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+    return {};
+}
+std::wstring App::shellFace() const {
+    LOGFONTW shell{};
+    if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))return {};
+    return shell.lfFaceName;
+}
+WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,const std::wstring& path,int x,int y) const {
+    // Without its display it is shown on the primary one; what is saved stays as it is.
+    const auto display=widgetDisplay(path,screen.rcWork);
+    const UINT scale=std::max(1u,deskScale(display.dpi)),pixels=display.dpi?display.dpi:dpi;
+    const SIZE size=builtInWidgetSize(kind,pixels);
+    RECT box=widgetPixels(display.work,{x,y,x,y},scale);
+    box.right=box.left+size.cx;box.bottom=box.top+size.cy;
+    return {keepWidgetWithin(display.work,box),pixels};
+}
 void App::updateWidgets() {
+    if(widgetToolbar){ // Others stand in for them.
+        for(const auto& widget:deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
+        return;
+    }
     const bool show=!layoutProfile(activeLayout).hideWidgets;
     WidgetItems items;
     for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
         if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
         WidgetItem item{placed.id,placed.kind,placed.transparent(),placed.opacity,placed.corner,{},{}};
-        if(!placed.automatic){
-            // Without its display it is shown on the primary one; what is saved stays as it is.
-            const auto display=widgetDisplay(placed.monitor,screen.rcWork);
-            const UINT scale=std::max(1u,deskScale(display.dpi)),pixels=display.dpi?display.dpi:dpi;
-            const SIZE size=builtInWidgetSize(placed.kind,pixels);
-            RECT box=widgetPixels(display.work,{placed.x,placed.y,placed.x,placed.y},scale);
-            box.right=box.left+size.cx;box.bottom=box.top+size.cy;
-            item.spot={keepWidgetWithin(display.work,box),pixels};
-        }
-        if(placed.kind==BuiltInWidget::weather)item.text=forecast.current.empty()?L"未取得":forecast.current;
-        if(placed.kind==BuiltInWidget::stats)item.text=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+        if(!placed.automatic)item.spot=builtInSpot(placed.kind,placed.monitor,placed.x,placed.y);
+        item.text=builtInText(placed.kind);
         items.push_back(std::move(item));
     }
-    LOGFONTW shell{}; // The face that display() has chosen.
-    if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))shell={};
-    if(!widgets.update(screen.rcMonitor,dpi,items,shell.lfFaceName))log(L"Widget desktop attachment unavailable");
+    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace()))log(L"Widget desktop attachment unavailable");
 }
 
 void App::init() {

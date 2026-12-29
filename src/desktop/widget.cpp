@@ -95,9 +95,22 @@ bool WidgetWindow::update(const WidgetStyle& style,const RECT& box,int opacity,W
     if(!IsWindowVisible(window_))ShowWindow(window_,SW_SHOWNOACTIVATE);
     return true;
 }
-void WidgetHost::clear(){shown_.clear();}
+WidgetLines widgetLines(BuiltInWidget kind,const std::wstring& text) {
+    if(kind!=BuiltInWidget::clock)return {text};
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    WidgetLines lines{localTime(now),localDate(now)};
+    addWeek(lines,now);
+    return lines;
+}
+void WidgetHost::clear(){shown_.clear();concealed_=false;}
+void WidgetHost::conceal(){
+    concealed_=true;
+    for(const auto& each:shown_)each.window->hide();
+}
 bool WidgetHost::needsTick() const {
     if(!asked_)return true; // The start leaves the widgets to the first tick.
+    if(concealed_)return true; // For those that stand in for them.
     bool clock=false;
     for(const auto& each:shown_){
         // Weather, settings and display changes arrive separately. Still recover if Explorer
@@ -114,6 +127,7 @@ bool WidgetHost::needsTick() const {
 }
 bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face) {
     asked_=true;
+    concealed_=false;
     if(!EqualRect(&display,&display_))relayout();
     display_=display;
     std::vector<WidgetTile> tiles;
@@ -135,13 +149,8 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     for(size_t i=0;i<items.size();++i){
         const auto& item=items[i];
         const RECT box=item.spot?item.spot->box:boxes[tile++];
-        WidgetLines lines{item.text};
-        if(item.kind==BuiltInWidget::clock){
-            lines={localTime(time_),localDate(time_)};
-            addWeek(lines,time_);
-        }
         attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.transparent,face},box,
-            item.opacity,std::move(lines));
+            item.opacity,widgetLines(item.kind,item.text));
     }
     return attached;
 }

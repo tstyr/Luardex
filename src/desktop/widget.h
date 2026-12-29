@@ -6,6 +6,8 @@
 #include <vector>
 
 namespace dx {
+// What a widget says now. The clock takes the time itself.
+WidgetLines widgetLines(BuiltInWidget kind,const std::wstring& text);
 // A widget to show.
 struct WidgetItem {
     std::wstring id;
@@ -29,6 +31,7 @@ public:
     // False when the desktop did not take the window. It is tried again after a while.
     bool update(const WidgetStyle& style,const RECT& box,int opacity,WidgetLines lines);
     void clear();
+    void hide(){if(window_)ShowWindow(window_,SW_HIDE);}
     void relayout(){anew_=true;retry_=0;} // The next update() looks for the desktop again.
     bool visible() const {return window_&&IsWindowVisible(window_);}
     bool due() const {return ticks()>=retry_;}
@@ -55,6 +58,8 @@ public:
     bool needsTick() const;
     bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={});
     void clear();
+    // While they are arranged others stand in for them. They keep their windows, and update() shows them again.
+    void conceal();
     void relayout(){for(auto& each:shown_)each.window->relayout();}
     unsigned pictures(const std::wstring& id) const;
     std::vector<RECT> areas() const; // One for each that is on screen.
@@ -65,6 +70,7 @@ private:
         std::unique_ptr<WidgetWindow> window;
     };
     std::vector<Shown> shown_; // As last asked for.
+    bool concealed_{};
     bool asked_{};             // Not before the first tick after the start.
     RECT display_{};
     SYSTEMTIME time_{}; // That the clock shows.

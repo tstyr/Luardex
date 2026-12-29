@@ -20,6 +20,15 @@ inline SIZE builtInWidgetSize(BuiltInWidget kind,UINT dpi) {
 
 struct WidgetTile { BuiltInWidget kind{}; int corner{}; };
 
+// A widget that has been moved leaves its corner, and those that stood there with it stay where they are: they would
+// otherwise close the gap under the pointer. moved, and each of all: anything with automatic and corner.
+template<class Draft,class Drafts>
+void leaveWidgetCorner(Draft& moved,Drafts& all) {
+    if(!moved.automatic)return;
+    const int corner=moved.corner;
+    for(auto& each:all)if(each.automatic&&each.corner==corner)each.automatic=false;
+}
+
 // On screen, in pixels. The tiles of a corner stand in the order given.
 inline std::vector<RECT> stackWidgets(const RECT& display,UINT dpi,const std::vector<WidgetTile>& tiles) {
     const auto px=[&](int value){return MulDiv(value,static_cast<int>(dpi),96);};

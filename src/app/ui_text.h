@@ -126,6 +126,8 @@ inline std::wstring_view uiEnglish(std::wstring_view text) {
         {L"全画面では、ここで選んだ大きさの 1.8 倍でアイコンを並べます。",L"Full-screen icons use 1.8 times this size."},
         {L"既定では通常作業中と最大化中も再生し、全画面ゲームで停止します。",L"By default, playback continues during normal use and pauses during full-screen games."},
         {L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。",L"Each is a widget of its own. Those in the same position are stacked in this order."},
+        {L"画面上の位置",L"Position on screen"},
+        {L"表示中のウィジェットを、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。",L"Put the widgets anywhere by dragging or with the arrow keys. Choosing a position below moves one back to that corner."},
         {L"アイコンの右クリックメニューからピン留めを変更できます。",L"Right-click a Dock icon to pin or unpin it."},
         {L"選んだディスプレイが外れている間はメインに表示し、つなぎ直すと元の位置に戻します。",L"Luardex uses the main display until the selected display is reconnected."},
         {L"前面のアプリに合わせて自動で切り替えます。例: game.exe。空欄のルールは使いません。",L"Switch layouts when an app comes to the front. Enter an executable name such as game.exe, or leave the field empty."},

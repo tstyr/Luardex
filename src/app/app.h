@@ -480,7 +480,8 @@ private:
     void pluginsChanged();
     // A widget of a plugin on the desktop. app/panels/plugin_widgets.cpp.
     struct DeskWidget {
-        std::wstring plugin,widget,name;
+        std::wstring plugin,widget,name;       // Without a plugin: stands in for the built-in widget of this id.
+        bool builtIn() const { return plugin.empty(); }
         HWND window{};
         std::shared_ptr<const ViewNode> shown; // What view was copied from.
         ViewNode view;                         // Shows the user's input until the plugin draws again.
@@ -511,7 +512,18 @@ private:
     // app/panels/plugin_widget_edit.cpp.
     HWND widgetToolbar{};                  // Set while arranging.
     // The places being tried out. The settings keep the old ones until they are confirmed.
-    std::vector<PluginWidgetPlacement> widgetDraft;
+    struct WidgetDraft : PluginWidgetPlacement {
+        bool automatic{};                  // Of a built-in one, as these.
+        int corner{};
+        BuiltInWidget kind{};
+        bool operator==(const WidgetDraft&) const=default;
+    };
+    std::vector<WidgetDraft> widgetDraft;
+    void draftBuiltInWidgets();            // Adds those that are missing, and puts the automatic ones in their corners.
+    void syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner);
+    void paintBuiltInStandIn(DeskWidget& widget);
+    bool arrangingOff() const;             // Where nothing may be arranged.
+    bool canArrangeWidgets() const;        // And there is one to arrange.
     size_t widgetSelected{};               // The one the keys move.
     WidgetHistory widgetHistory;           // Undo and redo, kept only while arranging.
     WidgetPlaces widgetDragBefore;         // The places when the drag began.
@@ -535,7 +547,7 @@ private:
     void closeWidgetArrangeParts();        // The lines and the history.
     static LRESULT CALLBACK widgetGuideProc(HWND,UINT,WPARAM,LPARAM);
     void paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) const;
-    PluginWidgetPlacement* draftOf(const DeskWidget& widget);
+    WidgetDraft* draftOf(const DeskWidget& widget);
     const PluginWidgetPlacement& shownPlacement(const PluginWidgetPlacement& placed) const;
     POINT defaultWidgetSpot(SIZE size,const std::vector<PluginWidgetPlacement>& others) const;
     static LRESULT CALLBACK widgetToolbarProc(HWND,UINT,WPARAM,LPARAM);
@@ -1798,6 +1810,10 @@ private:
     void policy();
     void serviceChanged(WPARAM value);
     void updateWidgets();
+    std::wstring builtInText(BuiltInWidget kind) const;
+    std::wstring shellFace() const; // That display() has chosen.
+    // On screen, for a built-in widget at a place of its own.
+    WidgetItem::Spot builtInSpot(BuiltInWidget kind,const std::wstring& monitor,int x,int y) const;
     void timer(UINT_PTR id);
     LRESULT handle(HWND window,UINT msg,WPARAM w,LPARAM l);
     LRESULT handlePaint(HWND hwnd);

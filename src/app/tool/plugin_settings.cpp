@@ -232,6 +232,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         buildTool();
         return true;
     }
+    if(id==pluginWidgetArrange){ startWidgetArrange(); return true; } // Also on the page of the widgets.
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
     if(handlePluginGallery(id))return true;
@@ -409,7 +410,6 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         return row>=0&&row<static_cast<int>(pluginWidgetRows.size())?row:-1;
     };
     const int place=rowOf(pluginWidgetPlace),show=rowOf(pluginWidgetShow),edit=rowOf(pluginWidgetEdit);
-    if(id==pluginWidgetArrange){ startWidgetArrange(); return true; }
     const int row=place>=0?place:show>=0?show:edit;
     if(row<0)return false;
     if(safe)return true;

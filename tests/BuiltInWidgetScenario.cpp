@@ -44,6 +44,15 @@ bool apart(const RECT& a, const RECT& b) {
 }
 
 using K = dx::BuiltInWidget;
+void checkLeaving() {
+    struct Draft { bool automatic; int corner; };
+    std::vector<Draft> all{{true, 1}, {true, 2}, {true, 1}, {false, 1}};
+    dx::leaveWidgetCorner(all[0], all);
+    require(!all[0].automatic && all[1].automatic && !all[2].automatic, "those of the corner stay, the rest is left alone");
+    std::vector<Draft> moved{{false, 1}, {true, 1}};
+    dx::leaveWidgetCorner(moved[0], moved);
+    require(moved[1].automatic, "one that had left its corner took another along");
+}
 void checkStack() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) {
         const auto px = [&](int value) { return MulDiv(value, static_cast<int>(dpi), 96); };
@@ -210,6 +219,14 @@ void checkWindows() {
     require(show(144) && attached == before + 4 && after(1, 3, 2), "another scale");
     require(show(144, L"Yu Gothic UI") && after(2, 4, 3), "another face");
 
+    // Hidden while others stand in for them, and back with the same windows and pictures.
+    host.conceal();
+    for (const auto window : {clock, weather, stats})
+        require(IsWindow(window) && !(GetWindowLongPtrW(window, GWL_STYLE) & WS_VISIBLE), "concealing left one or lost its window");
+    require(host.needsTick(), "those that stand in need the tick");
+    require(show(144, L"Yu Gothic UI") && after(2, 4, 3) && windowOf(L"時計ウィジェット") == clock &&
+        (GetWindowLongPtrW(clock, GWL_STYLE) & WS_VISIBLE), "back after arranging");
+
     // Only what is on screen and changes by itself asks for the tick.
     require(host.needsTick(), "CPU and RAM need the tick");
     set[statsAt].shown = false;
@@ -236,6 +253,7 @@ int main() {
     const Gdiplus::GdiplusStartupInput input;
     require(Gdiplus::GdiplusStartup(&graphics, &input, nullptr) == Gdiplus::Ok, "GDI+");
     checkStack();
+    checkLeaving();
     checkPictures();
     checkWindows();
     std::puts("built-in widgets passed");
