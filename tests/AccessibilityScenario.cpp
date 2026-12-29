@@ -205,7 +205,9 @@ void editName(IUIAutomation* client) {
     check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"入力済み",
         "the native edit keeps its typed text in the value pattern");
     SysFreeString(text);
-    check(value && SUCCEEDED(value->SetValue(L"編集値")), "the edit accepts a value through UIA");
+    const BSTR replacement = SysAllocString(L"編集値");
+    check(value && replacement && SUCCEEDED(value->SetValue(replacement)), "the edit accepts a value through UIA");
+    SysFreeString(replacement);
     text = nullptr;
     check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"編集値" &&
         nameOf(edit.Get()) == L"テストの入力欄", "changing the value does not change the name");
