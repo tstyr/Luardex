@@ -429,6 +429,12 @@ void checkWorker() {
         const auto lost=backdrop.request({path+L".lost",{},{320,200},night});
         const auto reason=backdrop.wait(lost,std::chrono::seconds(15));
         require(reason&&*reason==BackdropTrouble::unreadable,"a wait ends as well when there is no picture");
+        require(backdrop.request({path+L".lost",{},{320,200},night},lost)==lost,
+            "an unclaimed failure keeps its request number during the same opening");
+        require(!backdrop.take(lost).bitmap,"a failed request still yields no bitmap");
+        const auto retried=backdrop.request({path+L".lost",{},{320,200},night},lost);
+        require(retried&&retried!=lost,"after taking the failure, a new opening can request again");
+        require(backdrop.wait(retried,std::chrono::seconds(15))==BackdropTrouble::unreadable,"the retried failure answers too");
         // Cancelled: whatever arrives is not handed out.
         const auto fourth=backdrop.request({path,{},{320,200},night});
         backdrop.cancel();
