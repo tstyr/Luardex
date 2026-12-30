@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "recovery/recovery_journal.h"
+#include "recovery/taskbar_transaction.h"
 
 namespace dx {
 class Recovery {
@@ -28,7 +29,8 @@ bool restoreTaskbar(bool explicitlyRequested=false, DWORD lockWait=1500, bool re
 // The UI does not wait for the journal lock or poll Explorer in a sleep loop.
 struct TaskbarResult { bool shown{}, space{}; std::optional<UINT> previousSpace{}; };
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested);
-// Records the recently restored value for the existing retry loop after Explorer is replaced.
+// Records the recently restored value for the existing retry loop after Explorer is replaced. False when another
+// restore holds the journal or the record could not be written; RestoredSpace asks again.
 bool recheckTaskbarSpace(UINT previous);
 struct TaskbarRestore {
     enum class Status { none, visibility, space, visibilityStopped, spaceStopped };

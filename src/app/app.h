@@ -297,8 +297,7 @@ private:
     unsigned dpi{96},taskbarCreated{};
     Recovery recovery;
     TaskbarRestore trayRestore;
-    std::optional<UINT> recentlyRestoredTraySpace;
-    ULONGLONG traySpaceRecheckUntil{};
+    RestoredSpace restoredSpace;
     bool peekAfterRestore{},trayRestoreSoon{};
     TaskbarRestore::Status restoreNote{}; // What the recovery page shows.
     WindowTracker tracker;
@@ -1325,6 +1324,7 @@ private:
     void unreserve();
     void taskbar(bool hide,bool explicitlyRequested=false);
     void retryTaskbarRestore();
+    bool recheckRestoredSpace(); // True when a restore has to follow.
     bool restoreTaskbarNow();
     void refreshRestoreNote();
     bool rebuildSettingsPage();

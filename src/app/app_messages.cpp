@@ -182,6 +182,7 @@ void App::timer(UINT_PTR id) {
                 log(L"Guard exited; taskbar restoration requested");
             }
         }
+        if(recheckRestoredSpace())trayRestore.begin(false);
         if(trayRestore.pending){if(!trayRestoreSoon)retryTaskbarRestore();}
         else if(shellHidden)recovery.hideTuckedTaskbar();
         refreshRestoreNote();

@@ -270,6 +270,14 @@ void App::unreserveDock() {
     log(L"Dock work area released");
 }
 
+bool App::recheckRestoredSpace() {
+    // Only while the taskbar is shown on request: a hide that waits for a restore has its own record.
+    if (!temporaryTray||sessionEnding||exiting) return false;
+    const auto result=restoredSpace.check(ticks(),recheckTaskbarSpace);
+    if (result==RestoredSpace::Check::expired) log(L"Could not save the restored taskbar state after an Explorer restart");
+    return result==RestoredSpace::Check::settled;
+}
+
 void App::retryTaskbarRestore() {
     // Showing goes on while a session end is pending; only hiding waits for its outcome.
     if (!trayRestore.remaining||exiting) return;
@@ -277,11 +285,7 @@ void App::retryTaskbarRestore() {
     const bool space=trayRestore.waitingForSpace;
     trayRestore.attempt(shellHidden,[this](bool explicitlyRequested) {
         const auto restored=tryRestoreTaskbar(explicitlyRequested);
-        if(explicitlyRequested&&restored.previousSpace){
-            recentlyRestoredTraySpace=restored.previousSpace;
-            // Explorer may still have the old auto-hide value on disk for a short time.
-            traySpaceRecheckUntil=ticks()+8000;
-        }
+        if(explicitlyRequested&&restored.previousSpace)restoredSpace.remember(*restored.previousSpace,ticks());
         return restored;
     });
     // Explorer handles the show within milliseconds, so the next tick would be a late second look.
@@ -359,7 +363,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
-    recentlyRestoredTraySpace.reset();
+    restoredSpace.forget();
     guard=recovery.start(); // Keeps a running guard; replaces one that exited since the last tick.
     if (!guard) { ++hideFailures; log(L"Guard unavailable; taskbar unchanged"); return; }
     temporaryTray=false;
@@ -395,10 +399,8 @@ void App::reconnect() {
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
     if(restarted){
-        const auto previouslyRestored=std::exchange(recentlyRestoredTraySpace,{});
-        if(previouslyRestored&&temporaryTray&&!sessionEnding&&ticks()<=traySpaceRecheckUntil&&
-            !recheckTaskbarSpace(*previouslyRestored))
-            log(L"Could not save the restored taskbar state after an Explorer restart");
+        restoredSpace.explorerRestarted(ticks());
+        recheckRestoredSpace(); // The restore below follows in any case. Until it succeeds, each tick asks again.
     }
     // Shown and hidden again so that the journal covers every taskbar there is now.
     // Preserve an explicit show request across a replacement Explorer.
