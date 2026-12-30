@@ -208,6 +208,15 @@ void checkHistory() {
     require(history.undo(now) && now == places(0) && !history.canUndo(), "undo to the start");
     require(history.redo(now) && now == places(16) && history.redo(now) && now == places(32) && !history.canRedo(),
         "redo");
+    // One that only left its corner is a change, and undo puts it back there.
+    {
+        dx::WidgetHistory corners;
+        dx::WidgetPlaces stood{{L"", L"clock", L"", 16, 16, 255, 148, true}}, left = stood;
+        left[0].automatic = false;
+        corners.record(stood, left);
+        auto shown = left;
+        require(corners.undo(shown) && shown == stood && corners.redo(shown) && shown == left, "corner");
+    }
     // A new operation drops what was undone; one that changes nothing does not.
     require(history.undo(now), "undo");
     history.record(now, now);

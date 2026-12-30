@@ -310,6 +310,11 @@ struct App::SettingsPageBuilder {
         toggle(L"天気",34,app.cfg.widget(BuiltInWidget::weather).shown);
         toggle(L"システム情報",33,app.cfg.widget(BuiltInWidget::stats).shown);
         footnote(L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。");
+        if(app.canArrangeWidgets()){
+            card();
+            command(L"画面上の位置",L"配置を編集",pluginWidgetArrange);
+            footnote(L"表示中のウィジェットを、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。");
+        }
         widgetLook(L"日付・時計",0,app.cfg.widget(BuiltInWidget::clock));
         widgetLook(L"天気",1,app.cfg.widget(BuiltInWidget::weather));
         widgetLook(L"システム情報",2,app.cfg.widget(BuiltInWidget::stats));
@@ -805,7 +810,7 @@ struct App::SettingsPageBuilder {
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
         const bool none=app.pluginRows.empty();
-        if(!app.deskWidgets.empty()){
+        if(app.canArrangeWidgets()){
             card();
             command(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         }
