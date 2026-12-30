@@ -1,6 +1,7 @@
 #include "services/mic_monitor.h"
 #include "core/background.h"
 #include "core/storage.h"
+#include "core/worker_apartment.h"
 #include <atomic>
 #include <audiopolicy.h>
 #include <chrono>
@@ -82,31 +83,40 @@ public:
 private:
     MuteWatch mute_;
 };
-class SessionArrivals : public RuntimeClass<RuntimeClassFlags<ClassicCom>,IAudioSessionNotification> {
+class SessionArrivals final : public RuntimeClass<RuntimeClassFlags<ClassicCom>,IAudioSessionNotification> {
 public:
-    SessionArrivals(std::shared_ptr<State> state,std::wstring device):state_(std::move(state)),device_(std::move(device)){}
-    STDMETHODIMP OnSessionCreated(IAudioSessionControl* session) override {
-        if(!session)return S_OK;
-        {std::lock_guard lock(state_->mutex);state_->arrived.emplace_back(device_,session);}
+    SessionArrivals(std::shared_ptr<State> state,std::wstring endpointId)
+        : state_(std::move(state)), endpointId_(std::move(endpointId)) {}
+    STDMETHODIMP OnSessionCreated(IAudioSessionControl* created) override {
+        if(!created)return S_OK;
+        std::lock_guard guard(state_->mutex);
+        state_->arrived.emplace_back(endpointId_,created);
         state_->signal();
         return S_OK;
     }
 private:
     std::shared_ptr<State> state_;
-    std::wstring device_;
+    std::wstring endpointId_;
 };
-class SessionEvents : public RuntimeClass<RuntimeClassFlags<ClassicCom>,IAudioSessionEvents> {
+class SessionEvents final : public RuntimeClass<RuntimeClassFlags<ClassicCom>,IAudioSessionEvents> {
 public:
     explicit SessionEvents(std::shared_ptr<State> state):state_(state),mute_(std::move(state)){}
     STDMETHODIMP OnDisplayNameChanged(LPCWSTR,LPCGUID) override {return S_OK;}
     STDMETHODIMP OnIconPathChanged(LPCWSTR,LPCGUID) override {return S_OK;}
-    STDMETHODIMP OnSimpleVolumeChanged(float,BOOL muted,LPCGUID) override {return mute_.note(muted);}
-    STDMETHODIMP OnChannelVolumeChanged(DWORD,float[],DWORD,LPCGUID) override {return S_OK;}
     STDMETHODIMP OnGroupingParamChanged(LPCGUID,LPCGUID) override {return S_OK;}
-    // An app that starts or stops recording usually keeps its session, so every state counts.
-    STDMETHODIMP OnStateChanged(AudioSessionState) override {state_->signal();return S_OK;}
-    STDMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason) override {gone=true;state_->signal();return S_OK;}
-    std::atomic<bool> gone{};
+    STDMETHODIMP OnChannelVolumeChanged(DWORD,float[],DWORD,LPCGUID) override {return S_OK;}
+    STDMETHODIMP OnSimpleVolumeChanged(float,BOOL isMuted,LPCGUID) override {return mute_.note(isMuted);}
+    STDMETHODIMP OnStateChanged(AudioSessionState) override {
+        // Sessions commonly remain alive across recording start/stop transitions.
+        state_->signal();
+        return S_OK;
+    }
+    STDMETHODIMP OnSessionDisconnected(AudioSessionDisconnectReason) override {
+        gone.store(true);
+        state_->signal();
+        return S_OK;
+    }
+    std::atomic<bool> gone{false};
 private:
     std::shared_ptr<State> state_;
     MuteWatch mute_;
@@ -160,37 +170,53 @@ class Worker {
 public:
     explicit Worker(std::shared_ptr<State> state):state_(std::move(state)){}
     void run() {
-        // Nobody above catches: an exception that left the thread would end the program.
-        HRESULT result=E_FAIL;
-        try{
-            result=start();
-            if(SUCCEEDED(result))while(!state_->stop){
-                step();
-                if(WaitForSingleObject(state_->wake.event,INFINITE)==WAIT_FAILED)break;
-            }
-        }catch(const std::bad_alloc&){result=E_OUTOFMEMORY;}
-        catch(...){result=E_FAIL;}
-        if(FAILED(result)){
-            log(L"Microphone monitor unavailable "+errorHex(result));
-            MicSnapshot failed;
-            failed.ready=true;failed.status=result;
-            publish(std::move(failed));
-        }
-        for(auto& input:inputs_)input->end();
-        inputs_.clear();
-        {std::lock_guard lock(state_->mutex);state_->arrived.clear();} // They belong to this apartment.
-        if(events_)enumerator_->UnregisterEndpointNotificationCallback(events_.Get());
+        const HRESULT initResult=executeGuarded();
+        if(FAILED(initResult))publishFailure(initResult);
+        cleanupInputs();
     }
 private:
-    HRESULT start() {
-        HRESULT hr=state_->devices?state_->devices(enumerator_):
+    HRESULT executeGuarded() {
+        // Keep thread exceptions contained so the host process never terminates.
+        try{
+            const HRESULT hr=initializeEnumerator();
+            if(FAILED(hr))return hr;
+            loopUntilStopped();
+            return S_OK;
+        }catch(const std::bad_alloc&){
+            return E_OUTOFMEMORY;
+        }catch(...){
+            return E_FAIL;
+        }
+    }
+    void publishFailure(HRESULT hr) {
+        log(L"Microphone monitor unavailable "+errorHex(hr));
+        MicSnapshot failed{.ready=true,.status=hr};
+        publish(std::move(failed));
+    }
+    void loopUntilStopped() {
+        while(!state_->stop){
+            step();
+            if(WaitForSingleObject(state_->wake.event,INFINITE)==WAIT_FAILED)return;
+        }
+    }
+    void cleanupInputs() {
+        for(auto& input:inputs_)input->end();
+        inputs_.clear();
+        {
+            std::lock_guard lock(state_->mutex);
+            state_->arrived.clear(); // Release COM pointers on this apartment thread.
+        }
+        if(events_)enumerator_->UnregisterEndpointNotificationCallback(events_.Get());
+    }
+    HRESULT initializeEnumerator() {
+        const HRESULT createHr=state_->devices?state_->devices(enumerator_):
             CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&enumerator_));
-        if(FAILED(hr))return hr;
-        auto events=Microsoft::WRL::Make<DeviceEvents>(state_);
-        if(!events)return E_OUTOFMEMORY;
-        hr=enumerator_->RegisterEndpointNotificationCallback(events.Get());
-        if(SUCCEEDED(hr))events_=std::move(events);
-        else log(L"Microphone changes are not reported "+errorHex(hr)); // The present one is still watched.
+        if(FAILED(createHr))return createHr;
+        auto listener=Microsoft::WRL::Make<DeviceEvents>(state_);
+        if(!listener)return E_OUTOFMEMORY;
+        const HRESULT notifyHr=enumerator_->RegisterEndpointNotificationCallback(listener.Get());
+        if(FAILED(notifyHr))log(L"Microphone changes are not reported "+errorHex(notifyHr));
+        else events_=std::move(listener);
         return S_OK;
     }
     void step() {
@@ -364,22 +390,38 @@ void MicMonitor::open(HWND owner,UINT message,Devices devices) {
     if(state_)return;
     auto state=std::make_shared<State>();
     if(!state->wake.event){log(L"Microphone monitor could not start");return;}
-    state->owner=owner;state->message=message;state->devices=std::move(devices);
+    state->owner=owner;
+    state->message=message;
+    state->devices=std::move(devices);
 
     if(!running_)running_=std::make_shared<Running>();
-    {std::lock_guard lock(running_->mutex);++running_->count;}
-    const auto ended=[](Running& running){
-        {std::lock_guard lock(running.mutex);--running.count;}
-        running.ended.notify_all();
+    auto running=running_;
+    struct ActiveSlot {
+        std::shared_ptr<Running> tracker;
+        explicit ActiveSlot(std::shared_ptr<Running> t):tracker(std::move(t)){
+            std::lock_guard lock(tracker->mutex);
+            ++tracker->count;
+        }
+        ~ActiveSlot(){
+            {std::lock_guard lock(tracker->mutex);--tracker->count;}
+            tracker->ended.notify_all();
+        }
+        ActiveSlot(const ActiveSlot&)=delete;
+        ActiveSlot& operator=(const ActiveSlot&)=delete;
     };
-    // On its own from here: a driver that does not answer must not hold the window, not even on closing.
-    if(!runInBackground(L"microphone monitor",[state,running=running_,ended]() mutable {
-        const HRESULT apartment=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-        {Worker worker(state);worker.run();}
-        if(SUCCEEDED(apartment))CoUninitialize();
+    auto slot=std::make_shared<ActiveSlot>(running);
+    // Detach lifetime so unresponsive audio drivers never stall the UI thread on close.
+    const bool launched=runInBackground(L"microphone monitor",[state,slot]() mutable {
+        try{
+            const WorkerApartment apartment;
+            Worker(state).run();
+        }catch(...){
+            log(L"Microphone monitor apartment failed");
+        }
         state.reset();
-        ended(*running);
-    })){ended(*running_);log(L"Microphone monitor could not start");return;}
+        slot.reset();
+    });
+    if(!launched){log(L"Microphone monitor could not start");return;}
     state_=std::move(state);
 }
 
