@@ -65,13 +65,20 @@ File readStatus(const std::wstring& path, std::uint64_t obsStarted) {
     const HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ,
         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (raw == INVALID_HANDLE_VALUE) return file;
-    const bridge::OwnedHandle handle(raw);
+    struct FileCloser {
+        HANDLE h;
+        explicit FileCloser(HANDLE handle) : h(handle) {}
+        ~FileCloser() { CloseHandle(h); }
+        FileCloser(const FileCloser&) = delete;
+        FileCloser& operator=(const FileCloser&) = delete;
+    };
+    const FileCloser guard{raw};
     file.found = File::Found::unreadable;
     FILETIME written{}, now{};
     std::string bytes(statusBytes + 1, '\0');
     DWORD read = 0;
-    if (GetFileType(handle.value) != FILE_TYPE_DISK || !GetFileTime(handle.value, nullptr, nullptr, &written) ||
-        !ReadFile(handle.value, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read > statusBytes)
+    if (GetFileType(raw) != FILE_TYPE_DISK || !GetFileTime(raw, nullptr, nullptr, &written) ||
+        !ReadFile(raw, bytes.data(), static_cast<DWORD>(bytes.size()), &read, nullptr) || read > statusBytes)
         return file;
     // Left by an earlier run of OBS: it says nothing about this one.
     if (obsStarted && ticks(written) < obsStarted) {
