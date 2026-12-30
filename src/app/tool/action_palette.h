@@ -114,9 +114,11 @@ struct BuiltInPaletteCommand {
     bool takesText{}; // Words after its name do not rule it out, though it has no values to choose from.
 };
 // The profiles of services/layout_profile.h, in their order.
-inline constexpr std::array<PaletteChoice,4> paletteScenes{{
+inline constexpr std::array<PaletteChoice,6> paletteScenes{{
     {L"regular",L"通常",{L"通常",L"regular",L"normal"}},{L"work",L"作業",{L"作業",L"work"}},
-    {L"game",L"ゲーム",{L"ゲーム",L"game",L"gaming"}},{L"simple",L"シンプル",{L"シンプル",L"simple",L"minimal"}}}};
+    {L"game",L"ゲーム",{L"ゲーム",L"game",L"gaming"}},{L"simple",L"シンプル",{L"シンプル",L"simple",L"minimal"}},
+    {L"presentation",L"プレゼン",{L"プレゼン",L"presentation",L"present"}},
+    {L"battery",L"省電力",{L"省電力",L"battery",L"eco"}}}};
 inline constexpr std::array<PaletteChoice,3> paletteThemes{{
     {L"toggle",L"切り替え",{L"切り替え",L"toggle",L"切替"}},{L"light",L"ライト",{L"ライト",L"light"}},
     {L"dark",L"ダーク",{L"ダーク",L"dark"}}}};
