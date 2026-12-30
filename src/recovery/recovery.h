@@ -12,7 +12,8 @@ public:
     bool releaseTaskbarSpace();
     // With auto-hide on, Explorer shows a hidden taskbar again, tucked against the screen edge. This hides
     // the recorded trays once more. A taskbar that has slid out is in use and is left alone.
-    void hideTuckedTaskbar();
+    // The one-shot follow-up to the initial hide also accepts visible secondary trays.
+    void hideTuckedTaskbar(bool afterInitialHide=false);
     void heartbeat() const;
     bool healthy() const;
     void stop();
@@ -25,8 +26,10 @@ private:
 // is kept for later and does not count as a failure.
 bool restoreTaskbar(bool explicitlyRequested=false, DWORD lockWait=1500, bool requireSpace=true);
 // The UI does not wait for the journal lock or poll Explorer in a sleep loop.
-struct TaskbarResult { bool shown{}, space{}; };
+struct TaskbarResult { bool shown{}, space{}; std::optional<UINT> previousSpace{}; };
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested);
+// Records the recently restored value for the existing retry loop after Explorer is replaced.
+bool recheckTaskbarSpace(UINT previous);
 struct TaskbarRestore {
     enum class Status { none, visibility, space, visibilityStopped, spaceStopped };
     // The first attempt, one shortly after it, then one per tick.

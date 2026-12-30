@@ -211,6 +211,7 @@ void App::display() {
     desktopArea=desktop;
     // Explorer may resize the desktop windows after this message, so the next tick places them once more.
     if(moved&&initialized)desktopMoved=true;
+    if(initialized)updateWidgets(); // Another scale or face.
     if (wallpaper&&wallpaper->active()&&(moved||!EqualRect(&old,&screen.rcMonitor))&&!wallpaper->reconnect(screen.rcMonitor))
         startVideo(video);
 }
@@ -274,7 +275,15 @@ void App::retryTaskbarRestore() {
     if (!trayRestore.remaining||exiting) return;
     const bool initial=trayRestore.remaining==TaskbarRestore::limit;
     const bool space=trayRestore.waitingForSpace;
-    trayRestore.attempt(shellHidden,tryRestoreTaskbar);
+    trayRestore.attempt(shellHidden,[this](bool explicitlyRequested) {
+        const auto restored=tryRestoreTaskbar(explicitlyRequested);
+        if(explicitlyRequested&&restored.previousSpace){
+            recentlyRestoredTraySpace=restored.previousSpace;
+            // Explorer may still have the old auto-hide value on disk for a short time.
+            traySpaceRecheckUntil=ticks()+8000;
+        }
+        return restored;
+    });
     // Explorer handles the show within milliseconds, so the next tick would be a late second look.
     if (initial&&trayRestore.pending) trayRestoreSoon=SetTimer(bar,trayRestoreTimer,60,nullptr)!=0;
     if (!trayRestore.pending||(!space&&trayRestore.waitingForSpace)) {
@@ -331,6 +340,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
+    if (!hide) KillTimer(bar,trayHideCheckTimer);
     if (hide&&(trayRestore.pending||sessionEnding)) {
         // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
         temporaryTray=false;
@@ -349,6 +359,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
+    recentlyRestoredTraySpace.reset();
     guard=recovery.start(); // Keeps a running guard; replaces one that exited since the last tick.
     if (!guard) { ++hideFailures; log(L"Guard unavailable; taskbar unchanged"); return; }
     temporaryTray=false;
@@ -356,7 +367,11 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     const bool spaceReleased=recovery.releaseTaskbarSpace();
     if (!spaceReleased) log(L"Taskbar space unavailable; taskbar hide skipped");
     shellHidden=spaceReleased&&recovery.hideTaskbar();
-    if (!shellHidden) {
+    if (shellHidden) {
+        // Hiding the primary taskbar can make Explorer show a secondary taskbar again.
+        if (FindWindowW(L"Shell_SecondaryTrayWnd",nullptr)&&!SetTimer(bar,trayHideCheckTimer,160,nullptr))
+            log(L"Unable to schedule the secondary taskbar check");
+    } else {
         trayRestore.begin(false);
         retryTaskbarRestore();
     }
@@ -379,6 +394,12 @@ void App::reconnect() {
     const bool restarted=change==ShellChange::restarted;
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
+    if(restarted){
+        const auto previouslyRestored=std::exchange(recentlyRestoredTraySpace,{});
+        if(previouslyRestored&&temporaryTray&&!sessionEnding&&ticks()<=traySpaceRecheckUntil&&
+            !recheckTaskbarSpace(*previouslyRestored))
+            log(L"Could not save the restored taskbar state after an Explorer restart");
+    }
     // Shown and hidden again so that the journal covers every taskbar there is now.
     // Preserve an explicit show request across a replacement Explorer.
     trayRestore.begin(false);

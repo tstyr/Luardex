@@ -118,6 +118,11 @@ inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImpo
     layoutRuleFirst=286, layoutRuleApply=289;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
+// On the widgets page, for each built-in widget in the order of BuiltInWidget: its corner (four), its opacity, its
+// size and its look (four each, in the order of WidgetSize and WidgetLook).
+inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=3;
+inline constexpr int widgetLookCorner=1, widgetLookFainter=5, widgetLookStronger=6,
+    widgetLookSize=7, widgetLookStyle=11;
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
 // window hides them.
 inline constexpr int widgetSaverSetting=275, widgetPauseSetting=276;
@@ -140,6 +145,7 @@ inline constexpr int debugButtonId=1398;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr UINT_PTR trayRestoreTimer=19; // Once, shortly after a taskbar show was requested.
+inline constexpr UINT_PTR trayHideCheckTimer=31; // Once, after Explorer has processed the initial hide.
 inline constexpr int calendarPrevious=34,calendarNext=35,calendarToday=36;
 inline constexpr int controlWallpaper=23;
 inline constexpr int wallpaperTabFirst=47; // Three of them.

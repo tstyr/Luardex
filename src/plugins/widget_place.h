@@ -61,6 +61,20 @@ inline POINT freeWidgetSpot(SIZE work,SIZE size,const std::vector<RECT>& taken) 
     }
     return {std::max<LONG>(0,right),std::clamp<LONG>(work.cy-size.cy,0,widgetMargin)};
 }
+// Along one edge of the work area, or in its middle; the other axis stays. covered is what the bar hides at the top.
+enum class WidgetEdge { left,centre,right,top,middle,bottom };
+inline POINT widgetEdgeSpot(SIZE work,SIZE size,POINT at,WidgetEdge edge,LONG covered=0) {
+    const LONG across=work.cx-size.cx,down=work.cy-size.cy;
+    switch(edge){
+    case WidgetEdge::left:at.x=widgetMargin;break;
+    case WidgetEdge::centre:at.x=across/2;break;
+    case WidgetEdge::right:at.x=across-widgetMargin;break;
+    case WidgetEdge::top:at.y=covered+widgetMargin;break;
+    case WidgetEdge::middle:at.y=(covered+down)/2;break;
+    case WidgetEdge::bottom:at.y=down-widgetMargin;break;
+    }
+    return {std::clamp<LONG>(at.x,0,std::max<LONG>(0,across)),std::clamp<LONG>(at.y,0,std::max<LONG>(0,down))};
+}
 // Brings a widget saved for a larger or another screen back inside the work area.
 inline RECT keepWidgetInside(SIZE work,RECT box) {
     const LONG wide=std::min(box.right-box.left,work.cx),tall=std::min(box.bottom-box.top,work.cy);

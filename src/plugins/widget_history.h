@@ -5,10 +5,14 @@
 // What was arranged while the widgets are edited, for undo and redo. Nothing here knows about windows.
 namespace dx {
 inline constexpr size_t widgetHistorySteps=50;
-// Where one widget is, as the settings keep it.
+// Where one widget is, as the settings keep it. A built-in one has no plugin, and its id for the widget.
 struct WidgetPlace {
     std::wstring plugin,widget,monitor;
     int x{},y{},width{},height{};
+    bool automatic{}; // A built-in one that stands in its corner.
+    std::wstring size{},style{}; // And the names of its size and look.
+    int opacity{};
+    bool visible{true}; // Off for one that was taken away, which undoing brings back.
     bool operator==(const WidgetPlace&) const=default;
 };
 using WidgetPlaces=std::vector<WidgetPlace>; // Every widget, at one moment.

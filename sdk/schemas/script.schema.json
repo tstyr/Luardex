@@ -46,6 +46,7 @@
             "required": ["width", "height"],
             "additionalProperties": false
           },
+          "style": {"type": "string", "pattern": "^[a-z0-9._-]{1,32}$"},
           "name": {"type": "string", "minLength": 1},
           "data": {"type": "object"},
           "query": {
@@ -90,7 +91,7 @@
           },
           {
             "properties": {"do": {"const": "widget"}},
-            "propertyNames": {"enum": ["do", "id", "settings", "size", "contains", "lacks", "changes"]},
+            "propertyNames": {"enum": ["do", "id", "settings", "size", "style", "contains", "lacks", "changes"]},
             "required": ["id"]
           },
           {

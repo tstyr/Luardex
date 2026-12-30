@@ -171,25 +171,30 @@ void App::syncDeskWidgets() {
     if(widgetDisplayChange.take()&&widgetToolbar){
         endWidgetDrags(); // The display under it may be gone, or another size.
         layoutWidgetToolbar();
+        layoutWidgetPanel();
     }
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
-    const bool none=safe||exercise||!reviewAssets.empty()||!plugins||layoutProfile(activeLayout).hideWidgets;
+    const bool off=arrangingOff(),none=off||!plugins;
     if(none||full||widgetToolbar)closeWidgetField();
-    if(widgetToolbar&&(none||full)){ finishWidgetArrange(false); return; } // That comes back here.
+    if(widgetToolbar&&(off||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<std::unique_ptr<DeskWidget>> next;
+    std::pair<std::wstring,std::wstring> selected;
+    if(const auto* widget=widgetToolbar?selectedWidget():nullptr)selected={widget->plugin,widget->widget};
+    if(widgetToolbar)takeInWidgets();
+    const auto listed=arrangedPluginWidgets();
     const auto wanted=[&](const PluginWidgetPlacement& placed){
         return placed.visible&&std::find(cfg.plugins.begin(),cfg.plugins.end(),placed.plugin)!=cfg.plugins.end();
     };
-    if(!none&&std::any_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),wanted)){
+    if(!none&&std::any_of(listed.begin(),listed.end(),wanted)){
         if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
         // The desktop is only looked up (which messages Explorer) while no window is on it already.
         HWND owner{};
         for(const auto& widget:deskWidgets)
-            if(widget->window)if(const HWND current=GetWindow(widget->window,GW_OWNER);
+            if(widget->window&&!widget->builtIn())if(const HWND current=GetWindow(widget->window,GW_OWNER);
                 current&&FindWindowExW(current,nullptr,L"SHELLDLL_DefView",nullptr))owner=current;
         if(!owner)owner=DesktopHost::icons();
-        for(const auto& placed:cfg.pluginWidgets){
+        for(const auto& placed:listed){
             if(!wanted(placed))continue;
             const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
             // With no manifest to read for the plugin, its place stays: it says why the plugin is not running, or
@@ -215,23 +220,30 @@ void App::syncDeskWidgets() {
             widget->name=name;
             widget->undeclared=!declared;
             if(!full){
-                // The saved place and not the one being tried out: a drag asks the plugin for nothing.
+                // While arranging, what is being tried out as of the last choice: a drag asks the plugin for nothing.
                 const auto display=widgetDisplay(placed.monitor,screen.rcWork);
                 const RECT spot=shownSpot(display.work,std::max(1u,deskScale(display.dpi)),placed);
                 placeRequest(widget->request,placed.plugin,placed.widget,std::move(values),
-                    widgetPartsRoom(width(spot),height(spot)));
+                    widgetPartsRoom(width(spot),height(spot)),placed.style);
             }
             placeDeskWidget(*widget,shownPlacement(placed),owner);
             next.push_back(std::move(widget));
         }
     }
+    if(widgetToolbar)syncBuiltInStandIns(next,DesktopHost::icons());
     for(const auto& widget:deskWidgets)if(widget&&widget->window){
         endWidgetDrag(*widget); // Taken off while being dragged.
         DestroyWindow(widget->window);
     }
     deskWidgets=std::move(next);
     dropUnusedDeskFonts();
-    if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
+    if(widgetToolbar){ // Another one may have come before the selected one, or that one gone.
+        const auto same=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
+            return widget->plugin==selected.first&&widget->widget==selected.second;
+        });
+        selectWidget(same!=deskWidgets.end()?static_cast<size_t>(same-deskWidgets.begin()):
+            deskWidgets.empty()?0:std::min(widgetSelected,deskWidgets.size()-1));
+    }
     // Once they are where they will be.
     for(const auto& widget:deskWidgets)markDeskWidget(*widget);
     requestDeskWidgets();
@@ -296,7 +308,8 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     const auto display=widgetDisplay(placed.monitor,screen.rcWork);
     const UINT scale=std::max(1u,deskScale(display.dpi));
     const RECT spot=shownSpot(display.work,scale,placed);
-    const RECT box=widgetPixels(display.work,spot,scale);
+    const auto* standIn=widget.builtIn()?draftOf(widget):nullptr;
+    const RECT box=standIn?builtInSpot(standIn->kind,standIn->sized(),placed.monitor,placed.x,placed.y).box:widgetPixels(display.work,spot,scale);
     const bool rescaled=widget.dpi!=display.dpi;
     widget.dpi=display.dpi;
     widget.placedDpi=display.dpi?display.dpi:dpi;
@@ -322,13 +335,19 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
         widget.layout={};
     }
     GetWindowRect(widget.window,&before);
-    SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
+    if(!standIn)SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
     // Below every other window the owner has; applications are above the owner itself. Above them all while
     // being arranged.
     SetWindowPos(widget.window,widgetToolbar?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
         static_cast<int>(height(box)),SWP_NOACTIVATE);
     // The arranging bar stays above, so that a widget put over it does not take its buttons.
     if(widgetToolbar)SetWindowPos(widgetToolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    if(standIn){
+        // Its picture moves with it.
+        if(rescaled||width(before)!=width(box)||height(before)!=height(box))paintBuiltInStandIn(widget);
+        ShowWindow(widget.window,SW_SHOWNOACTIVATE);
+        return;
+    }
     crop(widget.window,static_cast<int>(width(box)),static_cast<int>(height(box)),dip(widgetRadius,scale));
     layoutDeskWidget(widget);
     // The class does not redraw by itself when the window shrinks, and the scale changes every part.
@@ -359,7 +378,7 @@ void App::updateDeskWidgets() {
     if(!plugins||deskWidgets.empty())return;
     const auto statuses=plugins->status();
     for(const auto& widget:deskWidgets){
-        if(!widget->window)continue;
+        if(!widget->window||widget->builtIn())continue;
         std::shared_ptr<const ViewNode> view;
         std::wstring failed;
         uint64_t answered=0;
@@ -521,6 +540,11 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 }
 
 LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
+    if(widget.builtIn()&&msg==WM_PAINT){ // Asked for as of the others, when another one is selected.
+        ValidateRect(hwnd,nullptr);
+        paintBuiltInStandIn(widget);
+        return 0;
+    }
     const int pad=p(widgetPadding);
     const POINT at{GET_X_LPARAM(l)-pad,GET_Y_LPARAM(l)-pad};
     const auto part=[&](const std::wstring& id)->const ViewPlacement*{

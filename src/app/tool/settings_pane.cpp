@@ -306,15 +306,35 @@ struct App::SettingsPageBuilder {
 
     void widgets() {
         group(L"表示する情報");
-        toggle(L"日付・時計",32,app.cfg.clockWidget);
-        toggle(L"システム情報",33,app.cfg.statsWidget);
-        toggle(L"天気",34,app.cfg.weatherWidget);
-        group(L"見た目と位置");
-        toggle(L"背景透過型",35,app.cfg.widgetTransparent);
-        segments(L"位置",{selected(L"左下",36,app.cfg.widgetCorner==0),selected(L"右下",37,app.cfg.widgetCorner==1),
-            selected(L"左上",38,app.cfg.widgetCorner==2),selected(L"右上",39,app.cfg.widgetCorner==3)});
+        toggle(L"日付・時計",32,app.cfg.shows(BuiltInWidget::clock));
+        toggle(L"天気",34,app.cfg.shows(BuiltInWidget::weather));
+        toggle(L"システム情報",33,app.cfg.shows(BuiltInWidget::stats));
+        footnote(L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。");
+        if(!app.arrangingOff()){
+            card();
+            command(L"画面上の位置",L"配置を編集",pluginWidgetArrange);
+            footnote(L"ウィジェットを追加し、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。");
+        }
+        if(app.cfg.widgets.size()>builtInWidgetCount)
+            footnote(L"同じウィジェットを複数置いているときは、下の設定はそれぞれ最初の 1 つに使います。ほかは「配置を編集」で変えます。");
+        widgetLook(L"日付・時計",0,app.cfg.widget(BuiltInWidget::clock));
+        widgetLook(L"天気",1,app.cfg.widget(BuiltInWidget::weather));
+        widgetLook(L"システム情報",2,app.cfg.widget(BuiltInWidget::stats));
+        group(L"プラグインのウィジェット");
         const auto opacity=label(L"不透明度 "+std::to_wstring(app.cfg.widgetOpacity)+L"%");
         add(Kind::named,{opacity,action(L"下げる",40),action(L"上げる",41)});
+    }
+    void widgetLook(const wchar_t* name,int widget,const WidgetPlacement& look) {
+        const int first=widgetLookFirst+widget*widgetLookStride;
+        const auto corner=[&](const wchar_t* text,int at){return selected(text,first+widgetLookCorner+at,look.automatic&&look.corner==at);};
+        group(name);
+        const auto style=[&](const wchar_t* text,int at){return selected(text,first+widgetLookStyle+at,static_cast<int>(look.look())==at);};
+        segments(L"スタイル",{style(L"ダーク",0),style(L"ライト",1),style(L"アクセント",2),style(L"透過",3)});
+        const auto size=[&](const wchar_t* text,int at){return selected(text,first+widgetLookSize+at,static_cast<int>(look.sized())==at);};
+        segments(L"大きさ",{size(L"標準",0),size(L"小",1),size(L"中",2),size(L"大",3)});
+        segments(L"位置",{corner(L"左下",0),corner(L"右下",1),corner(L"左上",2),corner(L"右上",3)});
+        const auto opacity=label(L"不透明度 "+std::to_wstring(look.opacity)+L"%");
+        add(Kind::named,{opacity,action(L"下げる",first+widgetLookFainter),action(L"上げる",first+widgetLookStronger)});
     }
 
     void media() {
@@ -348,7 +368,7 @@ struct App::SettingsPageBuilder {
         footnote(L"",weatherHintId);
         group(L"表示と出典");
         toggle(L"トップバーに表示",43,app.cfg.weatherBar);
-        toggle(L"ウィジェットに表示",34,app.cfg.weatherWidget);
+        toggle(L"ウィジェットに表示",34,app.cfg.shows(BuiltInWidget::weather));
         add(Kind::buttons,{action(L"Open-Meteo",44),action(L"データライセンス",45)});
     }
 
@@ -795,7 +815,7 @@ struct App::SettingsPageBuilder {
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
         const bool none=app.pluginRows.empty();
-        if(!app.deskWidgets.empty()){
+        if(!app.arrangingOff()){
             card();
             command(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         }

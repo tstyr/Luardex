@@ -1,14 +1,45 @@
 #include "app/app.h"
+#include "app/panels/plugin_widgets.h"
+#include "plugins/widget_place.h"
 #include <oleacc.h>
 
 namespace dx {
+WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size) const {
+    if(kind==BuiltInWidget::weather)return weatherContent(size,forecast);
+    if(kind==BuiltInWidget::stats)return statsContent(size,metrics.cpu,metrics.ram,metrics.history);
+    return {};
+}
+std::wstring App::shellFace() const {
+    LOGFONTW shell{};
+    if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))return {};
+    return shell.lfFaceName;
+}
+// The same in both themes: a widget lies on the wallpaper.
+COLORREF App::widgetAccent() const { return paletteFor(true,false).accent; }
+WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& path,int x,int y) const {
+    // Without its display it is shown on the primary one; what is saved stays as it is.
+    const auto display=widgetDisplay(path,screen.rcWork);
+    const UINT scale=std::max(1u,deskScale(display.dpi)),pixels=display.dpi?display.dpi:dpi;
+    const SIZE size=builtInWidgetSize(kind,sized,pixels);
+    RECT box=widgetPixels(display.work,{x,y,x,y},scale);
+    box.right=box.left+size.cx;box.bottom=box.top+size.cy;
+    return {keepWidgetWithin(display.work,box),pixels};
+}
 void App::updateWidgets() {
+    if(widgetToolbar){ // Others stand in for them.
+        for(const auto& widget:deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
+        return;
+    }
     const bool show=!layoutProfile(activeLayout).hideWidgets;
-    WidgetState state{show&&cfg.clockWidget,show&&cfg.statsWidget,show&&cfg.weatherWidget,cfg.widgetTransparent,cfg.widgetCorner,cfg.widgetOpacity,
-        {},{}};
-    if(state.weather)state.forecast=forecast.current.empty()?L"未取得":forecast.current;
-    if(state.stats)state.currentStats=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
-    if(!widgets.update(screen.rcMonitor,dpi,state))log(L"Widget desktop attachment unavailable");
+    WidgetItems items;
+    for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
+        if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
+        WidgetItem item{placed.id,placed.kind,placed.look(),placed.opacity,placed.corner,{},{},placed.sized()};
+        if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
+        item.content=builtInContent(placed.kind,item.size);
+        items.push_back(std::move(item));
+    }
+    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent()))log(L"Widget desktop attachment unavailable");
 }
 
 void App::init() {
@@ -78,7 +109,7 @@ void App::init() {
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
-        if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }
@@ -463,6 +494,7 @@ int App::run() {
             }
         }
         // Tab moves among the buttons of the widget arranging bar.
+        if(widgetPanel&&(msg.hwnd==widgetPanel||IsChild(widgetPanel,msg.hwnd))&&IsDialogMessageW(widgetPanel,&msg))continue;
         if(widgetToolbar&&IsDialogMessageW(widgetToolbar,&msg))continue;
         if(pluginPane.window&&(msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd))){
             if(viewPaneKey(pluginPane,msg))continue;

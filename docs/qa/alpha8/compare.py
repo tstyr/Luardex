@@ -1,22 +1,30 @@
 """Static comparison of tagged releases and a local revision. No checkout or execution."""
 import argparse
 import json
-from pathlib import Path
 import re
 import subprocess
 
-ROOT = Path(__file__).resolve().parents[3]
+from git_revision import ROOT, resolve_commit
 
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True)
+def sample_count(doc):
+    for marker in re.finditer(r" (?:個あります|working \[official samples\])", doc):
+        end = marker.start()
+        start = end
+        while start and doc[start - 1].isdecimal():
+            start -= 1
+        if start != end:
+            return doc[start:end]
+    return "?"
 
 
 def snapshot(ref):
-    sha = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
+    sha = resolve_commit(ref)
 
     def read(path):
-        return git("show", sha + ":" + path)
+        return subprocess.check_output(
+            ["git", "cat-file", "blob", "--", f"{sha}:{path}"], cwd=ROOT, text=True,
+        )
 
     config = read("src/services/config.cpp")
     # Only top-level literal keys. Include schemaVersion; do not count widget-internal keys.
@@ -29,7 +37,9 @@ def snapshot(ref):
     header = read("src/plugins/plugin_manifest.h")
     host = header.split("luardexPluginHost() {", 1)[1].split(";", 1)[0]
     version, *features = re.findall(r'L"([^"]+)"', host)
-    files = set(git("ls-tree", "-r", "--name-only", sha).splitlines())
+    files = set(subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", sha, "--"], cwd=ROOT, text=True,
+    ).splitlines())
     samples = {f.split("/")[2]: set(json.loads(read(f)).get("requires", []))
                for f in sorted(files) if re.fullmatch(r"samples/plugins/[^/]+/plugin.json", f)}
     if not samples or not features:
@@ -38,10 +48,10 @@ def snapshot(ref):
           f"features={len(features)} sample manifests={len(samples)}")
     for path in ("README.md", "README.en.md"):
         doc = read(path)
-        count = re.search(r'(\d+) (?:個あります|working \[official samples\])', doc)
+        count = sample_count(doc)
         links = re.findall(r'(?:\]\(|(?:src|href)=")([^"\s)]+)', doc)
         local = {s.split("#")[0] for s in links if ":" not in s and not s.startswith("#")}
-        print(f"  {path} sample count={count[1] if count else '?'} missing relative files={sorted(local-files)}")
+        print(f"  {path} sample count={count} missing relative files={sorted(local-files)}")
     return keys, set(features), samples
 
 

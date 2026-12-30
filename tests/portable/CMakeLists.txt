@@ -38,6 +38,7 @@ scenario(panel-motion ../PanelMotionScenario.cpp "${src}/graphics/panel_motion.c
 scenario(settings-layout ../SettingsLayoutScenario.cpp "${src}/app/tool/settings_layout.cpp")
 
 # The corresponding integration tests also need WinRT or a plugin process.
+scenario(taskbar-transaction TaskbarTransactionScenario.cpp)
 scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}/update/package_path.cpp")
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)

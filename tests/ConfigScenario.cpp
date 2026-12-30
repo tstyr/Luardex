@@ -18,6 +18,7 @@
 
 // The import slot atomicWrite calls through, swapped to reproduce a partial ReplaceFileW failure.
 extern "C" void* __imp_ReplaceFileW;
+extern "C" void* __imp_GetTickCount64;
 
 namespace {
 void require(bool condition, const char* message) {
@@ -29,6 +30,100 @@ void writeFixture(const dx::fs::path& path, std::string_view json) {
     stream.write(json.data(), static_cast<std::streamsize>(json.size()));
     stream.close();
     require(static_cast<bool>(stream), "could not write test fixture");
+}
+
+void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
+    using Kind = dx::BuiltInWidget;
+    const auto looks = [](dx::Config& c, Kind kind, bool shown, bool clear, int corner, int opacity) {
+        const auto& one = c.widget(kind);
+        return one.shown == shown && one.transparent() == clear && one.corner == corner && one.opacity == opacity && one.automatic;
+    };
+    const auto read = [&](std::string_view json) {
+        dx::Config c;
+        writeFixture(fixture, json);
+        require(dx::Config::importFrom(fixture, c), "could not read the widgets");
+        return c;
+    };
+    const auto again = [&](const dx::Config& from) {
+        dx::Config c;
+        require(from.exportTo(exported) && dx::Config::importFrom(exported, c), "could not save and read the widgets");
+        return c;
+    };
+    dx::Config fresh;
+    require(fresh.widgets.size() == 3 && fresh.widget(Kind::weather).id == L"weather-1" &&
+        looks(fresh, Kind::clock, false, false, 1, 94) && looks(fresh, Kind::stats, false, false, 1, 94), "the first widgets");
+
+    // One place, background and opacity served all before; each starts from it.
+    auto c = read(R"({"clockWidget":true,"widgetTransparent":true,"widgetCorner":2,"widgetOpacity":60})");
+    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, true, 2, 60) && looks(c, Kind::weather, false, true, 2, 60) &&
+        looks(c, Kind::stats, false, true, 2, 60) && c.widgetOpacity == 60, "the look all widgets shared was lost");
+    // Then each had keys of its own.
+    c = read(R"({"weatherWidget":true,"widgetCorner":3,"weatherWidgetCorner":9,"weatherWidgetOpacity":1,"statsWidgetCorner":"0"})");
+    require(looks(c, Kind::clock, false, false, 3, 94) && looks(c, Kind::weather, true, false, 3, 35) &&
+        looks(c, Kind::stats, false, false, 3, 94) && c.ignored == std::vector<std::wstring>{L"statsWidgetCorner"},
+        "limits of the widgets' own keys");
+
+    // The list keeps everything, also what this version cannot draw.
+    auto& clock = c.widget(Kind::clock);
+    clock.shown = true;
+    clock.style = L"outline";
+    clock.size = L"huge";
+    c.widget(Kind::stats).resize(dx::WidgetSize::large);
+    clock.automatic = false;
+    clock.monitor = L"display-2";
+    clock.x = 40;
+    clock.y = -8;
+    c.widget(Kind::weather).stand(0);
+    c.widget(Kind::weather).clear(true);
+    c.widget(Kind::stats).dress(dx::WidgetLook::accent);
+    dx::WidgetPlacement second;
+    second.id = dx::newWidgetId(c.widgets, Kind::clock);
+    second.kind = Kind::clock;
+    second.shown = true;
+    second.opacity = 50;
+    c.widgets.push_back(second);
+    require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent() &&
+        c.widget(Kind::clock).sized() == dx::WidgetSize::standard && c.widget(Kind::stats).sized() == dx::WidgetSize::large &&
+        c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
+        c.widget(Kind::weather).size == L"standard",
+        "the widgets changed when they were saved");
+    // Taking one off, and the switch that is for all of a kind.
+    auto taken = c.widgets;
+    dx::takeOffWidget(taken, L"clock-1");
+    require(taken.size() == 3 && dx::firstWidget(taken, Kind::clock).id == L"clock-2", "one of two was not removed");
+    dx::takeOffWidget(taken, L"clock-2");
+    dx::takeOffWidget(taken, L"clock-9");
+    require(taken.size() == 3 && !dx::firstWidget(taken, Kind::clock).shown && dx::firstWidget(taken, Kind::clock).opacity == 50,
+        "the last of a kind did not keep how it looked");
+    dx::Config both = c;
+    dx::showWidgets(both.widgets, Kind::clock, false);
+    require(!both.shows(Kind::clock) && both.widgets.size() == 4, "a clock stayed on");
+    dx::showWidgets(both.widgets, Kind::clock, true);
+    require(both.widgets.front().shown && both.widgets.back().shown && !both.shows(Kind::stats), "not every clock came back");
+    // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
+    std::ifstream stream(exported, std::ios::binary);
+    std::string saved{std::istreambuf_iterator<char>(stream), {}};
+    stream.close();
+    const auto list = saved.find("\"widgets\":");
+    require(list != std::string::npos, "no list was saved");
+    saved.replace(list, 10, "\"another\":");
+    c = read(saved);
+    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, false, 3, 94) && looks(c, Kind::weather, true, true, 0, 35),
+        "going back to an earlier version and forth lost the widgets");
+
+    // What is wrong in the list costs only that; a kind that is missing comes from the keys.
+    c = read(R"({"statsWidget":true,"widgets":[{"id":"a","kind":"clock","shown":true,"opacity":900,"corner":"x"},7,
+        {"id":"a","kind":"clock"},{"id":"b","kind":"moon","shown":true},{"kind":"weather","automatic":false,"x":99999}]})");
+    require(c.ignored == std::vector<std::wstring>{L"widgets"} && c.widgets.size() == 4 && c.widgets[0].id == L"a" &&
+        looks(c, Kind::clock, true, false, 1, 100) && c.widgets[1].id == L"clock-1" && !c.widgets[1].shown &&
+        c.widgets[2].id == L"weather-1" && !c.widgets[2].automatic && c.widgets[2].x == 32000 &&
+        looks(c, Kind::stats, true, false, 1, 94), "a list with mistakes");
+    c = read(R"({"clockWidget":true,"widgets":"none"})");
+    require(c.ignored == std::vector<std::wstring>{L"widgets"} && looks(c, Kind::clock, true, false, 1, 94), "a list of another type");
+    std::string many = R"({"widgets":[)";
+    for (int i = 0; i < 20; ++i) many += (i ? "," : "") + std::string(R"({"kind":"clock"})");
+    c = read(many + "]}");
+    require(c.widgets.size() == dx::builtInPlacementLimit + 2, "the number of widgets has no limit");
 }
 
 void checkConfig(const dx::fs::path& directory) {
@@ -79,7 +174,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.pluginStops = {L"test.plugin.one/events:media", L"test.plugin.gone/launcher:query"};
     legacy.debugMenu = true;
     legacy.pluginWidgets = {{L"test.plugin.one", L"clock", L"\\\\?\\DISPLAY#test", -40, 12, 240, 120, false,
-        L"{\"label\":\"mine\"}"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
+        L"{\"label\":\"mine\"}", L"bold"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
     legacy.dockIndicator = false;
@@ -119,6 +214,8 @@ void checkConfig(const dx::fs::path& directory) {
     below.launcherStyle = 1;
     require(dx::Config::importFrom(fixture, below) && below.launcherStyle == 0,
         "a launcher style below its range must become the full screen");
+
+    checkWidgets(fixture, exported);
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.
@@ -489,15 +586,74 @@ BOOL WINAPI partialReplace(LPCWSTR replaced, LPCWSTR replacement, LPCWSTR backup
     return FALSE;
 }
 
-bool writeWithPartialFailure(const dx::fs::path& path, const std::string& bytes) {
+// As on ReFS, which takes the new file only without the attributes of the old one.
+std::vector<DWORD> replaceFlags;
+void* realReplace{};
+BOOL WINAPI mergeRefused(LPCWSTR replaced, LPCWSTR replacement, LPCWSTR backup, DWORD flags, LPVOID a, LPVOID b) {
+    replaceFlags.push_back(flags);
+    if (flags & REPLACEFILE_IGNORE_MERGE_ERRORS)
+        return reinterpret_cast<decltype(&ReplaceFileW)>(realReplace)(replaced, replacement, backup, flags, a, b);
+    SetLastError(ERROR_ACCESS_DENIED);
+    return FALSE;
+}
+
+bool writeThrough(decltype(&ReplaceFileW) replacement, const dx::fs::path& path, const std::string& bytes) {
     DWORD protect{};
     require(VirtualProtect(&__imp_ReplaceFileW, sizeof(void*), PAGE_READWRITE, &protect), "could not patch ReplaceFileW");
     void* const original = __imp_ReplaceFileW;
-    __imp_ReplaceFileW = reinterpret_cast<void*>(&partialReplace);
+    __imp_ReplaceFileW = reinterpret_cast<void*>(replacement);
+    realReplace = original;
     const bool result = dx::atomicWrite(path, bytes, true);
     __imp_ReplaceFileW = original;
     VirtualProtect(&__imp_ReplaceFileW, sizeof(void*), protect, &protect);
     return result;
+}
+
+bool writeWithPartialFailure(const dx::fs::path& path, const std::string& bytes) {
+    return writeThrough(&partialReplace, path, bytes);
+}
+
+void checkRefusedMerge(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto target = directory / "settings.json";
+    const auto backup = directory / "settings.json.bak";
+    writeFixture(target, "old");
+    require(writeThrough(&mergeRefused, target, "new"), "refused merge: the new data was not saved");
+    require(replaceFlags == std::vector<DWORD>{0, REPLACEFILE_IGNORE_MERGE_ERRORS}, "refused merge: wrong attempts");
+    require(readFixture(target) == "new" && readFixture(backup) == "old", "refused merge: wrong contents");
+
+    // A file that may not be written stays as it is, with either attempt.
+    require(SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_READONLY), "could not protect the file");
+    const bool saved = dx::atomicWrite(target, "newer", true);
+    SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
+    require(!saved && readFixture(target) == "new", "a protected file was replaced or reported as saved");
+    require(filesContaining(directory, L".tmp-").empty(), "refused merge: a temporary file was left behind");
+}
+
+ULONGLONG WINAPI fixedTicks() { return 1234; }
+
+void checkTempCollision(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto target = directory / "settings.json";
+    const auto temp = directory / (L"settings.json.tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-1234");
+    auto another = temp;
+    another += L"-1";
+    writeFixture(target, "original");
+    writeFixture(temp, "recovery");
+    writeFixture(another, "pending");
+
+    DWORD protect{};
+    require(VirtualProtect(&__imp_GetTickCount64, sizeof(void*), PAGE_READWRITE, &protect), "could not fix ticks");
+    void* const original = __imp_GetTickCount64;
+    __imp_GetTickCount64 = reinterpret_cast<void*>(&fixedTicks);
+    const bool saved = dx::atomicWrite(target, "current", true);
+    __imp_GetTickCount64 = original;
+    VirtualProtect(&__imp_GetTickCount64, sizeof(void*), protect, &protect);
+
+    require(saved && readFixture(target) == "current" && readFixture(directory / "settings.json.bak") == "original",
+        "collision: wrong settings or backup");
+    require(readFixture(temp) == "recovery" && readFixture(another) == "pending" &&
+        filesContaining(directory, L".tmp-").size() == 2, "collision: temporary files changed");
 }
 
 void checkPartialReplace(const dx::fs::path& directory) {
@@ -1087,7 +1243,9 @@ void checkLauncherUsage(const dx::fs::path& directory) {
 
 void checkWriteLoss(const dx::fs::path& directory) {
     dx::fs::remove_all(directory); // Leftovers from an earlier run would satisfy the checks.
+    checkTempCollision(directory / "collision");
     checkPartialReplace(directory / "replace");
+    checkRefusedMerge(directory / "refused-merge");
     checkMissingSettings(directory / "settings");
     checkHeldSettings(directory / "held");
     checkHistory(directory / "history");

@@ -18,12 +18,24 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     if(parent==settingsNav.window&&parent)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(id==nav+page?STATE_SYSTEM_SELECTED:0)};
     if(parent==settingsBody.window&&parent){
+        // The rows of the built-in widgets are alike, so each control says which widget it is for.
+        std::wstring name;
+        if(const int look=id-setting-widgetLookFirst;page==5&&look>=0&&look<widgetLookCount*widgetLookStride){
+            constexpr const wchar_t* widgetNames[widgetLookCount]{L"日付・時計",L"天気",L"システム情報"};
+            const int what=look%widgetLookStride;
+            name=uiText(widgetNames[look/widgetLookStride])+L"、";
+            if(what==widgetLookFainter||what==widgetLookStronger)
+                for(const auto& row:settingsRows)
+                    if(row.controls.size()==3&&(row.controls[1]==control||row.controls[2]==control))
+                        name+=windowText(row.controls[0])+L"、";
+            name+=withoutState(windowText(control));
+        }
         if(GetPropW(control,L"DesktopExtension.SettingToggle"))
-            return {withoutState(windowText(control)),ROLE_SYSTEM_CHECKBUTTON,
+            return {name.empty()?withoutState(windowText(control)):name,ROLE_SYSTEM_CHECKBUTTON,
                 GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
         const bool material=page==1&&(id==setting+6||id==setting+7);
         if(material||GetPropW(control,segmentRow))
-            return {{},ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
+            return {name,ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
         if(tile!=galleryButtons.end())
             return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
@@ -36,7 +48,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
             if(behindName&&(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
                 return {windowText(row.controls[0])+L"、"+windowText(control)};
         }
-        return {};
+        return {name};
     }
     // Some clients read no more than the name and the role of what is on a panel, so the state stays in the name there.
     if(parent==dropdown){
@@ -52,6 +64,15 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
+    if(widgetPanel&&parent==widgetPanel){
+        const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
+        if(id<20)return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(chosen?STATE_SYSTEM_SELECTED:0)};
+        if(id>=40&&id<50)return {}; // A field, which has a name of its own.
+        if(id<60)return {{},ROLE_SYSTEM_RADIOBUTTON,chosen?STATE_SYSTEM_CHECKED:0};
+        if(id==70)return {uiText(L"表示する画面")+L"、"+windowText(control)};
+        if(id>=80)return {uiText(L"追加")+L"、"+windowText(control)};
+        return {id<70?uiText(L"画面にそろえる")+L"、"+windowText(control):std::wstring{}};
+    }
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
     return {};
 }

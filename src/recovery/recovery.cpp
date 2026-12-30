@@ -2,7 +2,7 @@
 #include "core/data_profile.h"
 #include "recovery/recovery_journal.h"
 #include "core/storage.h"
-#include <sstream>
+#include "recovery/taskbar_transaction.h"
 
 namespace dx {
 namespace {
@@ -51,10 +51,11 @@ struct JournalLock {
 std::wstring eventName(DWORD pid, ULONGLONG created, const wchar_t* suffix) {
     return L"Local\\DesktopExtension." + std::to_wstring(pid) + L"." + std::to_wstring(created) + suffix;
 }
-bool taskbarClass(HWND window) {
+bool taskbarClass(HWND window, bool secondaryOnly = false) {
     wchar_t name[64]{};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    return std::wstring_view(name) == L"Shell_TrayWnd" || std::wstring_view(name) == L"Shell_SecondaryTrayWnd";
+    return std::wstring_view(name) == L"Shell_SecondaryTrayWnd" ||
+        (!secondaryOnly && std::wstring_view(name) == L"Shell_TrayWnd");
 }
 std::vector<HWND> trays() {
     std::vector<HWND> result;
@@ -128,9 +129,10 @@ TaskbarResult restoreOnce(bool explicitlyRequested, DWORD lockWait, bool wait) {
     // The trays first: showing them does not wait for Explorer, changing the bar state does.
     const bool shown = restoreTrays(explicitlyRequested, wait);
     const auto path = barStateFile();
-    const bool space = path.empty() || restoreBarState(path, {barState, setBarState});
+    std::optional<UINT> previousSpace;
+    const bool space = path.empty() || restoreBarState(path, {barState, setBarState}, &previousSpace);
     if (!space) log(L"Taskbar auto-hide state not restored; kept");
-    return {shown, space};
+    return {shown, space, previousSpace};
 }
 }
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
@@ -139,6 +141,20 @@ TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
 bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace) {
     const auto result = restoreOnce(explicitlyRequested, lockWait, true);
     return result.shown && (result.space || !requireSpace);
+}
+bool recheckTaskbarSpace(UINT previous) {
+    const auto path = barStateFile();
+    JournalLock lock(0);
+    if (path.empty() || !lock.locked) return false;
+    const auto current = barState();
+    if (current && !(*current & ABS_AUTOHIDE)) return true;
+    // A new record from another operation takes precedence. If Explorer is still starting, the
+    // normal recovery loop will wait for the recorded value to become available again.
+    const auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) return true;
+    const auto error = GetLastError();
+    return (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
+        atomicWrite(path, barStateRecord(previous));
 }
 ShellSnapshot shellSnapshot() {
     ShellSnapshot result;
@@ -184,21 +200,30 @@ bool Recovery::releaseTaskbarSpace() {
     if (!lock.locked || !current) return false;
     if (*current & ABS_AUTOHIDE) return true; // Already auto-hidden, by the user or by an earlier call.
     // Written before the change, so that an interrupted change is still undone.
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES && !atomicWrite(path, barStateRecord(*current)))
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND || !atomicWrite(path, barStateRecord(*current))) return false;
+    } else if (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) {
         return false;
+    }
+    if (!healthy()) return false;
     setBarState(*current | ABS_AUTOHIDE);
     const auto changed = barState();
     const bool released = changed && (*changed & ABS_AUTOHIDE);
     log(released ? L"Taskbar space released under guard" : L"Taskbar space unchanged");
     return released;
 }
-void Recovery::hideTuckedTaskbar() {
+void Recovery::hideTuckedTaskbar(bool afterInitialHide) {
+    const auto needsHide = [afterInitialHide](HWND window) {
+        return tuckedAway(window) ||
+            (afterInitialHide && IsWindowVisible(window) && taskbarClass(window, true));
+    };
     // Window checks first, so that the usual call costs no lock and no file access.
-    bool tucked = false;
+    bool visible = false;
     for (const auto name : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
         for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, name, nullptr)) != nullptr;)
-            tucked = tucked || tuckedAway(window);
-    if (!tucked || !healthy()) return;
+            visible = visible || needsHide(window);
+    if (!visible || !healthy()) return;
     // A restore holds this lock and removes the journal when it is done, so it cannot be undone here.
     JournalLock lock(0);
     const auto path = journal();
@@ -208,7 +233,8 @@ void Recovery::hideTuckedTaskbar() {
     // Only recorded trays: a restore would not bring back any other one.
     for (const Tray& tray : contents.trays) {
         const HWND window = reinterpret_cast<HWND>(tray.window);
-        if (stillRecorded(tray) && tuckedAway(window)) ShowWindowAsync(window, SW_HIDE);
+        if (needsHide(window) && stillRecorded(tray) && !ShowWindowAsync(window, SW_HIDE) && afterInitialHide)
+            log(L"Unable to hide a taskbar again after startup");
     }
 }
 bool Recovery::hideTaskbar() {
@@ -216,20 +242,16 @@ bool Recovery::hideTaskbar() {
     const auto path = journal();
     if (path.empty()) return false;
     JournalLock lock;
-    if (!lock.locked || GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
-    std::vector<HWND> changes;
-    std::ostringstream output;
-    output << "DesktopExtension taskbar 1\n";
+    if (!lock.locked || GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES ||
+        GetLastError() != ERROR_FILE_NOT_FOUND) return false;
+    std::vector<Tray> changes;
     for (HWND window : trays()) {
-        if (!IsWindowVisible(window)) continue;
-        auto target = stamp(window);
-        if (!target.created) return false;
-        output << target.window << ' ' << target.pid << ' ' << target.created << '\n';
-        changes.push_back(window);
+        if (IsWindowVisible(window)) changes.push_back(stamp(window));
     }
-    if (changes.empty() || !atomicWrite(path, output.str())) return false;
-    bool ok = true;
-    for (HWND window : changes) ok = ShowWindowAsync(window, SW_HIDE) && ok;
+    const bool ok = journalAndHide(changes,
+        [&](const std::string& bytes) { return atomicWrite(path, bytes); },
+        stillRecorded, [this] { return healthy(); },
+        [](const Tray& tray) { return ShowWindowAsync(reinterpret_cast<HWND>(tray.window), SW_HIDE); });
     if (ok) log(L"Taskbar hide requested under guard");
     return ok;
 }

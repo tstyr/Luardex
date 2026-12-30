@@ -208,6 +208,25 @@ void checkHistory() {
     require(history.undo(now) && now == places(0) && !history.canUndo(), "undo to the start");
     require(history.redo(now) && now == places(16) && history.redo(now) && now == places(32) && !history.canRedo(),
         "redo");
+    // One that only left its corner is a change, and undo puts it back there.
+    {
+        dx::WidgetHistory corners;
+        dx::WidgetPlaces stood{{L"", L"clock", L"", 16, 16, 255, 148, true}}, left = stood;
+        left[0].automatic = false;
+        left[0].size = L"large";
+        corners.record(stood, left);
+        auto shown = left;
+        require(corners.undo(shown) && shown == stood && corners.redo(shown) && shown == left, "corner");
+    }
+    // So is one that was added or taken away, at the place it has.
+    {
+        dx::WidgetHistory added;
+        dx::WidgetPlaces absent{{L"", L"clock-2", L"", 16, 16, 255, 148}}, present = absent;
+        absent[0].visible = false;
+        added.record(absent, present);
+        auto shown = present;
+        require(added.undo(shown) && shown == absent && added.redo(shown) && shown == present, "added");
+    }
     // A new operation drops what was undone; one that changes nothing does not.
     require(history.undo(now), "undo");
     history.record(now, now);
@@ -298,6 +317,26 @@ void checkHistory() {
 }
 
 // An arrow moves or sizes along its own axis: the other one keeps its value, even off the grid or near a mark.
+void checkEdges() {
+    using dx::WidgetEdge;
+    const SIZE size{200, 100};
+    const POINT at{333, 222};
+    const auto is = [&](WidgetEdge edge, LONG covered, LONG x, LONG y, const char* what) {
+        const POINT got = dx::widgetEdgeSpot(work, size, at, edge, covered);
+        require(got.x == x && got.y == y, std::string("edge ") + what);
+    };
+    is(WidgetEdge::left, 0, 16, 222, "left");
+    is(WidgetEdge::centre, 0, 400, 222, "centre");
+    is(WidgetEdge::right, 0, 784, 222, "right");
+    is(WidgetEdge::top, 0, 333, 16, "top");
+    is(WidgetEdge::top, 40, 333, 56, "top under the bar");
+    is(WidgetEdge::middle, 0, 333, 250, "middle");
+    is(WidgetEdge::middle, 40, 333, 270, "middle of what the bar leaves");
+    is(WidgetEdge::bottom, 40, 333, 484, "bottom");
+    const POINT large = dx::widgetEdgeSpot(work, {1200, 700}, at, WidgetEdge::right);
+    require(large.x == 0 && large.y == 0, "a widget larger than the work area starts at its corner");
+}
+
 void checkHeldAxis() {
     const dx::WidgetAxes across{true, false}, down{false, true};
     const SIZE widget{200, 100};
@@ -421,6 +460,7 @@ void checkFreeSpace() {
 
 int main() {
     checkFreeSpace();
+    checkEdges();
     checkHeldAxis();
     checkSizeWhileAway();
     checkWithinWorkArea();

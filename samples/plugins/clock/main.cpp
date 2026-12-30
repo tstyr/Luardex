@@ -28,7 +28,10 @@ int main() {
         options.hour24 = chosen.flag(L"hour24", true);
         options.date = chosen.flag(L"date", true);
         options.detail = chosen.flag(L"detail", true);
+        const bool simple = luardex::widgetStyle() == L"simple"; // Only the time, whatever the settings say.
+        if (simple) options.date = options.detail = false;
         for (const auto* key : {L"city1", L"city2"}) {
+            if (simple) break;
             clockface::City city{chosen.text(key), {}};
             if (!city.name.empty()) {
                 auto found = zones.find(city.name);

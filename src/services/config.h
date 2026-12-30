@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "services/layout_profile.h"
+#include "services/widget_placement.h"
 
 namespace dx {
 // Explorer and Notepad. Used for first run, reset and files without a pins key; a saved [] stays empty.
@@ -14,6 +15,7 @@ struct PluginWidgetPlacement {
     int x{}, y{}, width{}, height{};  // DIP, from the top left of that display's work area.
     bool visible{true};
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
+    std::wstring style{};             // The look that was picked of those it offers; empty is the first.
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
@@ -22,12 +24,19 @@ inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
-    bool weatherBar{}, clockWidget{}, statsWidget{}, weatherWidget{}, widgetTransparent{};
+    bool weatherBar{};
+    std::vector<WidgetPlacement> widgets{standardWidgets()}; // The built-in ones; at least one of each kind.
+    WidgetPlacement& widget(BuiltInWidget kind) { return firstWidget(widgets,kind); }
+    // Whether any of the kind is on, so that what it shows has to be kept up to date.
+    bool shows(BuiltInWidget kind) const {
+        return std::any_of(widgets.begin(),widgets.end(),[&](const auto& each){return each.shown&&each.kind==kind;});
+    }
     bool systemTheme{};
     bool englishInterface{};
     // Reserve work area for the expanded Dock and release the hidden taskbar's. Off keeps the Dock overlaid.
     bool dockWorkArea{}, dockIndicator{true};
-    int widgetCorner{1}, widgetOpacity{94}, uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
+    int widgetOpacity{94}; // Of the widgets of plugins.
+    int uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     std::wstring shellDisplay; // Device interface path, empty for the primary display.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
