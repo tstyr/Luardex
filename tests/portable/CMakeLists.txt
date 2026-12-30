@@ -53,6 +53,7 @@ scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(plugin-demand PluginDemandScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 scenario(bridge-plugins BridgePluginsScenario.cpp)
+scenario(smart-capsule SmartCapsuleScenario.cpp "${src}/services/privacy_shield.cpp")
 # Reads the published list, the manifests of the samples and the examples of tests/registry.
 scenario(github-store GitHubStoreScenario.cpp)
 target_compile_definitions(github-store PRIVATE LUARDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")

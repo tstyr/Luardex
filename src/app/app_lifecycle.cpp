@@ -65,6 +65,7 @@ void App::init() {
     if (!safe) imeIndicator.button=child(bar,L"STATIC",L"",imeIndicatorId,0,0,0,0,SS_OWNERDRAW,false);
     // Hidden at size 0 until the debug menu is unlocked; the product profile has no such window.
     if(dataProfile()==DataProfile::development)debugButton.button=button(bar,L"デバッグ",debugButtonId,0,0,0);
+    if(!safe)createLiveButtons();
     createTrayButtons();
     syncTrayApps();
     material();
@@ -110,6 +111,7 @@ void App::init() {
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
+        mic.open(bar,micReady);
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
@@ -158,6 +160,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
+    {std::lock_guard lock(captureLook->lock);captureLook->owner=nullptr;}
     releaseNoticeIcons(); // exiting: also takes the window from the thread that reads them.
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
@@ -181,6 +184,7 @@ void App::shutdown() {
     outputs.close();
     wifi.close();
     bluetooth.close();
+    mic.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -193,7 +197,7 @@ void App::shutdown() {
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
-    // can take seconds; from here on, these six workers and the catalog further below wait 2.5 seconds at most,
+    // can take seconds; from here on, these seven workers and the catalog further below wait 2.5 seconds at most,
     // and wWinMain half a second for the threads that nobody joins (core/background.h).
     // They were asked to end above and end side by side, so one deadline holds for all of them: a wait of
     // its own for each would add up.
@@ -204,6 +208,7 @@ void App::shutdown() {
     if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
+    if(!mic.finish(left()))log(L"Microphone monitor did not end in time");
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
@@ -412,6 +417,11 @@ bool App::handleInput(const MSG& msg) {
     if(msg.message==WM_KEYDOWN&&(msg.hwnd==bar||IsChild(bar,msg.hwnd)||msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd)||
         tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd)))){
         const bool inTool=tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd));
+        if(msg.wParam==VK_RETURN&&isLiveButton(msg.hwnd)&&IsWindowVisible(msg.hwnd)){
+            // As for the buttons of plugins below.
+            if(!(msg.lParam&(1LL<<30)))pressLive(GetDlgCtrlID(msg.hwnd)-liveButtonBase);
+            return true;
+        }
         if(msg.wParam==VK_RETURN&&GetParent(msg.hwnd)==bar){
             const int slot=GetDlgCtrlID(msg.hwnd)-pluginButtonBase;
             if(slot>=0&&slot<pluginBarSlots&&pluginSlots[slot].item.type==PluginItemType::button&&

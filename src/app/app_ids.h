@@ -35,6 +35,8 @@ inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the lau
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT noticeIconsReady=WM_APP+54; // Icons for the cards of the notification panel.
+inline constexpr UINT micReady=WM_APP+58; // Another app uses the microphone, or no longer does.
+inline constexpr UINT captureReady=WM_APP+59; // The programs that run have been looked through for the privacy shield.
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
 // videoDeviceReady: the video wallpaper of the start can open now.
 inline constexpr UINT videoDeviceReady=WM_APP+52;
@@ -67,6 +69,7 @@ inline constexpr UINT_PTR launcherAheadTimer=29; // While the icons that the lau
 inline constexpr UINT launcherAheadPause=7000; // Milliseconds after a window has closed until that goes on.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
+inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
 inline constexpr UINT fieldComposed=WM_APP+56; // To a field: the input method has ended its composition.
@@ -152,6 +155,8 @@ inline constexpr int updateFirstSetting=updateCheckSetting, updateLastSetting=up
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;
 inline constexpr int debugButtonId=1398;
+// The pills for what goes on now, from left to right.
+inline constexpr int liveButtonBase=1390, activityPill=0, micPill=1, shieldPill=2, livePills=3;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr UINT_PTR trayRestoreTimer=19; // Once, shortly after a taskbar show was requested.
