@@ -1,4 +1,5 @@
 #include "recovery/recovery_journal.h"
+#include "recovery/taskbar_transaction.h"
 #include <charconv>
 #include <shellapi.h>
 
@@ -6,7 +7,6 @@ namespace dx {
 namespace {
 constexpr size_t journalLimit = 64 * 1024; // Far beyond one line per tray.
 constexpr std::string_view journalHeader = "DesktopExtension taskbar 1";
-constexpr std::string_view barStateHeader = "DesktopExtension taskbar-space 1";
 constexpr std::string_view blanks = " \t";
 
 // The writer never records a zero.
@@ -116,23 +116,9 @@ bool restoreBarState(const fs::path& path, const BarState& bar, std::optional<UI
     if (!ok) return false;
     const auto current = bar.get();
     if (!current) return false; // Without a taskbar nothing can be verified.
-    std::string_view text(bytes, size);
-    UINT previous{};
-    bool recorded = text.starts_with(barStateHeader);
-    if (recorded) {
-        text.remove_prefix(barStateHeader.size());
-        if (text.starts_with("\r")) text.remove_prefix(1);
-        recorded = text.starts_with("\n");
-        if (recorded) {
-            text.remove_prefix(1);
-            const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), previous);
-            // ABM_GETSTATE knows two bits, auto-hide and always on top. The newline shows the value is whole.
-            recorded = error == std::errc{} && end != text.data() + text.size() && (*end == '\n' || *end == '\r') &&
-                previous <= 3;
-        }
-    }
-    // The file only exists after auto-hide was turned on by the app, so turning it off is the way back.
-    const UINT target = recorded ? previous : *current & ~static_cast<UINT>(ABS_AUTOHIDE);
+    const auto recorded = parseBarState({bytes, size});
+    // A damaged record must still undo auto-hide while preserving the current always-on-top bit.
+    const UINT target = recorded.value_or(*current & ~static_cast<UINT>(ABS_AUTOHIDE));
     if (*current != target) {
         bar.set(target);
         if (bar.get() != std::optional<UINT>(target)) return false;
