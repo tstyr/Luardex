@@ -139,21 +139,16 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
     const int x=screen.rcMonitor.left+(width(screen.rcMonitor)-w)/2,y=screen.rcMonitor.top+p(ui::topInset);
     const RECT bounds{x,y,x+w,y+h};
     RECT old{};GetWindowRect(bar,&old);
-    const bool resized=width(old)!=w||height(old)!=h;
+    const int oldW=width(old),oldH=height(old);
+    const bool resized=oldW!=w||oldH!=h;
     const auto paintBefore=sample?sample->paintMs:0.;
-    if(!EqualRect(&old,&bounds)){
-        SetWindowPos(bar,HWND_TOPMOST,x,y,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER|(resized?SWP_NOCOPYBITS:0));
-        if(resized)ui::clipSurface(bar,w,h,currentBarRadius(),false);
-        const auto surfaceStart=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
-        syncSurface(bar);
-        if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-surfaceStart);
-    }
     struct Placement { HWND window; RECT bounds; UINT flags; };
     // The modules, the plugin slots, the tray icons and their expander, the IME indicator, the debug button and the
     // pills for what goes on now.
     std::array<Placement,modules.size()+pluginBarSlots+trayIconSlots+3+livePills> placements{};
     size_t count{};
     RECT dirty{};
+    bool mediaVisibilityChanged{};
     constexpr UINT moveFlags=SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOCOPYBITS|SWP_NOREDRAW;
     const auto place=[&](const BarItem& item){
         if(!item.button)return;
@@ -161,6 +156,7 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
         const bool visible=item.size&&left>=p(3)&&left+item.size<=w-p(3);
         const bool wasVisible=(GetWindowLongPtrW(item.button,GWL_STYLE)&WS_VISIBLE)!=0;
         if(!visible&&!wasVisible)return;
+        if(item.button==barItems[2].button&&visible!=wasVisible)mediaVisibilityChanged=true;
         RECT previous{};GetWindowRect(item.button,&previous);
         MapWindowPoints(HWND_DESKTOP,bar,reinterpret_cast<POINT*>(&previous),2);
         if(!visible){
@@ -180,6 +176,17 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
     for(const auto& item:pluginButtons)place(item);
     for(const auto& item:trayButtons)place(item);
     place(debugButton);
+    const bool partialGlassResize=motion.active()&&barGlass&&resized&&oldW>0&&oldH==h&&IsWindowVisible(bar);
+    if(!EqualRect(&old,&bounds)){
+        const bool keepZOrder=motion.active()&&IsWindowVisible(bar)&&(GetWindowLongPtrW(bar,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;
+        UINT barFlags=SWP_NOACTIVATE|SWP_NOOWNERZORDER|(keepZOrder?SWP_NOZORDER:0u);
+        if(resized)barFlags|=SWP_NOREDRAW|(partialGlassResize?0u:SWP_NOCOPYBITS);
+        SetWindowPos(bar,HWND_TOPMOST,x,y,w,h,barFlags);
+        if(resized)ui::clipSurface(bar,w,h,currentBarRadius(),false);
+        const auto surfaceStart=sample?ui::CapsuleTrace::Clock::now():ui::CapsuleTrace::Clock::time_point{};
+        syncSurface(bar);
+        if(sample)sample->surfaceMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-surfaceStart);
+    }
     if(count){
         auto batch=BeginDeferWindowPos(static_cast<int>(count));
         for(size_t i=0;batch&&i<count;++i){
@@ -195,10 +202,17 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
     }
     // Child pixels in the composited bar can survive a move. Repaint the vacated and new areas
     // after the final geometry is in place, before presenting another animation frame.
-    if(resized||count)RedrawWindow(bar,resized?nullptr:&dirty,nullptr,
+    if(partialGlassResize){
+        if(w>oldW){
+            const RECT exposed{oldW,0,w,h};
+            UnionRect(&dirty,&dirty,&exposed);
+        }
+        if(!IsRectEmpty(&dirty))RedrawWindow(bar,&dirty,nullptr,
+            RDW_INVALIDATE|RDW_NOERASE|(count?RDW_ALLCHILDREN:0u)|RDW_UPDATENOW);
+    }else if(resized||count)RedrawWindow(bar,resized?nullptr:&dirty,nullptr,
         RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     alignDropdown();
-    updateSpectrumActivity();
+    if(!motion.active()||mediaVisibilityChanged)updateSpectrumActivity();
     if(sample)sample->layoutMs=ui::CapsuleTrace::milliseconds(ui::CapsuleTrace::Clock::now()-layoutStart)
         -sample->surfaceMs-(sample->paintMs-paintBefore);
 }
@@ -208,8 +222,8 @@ void App::scheduleFrame() {
     LARGE_INTEGER now{};
     if(frameClock&&motionFrequency&&QueryPerformanceCounter(&now)){
         const auto period=std::max(1LL,motionFrequency/std::max(30u,displayHz));
-        if(!frameDue)frameDue=now.QuadPart+period;
-        else if(frameDue<=now.QuadPart)frameDue+=((now.QuadPart-frameDue)/period+1)*period;
+        if(!frameDue||frameDue>now.QuadPart+period||now.QuadPart-frameDue>=period)frameDue=now.QuadPart+period;
+        else if(frameDue<=now.QuadPart)frameDue+=period;
         LARGE_INTEGER due{};
         due.QuadPart=-std::max(1LL,(frameDue-now.QuadPart)*10'000'000/motionFrequency);
         if(SetWaitableTimer(frameClock,&due,0,nullptr,nullptr,FALSE)){
@@ -333,7 +347,8 @@ void App::mainCommand(int id) {
 
 void App::drawBar(HDC dc,RECT area) {
     const auto& c=palette();
-    ui::fill(dc,area,barGlass?paintKey:c.base);
+    if(barGlass&&clearBrush)FillRect(dc,&area,clearBrush);
+    else ui::fill(dc,area,barGlass?paintKey:c.base);
     if(!barGlass)ui::card(dc,area,currentBarRadius(),CLR_INVALID,c.line);
 }
 
@@ -359,9 +374,14 @@ void App::drawBarButton(const ButtonPaint& paint) {
     const auto iconBox=[&](int size){return symbolAt(p(barIconSlot)+(p(barIconSlotSize)-p(size))/2,(height(r)-p(size))/2,p(size));};
     const RECT text{p(barTextInset),0,r.right-p(4),r.bottom};
     if(id==3&&!snapshot.media.title.empty()){
-        if(art)drawArtwork(dc,iconBox(barIconSlotSize));
-        else ui::icon(dc,glyph,iconBox(barGlyph),ink);
-        surfaceText(dc,caption,{p(mediaTitleLeftInset),0,r.right-p(mediaTitleRightInset),r.bottom},font,tint);
+        const RECT titleArea{p(mediaTitleLeftInset),0,r.right-p(mediaTitleRightInset),r.bottom};
+        if(art){
+            drawArtwork(dc,iconBox(barIconSlotSize));
+            surfaceText(dc,caption,titleArea,font,tint);
+        }else ui::onePass(dc,r,[&]{
+            ui::icon(dc,glyph,iconBox(barGlyph),ink);
+            surfaceText(dc,caption,titleArea,font,tint);
+        });
         drawSpectrum(dc,r);
     }else if(id==4){
         // Two rows: the names in one column and the figures right-aligned in another, so that
@@ -379,19 +399,21 @@ void App::drawBarButton(const ButtonPaint& paint) {
             row(L"RAM",metrics.ram,middle);
         });
     }else if(id==5||id==9){
-        ui::icon(dc,glyph,iconBox(barGlyph),ink);
-        if(id==5){
-            std::wstring extra;
-            for(const auto& entry:additionalClocks)if(!entry.time.empty()){
-                if(!extra.empty())extra+=L"  ";
-                extra+=entry.time;
-            }
-            if(extra.empty())surfaceText(dc,clock,text,mono,tint);
-            else{
-                surfaceText(dc,clock,{text.left,top+p(1),text.right,top+p(17)},mono,tint);
-                surfaceText(dc,extra,{text.left,top+p(17),text.right,top+p(33)},smallFont,c.quiet);
-            }
-        }else surfaceText(dc,caption,text,font,tint);
+        ui::onePass(dc,r,[&]{
+            ui::icon(dc,glyph,iconBox(barGlyph),ink);
+            if(id==5){
+                std::wstring extra;
+                for(const auto& entry:additionalClocks)if(!entry.time.empty()){
+                    if(!extra.empty())extra+=L"  ";
+                    extra+=entry.time;
+                }
+                if(extra.empty())surfaceText(dc,clock,text,mono,tint);
+                else{
+                    surfaceText(dc,clock,{text.left,top+p(1),text.right,top+p(17)},mono,tint);
+                    surfaceText(dc,extra,{text.left,top+p(17),text.right,top+p(33)},smallFont,c.quiet);
+                }
+            }else surfaceText(dc,caption,text,font,tint);
+        });
     }else {
         paint.centered(glyph,p(barGlyph),ink);
         if(id==6&&snapshot.unread){

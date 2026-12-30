@@ -974,8 +974,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
-        else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
+        if(hwnd==bar&&!exiting){
+            const bool restored=followTopology();
+            display();
+            if(restored&&initialized)settleTopology();
+            sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();
+        }else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
             launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
@@ -1010,7 +1014,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // once; a change of source or charge the second.
         if(hwnd==bar&&!exiting){
             if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
-            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE){readPowerSource();sendPluginPower();}
         }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
