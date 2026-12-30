@@ -480,6 +480,31 @@ void manifests(const fs::path& work) {
     CHECK(parsePluginManifest("{\"manifestVersion\":1,\"apiVersion\":\"0\"}",folder).error==L"unsupported apiVersion");
 }
 
+// The cases that the schema is checked against on Linux (tests/portable/test_plugin_script_schema.py), read by the
+// application: a manifest that an editor accepts is one that runs, but for what the file gives a reason for.
+void sameCases(const fs::path& repository,const fs::path& work) {
+    const auto folder=work/L"cases";
+    put(folder/L"plugin.exe","");
+    put(folder/L"bin"/L"plugin.exe","");
+    const auto document=json(get(repository/L"tests/plugins/fixtures/manifest-cases.json"));
+    unsigned accepted=0,refused=0,wrong=0;
+    for(const auto& value:document.GetNamedArray(L"cases")){
+        const auto each=value.GetObject();
+        auto manifest=JsonObject::Parse(document.GetNamedObject(L"base").Stringify());
+        for(const auto& pair:each.GetNamedObject(L"with"))manifest.SetNamedValue(pair.Key(),pair.Value());
+        const auto read=parsePluginManifest(winrt::to_string(manifest.Stringify()),folder);
+        // As validate judges it: also what the application would only leave out of a name, and the picture.
+        std::wstring why=read.manifest?read.manifest->textProblem:read.error;
+        if(read.manifest&&why.empty()&&!read.manifest->preview.empty())parsePluginPreview(read.manifest->preview,why);
+        const bool ok=read.manifest&&why.empty(),expected=each.GetNamedBoolean(L"host");
+        ++(ok?accepted:refused);
+        if(ok==expected)continue;
+        ++wrong;
+        std::fprintf(stderr,"%s: %s\n",winrt::to_string(each.GetNamedString(L"name")).c_str(),ok?"accepted":winrt::to_string(why).c_str());
+    }
+    CHECK(accepted&&refused&&!wrong);
+}
+
 // The templates show how a plugin looks before it has run, and the widgets how it keeps something.
 void examples(const fs::path& topbar,const fs::path& widgets,const fs::path& panels,const fs::path& finders,const fs::path& work) {
     for(const auto* folder:{&topbar,&widgets,&panels,&finders}){
@@ -592,6 +617,7 @@ int wmain(int argc,wchar_t** argv) {
     names(repository);
     drawings();
     manifests(work);
+    sameCases(repository,work);
     examples(argv[2],argv[3],argv[4],argv[5],work);
     scripts(argv[2],argv[3],argv[4],argv[5]);
     broken(argv[6],work);
