@@ -1,6 +1,7 @@
 #include "services/config.h"
 #include "core/storage.h"
 #include "services/wallpaper_library.h"
+#include <cmath>
 #include <fstream>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -15,6 +16,7 @@ JsonArray strings(const std::vector<std::wstring>& input) {
     for (auto& value : input) result.Append(JsonValue::CreateStringValue(value));
     return result;
 }
+constexpr double settingsSchema = 1; // The schemaVersion this version writes. 0 is a file from before there was one.
 bool holds(const JsonObject& json, const wchar_t* key, JsonValueType type) {
     return json.HasKey(key) && json.GetNamedValue(key).ValueType() == type;
 }
@@ -142,7 +144,7 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
 }
 Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
-    if (version != 0 && version != 1) throw hresult_invalid_argument();
+    if (version != 0 && version != settingsSchema) throw hresult_invalid_argument();
     Config c;
     // A value of another kind, from a newer version or an edit by hand, leaves that one setting at its default.
     // Refusing the whole file for it would take every other setting along.
@@ -302,7 +304,7 @@ std::string serialize(const Config& c) {
     JsonObject json;
     auto flag = [&](const wchar_t* key, bool setting) { json.SetNamedValue(key, JsonValue::CreateBooleanValue(setting)); };
     auto text = [&](const wchar_t* key, const std::wstring& setting) { json.SetNamedValue(key, JsonValue::CreateStringValue(setting)); };
-    json.SetNamedValue(L"schemaVersion", JsonValue::CreateNumberValue(1));
+    json.SetNamedValue(L"schemaVersion", JsonValue::CreateNumberValue(settingsSchema));
     flag(L"notificationAccess", c.notificationAccess);flag(L"persistNotices", c.persistNotices);
     flag(L"glass", c.glass); flag(L"light", c.light);flag(L"wallAccent",c.wallAccent); flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
@@ -416,7 +418,8 @@ std::optional<int> Config::importLayout(const fs::path& path) try {
 
 namespace {
 // held: the file is there, but another program keeps it from being read. It says nothing about the content.
-enum class Loaded { yes, held, unusable };
+// newer: whole, but of a later version, whose settings this one does not know.
+enum class Loaded { yes, held, newer, unusable };
 Loaded read(const fs::path& path, Config& config, bool userFile) {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -439,6 +442,10 @@ Loaded read(const fs::path& path, Config& config, bool userFile) {
     try {
         if (value.starts_with("\xEF\xBB\xBF")) value.erase(0, 3);
         const auto json = JsonObject::Parse(to_hstring(value));
+        if (holds(json, L"schemaVersion", JsonValueType::Number)) {
+            const auto version = json.GetNamedNumber(L"schemaVersion");
+            if (version > settingsSchema && version == std::floor(version)) return Loaded::newer;
+        }
         if (userFile && !hasSettingsKey(json)) return Loaded::unusable;
         config = interpret(json);
         return Loaded::yes;
@@ -479,9 +486,20 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
     Config config;
     auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
+    // Both files stay as they are, for the version that wrote them. Until the user decides otherwise this run has
+    // the defaults, without what would change Windows and without plugins.
+    const auto leave = [&](bool keepBackup) {
+        if (problem) *problem = L"Configuration of a newer version; left unchanged";
+        if (unread) *unread = {false, keepBackup, true};
+        Config defaults;
+        defaults.hideTaskbar = false; defaults.reserveTop = false;
+        return defaults;
+    };
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         // An interrupted replace can leave only the backup; the next save keeps it.
-        if (const auto result = readPatiently(backup, config); result == Loaded::yes) {
+        if (const auto result = readPatiently(backup, config); result == Loaded::newer) {
+            return leave(true);
+        } else if (result == Loaded::yes) {
             if (problem) *problem = L"Configuration missing; loaded backup";
             if (unread) unread->backup = !config.ignored.empty();
         } else if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -491,9 +509,14 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         }
     } else if (const auto result = readPatiently(path, config); result != Loaded::yes) {
         const bool held = result == Loaded::held;
+        if (result == Loaded::newer) {
+            const auto spare = readPatiently(backup, config);
+            return leave(spare == Loaded::newer || spare == Loaded::held || !config.ignored.empty());
+        }
         if (problem) *problem = held ? L"Configuration held by another program; attempting backup" :
             L"Invalid configuration; attempting backup";
         const auto spare = readPatiently(backup, config);
+        if (spare == Loaded::newer) return leave(true);
         if (spare != Loaded::yes) {
             config.hideTaskbar = false; config.reserveTop = false;
         }
@@ -529,6 +552,7 @@ bool Config::replaceFile(const fs::path& path) const {
 }
 bool Config::save(Unread& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
 bool Config::saveTo(const fs::path& directory, Unread& unread) const {
+    if (unread.newer) return false;
     const auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
     // They may hold newer settings than these, and two saves would push both out.

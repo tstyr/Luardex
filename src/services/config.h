@@ -79,13 +79,15 @@ struct Config {
     // the time, or the damaged file could not be set aside. They may hold settings that are nowhere else.
     struct Unread {
         bool settings{},backup{};
-        explicit operator bool() const { return settings||backup; }
+        bool newer{}; // From a later version, which can still use them: only an import or a reset takes their place.
+        explicit operator bool() const { return settings||backup||newer; }
     };
     // problem: set when a settings file exists but could not be used as it is.
     static Config load(bool safe,std::wstring_view* problem=nullptr,Unread* unread=nullptr);
     // Reads settings.json or its backup from directory; load() logs the reported problem.
     static Config loadFrom(const fs::path& directory, std::wstring_view* problem = nullptr, Unread* unread = nullptr);
-    // An unread file is set aside instead of being replaced; unread is cleared when that is done.
+    // An unread file is set aside instead of being replaced; unread is cleared when that is done. Nothing is written
+    // over settings of a newer version.
     bool save(Unread& unread) const;
     bool saveTo(const fs::path& directory, Unread& unread) const;
     // backup keeps the file being replaced as path + .bak; a file the user exports to gets none.
