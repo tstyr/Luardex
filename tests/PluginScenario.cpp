@@ -147,10 +147,58 @@ void checkProtocol() {
         {"type":"button","id":"go.now","label":"Go"}]})");
     require(all && all->size() == 4 && (*all)[0].color == RGB(0x10, 0xa0, 0xff) && (*all)[2].value == 2.5 &&
         (*all)[3].id == L"go.now", "the four item types");
+    // A button may have a glyph before its label and a colour. On any other item a glyph is passed over, as an
+    // unknown key is.
+    const auto marked = items(LR"({"items":[
+        {"type":"button","id":"open","label":"42%","glyph":"\uE99A","color":"#E05A5A","panel":"usage"},
+        {"type":"button","id":"plain","label":"Plain"},{"type":"text","text":"a","glyph":"A"},
+        {"type":"button","id":"low","label":"a","glyph":"\uE000"},{"type":"button","id":"high","label":"b","glyph":"\uF8FF"}]})");
+    require(marked && (*marked)[0].glyph == 0xE99A && (*marked)[0].color == RGB(0xE0, 0x5A, 0x5A) &&
+        (*marked)[0].panel == L"usage" && (*marked)[0].text == L"42%" && (*marked)[1].glyph == 0 && !(*marked)[1].color &&
+        (*marked)[2].glyph == 0 && (*marked)[3].glyph == 0xE000 && (*marked)[4].glyph == 0xF8FF,
+        "a button with a glyph and a colour");
+    // What the SDK writes for such a button is what the host reads.
+    {
+        luardex::Items written;
+        written.panelButton(L"open", L"42%", L"usage", L'\uE99A', L"#E05A5A").button(L"go", L"Go", L'\uE72C').button(L"old", L"Old");
+        JsonObject result;
+        result.SetNamedValue(L"items", written.list());
+        std::wstring error;
+        const auto read = parsePluginItems(result, error);
+        require(read && *read == std::vector<PluginItem>{(*marked)[0],
+            PluginItem{.type = PluginItemType::button, .text = L"Go", .id = L"go", .glyph = 0xE72C},
+            PluginItem{.type = PluginItemType::button, .text = L"Old", .id = L"old"}}, "the SDK writes a button with a glyph");
+        require(!written.list().GetObjectAt(2).HasKey(L"glyph") && !written.list().GetObjectAt(2).HasKey(L"color"),
+            "a button without a glyph is written as before");
+        for (const auto& wrong : std::vector<std::function<void(luardex::Items&)>>{
+                 [](luardex::Items& list) { list.button(L"a", L"b", L'A'); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", wchar_t{0xDFFF}); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", wchar_t{0xF900}); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", 0, L"red"); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", L'\uE99A', L"#12345"); },
+                 [](luardex::Items& list) { list.panelButton(L"a", L"b", L"c", L'\uE99A', L"#GGGGGG"); },
+                 [](luardex::Items& list) { list.panelButton(L"a", L"b", L"c", wchar_t{0xDFFF}); }}) {
+            luardex::Items list;
+            bool refused = false;
+            try {
+                wrong(list);
+            } catch (const std::invalid_argument&) {
+                refused = true;
+            }
+            require(refused && list.list().Size() == 0, "the SDK refuses an invalid glyph or colour and adds nothing");
+        }
+    }
     for (const auto* json : {LR"({})", LR"({"items":{}})", LR"({"items":[1]})", LR"({"items":[{"type":"image"}]})",
              LR"({"items":[{"type":"text","text":""}]})", LR"({"items":[{"type":"text","text":"a","color":"red"}]})",
              LR"({"items":[{"type":"icon","glyph":"A"}]})", LR"({"items":[{"type":"number","value":"2"}]})",
              LR"({"items":[{"type":"button","id":"Bad Id","label":"x"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"A"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":""}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uE700\uE701"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uF900"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":57344}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uE99A","color":"#12345"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","color":"#GGGGGG"}]})",
              LR"({"items":[{"type":"text","text":"a\nb"}]})",
              LR"({"items":[{},{},{},{},{},{},{},{},{}]})"})
         require(!items(json), "an invalid item list was accepted");
@@ -2903,7 +2951,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
                 L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
-                L"data-folder", L"view-slider-value", L"view-row-height", L"widget-style"},
+                L"data-folder", L"view-slider-value", L"view-row-height", L"widget-style", L"topbar-button-glyph"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");
