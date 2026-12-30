@@ -416,15 +416,13 @@ void App::buildTool() {
         pane->motion={};
     }
     settingsRows.clear();settingsLinks.clear();
-    // The row the user moved to is found again in the new list.
-    std::optional<AppItem> chosen;
-    if(searchVisible()&&toolList&&searchSelectionExplicit)
-        if(const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);at>=0&&static_cast<size_t>(at)<results.size())chosen=results[at];
+    // Keep the list itself through a display change so that its focus, selection and scroll position survive.
+    const auto searchList=toolType!=Tool::settings&&!toolClosing&&searchVisible()?toolList:nullptr;
     searchPress.reset();
     // The page with the first item on screen is shown again, however many items the new layout puts on a page.
     if(launcherScreen()&&gridViewport&&!appSearch&&!visibleGrid.empty())screenKeep=gridFirst;
     endScreenPress();
-    for(auto ctrl:toolChildren)if(IsWindow(ctrl))DestroyWindow(ctrl);
+    for(auto ctrl:toolChildren)if(ctrl!=searchList&&IsWindow(ctrl))DestroyWindow(ctrl);
     gridButtons.clear();gridHeadings.fill(nullptr);gridDots.clear();
     // The fonts may be new ones: the font of the names and the pictures of the tiles are made from them again.
     if(screenLabel.face)DeleteObject(screenLabel.face);
@@ -433,11 +431,17 @@ void App::buildTool() {
     gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
-    toolChildren.clear();find=nullptr;toolList=nullptr;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
+    toolChildren.clear();find=nullptr;toolList=searchList;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
     if(toolType==Tool::settings)releaseLauncherFonts();
     else{
         if(toolType==Tool::apps)launcherDpi=dpi; // It opens beside the bar and the Dock.
         updateLauncherFonts();
+    }
+    if(searchList){
+        toolChildren.push_back(searchList);
+        searchHover=-1;
+        SendMessageW(searchList,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+        SendMessageW(searchList,LB_SETITEMHEIGHT,0,lp(launcher::searchRowHeight));
     }
     galleryButtons.clear();
     // The scale or the display may have changed while the launcher stayed open: the window follows.
@@ -488,17 +492,15 @@ void App::buildTool() {
     else {
         buildSearchField();
         toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
-        buildSearchList();
+        if(!toolList)buildSearchList();
         indexApps();
         fillResults();
     }
     if(toolType!=Tool::settings){
-        if(chosen&&toolList)for(size_t row=0;row<results.size();++row)
-            if(results[row].kind==chosen->kind&&results[row].target==chosen->target){
-                SendMessageW(toolList,LB_SETCURSEL,static_cast<WPARAM>(row),0);break;
-            }
-        // Not by the tiles: a search has none after this.
-        if(focusId&&find)SetFocus(find);
+        // The new search field precedes the results, just as when both are created together.
+        if(searchList&&!SetWindowPos(searchList,HWND_BOTTOM,0,0,0,0,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_NOREDRAW))
+            log(L"Could not restore the launcher search tab order");
+        if(focusId&&find&&(focused!=searchList||!IsWindowVisible(searchList)))SetFocus(find);
     }
     InvalidateRect(tool,nullptr,FALSE);
 }

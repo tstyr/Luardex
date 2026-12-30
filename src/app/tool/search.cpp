@@ -218,6 +218,7 @@ void App::resizeLauncher(RECT bounds) {
 void App::positionSearchResults() {
     if(launcherScreen()){
         // The window stays the screen; the results are a card below the field.
+        screenContent=launcherContent(); // fitLauncher also compares the room while the grid is hidden.
         const int statusHeight=searchStatus()?lp(searchStatusHeight):0,pad=lp(8);
         const auto card=screenResults(statusHeight);
         positionLauncherHeader();
