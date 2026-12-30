@@ -220,6 +220,19 @@ class App {
 public:
     Config cfg;
     LayoutMode activeLayout{};
+    SceneSwitch scene; // Decides activeLayout.
+    bool onBattery{},presenting{};
+    ULONGLONG presentingRead{};
+    void readPowerSource();
+    std::wstring sceneName(LayoutMode mode) const;
+    void sceneChanged();
+    void chooseScene(LayoutMode mode);
+    // The displays that are connected now, as topologyKey() tells them; empty until they were read.
+    std::wstring topologyNow;
+    ULONGLONG topologySince{};
+    bool keepsTopology() const { return cfg.autoTopologyRestore&&!safe&&!exercise&&reviewAssets.empty(); }
+    bool followTopology();
+    void settleTopology();
     HWND layoutForeground{};
     DWORD layoutForegroundPid{};
     bool layoutAppRead{};

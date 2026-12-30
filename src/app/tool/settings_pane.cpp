@@ -215,8 +215,11 @@ struct App::SettingsPageBuilder {
         command(L"インストール済みアプリ",L"アプリ一覧",2);
         group(L"レイアウト");
         choice(L"基本のプロファイル",layoutNames[app.cfg.layoutMode],layoutFirstSetting);
+        toggle(L"シーンを自動で切り替える",autoSceneSetting,app.cfg.autoScene,
+            L"プレゼンテーション、前面のアプリ、電源に合わせます。オフのときは基本のプロファイルに固定します。");
         footnote(L"作業は Dock を自動で隠します。ゲームはバー、Dock、ウィジェットを隠し、動画と新着表示を止めます。"
             L"シンプルは時計と操作ボタンを表示します。Ctrl + Alt + Shift + L で設定を開けます。");
+        footnote(L"プレゼンはウィジェットを隠し、動画と新着表示を止めます。省電力は動画を止め、プラグインのウィジェットの更新を減らします。");
         command(L"プロファイルを共有",L"書き出す",layoutExportSetting);
         command(L"共有されたプロファイル",L"読み込む",layoutImportSetting);
         group(L"アプリ別のレイアウト");
@@ -275,6 +278,8 @@ struct App::SettingsPageBuilder {
         const auto chosen=std::find_if(displays.begin(),displays.end(),[&](const auto& item){return item.first==app.cfg.shellDisplay;});
         choice(L"トップバーと Dock の位置",chosen==displays.end()?L"メインに表示中":chosen->second,shellDisplaySetting);
         footnote(L"選んだディスプレイが外れている間はメインに表示し、つなぎ直すと元の位置に戻します。");
+        toggle(L"ディスプレイ構成ごとに配置を戻す",autoTopologySetting,app.cfg.autoTopologyRestore,
+            L"同じディスプレイをつなぐと、トップバー、Dock、ウィジェットを前の位置に戻します。アプリのウィンドウは動かしません。");
         group(L"表示する項目");
         toggle(L"Windows の追加時計を表示",63,app.cfg.showAdditionalClocks);
         toggle(L"常駐アプリを表示",64,app.cfg.showTrayApps);

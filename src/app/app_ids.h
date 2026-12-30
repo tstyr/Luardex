@@ -116,6 +116,7 @@ inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
 inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImportSetting=285,
     layoutRuleFirst=286, layoutRuleApply=289;
+inline constexpr int autoSceneSetting=281, autoTopologySetting=282;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
 // On the appearance page: the accent follows the album art, and a look as a file to hand on, to take in, and to
@@ -156,6 +157,7 @@ inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that op
 inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 // The first tiles of the plugins' quick actions on the overview, and the way to all of them.
 inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
+inline constexpr int sceneFirst=70; // The scene switcher of the overview, in the order of sceneOrder.
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int noticeNow=6,noticePast=7,noticeCloseAll=24; // The two lists of the notification panel, and closing all of one.
 inline constexpr int weatherEarlier=28,weatherLater=29;

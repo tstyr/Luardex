@@ -56,7 +56,7 @@ scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
 scenario(appbar-state AppBarStateScenario.cpp)
 target_include_directories(appbar-state BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
-
 # The settings as the app has them, with a stand-in for the Windows headers that config.h includes.
 scenario(theme-pack-ambient ThemePackAmbientScenario.cpp "${src}/services/theme_pack.cpp")
 target_include_directories(theme-pack-ambient BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config")
+scenario(scene-topology SceneTopologyScenario.cpp)

@@ -200,6 +200,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         openSettingChoices(id,std::move(options),cfg.layoutMode);
         return true;
     }
+    case autoSceneSetting:cfg.autoScene=!cfg.autoScene;change.changed=true;break;
     case layoutExportSetting:{
         const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0",true);
         if(!path.empty()&&!cfg.exportLayout(path))
@@ -500,6 +501,7 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
         openSettingChoices(id,std::move(options),selected);
         return true;
     }
+    case autoTopologySetting:cfg.autoTopologyRestore=!cfg.autoTopologyRestore;change.changed=true;break;
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
         if(!toolList)return true;
