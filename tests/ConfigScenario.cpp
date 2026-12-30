@@ -18,6 +18,7 @@
 
 // The import slot atomicWrite calls through, swapped to reproduce a partial ReplaceFileW failure.
 extern "C" void* __imp_ReplaceFileW;
+extern "C" void* __imp_GetTickCount64;
 
 namespace {
 void require(bool condition, const char* message) {
@@ -550,6 +551,32 @@ void checkRefusedMerge(const dx::fs::path& directory) {
     SetFileAttributesW(target.c_str(), FILE_ATTRIBUTE_NORMAL);
     require(!saved && readFixture(target) == "new", "a protected file was replaced or reported as saved");
     require(filesContaining(directory, L".tmp-").empty(), "refused merge: a temporary file was left behind");
+}
+
+ULONGLONG WINAPI fixedTicks() { return 1234; }
+
+void checkTempCollision(const dx::fs::path& directory) {
+    dx::fs::create_directories(directory);
+    const auto target = directory / "settings.json";
+    const auto temp = directory / (L"settings.json.tmp-" + std::to_wstring(GetCurrentProcessId()) + L"-1234");
+    auto another = temp;
+    another += L"-1";
+    writeFixture(target, "original");
+    writeFixture(temp, "recovery");
+    writeFixture(another, "pending");
+
+    DWORD protect{};
+    require(VirtualProtect(&__imp_GetTickCount64, sizeof(void*), PAGE_READWRITE, &protect), "could not fix ticks");
+    void* const original = __imp_GetTickCount64;
+    __imp_GetTickCount64 = reinterpret_cast<void*>(&fixedTicks);
+    const bool saved = dx::atomicWrite(target, "current", true);
+    __imp_GetTickCount64 = original;
+    VirtualProtect(&__imp_GetTickCount64, sizeof(void*), protect, &protect);
+
+    require(saved && readFixture(target) == "current" && readFixture(directory / "settings.json.bak") == "original",
+        "collision: wrong settings or backup");
+    require(readFixture(temp) == "recovery" && readFixture(another) == "pending" &&
+        filesContaining(directory, L".tmp-").size() == 2, "collision: temporary files changed");
 }
 
 void checkPartialReplace(const dx::fs::path& directory) {
@@ -1139,6 +1166,7 @@ void checkLauncherUsage(const dx::fs::path& directory) {
 
 void checkWriteLoss(const dx::fs::path& directory) {
     dx::fs::remove_all(directory); // Leftovers from an earlier run would satisfy the checks.
+    checkTempCollision(directory / "collision");
     checkPartialReplace(directory / "replace");
     checkRefusedMerge(directory / "refused-merge");
     checkMissingSettings(directory / "settings");
