@@ -19,6 +19,10 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
 
 - Windows の CTest と同じソースで、見た目エディタの値、フレーム計測、キー列、通知の間隔、
   トレイの候補、カプセルとパネルの動き、設定の配置を検査します。
+- `notice-timeline` は通知の世代、順序、削除待ちを 1 本の合成時系列で検査します。欠番の後の一覧照合、
+  ID の再利用、一覧の取得・ID 読み・削除の途中の許可取消と再許可、取得の失敗を含みます。
+  Windows の型だけを [代替](notices/services/app_catalog.h) にします。結果の反映は
+  `notifications.cpp` の順序を写したもので、本体の反映処理は実行しません。
 - `update-rules` は版の長さ・順序とパッケージ内のパスの制限、`plugin-counters` は
   応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。
   この 2 件はこのプロジェクトでのみ登録しています。
