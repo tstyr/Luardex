@@ -1031,17 +1031,17 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         return view ? view->children.at(0).text : std::wstring{};
     };
     manager.setEnabled({only});
-    const bool ran = settled([&] { return find(only).state == PluginState::running; });
-    if (!ran) { // It has failed now and then, and the reason is not known.
+    const bool ready = settled([&] { return find(only).state == PluginState::idle; });
+    if (!ready) { // It has failed now and then, and the reason is not known.
         const auto status = find(only);
         std::fprintf(stderr, "  %s: state %d, code %d, phase [%s], error [%s]\n", winrt::to_string(only).c_str(),
             static_cast<int>(status.state), static_cast<int>(status.code), winrt::to_string(status.phase).c_str(),
             winrt::to_string(status.error).c_str());
     }
-    require(ran, "a widget-only plugin runs");
+    require(ready, "a widget-only plugin waits for a widget");
     Sleep(300);
-    require(find(only).widgets.empty() && !logged(L"widget-render") && !logged(L"shown"),
-        "nothing is drawn before a widget is on screen");
+    require(find(only).state == PluginState::idle && !find(only).pid && find(only).widgets.empty() &&
+        !logged(L"widget-render") && !logged(L"shown"), "nothing runs or is drawn before a widget is on screen");
     require(!manager.widgetInput(only, L"counter", {L"add"}), "no input to a widget that is not shown");
 
     manager.setWidgets({{only, L"counter", {PluginValue{std::wstring(L"mine")}}}, {only, L"clock"},
@@ -1109,8 +1109,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     { // The view kept for a widget that left goes with its plugin. Nothing but the manager holds these.
         const auto back = [&] {
             manager.setEnabled({only});
-            require(settled([&] { return find(only).state == PluginState::running; }), "it runs again");
             manager.setWidgets({{only, L"counter"}});
+            require(settled([&] { return find(only).state == PluginState::running; }), "it runs again");
             require(settled([&] { return shown(only, L"counter") != nullptr; }), "its widget is drawn");
         };
         back();
@@ -1131,8 +1131,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         manager.setWidgets({});
         require(settled([&] { return last.expired(); }), "also when the widgets are taken off right after");
         manager.setEnabled({only});
-        require(settled([&] { return find(only).state == PluginState::running; }), "on again");
         manager.setWidgets({{only, L"counter"}});
+        require(settled([&] { return find(only).state == PluginState::running; }), "on again");
         require(settled([&] { return shown(only, L"counter") != nullptr; }), "drawn before a stop");
         const std::weak_ptr<const ViewNode> stopped = shown(only, L"counter");
         manager.setWidgets({});
@@ -1141,14 +1141,14 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return find(only).phase == pluginStoppedPhase && stopped.expired(); }),
             "stopping a plugin releases its hidden widget");
         manager.restart(only);
-        require(settled([&] { return find(only).state == PluginState::running; }), "running after a stop");
+        require(settled([&] { return find(only).state == PluginState::idle; }), "ready after a stop");
     }
 
     // However often it asks, a widget is drawn at most about once a second.
     const std::wstring busy = L"test.widgets.widgets-busy";
     manager.setEnabled({busy, only});
-    require(settled([&] { return find(busy).state == PluginState::running; }), "busy runs");
     manager.setWidgets({{busy, L"clock"}});
+    require(settled([&] { return find(busy).state == PluginState::running; }), "busy runs");
     require(settled([&] { return shown(busy, L"clock") != nullptr; }), "busy is drawn");
     const auto start = logged(L"widget-render clock");
     const auto since = GetTickCount64();
@@ -1580,7 +1580,8 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
     };
     manager.setEnabled({both, only, failing});
     require(settled([&] { return find(both).state == PluginState::running &&
-        find(only).state == PluginState::running && find(failing).state == PluginState::running; }), "they run");
+        find(only).state == PluginState::idle && find(failing).state == PluginState::running; }),
+        "those with a top bar item run, one that only searches waits");
     const auto first = manager.setSearch(L"abc");
     require(settled([&] { return title(both, first) == L"3" && title(only, first) == L"3"; }), "both answer");
     require(settled([&] { return find(failing).search && find(failing).search->results.empty(); }) &&
@@ -2738,7 +2739,7 @@ void checkState(const fs::path& program,const fs::path& root) {
 
     // Why one was not started is told apart where the code is the same or says too little.
     std::vector<std::wstring> absent;
-    for(size_t i=0;i<=pluginMaxRunning;++i)absent.push_back(L"test.state.absent"+std::to_wstring(i));
+    for(size_t i=0;i<=pluginMaxStandby;++i)absent.push_back(L"test.state.absent"+std::to_wstring(i));
     manager.setEnabled(absent);
     require(eventually([&]{
         const auto all=manager.status();
