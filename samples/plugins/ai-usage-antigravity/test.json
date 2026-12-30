@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"do": "wait", "redraw": true, "within": 5000},
+    {"do": "topbar", "contains": "button open \"--%\" glyph U+E945 opens usage"},
+    {"do": "panel", "id": "usage", "contains": ["使用量", "badge \"--%\"", "quota.json がありません", "例: {\"usedPercent\": 42, \"resetAt\": \"2026-01-01T05:00:00Z\"}", "更新されたファイル: 5 時間 0 件・7 日 0 件", "ローカルの数値集計のみ表示", "button refresh \"更新\""]},
+    {"do": "settings", "values": {"activity": false}, "redraw": true, "within": 5000},
+    {"do": "panel", "id": "usage", "lacks": "更新されたファイル", "changes": true},
+    {"do": "use", "panel": "usage", "id": "refresh", "redraw": true, "within": 5000},
+    {"do": "topbar", "contains": "button open \"--%\" glyph U+E945 opens usage"},
+    {"do": "close-panel", "id": "usage"}
+  ]
+}

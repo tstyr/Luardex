@@ -40,7 +40,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`data-folder`、`view-slider-value`、`view-row-height`、`widget-style` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`data-folder`、`view-slider-value`、`view-row-height`、`widget-style`、`topbar-button-glyph` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -96,9 +96,13 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | text | `text` は 1～128 UTF-16 コード単位 |
 | icon | `glyph` は U+E000～U+F8FF の 1 文字 |
 | number | `value` は有限。`unit` は省略可、指定時は 1～8 UTF-16 コード単位 |
-| button | `id` は ASCII の `[a-z0-9._-]` で 1～32 桁。`label` は 1～32 UTF-16 コード単位 |
+| button | `id` は ASCII の `[a-z0-9._-]` で 1～32 桁。`label` は 1～32 UTF-16 コード単位。`glyph` は省略可、指定時は U+E000～U+F8FF の 1 文字 |
 
 button の任意キー `panel`（`id` と同じ形式）は、押すと開くパネルの識別子です。パネルを扱わない本体は読み飛ばし、押すと通常の `action` を送ります。`panel` を宣言していないプラグインの値は本体が無視します。
+
+button の任意キー `glyph` は、ラベルの前に描く Windows のアイコンフォントの 1 文字です。`features` に `topbar-button-glyph` がある本体が描き、色を指定したときはアイコンとラベルの両方に使います。この機能のない本体はキーを読み飛ばしてラベルだけを描くので、そこではアイコンが表していた内容をラベルに含めてください。読み上げには、プラグインの名前（manifest の `name`）とラベルを続けて伝えます。button 以外の項目の `glyph` は読み飛ばします（icon の `glyph` は従来どおり必須です）。
+
+button の色は、ボタンの面の上で読める濃さ（コントラスト比 4.5）になるまで、テーマの文字色に寄せて描きます。ハイコントラストのときは、テーマの文字色を使います。
 
 任意の項目に `#RRGGBB` 色を指定できます。文字欄に U+0000～U+001F、U+007F は使えません。項目単位の検証に失敗すると結果全体を拒否します。schema の maxLength は Unicode コードポイント数です。UTF-16 制限、相対パスの解決、有限数、通信状態と ID の照合は実行時に検証します。
 
