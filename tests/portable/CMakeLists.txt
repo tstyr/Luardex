@@ -39,6 +39,7 @@ target_include_directories(notice-timeline BEFORE PRIVATE notices)
 scenario(tray-registry ../TrayRegistryScenario.cpp)
 scenario(launcher-tiles LauncherTilesScenario.cpp)
 target_include_directories(launcher-tiles BEFORE PRIVATE tiles)
+scenario(action-palette ActionPaletteScenario.cpp)
 scenario(capsule-motion ../CapsuleMotionScenario.cpp
   "${src}/graphics/capsule_motion.cpp" "${src}/graphics/capsule_trace.cpp")
 scenario(panel-motion ../PanelMotionScenario.cpp "${src}/graphics/panel_motion.cpp")
