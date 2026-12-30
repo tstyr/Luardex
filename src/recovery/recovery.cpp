@@ -51,10 +51,11 @@ struct JournalLock {
 std::wstring eventName(DWORD pid, ULONGLONG created, const wchar_t* suffix) {
     return L"Local\\DesktopExtension." + std::to_wstring(pid) + L"." + std::to_wstring(created) + suffix;
 }
-bool taskbarClass(HWND window) {
+bool taskbarClass(HWND window, bool secondaryOnly = false) {
     wchar_t name[64]{};
     GetClassNameW(window, name, static_cast<int>(std::size(name)));
-    return std::wstring_view(name) == L"Shell_TrayWnd" || std::wstring_view(name) == L"Shell_SecondaryTrayWnd";
+    return std::wstring_view(name) == L"Shell_SecondaryTrayWnd" ||
+        (!secondaryOnly && std::wstring_view(name) == L"Shell_TrayWnd");
 }
 std::vector<HWND> trays() {
     std::vector<HWND> result;
@@ -192,13 +193,17 @@ bool Recovery::releaseTaskbarSpace() {
     log(released ? L"Taskbar space released under guard" : L"Taskbar space unchanged");
     return released;
 }
-void Recovery::hideTuckedTaskbar() {
+void Recovery::hideTuckedTaskbar(bool afterInitialHide) {
+    const auto needsHide = [afterInitialHide](HWND window) {
+        return tuckedAway(window) ||
+            (afterInitialHide && IsWindowVisible(window) && taskbarClass(window, true));
+    };
     // Window checks first, so that the usual call costs no lock and no file access.
-    bool tucked = false;
+    bool visible = false;
     for (const auto name : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
         for (HWND window = nullptr; (window = FindWindowExW(nullptr, window, name, nullptr)) != nullptr;)
-            tucked = tucked || tuckedAway(window);
-    if (!tucked || !healthy()) return;
+            visible = visible || needsHide(window);
+    if (!visible || !healthy()) return;
     // A restore holds this lock and removes the journal when it is done, so it cannot be undone here.
     JournalLock lock(0);
     const auto path = journal();
@@ -208,7 +213,8 @@ void Recovery::hideTuckedTaskbar() {
     // Only recorded trays: a restore would not bring back any other one.
     for (const Tray& tray : contents.trays) {
         const HWND window = reinterpret_cast<HWND>(tray.window);
-        if (stillRecorded(tray) && tuckedAway(window)) ShowWindowAsync(window, SW_HIDE);
+        if (needsHide(window) && stillRecorded(tray) && !ShowWindowAsync(window, SW_HIDE) && afterInitialHide)
+            log(L"Unable to hide a taskbar again after startup");
     }
 }
 bool Recovery::hideTaskbar() {

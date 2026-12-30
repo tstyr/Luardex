@@ -332,6 +332,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
     trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
+    if (!hide) KillTimer(bar,trayHideCheckTimer);
     if (hide&&(trayRestore.pending||sessionEnding)) {
         // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
         temporaryTray=false;
@@ -357,7 +358,11 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     const bool spaceReleased=recovery.releaseTaskbarSpace();
     if (!spaceReleased) log(L"Taskbar space unavailable; taskbar hide skipped");
     shellHidden=spaceReleased&&recovery.hideTaskbar();
-    if (!shellHidden) {
+    if (shellHidden) {
+        // Hiding the primary taskbar can make Explorer show a secondary taskbar again.
+        if (FindWindowW(L"Shell_SecondaryTrayWnd",nullptr)&&!SetTimer(bar,trayHideCheckTimer,160,nullptr))
+            log(L"Unable to schedule the secondary taskbar check");
+    } else {
         trayRestore.begin(false);
         retryTaskbarRestore();
     }

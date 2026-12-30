@@ -12,7 +12,8 @@ public:
     bool releaseTaskbarSpace();
     // With auto-hide on, Explorer shows a hidden taskbar again, tucked against the screen edge. This hides
     // the recorded trays once more. A taskbar that has slid out is in use and is left alone.
-    void hideTuckedTaskbar();
+    // The one-shot follow-up to the initial hide also accepts visible secondary trays.
+    void hideTuckedTaskbar(bool afterInitialHide=false);
     void heartbeat() const;
     bool healthy() const;
     void stop();
