@@ -20,6 +20,138 @@ constexpr size_t shelfRoom=160;       // Icons at the size of a tile that the sh
 constexpr int screenWarmPause=16;
 
 bool sameTone(const launcher::BackdropTone& a,const launcher::BackdropTone& b) { return a.base==b.base&&a.text==b.text; }
+
+bool sameChildBounds(HWND parent,HWND control,RECT wanted,bool show) {
+    const bool shown=(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)!=0;
+    if(!show)return !shown;
+    if(!shown)return false;
+    RECT placed{};
+    if(!GetWindowRect(control,&placed))return false;
+    MapWindowPoints(nullptr,parent,reinterpret_cast<POINT*>(&placed),2);
+    return EqualRect(&placed,&wanted)!=FALSE;
+}
+
+// Numeric-only milestone trace for a single full-screen launcher opening in the development profile.
+// Never records app names, search queries, file paths, or user-specific strings.
+struct LauncherTrace {
+    std::uint64_t trial{};
+    HWND window{};
+    std::chrono::steady_clock::time_point started{};
+    bool active{},cold{};
+    bool layoutLogged{},readyLayoutLogged{},backdropLogged{},backdropTimedOut{};
+    bool searchReadyLogged{},catalogReadyLogged{},firstPaintLogged{},stageLogged{};
+    bool selectableLogged{},settledLogged{},iconsReadyLogged{};
+    size_t lastMissingIcons{};
+
+    long long elapsedMs() const {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+    }
+    bool matches(HWND hwnd) const { return active&&hwnd&&window==hwnd; }
+    std::wstring prefix(const wchar_t* event) const {
+        return L"Launcher trace trial="+std::to_wstring(trial)+L" event="+event+L" ms="+std::to_wstring(elapsedMs());
+    }
+} launcherTrace;
+
+void traceOpen(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!hwnd||launcherTrace.matches(hwnd))return;
+    const auto next=launcherTrace.trial+1;
+    launcherTrace={};
+    launcherTrace.trial=next;
+    launcherTrace.window=hwnd;
+    launcherTrace.started=std::chrono::steady_clock::now();
+    launcherTrace.active=true;
+    launcherTrace.cold=next==1;
+    log(L"Launcher trace trial="+std::to_wstring(launcherTrace.trial)+L" event=open cold="+
+        std::to_wstring(launcherTrace.cold?1:0));
+}
+
+void traceLayout(HWND hwnd,size_t items,size_t visible,size_t buttons,int dots,int sheets,bool indexReady,
+    bool toolVisible,bool veiled,long long layoutMs) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    const bool first=!launcherTrace.layoutLogged;
+    const bool becameReady=launcherTrace.layoutLogged&&!launcherTrace.readyLayoutLogged&&items>0;
+    if(!first&&!becameReady)return;
+    if(first)launcherTrace.layoutLogged=true;
+    if(items>0)launcherTrace.readyLayoutLogged=true;
+    log(launcherTrace.prefix(first?L"layout":L"layout_ready")+L" layout_ms="+std::to_wstring(layoutMs)+
+        L" items="+std::to_wstring(items)+L" visible="+std::to_wstring(visible)+L" buttons="+std::to_wstring(buttons)+
+        L" dots="+std::to_wstring(dots)+L" pages="+std::to_wstring(sheets)+
+        L" index_ready="+std::to_wstring(indexReady?1:0));
+    if(toolVisible&&indexReady&&!launcherTrace.catalogReadyLogged){
+        launcherTrace.searchReadyLogged=launcherTrace.catalogReadyLogged=true;
+        log(launcherTrace.prefix(L"search_ready")+L" index_ready=1");
+    }
+    if(toolVisible&&!veiled&&visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+L" veiled=0");
+    }
+}
+
+void traceBackdropTimeout(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.backdropTimedOut)return;
+    launcherTrace.backdropTimedOut=true;
+    log(launcherTrace.prefix(L"backdrop_wait")+L" state=timeout");
+}
+
+void traceBackdropResult(HWND hwnd,const wchar_t* state,long long workerMs,bool read,bool late,int code) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.backdropLogged)return;
+    launcherTrace.backdropLogged=true;
+    log(launcherTrace.prefix(L"backdrop")+L" state="+state+L" worker_ms="+std::to_wstring(workerMs)+
+        L" read="+std::to_wstring(read?1:0)+L" late="+std::to_wstring(late?1:0)+L" code="+std::to_wstring(code));
+}
+
+void traceFirstPaint(HWND hwnd,bool hasFind,bool indexReady,size_t visible,bool hasBackdrop,bool motionEnabled,bool veiled) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    if(!launcherTrace.firstPaintLogged){
+        launcherTrace.firstPaintLogged=true;
+        log(launcherTrace.prefix(L"first_paint")+L" visible="+std::to_wstring(visible)+
+            L" backdrop="+std::to_wstring(hasBackdrop?1:0));
+    }
+    if(hasFind&&(!launcherTrace.searchReadyLogged||(indexReady&&!launcherTrace.catalogReadyLogged))){
+        launcherTrace.searchReadyLogged=true;
+        if(indexReady)launcherTrace.catalogReadyLogged=true;
+        log(launcherTrace.prefix(L"search_ready")+L" index_ready="+std::to_wstring(indexReady?1:0));
+    }
+    if(!motionEnabled&&!veiled&&visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+L" veiled=0");
+    }
+}
+
+void traceStage(HWND hwnd,size_t rows,size_t visible,bool veiled,long long stageMs) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.stageLogged)return;
+    launcherTrace.stageLogged=true;
+    log(launcherTrace.prefix(L"stage")+L" stage_ms="+std::to_wstring(stageMs)+L" rows="+std::to_wstring(rows)+
+        L" veiled="+std::to_wstring(veiled?1:0));
+    if(visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+
+            L" veiled="+std::to_wstring(veiled?1:0));
+    }
+}
+
+void traceSettled(HWND hwnd,size_t visible) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.settledLogged)return;
+    launcherTrace.settledLogged=true;
+    log(launcherTrace.prefix(L"settled")+L" visible="+std::to_wstring(visible));
+}
+
+void traceClose(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    log(launcherTrace.prefix(L"close")+L" selectable="+std::to_wstring(launcherTrace.selectableLogged?1:0)+
+        L" icons_ready="+std::to_wstring(launcherTrace.iconsReadyLogged?1:0)+
+        L" missing="+std::to_wstring(launcherTrace.lastMissingIcons));
+    launcherTrace.active=false;
+    launcherTrace.window=nullptr;
+}
+}
+
+void noteLauncherIcons(HWND hwnd,size_t total,size_t missing) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.iconsReadyLogged)return;
+    launcherTrace.lastMissingIcons=missing;
+    if(missing!=0)return;
+    launcherTrace.iconsReadyLogged=true;
+    log(launcherTrace.prefix(L"icons_ready")+L" total="+std::to_wstring(total)+L" missing=0");
 }
 
 // What the bar and the Dock leave free, in the coordinates of the window. Both lie in front of the launcher.
@@ -77,8 +209,10 @@ void App::placeScreenHeader() {
     const bool folder=!gridFolders.empty()&&!appSearch;
     if(const auto back=GetDlgItem(tool,gridBackId)){
         const auto& box=screenFolder.back;
-        SetWindowPos(back,nullptr,box.left,box.top,std::max(1,static_cast<int>(width(box))),std::max(1,static_cast<int>(height(box))),
-            SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+        const int w=std::max(1,static_cast<int>(width(box))),h=std::max(1,static_cast<int>(height(box)));
+        if(!sameChildBounds(tool,back,{box.left,box.top,box.left+w,box.top+h},folder))
+            SetWindowPos(back,nullptr,box.left,box.top,w,h,
+                SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     }
     if(appSearch)updateGridDots(); // When there is a page, showGridPage places the dots with its tiles.
 }
@@ -92,6 +226,9 @@ launcher::Pages App::measureRootPages(const RECT& content) const {
 
 void App::positionScreen() {
     if(!gridViewport||!find)return;
+    const bool tracing=dataProfile()==DataProfile::development&&tool&&!toolClosing;
+    if(tracing)traceOpen(tool);
+    const auto layoutStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     const int scale=static_cast<int>(launcherScale()),icon=launcher::screenIcon(cfg.launcherIcon);
     const auto content=launcherContent();
     screenContent=content;
@@ -116,8 +253,12 @@ void App::positionScreen() {
     positionLauncherHeader();
     // Windows would take along what the list and its tiles show, and that would be seen in the wrong places until
     // the new content is painted. Without it the screen stays as it is until everything changes at once, below.
-    SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
-        std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
+    const int viewportW=std::max(1,static_cast<int>(width(gridPages.grid)));
+    const int viewportH=std::max(1,static_cast<int>(height(gridPages.grid)));
+    if(!sameChildBounds(tool,gridViewport,{gridPages.grid.left,gridPages.grid.top,
+        gridPages.grid.left+viewportW,gridPages.grid.top+viewportH},true))
+        SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,viewportW,viewportH,
+            SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
     while(gridButtons.size()<std::min<size_t>(gridPages.last(0),gridMaxItems)){
         const auto item=first+gridButtons.size();
@@ -140,6 +281,12 @@ void App::positionScreen() {
     }
     gridBindingsDirty=true;
     showGridPage(gridOffset);
+    if(tracing&&gridFolders.empty()&&!appSearch){
+        const auto layoutMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now()-layoutStart).count();
+        traceLayout(tool,gridMatches.size(),visibleGrid.size(),gridButtons.size(),screenDots.boxes(),gridPages.pages(),
+            indexReady,IsWindowVisible(tool)!=FALSE,screenVeil,layoutMs);
+    }
     RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
@@ -182,6 +329,12 @@ void App::showGridPage(int sheet) {
     if(gridFolders.empty()&&!appSearch&&gridOffset==0)
         shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
     queueGridImages();
+    if(dataProfile()==DataProfile::development&&gridFolders.empty()&&!appSearch&&gridOffset==0&&!visibleGrid.empty()){
+        const auto wants=shelfWants(gridFirst,gridFirst+visibleGrid.size());
+        size_t missing{};
+        for(const auto& want:wants)if(launcherShelf.side(want.target)<want.side)++missing;
+        noteLauncherIcons(tool,wants.size(),missing);
+    }
     updateGridDots();
     SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
     RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
@@ -245,18 +398,24 @@ void App::updateGridDots() {
     const int sheets=gridPages.pages();
     for(int at=0;at<static_cast<int>(gridDots.size());++at){
         const auto dot=gridDots[at];
-        if(at>=wanted){ShowWindow(dot,SW_HIDE);continue;}
+        if(at>=wanted){
+            if(GetWindowLongPtrW(dot,GWL_STYLE)&WS_VISIBLE)ShowWindow(dot,SW_HIDE);
+            continue;
+        }
         const int sheet=screenDots.text?gridOffset:at;
         const auto name=launcher::pageName(sheet,sheets);
-        if(windowText(dot)!=name)SetWindowTextW(dot,name.c_str());
+        const bool textChanged=windowText(dot)!=name;
+        if(textChanged)SetWindowTextW(dot,name.c_str());
         // Tab stops at the dot of the page on screen; the arrow keys go on from there.
         const auto style=GetWindowLongPtrW(dot,GWL_STYLE);
         const auto next=sheet==gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
-        if(next!=style)SetWindowLongPtrW(dot,GWL_STYLE,next);
+        const bool styleChanged=next!=style;
+        if(styleChanged)SetWindowLongPtrW(dot,GWL_STYLE,next);
         const auto box=screenDots.box(at);
-        SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
+        const bool moved=!sameChildBounds(tool,dot,box,true);
+        if(moved)SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_SHOWWINDOW);
-        InvalidateRect(dot,nullptr,FALSE);
+        if(moved||textChanged||styleChanged)InvalidateRect(dot,nullptr,FALSE);
     }
 }
 
@@ -291,6 +450,9 @@ void App::paintLauncherUnder(HDC dc,HWND control,const RECT& area) const {
 }
 
 void App::drawLauncherScreen(HDC dc,RECT area) {
+    if(dataProfile()==DataProfile::development&&tool&&!toolClosing&&IsWindowVisible(tool))
+        traceFirstPaint(tool,find!=nullptr,indexReady,visibleGrid.size(),backdropPicture.bitmap!=nullptr,
+            gridMotionEnabled(),screenVeil);
     const auto colors=palette();
     paintLauncherUnder(dc,tool,area);
     const auto chrome=launcherChrome();
@@ -585,11 +747,13 @@ void App::releaseBackdrop() {
 // Asks for the picture in the colours of the theme as it is now. Until it is there, and where there is none,
 // the launcher has the plain colour of the theme.
 void App::requestBackdrop() {
+    if(tool&&launcherScreen()&&!toolClosing)traceOpen(tool);
     const launcher::BackdropTone tone{palette().base,palette().text};
     // Where even the plain colour would not carry the text, a picture toned towards it would not either.
     if(!tool||!backdropWanted()||launcher::backdropContrastOn(tone,tone.base)<launcher::backdropContrast){
         const bool shown=backdropPicture.bitmap!=nullptr;
         releaseBackdrop();
+        if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"plain",0,false,false,0);
         if(shown&&tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
         return;
     }
@@ -607,7 +771,10 @@ void App::requestBackdrop() {
     if(std::exchange(backdropAsked,number)!=number)
         backdropAskedAt=std::chrono::steady_clock::now();
     static bool reported;
-    if(!backdropAsked&&!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
+    if(!backdropAsked){
+        if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"failed",0,false,false,0);
+        if(!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
+    }
 }
 
 void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
@@ -626,12 +793,20 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     report(trouble);
     if(!number||number!=backdropAsked)return; // Asked again since, or closed.
     auto picture=backdropLoader.take(number);
-    if(!picture.bitmap)return;
+    if(!picture.bitmap){
+        if(tool&&launcherScreen()&&!toolClosing)
+            traceBackdropResult(tool,L"trouble",0,false,false,static_cast<int>(trouble));
+        return;
+    }
     backdropPatience.came(picture.took,picture.read);
     const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
     if(!dc){
-        if(fits)report(launcher::BackdropTrouble::noBitmap);
+        if(fits){
+            report(launcher::BackdropTrouble::noBitmap);
+            traceBackdropResult(tool,L"trouble",picture.took.count(),picture.read,false,
+                static_cast<int>(launcher::BackdropTrouble::noBitmap));
+        }
         else backdropAsked=0; // It came for a launcher that is closing, which asks again if it turns round.
         DeleteObject(picture.bitmap);
         return;
@@ -639,6 +814,7 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     // A launcher that is already there keeps its look above the new one for a moment, and lets it through.
     const bool late=!launcherStarted&&launcherAlpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
         !pageSlide.active&&!screenSwap.active;
+    traceBackdropResult(tool,L"ready",picture.took.count(),picture.read,late,0);
     dropBackdropPicture();
     const bool fade=late&&backdropFade.capture(tool,0)&&backdropFade.show(1);
     if(late&&!fade)backdropFade.reset();
@@ -662,7 +838,10 @@ void App::awaitBackdrop() {
     if(!backdropAsked||backdropPicture.bitmap)return;
     const auto passed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-backdropAskedAt);
     if(const auto told=backdropLoader.wait(backdropAsked,backdropPatience.wait(passed)))showBackdrop(backdropAsked,*told);
-    else backdropPatience.missed();
+    else{
+        backdropPatience.missed();
+        traceBackdropTimeout(tool);
+    }
 }
 
 // ---- Movement ----
@@ -1285,8 +1464,10 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     swap.active=true;
     screenVeil=true;
     if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
-    // Underneath, the new content is in place and shows nothing yet.
-    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    // Underneath, the new content is in place and shows nothing yet. During root arrival only the tiles in
+    // gridViewport are hidden by screenVeil; the search field, backdrop and dots on tool stay unchanged.
+    const bool onlyViewport=gridFolders.empty()&&!appSearch&&swap.lift&&!swap.whole&&gridViewport!=nullptr;
+    RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     scheduleFrame();
     if(!frameArmed)endScreenSwap(true);
 }
@@ -1324,12 +1505,14 @@ bool App::placeScreenSwap(double progress) {
 
 void App::endScreenSwap(bool repaint) {
     const bool was=screenSwap.active||screenSwap.prepared||screenVeil;
+    const bool onlyViewport=gridFolders.empty()&&!appSearch&&screenSwap.lift&&!screenSwap.whole&&gridViewport!=nullptr;
     screenSwap={};
     screenVeil=false;
     if(!was)return;
     if(repaint&&tool){
-        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         GdiFlush();
+        if(!toolClosing)traceSettled(tool,visibleGrid.size());
     }
     if(!pageSlide.active)screenStage.close();
 }
@@ -1376,6 +1559,8 @@ void App::stopScreenMotion(bool repaint) {
 // The launcher arrives: the rows of its page come up from below, one after the other, while the window fades in
 // around them. When it leaves, the page sinks and nothing takes its place.
 void App::startScreenShow() {
+    const bool tracing=dataProfile()==DataProfile::development&&!toolClosing&&tool!=nullptr;
+    const auto stageStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     auto& swap=screenSwap;
     const int lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
     const int duration=toolClosing?ui::motion::stageOut:ui::motion::show;
@@ -1388,13 +1573,19 @@ void App::startScreenShow() {
         return;
     }
     stopScreenMotion(false);
-    if(!leaveScreenContent(toolClosing))return;
+    if(!leaveScreenContent(toolClosing)){
+        if(tracing)traceStage(tool,0,visibleGrid.size(),screenVeil,
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
+        return;
+    }
     swap.lift=lift;swap.leaving=toolClosing;
     if(swap.out>=0){
         swap.rows.push_back({std::exchange(swap.out,-1),swap.outArea,0,1,0,1});
         swap.whole=true;
     }
     enterScreenContent(1,1,std::nullopt,duration,!toolClosing);
+    if(tracing)traceStage(tool,swap.rows.size(),visibleGrid.size(),screenVeil,
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
 }
 
 // ---- Input ----
@@ -1436,6 +1627,7 @@ void App::pressGridDot(int at) {
 
 // The window is about to go: nothing of the launcher on the whole screen outlives it.
 void App::closeLauncherScreen() {
+    if(tool)traceClose(tool);
     stopScreenMotion(false);
     releaseBackdrop();
     clearScreenTiles();
