@@ -509,6 +509,17 @@ void readable() {
             if (contrastRatio(accent, ground) >= 4.5) require(text == accent, "a colour that is readable stays as it is");
             require(ensureAmbientContrast(text, ground) == text, "and one that was made readable is not moved again");
         }
+    // What the app writes on a surface filled with the accent is in the base or the card of the theme. The accent
+    // is made readable on the hover surface, which lies between those and the accent, so they are readable on it.
+    struct Surfaces { Rgb hover, text; std::vector<Rgb> inks; };
+    const std::vector<Surfaces> themes{{{56, 61, 71}, {241, 243, 246}, {{32, 34, 40}, {43, 46, 53}}},
+        {{228, 231, 236}, {32, 36, 42}, {{245, 246, 248}, {255, 255, 255}}}};
+    for (const auto& theme : themes)
+        for (const auto art : accents) {
+            const auto fill = ensureAmbientContrast(ui::mixRgb(art, theme.text, .3), theme.hover);
+            for (const auto ink : theme.inks)
+                require(contrastRatio(ink, fill) >= 4.5, "what is written on a surface in the accent is readable too");
+        }
     // No more than needed, and the hue stays: blue on the dark theme becomes a lighter blue, not white.
     const Rgb dark{56, 61, 71}, light{228, 231, 236};
     const auto onDark = ensureAmbientContrast({0, 0, 255}, dark), onLight = ensureAmbientContrast({255, 255, 0}, light);

@@ -10,7 +10,8 @@ COLORREF colorOf(ui::Rgb color) { return RGB(color.r,color.g,color.b); }
 ui::Rgb ambientGround(bool light) { return rgbOf((light?ui::day:ui::night).hover); }
 // The colour of the art as the accent of a theme: a part of the way to the colour of the text, as the accents of
 // the settings are pale in the dark theme and deep in the light one, and then 4.5:1 from the surfaces at the least.
-// A filled surface in it, which needs 3:1, has that with it.
+// A filled surface in it, which needs 3:1, has that with it. What is written on such a surface is in the base or
+// the card of the theme, which lie further from the accent than this surface does, and so has no less.
 ui::Rgb ambientFit(ui::Rgb art,bool light) {
     return ui::ensureAmbientContrast(ui::mixRgb(art,rgbOf((light?ui::day:ui::night).text),.3),ambientGround(light),4.5);
 }

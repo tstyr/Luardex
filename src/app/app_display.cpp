@@ -59,8 +59,11 @@ void App::material() {
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
     // The colour of the album art for the theme and the contrast as they are now, at once: all is drawn again below.
+    const auto ambientBefore=ambientAccent;
     aimAmbientAccent(false);
     if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
+    // The widgets of the desktop keep the accent they were made with, so one that ended here is taken from them.
+    if(initialized&&ambientBefore!=ambientAccent)updateWidgets();
     for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
