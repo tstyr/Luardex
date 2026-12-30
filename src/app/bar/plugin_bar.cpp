@@ -8,6 +8,8 @@ std::wstring pluginCaption(const PluginItem& item) {
     swprintf_s(number,L"%.10g",item.value);
     return item.text.empty()?std::wstring(number):std::wstring(number)+L" "+item.text;
 }
+// Between the glyph of a button and its label, in DIP.
+constexpr int pluginGlyphGap=6;
 }
 
 void App::updatePluginItems() {
@@ -48,7 +50,13 @@ void App::updatePluginItems() {
         // Only buttons are reached with the keyboard.
         const auto style=GetWindowLongPtrW(handle,GWL_STYLE);
         SetWindowLongPtrW(handle,GWL_STYLE,item.type==PluginItemType::button?style|WS_TABSTOP:style&~WS_TABSTOP);
-        const auto caption=item.type==PluginItemType::icon?std::wstring(L"プラグインのアイコン"):pluginCaption(item);
+        auto caption=item.type==PluginItemType::icon?std::wstring(L"プラグインのアイコン"):pluginCaption(item);
+        if(item.type==PluginItemType::button&&item.glyph){
+            // The glyph tells whose button it is only to the eye: a screen reader is told the name of the plugin.
+            const auto owner=std::find_if(pluginSeen.begin(),pluginSeen.end(),
+                [&](const PluginStatus& status){return status.id==pluginSlots[slot].plugin;});
+            if(owner!=pluginSeen.end()&&!owner->name.empty())caption=owner->name+L" "+caption;
+        }
         if(windowText(handle)!=caption)SetWindowTextW(handle,caption.c_str());
     }
     measureBar();
@@ -72,7 +80,10 @@ int App::measurePluginButtons(int total,int maximum) {
         if(!span){
             span=32;
             if(shown.item.type!=PluginItemType::icon){
-                const int measured=MulDiv(ui::textWidth(pluginCaption(shown.item),font),96,std::max(1,p(96)));
+                int measured=MulDiv(ui::textWidth(pluginCaption(shown.item),font),96,std::max(1,p(96)));
+                // A button with a glyph has it and a gap before the label.
+                if(shown.item.type==PluginItemType::button&&shown.item.glyph)
+                    measured+=MulDiv(ui::textWidth(std::wstring_view(&shown.item.glyph,1),pluginIconFont),96,std::max(1,p(96)))+pluginGlyphGap;
                 // Steps of 8, so that a changing number seldom changes the width of the bar.
                 span=std::clamp((measured+(shown.item.type==PluginItemType::button?24:12)+7)/8*8,32,168);
             }
@@ -95,15 +106,30 @@ void App::drawPluginButton(const ButtonPaint& paint) {
     const auto& shown=pluginSlots[static_cast<size_t>(paint.id-pluginButtonBase)];
     if(shown.plugin.empty())return;
     const auto& c=paint.colors;
-    const auto color=!contrast&&shown.item.color?*shown.item.color:c.text;
     auto box=paint.cardBox;
     box.top+=p(3);box.bottom-=p(3);
     const UINT centered=DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS;
     if(shown.item.type==PluginItemType::button){
         const bool expanded=pluginPanel.open&&shown.plugin==pluginPanel.plugin&&shown.item.panel==pluginPanel.panel;
-        ui::card(paint.dc,box,p(ui::groupRadius),paint.pressed||expanded?c.hover:c.raised,paint.focused?c.focus:CLR_INVALID);
-        ui::label(paint.dc,shown.item.text,box,font,color,centered);
-    }else if(shown.item.type==PluginItemType::icon){
+        const COLORREF fill=paint.pressed||expanded?c.hover:c.raised;
+        ui::card(paint.dc,box,p(ui::groupRadius),fill,paint.focused?c.focus:CLR_INVALID);
+        // A colour of the plugin's choosing is moved towards the text colour as far as reading it on the button needs.
+        const COLORREF ink=!contrast&&shown.item.color?ui::readable(*shown.item.color,c.text,fill):c.text;
+        if(!shown.item.glyph){ui::label(paint.dc,shown.item.text,box,font,ink,centered);return;}
+        // The glyph and the label side by side, the two together in the middle. A label too long for the button is cut.
+        const std::wstring_view mark(&shown.item.glyph,1);
+        const int markWidth=ui::textWidth(mark,pluginIconFont),gap=p(pluginGlyphGap);
+        const int room=std::max(0,static_cast<int>(box.right-box.left)-p(16)-markWidth-gap);
+        const int wanted=ui::textWidth(shown.item.text,font),textWidth=std::min(wanted,room);
+        const int left=box.left+(static_cast<int>(box.right-box.left)-markWidth-gap-textWidth)/2;
+        ui::label(paint.dc,mark,{left,box.top,left+markWidth,box.bottom},pluginIconFont,ink,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOCLIP);
+        ui::label(paint.dc,shown.item.text,{left+markWidth+gap,box.top,left+markWidth+gap+textWidth,box.bottom},font,ink,
+            DT_SINGLELINE|DT_VCENTER|DT_LEFT|(wanted>room?DT_END_ELLIPSIS:DT_NOCLIP));
+        return;
+    }
+    const auto color=!contrast&&shown.item.color?*shown.item.color:c.text;
+    if(shown.item.type==PluginItemType::icon){
         ui::label(paint.dc,shown.item.text,paint.rect,pluginIconFont,color,centered);
     }else ui::label(paint.dc,pluginCaption(shown.item),paint.rect,font,color,centered);
 }

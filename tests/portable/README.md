@@ -24,8 +24,9 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
   Windows の型だけを [代替](notices/services/app_catalog.h) にします。結果の反映は
   `notifications.cpp` の順序を写したもので、本体の反映処理は実行しません。
 - `update-rules` は版の長さ・順序とパッケージ内のパスの制限、`plugin-counters` は
-  応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。
-  この 2 件はこのプロジェクトでのみ登録しています。
+  応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。`plugin-demand` は、
+  有効なプラグインのどれを起動し、待たせ、終えるかの判断を検査します。実際のプロセスでの動きは
+  Windows の `plugin-on-demand` が受け持ちます。この 3 件はこのプロジェクトでのみ登録しています。
 - `widget-arrange` は Windows と共通の配置・吸着・履歴・複数画面のシナリオを実行します。
   このターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
   実際の DPI 通知と Explorer のデスクトップ上の操作は Windows で確認します。
