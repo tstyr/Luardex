@@ -6,12 +6,18 @@
 #include <vector>
 
 namespace dx {
+// A widget to show.
 struct WidgetItem {
-    bool shown{}, transparent{};
-    int corner{}, opacity{94};
+    std::wstring id;
+    BuiltInWidget kind{};
+    bool transparent{};
+    int opacity{94};
+    int corner{};      // Where it stands with the others,
+    struct Spot { RECT box{}; UINT dpi{96}; }; // On screen, in pixels.
+    std::optional<Spot> spot; // unless it has a place of its own.
     std::wstring text; // The weather and the CPU and RAM; the clock takes the time itself.
 };
-using WidgetItems=std::array<WidgetItem,builtInWidgetCount>; // By BuiltInWidget.
+using WidgetItems=std::vector<WidgetItem>; // Those that share a corner stand in this order.
 
 // One built-in widget: a window on the desktop that is placed, painted and brought back on its own.
 class WidgetWindow {
@@ -49,13 +55,17 @@ public:
     bool needsTick() const;
     bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={});
     void clear();
-    void relayout(){for(auto& window:windows_)window.relayout();}
-    unsigned pictures(BuiltInWidget kind) const;
+    void relayout(){for(auto& each:shown_)each.window->relayout();}
+    unsigned pictures(const std::wstring& id) const;
     std::vector<RECT> areas() const; // One for each that is on screen.
 private:
-    std::array<WidgetWindow,builtInWidgetCount> windows_;
-    std::array<bool,builtInWidgetCount> shown_{}; // As last asked for.
-    bool asked_{};                                // Not before the first tick after the start.
+    struct Shown {
+        std::wstring id;
+        BuiltInWidget kind{};
+        std::unique_ptr<WidgetWindow> window;
+    };
+    std::vector<Shown> shown_; // As last asked for.
+    bool asked_{};             // Not before the first tick after the start.
     RECT display_{};
     SYSTEMTIME time_{}; // That the clock shows.
 };

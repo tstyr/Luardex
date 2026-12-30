@@ -186,7 +186,7 @@ void App::timer(UINT_PTR id) {
         else if(shellHidden)recovery.hideTuckedTaskbar();
         refreshRestoreNote();
         if(!firstVideo.empty()&&wallpaper&&wallpaper->prepared())openFirstVideo(); // Its message did not come.
-        if(cfg.showMetrics||cfg.statsWidget||panel==Panel::monitor)metrics.sample();
+        if(cfg.showMetrics||cfg.shows(BuiltInWidget::stats)||panel==Panel::monitor)metrics.sample();
         if(panel==Panel::monitor&&!dropdownVisual.motion.started)telemetry.update(true);
         // Its message did not come, or another question was open. Not from here: a question would hold up the
         // rest of the tick, and the program can end while it is open.
@@ -196,7 +196,7 @@ void App::timer(UINT_PTR id) {
         if(desktopMoved)settleDesktop();
         // Not under a held button or a word still being composed: both would be cut off.
         if(launcherMoved&&!GetCapture()&&!composingLauncherText(find)){launcherMoved=false;fitLauncher();}
-        if((cfg.clockWidget||cfg.statsWidget||cfg.weatherWidget)&&widgets.needsTick())updateWidgets();
+        if(std::any_of(cfg.widgets.begin(),cfg.widgets.end(),[](const auto& each){return each.shown;})&&widgets.needsTick())updateWidgets();
         auto currentClock=clockText();
         const auto secondaryVisible=cfg.showMetrics&&std::find(cfg.modules.begin(),cfg.modules.end(),4)!=cfg.modules.end();
         const bool minuteChanged=clock!=currentClock;
@@ -223,7 +223,7 @@ void App::timer(UINT_PTR id) {
                 auto path=video;startVideo(path);
             }else videoRetries=0;
             if(services)services->checkPermission();
-            if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
+            if(weather&&(cfg.weatherBar||cfg.shows(BuiltInWidget::weather)))weather->update(cfg.city);
         }
         break;
     }
@@ -965,7 +965,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE){
             updateCalendarClocks();
-            if(cfg.clockWidget&&w!=SPI_SETWORKAREA)updateWidgets(); // Date format may have changed.
+            if(cfg.shows(BuiltInWidget::clock)&&w!=SPI_SETWORKAREA)updateWidgets(); // Date format may have changed.
         }
         if(hwnd==bar&&!exiting){
             // A work-area change, often our own reservation, needs no new material. layoutDock() reads

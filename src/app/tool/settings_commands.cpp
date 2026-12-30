@@ -523,10 +523,10 @@ bool App::handleWallpaperSettings(int id,SettingsChange& change) {
 bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     if(id>=widgetLookFirst&&id<widgetLookFirst+widgetLookCount*widgetLookStride){
         const int widget=(id-widgetLookFirst)/widgetLookStride,what=(id-widgetLookFirst)%widgetLookStride;
-        auto& look=widget==0?cfg.clockLook:widget==1?cfg.weatherLook:cfg.statsLook;
-        if(what==widgetLookTransparent)look.transparent=!look.transparent;
+        auto& look=cfg.widget(static_cast<BuiltInWidget>(widget));
+        if(what==widgetLookTransparent)look.clear(!look.transparent());
         else if(what>=widgetLookCorner&&what<widgetLookCorner+4){
-            look.corner=what-widgetLookCorner;
+            look.stand(what-widgetLookCorner);
             const int first=id-look.corner;
             change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
                 {first+2,id==first+2},{first+3,id==first+3}});
@@ -540,9 +540,9 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     switch(id){
     case widgetSaverSetting:cfg.widgetSaver=!cfg.widgetSaver;change.changed=true;break;
     case widgetPauseSetting:cfg.widgetPause=!cfg.widgetPause;change.changed=true;break;
-    case 32:cfg.clockWidget=!cfg.clockWidget;change.changed=true;break;
-    case 33:cfg.statsWidget=!cfg.statsWidget;change.changed=true;break;
-    case 34:cfg.weatherWidget=!cfg.weatherWidget;change.changed=true;break;
+    case 32:{auto& on=cfg.widget(BuiltInWidget::clock).shown;on=!on;}change.changed=true;break;
+    case 33:{auto& on=cfg.widget(BuiltInWidget::stats).shown;on=!on;}change.changed=true;break;
+    case 34:{auto& on=cfg.widget(BuiltInWidget::weather).shown;on=!on;}change.changed=true;break;
     case 40:case 41:cfg.widgetOpacity=std::clamp(cfg.widgetOpacity+(id==40?-10:10),35,100);change.changed=true;break; // Plugins'.
     default:return false;
     }
@@ -580,7 +580,7 @@ bool App::handleWeatherSettings(int id,SettingsChange& change) {
     switch(id){
     case 42:
         cfg.city=windowText(cityEdit).substr(0,80);
-        if(!cfg.city.empty()&&!cfg.weatherBar&&!cfg.weatherWidget)cfg.weatherBar=true;
+        if(!cfg.city.empty()&&!cfg.weatherBar&&!cfg.shows(BuiltInWidget::weather))cfg.weatherBar=true;
         if(weather)weather->update(cfg.city,true);
         change.changed=true;break;
     case 43:cfg.weatherBar=!cfg.weatherBar;change.changed=true;break;
@@ -653,7 +653,7 @@ void App::finishSettingsChange(int id,const SettingsChange& change) {
     if(change.effects.plugins)syncPlugins(); // Before the page is rebuilt below.
     settingsChanged();
     measureBar();refreshWindows();policy();updateWidgets();syncDeskWidgets();
-    if(weather&&(cfg.weatherBar||cfg.weatherWidget))weather->update(cfg.city);
+    if(weather&&(cfg.weatherBar||cfg.shows(BuiltInWidget::weather)))weather->update(cfg.city);
     sendPluginWeather(); // Also when the weather was just turned off.
     // display() also rebuilds the tool window and reserves the work area.
     if(id==47||id==52||id==shellDisplaySetting||change.effects.display){display();layoutSettings();sendPluginDisplay();}

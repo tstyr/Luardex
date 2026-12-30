@@ -1,18 +1,28 @@
 #include "app/app.h"
+#include "app/panels/plugin_widgets.h"
+#include "plugins/widget_place.h"
 #include <oleacc.h>
 
 namespace dx {
 void App::updateWidgets() {
     const bool show=!layoutProfile(activeLayout).hideWidgets;
-    const auto item=[&](bool on,const WidgetLook& look){
-        return WidgetItem{show&&on,look.transparent,look.corner,look.opacity,{}};
-    };
-    WidgetItems items{item(cfg.clockWidget,cfg.clockLook),item(cfg.weatherWidget,cfg.weatherLook),
-        item(cfg.statsWidget,cfg.statsLook)};
-    auto& weatherItem=items[static_cast<size_t>(BuiltInWidget::weather)];
-    auto& statsItem=items[static_cast<size_t>(BuiltInWidget::stats)];
-    if(weatherItem.shown)weatherItem.text=forecast.current.empty()?L"未取得":forecast.current;
-    if(statsItem.shown)statsItem.text=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+    WidgetItems items;
+    for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
+        if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
+        WidgetItem item{placed.id,placed.kind,placed.transparent(),placed.opacity,placed.corner,{},{}};
+        if(!placed.automatic){
+            // Without its display it is shown on the primary one; what is saved stays as it is.
+            const auto display=widgetDisplay(placed.monitor,screen.rcWork);
+            const UINT scale=std::max(1u,deskScale(display.dpi)),pixels=display.dpi?display.dpi:dpi;
+            const SIZE size=builtInWidgetSize(placed.kind,pixels);
+            RECT box=widgetPixels(display.work,{placed.x,placed.y,placed.x,placed.y},scale);
+            box.right=box.left+size.cx;box.bottom=box.top+size.cy;
+            item.spot={keepWidgetWithin(display.work,box),pixels};
+        }
+        if(placed.kind==BuiltInWidget::weather)item.text=forecast.current.empty()?L"未取得":forecast.current;
+        if(placed.kind==BuiltInWidget::stats)item.text=L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram);
+        items.push_back(std::move(item));
+    }
     LOGFONTW shell{}; // The face that display() has chosen.
     if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))shell={};
     if(!widgets.update(screen.rcMonitor,dpi,items,shell.lfFaceName))log(L"Widget desktop attachment unavailable");
@@ -85,7 +95,7 @@ void App::init() {
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
         weather=std::make_unique<Weather>(bar);
-        if(cfg.weatherBar||cfg.weatherWidget)weather->update(cfg.city);
+        if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
         syncPlugins(); // Their thread starts them, so input does not wait.
     }

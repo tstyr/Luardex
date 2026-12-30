@@ -32,6 +32,81 @@ void writeFixture(const dx::fs::path& path, std::string_view json) {
     require(static_cast<bool>(stream), "could not write test fixture");
 }
 
+void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
+    using Kind = dx::BuiltInWidget;
+    const auto looks = [](dx::Config& c, Kind kind, bool shown, bool clear, int corner, int opacity) {
+        const auto& one = c.widget(kind);
+        return one.shown == shown && one.transparent() == clear && one.corner == corner && one.opacity == opacity && one.automatic;
+    };
+    const auto read = [&](std::string_view json) {
+        dx::Config c;
+        writeFixture(fixture, json);
+        require(dx::Config::importFrom(fixture, c), "could not read the widgets");
+        return c;
+    };
+    const auto again = [&](const dx::Config& from) {
+        dx::Config c;
+        require(from.exportTo(exported) && dx::Config::importFrom(exported, c), "could not save and read the widgets");
+        return c;
+    };
+    dx::Config fresh;
+    require(fresh.widgets.size() == 3 && fresh.widget(Kind::weather).id == L"weather-1" &&
+        looks(fresh, Kind::clock, false, false, 1, 94) && looks(fresh, Kind::stats, false, false, 1, 94), "the first widgets");
+
+    // One place, background and opacity served all before; each starts from it.
+    auto c = read(R"({"clockWidget":true,"widgetTransparent":true,"widgetCorner":2,"widgetOpacity":60})");
+    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, true, 2, 60) && looks(c, Kind::weather, false, true, 2, 60) &&
+        looks(c, Kind::stats, false, true, 2, 60) && c.widgetOpacity == 60, "the look all widgets shared was lost");
+    // Then each had keys of its own.
+    c = read(R"({"weatherWidget":true,"widgetCorner":3,"weatherWidgetCorner":9,"weatherWidgetOpacity":1,"statsWidgetCorner":"0"})");
+    require(looks(c, Kind::clock, false, false, 3, 94) && looks(c, Kind::weather, true, false, 3, 35) &&
+        looks(c, Kind::stats, false, false, 3, 94) && c.ignored == std::vector<std::wstring>{L"statsWidgetCorner"},
+        "limits of the widgets' own keys");
+
+    // The list keeps everything, also what this version cannot draw.
+    auto& clock = c.widget(Kind::clock);
+    clock.shown = true;
+    clock.style = L"outline";
+    clock.automatic = false;
+    clock.monitor = L"display-2";
+    clock.x = 40;
+    clock.y = -8;
+    c.widget(Kind::weather).stand(0);
+    c.widget(Kind::weather).clear(true);
+    dx::WidgetPlacement second;
+    second.id = dx::newWidgetId(c.widgets, Kind::clock);
+    second.kind = Kind::clock;
+    second.shown = true;
+    second.opacity = 50;
+    c.widgets.push_back(second);
+    require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent(),
+        "the widgets changed when they were saved");
+    // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
+    std::ifstream stream(exported, std::ios::binary);
+    std::string saved{std::istreambuf_iterator<char>(stream), {}};
+    stream.close();
+    const auto list = saved.find("\"widgets\":");
+    require(list != std::string::npos, "no list was saved");
+    saved.replace(list, 10, "\"another\":");
+    c = read(saved);
+    require(c.widgets.size() == 3 && looks(c, Kind::clock, true, false, 3, 94) && looks(c, Kind::weather, true, true, 0, 35),
+        "going back to an earlier version and forth lost the widgets");
+
+    // What is wrong in the list costs only that; a kind that is missing comes from the keys.
+    c = read(R"({"statsWidget":true,"widgets":[{"id":"a","kind":"clock","shown":true,"opacity":900,"corner":"x"},7,
+        {"id":"a","kind":"clock"},{"id":"b","kind":"moon","shown":true},{"kind":"weather","automatic":false,"x":99999}]})");
+    require(c.ignored == std::vector<std::wstring>{L"widgets"} && c.widgets.size() == 4 && c.widgets[0].id == L"a" &&
+        looks(c, Kind::clock, true, false, 1, 100) && c.widgets[1].id == L"clock-1" && !c.widgets[1].shown &&
+        c.widgets[2].id == L"weather-1" && !c.widgets[2].automatic && c.widgets[2].x == 32000 &&
+        looks(c, Kind::stats, true, false, 1, 94), "a list with mistakes");
+    c = read(R"({"clockWidget":true,"widgets":"none"})");
+    require(c.ignored == std::vector<std::wstring>{L"widgets"} && looks(c, Kind::clock, true, false, 1, 94), "a list of another type");
+    std::string many = R"({"widgets":[)";
+    for (int i = 0; i < 20; ++i) many += (i ? "," : "") + std::string(R"({"kind":"clock"})");
+    c = read(many + "]}");
+    require(c.widgets.size() == dx::builtInPlacementLimit + 2, "the number of widgets has no limit");
+}
+
 void checkConfig(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
     const auto fixture = directory / "input.json";
@@ -121,24 +196,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(dx::Config::importFrom(fixture, below) && below.launcherStyle == 0,
         "a launcher style below its range must become the full screen");
 
-    // One place, background and opacity served all built-in widgets before; each starts from it.
-    writeFixture(fixture, R"({"clockWidget":true,"widgetTransparent":true,"widgetCorner":2,"widgetOpacity":60})");
-    dx::Config looks;
-    const dx::WidgetLook before{true, 2, 60};
-    require(dx::Config::importFrom(fixture, looks) && looks.clockLook == before && looks.weatherLook == before &&
-        looks.statsLook == before && looks.widgetOpacity == 60, "the look of the widgets of previous settings was lost");
-    looks.clockLook = {false, 0, 100};
-    looks.weatherLook = {true, 3, 35};
-    looks.statsLook = {false, 1, 70};
-    dx::Config looksAgain;
-    require(looks.exportTo(exported) && dx::Config::importFrom(exported, looksAgain) && looksAgain.clockLook == looks.clockLook &&
-        looksAgain.weatherLook == looks.weatherLook && looksAgain.statsLook == looks.statsLook && looksAgain.widgetOpacity == 60,
-        "the widgets did not keep a look of their own");
-    writeFixture(fixture, R"({"widgetCorner":3,"weatherWidgetCorner":9,"weatherWidgetOpacity":1,"statsWidgetCorner":"0"})");
-    require(dx::Config::importFrom(fixture, looks) && looks.clockLook == dx::WidgetLook{false, 3, 94} &&
-        looks.weatherLook == dx::WidgetLook{false, 3, 35} && looks.statsLook.corner == 3 &&
-        looks.ignored == std::vector<std::wstring>{L"statsWidgetCorner"}, "limits of the widgets' own look");
-    require(dx::Config{}.clockLook == dx::WidgetLook{false, 1, 94}, "the default look changed");
+    checkWidgets(fixture, exported);
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.

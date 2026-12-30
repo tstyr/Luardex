@@ -51,7 +51,7 @@ void App::sendPluginDisplay() {
 
 void App::sendPluginWeather() {
     if(!plugins)return;
-    const bool inUse=weather&&(cfg.weatherBar||cfg.weatherWidget)&&!cfg.city.empty();
+    const bool inUse=weather&&(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))&&!cfg.city.empty();
     plugins->setWeather(pluginWeather(inUse,inUse?weather->values():Forecast{}));
 }
 

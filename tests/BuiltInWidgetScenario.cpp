@@ -2,6 +2,7 @@
 // never shown to the user, so nothing of the test appears on it.
 #include "desktop/wallpaper.h"
 #include "desktop/widget.h"
+#include "services/widget_placement.h"
 #include <cstdio>
 #include <cstdlib>
 #include <objidl.h>
@@ -42,12 +43,13 @@ bool apart(const RECT& a, const RECT& b) {
     return !IntersectRect(&both, &a, &b);
 }
 
+using K = dx::BuiltInWidget;
 void checkStack() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) {
         const auto px = [&](int value) { return MulDiv(value, static_cast<int>(dpi), 96); };
         const RECT screen{100, 50, 100 + px(1920), 50 + px(1080)};
         for (int corner = 0; corner < 4; ++corner) {
-            const auto all = dx::stackWidgets(screen, dpi, {{{true, corner}, {true, corner}, {true, corner}}});
+            const auto all = dx::stackWidgets(screen, dpi, {{K::clock, corner}, {K::weather, corner}, {K::stats, corner}});
             for (const auto& box : all) require(inside(screen, box), "a widget left the display");
             require(all[clockAt].bottom + px(dx::builtInWidgetGap) == all[weatherAt].top &&
                 all[weatherAt].bottom + px(dx::builtInWidgetGap) == all[statsAt].top, "one corner: order and gap");
@@ -57,25 +59,25 @@ void checkStack() {
             require(corner & dx::widgetCornerTop ? all[clockAt].top == screen.top + px(24) + px(44) :
                 all[statsAt].bottom == screen.bottom - px(24) - px(49), "one corner: distance from the edge");
             // One that is off leaves no gap.
-            const auto two = dx::stackWidgets(screen, dpi, {{{true, corner}, {false, corner}, {true, corner}}});
-            require(IsRectEmpty(&two[weatherAt]) && two[clockAt].bottom + px(dx::builtInWidgetGap) == two[statsAt].top,
+            const auto two = dx::stackWidgets(screen, dpi, {{K::clock, corner}, {K::stats, corner}});
+            require(two[0].bottom + px(dx::builtInWidgetGap) == two[1].top,
                 "a widget that is off left a gap");
         }
         // Each in a corner of its own stands as if it were alone.
-        const auto spread = dx::stackWidgets(screen, dpi, {{{true, 0}, {true, 1}, {true, 3}}});
+        const auto spread = dx::stackWidgets(screen, dpi, {{K::clock, 0}, {K::weather, 1}, {K::stats, 3}});
         for (size_t i = 0; i < spread.size(); ++i) {
-            std::array<dx::WidgetTile, dx::builtInWidgetCount> only{};
-            only[i] = {true, i == 0 ? 0 : i == 1 ? 1 : 3};
-            require(EqualRect(&dx::stackWidgets(screen, dpi, only)[i], &spread[i]), "another corner moved a widget");
+            const auto only = dx::stackWidgets(screen, dpi, {{static_cast<K>(i), i == 0 ? 0 : i == 1 ? 1 : 3}});
+            require(EqualRect(&only[0], &spread[i]), "another corner moved a widget");
         }
+        const auto twins = dx::stackWidgets(screen, dpi, {{K::clock, 3}, {K::clock, 3}});
+        require(twins[0].bottom + px(dx::builtInWidgetGap) == twins[1].top, "two of a kind do not stand below each other");
     }
 }
 
 HWND windowOf(const wchar_t* name) { return FindWindowExW(desktop, nullptr, L"DesktopExtension.Widget", name); }
 using Pictures = std::array<unsigned, dx::builtInWidgetCount>;
 Pictures drawn(const dx::WidgetHost& host) {
-    return {host.pictures(dx::BuiltInWidget::clock), host.pictures(dx::BuiltInWidget::weather),
-        host.pictures(dx::BuiltInWidget::stats)};
+    return {host.pictures(L"clock-1"), host.pictures(L"weather-1"), host.pictures(L"stats-1")};
 }
 
 const dx::WidgetLines clockLines{L"19:12", L"2026年12月29日", L"27", L"28", L"29", L"30", L"31", L"—", L"—"};
@@ -128,22 +130,32 @@ void checkPictures() {
 void checkWindows() {
     dx::WidgetHost host;
     require(host.needsTick(), "the first tick would not show the widgets after the start");
-    dx::WidgetItems items{};
-    require(host.update(display, 96, items) && !host.needsTick(), "widgets that are all off ask for every tick");
+    struct Setting { bool shown{}, transparent{}; int corner{}, opacity{94}; std::wstring text; std::optional<dx::WidgetItem::Spot> spot; };
+    std::array<Setting, 3> set{};
+    dx::WidgetItems more; // On top of those.
+    const auto show = [&](UINT dpi = 96, const wchar_t* face = L"") {
+        dx::WidgetItems items;
+        for (size_t i = 0; i < set.size(); ++i) if (set[i].shown)
+            items.push_back({std::wstring(dx::builtInWidgetNames[i]) + L"-1", static_cast<K>(i), set[i].transparent, set[i].opacity,
+                set[i].corner, set[i].spot, set[i].text});
+        items.insert(items.end(), more.begin(), more.end());
+        return host.update(display, dpi, items, face);
+    };
+    require(show() && !host.needsTick(), "widgets that are all off ask for every tick");
     // No desktop: the failure is told once and tried again later, not on every tick.
-    items[clockAt].shown = true;
-    require(!host.update(display, 96, items), "a missing desktop was not told");
-    require(!host.needsTick() && host.update(display, 96, items), "a missing desktop is asked for all the time");
+    set[clockAt].shown = true;
+    require(!show(), "a missing desktop was not told");
+    require(!host.needsTick() && show(), "a missing desktop is asked for all the time");
 
     desktop = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, L"STATIC", L"", WS_POPUP | WS_CLIPCHILDREN,
         display.left, display.top, dx::width(display), dx::height(display), nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     require(desktop != nullptr, "desktop window");
     ShowWindow(desktop, SW_SHOWNOACTIVATE);
     host.relayout();
-    items[clockAt] = {true, false, 1, 94, {}};
-    items[weatherAt] = {true, true, 1, 50, L"晴れ 21°"};
-    items[statsAt] = {true, false, 1, 80, L"CPU 1%   RAM 2%"};
-    require(host.update(display, 96, items), "attach");
+    set[clockAt] = {true, false, 1, 94, {}};
+    set[weatherAt] = {true, true, 1, 50, L"晴れ 21°"};
+    set[statsAt] = {true, false, 1, 80, L"CPU 1%   RAM 2%"};
+    require(show(), "attach");
     const HWND clock = windowOf(L"時計ウィジェット"), weather = windowOf(L"天気ウィジェット"),
         stats = windowOf(L"システム情報ウィジェット");
     require(clock && weather && stats && clock != weather && weather != stats, "each widget has a window of its own");
@@ -161,45 +173,58 @@ void checkWindows() {
         const auto now = drawn(host); // The minute may pass during the test.
         return now[0] - start[0] - clockTimes <= 1 && now[1] - start[1] == weatherTimes && now[2] - start[2] == statsTimes;
     };
-    require(host.update(display, 96, items) && after(0, 0, 0), "drew although nothing had changed");
-    items[statsAt].text = L"CPU 3%   RAM 4%";
-    require(host.update(display, 96, items) && after(0, 0, 1) && attached == before, "new figures disturbed another widget");
+    require(show() && after(0, 0, 0), "drew although nothing had changed");
+    set[statsAt].text = L"CPU 3%   RAM 4%";
+    require(show() && after(0, 0, 1) && attached == before, "new figures disturbed another widget");
     // So does another look.
-    items[weatherAt].opacity = 70;
-    require(host.update(display, 96, items) && after(0, 1, 1), "opacity");
-    items[weatherAt].transparent = false;
-    require(host.update(display, 96, items) && after(0, 2, 1), "background");
+    set[weatherAt].opacity = 70;
+    require(show() && after(0, 1, 1), "opacity");
+    set[weatherAt].transparent = false;
+    require(show() && after(0, 2, 1), "background");
 
     // Moving them neither draws them again nor takes them off the desktop for a moment.
     const auto old = areas;
-    items[statsAt].corner = 2;
-    require(host.update(display, 96, items) && attached == before && after(0, 2, 1), "a move drew or attached a widget again");
+    set[statsAt].corner = 2;
+    require(show() && attached == before && after(0, 2, 1), "a move drew or attached a widget again");
     require(GetTopWindow(desktop) == stats, "a move changed what is above");
     areas = host.areas();
     require(areas[2].left == display.left + 24 && areas[2].top == display.top + 68, "the moved widget");
     require(areas[0].left == old[0].left && areas[0].top > old[0].top, "the rest closed the gap");
 
+    // One with a place of its own leaves the stack, keeps its scale and its window, and can be one of two.
+    set[weatherAt].spot = dx::WidgetItem::Spot{{display.left + 300, display.top + 400, display.left + 555, display.top + 487}, 96};
+    more.push_back({L"clock-2", K::clock, false, 94, 1, {}, {}});
+    require(show() && after(0, 2, 1) && windowOf(L"天気ウィジェット") == weather && windowOf(L"システム情報ウィジェット") == stats,
+        "a place of its own drew or replaced a widget");
+    areas = host.areas();
+    require(areas.size() == 4 && EqualRect(&areas[1], &set[weatherAt].spot->box) && apart(areas[0], areas[3]) &&
+        areas[0].bottom + dx::builtInWidgetGap == areas[3].top, "the place of its own, or the second clock");
+    more.clear();
+    set[weatherAt].spot.reset();
+    require(show() && host.areas().size() == 3 && windowOf(L"時計ウィジェット") == clock, "removing the second clock took the first");
+    require(attached == before + 1, "the second clock disturbed another widget");
+
     // After a change of the displays the desktop is looked for again; the pictures stay. Another scale needs new ones.
     host.relayout();
-    require(host.update(display, 96, items) && attached == before + 3 && after(0, 2, 1), "displays changed");
-    require(host.update(display, 144, items) && attached == before + 3 && after(1, 3, 2), "another scale");
-    require(host.update(display, 144, items, L"Yu Gothic UI") && after(2, 4, 3), "another face");
+    require(show() && attached == before + 4 && after(0, 2, 1), "displays changed");
+    require(show(144) && attached == before + 4 && after(1, 3, 2), "another scale");
+    require(show(144, L"Yu Gothic UI") && after(2, 4, 3), "another face");
 
     // Only what is on screen and changes by itself asks for the tick.
     require(host.needsTick(), "CPU and RAM need the tick");
-    items[statsAt].shown = false;
-    items[clockAt].shown = false;
-    require(host.update(display, 96, items) && !windowOf(L"システム情報ウィジェット") && !windowOf(L"時計ウィジェット") &&
+    set[statsAt].shown = false;
+    set[clockAt].shown = false;
+    require(show() && !windowOf(L"システム情報ウィジェット") && !windowOf(L"時計ウィジェット") &&
         windowOf(L"天気ウィジェット") == weather, "turning two off closed or kept the wrong windows");
     require(!host.needsTick(), "the weather alone asked for the tick");
-    items[weatherAt].shown = false;
-    require(host.update(display, 96, items) && host.areas().empty() && !host.needsTick(), "all off");
+    set[weatherAt].shown = false;
+    require(show() && host.areas().empty() && !host.needsTick(), "all off");
 
     // Explorer takes its children along when it ends.
-    items[weatherAt].shown = true;
-    require(host.update(display, 96, items) && !host.needsTick(), "weather back");
+    set[weatherAt].shown = true;
+    require(show() && !host.needsTick(), "weather back");
     DestroyWindow(windowOf(L"天気ウィジェット"));
-    require(host.needsTick() && host.update(display, 96, items) && host.areas().size() == 1, "a lost window did not come back");
+    require(host.needsTick() && show() && host.areas().size() == 1, "a lost window did not come back");
     host.clear();
     require(host.areas().empty() && !host.needsTick(), "clear");
     DestroyWindow(desktop);
