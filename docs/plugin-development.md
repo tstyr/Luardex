@@ -314,6 +314,31 @@ plugin.activate = [&](std::wstring_view id) { luardex::log(L"chosen " + std::wst
 
 `search` はすぐに返してください。500 ms を超えた結果は表示されません。CLI の `smoke --search "語"` は 1 回だけ問い合わせて件数を表示します。
 
+#### 検索ごとに候補を管理する
+
+C++ SDK 0.15.0-preview.1 から、同じ ID が別の検索にも現れる場合は、世代番号を使って選択と候補を照合できます。次の例は直近の検索だけを保持します。入力した語や `query` の参照は保存しません。
+
+```cpp
+std::optional<std::uint64_t> current;
+plugin.searchWithContext = [&](const luardex::SearchRequest& request) {
+    current = request.generation;
+    luardex::Results results;
+    if (request.query == L"hello") results.add(L"hello", L"こんにちは");
+    return results;
+};
+plugin.cancelSearch = [&](std::uint64_t generation) {
+    if (current == generation) current.reset();
+};
+plugin.activateWithContext = [&](std::wstring_view id, std::uint64_t generation) {
+    if (current != generation || id != L"hello") return;
+    current.reset();
+    luardex::log(L"chosen hello");
+};
+```
+
+- `searchWithContext` と `activateWithContext` は、指定した方だけそれぞれ `search` と `activate` に優先します。`request.limit` は 1〜8 件で、SDK は先頭からこの件数までを返します。世代番号と件数を省略する従来の検索では 0 と 8 を使います。
+- `run` は受信順に同じスレッドで処理します。`cancelSearch` は実行中の `search` が戻った後に届きます。重い索引作成は別スレッドで進め、検索では準備済みの候補を返してください。すべての世代にキャンセル通知が届く保証はないので、新しい検索でも古い候補を破棄します。
+
 ### クイックアクション
 
 manifest の `quickActions` に ID と名前を書き、`quickAction` で実行します。[公開契約](plugin-protocol.md#クイックアクション)

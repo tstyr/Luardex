@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <io.h>
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <functional>
@@ -24,7 +25,7 @@ using winrt::Windows::Data::Json::JsonObject;
 using winrt::Windows::Data::Json::JsonValue;
 
 inline constexpr int apiVersion = wire::apiVersion;
-inline constexpr std::wstring_view sdkVersion = L"0.14.0-preview.1";
+inline constexpr std::wstring_view sdkVersion = L"0.15.0-preview.1";
 // The names of the events. luardex_data.h reads each into C++ values and calls one function for each.
 inline constexpr std::wstring_view themeChanged = L"theme.changed";
 inline constexpr std::wstring_view settingsChanged = L"settings.changed";
@@ -192,6 +193,30 @@ struct ActionResult {
     std::wstring message;
 };
 
+// query is valid only for the duration of the callback. Do not store or log it.
+struct SearchRequest {
+    std::wstring_view query;
+    std::uint64_t generation;
+    std::size_t limit;
+};
+
+namespace detail {
+inline std::optional<std::uint64_t> searchGeneration(const JsonObject& params, bool required = false) {
+    if (!required && !params.HasKey(L"generation")) return 0;
+    const double number = params.GetNamedNumber(L"generation", -1);
+    // JSON numbers pass through a double. Larger consecutive integers are indistinguishable.
+    if (!std::isfinite(number) || number < 0 || number > 9007199254740991.0 || std::trunc(number) != number)
+        return {};
+    return static_cast<std::uint64_t>(number);
+}
+inline JsonArray limitedResults(const Results& results, std::size_t limit) {
+    if (results.list().Size() <= limit) return results.list();
+    JsonArray first;
+    for (std::uint32_t i = 0; i < limit; ++i) first.Append(results.list().GetAt(i));
+    return first;
+}
+}
+
 struct Plugin {
     std::function<Items(std::wstring_view target)> render;               // "topbar" or "widget"
     std::function<void(std::wstring_view buttonId)> action;              // A drawn button was pressed.
@@ -216,6 +241,11 @@ struct Plugin {
     // One of "quickActions" in the manifest was used. Answer within three seconds. A plugin that offers nothing
     // else is started for it and ended half a minute after the last one, so keep what must survive in a file.
     std::function<ActionResult(std::wstring_view id)> quickAction;
+    // Optional replacements for search and activate. A legacy request without a generation uses zero.
+    std::function<Results(const SearchRequest& request)> searchWithContext;
+    std::function<void(std::wstring_view id, std::uint64_t generation)> activateWithContext;
+    // Same thread as search: releases per-generation work after search returns, never interrupts it.
+    std::function<void(std::uint64_t generation)> cancelSearch;
 };
 
 inline void write(const JsonObject& message) {
@@ -302,9 +332,16 @@ inline int run(const Plugin& plugin) try {
                     const auto widget = params.GetNamedString(L"widget");
                     if (wire::buttonId(std::wstring_view(widget)))
                         plugin.widgetState(std::wstring_view(widget), method == L"widget.shown");
-                } else if (method == L"search.activate" && plugin.activate) {
+                } else if (method == L"search.cancel" && plugin.cancelSearch) {
+                    if (const auto generation = detail::searchGeneration(params, true)) plugin.cancelSearch(*generation);
+                } else if (method == L"search.activate" && (plugin.activateWithContext || plugin.activate)) {
                     const auto chosen = params.GetNamedString(L"id");
-                    if (wire::buttonId(std::wstring_view(chosen))) plugin.activate(std::wstring_view(chosen));
+                    const auto generation = detail::searchGeneration(params);
+                    if (!wire::buttonId(std::wstring_view(chosen)) || !generation)
+                        continue;
+                    if (plugin.activateWithContext)
+                        plugin.activateWithContext(std::wstring_view(chosen), *generation);
+                    else plugin.activate(std::wstring_view(chosen));
                 } else if (method == L"event" && plugin.event) {
                     const auto name = params.GetNamedString(L"name");
                     if (!name.empty()) plugin.event(std::wstring_view(name), params.GetNamedObject(L"data"));
@@ -348,12 +385,20 @@ inline int run(const Plugin& plugin) try {
                     if (!done.message.empty())
                         result.SetNamedValue(L"message", JsonValue::CreateStringValue(winrt::hstring(done.message)));
                 }
-            } else if (method == L"search" && plugin.search) {
+            } else if (method == L"search" && (plugin.searchWithContext || plugin.search)) {
                 const auto query = params.GetNamedString(L"query", L"");
-                if (!initialized || query.empty() || query.size() > wire::searchQueryUnits) {
-                    code = -32602; reason = L"Invalid search state or query";
+                const auto generation = detail::searchGeneration(params);
+                const double limit = params.HasKey(L"limit") ? params.GetNamedNumber(L"limit", -1)
+                    : static_cast<double>(wire::searchResults);
+                if (!initialized || query.empty() || query.size() > wire::searchQueryUnits ||
+                    !generation || !wire::integral(limit, 1, static_cast<int>(wire::searchResults))) {
+                    code = -32602; reason = L"Invalid search state or parameters";
                 } else {
-                    result.SetNamedValue(L"results", plugin.search(std::wstring_view(query)).list());
+                    const SearchRequest request{std::wstring_view(query), *generation,
+                        static_cast<std::size_t>(limit)};
+                    const auto results = plugin.searchWithContext ? plugin.searchWithContext(request)
+                        : plugin.search(request.query);
+                    result.SetNamedValue(L"results", detail::limitedResults(results, request.limit));
                 }
             } else if (method == L"render" && plugin.panel && params.GetNamedString(L"target", L"") == L"panel") {
                 const auto panel = params.GetNamedString(L"panel", L"");
