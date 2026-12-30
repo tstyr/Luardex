@@ -91,6 +91,35 @@ void rooms() {
     check(at(366,1).allOnTop&&at(366,1).all,"also for a single action");
     check(at(336).showBattery&&dx::controlLayout(true,true,0,336).height==336,"the battery and the levels stay");
 }
+// The row of scenes stands between the quick actions and the volume, and takes only room that is left over.
+void scenes() {
+    for(const int room:{336,398,475,506,554,INT_MAX})for(const bool brightness:{false,true})for(const size_t plugins:{0,1,4,9}){
+        const auto without=dx::controlLayout(brightness,true,plugins,room),rows=dx::controlLayout(brightness,true,plugins,room,true);
+        check(!without.showScenes,"only where it is asked for");
+        check(rows.height<=room&&rows.cards==without.cards&&rows.all==without.all&&rows.allOnTop==without.allOnTop,"scenes: nothing gives way to them");
+        if(!rows.showScenes){check(rows==without,"scenes: without the row nothing moves");continue;}
+        const int step=rows.height-without.height;
+        check(step>=rows.sceneRow.h&&rows.volume.y==without.volume.y+step&&rows.mute.y==rows.volume.y&&
+            rows.brightness.y==without.brightness.y+step,"scenes: what is below moves down by the row");
+        std::vector<dx::ControlBox> shown{rows.settings,rows.battery,rows.network,rows.bluetooth,rows.quick,rows.sceneRow,rows.volume,rows.mute};
+        if(brightness)shown.push_back(rows.brightness);
+        if(plugins)shown.push_back(rows.pluginTitle);
+        if(rows.all)shown.push_back(rows.pluginAll);
+        for(size_t i=0;i<rows.cards;++i)shown.push_back(rows.plugins[i]);
+        for(size_t i=0;i<shown.size();++i){
+            check(shown[i].y+shown[i].h<=rows.height-rows.side,"scenes: every part lies inside the panel");
+            for(size_t j=0;j<i;++j)check(apart(shown[i],shown[j]),"scenes: no part covers another");
+        }
+        int right=rows.sceneRow.x;
+        for(const auto& pill:rows.scenes){
+            check(pill.x==right&&pill.y==rows.sceneRow.y&&pill.h==rows.sceneRow.h&&pill.w>=56,"scenes: side by side and wide enough");
+            right=pill.x+pill.w;
+        }
+        check(right==rows.sceneRow.x+rows.sceneRow.w,"scenes: they fill the row");
+    }
+    check(dx::controlLayout(true,true,9,INT_MAX,true).showScenes&&dx::controlLayout(true,true,0,398,true).showScenes&&
+        !dx::controlLayout(true,true,0,336,true).showScenes,"scenes: shown wherever there is room");
+}
 void connections() {
     dx::RadioStatus radio;
     dx::WifiSnapshot wifi;
@@ -221,6 +250,7 @@ int main() {
     layout();
     battery();
     rooms();
+    scenes();
     connections();
     radioReads();
     brightnessWrites();

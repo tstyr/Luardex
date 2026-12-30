@@ -496,7 +496,7 @@ void App::drawNoticeBanner(HDC dc) {
     line(notice.app,left,9,right-count-(count?p(ui::space::s):0),20,smallFont,c.accent);
     if(count)line(more,right-count,9,right,20,smallFont,c.quiet,DT_RIGHT);
     // Without a title the text takes its place. Hidden, there is a word for it: an empty line looks like a fault.
-    const auto body=cfg.hideNoticeText&&!notice.body.empty()?std::wstring(L"本文は表示しない設定です"):noticeText(notice.body);
+    const auto body=(cfg.hideNoticeText||layoutProfile(activeLayout).privacyShield)&&!notice.body.empty()?std::wstring(L"本文は表示しない設定です"):noticeText(notice.body);
     line(notice.title.empty()?body:noticeText(notice.title),left,29,right,24,bold,c.text);
     if(!notice.title.empty())line(body,left,54,right,25,font,c.quiet);
 }

@@ -111,6 +111,11 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     }
 }
 
+void App::readPowerSource() {
+    const auto battery=readBattery();
+    onBattery=battery.present()&&!battery.plugged;
+}
+
 void App::updateLayoutProfile(HWND foreground) {
     DWORD pid{};
     if(foreground)GetWindowThreadProcessId(foreground,&pid);
@@ -121,19 +126,34 @@ void App::updateLayoutProfile(HWND foreground) {
         layoutForegroundExe.clear();
         layoutAppRead=false;
     }
-    auto next=static_cast<LayoutMode>(cfg.layoutMode);
+    SceneInputs in;
+    in.base=static_cast<LayoutMode>(cfg.layoutMode);
+    if(safe)in.manual=LayoutMode::regular;
+    else if(!cfg.autoScene)in.manual=in.base;
     const bool hasRules=std::any_of(cfg.layoutApps.begin(),cfg.layoutApps.end(),[](const auto& name){return !name.empty();});
-    if(layoutForeground&&hasRules){
+    if(!in.manual&&layoutForeground&&hasRules){
         if(!layoutAppRead){
             layoutForegroundExe=filename(processPath(layoutForeground));
             layoutAppRead=true;
         }
         if(!layoutForegroundExe.empty())
             for(size_t i=0;i<cfg.layoutApps.size();++i)
-                if(equal(cfg.layoutApps[i],layoutForegroundExe)){next=static_cast<LayoutMode>(i+1);break;}
+                if(equal(cfg.layoutApps[i],layoutForegroundExe)){in.app=static_cast<LayoutMode>(i+1);break;}
     }
-    if(safe)next=LayoutMode::regular;
-    if(activeLayout==next)return;
+    if(!in.manual){
+        // The presentation mode of Windows. Nothing tells that another program shares the screen, so that is not
+        // noticed. This runs with every window event, so the answer is used for a second.
+        if(!presentingRead||ticks()-presentingRead>=900){
+            QUERY_USER_NOTIFICATION_STATE state{};
+            presenting=SUCCEEDED(SHQueryUserNotificationState(&state))&&state==QUNS_PRESENTATION_MODE;
+            presentingRead=ticks();
+        }
+        in.presentation=presenting;
+        in.battery=onBattery||powerSaving.on();
+    }
+    const auto turn=scene.update(evaluateScene(in),ticks());
+    if(!turn.changed())return;
+    const auto next=turn.to;
     activeLayout=next;
     const auto mode=layoutProfile(next);
     ShowWindow(bar,full||mode.hideBar?SW_HIDE:SW_SHOWNOACTIVATE);
@@ -146,6 +166,7 @@ void App::updateLayoutProfile(HWND foreground) {
     updateWidgets();
     syncDeskWidgets();
     updateSpectrumActivity();
+    sceneChanged();
 }
 
 void App::policy() {
