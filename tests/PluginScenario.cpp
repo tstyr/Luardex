@@ -2803,7 +2803,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         "missing features are named");
 
     // The version plugins are told is the one in the program's own version resource. Both follow
-    // cmake/LuardexVersion.cmake: the resource by these macros, the host version by hand.
+    // cmake/LuardexVersion.cmake through these macros.
     std::ifstream resource(appResource);
     std::string rc((std::istreambuf_iterator<char>(resource)), std::istreambuf_iterator<char>());
     require(rc.find("FILEVERSION LUARDEX_VERSION_MAJOR,LUARDEX_VERSION_MINOR,LUARDEX_VERSION_PATCH,"
