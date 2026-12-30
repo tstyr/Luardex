@@ -371,7 +371,9 @@ bool App::handleSearchKey(const MSG& msg) {
     if(key!=VK_UP&&key!=VK_DOWN&&key!=VK_RETURN)return false;
     const bool changed=windowText(find)!=latestSearch;
     flushSearch();
-    if(!searchVisible()||!toolList)return false;
+    // Without its list a search shows no results, and the tiles behind it are not what was typed: Enter must not
+    // open the first of them. The next change of the text tries the list again.
+    if(!searchVisible()||!toolList)return !windowText(find).empty();
     if(key==VK_RETURN){
         if(!(msg.lParam&(1LL<<30)))openResult();
         return true;
