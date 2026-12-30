@@ -210,7 +210,7 @@ SpectrumLevels AudioSpectrum::levels() const {
 
 void AudioSpectrum::State::read() {
     if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return;
-    {
+    try{
         ComPtr<IMMDeviceEnumerator> devices;
         Capture capture;
         ULONGLONG nextDeviceCheck{};
@@ -258,6 +258,11 @@ void AudioSpectrum::State::read() {
             }else smoothed={};
             WaitForSingleObject(wake,sampleInterval);
         }
+    }catch(...){ // Leaving the thread it would end the program. The bars and the wave rest instead.
+        log(L"Audio spectrum ended by an exception");
+        levels=0;
+        std::lock_guard guard(mutex);
+        wave={};
     }
     CoUninitialize();
 }

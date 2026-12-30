@@ -186,6 +186,18 @@ struct Wifi::State {
     std::shared_ptr<const WifiSnapshot> shown=std::make_shared<WifiSnapshot>();
     HANDLE wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);
     ~State(){if(wake)CloseHandle(wake);}
+    // For a worker that cannot go on: without it the page would say for ever that it is loading.
+    void fail(DWORD error) {
+        std::lock_guard lock(mutex);
+        if(closed)return;
+        auto none=std::make_shared<WifiSnapshot>();
+        none->state=WifiState::failed;none->error=error;
+        shown=std::move(none);
+        closed=true;
+        orders.clear();
+        events.clear();
+        if(owner)PostMessageW(owner,message,0,0);
+    }
 };
 
 namespace {
@@ -415,7 +427,10 @@ void Wifi::open(HWND owner,UINT message,Maker maker,WifiSearch search) {
     });
     try{workers_.emplace_back([state,maker=std::move(maker),search]{
         try{Worker(state,maker,search).run();}
-        catch(const std::exception&){log(L"Wi-Fi worker ended by an exception");}
+        catch(...){
+            log(L"Wi-Fi worker ended by an exception");
+            state->fail(ERROR_UNHANDLED_EXCEPTION);
+        }
     });}catch(const std::system_error&){log(L"Wi-Fi worker could not start");return;}
     state_=std::move(state);
 }
