@@ -106,7 +106,7 @@ inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=471,wea
 // New pages go at the end: the others are referred to by number.
 // The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
 inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
+inline constexpr int weatherPage=8, aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
 inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
 using ui::Glyph;
 using Palette=ui::Theme;
@@ -513,7 +513,7 @@ private:
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
     // app/panels/plugin_widget_edit.cpp.
     HWND widgetToolbar{};                  // Set while arranging.
-    HWND widgetPanel{};                    // The looks and sizes of the selected widget. app/panels/widget_panel.cpp.
+    HWND widgetPanel{};                    // The looks and the numbers of the selected widget. app/panels/widget_panel.cpp.
     // The places being tried out. The settings keep the old ones until they are confirmed.
     struct WidgetDraft : PluginWidgetPlacement {
         bool automatic{};                  // Of a built-in one, as these.
@@ -549,7 +549,21 @@ private:
     void endWidgetDrags();
     WidgetPlaces widgetPlaces() const;     // Of the draft.
     void placeWidgetDrafts();              // All of them, after more than one changed.
-    void changeWidgetDraft(const std::function<void(WidgetDraft&)>& change); // Of the selected one, as one step.
+    void changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,const std::wstring& run={}); // Of the selected one, as one step.
+    int widgetPanelPage{};                 // The tab of the panel that was used last.
+    bool widgetHasSettings();
+    void openWidgetSettings();
+    RECT widgetFieldFace(int which);
+    void commitWidgetField(int which,int by);
+    void commitWidgetFields();             // Whatever was typed and not taken yet.
+    void putWidget(DeskWidget& widget,const std::wstring& monitor,POINT to,WidgetAxes axes,const std::wstring& run={});
+    void alignWidget(int edge);
+    void moveWidgetToNextDisplay();
+    // Where a widget can go, by the path its place is saved with: the display of the bar first, which has none.
+    std::vector<std::pair<std::wstring,std::wstring>> widgetScreens; // And their names, while the panel is open.
+    std::wstring widgetHome;               // The path of the first, which a place may have been saved with, too.
+    void readWidgetScreens();
+    size_t widgetScreenOf(const WidgetDraft& draft) const;
     void selectWidget(size_t which);
     DeskWidget* selectedWidget() { return widgetSelected<deskWidgets.size()?deskWidgets[widgetSelected].get():nullptr; }
     void toggleWidgetPanel();

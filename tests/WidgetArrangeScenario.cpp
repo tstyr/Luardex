@@ -308,6 +308,26 @@ void checkHistory() {
 }
 
 // An arrow moves or sizes along its own axis: the other one keeps its value, even off the grid or near a mark.
+void checkEdges() {
+    using dx::WidgetEdge;
+    const SIZE size{200, 100};
+    const POINT at{333, 222};
+    const auto is = [&](WidgetEdge edge, LONG covered, LONG x, LONG y, const char* what) {
+        const POINT got = dx::widgetEdgeSpot(work, size, at, edge, covered);
+        require(got.x == x && got.y == y, std::string("edge ") + what);
+    };
+    is(WidgetEdge::left, 0, 16, 222, "left");
+    is(WidgetEdge::centre, 0, 400, 222, "centre");
+    is(WidgetEdge::right, 0, 784, 222, "right");
+    is(WidgetEdge::top, 0, 333, 16, "top");
+    is(WidgetEdge::top, 40, 333, 56, "top under the bar");
+    is(WidgetEdge::middle, 0, 333, 250, "middle");
+    is(WidgetEdge::middle, 40, 333, 270, "middle of what the bar leaves");
+    is(WidgetEdge::bottom, 40, 333, 484, "bottom");
+    const POINT large = dx::widgetEdgeSpot(work, {1200, 700}, at, WidgetEdge::right);
+    require(large.x == 0 && large.y == 0, "a widget larger than the work area starts at its corner");
+}
+
 void checkHeldAxis() {
     const dx::WidgetAxes across{true, false}, down{false, true};
     const SIZE widget{200, 100};
@@ -414,6 +434,7 @@ void checkDisplayChange() {
 }
 
 int main() {
+    checkEdges();
     checkHeldAxis();
     checkSizeWhileAway();
     checkWithinWorkArea();
