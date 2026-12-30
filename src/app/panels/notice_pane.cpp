@@ -200,7 +200,7 @@ std::wstring App::noticeName(const NoticeCell& cell) const {
     const auto& notice=visibleNotices[cell.members.front()];
     if(cell.kind==NoticeCell::Kind::head)return notice.app+L"、表示を減らす";
     std::wstring name=notice.app;
-    for(const auto& part:{noticeText(notice.title),noticeBody(notice,false),noticeTime(localTime(notice.time),localTime(noticeNow100ns()))})
+    for(const auto& part:{noticeText(notice.title),noticeBody(notice,layoutProfile(activeLayout).privacyShield),noticeTime(localTime(notice.time),localTime(noticeNow100ns()))})
         if(!part.empty())name+=L"、"+part;
     if(cell.kind==NoticeCell::Kind::stack)name+=L"、ほか "+std::to_wstring(cell.members.size()-1)+L" 件、すべて表示";
     else if(!notice.source.empty())name+=L"、アプリを開く";
@@ -651,7 +651,7 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
         y+=p(21);
     }
     if(cell.lines){
-        ui::label(dc,noticeBody(notice,false),{x,y,right,y+cell.lines*pane.line},font,c.quiet,cell.lines>1?DT_WORDBREAK|DT_END_ELLIPSIS:oneLine);
+        ui::label(dc,noticeBody(notice,layoutProfile(activeLayout).privacyShield),{x,y,right,y+cell.lines*pane.line},font,c.quiet,cell.lines>1?DT_WORDBREAK|DT_END_ELLIPSIS:oneLine);
         y+=cell.lines*pane.line;
     }
     if(cell.kind==Kind::stack){

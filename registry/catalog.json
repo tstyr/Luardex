@@ -3,6 +3,57 @@
   "updatedAt": "2026-12-31T00:00:00Z",
   "plugins": [
     {
+      "id": "io.github.luardex.ai-usage-antigravity",
+      "name": "Antigravity の使用量",
+      "author": "Luardex",
+      "summary": "Antigravity の使用率と更新件数をトップバーに表示",
+      "description": "利用者が用意した quota.json の使用率と、.gemini の更新件数（中身は読みません）をトップバーとパネルに表示します。quota.json がないときは「--%」を表示します。通信はしません。",
+      "category": "ai",
+      "tags": ["AI", "Antigravity", "使用量"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/ai-usage-antigravity",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["panel", "native-ui", "settings"],
+      "permissions": [],
+      "contributes": ["topbar", "panel"]
+    },
+    {
+      "id": "io.github.luardex.ai-usage-claude",
+      "name": "Claude の使用量",
+      "author": "Luardex",
+      "summary": "Claude の使用率とトークン内訳をトップバーに表示",
+      "description": "この PC にある使用記録の数値と時刻、または利用者が用意した quota.json から、使用率の目安とトークン内訳を表示します。会話の本文や認証情報は読まず、通信もしません。",
+      "category": "ai",
+      "tags": ["AI", "Claude", "使用量"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/ai-usage-claude",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["panel", "native-ui", "settings"],
+      "permissions": [],
+      "contributes": ["topbar", "panel"]
+    },
+    {
+      "id": "io.github.luardex.ai-usage-codex",
+      "name": "Codex の使用量",
+      "author": "Luardex",
+      "summary": "Codex の使用率とトークン内訳をトップバーに表示",
+      "description": "この PC にある使用記録の数値と時刻、または利用者が用意した quota.json から、使用率とトークン内訳を表示します。会話の本文や認証情報は読まず、通信もしません。",
+      "category": "ai",
+      "tags": ["AI", "Codex", "使用量"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/ai-usage-codex",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["panel", "native-ui", "settings"],
+      "permissions": [],
+      "contributes": ["topbar", "panel"]
+    },
+    {
       "id": "io.github.luardex.calendar",
       "name": "カレンダー",
       "author": "Luardex",
@@ -35,6 +86,23 @@
       "requires": ["widget", "native-ui"],
       "permissions": [],
       "contributes": ["widget"]
+    },
+    {
+      "id": "io.github.luardex.everything-search",
+      "name": "Everything 検索",
+      "author": "Luardex",
+      "summary": "Everything (es.exe) でランチャーから高速検索",
+      "description": "ランチャーの検索語を es.exe に渡して候補を表示します。@everything を先頭に付けるとこのプラグインだけに絞って検索できます。",
+      "category": "search",
+      "tags": ["Everything", "検索", "ファイル"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/everything-search",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["search", "settings"],
+      "permissions": ["launcher:query"],
+      "contributes": ["search"]
     },
     {
       "id": "io.github.luardex.file-search",
@@ -139,6 +207,23 @@
       "contributes": ["topbar", "panel", "widget"]
     },
     {
+      "id": "io.github.luardex.obs-status",
+      "name": "OBS の状態",
+      "author": "Luardex",
+      "summary": "OBS の起動・録画・配信状態を表示",
+      "description": "OBS の起動状態と、指定した状態 JSON ファイルの内容（LIVE・REC・PAUSED・IDLE）をトップバー、パネル、ウィジェットに表示します。",
+      "category": "media",
+      "tags": ["OBS", "配信", "録画"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/obs-status",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["panel", "native-ui", "widget", "settings"],
+      "permissions": [],
+      "contributes": ["topbar", "panel", "widget"]
+    },
+    {
       "id": "io.github.luardex.pc-status",
       "name": "PC の状態",
       "author": "Luardex",
@@ -239,6 +324,23 @@
       "requires": ["widget", "native-ui", "view-grid", "events-weather"],
       "permissions": ["events:weather"],
       "contributes": ["widget"]
+    },
+    {
+      "id": "io.github.luardex.workspace-bridge",
+      "name": "ワークスペース連携",
+      "author": "Luardex",
+      "summary": "GlazeWM・komorebi のワークスペースを表示・切替",
+      "description": "GlazeWM または komorebi のワークスペース一覧をトップバーとパネルに表示し、切り替えられます。パネルや操作時だけ取得します。",
+      "category": "productivity",
+      "tags": ["GlazeWM", "komorebi", "ワークスペース"],
+      "homepage": "https://github.com/tstyr/Luardex/tree/main/samples/plugins/workspace-bridge",
+      "license": "公開ライセンス未定",
+      "repository": "tstyr/Luardex",
+      "status": "source",
+      "version": "1.0.0",
+      "requires": ["panel", "native-ui", "settings"],
+      "permissions": [],
+      "contributes": ["topbar", "panel"]
     }
   ]
 }
