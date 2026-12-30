@@ -1,0 +1,8 @@
+{
+  "manifestVersion": 1, "apiVersion": 0,
+  "id": "io.github.example.snapshot", "name": "Snapshot",
+  "version": "0.1.0", "entry": "Snapshot.exe",
+  "contributes": ["widget"], "requires": ["widget", "native-ui"],
+  "permissions": [],
+  "widgets": [{"id":"status","name":"Status","width":260,"height":112}]
+}

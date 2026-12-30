@@ -1,0 +1,11 @@
+{
+  "clientMessage": "query workspaces",
+  "success": true,
+  "error": null,
+  "data": {
+    "workspaces": [
+      {"name":"1","displayName":"メール","hasFocus":false,"isDisplayed":true},
+      {"name":"2","displayName":"開発","hasFocus":true,"isDisplayed":true}
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "manifestVersion": 1, "apiVersion": 0,
+  "id": "io.github.example.flow-snapshot", "name": "Flow Snapshot",
+  "version": "0.1.0", "entry": "FlowSnapshot.exe",
+  "contributes": ["search", "topbar"], "requires": ["search", "topbar"],
+  "permissions": ["launcher:query"]
+}
