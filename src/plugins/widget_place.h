@@ -42,7 +42,24 @@ inline POINT freeWidgetSpot(SIZE work,SIZE size,const std::vector<RECT>& taken) 
             const RECT box{x,y,x+size.cx,y+size.cy};
             if(clear(box))return {x,y};
         }
-    return {std::max<LONG>(0,work.cx-size.cx-widgetMargin),widgetMargin};
+    // Different sizes can leave a gap between the regular columns or rows. Slide any
+    // fitting box right and then up until it meets a margin: both coordinates then
+    // come from an edge below. Check only those corners, independent of display size.
+    const LONG right=work.cx-size.cx-widgetMargin,bottom=work.cy-size.cy-widgetMargin;
+    if(right>=widgetMargin&&bottom>=widgetMargin){
+        std::vector<LONG> columns{right},rows{widgetMargin};
+        for(const auto& other:taken){
+            const LONG x=other.left-widgetMargin-size.cx,y=other.bottom+widgetMargin;
+            if(x>=widgetMargin&&x<right)columns.push_back(x);
+            if(y>widgetMargin&&y<=bottom)rows.push_back(y);
+        }
+        std::sort(columns.rbegin(),columns.rend());
+        std::sort(rows.begin(),rows.end());
+        for(const auto x:columns)
+            for(const auto y:rows)
+                if(clear({x,y,x+size.cx,y+size.cy}))return {x,y};
+    }
+    return {std::max<LONG>(0,right),std::clamp<LONG>(work.cy-size.cy,0,widgetMargin)};
 }
 // Along one edge of the work area, or in its middle; the other axis stays. covered is what the bar hides at the top.
 enum class WidgetEdge { left,centre,right,top,middle,bottom };
