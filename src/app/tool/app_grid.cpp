@@ -290,7 +290,10 @@ void App::buildSearchField() {
         nameControl(find,L"検索");
     }
     add(clearTip,gridClearId);
-    if(toolType==Tool::apps){add(optionsTip,gridOptionsId);add(listTip,gridModeId);}
+    if(toolType==Tool::apps){
+        add(optionsTip,gridOptionsId);
+        if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId);
+    }
 
     gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
         CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,CW_USEDEFAULT,tool,nullptr,instance(),nullptr);
@@ -316,6 +319,11 @@ void App::buildLauncher() {
     gridViewport=CreateWindowExW(WS_EX_CONTROLPARENT,launcherViewportClass,L"アプリ一覧",
         WS_CHILD|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
     if(gridViewport)toolChildren.push_back(gridViewport);
+    if(launcherScreen()){
+        indexApps();
+        fillResults();
+        return;
+    }
     // Headings come before the tiles in the viewport and stay until the launcher closes.
     for(const int kind:{launcher::sectionPinned,launcher::sectionRecent,launcher::sectionFrequent,launcher::sectionAll}){
         if(!gridViewport)break;
@@ -380,7 +388,7 @@ void App::positionLauncherHeader() {
     const auto placeIn=[&](int id,const RECT& box,bool show=true){
         place(byId(id),box.left,box.top,width(box),height(box),show);
     };
-    placeIn(gridBackId,chrome.back,!gridFolders.empty());
+    if(!launcherScreen())placeIn(gridBackId,chrome.back,!gridFolders.empty());
     TEXTMETRICW text{};
     if(const auto dc=GetDC(find)){
         const auto old=SelectObject(dc,launcherFont(editFont));
@@ -405,19 +413,22 @@ void App::positionLauncherHeader() {
     }
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
     placeIn(gridOptionsId,chrome.options,plain);
+    if(launcherScreen()){
+        placeScreenHeader();
+        return;
+    }
     placeIn(gridModeId,chrome.mode,!searchVisible());
     placeIn(setting+98,chrome.mode);
     const auto mode=cfg.launcherList?gridTip:listTip;
-    if(windowText(byId(gridModeId))!=mode){
-        SetDlgItemTextW(tool,gridModeId,mode);
+    if(const auto button=byId(gridModeId);button&&windowText(button)!=mode){
+        SetWindowTextW(button,mode);
         if(gridTooltip){
             TTTOOLINFOW tip{sizeof(tip)};
-            tip.uFlags=TTF_IDISHWND;tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(byId(gridModeId));
+            tip.uFlags=TTF_IDISHWND;tip.hwnd=tool;tip.uId=reinterpret_cast<UINT_PTR>(button);
             tip.lpszText=const_cast<wchar_t*>(mode);
             SendMessageW(gridTooltip,TTM_UPDATETIPTEXTW,0,reinterpret_cast<LPARAM>(&tip));
         }
     }
-    if(launcherScreen())placeScreenHeader();
 }
 
 void App::positionGrid() {

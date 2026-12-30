@@ -144,7 +144,7 @@ void App::requestFiles(const std::wstring& input) {
 void App::buildSearchList() {
     toolList=child(tool,L"LISTBOX",L"検索結果",setting+91,0,0,1,1,
         WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS,false);
-    if(!toolList)return;
+    if(!toolList){log(L"Could not create the launcher search results list");return;}
     searchHover=-1;
     SetWindowSubclass(toolList,scrollSkin,0,0);
     SetWindowSubclass(toolList,searchListSkin,1,reinterpret_cast<DWORD_PTR>(this));
@@ -384,9 +384,11 @@ void App::beginAppSearch() {
 }
 
 void App::endAppSearch() {
-    if(GetFocus()==toolList)SetFocus(find);
-    ShowWindow(toolList,SW_HIDE);
-    SendMessageW(toolList,LB_RESETCONTENT,0,0);
+    if(toolList){
+        if(GetFocus()==toolList)SetFocus(find);
+        ShowWindow(toolList,SW_HIDE);
+        SendMessageW(toolList,LB_RESETCONTENT,0,0);
+    }
     appSearch=false;
     searchReveal.reset();searchRevealAmount=1.;
     endSearchSources();
@@ -410,7 +412,7 @@ void App::endAppSearch() {
 
 void App::fillResults() {
     // A closing window keeps the rows it shows. An input method owns the text until its composition ends.
-    if(!toolList||!find||toolClosing||composingLauncherText(find))return;
+    if(!find||toolClosing||composingLauncherText(find))return;
     const auto query=windowText(find);
     if(toolType==Tool::apps&&query.empty()){
         // The pages return with a short fade. A folder that the search found opens instead, and has prepared
@@ -421,6 +423,9 @@ void App::fillResults() {
         if(back)enterScreenContent(1,1,std::nullopt,ui::motion::change);
         return;
     }
+    // The full-screen launcher only needs its results list once a search starts.
+    if(launcherScreen()&&!toolList)buildSearchList();
+    if(!toolList)return;
     if(toolType==Tool::apps&&!appSearch)beginAppSearch();
     const bool global=globalSearch();
     const auto contains=[&](const AppItem& item){return matchesSearch(item.name,query);};

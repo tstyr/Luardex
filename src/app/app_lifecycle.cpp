@@ -362,14 +362,14 @@ void App::focusGridItem(size_t at) {
 }
 
 bool App::handleSearchKey(const MSG& msg) {
-    if(!toolList||toolClosing||composingLauncherText(find))return false;
+    if(!find||toolClosing||composingLauncherText(find))return false;
     const auto key=msg.wParam;
     if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){SetFocus(find);return true;}
     if(msg.hwnd!=find&&msg.hwnd!=toolList)return false;
     if(key!=VK_UP&&key!=VK_DOWN&&key!=VK_RETURN)return false;
     const bool changed=windowText(find)!=latestSearch;
     flushSearch();
-    if(!searchVisible())return false;
+    if(!searchVisible()||!toolList)return false;
     if(key==VK_RETURN){
         if(!(msg.lParam&(1LL<<30)))openResult();
         return true;
