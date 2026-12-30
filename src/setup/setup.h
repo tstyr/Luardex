@@ -76,7 +76,8 @@ std::optional<Choices> acceptRepair(const RepairOffer& shown, const RepairOffer&
 // self is copied into the directory, to repair and uninstall with later.
 Report install(const Places& places, const std::filesystem::path& root, const Payload& payload, const Choices& choices,
     update::Platform& platform, const std::filesystem::path& self, const update::Fault& fault = {});
-// Removes programs, menu entries and the registry entries. Settings and plugins stay unless deleteData.
+// Removes programs, menu entries and the registry entries. Settings and plugins stay unless deleteData. After a
+// failure it can be run again, with the same choice or without deleting the data.
 // self is left in place when it is the copy in the directory: the caller moves it away.
 Report uninstall(const Places& places, const std::filesystem::path& root, bool deleteData, update::Platform& platform,
     const std::filesystem::path& self);
