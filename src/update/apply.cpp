@@ -116,6 +116,35 @@ bool copySettings(const fs::path& from, const fs::path& to, const Settings& file
     }
     return true;
 }
+// Settings that were not there when the copy was taken: the version being undone wrote them, and the one that
+// returns would read them. Renamed rather than deleted, as they are nowhere else.
+bool setAside(const fs::path& data, const fs::path& file, const std::wstring& version) {
+    if (!fileExists(data / file)) return true;
+    if (!noReparsePoints(data, data / file)) return false;
+    auto name = data / file;
+    name += L".undone-" + version;
+    for (int number = 2; number < 100; ++number) {
+        if (MoveFileExW((data / file).c_str(), name.c_str(), MOVEFILE_WRITE_THROUGH)) return true;
+        const auto error = GetLastError();
+        if (error != ERROR_ALREADY_EXISTS && error != ERROR_FILE_EXISTS) return false;
+        name = data / file;
+        name += L".undone-" + version + L"-" + std::to_wstring(number);
+    }
+    return false;
+}
+bool setAsideAdded(const fs::path& data, const Settings& before, const std::wstring& version) {
+    const auto live = settingsIn(data);
+    if (!live) return false;
+    for (const auto& file : *live) {
+        if (std::find(before.begin(), before.end(), file) != before.end()) continue;
+        if (!setAside(data, file, version)) return false;
+        // That of a plugin is read when the file is not there. The copies do not list it.
+        auto spare = file;
+        spare += L".bak";
+        if (file.has_parent_path() && !setAside(data, spare, version)) return false;
+    }
+    return true;
+}
 bool takeSnapshot(const Environment& environment, const std::wstring& name) {
     return snapshotSettings(environment.layout, environment.data, name);
 }
@@ -126,7 +155,11 @@ fs::path restoreFolder(const Layout& layout, const Transaction& transaction) {
 bool restoreSnapshot(const Environment& environment, const Transaction& transaction) {
     const auto folder = restoreFolder(environment.layout, transaction);
     const auto files = verifySnapshot(environment.layout, folder, transaction.indexed);
-    return files && copySettings(folder, environment.data, *files);
+    if (!files || !copySettings(folder, environment.data, *files)) return false;
+    // Without the inventory of a newer copy, a file missing from it may just as well have been lost there.
+    std::error_code error;
+    const bool complete = transaction.indexed || fs::exists(folder / inventory, error);
+    return !error && (!complete || setAsideAdded(environment.data, *files, transaction.to));
 }
 double settingsSchema(const fs::path& file) {
     const auto bytes = readSmallFile(file, 4 * 1024 * 1024);

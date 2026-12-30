@@ -602,9 +602,60 @@ void incompleteSnapshots() {
         }
         world.recover();
         CHECK(!interrupted(layout) && world.current() == L"0.2.0");
-        if (kind == "empty") CHECK(world.settings() == "live");
-        else CHECK(world.settings().find("original") != std::string::npos && read(world.data / plugin) == "{\"value\":1}");
+        if (kind == "empty") {
+            // There were none before the rollback, so those of the version that is undone are set aside.
+            CHECK(!fs::exists(world.data / L"settings.json") && !fs::exists(world.data / plugin));
+            CHECK(read(world.data / L"settings.json.undone-0.1.0") == "live");
+            CHECK(read(world.data / L"plugin-settings" / L"sample.plugin.json.undone-0.1.0") == "live-plugin");
+        } else CHECK(world.settings().find("original") != std::string::npos && read(world.data / plugin) == "{\"value\":1}");
     }
+}
+
+// Settings that only the version being undone has written must not be read by the one that returns.
+void settingsAddedByTrial() {
+    World world("trial-settings");
+    const auto plugins = world.data / L"plugin-settings", approvals = world.data / L"plugin-approvals";
+    write(plugins / L"notes.txt", "mine");
+    write(plugins / L"sample.plugin.json.bak", "older");
+    const auto trial = [&] {
+        write(world.data / L"settings.json", "{\"schemaVersion\":2,\"mark\":\"migrated\"}");
+        write(world.data / L"settings.json.bak", "trial spare");
+        write(plugins / L"new.plugin.json", "trial plugin");
+        write(plugins / L"new.plugin.json.bak", "trial plugin spare");
+        write(approvals / L"new.plugin.json", "trial approval");
+    };
+    const auto undone = [&](const wchar_t* suffix) {
+        const auto aside = [&](const path& file) { return read(path(file.wstring() + L".undone-" + suffix)); };
+        CHECK(world.settings().find("original") != std::string::npos && world.userDataKept());
+        CHECK(!fs::exists(world.data / L"settings.json.bak") && !fs::exists(plugins / L"new.plugin.json") &&
+            !fs::exists(plugins / L"new.plugin.json.bak") && !fs::exists(approvals / L"new.plugin.json"));
+        CHECK(aside(world.data / L"settings.json.bak") == "trial spare" &&
+            aside(plugins / L"new.plugin.json") == "trial plugin" &&
+            aside(plugins / L"new.plugin.json.bak") == "trial plugin spare" &&
+            aside(approvals / L"new.plugin.json") == "trial approval");
+        CHECK(read(plugins / L"notes.txt") == "mine" && read(plugins / L"sample.plugin.json.bak") == "older");
+    };
+    world.publishRelease(L"0.2.0", "crash");
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+    CHECK(world.apply([&](const char* point) { if (std::string_view(point) == "switched") trial(); }).state == State::failed);
+    CHECK(!interrupted(Layout{world.root}) && world.current() == L"0.1.0");
+    undone(L"0.2.0");
+
+    // The same version again, and one of its files is held: the update stays open until it can be set aside.
+    CHECK(world.check().installable);
+    CHECK(world.download().state == State::ready);
+    Held held;
+    CHECK(world.apply([&](const char* point) {
+        if (std::string_view(point) == "switched") trial();
+        if (std::string_view(point) == "rollback") held.take(plugins / L"new.plugin.json");
+    }).state == State::failed);
+    CHECK(interrupted(Layout{world.root}) && settingsRestorePending(Layout{world.root}));
+    held.release();
+    world.recover();
+    CHECK(!interrupted(Layout{world.root}) && world.current() == L"0.1.0");
+    undone(L"0.2.0-2");
+    undone(L"0.2.0"); // Those of the first attempt are still there.
 }
 
 // The application checks at every start, also when an update is waiting to be applied.
@@ -888,6 +939,7 @@ int wmain(int argc, wchar_t** argv) {
     refusedApplies();
     hostileFiles();
     incompleteSnapshots();
+    settingsAddedByTrial();
     startingFromTheRoot();
     std::printf("%d failure(s)\n", test::failures);
     return test::failures ? 1 : 0;
