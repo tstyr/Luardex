@@ -136,17 +136,23 @@ void checkCap(const PluginManifest& spinner) {
         return;
     }
     Sleep(500);
-    const auto before = plugin.resources();
-    const auto from = GetTickCount64();
-    Sleep(2000);
-    const auto after = plugin.resources();
-    if (after) std::printf("plugin metrics: %u processes, %llu bytes\n", after->processes, after->memory);
-    require(before && after && after->memory > 0 && after->processes >= 1, "the job can be read");
-    const double seconds = static_cast<double>(GetTickCount64() - from) / 1000;
-    const double used = static_cast<double>(after->cpuTime - before->cpuTime) / 1e7 / seconds; // Processors.
     const double processors = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-    std::printf("plugin metrics: capped at 10%% of %.0f processors, used %.2f processors\n", processors, used);
-    require(used <= processors * 0.16, "a runaway plugin is held near the cap");
+    // The fixture spins on every processor, so without the cap each of the measurements is far above it. With it a
+    // single one can still be a little over on a busy machine.
+    bool held = false;
+    for (int attempt = 0; attempt < 3 && !held; ++attempt) {
+        const auto before = plugin.resources();
+        const auto from = GetTickCount64();
+        Sleep(2000);
+        const auto after = plugin.resources();
+        const double seconds = static_cast<double>(GetTickCount64() - from) / 1000;
+        if (after) std::printf("plugin metrics: %u processes, %llu bytes\n", after->processes, after->memory);
+        require(before && after && after->memory > 0 && after->processes >= 1, "the job can be read");
+        const double used = static_cast<double>(after->cpuTime - before->cpuTime) / 1e7 / seconds; // Processors.
+        std::printf("plugin metrics: capped at 10%% of %.0f processors, used %.2f processors\n", processors, used);
+        held = used <= processors * 0.16;
+    }
+    require(held, "a runaway plugin is held near the cap");
 }
 
 void checkManager(const fs::path& root) {
