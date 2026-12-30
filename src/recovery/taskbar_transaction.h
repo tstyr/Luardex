@@ -37,4 +37,41 @@ bool journalAndHide(const Trays& targets, Write write, Recorded recorded, Health
     }
     return true;
 }
+
+// The auto-hide state that an explicit restore just brought back. Explorer saves it some time later, so one that
+// is replaced before that starts again with the old value, after the record of the right one is gone.
+class RestoredSpace {
+public:
+    static constexpr unsigned long long patience = 8000; // From the restore, and again from each new Explorer.
+    enum class Check { idle, waiting, settled, expired };
+    void remember(unsigned previous, unsigned long long now) {
+        previous_ = previous;
+        until_ = now + patience;
+        due_ = false;
+    }
+    void forget() {
+        previous_.reset();
+        due_ = false;
+    }
+    void explorerRestarted(unsigned long long now) {
+        if (!previous_) return;
+        if (now > until_) { forget(); return; }
+        until_ = now + patience;
+        due_ = true;
+    }
+    // recheck(previous) is false when it could not look or save, as while another restore holds the journal. It is
+    // asked again on the next call. The value stays known after it settled, for an Explorer that is replaced again.
+    template<class Recheck>
+    Check check(unsigned long long now, Recheck recheck) {
+        if (!due_) return Check::idle;
+        if (now > until_) { forget(); return Check::expired; }
+        if (!recheck(*previous_)) return Check::waiting;
+        due_ = false;
+        return Check::settled;
+    }
+private:
+    std::optional<unsigned> previous_;
+    unsigned long long until_{};
+    bool due_{};
+};
 }

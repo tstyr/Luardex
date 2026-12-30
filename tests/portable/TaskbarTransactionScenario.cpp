@@ -32,7 +32,62 @@ struct Desktop {
 };
 }
 
+// An explicit restore, and then an Explorer that comes back with the old auto-hide state.
+void checkRestoredSpace() {
+    using Space = dx::RestoredSpace;
+    using Check = Space::Check;
+    unsigned calls{}, asked{};
+    bool available{true};
+    const auto recheck = [&](unsigned previous) { ++calls; asked = previous; return available; };
+
+    Space space;
+    space.explorerRestarted(100);
+    require(space.check(100, recheck) == Check::idle && !calls, "nothing was restored");
+    space.remember(2, 1000);
+    require(space.check(1500, recheck) == Check::idle && !calls, "Explorer still runs");
+
+    // Another restore holds the journal once.
+    space.explorerRestarted(2000);
+    available = false;
+    require(space.check(2000, recheck) == Check::waiting && calls == 1, "the journal is held");
+    available = true;
+    require(space.check(3000, recheck) == Check::settled && calls == 2 && asked == 2, "asked again with the same value");
+    require(space.check(4000, recheck) == Check::idle && calls == 2, "settled once");
+    // Replaced again before it saved the state.
+    space.explorerRestarted(5000);
+    require(space.check(5000, recheck) == Check::settled && calls == 3, "a second new Explorer");
+
+    // The last moment counts, for the restart as for the attempts after it.
+    Space edge;
+    edge.remember(0, 1000);
+    edge.explorerRestarted(1000 + Space::patience);
+    available = false;
+    const auto last = 1000 + 2 * Space::patience;
+    require(edge.check(last, recheck) == Check::waiting, "the last attempt");
+    require(edge.check(last + 1, recheck) == Check::expired, "attempts end");
+    edge.explorerRestarted(last + 2);
+    require(edge.check(last + 2, recheck) == Check::idle, "expired values are gone");
+    Space late;
+    late.remember(0, 1000);
+    late.explorerRestarted(1001 + Space::patience);
+    available = true;
+    require(late.check(1001 + Space::patience, recheck) == Check::idle, "a late restart");
+
+    // Hiding the taskbar again writes a record of its own.
+    Space hidden;
+    hidden.remember(0, 1000);
+    hidden.explorerRestarted(2000);
+    hidden.forget();
+    require(hidden.check(2000, recheck) == Check::idle, "a new hide");
+    // So does another explicit restore, which begins anew.
+    hidden.remember(0, 1000);
+    hidden.explorerRestarted(2000);
+    hidden.remember(2, 3000);
+    require(hidden.check(3000, recheck) == Check::idle, "a newer restore");
+}
+
 int main() {
+    checkRestoredSpace();
     Desktop normal;
     require(normal.run() && normal.attempts == 3 &&
         normal.journal == "DesktopExtension taskbar 1\n10 4 80\n20 4 80\n30 4 80\n", "journal format or monitors");
