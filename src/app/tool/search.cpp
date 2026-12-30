@@ -468,7 +468,7 @@ void App::fillResults() {
             if(contains(item))found.push_back(item);
             if(query.empty()&&found.size()>=8)break;
         }
-    }
+    }else indexReady=true; // No app is searched for: an empty result is not one that waits for the list of them.
     if(!everywhere)std::erase_if(found,[](const AppItem& item){return item.kind!=AppKind::application;}); // "@app": no folders.
     // A refill for the same text (late apps or files) keeps the row the user moved to, and what was scrolled to.
     const bool refill=typed==latestSearch;
