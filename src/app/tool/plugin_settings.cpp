@@ -140,7 +140,7 @@ void App::pluginsChanged() {
                 log(L"Plugin "+plugin.id+L" is being started again");
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
-        [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
+        [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error&&a.hold==b.hold;});
     // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
     const auto declares=[&](const auto& widget){return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);};
     const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),declares)||
@@ -364,8 +364,8 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(!std::erase(cfg.plugins,target)){
         // Its files are on their way: what is approved now might not be what stays.
         if(target==packageChanging&&packageWorkBusy())return true;
-        if(cfg.plugins.size()>=pluginMaxRunning){
-            MessageBoxW(tool,(L"同時に有効にできるプラグインは "+std::to_wstring(pluginMaxRunning)+L" 個までです。").c_str(),
+        if(cfg.plugins.size()>=pluginMaxStandby){
+            MessageBoxW(tool,(L"有効にできるプラグインは "+std::to_wstring(pluginMaxStandby)+L" 個までです。").c_str(),
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);
             return true;
         }

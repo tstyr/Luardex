@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.ai-usage-claude",
+  "name": "Claude の使用量",
+  "version": "1.0.0",
+  "entry": "LuardexAiUsageClaudePlugin.exe",
+  "contributes": ["topbar", "panel"],
+  "requires": ["panel", "native-ui", "settings"],
+  "permissions": [],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "plan", "label": "プラン（上限は非公式の目安）", "type": "enum", "choices": ["Pro", "Max 5x", "Max 20x", "カスタム"], "default": "Pro"},
+      {"key": "limit-5h", "label": "カスタムの 5 時間の上限（千トークン）", "type": "integer", "default": 0, "minimum": 0, "maximum": 1000000000},
+      {"key": "limit-7d", "label": "7 日の上限（千トークン、0 は割合なし）", "type": "integer", "default": 0, "minimum": 0, "maximum": 1000000000},
+      {"key": "quota-file", "label": "quota.json のフルパス（任意）", "type": "string", "default": "", "maxLength": 128}
+    ]
+  }
+}

@@ -9,6 +9,7 @@
 #include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
+#include "app/tool/action_palette.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
 #include "app/tool/launcher_pages.h"
@@ -941,6 +942,12 @@ private:
     std::vector<PluginSearchRow> pluginSearchRows() const;
     const PluginSearchRow* searchRow(std::wstring_view key) const;
     void refreshPluginSearch();
+    // A command after ">" and the one place a text after "@name " is for (app/tool/action_palette.h). The
+    // providers are those that can be named now: the app's own searches and the running plugins that search.
+    std::vector<PaletteProvider> searchProviders;
+    void readSearchProviders(const std::wstring& typed);
+    PaletteRoute searchRoute(const std::wstring& typed) const;
+    bool runPaletteRow(const AppItem& item); // True for a row of a command or a provider, whatever came of it.
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     IconCache icons;
     DockPictures<DockImages::Image> dockImages;
