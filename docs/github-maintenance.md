@@ -4,13 +4,13 @@
 
 - **Settings → Rules → Rulesets** または **Settings → Branches** で利用できる保護を選び、対象を `main` に限定します。PR 経由、もう一人の開発者の承認1件、force push とブランチ削除の制限を推奨します。
 - 通常の PR は履歴の単位に合わせてマージ方法を選びます。複数の作者・ブランチを統合する PR はマージコミットを使用します。共有中のブランチを整理する前に依存 PR を確認します。
-- Windows のチェック名は **Windows Release** のジョブ `release-x64` です。文書のみの PR ではパス除外によって起動しないため、このジョブは一律の必須チェックに設定せず、コード・ビルド構成の PR で成功をレビュー時に確認します。将来チェックを必須にする場合は、対象外でも結果を返す運用を先に検証します。
+- Windows のチェック名は **Windows Release** のジョブ `release-x64`、`debug-x64`、`sanitize-x64` です。文書のみの PR ではパス除外によって起動しないため、これらのジョブは一律の必須チェックに設定せず、コード・ビルド構成の PR で成功をレビュー時に確認します。将来チェックを必須にする場合は、対象外でも結果を返す運用を先に検証します。
 - Luardex は公開リポジトリです。2026年12月17日時点で `main` に適用されるルールセットは GitHub API から0件でした。双方で保護の設定を決めるまでは、PR の承認と該当する検証結果を確認してからマージします。
 - 緊急修正も小さな PR を使い、使える復旧手順と試験状況を添えてレビューを依頼します。復旧操作自体は [復旧手順](recovery.md) に従います。
 
 ## Actions 利用枠
 
-**Settings → Actions** で有効なワークフローを確認し、利用枠・利用実績・予算はリポジトリ所有者の **Billing & licensing** で確認します。既存の Windows Release は main への push、main 向け PR と手動起動を扱います。文書のみの PR を除外します。PR では同じ PR の古い実行を取り消し、main への push ではコミットごとに最後まで実行します。チェックアウトは固定 SHA、読み取り権限のみで、シークレット、キャッシュ、成果物アップロードを使用しません。
+**Settings → Actions** で有効なワークフローを確認し、利用枠・利用実績・予算はリポジトリ所有者の **Billing & licensing** で確認します。既存の Windows Release は main への push、main 向け PR と手動起動を扱います。文書のみの PR を除外します。PR では同じ PR の古い実行を取り消し、main への push ではコミットごとに最後まで実行します。使用するアクションは固定 SHA、権限は読み取りのみで、シークレットとキャッシュは使用しません。確認用の成果物は 7〜14 日で消えます。
 
 新規ワークフローは利用枠を確認できるまで `workflow_dispatch` を初期設定にします。確認できたら、必要なイベントと対象パスを PR で合意します。手動再実行は **Actions → Windows Release → Run workflow** で対象ブランチを選び、同じ SHA で成功済みなら結果を再利用します。 [ワークフロー](../.github/workflows/windows-release.yml) · [GitHub Actions の課金](https://docs.github.com/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
 
