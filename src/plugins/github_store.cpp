@@ -229,11 +229,11 @@ RegistryPackage fetchAndOpen(const StoreEnvironment& environment,const Package& 
 
 // The list that was built into this program (src/resources/app.rc); empty in one without it, such as a test.
 std::string bundledCatalog() {
-    const auto module=GetModuleHandleW(nullptr);
-    const auto found=FindResourceW(module,MAKEINTRESOURCEW(storeCatalogResource),RT_RCDATA);
-    const auto loaded=found?LoadResource(module,found):nullptr;
+    const auto selfModule=GetModuleHandleW(nullptr);
+    const auto found=FindResourceW(selfModule,MAKEINTRESOURCEW(storeCatalogResource),RT_RCDATA);
+    const auto loaded=found?LoadResource(selfModule,found):nullptr;
     const auto* bytes=loaded?static_cast<const char*>(LockResource(loaded)):nullptr;
-    return bytes?std::string(bytes,SizeofResource(module,found)):std::string{};
+    return bytes?std::string(bytes,SizeofResource(selfModule,found)):std::string{};
 }
 struct Product {
     update::WinHttpTransport catalog{storeCatalogHttp()},api{storeApiHttp()},packages{httpFor(storePackageHosts)};

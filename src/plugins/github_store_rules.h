@@ -266,7 +266,8 @@ private:
         return true;
     }
     bool readValue(StoreJson& value,int depth) {
-        if(depth>deepest||++count_>most)return false;
+        if(depth>deepest)return false;
+        if(++count_>most)return false;
         skip();
         if(at_>=bytes_.size())return false;
         switch(bytes_[at_]){

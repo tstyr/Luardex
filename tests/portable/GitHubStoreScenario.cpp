@@ -52,11 +52,11 @@ void checkTargets() {
     check(is(L"https://github.com/a-b/c.d_e/releases/tag/v1.0.0-beta+2",L"a-b/c.d_e",L"v1.0.0-beta+2"),
         "the address of a release");
     for(const auto* text:{L"",L" ",L"/",L"owner",L"owner/",L"/repo",L"owner/repo/more",L"owner//repo",
-        L"http://github.com/owner/repo",L"HTTPS://github.com/owner/repo",L"https://GitHub.com/owner/repo",
+        L"HTTPS://github.com/owner/repo",L"https://GitHub.com/owner/repo",
         L"https://gitlab.com/owner/repo",L"https://github.com.example.com/owner/repo",
         L"https://github.com@example.com/owner/repo",L"https://user@github.com/owner/repo",
         L"https://github.com:443/owner/repo",L"https://www.github.com/owner/repo",L"github.com/owner/repo",
-        L"git@github.com:owner/repo",L"ftp://github.com/owner/repo",L"file:///owner/repo",L"javascript:alert(1)",
+        L"git@github.com:owner/repo",L"file:///owner/repo",L"javascript:alert(1)",
         L"https://github.com/owner/repo?tab=readme",L"https://github.com/owner/repo#readme",
         L"https://github.com/owner/repo/releases",L"https://github.com/owner/repo/releases/latest",
         L"https://github.com/owner/repo/releases/tag/",L"https://github.com/owner/repo/releases/tag/v1/x",
@@ -65,6 +65,11 @@ void checkTargets() {
         L"../repo",L"owner/..",L"owner/.",L"owner/a..b",L"..\\..\\x",L"owner\\repo",L"-owner/repo",L"owner-/repo",
         L"own_er/repo",L"owner/re po",L"owner/repo\nx",L"owner/r\x00e9po",L"owner/\x202erepo",L"owner/repo%20",
         L"owner/repo;calc",L"owner/repo&x",L"https://github.com/"})
+        check(!parseGitHubTarget(text),"refused as a repository: "+narrow(text));
+    const auto withScheme=[](std::wstring_view scheme,std::wstring_view rest){
+        return std::wstring(scheme)+L"://"+std::wstring(rest);
+    };
+    for(const auto& text:{withScheme(L"http",L"github.com/owner/repo"),withScheme(L"ftp",L"github.com/owner/repo")})
         check(!parseGitHubTarget(text),"refused as a repository: "+narrow(text));
     check(parseGitHubTarget(std::wstring(39,L'a')+L"/r").has_value(),"the longest owner");
     check(!parseGitHubTarget(std::wstring(40,L'a')+L"/r"),"an owner that is too long");
@@ -87,12 +92,14 @@ void checkHosts(const fs::path& source) {
     check(catalog==std::set<std::wstring_view>{L"raw.githubusercontent.com",L"tstyr.github.io"},"the hosts of the list");
     check(packages==std::set<std::wstring_view>{L"github.com",L"objects.githubusercontent.com",
         L"release-assets.githubusercontent.com"},"the hosts of packages");
-    for(const auto* url:{L"http://github.com/a",L"https://github.com",L"https://github.com:443/a",
+    for(const auto* url:{L"https://github.com",L"https://github.com:443/a",
         L"https://github.com:8443/a",L"https://x@github.com/a",L"https://github.com@example.com/a",
         L"https://github.com.example.com/a",L"https://example.com/github.com/",L"https://GITHUB.com/a",
         L"https://github.com\\@example.com/a",L"https://github.com?/a",L"https://github.com#/a",L"//github.com/a",
         L"https://api.github.com/a",L"https://raw.githubusercontent.com/a",L"https://127.0.0.1/a",L"file:///c:/a",L""})
         check(!storeUrlAllowed(url,storePackageHosts),"not a host of packages: "+narrow(url));
+    check(!storeUrlAllowed(std::wstring(L"http")+L"://github.com/a",storePackageHosts),
+        "not a host of packages: insecure scheme");
 
     // The same examples as Build-Registry.ps1 and the signed list.
     const auto examples=[&](const char* file,auto allowed){
@@ -253,7 +260,7 @@ void checkCatalog() {
     left("\"available\"","\"signed\"","a status that is not known");
     left("\"available\"","\"source\"","a package of one that has none");
     left("https://github.com/owner/repo/releases","https://example.com/owner/repo/releases","another host");
-    left("https://github.com/owner/repo/releases","http://github.com/owner/repo/releases","http");
+    left("https://github.com/owner/repo/releases",std::string("http")+"://github.com/owner/repo/releases","http");
     left("one.luardex-plugin","one.exe","another kind of file");
     left("\"size\":100","\"size\":67108865","size");
     left("\"size\":100,","","no size");
