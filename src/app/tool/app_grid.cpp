@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/tool/launcher_initials.h"
+#include "app/tool/launcher_tiles.h"
 #include <ctime>
 
 namespace dx {
@@ -771,23 +772,9 @@ void App::showGridOffset(int offset) {
         gridBindingsDirty=false;
         queueGridImages();
     }
-    auto batch=BeginDeferWindowPos(static_cast<int>(gridButtons.size()));
-    for(size_t slot=0;slot<gridButtons.size();++slot){
-        const auto tile=gridButtons[slot];
-        const bool show=slot<visible;
-        const bool shown=(GetWindowLongPtrW(tile,GWL_STYLE)&WS_VISIBLE)!=0;
-        if(!show&&!shown)continue;
-        const auto bounds=gridLayout.bounds(gridFirst+slot,gridOffset);
-        RECT placed{};
-        if(show&&shown&&GetWindowRect(tile,&placed)){
-            MapWindowPoints(nullptr,gridViewport,reinterpret_cast<POINT*>(&placed),2);
-            if(EqualRect(&placed,&bounds))continue;
-        }
-        const UINT flags=SWP_NOACTIVATE|SWP_NOZORDER|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW);
-        if(batch)batch=DeferWindowPos(batch,tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
-        else SetWindowPos(tile,nullptr,bounds.left,bounds.top,width(bounds),height(bounds),flags);
-    }
-    if(batch)EndDeferWindowPos(batch);
+    if(!launcher::positionTiles(gridButtons,visible,gridViewport,
+        [&](size_t slot){return gridLayout.bounds(gridFirst+slot,gridOffset);}))
+        log(L"Launcher tile placement failed");
     placeGridHeadings();
     // Where the picture was not moved as a whole, the letters still stand at their old places.
     if(!gridSections.empty()&&priorOffset!=gridOffset&&(!moved||std::abs(moved)>=gridLayout.height))

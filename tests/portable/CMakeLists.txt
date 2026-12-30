@@ -32,6 +32,8 @@ scenario(debug-frame-probe ../FrameProbeScenario.cpp)
 scenario(debug-konami ../KonamiScenario.cpp)
 scenario(notice-timing ../NoticeTimingScenario.cpp)
 scenario(tray-registry ../TrayRegistryScenario.cpp)
+scenario(launcher-tiles LauncherTilesScenario.cpp)
+target_include_directories(launcher-tiles BEFORE PRIVATE tiles)
 scenario(capsule-motion ../CapsuleMotionScenario.cpp
   "${src}/graphics/capsule_motion.cpp" "${src}/graphics/capsule_trace.cpp")
 scenario(panel-motion ../PanelMotionScenario.cpp "${src}/graphics/panel_motion.cpp")
