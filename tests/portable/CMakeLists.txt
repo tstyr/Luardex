@@ -45,6 +45,7 @@ scenario(settings-layout ../SettingsLayoutScenario.cpp "${src}/app/tool/settings
 # The corresponding integration tests also need WinRT or a plugin process.
 scenario(taskbar-transaction TaskbarTransactionScenario.cpp)
 scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}/update/package_path.cpp")
+scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 
