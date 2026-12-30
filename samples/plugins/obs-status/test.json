@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"OBS\" opens obs"},
+    {"do": "settings", "values": {"status-file": "C:\\no-such-folder\\status.json"}},
+    {"do": "panel", "id": "obs", "contains": "OBS Studio"},
+    {"do": "close-panel", "id": "obs"},
+    {"do": "widget", "id": "obs", "contains": "OBS Studio"},
+    {"do": "hide-widget", "id": "obs"}
+  ]
+}

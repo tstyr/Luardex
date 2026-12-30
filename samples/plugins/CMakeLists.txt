@@ -49,6 +49,9 @@ luardex_sample(notes LuardexNotesPlugin)
 luardex_sample(todo LuardexTodoPlugin)
 luardex_sample(github LuardexGitHubPlugin winhttp)
 luardex_sample(stopwatch LuardexStopwatchPlugin)
+luardex_sample(workspace-bridge LuardexWorkspaceBridgePlugin)
+luardex_sample(everything-search LuardexEverythingSearchPlugin)
+luardex_sample(obs-status LuardexObsStatusPlugin)
 
 # A quick action through the SDK and the host, with the plugin asking for a redraw while it answers.
 if(BUILD_TESTING AND TARGET LuardexPluginTool)

@@ -50,6 +50,7 @@ scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}
 scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
+scenario(bridge-plugins BridgePluginsScenario.cpp)
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
