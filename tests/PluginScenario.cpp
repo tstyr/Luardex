@@ -2703,6 +2703,27 @@ void checkState(const fs::path& program,const fs::path& root) {
     manager.setTheme({true,false,RGB(1,2,3)});
     manager.setEnabled({L"test.state.minimal"});
     require(eventually([&]{return refused(L"test.state.minimal");}),"a plugin without a recorded approval is not started");
+    {
+        PluginStatus unapprovedStatus;
+        for(const auto& each:manager.status())if(each.id==L"test.state.minimal")unapprovedStatus=each;
+        const auto msg=widgetStopMessage(false,unapprovedStatus.code,unapprovedStatus.hold,false,false,
+            unapprovedStatus.error);
+        const auto across=[](std::wstring_view text,int japanese,int other){
+            int width=0;
+            for(const wchar_t c:text)width+=c>=0x2000?japanese:other;
+            return width;
+        };
+        for(const auto& [w,h]:{std::pair{120,80},std::pair{240,80}}){
+            const int width=widgetPartsRoom(w,h).width;
+            const int height=std::max(0,widgetPartsRoom(w,h).height-24);
+            const auto notice=widgetNotice(L"Minimal",msg,width,height,
+                [&](std::wstring_view text){return across(text,12,7);},
+                [&](std::wstring_view text){return 21*((across(text,14,8)+width-1)/std::max(1,width));});
+            require(notice.title.find(L"再承認が必要")!=std::wstring::npos&&
+                notice.body.find(L"オフ")!=std::wstring::npos&&notice.body.find(L"オン")!=std::wstring::npos,
+                "unapproved plugin re-approval notice fits on low heights");
+        }
+    }
     manager.setEnabled({});
     require(approve(*minimal.manifest),"minimal approved");
     manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
@@ -2814,6 +2835,129 @@ void checkSearchCallbacks() {
     }
 }
 
+void checkCrossVersionCompat(const fs::path& testPlugin, const fs::path& frozenFolder, const fs::path& folder) {
+    const auto alpha8Host = PluginHostInfo{L"0.1.0.8", {L"topbar", L"theme", L"settings", L"panel", L"native-ui",
+        L"widget", L"search", L"media-events", L"window-events", L"quick-actions", L"power-events", L"display-events",
+        L"network-events", L"app-events"}};
+    const auto currentHost = luardexPluginHost();
+
+    // Direction 1: current SDK plugin adapting to pre-negotiation, alpha.8, and pre-#466 hosts over wire.
+    const auto runSdkAgainstHost = [&](const std::string& lines, bool expectGrid, bool expectRowHeight,
+                                       const std::wstring& expectText, const char* what) {
+        bool hasGrid = false, hasRowHeight = false, hasSliderValue = false, hasStyle = false;
+        luardex::Plugin plugin;
+        plugin.connected = [&](const luardex::Host& host) {
+            hasGrid = host.has(L"view-grid");
+            hasRowHeight = host.has(L"view-row-height");
+            hasSliderValue = host.has(L"view-slider-value");
+            hasStyle = host.has(L"widget-style");
+        };
+        plugin.widget = [&](std::wstring_view, const JsonObject&) {
+            luardex::View view;
+            const auto room = luardex::widgetSize().value_or(luardex::Size{212, 92});
+            const auto style = luardex::widgetStyle();
+            view.text(std::to_wstring(room.width) + L"x" + std::to_wstring(room.height) +
+                (style.empty() ? L"" : L":" + style));
+            view.slider(L"s", L"L", 1, 0, 10, 1, false, !hasSliderValue);
+            if (hasGrid) view.grid(2, {{L"1"}, {L"2"}}, hasRowHeight ? 36 : 0);
+            return view;
+        };
+        std::stringstream input(lines), output;
+        const auto tied = std::cin.tie();
+        auto* originalInput = std::cin.rdbuf(input.rdbuf());
+        auto* originalOutput = std::cout.rdbuf(output.rdbuf());
+        const int exit = luardex::run(plugin);
+        std::cin.rdbuf(originalInput);
+        std::cout.rdbuf(originalOutput);
+        std::cin.tie(tied);
+        require(exit == 0, std::string("compat wire run: ") + what);
+        std::vector<std::string> answers;
+        for (std::string line; std::getline(output, line);) answers.push_back(line);
+        require(answers.size() == 2, std::string("compat wire reply count: ") + what);
+        const auto rendered = parsePluginMessage(answers[1]);
+        require(rendered && rendered->kind == PluginMessage::Kind::response, std::string("compat wire reply: ") + what);
+        std::wstring error;
+        const auto view = parsePluginView(rendered->body, error);
+        require(view.has_value(), std::string("compat wire view: ") + what + ": " + winrt::to_string(error));
+        require(view->children[0].text == expectText, std::string("compat wire text: ") + what);
+        require(view->children[1].type == ViewType::slider && view->children[1].valueShown,
+            std::string("compat wire slider showValue: ") + what);
+        require((view->children.size() == 3) == expectGrid, std::string("compat wire grid presence: ") + what);
+        if (expectGrid)
+            require(view->children[2].type == ViewType::grid &&
+                (view->children[2].value > 0) == expectRowHeight, std::string("compat wire rowHeight: ") + what);
+    };
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat"}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board"}})" "\n",
+        false, false, L"212x92", "pre-negotiation host");
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat","hostVersion":"0.1.0.8","features":["topbar","theme","settings","panel","native-ui","widget","search","media-events","window-events","quick-actions","power-events","display-events","network-events","app-events"]}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board"}})" "\n",
+        false, false, L"212x92", "alpha.8 host");
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat","hostVersion":"0.1.0.8","features":["topbar","theme","settings","panel","native-ui","widget","search","media-events","window-events","quick-actions","power-events","display-events","network-events","app-events","view-image","view-field","view-grid","view-chart","widget-size","events-weather","data-folder"]}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board","size":{"width":452,"height":452}}})" "\n",
+        true, false, L"452x452", "pre-#466 host");
+
+    const auto makePlugin = [&](const fs::path& program, const std::string& name, const std::string& mode,
+                                const std::string& id, const std::string& extra,
+                                const std::string& contributes = "[\"topbar\",\"panel\",\"widget\"]") {
+        const auto target = folder / name;
+        fs::create_directories(target);
+        fs::copy_file(program, target / "plugin.exe", fs::copy_options::overwrite_existing);
+        if (!mode.empty()) write(target / "mode.txt", mode);
+        auto text = manifest(id, "plugin.exe", extra);
+        text.replace(text.find("[\"topbar\"]"), 10, contributes);
+        write(target / "plugin.json", text);
+        const auto loaded = loadPluginManifest(target);
+        require(loaded.manifest.has_value(), "compat manifest: " + name);
+        return *loaded.manifest;
+    };
+
+    // Direction 1: subprocess PluginProcess with sizes & styles under alpha.8 (no widget-size / widget-style).
+    const auto styled = makePlugin(testPlugin, "styled-parts", "parts", "test.compat.parts",
+        R"(,"widgets":[{"id":"board","name":"Board",)"
+        R"("sizes":[{"name":"Small","width":160,"height":80},{"name":"Large","width":480,"height":480}],)"
+        R"("styles":[{"id":"plain","name":"Plain"},{"id":"bold","name":"Bold"}]}])");
+    {
+        PluginProcess process(styled, quick(), {}, alpha8Host);
+        require(process.start(), "compat styled start");
+        const auto view = process.renderWidget(L"board", {}, widgetPartsRoom(480, 480), L"bold");
+        require(view && view->children.at(1).text == L"no size", "compat styled room/style negotiation");
+    }
+
+    // Direction 2: legacy manifests without "widgets" checked without spawning extra processes.
+    {
+        std::string topbarAndWidget = manifest("test.compat.frozenw", "plugin.exe");
+        topbarAndWidget.replace(topbarAndWidget.find("[\"topbar\"]"), 10, "[\"topbar\",\"widget\"]");
+        const auto both = parsePluginManifest(topbarAndWidget, frozenFolder);
+        require(both.manifest && pluginRunnable(*both.manifest, currentHost),
+            "sdk-v0 legacy topbar+widget manifest still runnable");
+        std::string widgetOnly = manifest("test.compat.frozeno", "plugin.exe");
+        widgetOnly.replace(widgetOnly.find("[\"topbar\"]"), 10, "[\"widget\"]");
+        const auto only = parsePluginManifest(widgetOnly, frozenFolder);
+        require(only.manifest && !pluginRunnable(*only.manifest, currentHost),
+            "sdk-v0 legacy widget-only manifest without widgets array is not runnable");
+    }
+
+    // Direction 2: legacy minimal widget plugin (no sizes, styles, requires, minHostVersion) on current host.
+    const auto legacyManifest = makePlugin(testPlugin, "legacy-counter", "widgets", "test.compat.legacy",
+        R"(,"widgets":[{"id":"counter","name":"Counter"}])", "[\"widget\"]");
+    {
+        PluginProcess process(legacyManifest, quick(), {}, currentHost);
+        require(process.start() && process.sendWidgetState(L"counter", true), "legacy widget start");
+        for (const auto& [w, h] : {std::pair{120, 48}, std::pair{240, 120}, std::pair{280, 240}, std::pair{480, 480}}) {
+            const auto view = process.renderWidget(L"counter", {}, widgetPartsRoom(w, h), L"simple");
+            require(view && view->children.size() >= 4 && view->children[3].type == ViewType::slider &&
+                view->children[3].valueShown, "legacy widget render on current host");
+        }
+        require(process.sendWidgetInput(L"counter", {L"add"}), "legacy widget input");
+        const auto updated = process.renderWidget(L"counter", {}, widgetPartsRoom(240, 120));
+        require(updated && updated->children.at(1).text == L"1", "legacy widget count updated");
+    }
+}
+
 void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const fs::path& hello,
     const fs::path& appResource, const fs::path& fixtures, const fs::path& folder) {
     checkSearchCallbacks();
@@ -2885,13 +3029,15 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
             "a plugin whose requirements are not met is not started");
     }
     {
-        PluginProcess process(make(frozen, "frozen", "", ""), quick());
+        PluginProcess process(make(frozen, "frozen", "", ""), quick(), {}, luardexPluginHost(), folder / "frozen-data");
         require(process.start() && process.sdkVersion().empty(), "a plugin built with the old SDK starts");
         auto items = process.render(L"topbar");
         require(items && (*items)[0].text == L"Frozen" && process.sendAction(L"greet"), "old SDK render and action");
         require(eventually([&] { return process.takeInvalidated(); }), "old SDK invalidate");
         items = process.render(L"topbar");
         require(items && (*items)[0].text == L"Changed" && process.error().empty(), "old SDK render after action");
+        require(!process.renderWidget(L"counter") && process.running() && process.error().empty(),
+            "old SDK ignores undeclared renderWidget");
     }
     {
         PluginProcess process(make(hello, "current", "", ""), quick());
@@ -2952,6 +3098,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 !status[1].pid && status[1].error.find(L"9.0.0") != std::wstring::npos;
         }), "the manager runs what it can and explains what it cannot");
     }
+    checkCrossVersionCompat(testPlugin, folder / "frozen", folder / "cross-compat");
 }
 
 int wmain(int argc, wchar_t** argv) {
