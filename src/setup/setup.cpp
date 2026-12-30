@@ -470,13 +470,22 @@ Report uninstall(const Places& places, const fs::path& given, bool deleteData, P
     for (const auto& path : {layout.versions(), layout.updates()})
         if (!removeTree(path)) return failed(L"使用中のファイルがあります。閉じてから、もう一度アンインストールしてください");
     removeLeftovers(root);
+    const auto blocked = [&](std::initializer_list<const wchar_t*> names) -> const wchar_t* {
+        for (const auto* name : names) {
+            const auto file = root / name;
+            std::error_code code;
+            if (fileExists(file) && !fs::equivalent(file, self, code) && !DeleteFileW(file.c_str())) return name;
+        }
+        return nullptr;
+    };
+    if (const auto* name = blocked({L"install.state", L"Luardex.exe"}))
+        return failed(L"ファイルを削除できません: " + std::wstring(name));
+    // Before what a second run starts from: the entry among the apps, the installer it names and the marker.
+    if (deleteData && !places.data.empty() && !removeTree(places.data))
+        return failed(L"設定の一部を削除できません。使用中のファイルを閉じてから、設定の削除を選んでもう一度アンインストールしてください");
     // The marker goes last: as long as it is there, a removal that failed part way can be run again.
-    for (const auto* name : {L"install.state", L"Luardex.exe", setupName, markerName}) {
-        const auto file = root / name;
-        std::error_code code;
-        if (!fileExists(file) || fs::equivalent(file, self, code)) continue;
-        if (!DeleteFileW(file.c_str())) return failed(L"ファイルを削除できません: " + std::wstring(name));
-    }
+    if (const auto* name = blocked({setupName, markerName}))
+        return failed(L"ファイルを削除できません: " + std::wstring(name));
     for (const auto& folder : {places.programs, places.desktop}) {
         const auto link = linkIn(folder, places);
         // The target is gone by now; the shortcut still names it.
@@ -486,8 +495,6 @@ Report uninstall(const Places& places, const fs::path& given, bool deleteData, P
     if (isRegistered) RegDeleteKeyW(HKEY_CURRENT_USER, uninstallKey(places).c_str());
     RemoveDirectoryW(root.c_str()); // Only when empty.
 
-    if (deleteData && !places.data.empty() && !removeTree(places.data))
-        return failed(L"アンインストールしましたが、設定の一部を削除できません");
     return {Outcome::ok, deleteData ? L"アンインストールし、設定とプラグインを削除しました"
                                     : L"アンインストールしました。設定とプラグインは残しています"};
 }
