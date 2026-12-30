@@ -457,6 +457,11 @@ private:
     std::wstring listedVersion(const std::wstring& id) const;
     void getListedPlugin(const std::wstring& id,const std::wstring& version);
     bool handlePluginGallery(int id);
+    // A repository that the user names: what its latest release has, and one package of it. Both on packageWork.
+    void checkGitHubRelease();
+    void getGitHubAsset(size_t at);
+    void startPluginFetch(const std::wstring& what,std::wstring note,PluginPackageWork::Work work);
+    HWND pluginSearchBox() const; // The box of the store or of the page for a repository; null on the installed page.
     void pluginFilesChanged();
     void refreshPluginPage();
     void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
@@ -1451,7 +1456,12 @@ private:
     COLORREF settingsGround() const;
     COLORREF settingsPanel() const;
     COLORREF settingsInset(COLORREF under,double strength=1) const;
-    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph) const;
+    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph,std::optional<Glyph> sign={}) const;
+    bool settingsSearchBox(HWND edit) const; // Drawn as a search: the one of the window and those of the plugin page.
+    // What is under a control of the page: the card, the large card of the store, or the page itself.
+    COLORREF settingsUnder(HWND control) const;
+    void drawSettingsHero(HDC dc,RECT area) const;
+    void paintSettingsUnder(HDC dc,HWND control,const RECT& client) const;
     void drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const;
     bool drawToolChromeButton(const ButtonPaint& paint);
     // app_accessibility.cpp: what WM_GETOBJECT is answered with.

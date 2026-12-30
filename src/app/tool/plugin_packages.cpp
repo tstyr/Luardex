@@ -7,6 +7,7 @@
 namespace dx {
 namespace {
 constexpr wchar_t idleNote[]=L"パッケージ（.luardex-plugin）";
+constexpr wchar_t directFetch[]=L"release"; // Not an id of a plugin: those have a dot.
 constexpr wchar_t brokenOff[]=L"処理を続けられませんでした。空き容量を確かめて、もう一度実行してください。";
 
 void say(HWND owner,const std::wstring& text,UINT icon) {
@@ -89,12 +90,24 @@ void App::packageWorkAnswered() {
     pluginPageStale=true;
     refreshPluginPage();
 }
+// Something that is asked of a server, one at a time. what: the plugin, or the page, whose row says so.
+void App::startPluginFetch(const std::wstring& what,std::wstring note,PluginPackageWork::Work work) {
+    if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
+    gallery.fetching=what;
+    startPackageWork(std::move(note),std::move(work));
+    if(!packageWork.busy()){ // It could not be started.
+        gallery.fetch.getDone();
+        startGalleryList();
+    }
+    rebuildPluginPage(); // Without the buttons that start another.
+}
 // Fetched and opened on the worker, then asked about like a package that the user picked.
 void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
     const auto profile=dataPath(),folder=pluginFolder();
-    if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
-    gallery.fetching=id;
-    startPackageWork(L"プラグインを取得しています…",[this,id,version,profile,folder](std::stop_token stop)
+    std::wstring from; // owner/repo of the unsigned list.
+    if(gallery.list&&gallery.list->index)
+        for(const auto& plugin:gallery.list->index->plugins)if(plugin.id==id)from=plugin.repository;
+    startPluginFetch(id,L"プラグインを取得しています…",[this,id,version,from,profile,folder](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryPackage(profile,id,version,folder,stop);
         if(!got.package)return [this,id,failure=got.failure,error=got.error]{
@@ -102,18 +115,54 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
             else say(tool,L"取得できませんでした。\n\n"+pluginGalleryFailure(failure,describePluginReason(error)),
                 MB_ICONWARNING);
         };
-        return [this,package=held(std::move(*got.package))]() mutable {
-            // The id alone ties the two: the installed one may not be from the list.
-            const auto before=package->installedVersion.empty()?std::wstring_view{}:std::wstring_view{
-                L"公開の一覧の版に入れ替えます。導入済みのものと作者が同じとは限りません。\n\n"};
+        return [this,from,digest=!got.undigested,package=held(std::move(*got.package))]() mutable {
+            const auto before=pluginPackageOrigin(pluginGalleryTier(),digest,from,!package->installedVersion.empty());
             askForPackage(std::move(package),before);
         };
     });
-    if(!packageWork.busy()){ // It could not be started.
-        gallery.fetch.getDone();
-        startGalleryList();
+}
+// Only the answer about the release: nothing of it is downloaded before the user asks for one of its packages.
+void App::checkGitHubRelease() {
+    if(!gallery.direct||!galleryOffered())return;
+    if(pluginFilterEdit)gallery.repository=windowText(pluginFilterEdit);
+    gallery.checkWaiting=false;
+    const auto target=parseGitHubTarget(gallery.repository);
+    if(!target){
+        gallery.release=GitHubInspection{std::nullopt,RegistryFailure::refused,
+            L"「owner/repo」か「https://github.com/owner/repo」の形で入力してください。"};
+        rebuildPluginPage();
+        return;
     }
-    rebuildPluginPage(); // Without the buttons that start another.
+    if(gallery.fetch.reading()){ // The list first: they use the same folder.
+        gallery.checkWaiting=true;
+        rebuildPluginPage();
+        return;
+    }
+    const auto before=std::exchange(gallery.release,std::nullopt);
+    startPluginFetch(directFetch,L"リリースを確認しています…",[this,target=*target,profile=dataPath()](std::stop_token stop)
+        ->PluginPackageWork::Answer{
+        auto found=pluginGalleryRelease(profile,target,stop);
+        // The page is made again with it by packageWorkAnswered().
+        return [this,found=std::move(found)]() mutable {gallery.release=std::move(found);};
+    });
+    if(!gallery.fetch.getting())gallery.release=before; // Something else is going on, which was said.
+}
+void App::getGitHubAsset(size_t at) {
+    if(!gallery.release||!gallery.release->release||at>=gallery.release->release->packages.size())return;
+    const auto& release=*gallery.release->release;
+    startPluginFetch(directFetch,L"パッケージを取得しています…",[this,asset=release.packages[at],
+        from=release.name()+L" "+release.tag,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
+        ->PluginPackageWork::Answer{
+        auto got=pluginGalleryDirect(profile,asset,folder,stop);
+        if(!got.package)return [this,failure=got.failure,error=got.error]{
+            if(!settingsOpen())log(L"Plugin package of a release not fetched");
+            else say(tool,L"取得できませんでした。\n\n"+pluginDirectFailure(failure,describePluginReason(error)),MB_ICONWARNING);
+        };
+        return [this,from,digest=!got.undigested,package=held(std::move(*got.package))]() mutable {
+            const auto before=pluginPackageOrigin(PluginTrustTier::githubDirect,digest,from,!package->installedVersion.empty());
+            askForPackage(std::move(package),before);
+        };
+    });
 }
 bool App::packageWorkBusy() {
     if(!packageWork.busy())return false;
@@ -137,9 +186,9 @@ void App::refreshPluginPage() {
         return;
     }
     if(!pluginEditId.empty()||settingsChoicePopup.window)return;
-    const auto& applied=gallery.shown?gallery.query:pluginFilter;
+    const auto& applied=gallery.shown?gallery.query:gallery.direct?gallery.repository:pluginFilter;
     const HWND box=pluginFilterEdit;
-    const auto how=pluginPageRefresh(gallery.shown,box!=nullptr,box&&GetFocus()==box,
+    const auto how=pluginPageRefresh(!gallery.installedShown(),box!=nullptr,box&&GetFocus()==box,
         box&&windowText(box)!=applied,box&&composingLauncherText(box));
     if(how==PluginPageRefresh::status)showGalleryNotice(); // Still stale: the tick comes back to it.
     else if(how==PluginPageRefresh::around){
@@ -206,7 +255,7 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
                 // The new one is listed even if it does not match. Words that are not applied stay in the box. A
                 // box that only shows the filter is emptied with it: its text would hold the page back.
                 if(pluginFilterDraft.value_or(pluginFilter)==pluginFilter){
-                    if(settingsOpen()&&page==pluginsPage&&!gallery.shown&&pluginFilterEdit)
+                    if(settingsOpen()&&page==pluginsPage&&gallery.installedShown()&&pluginFilterEdit)
                         SetWindowTextW(pluginFilterEdit,L"");
                     pluginFilterDraft.reset(); // Also what that wrote.
                 }

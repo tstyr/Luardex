@@ -51,6 +51,9 @@ scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 scenario(bridge-plugins BridgePluginsScenario.cpp)
+# Reads the published list, the manifests of the samples and the examples of tests/registry.
+scenario(github-store GitHubStoreScenario.cpp)
+target_compile_definitions(github-store PRIVATE LUARDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")

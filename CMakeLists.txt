@@ -85,7 +85,8 @@ if(LUARDEX_BUILD_PLUGIN_TOOL)
 endif()
 
 # The list of published plugins (docs/plugin-registry.md) and the gallery that shows it.
-set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp)
+set(LUARDEX_PLUGIN_REGISTRY_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/plugin_registry.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/plugins/github_store.cpp)
 target_sources(DesktopExtension PRIVATE ${LUARDEX_PLUGIN_REGISTRY_SOURCES} src/plugins/plugin_gallery.cpp
   src/plugins/plugin_gallery_source.cpp src/app/tool/plugin_gallery_page.cpp)
 
