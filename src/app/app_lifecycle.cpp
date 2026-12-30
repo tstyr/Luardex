@@ -16,6 +16,13 @@ std::wstring App::shellFace() const {
 }
 // The same in both themes: a widget lies on the wallpaper.
 COLORREF App::widgetAccent() const { return paletteFor(true,false).accent; }
+WidgetStyle App::builtInStyle(BuiltInWidget kind,WidgetSize size,WidgetLook look,UINT pixels) const {
+    return {kind,pixels,look,shellFace(),size,look==WidgetLook::accent?widgetAccent():COLORREF{},widgetContrast()};
+}
+std::optional<WidgetContrast> App::widgetContrast() const {
+    if(!contrast)return std::nullopt;
+    return WidgetContrast{GetSysColor(COLOR_WINDOWTEXT),GetSysColor(COLOR_WINDOW),GetSysColor(COLOR_HIGHLIGHT),GetSysColor(COLOR_HIGHLIGHTTEXT)};
+}
 WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& path,int x,int y) const {
     // Without its display it is shown on the primary one; what is saved stays as it is.
     const auto display=widgetDisplay(path,screen.rcWork);
@@ -27,19 +34,24 @@ WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std:
 }
 void App::updateWidgets() {
     if(widgetToolbar){ // Others stand in for them.
+        dropStackCovers();
         for(const auto& widget:deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
         return;
     }
     const bool show=!layoutProfile(activeLayout).hideWidgets;
+    const auto members=stackMembers();
     WidgetItems items;
     for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
         if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
+        if(behindInStack(members,{},placed.id))continue; // Not drawn until it comes to the front. The CPU is still sampled: its line would have a gap.
         WidgetItem item{placed.id,placed.kind,placed.look(),placed.opacity,placed.corner,{},{},placed.sized()};
         if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
         item.content=builtInContent(placed.kind,item.size);
         items.push_back(std::move(item));
     }
-    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent()))log(L"Widget desktop attachment unavailable");
+    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent(),widgetContrast()))log(L"Widget desktop attachment unavailable");
+    stacksShown=members;
+    syncStackCovers(members);
 }
 
 void App::init() {

@@ -16,6 +16,9 @@ struct PluginWidgetPlacement {
     bool visible{true};
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
     std::wstring style{};             // The look that was picked of those it offers; empty is the first.
+    std::wstring stackId{};           // As those of a built-in one (WidgetPlacement).
+    int stackOrder{};
+    bool stackActive{true};
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.

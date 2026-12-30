@@ -507,8 +507,62 @@ private:
         bool hidden{};                         // It cannot be: nothing is asked for.
         HWND coveredBy{};                      // While hidden: the window that is why; null for the desktop as a whole.
         HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.
+        std::wstring stackId;                  // The stack it is in front of, and
+        WidgetStackInfo stack;                 // which of how many it is there.
+        bool over{};                           // The pointer is on it: the marks of the stack are shown.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
+    // Widgets that lie on top of each other (desktop/widget_stack_group.h). Those behind have no window on screen, are not
+    // drawn and their plugins are not asked for them. app/panels/plugin_widgets.cpp.
+    std::vector<std::unique_ptr<DeskWidget>> deskBehind; // Those of plugins. They keep their last view for their return.
+    struct StackMember {
+        std::wstring plugin,widget;            // As in DeskWidget.
+        std::wstring stackId;
+        int stackOrder{};
+        bool stackActive{true};
+        bool operator==(const StackMember&) const=default;
+    };
+    using StackMembers=std::vector<StackMember>;
+    using WidgetKey=std::pair<std::wstring,std::wstring>; // The plugin, if any, and the widget.
+    StackMembers stackMembers() const;         // Every widget that can be shown now, in the draft while arranging.
+    static bool behindInStack(const StackMembers& members,const std::wstring& plugin,const std::wstring& widget);
+    static void restBehind(DeskWidget& widget);
+    static void noteStack(DeskWidget& widget,const StackMembers& members);
+    void keepStackMembers(const StackMembers& before,const StackMembers& after); // In the settings, or the draft.
+    void tidyStacks();                         // Of the settings: one that is left alone in a stack leaves it.
+    void cycleWidgetStack(const std::wstring& stackId,int by);
+    void turnStackWheel(HWND window,int delta);
+    void paintStackDots(HDC dc,const RECT& area,const WidgetStackInfo& stack,UINT scale) const;
+    std::optional<StackMembers> stacksShown;   // As updateWidgets() showed them; empty before its first time.
+    std::wstring stackCycled;                  // Its marks are shown for a moment.
+    int stackWheel{};                          // What is left of a notch.
+    // The built-in widgets let the pointer through to the desktop. One in front of a stack has a clear window over it, for
+    // the wheel, the marks and the clicks on them.
+    struct StackCover {
+        std::wstring stackId;
+        HWND window{};
+        RECT box{};
+        UINT dpi{};
+        WidgetStackInfo stack;
+        bool over{};
+        bool marked{};                         // As it was drawn.
+        ULONGLONG retry{};
+    };
+    std::vector<std::unique_ptr<StackCover>> stackCovers;
+    void syncStackCovers(const StackMembers& members);
+    void dropStackCovers();
+    void paintStackCover(StackCover& cover);
+    static LRESULT CALLBACK stackCoverProc(HWND,UINT,WPARAM,LPARAM);
+    // While arranging. app/panels/plugin_widget_edit.cpp.
+    WidgetKey stackDrop;                       // What the dragged one would be put on, if it were let go now.
+    WidgetKey stackDropUnder(const DeskWidget& dragged) const;
+    void markStackDrop(const WidgetKey& target);
+    bool stackOnto(const WidgetKey& moved,const WidgetKey& onto); // Only in the draft, as the next three.
+    void leaveWidgetStack(const WidgetKey& leaving);
+    void showStacksArranged(const WidgetKey& select); // After any of those.
+    void stackOnNearest();                     // The selected one, as one step. So is the next.
+    void dissolveWidgetStack();
+    WidgetKey nearestOther() const;            // To the selected one.
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
     std::optional<std::vector<PluginManifestResult>> deskPlugins;
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
@@ -529,6 +583,8 @@ private:
         bool operator==(const WidgetDraft&) const=default;
     };
     std::vector<WidgetDraft> widgetDraft;
+    void adoptStackPlace(WidgetDraft& draft,const WidgetDraft& front,bool sized) const; // The place, and nearly the size.
+    void followStack(const WidgetDraft& front,bool sized); // Those behind one that was moved or sized.
     void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
     void measureBuiltInDraft(WidgetDraft& draft) const; // Its width and height from the size it has.
     void takeInWidgets();                  // Those of the settings that the draft does not have yet.
@@ -1866,6 +1922,8 @@ private:
     void updateWidgets();
     WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size) const;
     COLORREF widgetAccent() const;
+    WidgetStyle builtInStyle(BuiltInWidget kind,WidgetSize size,WidgetLook look,UINT pixels) const;
+    std::optional<WidgetContrast> widgetContrast() const; // While such a scheme of Windows is on.
     std::wstring shellFace() const; // That display() has chosen.
     // On screen, for a built-in widget at a place of its own.
     WidgetItem::Spot builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& monitor,int x,int y) const;

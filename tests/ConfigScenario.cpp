@@ -87,6 +87,33 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
         c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
         c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
+    // Widgets on top of each other, of both kinds. The others say nothing about it, as before.
+    dx::Config stacked = c;
+    const auto text = [&] {
+        std::ifstream file(exported, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(file), {}};
+    };
+    stacked.pluginWidgets.push_back({L"p", L"w", L"", 1, 2, 240, 120, true, {}});
+    require(again(stacked).pluginWidgets == stacked.pluginWidgets && text().find("stack") == std::string::npos,
+        "a widget on its own tells of a stack");
+    auto& front = stacked.widget(Kind::stats);
+    front.stackId = stacked.widget(Kind::weather).stackId = stacked.pluginWidgets[0].stackId = L"stack-1";
+    front.stackOrder = 1;
+    stacked.widget(Kind::weather).stackActive = stacked.pluginWidgets[0].stackActive = false;
+    stacked.pluginWidgets[0].stackOrder = 2;
+    require(again(stacked).widgets == stacked.widgets && again(stacked).pluginWidgets == stacked.pluginWidgets,
+        "a stack changed when it was saved");
+    front.stand(2);
+    require(front.automatic && front.corner == 2 && front.stackId.empty() && !front.stackOrder, "a corner is for one on its own");
+    dx::showWidgets(stacked.widgets, Kind::weather, false);
+    require(stacked.widget(Kind::weather).stackId.empty() && stacked.widget(Kind::weather).stackActive, "one that is off stayed in its stack");
+    const auto odd = read(R"({"widgets":[{"kind":"clock","stackId":7,"stackOrder":3,"stackActive":false},
+        {"kind":"stats","stackId":"s","stackOrder":1e9,"stackActive":"no"},{"kind":"weather","stackId":"s","stackOrder":-4}],
+        "pluginWidgets":[{"plugin":"p","widget":"w","stackId":"s","stackOrder":null,"stackActive":false}]})");
+    require(odd.ignored.empty() && odd.widgets[0].stackId.empty() && odd.widgets[0].stackActive && !odd.widgets[0].stackOrder &&
+        odd.widgets[1].stackId == L"s" && odd.widgets[1].stackOrder == dx::widgetStackOrderMost && odd.widgets[1].stackActive &&
+        !odd.widgets[2].stackOrder && odd.pluginWidgets[0].stackId == L"s" && !odd.pluginWidgets[0].stackActive, "a stack with mistakes");
+
     // Taking one off, and the switch that is for all of a kind.
     auto taken = c.widgets;
     dx::takeOffWidget(taken, L"clock-1");

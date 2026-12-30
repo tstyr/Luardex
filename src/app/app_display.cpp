@@ -100,6 +100,7 @@ void App::material() {
     if(preview)InvalidateRect(preview,nullptr,FALSE);
     if(launcherScreen()){stopScreenMotion(false);requestBackdrop();} // In the colours of the theme as it is now.
     if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
+    if(initialized)updateWidgets(); // A high-contrast scheme has colours of its own.
 }
 
 std::vector<std::pair<std::wstring,std::wstring>> App::shellDisplays() const {

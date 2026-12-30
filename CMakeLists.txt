@@ -801,6 +801,18 @@ if(BUILD_TESTING)
     PluginGalleryScenario
     PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
     AccessibilityScenario PluginRecoveryScenario WidgetArrangeScenario)
+
+  # The pictures of the built-in widgets. Give the program a directory to look at them.
+  add_executable(WidgetVisualScenario tests/WidgetVisualScenario.cpp src/desktop/widget_picture.cpp src/graphics/design.cpp
+    src/resources/app.manifest)
+  target_include_directories(WidgetVisualScenario PRIVATE src)
+  target_compile_features(WidgetVisualScenario PRIVATE cxx_std_20)
+  target_compile_definitions(WidgetVisualScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+  target_compile_options(WidgetVisualScenario PRIVATE /W4 /utf-8 /EHsc)
+  set_property(TARGET WidgetVisualScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+  target_link_libraries(WidgetVisualScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
+  add_test(NAME widget-visual COMMAND WidgetVisualScenario)
+  set_tests_properties(widget-visual PROPERTIES TIMEOUT 60)
 endif()
 
 

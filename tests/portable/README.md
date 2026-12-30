@@ -27,7 +27,8 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
   応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。
   この 2 件はこのプロジェクトでのみ登録しています。
 - `widget-arrange` は Windows と共通の配置・吸着・履歴・複数画面のシナリオを実行します。
-  このターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
+- `widget-stacks` は、重ねたウィジェットの順、切り替え、出入り、ホイールと点の計算を検査します。
+  この 2 つのターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
   実際の DPI 通知と Explorer のデスクトップ上の操作は Windows で確認します。
 - 対象を増やすときは [CMakeLists.txt](CMakeLists.txt) の `scenario` にテスト名と実際のソースを
   指定します。既存のテストは Windows と名前を合わせます。リリース構成でも検査が残るように、

@@ -141,30 +141,8 @@ void App::drawViewChart(HDC dc,const ViewNode& node,RECT area) const {
         area.top=caption.bottom;
     }
     if(width(area)<=p(4)||height(area)<=p(4))return;
-    // Half the line stays inside at the highest and the lowest value.
-    const float thick=static_cast<float>(p(2)),left=static_cast<float>(area.left)+thick/2,
-        across=static_cast<float>(width(area))-thick,top=static_cast<float>(area.top)+thick/2,
-        down=static_cast<float>(height(area))-thick;
-    std::vector<Gdiplus::PointF> line;
-    line.reserve(node.points.size()+2);
-    for(size_t i=0;i<node.points.size();++i)
-        line.emplace_back(left+across*static_cast<float>(i)/static_cast<float>(node.points.size()-1),
-            top+down*static_cast<float>(1-node.points[i]));
-    const COLORREF color=highContrast()?c.text:node.color.value_or(c.accent);
-    const auto shade=[&](BYTE alpha){return Gdiplus::Color(alpha,GetRValue(color),GetGValue(color),GetBValue(color));};
-    Gdiplus::Graphics graphics(dc);
-    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     if(highContrast())ui::card(dc,area,0,CLR_INVALID,c.line);
-    else{
-        auto under=line;
-        under.emplace_back(line.back().X,static_cast<float>(area.bottom));
-        under.emplace_back(line.front().X,static_cast<float>(area.bottom));
-        const Gdiplus::SolidBrush fill(shade(46));
-        graphics.FillPolygon(&fill,under.data(),static_cast<int>(under.size()));
-    }
-    Gdiplus::Pen pen(shade(255),thick);
-    pen.SetLineJoin(Gdiplus::LineJoinRound);
-    graphics.DrawLines(&pen,line.data(),static_cast<int>(line.size()));
+    ui::areaSparkline(dc,area,node.points,highContrast()?c.text:node.color.value_or(c.accent),static_cast<float>(p(2)),!highContrast());
 }
 
 void App::drawViewArtwork(HDC dc,RECT r) {
@@ -226,7 +204,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     };
     switch(node.type){
     case ViewType::card:
-        ui::card(dc,r,p(cardCorner()),c.card,highContrast()?c.line:CLR_INVALID);break;
+        ui::card(dc,r,p(state.corner?state.corner:cardCorner()),c.card,highContrast()?c.line:CLR_INVALID);break;
     case ViewType::group:
         if(!node.text.empty())
             ui::label(dc,node.text,{r.left,r.top,r.right,r.top+p(18)},smallFont,c.quiet,line);
@@ -259,7 +237,8 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
             ui::label(dc,viewPercent(node.value),caption,smallFont,c.quiet,line|DT_RIGHT);
             track.top=r.bottom-p(6);
         }
-        ui::progress(dc,track,static_cast<int>(std::lround(node.value*100)),c,false);
+        // Nothing at all is not a dot: below zero only the track is drawn.
+        ui::tempRangeBar(dc,track,0,node.value>0?node.value:-1,c.track,c.accent,c.accent);
         if(highContrast())ui::card(dc,track,static_cast<int>(height(track))/2,CLR_INVALID,c.line);
         break;
     }
@@ -299,9 +278,13 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
     case ViewType::list: // The label above the rows; the rows belong to the list box.
         ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
     case ViewType::image: {
-        if(art){drawViewArtwork(dc,r);break;}
-        const int side=static_cast<int>(width(r)),mark=side*2/5;
-        ui::card(dc,r,std::max(1,MulDiv(side,23,200)),c.raised,highContrast()?c.line:CLR_INVALID); // Rounded as the art is.
+        const int side=static_cast<int>(width(r)),mark=side*2/5,corner=std::max(1,MulDiv(side,23,200)); // As drawArtwork().
+        if(art){
+            drawViewArtwork(dc,r);
+            if(highContrast())ui::card(dc,r,corner,CLR_INVALID,c.line);
+            break;
+        }
+        ui::card(dc,r,corner,c.raised,highContrast()?c.line:CLR_INVALID);
         ui::icon(dc,Glyph::music,symbolAt(r.left+(side-mark)/2,r.top+(side-mark)/2,mark),c.accent);
         break;
     }
