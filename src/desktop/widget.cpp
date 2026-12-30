@@ -104,7 +104,7 @@ bool WidgetHost::needsTick() const {
     return now.wMinute!=time_.wMinute||now.wHour!=time_.wHour||now.wDay!=time_.wDay||
         now.wMonth!=time_.wMonth||now.wYear!=time_.wYear;
 }
-bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face) {
+bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face,COLORREF accent) {
     asked_=true;
     concealed_=false;
     if(!EqualRect(&display,&display_))relayout();
@@ -128,7 +128,8 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     for(size_t i=0;i<items.size();++i){
         const auto& item=items[i];
         const RECT box=item.spot?item.spot->box:boxes[tile++];
-        attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.transparent,face,item.size},box,
+        attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.look,face,item.size,
+            item.look==WidgetLook::accent?accent:COLORREF{}},box,
             item.opacity,widgetContent(item.kind,item.size,item.content));
     }
     return attached;

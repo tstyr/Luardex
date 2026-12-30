@@ -12,7 +12,7 @@ WidgetContent widgetContent(BuiltInWidget kind,WidgetSize size,const WidgetConte
 struct WidgetItem {
     std::wstring id;
     BuiltInWidget kind{};
-    bool transparent{};
+    WidgetLook look{};
     int opacity{94};
     int corner{};      // Where it stands with the others,
     struct Spot { RECT box{}; UINT dpi{96}; }; // On screen, in pixels.
@@ -57,7 +57,7 @@ private:
 class WidgetHost {
 public:
     bool needsTick() const;
-    bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={});
+    bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={},COLORREF accent={});
     void clear();
     // While they are arranged others stand in for them. They keep their windows, and update() shows them again.
     void conceal();

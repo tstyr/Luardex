@@ -524,8 +524,7 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
     if(id>=widgetLookFirst&&id<widgetLookFirst+widgetLookCount*widgetLookStride){
         const int widget=(id-widgetLookFirst)/widgetLookStride,what=(id-widgetLookFirst)%widgetLookStride;
         auto& look=cfg.widget(static_cast<BuiltInWidget>(widget));
-        if(what==widgetLookTransparent)look.clear(!look.transparent());
-        else if(what>=widgetLookCorner&&what<widgetLookCorner+4){
+        if(what>=widgetLookCorner&&what<widgetLookCorner+4){
             look.stand(what-widgetLookCorner);
             const int first=id-look.corner;
             change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
@@ -534,6 +533,12 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
         else if(what>=widgetLookSize&&what<widgetLookSize+static_cast<int>(widgetSizeCount)){
             look.resize(static_cast<WidgetSize>(what-widgetLookSize));
             const int first=id-(what-widgetLookSize);
+            change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
+                {first+2,id==first+2},{first+3,id==first+3}});
+        }
+        else if(what>=widgetLookStyle&&what<widgetLookStyle+static_cast<int>(widgetLookKinds)){
+            look.dress(static_cast<WidgetLook>(what-widgetLookStyle));
+            const int first=id-(what-widgetLookStyle);
             change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
                 {first+2,id==first+2},{first+3,id==first+3}});
         }

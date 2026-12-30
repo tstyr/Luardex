@@ -64,6 +64,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     // The dots of the launcher on the whole screen: one page each, and the one on screen is selected.
     if(parent==tool&&launcherScreen()&&id>=gridDotId&&id<gridDotId+launcher::dotLimit)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(screenDots.text||id-gridDotId==gridOffset?STATE_SYSTEM_SELECTED:0)};
+    if(widgetPanel&&parent==widgetPanel)return {{},ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
     if(const auto on=viewToggleState(control))return {{},ROLE_SYSTEM_CHECKBUTTON,*on?STATE_SYSTEM_CHECKED:0};
     return {};
 }

@@ -8,7 +8,10 @@ enum class BuiltInWidget : size_t { clock, weather, stats };
 inline constexpr size_t builtInWidgetCount=3;
 // The corners as the settings keep them: bit 0 is the right side, bit 1 the top.
 inline constexpr int widgetCornerRight=1,widgetCornerTop=2;
-// In the order in which the settings page lists them.
+// In the order in which the settings page lists them, as the sizes: a dark or a light card, one in the accent colour, or
+// only the text.
+enum class WidgetLook : size_t { card, light, accent, clear };
+inline constexpr size_t widgetLookKinds=4;
 enum class WidgetSize : size_t { standard, compact, wide, large };
 inline constexpr size_t widgetSizeCount=4;
 inline constexpr int builtInWidgetWidth=255,builtInWidgetGap=12;           // DIP, as below. The width is the standard one.

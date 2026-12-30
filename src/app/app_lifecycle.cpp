@@ -14,6 +14,8 @@ std::wstring App::shellFace() const {
     if(!font||GetObjectW(font,sizeof(shell),&shell)!=sizeof(shell))return {};
     return shell.lfFaceName;
 }
+// The same in both themes: a widget lies on the wallpaper.
+COLORREF App::widgetAccent() const { return paletteFor(true,false).accent; }
 WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& path,int x,int y) const {
     // Without its display it is shown on the primary one; what is saved stays as it is.
     const auto display=widgetDisplay(path,screen.rcWork);
@@ -32,12 +34,12 @@ void App::updateWidgets() {
     WidgetItems items;
     for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
         if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
-        WidgetItem item{placed.id,placed.kind,placed.transparent(),placed.opacity,placed.corner,{},{},placed.sized()};
+        WidgetItem item{placed.id,placed.kind,placed.look(),placed.opacity,placed.corner,{},{},placed.sized()};
         if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
         item.content=builtInContent(placed.kind,item.size);
         items.push_back(std::move(item));
     }
-    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace()))log(L"Widget desktop attachment unavailable");
+    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent()))log(L"Widget desktop attachment unavailable");
 }
 
 void App::init() {
@@ -492,6 +494,7 @@ int App::run() {
             }
         }
         // Tab moves among the buttons of the widget arranging bar.
+        if(widgetPanel&&(msg.hwnd==widgetPanel||IsChild(widgetPanel,msg.hwnd))&&IsDialogMessageW(widgetPanel,&msg))continue;
         if(widgetToolbar&&IsDialogMessageW(widgetToolbar,&msg))continue;
         if(pluginPane.window&&(msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd))){
             if(viewPaneKey(pluginPane,msg))continue;

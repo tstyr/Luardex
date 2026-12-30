@@ -2,6 +2,7 @@
 // never shown to the user, so nothing of the test appears on it.
 #include "desktop/wallpaper.h"
 #include "desktop/widget.h"
+#include "graphics/design.h"
 #include "services/widget_placement.h"
 #include <cstdio>
 #include <cstdlib>
@@ -182,7 +183,7 @@ void checkPictures() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) for (size_t kind = 0; kind < dx::builtInWidgetCount; ++kind) {
         const SIZE size{dx::dip(dx::builtInWidgetWidth, dpi), dx::dip(dx::builtInWidgetHeights[kind], dpi)};
         const auto draw = [&](bool transparent, const dx::WidgetLines& lines) {
-            auto picture = dx::drawWidget({static_cast<dx::BuiltInWidget>(kind), dpi, transparent, {}, {}}, size, {lines});
+            auto picture = dx::drawWidget({static_cast<dx::BuiltInWidget>(kind), dpi, transparent ? dx::WidgetLook::clear : dx::WidgetLook::card, {}, {}}, size, {lines});
             require(picture && *picture, "no picture");
             for (LONG i = 0; i < size.cx * size.cy; ++i) {
                 const DWORD pixel = picture->pixels[i], alpha = pixel >> 24;
@@ -230,8 +231,8 @@ void checkSizedPictures() {
             const auto content = kind == K::clock ? dx::clockContent(size, now) : kind == K::weather ?
                 dx::weatherContent(size, sampleForecast()) : dx::statsContent(size, 100, 43, history);
             const SIZE box = dx::builtInWidgetSize(kind, size, dpi);
-            const auto card = dx::drawWidget({kind, dpi, false, {}, size}, box, content), blank = dx::drawWidget({kind, dpi, false, {}, size}, box, {});
-            const auto clear = dx::drawWidget({kind, dpi, true, {}, size}, box, content);
+            const auto card = dx::drawWidget({kind, dpi, {}, {}, size}, box, content), blank = dx::drawWidget({kind, dpi, {}, {}, size}, box, {});
+            const auto clear = dx::drawWidget({kind, dpi, dx::WidgetLook::clear, {}, size}, box, content);
             require(card && blank && clear, "no picture of a size");
             int changed{}, solid{};
             for (LONG i = 0; i < box.cx * box.cy; ++i) {
@@ -250,6 +251,24 @@ void checkSizedPictures() {
         }
 }
 
+// The looks: a card of its own colour in which the text can be read, whatever the accent.
+void checkLooks() {
+    using L = dx::WidgetLook;
+    const SIZE box = dx::builtInWidgetSize(K::clock, dx::WidgetSize::compact, 96);
+    const auto content = dx::clockContent(dx::WidgetSize::compact, SYSTEMTIME{2026, 12, 2, 29, 9, 5, 0, 0});
+    const auto middle = [&](L look, COLORREF accent) {
+        const auto picture = dx::drawWidget({K::clock, 96, look, {}, dx::WidgetSize::compact, accent}, box, content);
+        require(picture && *picture, "no picture of a look");
+        const DWORD pixel = picture->pixels[6 * box.cx + box.cx / 2]; // Above the text.
+        require(look == L::clear ? !(pixel >> 24) : pixel >> 24 == 255, "the card of a look");
+        return RGB(pixel >> 16 & 255, pixel >> 8 & 255, pixel & 255);
+    };
+    require(middle(L::card, 0) == dx::ui::night.base && middle(L::light, 0) == dx::ui::day.base, "the dark and the light card");
+    middle(L::clear, 0);
+    for (const COLORREF accent : {RGB(255, 235, 60), RGB(22, 106, 82), RGB(0, 0, 0), RGB(255, 255, 255), RGB(220, 40, 60)})
+        require(dx::ui::contrast(middle(L::accent, accent), RGB(255, 255, 255)) >= 5.4, "white cannot be read on the accent");
+}
+
 void checkWindows() {
     dx::WidgetHost host;
     require(host.needsTick(), "the first tick would not show the widgets after the start");
@@ -259,7 +278,7 @@ void checkWindows() {
     const auto show = [&](UINT dpi = 96, const wchar_t* face = L"") {
         dx::WidgetItems items;
         for (size_t i = 0; i < set.size(); ++i) if (set[i].shown)
-            items.push_back({std::wstring(dx::builtInWidgetNames[i]) + L"-1", static_cast<K>(i), set[i].transparent, set[i].opacity,
+            items.push_back({std::wstring(dx::builtInWidgetNames[i]) + L"-1", static_cast<K>(i), set[i].transparent ? dx::WidgetLook::clear : dx::WidgetLook::card, set[i].opacity,
                 set[i].corner, set[i].spot, {{set[i].text}}, set[i].size});
         items.insert(items.end(), more.begin(), more.end());
         return host.update(display, dpi, items, face);
@@ -316,7 +335,7 @@ void checkWindows() {
 
     // One with a place of its own leaves the stack, keeps its scale and its window, and can be one of two.
     set[weatherAt].spot = dx::WidgetItem::Spot{{display.left + 300, display.top + 400, display.left + 555, display.top + 487}, 96};
-    more.push_back({L"clock-2", K::clock, false, 94, 1, {}, {}, {}});
+    more.push_back({L"clock-2", K::clock, {}, 94, 1, {}, {}, {}});
     require(show() && after(0, 2, 1) && windowOf(L"天気ウィジェット") == weather && windowOf(L"システム情報ウィジェット") == stats,
         "a place of its own drew or replaced a widget");
     areas = host.areas();
@@ -378,6 +397,7 @@ int main() {
     checkSizes();
     checkContents();
     checkSizedPictures();
+    checkLooks();
     checkPictures();
     checkWindows();
     std::puts("built-in widgets passed");

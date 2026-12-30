@@ -171,6 +171,7 @@ void App::syncDeskWidgets() {
     if(widgetDisplayChange.take()&&widgetToolbar){
         endWidgetDrags(); // The display under it may be gone, or another size.
         layoutWidgetToolbar();
+        layoutWidgetPanel();
     }
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
