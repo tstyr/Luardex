@@ -16,6 +16,7 @@
 
 using LONG = long; // As LONG_MAX, which the widget sizes are compared with.
 using UINT = unsigned int;
+struct POINT { LONG x, y; };
 struct SIZE { LONG cx, cy; };
 struct RECT { LONG left, top, right, bottom; };
 
