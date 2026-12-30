@@ -4,6 +4,7 @@
 #include "app/app_ids.h"
 #include "core/common.h"
 #include "graphics/design.h"
+#include "services/scene_policy.h"
 #include <climits>
 
 namespace dx {
@@ -12,11 +13,11 @@ struct ControlBox { int x{},y{},w{},h{}; bool operator==(const ControlBox&) cons
 enum class ControlVeil { hover, group, track, circle };
 
 struct ControlTile {
-    enum class Kind { connection, action, settings, mute, plugin, more };
+    enum class Kind { connection, action, settings, mute, plugin, more, scene };
     Kind kind{};
     ui::Glyph glyph{};
     std::wstring caption,status; // A connection and a plugin's action show both, the others the caption at most.
-    bool active{}; // Connected, or muted.
+    bool active{}; // Connected, muted, or the scene in effect.
     bool focused{},disabled{};
     int bars{-1};     // 0 to 3: the strength of a signal instead of the glyph.
     wchar_t symbol{}; // Of a plugin's action, in the plugin icon font; 0 for none.
@@ -59,7 +60,9 @@ struct ControlLayout {
     std::array<ControlBox,controlActions.size()> actions{}; // Click areas: a circle and its caption.
     ControlBox pluginTitle{20,0,240,28},pluginAll{268,0,96,28};
     std::array<ControlBox,4> plugins{}; // Two to a row, as the connections.
-    bool showBattery{};
+    ControlBox sceneRow{side,230,348,32};
+    std::array<ControlBox,sceneOrder.size()> scenes{}; // Click areas side by side in that row.
+    bool showBattery{},showScenes{};
     size_t cards{};     // Plugin actions on cards. The others are reached through pluginAll.
     bool all{},allOnTop{}; // pluginAll is shown; at the top left, where no row for it fits below.
     int height{};
@@ -67,8 +70,9 @@ struct ControlLayout {
 };
 // room is what the panel can show below the bar. What does not fit gives way in this order: rows of
 // plugin cards, the row that leads to their list (its button moves up to the top left). The levels, the
-// battery and a way to every action stay.
-inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX) {
+// battery and a way to every action stay. The row of scenes only takes room that nothing else wants: the settings
+// have the same choice.
+inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTiles,int room=INT_MAX,bool scenes=false) {
     ControlLayout to;
     for(int i=0;i<static_cast<int>(to.actions.size());++i){
         const int left=16+348*i/5,right=16+348*(i+1)/5;
@@ -95,6 +99,18 @@ inline ControlLayout controlLayout(bool brightness,bool battery,size_t pluginTil
         }
     }
     to.height=y+to.side;
+    constexpr int sceneStep=44;
+    if(scenes&&!to.allOnTop&&to.height+sceneStep<=room){
+        to.showScenes=true;
+        const int count=static_cast<int>(to.scenes.size());
+        for(int i=0;i<count;++i){
+            const int left=to.sceneRow.w*i/count,right=to.sceneRow.w*(i+1)/count;
+            to.scenes[i]={to.sceneRow.x+left,to.sceneRow.y,right-left,to.sceneRow.h};
+        }
+        for(auto* below:{&to.volume,&to.mute,&to.brightness,&to.pluginTitle,&to.pluginAll})below->y+=sceneStep;
+        for(auto& tile:to.plugins)tile.y+=sceneStep;
+        to.height+=sceneStep;
+    }
     return to;
 }
 } // namespace dx

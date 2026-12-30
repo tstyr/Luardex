@@ -35,6 +35,7 @@
 
 ## 最近の追加
 
+- F03/F05/F11 シーン（通常・作業・ゲーム・プレゼン・省電力・シンプル）を、手動の固定、Windows のプレゼンテーション モード、前面アプリの規則、省電力またはバッテリー駆動の順で選ぶようにし、コントロールセンターに切り替えの行を足した。ほかのアプリの画面共有は検出しない。接続中のディスプレイの組み合わせごとに、トップバーと Dock の表示先、Dock の常時表示と作業領域、ウィジェットの位置を最大 16 件保存し、同じ組み合わせに戻ると復元する。ほかのアプリのウィンドウは動かさない。CTest scene-topology、config-data、control-center で優先順、識別子、保存と復元、行の配置を確認した。Windows 11、複数のディスプレイ、バッテリー、プレゼンテーション モード、行の見た目は未検証。
 - F19/F20 alpha.8 で、異常に近い状態での動きを直した。設定に型の違う値があるとき（[PR 385](https://github.com/tstyr/Luardex/pull/385)、CTest `config-data`）、終了のときに返事を待つスレッドが残るとき（[PR 388](https://github.com/tstyr/Luardex/pull/388)、`background-threads` と `startup-release`）、プラグインが止まったときの理由の表示（[PR 390](https://github.com/tstyr/Luardex/pull/390)、`plugin-host`）、パッケージの追加・更新中の画面の停止（[PR 379](https://github.com/tstyr/Luardex/pull/379)、`plugin-package`）、保存をやめた通知の履歴の削除（[PR 380](https://github.com/tstyr/Luardex/pull/380)、`config-data`）、混んでいる PC での起動（[PR 381](https://github.com/tstyr/Luardex/pull/381)、`start-priority`）。CI では、同じ CTest を AddressSanitizer 付きでも実行する（[PR 386](https://github.com/tstyr/Luardex/pull/386)）。本体は Windows Server 2025 で、AddressSanitizer 付きのまま 29 の画面を開いて終了し、報告は 0 件だった（[PR 388](https://github.com/tstyr/Luardex/pull/388) の記録）。Windows 11 の実機は未検証。
 - F19/F20 alpha.7 の公開前の監査で見つけた、異常が起きた後の戻り方を直した（[PR 363](https://github.com/tstyr/Luardex/pull/363)）。再起動マネージャーからの終了、復旧ガードの待ち方、止まった動画の開き直し、設定の保存のやり直しを含む。Windows Server 2025 の本体で、再起動マネージャー、強制終了、復旧ガードによるタスクバーの復旧を確かめた。実際の GPU ドライバーの更新と Windows 11 の実機は未検証。
 - F04/F15/F20 ほかのアプリのウィンドウ名が変わるたびに全ウィンドウを調べ直していたのを、一覧に関わる変化だけにした（[PR 368](https://github.com/tstyr/Luardex/pull/368)）。どの変化を拾うかを CTest `window-events` で確認した。効果は [alpha.7 の性能](alpha7-performance.md#ほかのアプリが題名を書き換え続けるとき) にある。Windows 11 の実機は未検証。
@@ -173,6 +174,8 @@
 公式サンプル 6 種と `sdk/cpp/luardex_refresher.h`（#261）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-*` と `plugin-sample-logic`、外部 SDK ビルドの smoke、プロトコルを直接送る確認を行った。実アプリでの表示と操作、Windows 11 実機は未確認。詳細は [プラグイン検証](plugin-validation.md#公式サンプル2612026-12-22)。電卓検索と単位換算検索のサンプルは未実装（#222 の後）。
 
 公式サンプルに「PC の状態」（ディスクの空き、電源、ネットワークのウィジェット）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-pc-status`・`plugin-sample-logic`・`plugin-sample-shutdown` と、本体の配置・描画の部品による画像、開発プロファイルの実アプリ（Windows Server 2025、150%、ダーク）で確認した。実際のバッテリーとネットワークの切り替え、Windows 11 実機は未確認（実機検証待ち）。詳細は [プラグイン検証](plugin-validation.md#公式サンプルpc-の状態2026-12-24)
+
+トップバーのボタンのアイコン（`glyph`、機能名 `topbar-button-glyph`）と、公式サンプル「AI の使用量」3 種（Claude、Codex、Antigravity）を追加した。通信契約は `button` の任意キー 1 つの追加で、既存のプラグインと古い本体はそのまま動く。CTest `plugin-host`（読み取りと拒否、SDK との往復、機能名）、`plugin-authoring`（CLI の表示）、`plugin-sample-ai-usage-*`（空のホームフォルダーと合成した `quota.json`）、移植テスト `ai-usage`（合成した記録の読み取り、5 時間と 7 日の集計、開くファイルの範囲）で確認した（Windows Server 2025）。未確認: トップバーでのアイコン付きボタンの見た目（明暗、DPI、ハイコントラスト、読み上げ）、実際の Claude Code・Codex の記録での値、Windows 11 実機。未実装: Claude の 7 日の上限の目安、Antigravity の使用量の自動取得（公開された取得方法がないため、利用者が書く `quota.json` だけを読む）。
 
 P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届いていなかったため 2026-12-22 に回収した。回収後の確認は Windows Server 2025 のみで、Windows 11 実機は未確認。
 

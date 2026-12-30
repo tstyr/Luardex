@@ -1,8 +1,10 @@
 #include "app/tool/launcher_pages.h"
 #include "app/tool/launcher_backdrop.h"
+#include "app/tool/launcher_tiles.h"
 #include "graphics/design.h"
 #include <cstdio>
 #include <random>
+#include <unordered_set>
 
 namespace {
 int failures{};
@@ -474,6 +476,219 @@ void checkPatience() {
     patience.came(milliseconds(90),true);
     require(patience.wait(milliseconds(80))==most,"read fast enough, it is waited for");
 }
+
+std::wstring readCaption(HWND control) {
+    const int length=GetWindowTextLengthW(control);
+    std::wstring text(static_cast<size_t>(std::max(0,length)),L'\0');
+    if(length>0)GetWindowTextW(control,text.data(),length+1);
+    return text;
+}
+
+RECT childRect(HWND parent,HWND control) {
+    RECT placed{};
+    if(GetWindowRect(control,&placed))MapWindowPoints(nullptr,parent,reinterpret_cast<POINT*>(&placed),2);
+    return placed;
+}
+
+void checkSinglePassBinding() {
+    const auto instance=GetModuleHandleW(nullptr);
+    const auto host=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,1920,1080,nullptr,nullptr,instance,nullptr);
+    require(host!=nullptr,"hidden host window is created for single-pass binding check");
+    if(!host)return;
+    const auto content=contentOf(1920,1080,96);
+    const auto screen=measureScreen(content,96,false,1);
+    const auto pages=measurePages(screen.area,96,screenIcon(40),80);
+    const auto dots=measureDots((content.left+content.right)/2,content.bottom-8,96,pages.pages());
+    const auto viewport=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_CLIPCHILDREN,
+        0,0,1,1,host,nullptr,instance,nullptr);
+    require(viewport!=nullptr,"hidden viewport window is created for single-pass binding check");
+    if(!viewport){DestroyWindow(host);return;}
+
+    const auto createPool=[&](int sheet,HWND parent){
+        std::vector<HWND> buttons;
+        const auto first=pages.first(sheet),last=pages.last(sheet);
+        const auto target=pages.last(0);
+        buttons.reserve(target);
+        for(size_t slot=0;slot<target;++slot){
+            const auto item=first+slot;
+            const bool used=item<last;
+            const auto name=used?L"App "+std::to_wstring(item):std::wstring{};
+            const auto box=used?pages.bounds(item):RECT{0,0,1,1};
+            const DWORD style=WS_CHILD|BS_OWNERDRAW|WS_TABSTOP|(used?WS_VISIBLE:0);
+            const auto tile=CreateWindowExW(0,L"BUTTON",name.c_str(),style,box.left,box.top,
+                dx::width(box),dx::height(box),parent,reinterpret_cast<HMENU>(static_cast<INT_PTR>(100+slot)),instance,nullptr);
+            if(!tile)break;
+            buttons.push_back(tile);
+        }
+        return buttons;
+    };
+
+    // Page 0: every tile starts with its caption, bounds and WS_VISIBLE while viewport is still hidden.
+    auto fullPool=createPool(0,viewport);
+    require(fullPool.size()==pages.perPage(),"full page pool matches page capacity");
+    SetWindowPos(viewport,nullptr,pages.grid.left,pages.grid.top,dx::width(pages.grid),dx::height(pages.grid),
+        SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
+    for(size_t slot=0;slot<fullPool.size();++slot){
+        const auto expectedBox=pages.bounds(slot);
+        const auto placed=childRect(viewport,fullPool[slot]);
+        const auto style=GetWindowLongPtrW(fullPool[slot],GWL_STYLE);
+        require((style&WS_VISIBLE)!=0&&(style&WS_TABSTOP)!=0,"single-pass tile keeps visible and tabstop styles");
+        require(EqualRect(&placed,&expectedBox)!=FALSE,"single-pass tile starts at exact page bounds");
+        require(readCaption(fullPool[slot])==L"App "+std::to_wstring(slot),"single-pass tile starts with exact caption");
+    }
+
+    // Subsequent page turn onto the shorter final page hides surplus slots cleanly via positionTiles.
+    const int lastSheet=pages.pages()-1;
+    const auto lastVisible=pages.last(lastSheet)-pages.first(lastSheet);
+    require(lastVisible>0&&lastVisible<fullPool.size(),"final page is shorter than a full page");
+    require(positionTiles(fullPool,lastVisible,nullptr,
+        [&](size_t slot){return pages.bounds(pages.first(lastSheet)+slot);}),"positionTiles handles shorter final page");
+    for(size_t slot=0;slot<fullPool.size();++slot){
+        const bool shown=(GetWindowLongPtrW(fullPool[slot],GWL_STYLE)&WS_VISIBLE)!=0;
+        require(shown==(slot<lastVisible),"positionTiles shows only active slots on shorter page");
+        if(slot<lastVisible){
+            const auto expectedBox=pages.bounds(pages.first(lastSheet)+slot);
+            const auto placed=childRect(viewport,fullPool[slot]);
+            require(EqualRect(&placed,&expectedBox)!=FALSE,"positionTiles moves active slots to target bounds");
+        }
+    }
+
+    // Fresh binding directly onto the shorter final page keeps unused buttons hidden with empty captions.
+    const auto shortViewport=CreateWindowExW(0,L"STATIC",L"",WS_CHILD|WS_CLIPCHILDREN,
+        0,0,1,1,host,nullptr,instance,nullptr);
+    require(shortViewport!=nullptr,"second viewport is created for short-page fresh binding check");
+    if(shortViewport){
+        const auto shortPool=createPool(lastSheet,shortViewport);
+        require(shortPool.size()==pages.perPage(),"short-page pool keeps full capacity");
+        for(size_t slot=0;slot<shortPool.size();++slot){
+            const bool used=slot<lastVisible;
+            const auto style=GetWindowLongPtrW(shortPool[slot],GWL_STYLE);
+            require(((style&WS_VISIBLE)!=0)==used,"fresh short-page tile visibility matches active slots");
+            if(used){
+                const auto expectedBox=pages.bounds(pages.first(lastSheet)+slot);
+                const auto placed=childRect(shortViewport,shortPool[slot]);
+                require(EqualRect(&placed,&expectedBox)!=FALSE,"fresh short-page tile starts at exact bounds");
+                require(readCaption(shortPool[slot])==L"App "+std::to_wstring(pages.first(lastSheet)+slot),
+                    "fresh short-page tile starts with exact caption");
+            }else{
+                require(readCaption(shortPool[slot]).empty(),"fresh unused slot starts with empty caption");
+            }
+        }
+        DestroyWindow(shortViewport);
+    }
+
+    // Single-pass dot creation sets caption, bounds, WS_VISIBLE and active-page WS_TABSTOP immediately.
+    const int activeSheet=1;
+    std::vector<HWND> dotButtons;
+    for(int at=0;at<dots.boxes();++at){
+        const auto box=dots.box(at);
+        const auto name=pageName(at,pages.pages());
+        const DWORD style=WS_CHILD|WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY|(at==activeSheet?WS_TABSTOP:0);
+        const auto dot=CreateWindowExW(0,L"BUTTON",name.c_str(),style,box.left,box.top,dx::width(box),dx::height(box),
+            host,reinterpret_cast<HMENU>(static_cast<INT_PTR>(200+at)),instance,nullptr);
+        if(dot)dotButtons.push_back(dot);
+    }
+    require(static_cast<int>(dotButtons.size())==dots.boxes(),"all page dots are created");
+    for(int at=0;at<static_cast<int>(dotButtons.size());++at){
+        const auto style=GetWindowLongPtrW(dotButtons[at],GWL_STYLE);
+        const auto expectedBox=dots.box(at);
+        const auto placed=childRect(host,dotButtons[at]);
+        require((style&WS_VISIBLE)!=0,"single-pass dot starts visible");
+        require(((style&WS_TABSTOP)!=0)==(at==activeSheet),"single-pass dot gives tabstop only to active page");
+        require(EqualRect(&placed,&expectedBox)!=FALSE,"single-pass dot starts at exact bounds");
+        require(readCaption(dotButtons[at])==pageName(at,pages.pages()),"single-pass dot starts with exact accessible name");
+    }
+    DestroyWindow(host);
+}
+
+// Mirrors the deferred tile-tooltip registration state machine in launcher_screen.cpp.
+void checkDeferredTooltipState() {
+    struct Tracker {
+        UINT_PTR tooltip{},viewport{};
+        std::unordered_set<UINT_PTR> registered;
+        size_t nextSlot{};
+        bool settled{};
+        int adds{},removes{};
+
+        void sync(UINT_PTR nextTooltip,UINT_PTR nextViewport) {
+            if(tooltip==nextTooltip&&viewport==nextViewport)return;
+            reset(nextTooltip,nextViewport);
+        }
+        void reset(UINT_PTR nextTooltip=0,UINT_PTR nextViewport=0) {
+            registered.clear();
+            tooltip=nextTooltip;
+            viewport=nextViewport;
+            nextSlot=0;
+            settled=false;
+        }
+        void noteGrown() { settled=false; }
+        bool pending(size_t count) const { return tooltip&&viewport&&!settled&&nextSlot<count; }
+        bool add(UINT_PTR nextTooltip,UINT_PTR nextViewport,UINT_PTR tile) {
+            if(!nextTooltip||!nextViewport||!tile)return false;
+            sync(nextTooltip,nextViewport);
+            if(registered.contains(tile))return true;
+            registered.insert(tile);
+            ++adds;
+            return true;
+        }
+        void clear(UINT_PTR targetTooltip,UINT_PTR targetViewport) {
+            if(targetTooltip&&targetViewport&&targetTooltip==tooltip&&targetViewport==viewport)
+                removes+=static_cast<int>(registered.size());
+            reset();
+        }
+    };
+
+    const UINT_PTR tipA=10,viewA=20,tipB=30,viewB=40;
+    const std::vector<UINT_PTR> pool{101,102,103,104,105};
+    Tracker tracker;
+    tracker.reset(tipA,viewA);
+    require(tracker.pending(pool.size()),"new pool starts with deferred tooltips pending");
+
+    // Hovering a mid-page tile registers it immediately without duplicating on repeated hover.
+    require(tracker.add(tipA,viewA,pool[2])&&tracker.adds==1,"first hover registers hovered tile once");
+    require(tracker.add(tipA,viewA,pool[2])&&tracker.adds==1,"repeated hover does not duplicate registration");
+
+    // Idle batching skips the already-hovered tile and completes cleanly.
+    auto step=[&](size_t budget){
+        size_t done{};
+        while(tracker.nextSlot<pool.size()&&done<budget){
+            const auto tile=pool[tracker.nextSlot++];
+            if(!tracker.registered.contains(tile)){tracker.add(tipA,viewA,tile);++done;}
+        }
+        if(tracker.nextSlot>=pool.size())tracker.settled=true;
+    };
+    step(2);
+    require(tracker.adds==3&&tracker.nextSlot==2&&tracker.pending(pool.size()),"idle batch registers within budget");
+    step(4);
+    require(tracker.adds==5&&!tracker.pending(pool.size()),"idle batch skips hovered tile and settles");
+
+    // Growing the pool resumes from the previous end index and adds only newly created slots.
+    std::vector<UINT_PTR> grown=pool;
+    grown.push_back(106);
+    grown.push_back(107);
+    tracker.noteGrown();
+    require(tracker.pending(grown.size()),"pool growth marks deferred tooltips pending again");
+    while(tracker.nextSlot<grown.size()){
+        const auto tile=grown[tracker.nextSlot++];
+        if(!tracker.registered.contains(tile))tracker.add(tipA,viewA,tile);
+    }
+    tracker.settled=true;
+    require(tracker.adds==7&&!tracker.pending(grown.size()),"pool growth registers only appended slots");
+
+    // Destroy unregisters each tile once and resets so recycled HWNDs register cleanly next open.
+    tracker.clear(tipA,viewA);
+    require(tracker.removes==7&&tracker.registered.empty()&&!tracker.pending(grown.size()),
+        "clear unregisters every registered tile once and resets state");
+    tracker.reset(tipA,viewA);
+    require(tracker.add(tipA,viewA,pool[0])&&tracker.adds==8,"recycled tile handle registers again after reset");
+
+    // Replacing tooltip or viewport handle discards stale entries and resumes from slot 0.
+    tracker.nextSlot=4;
+    tracker.settled=true;
+    tracker.sync(tipB,viewB);
+    require(tracker.registered.empty()&&tracker.nextSlot==0&&tracker.pending(grown.size()),
+        "handle change clears stale entries and restarts scanning");
+}
 }
 
 int main() {
@@ -484,6 +699,8 @@ int main() {
     checkBackdrop();
     checkPatience();
     checkWorker();
+    checkSinglePassBinding();
+    checkDeferredTooltipState();
     if(failures)std::fprintf(stderr,"%d launcher page checks failed\n",failures);
     return failures?1:0;
 }

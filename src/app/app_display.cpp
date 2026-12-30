@@ -121,6 +121,44 @@ std::vector<std::pair<std::wstring,std::wstring>> App::shellDisplays() const {
     return screens;
 }
 
+// Before display() when the displays may have changed: keeps the places for those that were connected and takes those
+// for the ones that are. True when the settings changed; settleTopology() then follows display(). Windows of other
+// programs stay where Windows put them.
+bool App::followTopology() {
+    auto key=topologyKey(connectedMonitors(displayDevicePath));
+    if(key==topologyNow)return false;
+    // Unreadable in the middle of a change, the key is empty: until the next message nothing is saved for any displays.
+    const auto now=ticks();
+    const auto before=std::exchange(topologyNow,std::move(key));
+    const auto since=std::exchange(topologySince,now);
+    if(!keepsTopology())return false;
+    // Windows can pass through other sets on the way. One that was there for a moment only is not worth a place, and a
+    // change of the settings during it is saved by settingsChanged().
+    if(!before.empty()&&now-since>=3000){
+        saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,before));
+        if(!settingsSave.unread.newer)settingsSave.changed(bar);
+    }
+    if(topologyNow.empty()||widgetToolbar)return false; // Or the widgets are being arranged for these displays now.
+    const auto current=captureTopology(cfg,topologyNow);
+    auto places=current;
+    if(!applyTopologySnapshot(cfg.topologyProfiles,topologyNow,places)){
+        // At the start only kept in memory: a first run must not write settings by itself.
+        if(before.empty())saveTopologySnapshot(cfg.topologyProfiles,current);
+        log(L"Display topology "+topologyNow+L" is new");
+        return false;
+    }
+    if(places==current)return false; // As at most starts: nothing to move and nothing to write.
+    restoreTopology(places,cfg);
+    if(!settingsSave.unread.newer)settingsSave.changed(bar);
+    log(L"Display topology "+topologyNow+L" restored");
+    return true;
+}
+// What display() does not reach: the widgets of plugins and the room that is held for the Dock.
+void App::settleTopology() {
+    syncDeskWidgets();
+    applyDockSpace();
+}
+
 void App::display() {
     if(readingDisplays)return;
     readingDisplays=true;

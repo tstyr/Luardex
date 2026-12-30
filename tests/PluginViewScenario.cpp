@@ -831,7 +831,7 @@ void checkWidgetNotice() {
     // Whatever a plugin stopped for has a few words of its own that fit the narrowest widget.
     for (int code = 0; code <= static_cast<int>(PluginError::capacity); ++code)
         for (const auto hold : {PluginHold::none, PluginHold::approval, PluginHold::missing, PluginHold::changed,
-                 PluginHold::tooMany})
+                 PluginHold::tooMany, PluginHold::budget, PluginHold::scene})
             for (int flags = 0; flags < 4; ++flags) {
                 const auto brief = widgetShortReason(static_cast<PluginError>(code), hold, flags & 1, flags & 2);
                 require(!brief.empty() && brief != widgetAct && wide(brief) <= narrowest,
@@ -855,6 +855,9 @@ void checkWidgetNotice() {
         {false, manifest, PluginHold::missing, false, false, L"the plugin was not found in the plugins folder",
             L"見つかりません"},
         {false, capacity, PluginHold::tooMany, false, false, L"too many plugins are turned on", L"数の超過"},
+        {false, none, PluginHold::budget, false, false, L"同時に動かせる数に達しているため、空くまで待っています。",
+            L"空き待ち"},
+        {false, none, PluginHold::scene, false, false, L"いまの場面が終わるまで休止しています。", L"休止中"},
         {false, capacity, PluginHold::none, false, false, L"the plugin exceeded its input queue budget", L"送りすぎ"},
         {false, none, PluginHold::none, true, false, L"停止中です。「再起動」で再開します。", L"停止中"},
         {false, exited, PluginHold::none, false, false, L"the plugin exited", L"異常終了"},
@@ -983,6 +986,24 @@ void checkPluginGone() {
     require(!running.gone && running.line == L"実行中", "one that still runs");
     require(describePluginRow(false, true, L"", nullptr, false).line == L"無効" &&
         describePluginRow(true, true, L"", nullptr, false).line == L"起動中", "off and starting");
+    // Waiting is told apart from running, from what the user stopped and from a failure.
+    status.state = PluginState::idle;
+    const auto waiting = describePluginRow(true, true, L"", &status, false);
+    require(waiting.line == L"待機中 (オンデマンド)" && !waiting.stopped && !waiting.limited && !waiting.gone,
+        "one that nothing needs");
+    for (const auto hold : {PluginHold::budget, PluginHold::scene}) {
+        status.hold = hold;
+        status.error = describePluginWait(hold);
+        const auto held = describePluginRow(true, true, L"", &status, false);
+        require(held.line == (hold == PluginHold::budget ? L"待機中 (空き待ち): " : L"休止中: ") + status.error &&
+            !held.stopped && !held.limited && !held.gone, "one that waits for a place or for the end of a scene");
+        const auto message = widgetStopMessage(false, PluginError::none, hold, false, false, status.error);
+        require(message.starts_with(hold == PluginHold::budget ? L"待機中\n" : L"休止中\n"), "a widget says the same");
+    }
+    status.hold = PluginHold::none;
+    status.state = PluginState::failed;
+    status.phase = pluginStoppedPhase;
+    require(describePluginRow(true, true, L"", &status, false).line == L"停止中（再起動で再開します）", "stopped by the user");
 }
 
 // A placed widget whose declaration cannot be read for a while, such as with its folder away: what it is asked

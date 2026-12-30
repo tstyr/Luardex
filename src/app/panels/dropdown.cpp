@@ -44,7 +44,8 @@ void App::alignDropdown() {
     dropdownVisual.bounds=next;
     const int y=next.top+static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0));
     SetWindowPos(dropdown,nullptr,next.left,y,0,0,SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOSIZE|SWP_NOOWNERZORDER);
-    syncSurface(dropdown);
+    const RECT shifted{next.left,y,next.left+width(next),y+height(next)};
+    if(!dropdownGlass||!dropdownSurface.present(shifted,dropdownAlpha()))syncSurface(dropdown);
 }
 
 int App::dropdownRoom() const {
@@ -84,8 +85,10 @@ void App::layoutDropdown() {
     RECT intended=dropdownVisual.bounds,old{};
     OffsetRect(&intended,0,static_cast<int>(std::lround(dropdownVisual.pose.offset*p(96)/96.0)));
     GetWindowRect(dropdown,&old);
+    const bool dropdownVisible=IsWindowVisible(dropdown)!=FALSE;
     if(!EqualRect(&old,&intended)){
-        SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+        SetWindowPos(dropdown,HWND_TOPMOST,intended.left,intended.top,w,h,
+            SWP_NOACTIVATE|SWP_NOOWNERZORDER|(dropdownVisible?0u:SWP_NOREDRAW));
     }
     if(panel==Panel::weather||panel==Panel::tray||panel==Panel::plugin||panel==Panel::wallpaper||mixerPage()||listPage()||noticePane.window){
         moveDropdownContent(0);
@@ -112,7 +115,7 @@ void App::layoutDropdown() {
     if(noticePane.window)layoutNoticePanel(w,h);
     const int radius=p(panelCorner());
     if(width(old)!=w||height(old)!=h||dropdownVisual.radius!=radius){
-        ui::clipSurface(dropdown,w,h,radius);
+        ui::clipSurface(dropdown,w,h,radius,dropdownVisible);
         dropdownVisual.radius=radius;
     }
     moveDropdownContent(static_cast<int>(std::lround(dropdownVisual.pose.contentOffset*p(96)/96.0)));
@@ -213,16 +216,33 @@ void App::startDropdown(bool opening,bool changingTab) {
         if(ui::panelSwapDue(opening,panel,requestedPanel))changePanel(changingTab);
         return;
     }
+    bool prepared{};
     if(opening&&!IsWindowVisible(dropdown)){
         const auto before=now.QuadPart;
         presentDropdown(ui::panelEntrance(changingTab));
         // Let the full fade run after the first layout and its synchronous paint have finished.
         QueryPerformanceCounter(&now);
+        prepared=true;
         if(dropdownTrace)log(L"Dropdown prepared in "+std::to_wstring(1000.0*(now.QuadPart-before)/motionFrequency)+L" ms");
     }
     const int duration=ui::panelDuration(opening,changingTab,dropdownVisual.pose.opacity,target.opacity);
     dropdownVisual.motion={dropdownVisual.pose,target,duration,0,now.QuadPart,now.QuadPart,0};
     if(dropdownTrace)dropdownTrace->begin(ticks());
+    if(prepared){
+        if(motion.active()&&!motionFrames){
+            motionStarted=now.QuadPart;
+            motionLast=now.QuadPart;
+            motionTickStarted=ticks();
+            if(capsuleTrace)capsuleTrace->begin(motionTickStarted);
+        }
+        if(!frameArmed||frameDue<=now.QuadPart){
+            if(frameArmed){
+                frameArmed=false;
+                KillTimer(bar,animationTimer);
+            }
+            frameDue=0;
+        }
+    }
     scheduleFrame();
     if(!frameArmed){
         dropdownVisual.motion.started=0;
@@ -294,6 +314,21 @@ void App::changePanel(bool changingTab) {
     if(!noticePane.window&&panel!=Panel::fresh)releaseNoticeIcons();
     refreshDockVisibility();
     if(panel!=Panel::closed){layoutDropdown();startDropdown(true,changingTab);}
+    if((panel==Panel::closed||!dropdownVisual.motion.started)&&motion.active()&&!motionFrames){
+        LARGE_INTEGER now{};
+        if(motionFrequency&&QueryPerformanceCounter(&now)){
+            motionStarted=now.QuadPart;
+            motionLast=now.QuadPart;
+            motionTickStarted=ticks();
+            if(capsuleTrace)capsuleTrace->begin(motionTickStarted);
+            if(frameArmed&&frameDue&&frameDue<=now.QuadPart){
+                frameArmed=false;
+                KillTimer(bar,animationTimer);
+                frameDue=0;
+                scheduleFrame();
+            }
+        }
+    }
     updateWaveActivity();
 }
 

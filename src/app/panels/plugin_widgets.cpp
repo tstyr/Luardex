@@ -257,7 +257,7 @@ bool App::markDeskWidget(DeskWidget& widget) {
     RECT area{};
     const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
         widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
-    const bool hidden=widgetHidden(cfg.widgetPause,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
+    const bool hidden=widgetHidden(cfg.widgetPause||layoutProfile(activeLayout).suspendHeavyPlugins,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
         cover!=nullptr);
     const HWND behind=hidden&&!full?cover->window:nullptr;
     const auto mark=markWidget(widget,hidden,behind);
@@ -294,7 +294,7 @@ void App::requestDeskWidgets() {
 }
 
 void App::paceDeskWidgets() {
-    if(plugins)plugins->setWidgetSaving(cfg.widgetSaver&&powerSaving.on());
+    if(plugins)plugins->setWidgetSaving(cfg.widgetSaver&&(powerSaving.on()||layoutProfile(activeLayout).widgetSaver));
 }
 
 void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed,HWND owner) {
@@ -387,7 +387,9 @@ void App::updateDeskWidgets() {
             // A new process has not been sent the inputs the old one was.
             if(each.generation!=widget->generation){widget->generation=each.generation;widget->sent=widget->reflected=0;}
             const bool recovering=each.state==PluginState::recovering;
-            if(recovering||each.state==PluginState::failed)failed=widgetStopMessage(recovering,each.code,each.hold,
+            // One that is hidden is not needed and keeps what it showed; one in sight says what it waits for.
+            const bool held=each.state==PluginState::idle&&each.hold!=PluginHold::none&&!widget->hidden;
+            if(recovering||held||each.state==PluginState::failed)failed=widgetStopMessage(recovering,each.code,each.hold,
                 each.phase==pluginStoppedPhase,each.restartLimited,each.error);
             for(const auto& state:each.widgets)if(state.id==widget->widget){view=state.view;answered=state.inputs;}
         }
