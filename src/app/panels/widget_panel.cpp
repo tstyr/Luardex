@@ -1,6 +1,6 @@
 // The panel beside the arranging bar, for the selected widget. One page shows how it looks: a built-in one has a sample
 // of each of its sizes, drawn as the widget itself is. The other has its place in numbers, and what lines it up. A choice
-// is one step that the bar can undo, and is kept or cancelled with it.
+// is one step that the bar can undo, and is kept or cancelled with it. The last page adds widgets.
 
 #include "app/app.h"
 #include "app/accessibility.h"
@@ -10,18 +10,22 @@
 namespace dx {
 namespace {
 constexpr wchar_t lookPanelClass[]=L"DesktopExtension.WidgetPanel";
-constexpr int tabFirst=10,styleFirst=20,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71;
-enum PanelPage { looksPage,placePage };
+constexpr int tabFirst=10,styleFirst=20,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
+    panelCopy=72,panelRemove=73,addFirst=80,offerFirst=90;
+enum PanelPage { looksPage,placePage,addPage };
 enum PanelField { fieldX,fieldY,fieldWide,fieldHigh,fieldOpacity };
-constexpr int panelWide=344,panelHigh=490,panelPad=16,panelGap=4; // DIP, as below.
+constexpr int panelWide=344,panelHigh=530,panelPad=16,panelGap=4; // DIP, as below.
 constexpr int rowHigh=32,captionHigh=20,tabTop=46,contentTop=88;
 constexpr int sampleTop=contentTop+captionHigh+rowHigh+8+captionHigh+2;
 constexpr int sampleWide=152,sampleHigh=150,sampleGap=8,sampleCaption=26;
 constexpr int sampleScale=36; // Percent.
 constexpr int fieldCaption=34;
-constexpr std::array tabNames{L"見た目",L"詳細"};
+constexpr int footerTop=panelHigh-panelPad-rowHigh,addTop=contentTop+captionHigh+2,offerTop=addTop+rowHigh+10+captionHigh+2;
+constexpr size_t offerLimit=7;
+constexpr std::array tabNames{L"見た目",L"詳細",L"追加"};
 constexpr std::array styleNames{L"ダーク",L"ライト",L"アクセント",L"透過"};
 constexpr std::array sizeNames{L"標準",L"小",L"中",L"大"};
+constexpr std::array addNames{L"日付・時計",L"天気",L"システム情報"}; // As BuiltInWidget.
 constexpr std::array cornerNames{L"左下",L"右下",L"左上",L"右上"}; // As the settings keep them.
 constexpr std::array edgeNames{L"左",L"左右の中央",L"右",L"上",L"上下の中央",L"下"}; // As WidgetEdge.
 constexpr std::array fieldCaptions{L"横",L"縦",L"幅",L"高さ",L"%"};
@@ -36,7 +40,7 @@ PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
     take(rows.place);take(rows.size);take(rows.edges,2);
     if(builtIn)take(rows.opacity);
     if(displays)take(rows.display);
-    if(settings)rows.settings=panelHigh-panelPad-rowHigh;
+    if(settings)rows.settings=footerTop-rowHigh-panelGap;
     return rows;
 }
 bool within(int id,int first,size_t count) { return id>=first&&id<first+static_cast<int>(count); }
@@ -102,6 +106,10 @@ void App::toggleWidgetPanel() {
     field(fieldOpacity);
     add(L"",panelDisplay,true);
     add(L"確定して設定を開く",panelSettings,true);
+    for(size_t i=0;i<addNames.size();++i)add(addNames[i],addFirst+static_cast<int>(i),!i);
+    for(size_t i=0;i<offerLimit;++i)add(L"",offerFirst+static_cast<int>(i),!i);
+    add(L"複製",panelCopy,true);
+    add(L"削除",panelRemove,false);
     updateWidgetPanel();
     ShowWindow(widgetPanel,SW_SHOW);
     SetForegroundWindow(widgetPanel);
@@ -149,6 +157,9 @@ void App::layoutWidgetPanel() {
     row(edgeFirst,edgeNames.size(),rows.edges,3);
     row(panelDisplay,1,rows.display,1);
     row(panelSettings,1,rows.settings,1);
+    row(addFirst,addNames.size(),addTop,static_cast<int>(addNames.size()));
+    row(offerFirst,offerLimit,offerTop,1);
+    row(panelCopy,2,footerTop,2);
     for(size_t i=0;i<fieldNames.size();++i){
         const auto edit=GetDlgItem(widgetPanel,fieldFirst+static_cast<int>(i));
         const RECT line=fieldLine(widgetFieldFace(static_cast<int>(i)));
@@ -175,7 +186,8 @@ void App::updateWidgetPanel() {
     layoutWidgetPanel(); // Another widget may have other rows.
     auto* widget=selectedWidget();
     const auto* draft=widget?draftOf(*widget):nullptr;
-    const bool looks=widgetPanelPage==looksPage,builtIn=widget&&widget->builtIn();
+    if(!widget)widgetPanelPage=addPage; // The others are about one that is there.
+    const bool looks=widgetPanelPage==looksPage,adding=widgetPanelPage==addPage,builtIn=widget&&widget->builtIn();
     const HWND focused=GetFocus();
     const auto show=[&](int id,bool visible,bool chosen=false){
         const auto control=GetDlgItem(widgetPanel,id);
@@ -191,7 +203,7 @@ void App::updateWidgetPanel() {
     each(tabFirst,tabNames.size(),true,[&](size_t i){return static_cast<int>(i)==widgetPanelPage;});
     each(styleFirst,styleNames.size(),looks&&draft&&builtIn,[&](size_t i){return static_cast<size_t>(draft->look())==i;});
     each(sizeFirst,sizeNames.size(),looks&&draft&&builtIn,[&](size_t i){return static_cast<size_t>(draft->sized())==i;});
-    const bool numbers=!looks&&draft;
+    const bool numbers=widgetPanelPage==placePage&&draft;
     each(cornerFirst,cornerNames.size(),numbers&&builtIn,
         [&](size_t i){return draft->automatic&&draft->corner==static_cast<int>(i);});
     each(edgeFirst,edgeNames.size(),numbers,[](size_t){return false;});
@@ -211,6 +223,30 @@ void App::updateWidgetPanel() {
         show(panelDisplay,widgetScreens.size()>1);
     }else show(panelDisplay,false);
     show(panelSettings,numbers&&widgetHasSettings());
+    const auto enable=[&](int id,bool usable){
+        const auto control=GetDlgItem(widgetPanel,id);
+        if(control&&!usable&&GetFocus()==control)SetFocus(GetDlgItem(widgetPanel,tabFirst+widgetPanelPage));
+        if(control)EnableWindow(control,usable);
+    };
+    const bool roomy=roomForWidget(true);
+    for(size_t i=0;i<addNames.size();++i){
+        const int id=addFirst+static_cast<int>(i);
+        show(id,adding);
+        enable(id,roomy||std::any_of(widgetDraft.begin(),widgetDraft.end(),[&](const WidgetDraft& each){
+            return each.plugin.empty()&&!each.visible&&static_cast<size_t>(each.kind)==i;}));
+    }
+    widgetOffers=adding?addableWidgets():std::vector<AddableWidget>{};
+    for(size_t i=0;i<offerLimit;++i){
+        const int id=offerFirst+static_cast<int>(i);
+        const bool offered=i<widgetOffers.size();
+        if(const auto control=offered?GetDlgItem(widgetPanel,id):nullptr;control&&windowText(control)!=widgetOffers[i].name)
+            SetWindowTextW(control,widgetOffers[i].name.c_str());
+        show(id,offered);
+        enable(id,roomForWidget(false));
+    }
+    show(panelCopy,widget!=nullptr);
+    enable(panelCopy,builtIn&&roomy);
+    show(panelRemove,widget!=nullptr);
     for(const int i:{fieldX,fieldY})show(fieldFirst+i,numbers);
     for(const int i:{fieldWide,fieldHigh})show(fieldFirst+i,numbers&&!builtIn);
     show(fieldFirst+fieldOpacity,numbers&&builtIn);
@@ -347,6 +383,7 @@ bool App::widgetPanelKey(const MSG& msg) {
         stepWidgetHistory(msg.wParam=='Y'||GetKeyState(VK_SHIFT)<0);
         return true;
     }
+    if(!typing&&widgetArrangeCommand(msg))return true;
     if(msg.wParam==VK_F6&&!deskWidgets.empty()){
         endWidgetDrags();
         widgetHistory.endRun();
@@ -374,7 +411,8 @@ void App::drawWidgetPanelButton(const DRAWITEMSTRUCT& item) {
     const auto control=item.hwndItem;
     const int id=static_cast<int>(item.CtlID);
     const bool chosen=GetPropW(control,L"DesktopExtension.SettingSelected")!=nullptr;
-    const bool hover=GetPropW(control,buttonHover)!=nullptr||(item.itemState&ODS_SELECTED);
+    const bool usable=!(item.itemState&ODS_DISABLED);
+    const bool hover=usable&&(GetPropW(control,buttonHover)!=nullptr||(item.itemState&ODS_SELECTED));
     const bool focused=(item.itemState&ODS_FOCUS)&&!(SendMessageW(control,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
     bufferedPaint(item.hDC,item.rcItem,[&](HDC dc){
         RECT box=item.rcItem;
@@ -398,7 +436,8 @@ void App::drawWidgetPanelButton(const DRAWITEMSTRUCT& item) {
                 drawWidgetSample(dc,backdrop,shown);
             }
         }
-        ui::label(dc,windowText(control),text,within(id,sizeFirst,sizeNames.size())||within(id,edgeFirst,edgeNames.size())?smallFont:font,chosen?c.accent:c.text,
+        ui::label(dc,windowText(control),text,within(id,sizeFirst,sizeNames.size())||within(id,edgeFirst,edgeNames.size())||within(id,addFirst,addNames.size())?smallFont:font,
+            !usable?ui::readable(c.quiet,c.quiet,c.card):chosen?c.accent:c.text,
             DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_NOPREFIX|DT_END_ELLIPSIS);
     });
 }
@@ -436,6 +475,16 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(within(id,edgeFirst,edgeNames.size())){self->alignWidget(id-edgeFirst);return 0;}
         if(id==panelDisplay){self->moveWidgetToNextDisplay();return 0;}
         if(id==panelSettings){self->openWidgetSettings();return 0;}
+        if(id==panelCopy){self->duplicateWidget();return 0;}
+        if(id==panelRemove){self->removeWidget();return 0;}
+        if(within(id,addFirst,addNames.size())){self->addBuiltInWidget(static_cast<BuiltInWidget>(id-addFirst));return 0;}
+        if(within(id,offerFirst,offerLimit)){
+            if(const auto at=static_cast<size_t>(id-offerFirst);at<self->widgetOffers.size()){
+                const auto offer=self->widgetOffers[at]; // The list is made anew while this is under way.
+                self->addPluginWidget(offer.plugin,offer.widget);
+            }
+            return 0;
+        }
         const auto* widget=self->selectedWidget();
         if(!widget||!widget->builtIn())return 0;
         if(within(id,styleFirst,styleNames.size()))self->changeWidgetDraft([&](WidgetDraft& draft){
@@ -463,9 +512,20 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             ui::fill(out,client,c.base);
             ui::card(out,client,self->p(ui::cardRadius),CLR_INVALID,c.line);
             const auto* widget=self->selectedWidget();
-            line(widget?widget->name:std::wstring{},14,26,self->bold,c.text);
+            line(widget?widget->name:self->uiText(L"ウィジェットはまだありません"),14,26,self->bold,c.text);
             const auto caption=[&](const wchar_t* text,int top){line(self->uiText(text),top,captionHigh,self->smallFont,c.quiet);};
             const bool builtIn=widget&&widget->builtIn();
+            if(self->widgetPanelPage==addPage){
+                caption(L"標準のウィジェット",addTop-captionHigh-2);
+                caption(L"プラグインのウィジェット",offerTop-captionHigh-2);
+                const auto offers=self->widgetOffers.size();
+                const wchar_t* note=!offers?L"追加できるウィジェットはありません。プラグインは設定で追加できます。":
+                    !self->roomForWidget(false)?L"プラグインのウィジェットは 8 個まで置けます。":
+                    offers>offerLimit?L"ほかのウィジェットは、設定の「プラグイン」で追加できます。":nullptr;
+                if(note)line(self->uiText(note),offerTop+static_cast<int>(std::min(offers,offerLimit))*(rowHigh+panelGap)+4,36,
+                    self->smallFont,c.quiet,DT_WORDBREAK);
+                return;
+            }
             if(!widget)return;
             if(self->widgetPanelPage==looksPage){
                 if(!builtIn){

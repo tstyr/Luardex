@@ -306,15 +306,17 @@ struct App::SettingsPageBuilder {
 
     void widgets() {
         group(L"表示する情報");
-        toggle(L"日付・時計",32,app.cfg.widget(BuiltInWidget::clock).shown);
-        toggle(L"天気",34,app.cfg.widget(BuiltInWidget::weather).shown);
-        toggle(L"システム情報",33,app.cfg.widget(BuiltInWidget::stats).shown);
+        toggle(L"日付・時計",32,app.cfg.shows(BuiltInWidget::clock));
+        toggle(L"天気",34,app.cfg.shows(BuiltInWidget::weather));
+        toggle(L"システム情報",33,app.cfg.shows(BuiltInWidget::stats));
         footnote(L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。");
-        if(app.canArrangeWidgets()){
+        if(!app.arrangingOff()){
             card();
             command(L"画面上の位置",L"配置を編集",pluginWidgetArrange);
-            footnote(L"表示中のウィジェットを、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。");
+            footnote(L"ウィジェットを追加し、ドラッグや矢印キーで好きな場所に置きます。下の「位置」を選ぶと、四隅に戻ります。");
         }
+        if(app.cfg.widgets.size()>builtInWidgetCount)
+            footnote(L"同じウィジェットを複数置いているときは、下の設定はそれぞれ最初の 1 つに使います。ほかは「配置を編集」で変えます。");
         widgetLook(L"日付・時計",0,app.cfg.widget(BuiltInWidget::clock));
         widgetLook(L"天気",1,app.cfg.widget(BuiltInWidget::weather));
         widgetLook(L"システム情報",2,app.cfg.widget(BuiltInWidget::stats));
@@ -366,7 +368,7 @@ struct App::SettingsPageBuilder {
         footnote(L"",weatherHintId);
         group(L"表示と出典");
         toggle(L"トップバーに表示",43,app.cfg.weatherBar);
-        toggle(L"ウィジェットに表示",34,app.cfg.widget(BuiltInWidget::weather).shown);
+        toggle(L"ウィジェットに表示",34,app.cfg.shows(BuiltInWidget::weather));
         add(Kind::buttons,{action(L"Open-Meteo",44),action(L"データライセンス",45)});
     }
 
@@ -813,7 +815,7 @@ struct App::SettingsPageBuilder {
         // Turned on but no longer there: listed so that it can be turned off.
         for(const auto& id:app.cfg.plugins)if(!installed(id)&&matches(id,id))row(id,id);
         const bool none=app.pluginRows.empty();
-        if(app.canArrangeWidgets()){
+        if(!app.arrangingOff()){
             card();
             command(L"ウィジェットの位置と大きさ",L"配置を編集",pluginWidgetArrange);
         }

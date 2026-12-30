@@ -56,6 +56,19 @@ inline WidgetPlacement& firstWidget(std::vector<WidgetPlacement>& widgets,BuiltI
     added.kind=kind;
     return widgets.emplace_back(std::move(added));
 }
+// All of a kind on or off, for the switch of the settings page. The first is added when there is none.
+inline void showWidgets(std::vector<WidgetPlacement>& widgets,BuiltInWidget kind,bool on) {
+    firstWidget(widgets,kind);
+    for(auto& each:widgets)if(each.kind==kind)each.shown=on;
+}
+// Takes one off the desktop. The last of its kind keeps how it looked, for when it is wanted again.
+inline void takeOffWidget(std::vector<WidgetPlacement>& widgets,const std::wstring& id) {
+    const auto found=std::find_if(widgets.begin(),widgets.end(),[&](const auto& each){return each.id==id;});
+    if(found==widgets.end())return;
+    const auto kind=found->kind;
+    if(std::count_if(widgets.begin(),widgets.end(),[&](const auto& each){return each.kind==kind;})>1)widgets.erase(found);
+    else found->shown=false;
+}
 inline std::vector<WidgetPlacement> standardWidgets() {
     std::vector<WidgetPlacement> result;
     for(size_t kind=0;kind<builtInWidgetCount;++kind)firstWidget(result,static_cast<BuiltInWidget>(kind));

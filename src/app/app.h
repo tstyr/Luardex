@@ -521,6 +521,8 @@ private:
         BuiltInWidget kind{};
         std::wstring size,style;           // Their names, as in the settings.
         int opacity{94};
+        bool kept{};                       // It is in the settings, and not only tried out.
+        bool shownThere{};                 // And whether it was shown there.
         WidgetLook look() const { return widgetStyleNamed(style); }
         WidgetSize sized() const { return widgetSizeNamed(size); }
         bool operator==(const WidgetDraft&) const=default;
@@ -528,11 +530,24 @@ private:
     std::vector<WidgetDraft> widgetDraft;
     void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
     void measureBuiltInDraft(WidgetDraft& draft) const; // Its width and height from the size it has.
-    void draftBuiltInWidgets();            // Adds those that are missing, and puts the automatic ones in their corners.
+    void takeInWidgets();                  // Those of the settings that the draft does not have yet.
+    void draftBuiltInWidgets();            // Puts the automatic ones in their corners.
+    std::vector<PluginWidgetPlacement> arrangedPluginWidgets() const; // As the settings have them, but shown as in the draft.
+    std::vector<PluginWidgetPlacement> shownDrafts() const;
+    WidgetDraft* draftNamed(const std::wstring& plugin,const std::wstring& widget);
+    void showWidgetDraft(const std::wstring& plugin,const std::wstring& widget,bool shown); // As one step.
+    bool roomForWidget(bool builtIn) const;
+    void addBuiltInWidget(BuiltInWidget kind);
+    void addPluginWidget(const std::wstring& plugin,const std::wstring& widget);
+    void duplicateWidget();                // The selected one, when it is a built-in one.
+    void removeWidget();                   // The selected one, until undone or the arranging is cancelled.
+    std::wstring freeDraftId(BuiltInWidget kind) const;
+    struct AddableWidget { std::wstring plugin,widget,name; };
+    std::vector<AddableWidget> addableWidgets(); // Those of plugins that are on and not on the desktop.
+    std::vector<AddableWidget> widgetOffers;     // As the panel lists them.
     void syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner);
     void paintBuiltInStandIn(DeskWidget& widget);
     bool arrangingOff() const;             // Where nothing may be arranged.
-    bool canArrangeWidgets() const;        // And there is one to arrange.
     size_t widgetSelected{};               // The one the keys move.
     WidgetHistory widgetHistory;           // Undo and redo, kept only while arranging.
     WidgetPlaces widgetDragBefore;         // The places when the drag began.
@@ -541,6 +556,7 @@ private:
     void finishWidgetArrange(bool keep);
     void resetWidgetPlaces();
     bool widgetArrangeKey(const MSG& msg);
+    bool widgetArrangeCommand(const MSG& msg);
     LRESULT arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     void dragDeskWidget(DeskWidget& widget,POINT cursor);
     void arrangeWidgetAt(DeskWidget& widget,const std::wstring& monitor,const RECT& wanted,bool sizing,bool loose,

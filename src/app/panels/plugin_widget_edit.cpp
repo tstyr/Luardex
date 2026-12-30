@@ -15,7 +15,7 @@ constexpr wchar_t guideClass[]=L"DesktopExtension.WidgetGuide";
 constexpr int arrangeKeep=1,arrangeCancel=2,arrangeReset=3,arrangeUndo=4,arrangeRedo=5,arrangeLook=6;
 constexpr int cornerSize=24,toolbarWide=664,toolbarHigh=96; // DIP.
 // The buttons of the bar, from the left.
-constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},{arrangeLook,L"編集"},
+constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に戻す"},{arrangeRedo,L"やり直す"},{arrangeLook,L"編集・追加"},
     {arrangeKeep,L"確定"},{arrangeCancel,L"キャンセル"},{arrangeReset,L"既定に戻す"}};
 }
 
@@ -53,42 +53,181 @@ void App::sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const {
     measureBuiltInDraft(draft);
 }
 
+void App::takeInWidgets() {
+    // One that the settings window took away or switched while this goes on follows it.
+    std::erase_if(widgetDraft,[&](const WidgetDraft& draft){
+        return draft.kept&&!draft.plugin.empty()&&std::none_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
+            [&](const auto& placed){return placed.plugin==draft.plugin&&placed.widget==draft.widget;});
+    });
+    const auto follow=[](WidgetDraft& draft,bool shown){
+        if(!draft.kept||draft.shownThere!=shown)draft.visible=shown;
+        draft.kept=true;draft.shownThere=shown;
+    };
+    for(const auto& placed:cfg.pluginWidgets){
+        auto* draft=draftNamed(placed.plugin,placed.widget);
+        if(!draft)draft=&widgetDraft.emplace_back(WidgetDraft{placed});
+        follow(*draft,placed.visible);
+    }
+    for(const auto& placed:cfg.widgets){
+        auto* draft=draftNamed({},placed.id);
+        if(!draft){
+            draft=&widgetDraft.emplace_back();
+            draft->widget=placed.id;draft->monitor=placed.monitor;draft->x=placed.x;draft->y=placed.y;
+            draft->automatic=placed.automatic;draft->corner=placed.corner;draft->kind=placed.kind;
+            draft->size=placed.size;draft->style=placed.style;draft->opacity=placed.opacity;
+        }
+        follow(*draft,placed.shown);
+    }
+}
+
 void App::draftBuiltInWidgets() {
     std::vector<WidgetTile> tiles;
-    std::vector<std::wstring> ids;
-    for(size_t kind=0;kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
-        if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
-        auto draft=std::find_if(widgetDraft.begin(),widgetDraft.end(),
-            [&](const WidgetDraft& each){return each.plugin.empty()&&each.widget==placed.id;});
-        if(draft==widgetDraft.end()){
-            WidgetDraft added;
-            added.widget=placed.id;added.monitor=placed.monitor;added.x=placed.x;added.y=placed.y;
-            added.automatic=placed.automatic;added.corner=placed.corner;added.kind=placed.kind;added.size=placed.size;added.style=placed.style;added.opacity=placed.opacity;
-            draft=widgetDraft.insert(widgetDraft.end(),std::move(added));
-        }
-        measureBuiltInDraft(*draft);
-        if(draft->automatic){tiles.push_back({draft->kind,draft->corner,draft->sized()});ids.push_back(placed.id);}
+    std::vector<WidgetDraft*> stacked;
+    for(size_t kind=0;kind<builtInWidgetCount;++kind)for(auto& draft:widgetDraft){
+        if(!draft.plugin.empty()||!draft.visible||static_cast<size_t>(draft.kind)!=kind)continue;
+        measureBuiltInDraft(draft);
+        if(draft.automatic){tiles.push_back({draft.kind,draft.corner,draft.sized()});stacked.push_back(&draft);}
     }
     const auto boxes=stackWidgets(screen.rcMonitor,dpi,tiles);
-    for(size_t i=0;i<ids.size();++i)for(auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==ids[i]){
+    for(size_t i=0;i<stacked.size();++i){
         const POINT at=widgetDip(screen.rcWork,{boxes[i].left,boxes[i].top},std::max(1u,deskScale(0)));
-        draft.monitor.clear();draft.x=at.x;draft.y=at.y;
+        stacked[i]->monitor.clear();stacked[i]->x=at.x;stacked[i]->y=at.y;
     }
 }
 
 void App::syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner) {
     draftBuiltInWidgets();
-    for(const auto& placed:cfg.widgets){
-        if(!placed.shown)continue;
+    for(const auto& draft:std::vector<WidgetDraft>(widgetDraft)){
+        if(!draft.plugin.empty()||!draft.visible)continue;
         const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),
-            [&](const auto& widget){return widget&&widget->builtIn()&&widget->widget==placed.id;});
+            [&](const auto& widget){return widget&&widget->builtIn()&&widget->widget==draft.widget;});
         auto widget=old!=deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
-        widget->widget=placed.id;
+        widget->widget=draft.widget;
         constexpr const wchar_t* names[builtInWidgetCount]{L"日付・時計",L"天気",L"システム情報"};
-        widget->name=uiText(names[static_cast<size_t>(placed.kind)]);
-        if(const auto* draft=draftOf(*widget))placeDeskWidget(*widget,WidgetDraft(*draft),owner);
+        widget->name=uiText(names[static_cast<size_t>(draft.kind)]);
+        placeDeskWidget(*widget,draft,owner);
         next.push_back(std::move(widget));
     }
+}
+
+App::WidgetDraft* App::draftNamed(const std::wstring& plugin,const std::wstring& widget) {
+    const auto found=std::find_if(widgetDraft.begin(),widgetDraft.end(),
+        [&](const WidgetDraft& each){return each.plugin==plugin&&each.widget==widget;});
+    return found==widgetDraft.end()?nullptr:&*found;
+}
+
+std::vector<PluginWidgetPlacement> App::arrangedPluginWidgets() const {
+    auto listed=cfg.pluginWidgets;
+    if(!widgetToolbar)return listed;
+    for(const auto& draft:widgetDraft){
+        if(draft.plugin.empty())continue;
+        const auto found=std::find_if(listed.begin(),listed.end(),
+            [&](const auto& placed){return placed.plugin==draft.plugin&&placed.widget==draft.widget;});
+        if(found!=listed.end())found->visible=draft.visible;
+        else listed.push_back(draft);
+    }
+    return listed;
+}
+
+std::vector<PluginWidgetPlacement> App::shownDrafts() const {
+    std::vector<PluginWidgetPlacement> shown;
+    for(const auto& draft:widgetDraft)if(draft.visible)shown.push_back(draft);
+    return shown;
+}
+
+std::wstring App::freeDraftId(BuiltInWidget kind) const {
+    auto taken=cfg.widgets;
+    for(const auto& draft:widgetDraft)if(draft.plugin.empty())taken.emplace_back().id=draft.widget;
+    return newWidgetId(taken,kind);
+}
+
+bool App::roomForWidget(bool builtIn) const {
+    const auto used=std::count_if(widgetDraft.begin(),widgetDraft.end(),
+        [&](const WidgetDraft& each){return each.plugin.empty()==builtIn&&(each.visible||(builtIn&&each.kept));});
+    return static_cast<size_t>(used)<(builtIn?builtInPlacementLimit:pluginPlacementLimit);
+}
+
+void App::showWidgetDraft(const std::wstring& plugin,const std::wstring& widget,bool shown) {
+    endWidgetDrags();
+    auto* draft=draftNamed(plugin,widget);
+    if(!widgetToolbar||!draft)return;
+    const auto before=widgetPlaces(); // Lists it already, as one that is not there.
+    draft->visible=shown;
+    draftBuiltInWidgets(); // Those of its corner make room, or close up.
+    widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces());
+    syncDeskWidgets();
+    if(!widgetToolbar)return;
+    for(size_t i=0;shown&&i<deskWidgets.size();++i)
+        if(deskWidgets[i]->plugin==plugin&&deskWidgets[i]->widget==widget)selectWidget(i);
+    updateWidgetHistoryButtons();
+}
+
+void App::addBuiltInWidget(BuiltInWidget kind) {
+    commitWidgetFields();
+    // One that is there but not shown comes back as it was.
+    for(const auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.kind==kind&&!draft.visible){
+        showWidgetDraft({},std::wstring(draft.widget),true);
+        return;
+    }
+    if(!roomForWidget(true))return;
+    WidgetDraft added;
+    added.widget=freeDraftId(kind);added.kind=kind;added.visible=false;
+    added.size=widgetSizeNames[0];added.style=widgetStyleNames[0];added.corner=widgetCornerRight;
+    measureBuiltInDraft(added);
+    const POINT spot=defaultWidgetSpot({added.width,added.height},shownDrafts());
+    added.x=spot.x;added.y=spot.y;
+    widgetDraft.push_back(added);
+    showWidgetDraft({},added.widget,true);
+}
+
+void App::addPluginWidget(const std::wstring& plugin,const std::wstring& widget) {
+    commitWidgetFields();
+    if(!roomForWidget(false))return;
+    if(!draftNamed(plugin,widget)){
+        if(!deskPlugins)return;
+        for(const auto& found:*deskPlugins)if(found.manifest&&found.manifest->id==plugin)
+            if(const auto* declared=found.manifest->widget(widget)){
+                const POINT spot=defaultWidgetSpot({declared->width,declared->height},shownDrafts());
+                widgetDraft.push_back({{plugin,widget,{},spot.x,spot.y,declared->width,declared->height,false,{}}});
+                break;
+            }
+    }
+    showWidgetDraft(plugin,widget,true);
+}
+
+void App::duplicateWidget() {
+    commitWidgetFields();
+    const auto* widget=selectedWidget();
+    const auto* draft=widget&&widget->builtIn()?draftOf(*widget):nullptr;
+    if(!draft||!roomForWidget(true))return;
+    WidgetDraft copy=*draft;
+    copy.widget=freeDraftId(copy.kind);
+    copy.automatic=copy.visible=copy.kept=copy.shownThere=false;
+    if(copy.monitor.empty()){
+        const POINT spot=defaultWidgetSpot({copy.width,copy.height},shownDrafts());
+        copy.x=spot.x;copy.y=spot.y;
+    }else{copy.x+=widgetGrid;copy.y+=widgetGrid;} // Beside it; the display keeps it inside.
+    widgetDraft.push_back(copy);
+    showWidgetDraft({},copy.widget,true);
+}
+
+void App::removeWidget() {
+    if(const auto* widget=selectedWidget())showWidgetDraft(std::wstring(widget->plugin),std::wstring(widget->widget),false);
+}
+
+std::vector<App::AddableWidget> App::addableWidgets() {
+    std::vector<AddableWidget> found;
+    if(!plugins||arrangingOff())return found;
+    if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
+    for(const auto& each:*deskPlugins){
+        if(!each.manifest||std::find(cfg.plugins.begin(),cfg.plugins.end(),each.manifest->id)==cfg.plugins.end())continue;
+        for(const auto& declared:each.manifest->widgets){
+            const auto* draft=draftNamed(each.manifest->id,declared.id);
+            if(!draft||!draft->visible)found.push_back({each.manifest->id,declared.id,declared.name+L"（"+each.manifest->name+L"）"});
+        }
+    }
+    return found;
 }
 
 // The picture of the widget itself, with the marks over it. What is clear still takes the pointer.
@@ -119,13 +258,8 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
         log(L"Widget to arrange could not be shown "+errorHex(HRESULT_FROM_WIN32(GetLastError())));
 }
 
-bool App::canArrangeWidgets() const {
-    return !arrangingOff()&&(!deskWidgets.empty()||
-        std::any_of(cfg.widgets.begin(),cfg.widgets.end(),[](const auto& each){return each.shown;}));
-}
-
 void App::startWidgetArrange() {
-    if(widgetToolbar||full||!canArrangeWidgets())return;
+    if(widgetToolbar||full||arrangingOff())return;
     static bool classReady=false;
     if(!classReady){
         WNDCLASSW type{};
@@ -147,7 +281,7 @@ void App::startWidgetArrange() {
     }
     layoutWidgetToolbar();
     widgetDraft.clear();
-    for(const auto& placed:cfg.pluginWidgets)widgetDraft.push_back({placed});
+    takeInWidgets();
     widgetSelected=0;
     widgetHistory.clear();
     updateWidgetHistoryButtons();
@@ -160,12 +294,12 @@ void App::startWidgetArrange() {
         InvalidateRect(widget->window,nullptr,FALSE);
     }
     syncDeskWidgets(); // Adds those that stand in for the built-in ones.
-    if(!widgetToolbar)return; // None could be shown.
     widgets.conceal();
     checkDeskCover(); // Above every window now, so none is hidden.
     ShowWindow(widgetToolbar,SW_SHOW);
     SetForegroundWindow(widgetToolbar);
     SetFocus(GetDlgItem(widgetToolbar,arrangeKeep));
+    if(deskWidgets.empty())toggleWidgetPanel(); // Where the first is added.
 }
 
 // The bar stays where the user dragged it while it fits there. It goes back to its default place when its size
@@ -224,19 +358,40 @@ void App::finishWidgetArrange(bool keep) {
     DestroyWindow(toolbar);
     closeWidgetArrangeParts();
     if(keep){
-        // Only the places: whether a widget is there, shown, and its settings are not arranged here.
-        for(auto& placed:cfg.pluginWidgets)
-            for(const auto& draft:widgetDraft)if(draft.plugin==placed.plugin&&draft.widget==placed.widget){
-                placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
-                placed.width=draft.width;placed.height=draft.height;
+        // The settings of a plugin's widget are not arranged here. One that was taken away keeps them.
+        for(const auto& draft:widgetDraft){
+            if(draft.plugin.empty())continue;
+            auto placed=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),
+                [&](const auto& each){return each.plugin==draft.plugin&&each.widget==draft.widget;});
+            if(placed==cfg.pluginWidgets.end()){
+                if(!draft.visible)continue;
+                placed=cfg.pluginWidgets.insert(placed,draft);
             }
-        for(auto& placed:cfg.widgets)
-            for(const auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.widget==placed.id){
-                placed.automatic=draft.automatic;placed.corner=draft.corner;placed.size=draft.size;placed.style=draft.style;
-                placed.opacity=draft.opacity;
-                if(draft.automatic)continue;
-                placed.monitor=draft.monitor;placed.x=draft.x;placed.y=draft.y;
+            placed->visible=draft.visible;
+            placed->monitor=draft.monitor;placed->x=draft.x;placed->y=draft.y;
+            placed->width=draft.width;placed->height=draft.height;
+        }
+        while(cfg.pluginWidgets.size()>pluginPlacementLimit){ // Those that are not shown give way.
+            const auto hidden=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),[](const auto& each){return !each.visible;});
+            if(hidden==cfg.pluginWidgets.end())break;
+            cfg.pluginWidgets.erase(hidden);
+        }
+        for(const auto& draft:widgetDraft){
+            if(!draft.plugin.empty())continue;
+            auto placed=std::find_if(cfg.widgets.begin(),cfg.widgets.end(),[&](const auto& each){return each.id==draft.widget;});
+            if(placed==cfg.widgets.end()){
+                if(!draft.visible)continue;
+                placed=cfg.widgets.insert(placed,WidgetPlacement{});
+                placed->id=draft.widget;placed->kind=draft.kind;
             }
+            placed->automatic=draft.automatic;placed->corner=draft.corner;placed->size=draft.size;placed->style=draft.style;
+            placed->opacity=draft.opacity;
+            if(draft.visible)placed->shown=true;
+            if(draft.automatic)continue;
+            placed->monitor=draft.monitor;placed->x=draft.x;placed->y=draft.y;
+        }
+        for(const auto& draft:widgetDraft)
+            if(draft.plugin.empty()&&draft.kept&&draft.shownThere&&!draft.visible)takeOffWidget(cfg.widgets,draft.widget);
     }
     updateWidgets(); // The built-in ones are back before those that stood in for them go.
     if(keep)settingsChanged();
@@ -254,7 +409,7 @@ void App::finishWidgetArrange(bool keep) {
 WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetDraft)
-        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity});
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity,each.visible});
     return places;
 }
 
@@ -263,14 +418,21 @@ void App::stepWidgetHistory(bool redo) {
     endWidgetDrags();
     auto places=widgetPlaces();
     if(!(redo?widgetHistory.redo(places):widgetHistory.undo(places)))return;
-    // Only the places, as when they are kept. A widget taken off meanwhile is not brought back.
+    // A widget that the settings lost meanwhile is not brought back. One added since then was not there yet.
+    bool other=false;
+    const auto appear=[&](WidgetDraft& draft,bool visible){other=other||draft.visible!=visible;draft.visible=visible;};
+    for(auto& draft:widgetDraft)
+        if(!draft.kept&&std::none_of(places.begin(),places.end(),
+            [&](const auto& place){return place.plugin==draft.plugin&&place.widget==draft.widget;}))appear(draft,false);
     for(auto& draft:widgetDraft)
         for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
             draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
             draft.width=place.width;draft.height=place.height;
             draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;draft.opacity=place.opacity;
+            appear(draft,place.visible);
         }
-    placeWidgetDrafts();
+    if(other)syncDeskWidgets();
+    else placeWidgetDrafts();
     hideWidgetGuides();
     updateWidgetHistoryButtons();
 }
@@ -331,7 +493,7 @@ void App::resetWidgetPlaces() {
     const auto before=widgetPlaces();
     std::vector<PluginWidgetPlacement> placedSoFar;
     // The built-in ones go back to their corners and the standard size first; the others keep off them.
-    for(auto& draft:widgetDraft)if(draft.plugin.empty()){draft.automatic=true;sizeBuiltInDraft(draft,WidgetSize::standard);}
+    for(auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.visible){draft.automatic=true;sizeBuiltInDraft(draft,WidgetSize::standard);}
     draftBuiltInWidgets();
     for(const auto& widget:deskWidgets)if(widget->builtIn())if(const auto* placed=draftOf(*widget)){
         placedSoFar.push_back(*placed);
@@ -564,6 +726,14 @@ void App::paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) 
     ui::card(dc,corner,p(3),c.accent);
 }
 
+// Delete takes the selected widget away and Ctrl+D puts another one like it on the desktop.
+bool App::widgetArrangeCommand(const MSG& msg) {
+    if(HIWORD(msg.lParam)&KF_REPEAT)return false;
+    if(msg.wParam==VK_DELETE){removeWidget();return true;}
+    if(msg.wParam=='D'&&GetKeyState(VK_CONTROL)<0&&GetKeyState(VK_MENU)>=0){duplicateWidget();return true;}
+    return false;
+}
+
 // Esc cancels and Enter keeps; Ctrl+Z undoes, Ctrl+Y and Ctrl+Shift+Z redo; the arrows move the selected widget
 // a step, with Shift they resize it, and F6 picks the next one. With Alt the step is one DIP and nothing lines
 // up; those arrows arrive as system keys.
@@ -593,6 +763,7 @@ bool App::widgetArrangeKey(const MSG& msg) {
         return true;
     }
     if(deskWidgets.empty())return false;
+    if(!alt&&widgetArrangeCommand(msg))return true;
     if(msg.wParam==VK_F6){
         endWidgetDrags();
         selectWidget((widgetSelected+1)%deskWidgets.size());

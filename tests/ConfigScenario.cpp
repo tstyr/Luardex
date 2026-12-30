@@ -87,6 +87,19 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
         c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
         c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
+    // Taking one off, and the switch that is for all of a kind.
+    auto taken = c.widgets;
+    dx::takeOffWidget(taken, L"clock-1");
+    require(taken.size() == 3 && dx::firstWidget(taken, Kind::clock).id == L"clock-2", "one of two was not removed");
+    dx::takeOffWidget(taken, L"clock-2");
+    dx::takeOffWidget(taken, L"clock-9");
+    require(taken.size() == 3 && !dx::firstWidget(taken, Kind::clock).shown && dx::firstWidget(taken, Kind::clock).opacity == 50,
+        "the last of a kind did not keep how it looked");
+    dx::Config both = c;
+    dx::showWidgets(both.widgets, Kind::clock, false);
+    require(!both.shows(Kind::clock) && both.widgets.size() == 4, "a clock stayed on");
+    dx::showWidgets(both.widgets, Kind::clock, true);
+    require(both.widgets.front().shown && both.widgets.back().shown && !both.shows(Kind::stats), "not every clock came back");
     // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
     std::ifstream stream(exported, std::ios::binary);
     std::string saved{std::istreambuf_iterator<char>(stream), {}};

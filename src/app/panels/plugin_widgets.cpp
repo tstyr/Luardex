@@ -179,10 +179,14 @@ void App::syncDeskWidgets() {
     if(none||full||widgetToolbar)closeWidgetField();
     if(widgetToolbar&&(off||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<std::unique_ptr<DeskWidget>> next;
+    std::pair<std::wstring,std::wstring> selected;
+    if(const auto* widget=widgetToolbar?selectedWidget():nullptr)selected={widget->plugin,widget->widget};
+    if(widgetToolbar)takeInWidgets();
+    const auto listed=arrangedPluginWidgets();
     const auto wanted=[&](const PluginWidgetPlacement& placed){
         return placed.visible&&std::find(cfg.plugins.begin(),cfg.plugins.end(),placed.plugin)!=cfg.plugins.end();
     };
-    if(!none&&std::any_of(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),wanted)){
+    if(!none&&std::any_of(listed.begin(),listed.end(),wanted)){
         if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
         // The desktop is only looked up (which messages Explorer) while no window is on it already.
         HWND owner{};
@@ -190,7 +194,7 @@ void App::syncDeskWidgets() {
             if(widget->window&&!widget->builtIn())if(const HWND current=GetWindow(widget->window,GW_OWNER);
                 current&&FindWindowExW(current,nullptr,L"SHELLDLL_DefView",nullptr))owner=current;
         if(!owner)owner=DesktopHost::icons();
-        for(const auto& placed:cfg.pluginWidgets){
+        for(const auto& placed:listed){
             if(!wanted(placed))continue;
             const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
             // With no manifest to read for the plugin, its place stays: it says why the plugin is not running, or
@@ -233,7 +237,13 @@ void App::syncDeskWidgets() {
     }
     deskWidgets=std::move(next);
     dropUnusedDeskFonts();
-    if(widgetToolbar&&deskWidgets.empty())finishWidgetArrange(false); // Nothing left to arrange.
+    if(widgetToolbar){ // Another one may have come before the selected one, or that one gone.
+        const auto same=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
+            return widget->plugin==selected.first&&widget->widget==selected.second;
+        });
+        selectWidget(same!=deskWidgets.end()?static_cast<size_t>(same-deskWidgets.begin()):
+            deskWidgets.empty()?0:std::min(widgetSelected,deskWidgets.size()-1));
+    }
     // Once they are where they will be.
     for(const auto& widget:deskWidgets)markDeskWidget(*widget);
     requestDeskWidgets();

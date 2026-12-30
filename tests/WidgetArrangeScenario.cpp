@@ -218,6 +218,15 @@ void checkHistory() {
         auto shown = left;
         require(corners.undo(shown) && shown == stood && corners.redo(shown) && shown == left, "corner");
     }
+    // So is one that was added or taken away, at the place it has.
+    {
+        dx::WidgetHistory added;
+        dx::WidgetPlaces absent{{L"", L"clock-2", L"", 16, 16, 255, 148}}, present = absent;
+        absent[0].visible = false;
+        added.record(absent, present);
+        auto shown = present;
+        require(added.undo(shown) && shown == absent && added.redo(shown) && shown == present, "added");
+    }
     // A new operation drops what was undone; one that changes nothing does not.
     require(history.undo(now), "undo");
     history.record(now, now);
