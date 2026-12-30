@@ -96,10 +96,39 @@ void checkTrace() {
     require(trace.finish(2500, L"settled", L"dropdown").ends_with(L"settled,1,1,dropdown"),
         "surface name identifies dropdown samples");
 }
+
+void checkSmooth120HzAndRebaseline() {
+    CapsuleMotion motion;
+    motion.retarget(narrow, 245, false);
+    motion.retarget(narrow + 1, 245, true);
+    const double period = 1000.0 / 120.0;
+    for (int frame = 0; frame < 40 && motion.active(); ++frame) {
+        const int before = motion.currentWidth();
+        require(motion.advance(frame * period), "1px transition should advance at 120 Hz");
+        const int after = motion.currentWidth();
+        require(after >= before && after <= narrow + 1, "1px parity transition must remain monotonic and bounded");
+    }
+    require(!motion.active() && motion.currentWidth() == narrow + 1, "1px transition must settle cleanly");
+
+    CapsuleTrace trace;
+    trace.begin(1000);
+    // Simulate re-baselining before the first frame is recorded.
+    trace.begin(1154);
+    auto* first = trace.beginFrame(period);
+    require(first != nullptr && std::abs(first->elapsedMs - period) < 1e-9,
+        "re-baselined trace should record clean initial elapsed time");
+    const auto report = trace.finish(1400, L"settled", L"bar");
+    require(report.find(L"CapsuleTrace,start,1154\n") == 0 &&
+        report.find(L"CapsuleTrace,frame,8.333,0.000,0.000,0.000\n") != std::wstring::npos &&
+        report.ends_with(L"CapsuleTrace,end,1400,settled,1,1,bar"),
+        "re-baselined trace should emit only the fresh sequence");
+    require(trace.finish(1401, L"settled", L"bar").empty(), "re-baselined trace must not emit twice");
+}
 }
 
 int main() {
     for (const int hz : {60, 120, 144, 240}) checkRefreshRate(hz);
     checkRetargets();
     checkTrace();
+    checkSmooth120HzAndRebaseline();
 }
