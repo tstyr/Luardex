@@ -51,3 +51,5 @@ scenario(stopwatch StopwatchScenario.cpp)
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
+scenario(appbar-state AppBarStateScenario.cpp)
+target_include_directories(appbar-state BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")

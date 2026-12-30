@@ -16,6 +16,7 @@
 #include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
+#include "app/appbar_state.h"
 #include "plugins/plugin_gallery.h"
 #include "core/common.h"
 #include "desktop/video_losses.h"
@@ -241,7 +242,8 @@ private:
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
-    RECT dockReserved{};
+    AppBarState topArea,dockArea; // The app bars of the top bar and of the Dock.
+    const RECT& dockReserved{dockArea.approved()};
     RECT dockIndicatorBounds{};
     bool dockRegistered{},dockSpaceFailed{};
     bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed&&!layoutProfile(activeLayout).hideDock; }
@@ -286,7 +288,7 @@ private:
     MONITORINFO screen{sizeof(screen)};
     bool readingDisplays{};
     std::vector<std::pair<std::wstring,std::wstring>> shellDisplays() const;
-    RECT dockRect{},reservedRect{};
+    RECT dockRect{};
     HFONT font{},bold{},heading{},smallFont{};
     HFONT editFont{}; // font for the text of EDIT controls, which GDI draws (ui::createInputFont).
     HFONT batteryFont{}; // The number on the battery mark of the control centre.
@@ -1322,6 +1324,7 @@ private:
     void material();
     void reserve();
     void unreserve();
+    static void CALLBACK retryAppBar(HWND window,UINT msg,UINT_PTR id,DWORD time);
     void taskbar(bool hide,bool explicitlyRequested=false);
     void retryTaskbarRestore();
     bool recheckRestoredSpace(); // True when a restore has to follow.
