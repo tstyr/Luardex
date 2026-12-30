@@ -96,10 +96,10 @@ std::wstring runCommand(const Places& places, const fs::path& root) {
     if (places.development) command += L" " + profileArguments(places);
     return command;
 }
-void removeRunValue(const Places& places) {
+bool removeRunValue(const Places& places) {
     Key key;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, runKey(places).c_str(), 0, KEY_SET_VALUE, &key.value) == ERROR_SUCCESS)
-        RegDeleteValueW(key.value, places.product.c_str());
+    return RegOpenKeyExW(HKEY_CURRENT_USER, runKey(places).c_str(), 0, KEY_SET_VALUE, &key.value) == ERROR_SUCCESS &&
+        RegDeleteValueW(key.value, places.product.c_str()) == ERROR_SUCCESS;
 }
 // Whether the automatic start entry starts this installation.
 bool startsThis(const Places& places, const fs::path& root) {
@@ -128,6 +128,11 @@ bool linksHere(const fs::path& link, const fs::path& root) {
     return same(target, (root / L"Luardex.exe").wstring());
 }
 fs::path linkIn(const fs::path& folder, const Places& places) { return folder / (places.product + L".lnk"); }
+// Also one that was made read-only.
+bool removeLink(const fs::path& link) {
+    return DeleteFileW(link.c_str()) ||
+        (SetFileAttributesW(link.c_str(), FILE_ATTRIBUTE_NORMAL) && DeleteFileW(link.c_str()));
+}
 
 bool replaceFile(const fs::path& from, const fs::path& to) {
     return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
@@ -438,16 +443,17 @@ Report install(const Places& places, const fs::path& given, const Payload& paylo
             return failed(L"インストールしましたが、アプリの一覧に登録できません");
     }
 
-    if (startMenu ? !saveLink(startLink, program, arguments) : linksHere(startLink, root) && !DeleteFileW(startLink.c_str()))
+    if (startMenu ? !saveLink(startLink, program, arguments) : linksHere(startLink, root) && !removeLink(startLink))
         return failed(L"インストールしましたが、スタートメニューの登録を変更できません");
     if (desktop ? !saveLink(desktopLink, program, arguments)
-                : linksHere(desktopLink, root) && !DeleteFileW(desktopLink.c_str()))
+                : linksHere(desktopLink, root) && !removeLink(desktopLink))
         return failed(L"インストールしましたが、デスクトップのショートカットを変更できません");
     if (autostart) {
         Key key;
         if (!createKey(runKey(places), key) || !setText(key.value, places.product.c_str(), runCommand(places, root)))
             return failed(L"インストールしましたが、自動起動を設定できません");
-    } else if (startsThis(places, root)) removeRunValue(places);
+    } else if (startsThis(places, root) && !removeRunValue(places))
+        return failed(L"インストールしましたが、自動起動を解除できません");
 
     return {Outcome::ok, L"インストールしました（" + payload.version + L"）"};
 }
@@ -470,25 +476,41 @@ Report uninstall(const Places& places, const fs::path& given, bool deleteData, P
     for (const auto& path : {layout.versions(), layout.updates()})
         if (!removeTree(path)) return failed(L"使用中のファイルがあります。閉じてから、もう一度アンインストールしてください");
     removeLeftovers(root);
+    const auto blocked = [&](std::initializer_list<const wchar_t*> names) -> const wchar_t* {
+        for (const auto* name : names) {
+            const auto file = root / name;
+            std::error_code code;
+            if (fileExists(file) && !fs::equivalent(file, self, code) && !DeleteFileW(file.c_str())) return name;
+        }
+        return nullptr;
+    };
+    if (const auto* name = blocked({L"install.state", L"Luardex.exe"}))
+        return failed(L"ファイルを削除できません: " + std::wstring(name));
+    // Before what a second run starts from: the entry among the apps, the installer it names and the marker.
+    if (deleteData && !places.data.empty() && !removeTree(places.data))
+        return failed(L"設定の一部を削除できません。使用中のファイルを閉じてから、設定の削除を選んでもう一度アンインストールしてください");
     // The marker goes last: as long as it is there, a removal that failed part way can be run again.
-    for (const auto* name : {L"install.state", L"Luardex.exe", setupName, markerName}) {
-        const auto file = root / name;
-        std::error_code code;
-        if (!fileExists(file) || fs::equivalent(file, self, code)) continue;
-        if (!DeleteFileW(file.c_str())) return failed(L"ファイルを削除できません: " + std::wstring(name));
-    }
-    for (const auto& folder : {places.programs, places.desktop}) {
+    if (const auto* name = blocked({setupName, markerName}))
+        return failed(L"ファイルを削除できません: " + std::wstring(name));
+    // The programs are gone by now, so what cannot be removed any more does not undo the removal: it is told.
+    std::wstring left;
+    const auto leave = [&](const wchar_t* what) { left += (left.empty() ? L"" : L"、") + std::wstring(what); };
+    for (const auto& [folder, what] : {std::pair{places.programs, L"スタートメニューのショートカット"},
+            std::pair{places.desktop, L"デスクトップのショートカット"}}) {
         const auto link = linkIn(folder, places);
         // The target is gone by now; the shortcut still names it.
-        if (linksHere(link, root)) DeleteFileW(link.c_str());
+        if (linksHere(link, root) && !removeLink(link)) leave(what);
     }
-    if (startsThis(places, root)) removeRunValue(places);
-    if (isRegistered) RegDeleteKeyW(HKEY_CURRENT_USER, uninstallKey(places).c_str());
+    if (startsThis(places, root) && !removeRunValue(places)) leave(L"自動起動の設定");
+    if (isRegistered) {
+        const auto removed = RegDeleteKeyW(HKEY_CURRENT_USER, uninstallKey(places).c_str());
+        if (removed != ERROR_SUCCESS && removed != ERROR_FILE_NOT_FOUND) leave(L"アプリの一覧の項目");
+    }
     RemoveDirectoryW(root.c_str()); // Only when empty.
 
-    if (deleteData && !places.data.empty() && !removeTree(places.data))
-        return failed(L"アンインストールしましたが、設定の一部を削除できません");
-    return {Outcome::ok, deleteData ? L"アンインストールし、設定とプラグインを削除しました"
-                                    : L"アンインストールしました。設定とプラグインは残しています"};
+    std::wstring message = deleteData ? L"アンインストールし、設定とプラグインを削除しました"
+                                      : L"アンインストールしました。設定とプラグインは残しています";
+    if (!left.empty()) message += L"\n次の項目は削除できませんでした。手動で削除してください: " + left;
+    return {Outcome::ok, message};
 }
 }

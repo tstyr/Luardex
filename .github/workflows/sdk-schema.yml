@@ -10,6 +10,7 @@ on:
       - 'sdk/templates/**/test.json'
       - 'samples/plugins/**/plugin.json'
       - 'samples/plugins/**/test.json'
+      - 'tests/plugins/fixtures/manifest-cases.json'
       - 'tests/portable/test_plugin_script_schema.py'
       - 'tests/portable/sdk-schema-requirements.txt'
   push:
@@ -21,6 +22,7 @@ on:
       - 'sdk/templates/**/test.json'
       - 'samples/plugins/**/plugin.json'
       - 'samples/plugins/**/test.json'
+      - 'tests/plugins/fixtures/manifest-cases.json'
       - 'tests/portable/test_plugin_script_schema.py'
       - 'tests/portable/sdk-schema-requirements.txt'
   workflow_dispatch:
@@ -28,8 +30,10 @@ on:
 permissions:
   contents: read
 
+# Commits merged to main in quick succession each keep their own run. A newer push to a pull request replaces
+# the run before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

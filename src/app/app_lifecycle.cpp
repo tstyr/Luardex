@@ -182,6 +182,8 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    // What was changed just before the end. Any of the waits below can outlast the patience of --exit or of Windows.
+    settingsSave.flush(bar,cfg);
     retiringVideo.reset();
     retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
@@ -206,7 +208,7 @@ void App::shutdown() {
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
-    settingsSave.flush(bar,cfg);
+    settingsSave.flush(bar,cfg); // Once more if another program held the file above.
     closeDebugWindows();
     if(tool)DestroyWindow(tool);
     if(dropdown)DestroyWindow(dropdown);
@@ -370,7 +372,9 @@ bool App::handleSearchKey(const MSG& msg) {
     if(key!=VK_UP&&key!=VK_DOWN&&key!=VK_RETURN)return false;
     const bool changed=windowText(find)!=latestSearch;
     flushSearch();
-    if(!searchVisible()||!toolList)return false;
+    // Without its list a search shows no results, and the tiles behind it are not what was typed: Enter must not
+    // open the first of them. The next change of the text tries the list again.
+    if(!searchVisible()||!toolList)return !windowText(find).empty();
     if(key==VK_RETURN){
         if(!(msg.lParam&(1LL<<30)))openResult();
         return true;

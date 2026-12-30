@@ -29,16 +29,19 @@ int run(std::vector<std::wstring>& arguments) {
     if (arguments.size() != (launch ? 2u : 1u) || (command != L"check" && command != L"download" &&
             command != L"apply" && command != L"rollback" && command != L"recover")) return 2;
 
+    // Before the record is looked at: another updater or the installer may be about to change it.
+    const HANDLE single = CreateMutexW(nullptr, TRUE, updaterMutex);
+    if (!single || GetLastError() == ERROR_ALREADY_EXISTS) return 4;
+
     // An interrupted update is recovered in the profile it was made in, whatever this run was given: its
     // settings copies belong to that one.
     bool development = *profile == DataProfile::development;
     const auto root = installRootOf(ownPath());
-    if (command == L"recover" && root && interrupted(Layout{*root}))
-        development = readTransaction(Layout{*root})->development;
+    if (command == L"recover" && root)
+        if (const auto transaction = readTransaction(Layout{*root}); transaction && interrupted(*transaction))
+            development = transaction->development;
     setDataProfile(development ? DataProfile::development : DataProfile::product);
 
-    const HANDLE single = CreateMutexW(nullptr, TRUE, updaterMutex);
-    if (!single || GetLastError() == ERROR_ALREADY_EXISTS) return 4;
     const HANDLE cancel = CreateEventW(nullptr, TRUE, FALSE, cancelEvent);
     if (cancel) ResetEvent(cancel);
 

@@ -13,6 +13,8 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 
 `manifestVersion`、`apiVersion`、`id`、`name`、`version`、`entry` は必須です。`contributes` と `permissions` は省略時は空です。未知のキーは読み飛ばし、配列の重複値や未知値は拒否します。ID は英小文字・数字と部分内のハイフンを持つドット区切りの 2 部以上で最大 64 文字です。名前は 1～64 UTF-16 コード単位、entry は 1～200 です。名前と entry の U+0000～U+001F は拒否します。entry は実在する相対 `.exe` パスで、ドライブ指定、`..`、正規化後にフォルダーを出るリンクは拒否します。同じ ID の有効な manifest が複数ある場合はすべて保留します。manifest は UTF-8 BOM を許容します。
 
+[manifest schema](../sdk/schemas/manifest.schema.json) は、宣言の組み合わせ（`panel` と `topbar`、`widgets` と `widget`、`search` と `launcher:query`）も検査します。UTF-16 での長さ、ID の重複、entry の実在、設定の既定値と範囲・選択肢の照合は schema では調べられないため、`LuardexPluginTool validate` で確かめてください。本体との判定の違いは、理由を添えて [共通の例](../tests/plugins/fixtures/manifest-cases.json) にまとめ、両方のテストで照合します。
+
 | 機能 | 宣言 | 通信層 | アプリ |
 | --- | --- | --- | --- |
 | トップバー | `contributes: ["topbar"]` | render / action | 表示・操作対応 |

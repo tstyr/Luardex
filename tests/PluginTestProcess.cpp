@@ -252,6 +252,7 @@ int main(int argc, char** argv) {
     std::wstring host=L"none";
     bool rendered=false;
     bool initialReceived=false;
+    bool held=false;
     while (std::getline(std::cin, line)) {
         luardex::JsonObject message{nullptr};
         if (!luardex::JsonObject::TryParse(winrt::to_hstring(line), message)) continue;
@@ -384,7 +385,12 @@ int main(int argc, char** argv) {
             luardex::JsonObject result;
             result.SetNamedValue(L"items", items.list());
             respond(message, result);
-        } else if (method == L"event" && mode == "events") {
+        } else if (mode == "gated-event" && method == L"search") {
+            luardex::log(L"asked");
+            raw(message, "{\"results\":[]}");
+        } else if (method == L"event" && (mode == "events" || mode == "gated-event")) {
+            // Reads no further from the first event until the test goes on.
+            if (mode == "gated-event" && !std::exchange(held, true)) gate();
             // What arrived is written to the log, where the test reads it.
             const auto params=message.GetNamedObject(L"params");
             const auto data=params.GetNamedObject(L"data");

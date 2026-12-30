@@ -4,6 +4,7 @@
 #include <atomic>
 #include <map>
 #include <mutex>
+#include <stdexcept>
 
 namespace fake {
 struct Air {
@@ -17,6 +18,7 @@ struct Air {
     DWORD refuse{};         // A reason: joining fails with it.
     bool silent{};          // Joining never ends.
     bool holdScan{};        // The end of a search is not told.
+    bool broken{};          // Reading ends in an exception.
     std::atomic<int> scans{},connects{},disconnects{},sources{},reads{};
     std::map<const void*,std::function<void(const dx::WifiEvent&)>> tell; // By connection, as Windows keeps them.
     GUID id() const {return adapters.empty()?GUID{}:adapters[0].id;}
@@ -37,7 +39,13 @@ public:
         air_->tell[this]=std::move(events);
         return 0;
     }
-    DWORD adapters(std::vector<dx::WifiAdapter>& out) override {++air_->reads;std::lock_guard lock(air_->mutex);out=air_->adapters;return 0;}
+    DWORD adapters(std::vector<dx::WifiAdapter>& out) override {
+        ++air_->reads;
+        std::lock_guard lock(air_->mutex);
+        if(air_->broken)throw std::runtime_error("broken");
+        out=air_->adapters;
+        return 0;
+    }
     DWORD networks(const GUID&,std::vector<dx::WifiFound>& out) override {
         std::lock_guard lock(air_->mutex);
         if(air_->listError)return air_->listError;

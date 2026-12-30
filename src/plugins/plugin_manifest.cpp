@@ -1,6 +1,7 @@
 #include "plugins/plugin_manifest.h"
 #include "plugins/plugin_text.h"
 #include "plugins/plugin_protocol.h"
+#include "plugins/plugin_version.h"
 #include <array>
 #include <fstream>
 #include <map>
@@ -35,21 +36,6 @@ bool validId(std::wstring_view id) {
 bool deviceName(std::wstring_view name) {
     if(name==L"con"||name==L"prn"||name==L"aux"||name==L"nul")return true;
     return name.size()==4&&(name.starts_with(L"com")||name.starts_with(L"lpt"))&&name[3]>=L'0'&&name[3]<=L'9';
-}
-// Dot-separated numbers of up to six digits. A missing fourth number counts as zero.
-std::optional<std::array<unsigned,4>> versionParts(std::wstring_view version,int least,int most) {
-    std::array<unsigned,4> numbers{};
-    int parts=1,digits=0;
-    for(const wchar_t c:version){
-        if(c>=L'0'&&c<=L'9'){
-            if(++digits>6||parts>most)return std::nullopt;
-            auto& number=numbers[static_cast<size_t>(parts-1)];
-            number=number*10+static_cast<unsigned>(c-L'0');
-        }else if(c==L'.'&&digits&&parts<most){++parts;digits=0;}
-        else return std::nullopt;
-    }
-    if(parts<least||!digits)return std::nullopt;
-    return numbers;
 }
 // Names of features the plugin needs. Unknown ones are kept: they are what a newer host would offer.
 std::vector<std::wstring> featureNames(const JsonObject& json,const wchar_t* key) {
@@ -267,7 +253,7 @@ bool PluginManifest::offers(std::wstring_view target) const {
 
 std::wstring pluginUnmetRequirement(const PluginManifest& manifest,const PluginHostInfo& host) {
     if(!manifest.minHostVersion.empty()){
-        const auto wanted=versionParts(manifest.minHostVersion,3,4),have=versionParts(host.version,3,4);
+        const auto wanted=pluginVersionParts(manifest.minHostVersion,true),have=pluginVersionParts(host.version,true);
         if(!wanted||!have||*have<*wanted)
             return L"Luardex "+manifest.minHostVersion+L" 以降が必要です（この版は "+host.version+L"）";
     }
@@ -357,10 +343,10 @@ PluginManifestResult parsePluginManifest(std::string_view json,const fs::path& f
             L"\"-\" joined by \".\", such as io.github.someone.hello");
         manifest.name=pluginFieldText(text(object,L"name",64),manifest.id,L"name",manifest.textProblem);
         manifest.version=text(object,L"version",20,{},5);
-        if(!versionParts(manifest.version,3,3))refuse(L"version must be three numbers, such as 1.0.0, of up to 6 digits each");
+        if(!pluginVersionParts(manifest.version))refuse(L"version must be three numbers, such as 1.0.0, of up to 6 digits each");
         if(object.HasKey(L"minHostVersion")){
             manifest.minHostVersion=text(object,L"minHostVersion",27,{},5);
-            if(!versionParts(manifest.minHostVersion,3,4))
+            if(!pluginVersionParts(manifest.minHostVersion,true))
                 refuse(L"minHostVersion must be three or four numbers, such as 0.1.0.6");
         }
         manifest.needs=featureNames(object,L"requires");

@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Luardex v0 plugin manifest",
+  "description": "LuardexPluginTool validate also checks what a schema cannot: lengths in UTF-16 code units, ids that are used twice, whether the program is there, and a default against the limits or the choices of its own setting.",
   "type": "object",
   "$defs": {
     "shownText": {
@@ -34,7 +35,8 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "pattern": "\\.[eE][xX][eE]$"
+      "description": "The program, relative to the folder of plugin.json and below it: without a drive, a leading separator or \"..\".",
+      "pattern": "^(?![\\\\/])(?!(?:.*[\\\\/])?\\.\\.(?:[\\\\/]|$))[^:\\u0000-\\u001f]*[^\\\\/:\\u0000-\\u001f]\\.[eE][xX][eE]$"
     },
     "settings": {"$ref": "settings.schema.json"},
     "preview": {
@@ -144,6 +146,28 @@
       "uniqueItems": true
     }
   },
+  "allOf": [
+    {
+      "description": "A panel is opened from a button on the top bar, so it needs \"topbar\" too.",
+      "if": {"required": ["contributes"], "properties": {"contributes": {"contains": {"const": "panel"}}}},
+      "then": {"properties": {"contributes": {"contains": {"const": "topbar"}}}}
+    },
+    {
+      "description": "\"widgets\" needs \"widget\" in \"contributes\".",
+      "if": {"required": ["widgets"]},
+      "then": {"required": ["contributes"], "properties": {"contributes": {"contains": {"const": "widget"}}}}
+    },
+    {
+      "description": "\"search\" needs the permission \"launcher:query\", which says that the plugin is given what is typed.",
+      "if": {"required": ["contributes"], "properties": {"contributes": {"contains": {"const": "search"}}}},
+      "then": {"required": ["permissions"], "properties": {"permissions": {"contains": {"const": "launcher:query"}}}}
+    },
+    {
+      "description": "The permission \"launcher:query\" is only for \"search\".",
+      "if": {"required": ["permissions"], "properties": {"permissions": {"contains": {"const": "launcher:query"}}}},
+      "then": {"required": ["contributes"], "properties": {"contributes": {"contains": {"const": "search"}}}}
+    }
+  ],
   "required": [
     "manifestVersion",
     "apiVersion",
