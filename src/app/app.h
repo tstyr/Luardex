@@ -519,7 +519,7 @@ private:
         bool automatic{};                  // Of a built-in one, as these.
         int corner{};
         BuiltInWidget kind{};
-        std::wstring size,style;           // Their names, as in the settings.
+        std::wstring size;                 // Its name, as in the settings. So is the style, which those of plugins have too.
         int opacity{94};
         bool kept{};                       // It is in the settings, and not only tried out.
         bool shownThere{};                 // And whether it was shown there.
@@ -568,6 +568,7 @@ private:
     void changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,const std::wstring& run={}); // Of the selected one, as one step.
     int widgetPanelPage{};                 // The tab of the panel that was used last.
     bool widgetHasSettings();
+    const PluginWidget* selectedDeclaration(); // Of a plugin's widget, while its manifest can be read.
     void openWidgetSettings();
     RECT widgetFieldFace(int which);
     void commitWidgetField(int which,int by);

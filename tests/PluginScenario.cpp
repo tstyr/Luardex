@@ -735,23 +735,35 @@ void checkParts(const fs::path& testPlugin, const fs::path& root) {
     fs::create_directories(root / "plugin");
     fs::copy_file(testPlugin, root / "plugin" / "plugin.exe", fs::copy_options::overwrite_existing);
     write(root / "plugin" / "mode.txt", "parts");
-    auto text = manifest("test.parts.plugin", "plugin.exe", R"(,"widgets":[{"id":"board","name":"Board"}])");
+    auto text = manifest("test.parts.plugin", "plugin.exe", R"(,"widgets":[{"id":"board","name":"Board",
+        "sizes":[{"name":"Small","width":160,"height":80},{"name":"Tall","height":300}],
+        "styles":[{"id":"plain","name":"Plain"},{"id":"bold","name":"Bold"}]}])");
     text.replace(text.find("[\"topbar\"]"), 10, "[\"topbar\",\"panel\",\"widget\"]");
     write(root / "plugin" / "plugin.json", text);
 
-    PluginHostInfo host = luardexPluginHost(), older = host;
+    PluginHostInfo host = luardexPluginHost(), older = host, unstyled = host;
     std::erase(older.features, L"widget-size");
 
-    const auto told = [&](const PluginHostInfo& as, std::optional<WidgetRoom> room) {
+    const auto told = [&](const PluginHostInfo& as, std::optional<WidgetRoom> room, std::wstring_view style = {}) {
         const auto loaded = loadPluginManifest(root / "plugin");
         PluginProcess plugin(*loaded.manifest, quick(), {}, as);
         require(plugin.start(), "parts: start");
-        const auto view = plugin.renderWidget(L"board", {}, room);
+        const auto view = plugin.renderWidget(L"board", {}, room, style);
         require(view.has_value(), "parts: a widget with a room");
         return view->children.at(1).text;
     };
-    require(told(host, WidgetRoom{212, 92}) == L"212 x 92", "a widget is told its room");
-    require(told(host, {}) == L"no size" && told(older, WidgetRoom{212, 92}) == L"no size",
+    require(told(host, WidgetRoom{212, 92}) == L"212 x 92 plain", "a widget is told its room, and the first of its looks");
+    require(told(host, WidgetRoom{212, 92}, L"bold") == L"212 x 92 bold" && told(host, WidgetRoom{212, 92}, L"gone") == L"212 x 92 plain",
+        "the look that was picked is told, and the first instead of one that is not declared");
+    std::erase(unstyled.features, L"widget-style");
+    require(told(unstyled, WidgetRoom{212, 92}, L"bold") == L"212 x 92", "a host that does not offer looks says nothing of them");
+    {
+        const auto loaded = loadPluginManifest(root / "plugin");
+        const auto* board = loaded.manifest->widget(L"board");
+        require(board && board->sizes.size() == 2 && board->sizes[0].name == L"Small" && board->sizes[0].width == 160 &&
+            board->sizes[1].width == 240 && board->sizes[1].height == 300 && board->styles.size() == 2, "the sizes and looks declared");
+    }
+    require(told(host, {}) == L"no size plain" && told(older, WidgetRoom{212, 92}) == L"no size plain",
         "nothing is said without a room or by a host that does not offer it");
 
     std::mutex mutex;
@@ -792,17 +804,19 @@ void checkParts(const fs::path& testPlugin, const fs::path& root) {
     };
     manager.setEnabled({id});
     manager.setWidgets({{id, L"board", {}, WidgetRoom{212, 92}}});
-    require(settled([&] { return shown(1) == L"212 x 92"; }), "the room reaches a shown widget");
+    require(settled([&] { return shown(1) == L"212 x 92 plain"; }), "the room reaches a shown widget");
     // A new room is drawn, and no sooner than once a second however often it changes.
     const auto resized = GetTickCount64();
     for (int width = 213; width <= 220; ++width) {
         manager.setWidgets({{id, L"board", {}, WidgetRoom{width, 92}}});
         Sleep(20);
     }
-    require(settled([&] { return shown(1) == L"220 x 92"; }), "the last of several rooms is drawn");
+    require(settled([&] { return shown(1) == L"220 x 92 plain"; }), "the last of several rooms is drawn");
     manager.setWidgets({{id, L"board", {}, WidgetRoom{300, 92}}});
-    require(settled([&] { return shown(1) == L"300 x 92"; }) && GetTickCount64() - resized >= 900,
+    require(settled([&] { return shown(1) == L"300 x 92 plain"; }) && GetTickCount64() - resized >= 900,
         "a new room does not draw a widget more than once a second");
+    manager.setWidgets({{id, L"board", {}, WidgetRoom{300, 92}, L"bold"}});
+    require(settled([&] { return shown(1) == L"300 x 92 bold"; }), "another look is drawn");
 
     require(manager.widgetInput(id, L"board", typed(L"entry", L"牛乳", true)) &&
         settled([&] { return shown(0) == L"entry done [牛乳]"; }), "an entry of a widget reaches the plugin");
@@ -2791,7 +2805,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
                 L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
-                L"data-folder", L"view-slider-value", L"view-row-height"},
+                L"data-folder", L"view-slider-value", L"view-row-height", L"widget-style"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");

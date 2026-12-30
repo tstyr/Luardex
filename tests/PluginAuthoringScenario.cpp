@@ -180,6 +180,11 @@ void names(const fs::path& repository) {
         size.GetNamedObject(L"height").GetNamedNumber(L"minimum")==widgetMinHeight&&
         size.GetNamedObject(L"height").GetNamedNumber(L"maximum")==widgetMaxHeight);
 
+    // And the choices of a widget are read by the limits that the schema gives.
+    const auto choices=json(get(repository/L"sdk/schemas/manifest.schema.json")).GetNamedObject(L"properties").GetNamedObject(L"widgets")
+        .GetNamedObject(L"items").GetNamedObject(L"properties");
+    for(const auto* key:{L"sizes",L"styles"})CHECK(choices.GetNamedObject(key).GetNamedNumber(L"maxItems")==pluginWidgetChoices);
+
     // The page of the published list says what every permission gives, before a plugin is downloaded.
     const auto site=get(repository/L"registry/site/app.js");
     for(const auto& permission:known)CHECK(site.find("\""+winrt::to_string(permission)+"\": ")!=std::string::npos);
@@ -323,6 +328,7 @@ void scripts(const fs::path& topbar,const fs::path& widgets,const fs::path& pane
         if(!why.starts_with(L"Step 1: \"size\""))std::fprintf(stderr,"%s: %s\n",size,winrt::to_string(why).c_str());
         CHECK(why.starts_with(L"Step 1: \"size\""));
     }
+    CHECK(refused(*desk.manifest,R"({"steps":[{"do":"widget","id":"system","style":"bold"}]})").starts_with(L"Step 1: no style \"bold\""));
     CHECK(refused(*desk.manifest,R"({"steps":[{"do":"hide-widget","id":"system","size":{"width":200,"height":100}}]})").size());
 
     CHECK(play(*desk.manifest,R"({"do":"widget","id":"counter"},{"do":"use","widget":"counter","id":"minus"})").last==L"part_disabled");
@@ -442,6 +448,12 @@ void manifests(const fs::path& work) {
         {reason(named+",\"requires\":[\"SecretValue\"]"),L"invalid value: requires takes names of 1 to 32 characters"},
         {widgets("{\"id\":\"a\",\"name\":\"n\"},{\"id\":\"b\",\"name\":\"n\",\"width\":10}"),L"invalid widget width: widgets[1].width takes a whole number from 120 to 480"},
         {widgets("{\"id\":\"a\",\"name\":\"n\",\"height\":481}"),L"invalid widget height: widgets[0].height takes a whole number from 48 to 480"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"sizes\":[]}"),L"invalid widget sizes: widgets[0].sizes takes a list of 1 to 4 objects"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"sizes\":[{\"name\":\"s\"},{\"name\":\"l\",\"width\":481}]}"),
+            L"invalid widget width: widgets[0].sizes[1].width takes a whole number from 120 to 480"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"styles\":\"SecretValue\"}"),L"invalid widget styles: widgets[0].styles takes a list of 1 to 4 objects"},
+        {widgets("{\"id\":\"a\",\"name\":\"n\",\"styles\":[{\"id\":\"x\",\"name\":\"s\"},{\"id\":\"x\",\"name\":\"t\"}]}"),
+            L"repeated widget style id: widgets[0].styles[1].id is that of an earlier one"},
         {widgets("{\"id\":\"a\"}"),L"missing text field: widgets[0].name takes 1 to 32 characters"},
         {widgets("{\"id\":\"SecretValue\",\"name\":\"n\"}"),L"invalid widget id: widgets[0].id takes 1 to 32 characters of a-z"},
         {widgets("{\"id\":\"a\",\"name\":\"n\",\"settings\":{\"schemaVersion\":1,\"fields\":[{\"key\":\"k\",\"label\":\"l\",\"type\":\"string\",\"maxLength\":500,\"default\":\"\"}]}}"),

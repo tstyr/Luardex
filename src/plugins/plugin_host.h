@@ -101,9 +101,10 @@ public:
     bool sendPanelInput(std::wstring_view panel,const PluginPanelInput& input);
     bool sendPanelState(std::wstring_view panel,bool open); // "panel.opened" or "panel.closed"
     // Likewise for a widget the manifest declares. values are its settings, in the order declared. room is the
-    // space for its parts, told to the plugin by a host that announces "widget-size".
+    // space for its parts, told to the plugin by a host that announces "widget-size". style is the look that was
+    // picked, likewise with "widget-style"; for one that is not declared the first one is told.
     std::optional<ViewNode> renderWidget(std::wstring_view widget,const std::vector<PluginValue>& values={},
-        std::optional<WidgetRoom> room={});
+        std::optional<WidgetRoom> room={},std::wstring_view style={});
     bool sendWidgetInput(std::wstring_view widget,const PluginPanelInput& input);
     bool sendWidgetState(std::wstring_view widget,bool shown); // "widget.shown" or "widget.hidden"
     // The launcher search, refused unless the manifest offers it. Asking does not wait: the answer is taken

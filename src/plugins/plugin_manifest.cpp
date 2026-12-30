@@ -138,6 +138,22 @@ std::vector<PluginQuickActionDeclaration> quickActionList(const JsonObject& json
     }
     return result;
 }
+// The sizes or the looks of a widget: up to pluginWidgetChoices objects, each read by the function.
+template<class Choice,class Read>
+std::vector<Choice> widgetChoices(const JsonObject& widget,const wchar_t* key,const std::wstring& at,Read read) {
+    std::vector<Choice> result;
+    if(!widget.HasKey(key))return result;
+    const auto wrong=[&]{refuse(std::wstring(L"invalid widget ")+key+L": "+at+key+L" takes a list of 1 to "+
+        std::to_wstring(pluginWidgetChoices)+L" objects");};
+    if(widget.GetNamedValue(key).ValueType()!=JsonValueType::Array)wrong();
+    const auto list=widget.GetNamedArray(key);
+    if(!list.Size()||list.Size()>pluginWidgetChoices)wrong();
+    for(const auto& value:list){
+        if(value.ValueType()!=JsonValueType::Object)wrong();
+        result.push_back(read(value.GetObject(),at+indexed(key,result.size()),result));
+    }
+    return result;
+}
 std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& problem) {
     std::vector<PluginWidget> result;
     if(!json.HasKey(L"widgets"))return result;
@@ -155,6 +171,18 @@ std::vector<PluginWidget> widgetList(const JsonObject& json,std::wstring& proble
         widget.name=pluginFieldText(text(object,L"name",32,at),widget.id,L"widgets.name",problem);
         widget.width=dimension(object,L"width",240,widgetMinWidth,widgetMaxWidth,at);
         widget.height=dimension(object,L"height",120,widgetMinHeight,widgetMaxHeight,at);
+        widget.sizes=widgetChoices<PluginWidgetSize>(object,L"sizes",at,[&](const JsonObject& each,const std::wstring& where,const auto&){
+            return PluginWidgetSize{pluginFieldText(text(each,L"name",16,where),L"",L"widgets.sizes.name",problem),
+                dimension(each,L"width",widget.width,widgetMinWidth,widgetMaxWidth,where),
+                dimension(each,L"height",widget.height,widgetMinHeight,widgetMaxHeight,where)};
+        });
+        widget.styles=widgetChoices<PluginWidgetStyle>(object,L"styles",at,[&](const JsonObject& each,const std::wstring& where,const auto& before){
+            PluginWidgetStyle style{text(each,L"id",luardex::wire::buttonUnits,where),{}};
+            if(!luardex::wire::buttonId(style.id))refuse(L"invalid widget style id: "+where+L"id"+idTakes);
+            for(const auto& other:before)if(other.id==style.id)refuse(L"repeated widget style id: "+where+L"id is that of an earlier one");
+            style.name=pluginFieldText(text(each,L"name",16,where),style.id,L"widgets.styles.name",problem);
+            return style;
+        });
         if(object.HasKey(L"settings")){
             std::wstring why=L"takes an object";
             if(object.GetNamedValue(L"settings").ValueType()==JsonValueType::Object)

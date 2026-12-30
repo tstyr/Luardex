@@ -174,7 +174,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.pluginStops = {L"test.plugin.one/events:media", L"test.plugin.gone/launcher:query"};
     legacy.debugMenu = true;
     legacy.pluginWidgets = {{L"test.plugin.one", L"clock", L"\\\\?\\DISPLAY#test", -40, 12, 240, 120, false,
-        L"{\"label\":\"mine\"}"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
+        L"{\"label\":\"mine\"}", L"bold"}, {L"test.plugin.one", L"other", L"", 16, 16, 200, 64, true, L""}};
     legacy.showTrayApps = false;
     legacy.dockWorkArea = true;
     legacy.dockIndicator = false;

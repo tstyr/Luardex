@@ -28,8 +28,8 @@ std::vector<Request> askedWidgets(Widgets& widgets) {
 // as defaults would be drawn in place of the saved settings otherwise. One that never had a declaration keeps an
 // empty request, which askedWidgets leaves out.
 inline void placeRequest(PluginWidgetRequest& request,const std::wstring& plugin,const std::wstring& widget,
-    std::optional<std::vector<PluginValue>> declared,WidgetRoom room) {
-    if(declared)request={plugin,widget,std::move(*declared),room};
+    std::optional<std::vector<PluginValue>> declared,WidgetRoom room,const std::wstring& style={}) {
+    if(declared)request={plugin,widget,std::move(*declared),room,style};
     else if(!request.plugin.empty())request.room=room;
 }
 // Whether the plugin's manifest has been found since before, so that it is to be read again for a widget placed

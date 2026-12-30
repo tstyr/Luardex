@@ -160,8 +160,10 @@ struct Size {
 };
 namespace detail {
 inline thread_local std::optional<Size> widgetSize;
+inline thread_local std::wstring widgetStyle;
 struct WidgetSizeScope {
     explicit WidgetSizeScope(const JsonObject& params) {
+        widgetStyle = params.GetNamedString(L"style", L"");
         if (!params.HasKey(L"size")) return;
         const auto size = params.GetNamedObject(L"size");
         const double width = size.GetNamedNumber(L"width"), height = size.GetNamedNumber(L"height");
@@ -169,7 +171,10 @@ struct WidgetSizeScope {
         if (wire::integral(width, 0, most) && wire::integral(height, 0, most))
             widgetSize = Size{static_cast<int>(width), static_cast<int>(height)};
     }
-    ~WidgetSizeScope() { widgetSize.reset(); }
+    ~WidgetSizeScope() {
+        widgetSize.reset();
+        widgetStyle.clear();
+    }
     WidgetSizeScope(const WidgetSizeScope&) = delete;
     WidgetSizeScope& operator=(const WidgetSizeScope&) = delete;
 };
@@ -177,6 +182,9 @@ struct WidgetSizeScope {
 // The room of the widget that is being drawn: call it from the widget() callback, on its thread. Nothing anywhere
 // else, and from a host without the feature "widget-size". widget() is asked again when the room changes.
 inline std::optional<Size> widgetSize() { return detail::widgetSize; }
+// Likewise the id of the look the user picked, of the "styles" the manifest gives the widget. Empty from a host
+// without the feature "widget-style", which offers none: draw the first one then.
+inline std::wstring widgetStyle() { return detail::widgetStyle; }
 
 // What a quick action did. message is shown to the user in one line.
 struct ActionResult {

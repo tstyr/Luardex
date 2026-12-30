@@ -1000,6 +1000,7 @@ void PluginManager::run() {
                                 std::wstring id;
                                 std::vector<PluginValue> values;
                                 std::optional<WidgetRoom> room;
+                                std::wstring style;
                                 std::shared_ptr<const ViewNode> view;
                                 uint64_t delivered{},reflected{};
                                 ULONGLONG rendered{}; // The turn its last drawing took (widgetTurn).
@@ -1164,15 +1165,16 @@ void PluginManager::run() {
                                             [&](const ShownWidget& widget){return widget.id==request.widget;});
                                         if(old==widgets.end()){
                                             process.sendWidgetState(request.widget,true);
-                                            next.push_back({std::move(request.widget),std::move(request.values),request.room});
+                                            next.push_back({std::move(request.widget),std::move(request.values),request.room,std::move(request.style)});
                                             // A plugin draws what it has and, a moment later, what it has read
                                             // since it came back: that drawing is not held back while saving.
                                             next.back().used=now;
                                             continue;
                                         }
-                                        if(old->values!=request.values||old->room!=request.room){
+                                        if(old->values!=request.values||old->room!=request.room||old->style!=request.style){
                                             old->values=std::move(request.values);
                                             old->room=request.room;
+                                            old->style=std::move(request.style);
                                             old->stale=true;
                                             old->used=now;
                                         }
@@ -1216,7 +1218,7 @@ void PluginManager::run() {
                                         widget.drawn=now;
                                         widget.stale=false;
                                         const auto reflected=widget.delivered;
-                                        auto view=process.renderWidget(widget.id,widget.values,widget.room);
+                                        auto view=process.renderWidget(widget.id,widget.values,widget.room,widget.style);
                                         if(!view||slot.cancel.stop_requested()){failed=true;break;}
                                         if(!widget.view||*widget.view!=*view)
                                             widget.view=std::make_shared<const ViewNode>(std::move(*view));

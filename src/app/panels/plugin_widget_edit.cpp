@@ -123,8 +123,10 @@ std::vector<PluginWidgetPlacement> App::arrangedPluginWidgets() const {
         if(draft.plugin.empty())continue;
         const auto found=std::find_if(listed.begin(),listed.end(),
             [&](const auto& placed){return placed.plugin==draft.plugin&&placed.widget==draft.widget;});
-        if(found!=listed.end())found->visible=draft.visible;
-        else listed.push_back(draft);
+        if(found==listed.end()){listed.push_back(draft);continue;}
+        const auto settings=std::move(found->settings); // Those can be saved meanwhile.
+        *found=draft;
+        found->settings=settings;
     }
     return listed;
 }
@@ -369,7 +371,7 @@ void App::finishWidgetArrange(bool keep) {
             }
             placed->visible=draft.visible;
             placed->monitor=draft.monitor;placed->x=draft.x;placed->y=draft.y;
-            placed->width=draft.width;placed->height=draft.height;
+            placed->width=draft.width;placed->height=draft.height;placed->style=draft.style;
         }
         while(cfg.pluginWidgets.size()>pluginPlacementLimit){ // Those that are not shown give way.
             const auto hidden=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),[](const auto& each){return !each.visible;});
@@ -419,20 +421,18 @@ void App::stepWidgetHistory(bool redo) {
     auto places=widgetPlaces();
     if(!(redo?widgetHistory.redo(places):widgetHistory.undo(places)))return;
     // A widget that the settings lost meanwhile is not brought back. One added since then was not there yet.
-    bool other=false;
-    const auto appear=[&](WidgetDraft& draft,bool visible){other=other||draft.visible!=visible;draft.visible=visible;};
     for(auto& draft:widgetDraft)
         if(!draft.kept&&std::none_of(places.begin(),places.end(),
-            [&](const auto& place){return place.plugin==draft.plugin&&place.widget==draft.widget;}))appear(draft,false);
+            [&](const auto& place){return place.plugin==draft.plugin&&place.widget==draft.widget;}))draft.visible=false;
     for(auto& draft:widgetDraft)
         for(const auto& place:places)if(place.plugin==draft.plugin&&place.widget==draft.widget){
             draft.monitor=place.monitor;draft.x=place.x;draft.y=place.y;
             draft.width=place.width;draft.height=place.height;
             draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;draft.opacity=place.opacity;
-            appear(draft,place.visible);
+            draft.visible=place.visible;
         }
-    if(other)syncDeskWidgets();
-    else placeWidgetDrafts();
+    syncDeskWidgets(); // Which of them there are, and what the plugins draw.
+    if(!widgetToolbar)return;
     hideWidgetGuides();
     updateWidgetHistoryButtons();
 }
@@ -453,7 +453,9 @@ void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,cons
     const auto before=widgetPlaces();
     if(auto* draft=draftOf(*widget))change(*draft);
     draftBuiltInWidgets(); // Those of a corner make room for another size.
-    placeWidgetDrafts();
+    if(widget->builtIn())placeWidgetDrafts();
+    else syncDeskWidgets(); // The plugin draws it as it is now.
+    if(!widgetToolbar)return;
     if(run.empty())widgetHistory.endRun();
     widgetHistory.record(before,widgetPlaces(),run);
     hideWidgetGuides();
