@@ -181,6 +181,8 @@ void App::shutdown() {
     tracker.stop();closePreview();
     unreserveDock();unreserve();restoreTaskbar();
     recovery.stop();
+    // What was changed just before the end. Any of the waits below can outlast the patience of --exit or of Windows.
+    settingsSave.flush(bar,cfg);
     retiringVideo.reset();
     retiring.reset();
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
@@ -205,7 +207,7 @@ void App::shutdown() {
     dockTip.surface.reset();
     if(dockTip.window){DestroyWindow(dockTip.window);dockTip.window=nullptr;}
     barSurface.reset();dropdownSurface.reset();dockSurface.reset();toolSurface.reset();
-    settingsSave.flush(bar,cfg);
+    settingsSave.flush(bar,cfg); // Once more if another program held the file above.
     closeDebugWindows();
     if(tool)DestroyWindow(tool);
     if(dropdown)DestroyWindow(dropdown);
