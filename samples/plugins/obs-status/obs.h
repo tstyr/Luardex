@@ -69,7 +69,9 @@ inline std::optional<std::uint64_t> timecode(std::string_view text) {
     int field = 0, digit = 0;
     for (const char c : text) {
         if (c == ':') {
-            if (!digit || ++field > 2) return std::nullopt;
+            if (!digit) return std::nullopt;
+            ++field;
+            if (field > 2) return std::nullopt;
             digit = 0;
         } else if (c >= '0' && c <= '9' && digit < 4) {
             fields[field] = fields[field] * 10 + static_cast<std::uint64_t>(c - '0');

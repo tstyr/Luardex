@@ -62,9 +62,10 @@ struct File {
 File readStatus(const std::wstring& path, std::uint64_t obsStarted) {
     File file;
     if (!bridge::onDrive(path) || GetDriveTypeW(path.substr(0, 3).c_str()) == DRIVE_REMOTE) return file;
-    const bridge::OwnedHandle handle(CreateFileW(path.c_str(), GENERIC_READ,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!handle.value) return file;
+    const HANDLE raw = CreateFileW(path.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) return file;
+    const bridge::OwnedHandle handle(raw);
     file.found = File::Found::unreadable;
     FILETIME written{}, now{};
     std::string bytes(statusBytes + 1, '\0');

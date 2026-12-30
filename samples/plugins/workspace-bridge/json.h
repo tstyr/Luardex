@@ -140,7 +140,9 @@ private:
     }
     bool value(Json& into, int depth) {
         space();
-        if (at_ >= bytes_.size() || depth > jsonDepth || ++values_ > jsonValues) return false;
+        if (at_ >= bytes_.size() || depth > jsonDepth) return false;
+        ++values_;
+        if (values_ > jsonValues) return false;
         const char first = bytes_[at_];
         if (first == '{') return object(into, depth);
         if (first == '[') return array(into, depth);
@@ -149,9 +151,14 @@ private:
             return string(into.text_);
         }
         if (word("null")) return true;
-        if (word("true") || word("false")) {
+        if (word("true")) {
             into.type_ = Json::Type::boolean;
-            into.flag_ = first == 't';
+            into.flag_ = true;
+            return true;
+        }
+        if (word("false")) {
+            into.type_ = Json::Type::boolean;
+            into.flag_ = false;
             return true;
         }
         return number(into);

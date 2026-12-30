@@ -60,7 +60,7 @@ public:
     OwnedHandle(const OwnedHandle&) = delete;
     OwnedHandle& operator=(const OwnedHandle&) = delete;
     void close() {
-        if (value) CloseHandle(value);
+        if (value && value != INVALID_HANDLE_VALUE) CloseHandle(value);
         value = nullptr;
     }
     HANDLE value = nullptr;
@@ -76,9 +76,11 @@ inline Printed runProgram(const std::wstring& program, std::wstring_view argumen
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     if (!CreatePipe(&readEnd, &writeEnd, &inherit, 64 * 1024)) return printed;
     OwnedHandle from(readEnd), to(writeEnd);
-    OwnedHandle nothing(CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
-        &inherit, OPEN_EXISTING, 0, nullptr));
-    if (!nothing.value || !SetHandleInformation(from.value, HANDLE_FLAG_INHERIT, 0)) return printed;
+    const HANDLE nulHandle = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &inherit, OPEN_EXISTING, 0, nullptr);
+    if (nulHandle == INVALID_HANDLE_VALUE) return printed;
+    OwnedHandle nothing(nulHandle);
+    if (!SetHandleInformation(from.value, HANDLE_FLAG_INHERIT, 0)) return printed;
 
     SIZE_T size = 0;
     InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
