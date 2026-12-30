@@ -281,16 +281,21 @@ void App::stopLauncherFades() {
 }
 
 void App::buildSearchField() {
-    const auto add=[&](const wchar_t* name,int id) {
-        const auto control=button(tool,name,id,0,0,0,0);
-        if(control)toolChildren.push_back(control);
+    const auto add=[&](const wchar_t* name,int id,bool visible=true) {
+        const auto control=visible?button(tool,name,id,0,0,0,0):
+            child(tool,L"BUTTON",name,id,0,0,0,0,BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY,false);
+        if(control){
+            if(!visible)SetWindowSubclass(control,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
+            toolChildren.push_back(control);
+        }
         return control;
     };
-    if(toolType==Tool::apps)add(backTip,gridBackId);
+    if(toolType==Tool::apps)add(backTip,gridBackId,!gridFolders.empty());
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     if(find){
         toolChildren.push_back(find);
-        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(editFont)),FALSE);
+        const auto fieldFont=launcherFont(editFont);
+        if(fieldFont!=editFont)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(fieldFont),FALSE);
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
         if(!latestSearch.empty()){
@@ -302,10 +307,10 @@ void App::buildSearchField() {
         }
         nameControl(find,L"検索");
     }
-    add(clearTip,gridClearId);
+    add(clearTip,gridClearId,!latestSearch.empty());
     if(toolType==Tool::apps){
-        add(optionsTip,gridOptionsId);
-        if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId);
+        add(optionsTip,gridOptionsId,!searchVisible()&&(!launcherScreen()||latestSearch.empty()));
+        if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId,!searchVisible());
     }
 
     gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
@@ -418,13 +423,16 @@ void App::positionLauncherHeader() {
         gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
     const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
     const bool plain=!searchVisible()&&(!launcherScreen()||latestSearch.empty()); // There both buttons share a place.
+    const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
     wchar_t shown[160]{};
     if(!SendMessageW(find,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(shown),static_cast<LPARAM>(std::size(shown)))||cue!=shown){
         // The field would clear itself at once and stay empty until everything else has changed.
-        SendMessageW(find,WM_SETREDRAW,FALSE,0);
+        if(toolShown)SendMessageW(find,WM_SETREDRAW,FALSE,0);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
-        SendMessageW(find,WM_SETREDRAW,TRUE,0);
-        InvalidateRect(find,nullptr,TRUE);
+        if(toolShown){
+            SendMessageW(find,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(find,nullptr,TRUE);
+        }
     }
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
     placeIn(gridOptionsId,chrome.options,plain);
