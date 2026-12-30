@@ -55,6 +55,7 @@ void App::init() {
     async=std::make_shared<AsyncSurface>();async->owner=bar;
     thumbs=std::make_unique<Thumbnails>(bar);
     refreshAdditionalClocks();
+    followTopology(); // The displays may be others than at the end of the last run.
     display();
     clock=clockText();
     for(size_t i=0;i<modules.size();++i){
@@ -91,6 +92,7 @@ void App::init() {
     // The battery saver and the energy saver, for the widgets of plugins. Each notification tells its state at once.
     // Without one, the state of the battery saver at the start stays.
     if(SYSTEM_POWER_STATUS power{};GetSystemPowerStatus(&power))powerSaving.battery=power.SystemStatusFlag==1;
+    readPowerSource();
     savingNotice=RegisterPowerSettingNotification(bar,&GUID_POWER_SAVING_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
     if(!savingNotice)log(L"Battery saver changes are not watched: "+std::to_wstring(GetLastError()));
     energyNotice=RegisterPowerSettingNotification(bar,&GUID_ENERGY_SAVER_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -130,6 +132,8 @@ void App::init() {
 }
 
 void App::settingsChanged() {
+    // What is saved for the displays of now follows every change, so that the next start finds it whole.
+    if(keepsTopology())saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,topologyNow));
     // Settings of a newer version stay as they are; the page "一般" says so.
     if(!safe&&!exercise&&reviewAssets.empty()&&!settingsSave.unread.newer)settingsSave.changed(bar);
 }

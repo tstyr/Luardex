@@ -53,6 +53,7 @@ std::vector<Row> controlRows() {
     tile(L"Bluetooth",{normal,hover,focus,selected},{Tile::connection,Glyph::bluetooth,L"Bluetooth"});
     for(const auto& action:controlActions)
         tile(action.caption,{normal,hover,focus},{Tile::action,action.glyph,action.caption});
+    tile(L"シーン",{normal,hover,focus,selected},{Tile::scene,{},L"プレゼン"});
     tile(L"プラグインの操作",{normal,hover,disabled,focus},{Tile::plugin,Glyph::apps,L"操作の名前",L"プラグイン名"});
     tile(L"すべて表示",{normal,hover,focus},{Tile::more,Glyph::chevron,L"すべて表示"});
     tile(L"ミュート",{normal,hover,disabled,focus,selected},{Tile::mute,Glyph::sound});

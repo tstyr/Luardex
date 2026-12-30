@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "services/display_topology.h"
 #include "services/layout_profile.h"
 #include "services/widget_placement.h"
 
@@ -39,6 +40,9 @@ struct Config {
     int uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     std::wstring shellDisplay; // Device interface path, empty for the primary display.
+    // Puts the bar, the Dock and the widgets back where they were with the same displays connected.
+    bool autoTopologyRestore{true};
+    std::vector<TopologyProfile> topologyProfiles; // The last used one first.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     // The arrival of a notification: without its text, and not at all for these apps (quietEntry()). Only for what
     // Luardex itself shows; Windows has settings of its own for its banners.
@@ -49,6 +53,9 @@ struct Config {
     bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
     bool widgetPause{true}; // Do not draw the widgets of plugins that a maximized or full-screen window hides.
     int layoutMode{};
+    // The app in front, a presentation and the battery choose the layout, and layoutMode is what is left without
+    // them. Off: layoutMode is locked.
+    bool autoScene{true};
     std::array<std::wstring,3> layoutApps; // Exact executable names, work, game, and simple respectively.
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;
