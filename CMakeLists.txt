@@ -391,7 +391,7 @@ if(BUILD_TESTING)
   target_compile_definitions(MicMonitorScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
   target_compile_options(MicMonitorScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
   set_property(TARGET MicMonitorScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-  target_link_libraries(MicMonitorScenario PRIVATE user32 shell32 ole32 uuid propsys advapi32)
+  target_link_libraries(MicMonitorScenario PRIVATE user32 shell32 ole32 uuid propsys advapi32 windowsapp)
   add_test(NAME mic-monitor COMMAND MicMonitorScenario)
   set_tests_properties(mic-monitor PROPERTIES TIMEOUT 60)
 
