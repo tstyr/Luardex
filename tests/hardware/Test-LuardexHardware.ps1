@@ -100,6 +100,11 @@ try {
     Set-Content -LiteralPath $instructions -Encoding UTF8 -Value '### HW-A01 First', '### HW-A02 Second'
     $report = @(Get-Content -LiteralPath (Export-HardwareReport $instructions) -Encoding UTF8)
     Check 'the report keeps an item without a record as not done' ($report.Count -eq 4 -and $report[2] -like '| HW-A01*3/3*a / b*0000000 |' -and $report[3] -like '| HW-A02 Second | *| - | - | - | - |')
+    Set-Content -LiteralPath $instructions -Encoding UTF8 -Value '| HW-A01 | First | More |', '| HW-R01 | New item | More |'
+    $report = @(Get-Content -LiteralPath (Export-HardwareReport $instructions) -Encoding UTF8)
+    Check 'the ledger form includes existing and new hardware IDs' ($report.Count -eq 4 -and
+        $report[2] -like '| HW-A01 First | *3/3*a / b*0000000 |' -and $report[3] -like '| HW-R01 New item | *| - | - | - | - |')
+    Set-Content -LiteralPath $instructions -Encoding UTF8 -Value '### HW-A01 First', '### HW-A02 Second'
     Write-HardwareResult -Id HW-A02 -Result blocked -Attempts 0/1 -Seen "in $env:USERPROFILE"
     Refuses 'a report with a private folder' { Export-HardwareReport $instructions } 'user, computer or folder'
     Set-Content -LiteralPath $instructions -Value 'nothing'

@@ -30,7 +30,9 @@
 ![The Luardex top bar, dock and full-screen launcher](docs/assets/readme/hero.jpg)
 
 > [!NOTE]
-> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The interface is in Japanese only for now**, and so are the linked documents. An English interface is a candidate for after the beta.
+> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The alpha.8 interface is in Japanese.** See the developer documentation for the feature scope of main.
+
+[Developer documentation index (Japanese)](docs/README.md) · [Windows 11 hardware validation (Japanese)](docs/testing/実機検証項目.md)
 
 ## What makes it different
 

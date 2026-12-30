@@ -327,7 +327,11 @@ function Write-HardwareResult {
 function Export-HardwareReport {
     param([Parameter(Mandatory)][string]$Instructions)
     $run = Get-Run
-    $items = @(Get-Content -LiteralPath $Instructions -Encoding UTF8 | Select-String '^### (HW-[A-Z]\d{2}) (.+)$')
+    $source = Get-Content -LiteralPath $Instructions -Encoding UTF8
+    $items = @($source | Select-String '^### (HW-[A-Z]\d{2}) (.+)$')
+    if (-not $items.Count) {
+        $items = @($source | Select-String '^\| (HW-[A-Z]\d{2}) \| ([^|]+?) \|')
+    }
     if (-not $items.Count) { throw 'The instructions list no items.' }
     $file = Join-Path $run.evidence 'results.jsonl'
     $records = @(if (Test-Path -LiteralPath $file) { Get-Content -LiteralPath $file -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json } })

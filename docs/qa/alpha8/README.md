@@ -1,5 +1,7 @@
 # Luardex alpha.8 監査と alpha.9 の出荷判定
 
+> alpha.8 と当時の alpha.9 候補の監査記録です。現在の候補を判定するときは [リリース判定](../../release/readiness.md) を参照してください。
+
 2026-12-26 UTC。対象は [公開版 8cd7adc](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.8) と [main a244705](https://github.com/tstyr/Luardex/tree/a244705430ca27259963c489d262294a750839d5)。比較用に alpha.7（037a7a0）を使用。main は公開版の 32 コミット先、差分 225 ファイル。以下の優先度は独立監査の提案である。
 
 **alpha.8 は対象を限定したポータブル試用版として継続可。現 main からの alpha.9 公開は保留を推奨。** 配布物の取り違えは検出しなかった。main には未解決の Debug 失敗があり、旧版で設定を保存すると新しい項目が失われ得る。まず同一候補で CI と Windows 11 の復旧・設定往復を通す。セットアップの公開、署名鍵の運用、ライセンス変更は別に判断する。

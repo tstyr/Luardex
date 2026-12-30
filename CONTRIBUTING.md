@@ -89,6 +89,8 @@ Refs: #42
 
 ## AI 開発環境での作業
 
+[共通ルール](AGENTS.md) と [共同開発の手順](docs/development/workflow.md) から、対象のモジュールだけ確認します。
+
 Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 番号、作業範囲、完了条件を渡します。 [共通ルール](AGENTS.md)
 
 - Codex Cloud ではドキュメント、ソースや差分のレビュー、Issue の整理、静的検査、Windows 向け変更の準備、CI 結果の確認ができます。Windows 11 実機で必要な操作、環境と担当を PR に記録します。
@@ -96,6 +98,8 @@ Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 
 - Claude Code も同じルートから開始します。 [CLAUDE.md](CLAUDE.md) が共通ルールを読み込みます。各自の権限や個人設定はローカルで管理します。
 
 ## 検証と復旧
+
+実機の判定は [実機台帳](docs/testing/実機検証項目.md) で候補 SHA ごとに記録します。文書・台帳はリポジトリ直下で `python3 tests/docs/check.py` を実行して確認します。
 
 | 範囲 | 確認方法 |
 | --- | --- |
