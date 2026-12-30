@@ -1443,8 +1443,16 @@ void PluginManager::run() {
                                         searching=false;
                                     }
                                     if(status.search){status.search.reset();publish(status);}
-                                    std::lock_guard lock(mutex_);
-                                    searchSeen=searchAsked=searchGeneration_;
+                                    bool stillWithheld=true;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        // Re-check under the same lock: a routed search for this plugin may have
+                                        // arrived since states(), so do not swallow its generation as skipped.
+                                        const bool allowed=pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query;
+                                        stillWithheld=!allowed||!searchRouted(status.id);
+                                        if(stillWithheld)searchSeen=searchAsked=searchGeneration_;
+                                    }
+                                    if(!stillWithheld)continue;
                                 }else if(searches){
                                     std::wstring query;
                                     uint64_t wanted=0;
