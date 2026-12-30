@@ -112,6 +112,12 @@ std::optional<std::vector<PluginItem>> parsePluginItems(const JsonObject& result
                 if(!stringField(object,L"label",luardex::wire::labelUnits,item.text))return refuse(L"invalid button label");
                 if(object.HasKey(L"panel")&&(!stringField(object,L"panel",luardex::wire::buttonUnits,item.panel)||
                     !luardex::wire::buttonId(item.panel)))return refuse(L"invalid panel id");
+                // As for an icon: one glyph from the private-use range of the Windows icon fonts.
+                if(object.HasKey(L"glyph")){
+                    std::wstring glyph;
+                    if(!stringField(object,L"glyph",1,glyph)||glyph[0]<0xE000||glyph[0]>0xF8FF)return refuse(L"invalid button glyph");
+                    item.glyph=glyph[0];
+                }
             }else return refuse(L"unknown item type");
             if(object.HasKey(L"color")){
                 std::wstring color;

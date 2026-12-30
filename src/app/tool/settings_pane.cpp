@@ -713,6 +713,8 @@ struct App::SettingsPageBuilder {
             text(L"セーフモードではプラグインを起動しません。");
             return;
         }
+        text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
+            L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
         if(app.galleryAvailable()){
             // Without a list to show there is only the installed page.
             if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,!app.gallery.shown),

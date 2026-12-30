@@ -39,6 +39,7 @@ target_include_directories(notice-timeline BEFORE PRIVATE notices)
 scenario(tray-registry ../TrayRegistryScenario.cpp)
 scenario(launcher-tiles LauncherTilesScenario.cpp)
 target_include_directories(launcher-tiles BEFORE PRIVATE tiles)
+scenario(action-palette ActionPaletteScenario.cpp)
 scenario(capsule-motion ../CapsuleMotionScenario.cpp
   "${src}/graphics/capsule_motion.cpp" "${src}/graphics/capsule_trace.cpp")
 scenario(panel-motion ../PanelMotionScenario.cpp "${src}/graphics/panel_motion.cpp")
@@ -49,6 +50,7 @@ scenario(taskbar-transaction TaskbarTransactionScenario.cpp)
 scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}/update/package_path.cpp")
 scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
+scenario(plugin-demand PluginDemandScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 scenario(bridge-plugins BridgePluginsScenario.cpp)
 
@@ -59,4 +61,6 @@ target_include_directories(appbar-state BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_D
 # The settings as the app has them, with a stand-in for the Windows headers that config.h includes.
 scenario(theme-pack-ambient ThemePackAmbientScenario.cpp "${src}/services/theme_pack.cpp")
 target_include_directories(theme-pack-ambient BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config")
+# The AI usage samples: what is taken from a log, the sums and the words, and which files are opened.
+scenario(ai-usage AiUsageScenario.cpp)
 scenario(scene-topology SceneTopologyScenario.cpp)
