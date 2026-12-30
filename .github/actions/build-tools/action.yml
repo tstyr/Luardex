@@ -1,0 +1,18 @@
+name: Install and verify the build tools
+description: Installs the pinned CMake into RUNNER_TEMP/desktop-extension-tools and checks for the Windows SDK.
+
+# Used by the three jobs of windows-release.yml. draft-release.yml checks out a tag, which may be from before this
+# file, so it keeps its own copy: change the version and the hash in both.
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $tools = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools'
+        python -m venv $tools
+        $pin = Join-Path $tools 'cmake.txt'
+        'cmake==4.4.4 --hash=sha256:ad8e0a38b5707e27882701146bdfffecacd80e7703fa0fc36c77528518d545af' | Set-Content -LiteralPath $pin
+        & (Join-Path $tools 'Scripts/python.exe') -m pip --disable-pip-version-check install --no-deps --only-binary=:all: --require-hashes -r $pin
+        $sdk = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Include/10.0.26100.0/um/Windows.h'
+        if (!(Test-Path -LiteralPath $sdk)) { throw 'Windows SDK 10.0.26100.0 is required.' }
