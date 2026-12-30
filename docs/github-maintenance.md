@@ -10,7 +10,7 @@
 
 ## Actions 利用枠
 
-**Settings → Actions** で有効なワークフローを確認し、利用枠・利用実績・予算はリポジトリ所有者の **Billing & licensing** で確認します。既存の Windows Release は main への push、main 向け PR と手動起動を扱います。文書のみの変更を除外し、同一イベント・同一 ref の古い実行を取り消します。チェックアウトは固定 SHA、読み取り権限のみで、シークレット、キャッシュ、成果物アップロードを使用しません。
+**Settings → Actions** で有効なワークフローを確認し、利用枠・利用実績・予算はリポジトリ所有者の **Billing & licensing** で確認します。既存の Windows Release は main への push、main 向け PR と手動起動を扱います。文書のみの PR を除外します。PR では同じ PR の古い実行を取り消し、main への push ではコミットごとに最後まで実行します。チェックアウトは固定 SHA、読み取り権限のみで、シークレット、キャッシュ、成果物アップロードを使用しません。
 
 新規ワークフローは利用枠を確認できるまで `workflow_dispatch` を初期設定にします。確認できたら、必要なイベントと対象パスを PR で合意します。手動再実行は **Actions → Windows Release → Run workflow** で対象ブランチを選び、同じ SHA で成功済みなら結果を再利用します。 [ワークフロー](../.github/workflows/windows-release.yml) · [GitHub Actions の課金](https://docs.github.com/billing/managing-billing-for-your-products/managing-billing-for-github-actions/about-billing-for-github-actions)
 
