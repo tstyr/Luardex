@@ -312,7 +312,7 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 
 | event 名 | data |
 | --- | --- |
-| `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB` |
+| `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB`。設定の「アルバムアートの色共鳴」がオンで再生中は、`accent` がアルバムアートから取った色になる。色が移る途中の値は送らず、落ち着いた色を 1 度だけ送る |
 | `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
 | `media.changed` | `state`（`playing`、`paused`、`none`）、`title`、`artist`（各 200 UTF-16 コード単位まで。`none` のときは空） |
 | `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |

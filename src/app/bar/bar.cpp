@@ -240,6 +240,7 @@ void App::animate() {
         }
     }
     if(hasCounter){animateDropdown(frame.QuadPart);animateWave(frame.QuadPart);}
+    animateAmbient();
     animateGridScroll();
     animateLauncher();
     animateSearchReveal();
@@ -265,8 +266,9 @@ void App::animate() {
     }
     if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||searchReveal||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active()||noticePane.stackMotion.started||
-        (wallpaper&&wallpaper->fading()))scheduleFrame();
+        ambient.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
     if(!frameArmed){
+        if(ambient.active()){ambient.finish();showAmbientAccent();ambientSettled();}
         finishNoticeStack();
         if(wallpaper&&wallpaper->fading())wallpaper->cancelFade();
         frameDue=0;weatherHourSlide.reset();

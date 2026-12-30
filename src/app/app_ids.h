@@ -118,6 +118,9 @@ inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImpo
     layoutRuleFirst=286, layoutRuleApply=289;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
+// On the appearance page: the accent follows the album art, and a look as a file to hand on, to take in, and to
+// take back.
+inline constexpr int ambientMediaSetting=294, themeExportSetting=295, themeImportSetting=296, themeUndoSetting=297;
 // On the widgets page, for each built-in widget in the order of BuiltInWidget: its corner (four), its opacity, its
 // size and its look (four each, in the order of WidgetSize and WidgetLook).
 inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=3;
