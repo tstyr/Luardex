@@ -250,8 +250,10 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         if(services&&configEffects(cfg,next).eraseHistory&&
             MessageBoxW(tool,L"保存した通知履歴を削除しますか？\n「キャンセル」の場合は永続履歴の保存を続けます。",L"永続履歴",
                 MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK)next.persistNotices=true;
-        // Safe mode never autosaves, so an explicit replacement (docs/recovery.md) is written here.
-        const bool write=safe&&!exercise&&reviewAssets.empty();
+        // Safe mode never autosaves, nor does a run beside the settings of a newer version, so an explicit
+        // replacement (docs/recovery.md) is written here.
+        const bool newer=settingsSave.unread.newer;
+        const bool write=(safe||newer)&&!exercise&&reviewAssets.empty();
         const auto file=dataPath()/L"settings.json";
         // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode). What the user
         // stopped handing to plugins survives both.
@@ -261,7 +263,8 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             const auto saved=Config::stored(file);
             keepSavedHistory(saved,next);
             keepPluginStops(saved,next);
-            if(id==4)keepPluginChoice(saved,next);
+            // What was stopped since then is only in the newer file, so no plugin starts by the older one.
+            if(id==4&&!newer)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
         firstRunSetup=false;
@@ -269,8 +272,10 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
         syncTrayApps();
-        if(write&&!cfg.replaceFile(file))
-            MessageBoxW(tool,L"設定を保存できませんでした。",L"設定",MB_OK|MB_ICONWARNING);
+        if(write){
+            if(cfg.replaceFile(file))settingsSave.unread.newer=false; // It has been set aside.
+            else MessageBoxW(tool,L"設定を保存できませんでした。",L"設定",MB_OK|MB_ICONWARNING);
+        }
         if(services){
             if(change.effects.history)services->persistHistory(cfg.persistNotices);
             if(change.effects.notifications){

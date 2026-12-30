@@ -130,7 +130,8 @@ void App::init() {
 }
 
 void App::settingsChanged() {
-    if(!safe&&!exercise&&reviewAssets.empty())settingsSave.changed(bar);
+    // Settings of a newer version stay as they are; the page "一般" says so.
+    if(!safe&&!exercise&&reviewAssets.empty()&&!settingsSave.unread.newer)settingsSave.changed(bar);
 }
 
 void App::endStartPriority() {

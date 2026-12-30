@@ -759,6 +759,75 @@ void checkMissingSettings(const dx::fs::path& directory) {
         "the unreadable backup was changed");
 }
 
+// Settings of a later version, as after going back to this one. They are whole, so nothing sets them aside or
+// writes over them until the user imports or resets.
+void checkNewerSettings(const dx::fs::path& directory) {
+    const std::string newer = R"({"schemaVersion":2,"light":true,"hideTaskbar":true,"enabledPlugins":["a.b"]})";
+    const std::string older = R"({"schemaVersion":1,"light":true,"uiScale":90,"enabledPlugins":["a.b"]})";
+    dx::fs::remove_all(directory); // Files set aside by an earlier run would be counted again.
+    int number{};
+    const auto begin = [&](const char* settings, const char* spare) {
+        const auto folder = directory / std::to_string(++number);
+        dx::fs::create_directories(folder);
+        if (settings) writeFixture(folder / "settings.json", settings);
+        if (spare) writeFixture(folder / "settings.json.bak", spare);
+        return folder;
+    };
+    struct Case { const char *settings, *spare; bool keepBackup; };
+    for (const auto& each : {Case{newer.c_str(), nullptr, false}, Case{newer.c_str(), older.c_str(), false},
+             Case{newer.c_str(), newer.c_str(), true}, Case{nullptr, newer.c_str(), true}, Case{"{", newer.c_str(), true}}) {
+        const auto folder = begin(each.settings, each.spare);
+        const auto path = folder / "settings.json";
+        const auto backup = folder / "settings.json.bak";
+        const auto unchanged = [&] {
+            return dx::fs::exists(path) == (each.settings != nullptr) && dx::fs::exists(backup) == (each.spare != nullptr) &&
+                (!each.settings || readFixture(path) == each.settings) && (!each.spare || readFixture(backup) == each.spare) &&
+                filesContaining(folder, L".invalid-").empty();
+        };
+        std::wstring_view problem;
+        dx::Config::Unread unread;
+        for (int start = 0; start < 2; ++start) {
+            problem = {};
+            unread = {};
+            auto config = dx::Config::loadFrom(folder, &problem, &unread);
+            require(!config.light && !config.hideTaskbar && !config.reserveTop && config.plugins.empty() && !problem.empty(),
+                "settings of a newer version did not give safe defaults");
+            require(unread.newer && unread.backup == each.keepBackup && unread && unchanged(),
+                "loading changed the settings of a newer version");
+            config.uiScale = 110;
+            require(!config.saveTo(folder, unread) && !config.saveTo(folder, unread) && unread.newer && unchanged(),
+                "a save wrote over the settings of a newer version");
+        }
+        // The user replaces them: whatever was there is kept under another name, and saving goes on.
+        dx::Config chosen;
+        chosen.uiScale = 120;
+        require(chosen.replaceFile(path), "settings of a newer version could not be replaced on request");
+        unread.newer = false;
+        require(chosen.saveTo(folder, unread) && chosen.saveTo(folder, unread) && !unread, "saving did not go on");
+        std::vector<std::string> kept;
+        for (const auto& file : filesContaining(folder, L".invalid-")) kept.push_back(readFixture(file));
+        const auto written = std::count_if(kept.begin(), kept.end(), [&](const auto& text) { return text == newer; });
+        const auto given = (each.settings && newer == each.settings ? 1 : 0) + (each.spare && newer == each.spare ? 1 : 0);
+        require(written == given, "the newer settings were lost");
+        problem = {};
+        const auto config = dx::Config::loadFrom(folder, &problem);
+        require(config.uiScale == 120 && problem.empty(), "the chosen settings were not read");
+    }
+    // What only looks like a version is damage, as before.
+    for (const auto* text : {R"({"schemaVersion":1.5,"light":true})", R"({"schemaVersion":-1,"light":true})",
+             R"({"schemaVersion":"2","light":true})"}) {
+        const auto folder = begin(text, older.c_str());
+        dx::Config::Unread unread;
+        const auto config = dx::Config::loadFrom(folder, nullptr, &unread);
+        require(config.uiScale == 90 && !unread && filesContaining(folder, L".invalid-").size() == 1,
+            "an impossible version was taken for a newer one");
+    }
+    dx::Config untouched;
+    const auto file = begin(newer.c_str(), nullptr) / "settings.json";
+    require(!dx::Config::importFrom(file, untouched) && !dx::Config::importFrom(file, untouched, true),
+        "settings of a newer version were imported");
+}
+
 // Another program, such as a virus scanner or a backup, has the file open and lets nobody read it.
 void checkHeldSettings(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
@@ -1248,6 +1317,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkRefusedMerge(directory / "refused-merge");
     checkMissingSettings(directory / "settings");
     checkHeldSettings(directory / "held");
+    checkNewerSettings(directory / "newer");
     checkHistory(directory / "history");
     checkHistoryWriter(directory / "writer");
     checkHistoryWait(directory / "wait");

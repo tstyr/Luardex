@@ -203,6 +203,11 @@ struct App::SettingsPageBuilder {
             if(!app.noTaskbar)
                 command(L"標準タスクバーを隠して使う",L"隠してはじめる",firstRunHideTaskbarSetting);
         }
+        if(app.settingsSave.unread.newer){
+            group(L"変更を保存していません");
+            footnote(L"設定ファイルは新しい版の Luardex で作られています。この版では使わず、そのまま残しています。ここでの変更は、終了すると失われます。"
+                L"新しい版に戻すと、元の設定を使えます。この版の設定に替えるには、下の「インポート」か「初期化する」を選びます。元のファイルは別の名前で残ります。");
+        }
         group(L"言語");
         choice(L"画面の言語",app.cfg.englishInterface?L"English":L"日本語",languageChoiceSetting);
         group(L"ランチャー");
