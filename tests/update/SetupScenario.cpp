@@ -744,6 +744,31 @@ void removing() {
         CHECK(!fs::exists(held.startLink()) && !fs::exists(held.desktopLink()) && held.runValue().empty());
     }
 
+    // What cannot be removed at the end does not keep the installation, and is named.
+    {
+        World kept("leftovers");
+        CHECK(kept.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
+        const auto link = CreateFileW(kept.startLink().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+        CHECK(link != INVALID_HANDLE_VALUE);
+        CHECK(SetFileAttributesW(kept.desktopLink().c_str(), FILE_ATTRIBUTE_READONLY));
+        // A key with another one below it is not deleted.
+        const auto below = registry + L"\\Uninstall\\" + kept.places.product + L"\\below";
+        HKEY key{};
+        CHECK(RegCreateKeyExW(HKEY_CURRENT_USER, below.c_str(), 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) ==
+            ERROR_SUCCESS);
+        RegCloseKey(key);
+        auto report = kept.remove();
+        CHECK(report.outcome == Outcome::ok && !fs::exists(kept.root) && kept.runValue().empty());
+        CHECK(fs::exists(kept.startLink()) && !fs::exists(kept.desktopLink()) && registeredRoot(kept.places) == kept.root);
+        CHECK(report.message.ends_with(L": スタートメニューのショートカット、アプリの一覧の項目"));
+        CloseHandle(link);
+        CHECK(RegDeleteKeyW(HKEY_CURRENT_USER, below.c_str()) == ERROR_SUCCESS);
+        // The entry of an installation whose folder is gone can still be cleaned up.
+        report = kept.remove();
+        CHECK(report.outcome == Outcome::ok && report.message.find(L"削除できません") == std::wstring::npos);
+        CHECK(!fs::exists(kept.startLink()) && !registeredRoot(kept.places));
+    }
+
     // Removing one copy leaves what belongs to another: entries of the same name lead there now.
     World two("two");
     CHECK(two.put(L"0.1.0", {true, true, true}).outcome == Outcome::ok);
