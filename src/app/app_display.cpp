@@ -275,7 +275,15 @@ void App::retryTaskbarRestore() {
     if (!trayRestore.remaining||exiting) return;
     const bool initial=trayRestore.remaining==TaskbarRestore::limit;
     const bool space=trayRestore.waitingForSpace;
-    trayRestore.attempt(shellHidden,tryRestoreTaskbar);
+    trayRestore.attempt(shellHidden,[this](bool explicitlyRequested) {
+        const auto restored=tryRestoreTaskbar(explicitlyRequested);
+        if(explicitlyRequested&&restored.previousSpace){
+            recentlyRestoredTraySpace=restored.previousSpace;
+            // Explorer may still have the old auto-hide value on disk for a short time.
+            traySpaceRecheckUntil=ticks()+8000;
+        }
+        return restored;
+    });
     // Explorer handles the show within milliseconds, so the next tick would be a late second look.
     if (initial&&trayRestore.pending) trayRestoreSoon=SetTimer(bar,trayRestoreTimer,60,nullptr)!=0;
     if (!trayRestore.pending||(!space&&trayRestore.waitingForSpace)) {
@@ -351,6 +359,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
         return;
     }
     if (safe||noTaskbar||shellHidden) return;
+    recentlyRestoredTraySpace.reset();
     guard=recovery.start(); // Keeps a running guard; replaces one that exited since the last tick.
     if (!guard) { ++hideFailures; log(L"Guard unavailable; taskbar unchanged"); return; }
     temporaryTray=false;
@@ -385,6 +394,12 @@ void App::reconnect() {
     const bool restarted=change==ShellChange::restarted;
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
     if(trayStarted)trayApps.refresh();
+    if(restarted){
+        const auto previouslyRestored=std::exchange(recentlyRestoredTraySpace,{});
+        if(previouslyRestored&&temporaryTray&&!sessionEnding&&ticks()<=traySpaceRecheckUntil&&
+            !recheckTaskbarSpace(*previouslyRestored))
+            log(L"Could not save the restored taskbar state after an Explorer restart");
+    }
     // Shown and hidden again so that the journal covers every taskbar there is now.
     // Preserve an explicit show request across a replacement Explorer.
     trayRestore.begin(false);

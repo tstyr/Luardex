@@ -166,19 +166,22 @@ void checkBarState(const fs::path& root) {
     std::vector<UINT> sets;
     const BarState bar{[&] { return state; }, [&](UINT value) { sets.push_back(value); if (accepts) state = value; }};
 
-    require(restoreBarState(path, bar) && sets.empty(), "nothing recorded must change nothing");
+    std::optional<UINT> changedState = 0u;
+    require(restoreBarState(path, bar, &changedState) && sets.empty() && !changedState,
+        "nothing recorded must change nothing");
     for (const UINT previous : {0u, 2u}) {
         write(path, barStateRecord(previous));
         state = 1;
         sets.clear();
-        require(restoreBarState(path, bar) && state == previous && sets.size() == 1 && !fs::exists(path),
-            "the recorded state did not come back");
+        require(restoreBarState(path, bar, &changedState) && state == previous && sets.size() == 1 &&
+            !fs::exists(path) && changedState == previous, "the recorded state did not come back");
     }
 
     write(path, barStateRecord(0));
     state = 0;
     sets.clear();
-    require(restoreBarState(path, bar) && sets.empty() && !fs::exists(path), "an already restored state was set again");
+    require(restoreBarState(path, bar, &changedState) && sets.empty() && !fs::exists(path) && !changedState,
+        "an already restored state was set again");
 
     write(path, barStateRecord(0));
     state = 1;

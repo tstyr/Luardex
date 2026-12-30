@@ -129,9 +129,10 @@ TaskbarResult restoreOnce(bool explicitlyRequested, DWORD lockWait, bool wait) {
     // The trays first: showing them does not wait for Explorer, changing the bar state does.
     const bool shown = restoreTrays(explicitlyRequested, wait);
     const auto path = barStateFile();
-    const bool space = path.empty() || restoreBarState(path, {barState, setBarState});
+    std::optional<UINT> previousSpace;
+    const bool space = path.empty() || restoreBarState(path, {barState, setBarState}, &previousSpace);
     if (!space) log(L"Taskbar auto-hide state not restored; kept");
-    return {shown, space};
+    return {shown, space, previousSpace};
 }
 }
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
@@ -140,6 +141,20 @@ TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
 bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace) {
     const auto result = restoreOnce(explicitlyRequested, lockWait, true);
     return result.shown && (result.space || !requireSpace);
+}
+bool recheckTaskbarSpace(UINT previous) {
+    const auto path = barStateFile();
+    JournalLock lock(0);
+    if (path.empty() || !lock.locked) return false;
+    const auto current = barState();
+    if (current && !(*current & ABS_AUTOHIDE)) return true;
+    // A new record from another operation takes precedence. If Explorer is still starting, the
+    // normal recovery loop will wait for the recorded value to become available again.
+    const auto attributes = GetFileAttributesW(path.c_str());
+    if (attributes != INVALID_FILE_ATTRIBUTES) return true;
+    const auto error = GetLastError();
+    return (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) &&
+        atomicWrite(path, barStateRecord(previous));
 }
 ShellSnapshot shellSnapshot() {
     ShellSnapshot result;
