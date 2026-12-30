@@ -612,7 +612,8 @@ void App::requestBackdrop() {
     backdropTone=tone;
     backdropLoader.attach(bar,backdropReady);
     // Opening asks twice: before the window is built, so that the picture is there in time, and while it is built.
-    if(const auto before=std::exchange(backdropAsked,backdropLoader.request({cfg.video,cfg.image,size,tone}));backdropAsked!=before)
+    const auto number=backdropLoader.request({cfg.video,cfg.image,size,tone},backdropAsked);
+    if(std::exchange(backdropAsked,number)!=number)
         backdropAskedAt=std::chrono::steady_clock::now();
     static bool reported;
     if(!backdropAsked&&!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");

@@ -302,6 +302,19 @@ void checkBackdrop() {
             }
         }
     }
+    // A vertical gradient exercises row reuse, duplicated edge taps and skipped source rows.
+    // Cubic B-splines reproduce a linear ramp away from the two clamped endpoints.
+    BackdropPixels ramp;
+    for(int y=0;y<32;++y)ramp.push_back(static_cast<DWORD>(y*2)*0x010101);
+    for(const int rows:{5,32,201}){
+        BackdropPixels scaled(rows);
+        spreadBackdrop(ramp,1,32,scaled.data(),1,rows,night);
+        for(int y=0;y<rows;++y){
+            const double source=(y+.5)*32/rows-.5;
+            const int value=static_cast<int>(scaled[y]&255);
+            require(std::abs(value-2*std::clamp(source,0.,31.))<=1.5,"vertical colour follows its source rows");
+        }
+    }
     // Two neighbouring steps of a colour across a wide screen: grain, not one edge.
     BackdropPixels steps{0x282828,0x292929};
     std::vector<DWORD> row(512);
@@ -398,6 +411,8 @@ void checkWorker() {
         const auto waited=backdrop.request({path,{},{320,200},night});
         const auto answer=backdrop.wait(waited,std::chrono::seconds(15));
         require(answer&&*answer==BackdropTrouble::none,"a picture can be waited for");
+        require(backdrop.request({path,{},{320,200},night},waited)==waited,
+            "building the controls keeps the finished picture before its message arrives");
         picture=backdrop.take(waited);
         require(picture.bitmap&&picture.size.cx==320,"and is there after the wait");
         require(!picture.read,"it was made from the tiny picture that is kept");
@@ -406,6 +421,11 @@ void checkWorker() {
         require(!backdrop.wait(waited+1,std::chrono::milliseconds(20)),"a wait for what nobody asked for ends");
         require(!backdrop.wait(0,std::chrono::milliseconds(20)),"no request, no answer");
         require(answered(waited)&&!backdrop.take(waited).bitmap,"the message still comes, and finds nothing more to take");
+        const auto taken=backdrop.request({path,{},{320,200},night},waited);
+        require(taken&&taken!=waited,"a consumed picture is not handed out again");
+        require(backdrop.wait(taken,std::chrono::seconds(15))==BackdropTrouble::none,"another picture was made");
+        require(backdrop.request({path,{},{321,200},night},taken)!=taken,
+            "a different size replaces the unclaimed picture");
         const auto lost=backdrop.request({path+L".lost",{},{320,200},night});
         const auto reason=backdrop.wait(lost,std::chrono::seconds(15));
         require(reason&&*reason==BackdropTrouble::unreadable,"a wait ends as well when there is no picture");
