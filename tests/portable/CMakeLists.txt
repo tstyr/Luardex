@@ -47,6 +47,7 @@ scenario(taskbar-transaction TaskbarTransactionScenario.cpp)
 scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}/update/package_path.cpp")
 scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
+scenario(diagnostic-report DiagnosticReportScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
