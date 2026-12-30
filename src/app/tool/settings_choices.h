@@ -9,6 +9,7 @@
 namespace dx {
 
 inline constexpr wchar_t settingChoice[] = L"DesktopExtension.SettingChoice";
+inline constexpr wchar_t settingPill[] = L"DesktopExtension.SettingPill"; // One of several choices that stand as pills.
 inline constexpr int appearanceScaleChoice=47,appearanceAccentChoice=51,appearanceFontChoice=52;
 inline constexpr std::array accentChoices{L"ミント",L"青磁",L"アンバー",L"アイリス"};
 // How a yes or no of a plugin's own settings is shown: off, then on.

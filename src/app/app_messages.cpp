@@ -89,6 +89,7 @@ void App::serviceChanged(WPARAM reason) {
         viewArtworkChanged();
         if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
     }
+    if(artChanged||playbackChanged)updateAmbientAccent();
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
     // A notice that arrives while the previous one is still shown replaces it, and counts it when it is of the same app.

@@ -27,9 +27,15 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
   応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。`plugin-demand` は、
   有効なプラグインのどれを起動し、待たせ、終えるかの判断を検査します。実際のプロセスでの動きは
   Windows の `plugin-on-demand` が受け持ちます。この 3 件はこのプロジェクトでのみ登録しています。
+- `github-store` はリポジトリの入力、Releases API の応答、`.sha256`、署名のない一覧、接続先の規則を検査します。
+  公開する [catalog.json](../../registry/catalog.json) がサンプルの `plugin.json` と合うことも確かめます。
 - `widget-arrange` は Windows と共通の配置・吸着・履歴・複数画面のシナリオを実行します。
   このターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
   実際の DPI 通知と Explorer のデスクトップ上の操作は Windows で確認します。
+- `theme-pack-ambient` はテーマパックの読み書き、個人の設定が入らないこと、範囲と拒否、適用と元に戻す、
+  アルバムアートの色の抽出、コントラスト、色の移り変わりが止まることを検査します。アプリと同じ `Config` を使い、
+  Windows のヘッダーだけ [代替](config/core/common.h) に替えます。ファイルの選択、確認画面、実際の表示は
+  Windows で確認します。このプロジェクトでのみ登録しています。
 - 対象を増やすときは [CMakeLists.txt](CMakeLists.txt) の `scenario` にテスト名と実際のソースを
   指定します。既存のテストは Windows と名前を合わせます。リリース構成でも検査が残るように、
   条件を満たさないときはメッセージを出して非ゼロで終了します。

@@ -52,6 +52,8 @@
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include "graphics/design.h"
+#include "graphics/ambient_color.h"
+#include "services/theme_pack.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
 #include "services/ime_status.h"
@@ -144,11 +146,12 @@ inline std::wstring clockText(const SYSTEMTIME* local=nullptr) {
 inline std::wstring pct(int value) { return value<0?L"—":std::to_wstring(value)+L"%"; }
 inline std::wstring filename(const std::wstring& value) { return fs::path(value).filename().wstring(); }
 inline fs::path pluginFolder() { const auto data=dataPath(); return data.empty()?fs::path{}:data/L"plugins"; }
-inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false) {
+// extension: what a name typed without one is saved as.
+inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false,const wchar_t* extension=L"json") {
     std::wstring value(32768,L'\0');
     OPENFILENAMEW of{sizeof(of)};
     of.hwndOwner=owner; of.lpstrFile=value.data(); of.nMaxFile=static_cast<DWORD>(value.size());
-    of.lpstrFilter=filter; of.lpstrDefExt=save?L"json":nullptr;
+    of.lpstrFilter=filter; of.lpstrDefExt=save?extension:nullptr;
     of.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
     if (!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of))) {
         if (const auto error=CommDlgExtendedError()) {
@@ -289,6 +292,25 @@ private:
     void animateToolFade();
     void endToolFade();
     COLORREF wallpaperTint{CLR_INVALID},albumTint{CLR_INVALID};
+    // The accent while album art lends it its colour (panels/media.cpp). albumAccent: of the art that is loaded, none
+    // for a picture without colour. ambientAccent: what the dark and the light theme use in place of their accent,
+    // readable on their surfaces; CLR_INVALID while the accent is that of the settings. ambientFollows: the change
+    // under way, or the last one, goes to the colour of the art. ambientFloor: the contrast kept on the way.
+    std::optional<ui::Rgb> albumAccent;
+    ui::AmbientColorTransition ambient;
+    std::array<COLORREF,2> ambientAccent{CLR_INVALID,CLR_INVALID};
+    bool ambientShown{},ambientFollows{};
+    double ambientFloor{4.5};
+    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&albumAccent&&snapshot.media.playing; }
+    double ambientClock() const;
+    bool aimAmbientAccent(bool animate);
+    void showAmbientAccent();
+    // After the art, the playback, the setting or the colours it starts from have changed.
+    void updateAmbientAccent(bool animate=true);
+    void animateAmbient();
+    void ambientSettled();
+    // Where the accent is going. Plugins are told this and never a colour on the way.
+    COLORREF settledAccent() const;
     std::wstring wallpaperSample;
     void refreshWallpaperTint();
     ui::Material materialFor(bool soft=false, bool media=false,float density=0) const;
@@ -474,6 +496,11 @@ private:
     std::wstring listedVersion(const std::wstring& id) const;
     void getListedPlugin(const std::wstring& id,const std::wstring& version);
     bool handlePluginGallery(int id);
+    // A repository that the user names: what its latest release has, and one package of it. Both on packageWork.
+    void checkGitHubRelease();
+    void getGitHubAsset(size_t at);
+    void startPluginFetch(const std::wstring& what,std::wstring note,PluginPackageWork::Work work);
+    HWND pluginSearchBox() const; // The box of the store or of the page for a repository; null on the installed page.
     void pluginFilesChanged();
     void refreshPluginPage();
     void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
@@ -1313,15 +1340,20 @@ private:
         if(!highContrast&&appearanceEdit.palette[light?1:0])return *appearanceEdit.palette[light?1:0];
         return paletteBase(light,highContrast);
     }
+    // The accent that the settings give: the chosen one, or that one tinted by the wallpaper.
+    COLORREF restingAccent(bool light) const {
+        const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
+        const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
+        const auto accent=(light?lightTints:darkTints)[static_cast<size_t>(cfg.tint)];
+        if(!cfg.wallAccent||wallpaperTint==CLR_INVALID)return accent;
+        return ui::mix(ui::mix(wallpaperTint,accent,.65),(light?ui::day:ui::night).text,.26);
+    }
     // The colours that the settings give, before the appearance editor.
     Palette paletteBase(bool light,bool highContrast) const {
         Palette color=light?ui::day:ui::night;
-        const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
-        const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
-        color.accent=(light?lightTints:darkTints)[static_cast<size_t>(cfg.tint)];
-        if(cfg.wallAccent&&wallpaperTint!=CLR_INVALID){
-            color.accent=ui::mix(ui::mix(wallpaperTint,color.accent,.65),color.text,.26);
-        }
+        color.accent=restingAccent(light);
+        // The colour of the album art, while something plays. A high-contrast scheme has its own accent below.
+        if(!highContrast&&ambientAccent[light?1:0]!=CLR_INVALID)color.accent=ambientAccent[light?1:0];
         if(highContrast){
             color.base=GetSysColor(COLOR_WINDOW);color.card=GetSysColor(COLOR_BTNFACE);color.text=GetSysColor(COLOR_WINDOWTEXT);
             color.quiet=color.text;color.accent=GetSysColor(COLOR_HOTLIGHT);color.sidebar=color.card;color.raised=color.card;
@@ -1510,7 +1542,12 @@ private:
     COLORREF settingsGround() const;
     COLORREF settingsPanel() const;
     COLORREF settingsInset(COLORREF under,double strength=1) const;
-    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph) const;
+    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph,std::optional<Glyph> sign={}) const;
+    bool settingsSearchBox(HWND edit) const; // Drawn as a search: the one of the window and those of the plugin page.
+    // What is under a control of the page: the card, the large card of the store, or the page itself.
+    COLORREF settingsUnder(HWND control) const;
+    void drawSettingsHero(HDC dc,RECT area) const;
+    void paintSettingsUnder(HDC dc,HWND control,const RECT& client) const;
     void drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const;
     bool drawToolChromeButton(const ButtonPaint& paint);
     // app_accessibility.cpp: what WM_GETOBJECT is answered with.
@@ -1812,6 +1849,13 @@ private:
         bool changed{},rebuild{true};
         ConfigEffects effects;
     };
+    // A look from a file. themeUndo: what the last pack that was applied changed, until it is taken back, another
+    // file replaces the settings or Luardex ends.
+    std::optional<ThemePackUndo> themeUndo;
+    void exportTheme();
+    void importTheme(SettingsChange& change);
+    void undoTheme(SettingsChange& change);
+    void themeChanged(const Config& before,SettingsChange& change);
     bool handleGeneralSettings(int id,SettingsChange& change);
     bool handleAppearanceSettings(int id,SettingsChange& change);
     bool handleBarSettings(int id,SettingsChange& change);

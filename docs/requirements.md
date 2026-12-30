@@ -35,6 +35,7 @@
 
 ## 最近の追加
 
+- F17 外観を `.luardex-theme` ファイルで渡せるテーマパックと、再生中のアルバムアートにアクセントを合わせる「アルバムアートの色共鳴」（既定はオン）を追加した。パックに入れるのは外観のキーだけで、壁紙やピン留めなどのパス、地域、プラグイン、表示先は書き出さず、読み込みでも無視する。色は文字で 4.5:1 以上になるよう明度だけを動かし、ハイコントラストでは使わない。色が落ち着くとフレームの要求を止め、プラグインへの `theme.changed` は変化 1 回につき 1 度だけ送る。往復、個人情報が入らないこと、範囲の丸め、壊れたファイルと版違いと制御文字の拒否、適用と元に戻す、色の抽出、コントラスト、320 ms で止まることを portable テスト `theme-pack-ambient` で、設定の保存と読み込みを CTest `config-data` で確認した（Windows Server 2025）。設定画面の見た目と操作、ファイル選択、確認画面、実際の再生での色の変化、明暗・DPI・Hz、アイドル時の CPU、Windows 11 は実機検証待ち。確認画面と一覧は日本語のみ。 [形式](theme-packs.md)
 - F03/F05/F11 シーン（通常・作業・ゲーム・プレゼン・省電力・シンプル）を、手動の固定、Windows のプレゼンテーション モード、前面アプリの規則、省電力またはバッテリー駆動の順で選ぶようにし、コントロールセンターに切り替えの行を足した。ほかのアプリの画面共有は検出しない。接続中のディスプレイの組み合わせごとに、トップバーと Dock の表示先、Dock の常時表示と作業領域、ウィジェットの位置を最大 16 件保存し、同じ組み合わせに戻ると復元する。ほかのアプリのウィンドウは動かさない。CTest scene-topology、config-data、control-center で優先順、識別子、保存と復元、行の配置を確認した。Windows 11、複数のディスプレイ、バッテリー、プレゼンテーション モード、行の見た目は未検証。
 - F19/F20 alpha.8 で、異常に近い状態での動きを直した。設定に型の違う値があるとき（[PR 385](https://github.com/tstyr/Luardex/pull/385)、CTest `config-data`）、終了のときに返事を待つスレッドが残るとき（[PR 388](https://github.com/tstyr/Luardex/pull/388)、`background-threads` と `startup-release`）、プラグインが止まったときの理由の表示（[PR 390](https://github.com/tstyr/Luardex/pull/390)、`plugin-host`）、パッケージの追加・更新中の画面の停止（[PR 379](https://github.com/tstyr/Luardex/pull/379)、`plugin-package`）、保存をやめた通知の履歴の削除（[PR 380](https://github.com/tstyr/Luardex/pull/380)、`config-data`）、混んでいる PC での起動（[PR 381](https://github.com/tstyr/Luardex/pull/381)、`start-priority`）。CI では、同じ CTest を AddressSanitizer 付きでも実行する（[PR 386](https://github.com/tstyr/Luardex/pull/386)）。本体は Windows Server 2025 で、AddressSanitizer 付きのまま 29 の画面を開いて終了し、報告は 0 件だった（[PR 388](https://github.com/tstyr/Luardex/pull/388) の記録）。Windows 11 の実機は未検証。
 - F19/F20 alpha.7 の公開前の監査で見つけた、異常が起きた後の戻り方を直した（[PR 363](https://github.com/tstyr/Luardex/pull/363)）。再起動マネージャーからの終了、復旧ガードの待ち方、止まった動画の開き直し、設定の保存のやり直しを含む。Windows Server 2025 の本体で、再起動マネージャー、強制終了、復旧ガードによるタスクバーの復旧を確かめた。実際の GPU ドライバーの更新と Windows 11 の実機は未検証。
@@ -197,9 +198,9 @@ P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届
 
 プラグインに渡す情報を 1 つずつ止める許可の管理と、`plugin.json` の見本（#404 の一部）を加えた。CTest `plugin-host`・`plugin-view`・`config-data` と、試験用の設定で動かした実アプリ（Windows Server 2025、100%、2 画面）で確認した。コントラスト テーマ、読み上げ、設定ファイルが壊れていた場合の画面、Windows 11 実機は未確認（実機検証待ち、HW-W10）。[確認の記録](plugin-validation.md)。
 
-プラグインの一覧の検索、更新の判定、取得と、設定のギャラリー、導入済みの行（#404 の残り、#473）を加えた。CTest `plugin-registry`・`plugin-gallery` と、代役の一覧を使った実アプリ（Windows Server 2025、100%、2 画面）で確認した。**本番の鍵と公開先がないため、製品ではギャラリーを表示せず、使えない。** 実際の配布元からの取得、125% 以上、読み上げ、Windows 11 実機は未確認（実機検証待ち。手順は PR #481 で指示書に加える）。[確認の記録](plugin-validation.md#ギャラリー止まった案内状態の行天気の都市4044454734714324422026-12-27)
+プラグインの一覧の検索、更新の判定、取得と、設定のギャラリー、導入済みの行（#404 の残り、#473）を加えた。CTest `plugin-registry`・`plugin-gallery` と、代役の一覧を使った実アプリ（Windows Server 2025、100%、2 画面）で確認した。本番の鍵がないため、署名した一覧は製品で使えない。**代わりに、鍵のないビルドでは署名のない一覧の「ストア」と「GitHubから導入」を使う。** 公式サンプルはパッケージが未公開で、案内だけになる。CTest `plugin-gallery`・`settings-layout`、移植用の `github-store` と、Windows Server 2025（100%、明暗）の画面で確認した。実際の配布元からの取得、125% 以上、読み上げ、Windows 11 実機は未確認（実機検証待ち。手順は PR #481 で指示書に加える）。[確認の記録](plugin-validation.md#ギャラリー止まった案内状態の行天気の都市4044454734714324422026-12-27)
 
-プラグインの静的な一覧（#400）の形式、検査と作成のスクリプト、閲覧のページ、署名を確かめる読み取りを加えた。CTest `plugin-registry`、`registry-build`、CI の `registry-build-pwsh` で確認した。**製品の画面からは使えない**（公開先と鍵ができるまでギャラリーを出さない）。公開先と本番の鍵はなく、公開のジョブは動かしていない。Windows 11 での確認は HW-W03。[仕様](plugin-registry.md)
+プラグインの静的な一覧（#400）の形式、検査と作成のスクリプト、閲覧のページ、署名を確かめる読み取りを加えた。CTest `plugin-registry`、`registry-build`、CI の `registry-build-pwsh` で確認した。**署名した一覧は製品の画面から使えない**（公開先と鍵ができるまで、未署名の一覧を使う）。公開先と本番の鍵はなく、公開のジョブは動かしていない。Windows 11 での確認は HW-W03。[仕様](plugin-registry.md)
 
 プラグインごとの使用量の表示、「停止」、CPU の上限（#224）を追加した。実装と CTest `plugin-metrics` は確認済みで、開発プロファイルの実アプリ（Windows Server 2025）では表示、値の更新、停止、再起動、「高負荷」表示、`invalidate` の間引きを確認した。監視中のアプリ全体の CPU、Windows 11、ダーク、ほかの DPI は未確認。
 

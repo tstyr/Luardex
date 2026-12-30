@@ -106,7 +106,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'The registry signature does not verify with the app public keys.' }
           New-Item -ItemType Directory -Path work/pages | Out-Null
           Copy-Item -LiteralPath registry/site/index.html, registry/site/style.css, registry/site/app.js, `
-            registry/published/index.json, registry/published/index.json.sig -Destination work/pages
+            registry/catalog.json, registry/published/index.json, registry/published/index.json.sig -Destination work/pages
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

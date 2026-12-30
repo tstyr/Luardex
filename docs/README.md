@@ -18,7 +18,7 @@
 
 ## 実装と運用の資料
 
-- **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)。
+- **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)、[テーマパック](theme-packs.md)。
 - **プラグイン**　[開発](plugin-development.md)、[ホストの振る舞い](plugins.md)、[公開契約](plugin-protocol.md)、[レジストリ](plugin-registry.md)、[公式サンプル](../samples/plugins/README.md)。
 - **開発・検証**　[環境](environment.md)、[ビルド・貢献](../CONTRIBUTING.md)、[Windows 11 の短いスモーク手順](windows11-check.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)。
 - **復旧・配布・セキュリティ**　[復旧](recovery.md)、[配布と更新](distribution.md)、[GitHub 管理](github-maintenance.md)、[ライセンス状況](licenses.md)、[非公開報告](../SECURITY.md)。

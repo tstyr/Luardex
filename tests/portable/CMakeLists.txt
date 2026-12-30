@@ -54,11 +54,17 @@ scenario(plugin-demand PluginDemandScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 scenario(bridge-plugins BridgePluginsScenario.cpp)
 scenario(smart-capsule SmartCapsuleScenario.cpp "${src}/services/privacy_shield.cpp")
+# Reads the published list, the manifests of the samples and the examples of tests/registry.
+scenario(github-store GitHubStoreScenario.cpp)
+target_compile_definitions(github-store PRIVATE LUARDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
 scenario(appbar-state AppBarStateScenario.cpp)
 target_include_directories(appbar-state BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
+# The settings as the app has them, with a stand-in for the Windows headers that config.h includes.
+scenario(theme-pack-ambient ThemePackAmbientScenario.cpp "${src}/services/theme_pack.cpp")
+target_include_directories(theme-pack-ambient BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/config")
 # The AI usage samples: what is taken from a log, the sums and the words, and which files are opened.
 scenario(ai-usage AiUsageScenario.cpp)
 scenario(scene-topology SceneTopologyScenario.cpp)

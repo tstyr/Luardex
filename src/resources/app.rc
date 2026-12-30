@@ -1,8 +1,11 @@
 #include "luardex_version.h"
+#include "resource_ids.h"
 
 LANGUAGE 9, 1
 
 101 ICON "DesktopExtension.ico"
+
+storeCatalogResource RCDATA "../../registry/catalog.json"
 
 1 VERSIONINFO
  FILEVERSION LUARDEX_VERSION_MAJOR,LUARDEX_VERSION_MINOR,LUARDEX_VERSION_PATCH,LUARDEX_VERSION_BUILD

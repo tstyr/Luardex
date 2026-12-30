@@ -75,6 +75,8 @@ struct SettingsPane {
     bool scrollHover{};
     ui::SettingsScrollMotion motion;
     std::vector<RECT> sections, rules;
+    RECT hero{}; // The large card of the store; empty when the page has none.
+    int heroTile{}; // The category whose colour it has.
 };
 using DropdownPose=ui::PanelPose;
 struct DropdownMotion {
