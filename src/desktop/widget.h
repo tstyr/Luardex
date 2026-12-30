@@ -7,7 +7,7 @@
 
 namespace dx {
 // What a widget says now. The clock takes the time itself.
-WidgetLines widgetLines(BuiltInWidget kind,const std::wstring& text);
+WidgetContent widgetContent(BuiltInWidget kind,WidgetSize size,const WidgetContent& given);
 // A widget to show.
 struct WidgetItem {
     std::wstring id;
@@ -17,7 +17,8 @@ struct WidgetItem {
     int corner{};      // Where it stands with the others,
     struct Spot { RECT box{}; UINT dpi{96}; }; // On screen, in pixels.
     std::optional<Spot> spot; // unless it has a place of its own.
-    std::wstring text; // The weather and the CPU and RAM; the clock takes the time itself.
+    WidgetContent content; // The weather and the CPU and RAM; the clock takes the time itself.
+    WidgetSize size{};
 };
 using WidgetItems=std::vector<WidgetItem>; // Those that share a corner stand in this order.
 
@@ -29,7 +30,7 @@ public:
     WidgetWindow& operator=(const WidgetWindow&)=delete;
     ~WidgetWindow(){clear();}
     // False when the desktop did not take the window. It is tried again after a while.
-    bool update(const WidgetStyle& style,const RECT& box,int opacity,WidgetLines lines);
+    bool update(const WidgetStyle& style,const RECT& box,int opacity,WidgetContent content);
     void clear();
     void hide(){if(window_)ShowWindow(window_,SW_HIDE);}
     void relayout(){anew_=true;retry_=0;} // The next update() looks for the desktop again.
@@ -44,7 +45,7 @@ private:
     WidgetStyle style_;
     RECT box_{};
     int opacity_{};
-    WidgetLines lines_; // As shown. A change of them is a reason to draw.
+    WidgetContent content_; // As shown. A change of them is a reason to draw.
     unsigned pictures_{};
     ULONGLONG retry_{};
     bool attachFailed();

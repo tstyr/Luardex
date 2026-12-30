@@ -12,10 +12,115 @@ struct Piece {
     RECT area; // DIP.
     int size;
     Ink ink;
-    bool centred{};
+    UINT align{DT_LEFT};
+    bool filled{}; // The area itself instead of a text: a bar.
 };
 
-std::vector<Piece> pieces(BuiltInWidget kind,const WidgetLines& lines) {
+// The sizes other than the standard one. The texts are those of the content.
+constexpr int inset=16;
+std::vector<Piece> sizedPieces(BuiltInWidget kind,WidgetSize size,const WidgetContent& content) {
+    std::vector<Piece> result;
+    const int wide=builtInWidgetSizes[static_cast<size_t>(size)].cx;
+    const bool compact=size==WidgetSize::compact,large=size==WidgetSize::large;
+    const auto line=[&](size_t at){return at<content.lines.size()?std::wstring_view(content.lines[at]):std::wstring_view{};};
+    const auto add=[&](std::wstring_view text,int left,int top,int right,int high,int px,Ink ink,UINT align=DT_LEFT){
+        result.push_back({text,{left,top,right,top+high},px,ink,align});
+    };
+    const auto fill=[&](int left,int top,int right,int bottom,Ink ink){
+        if(right>left&&bottom>top)result.push_back({{},{left,top,right,bottom},0,ink,DT_LEFT,true});
+    };
+    switch(kind){
+    case BuiltInWidget::clock:{
+        if(compact){
+            add(line(2),inset,16,wide-inset,20,14,Ink::quiet);
+            add(line(0),inset,44,wide,54,42,Ink::text);
+            add(line(1),inset,110,wide-inset,22,15,Ink::text);
+            break;
+        }
+        add(line(0),inset,12,180,60,48,Ink::text);
+        add(line(2),176,20,wide-inset,22,14,Ink::quiet,DT_RIGHT);
+        add(line(1),176,42,wide-inset,22,15,Ink::text,DT_RIGHT);
+        constexpr int each=40;
+        const auto column=[&](int at){return inset+at*each;};
+        const int names=large?88:86;
+        for(int i=0;i<7;++i)add(dayNames[static_cast<size_t>(i)],column(i),names,column(i)+each,20,13,Ink::quiet,DT_CENTER);
+        if(!large){
+            for(int i=0;i<7;++i)add(line(static_cast<size_t>(i)+3),column(i),108,column(i)+each,24,14,Ink::text,DT_CENTER);
+            break;
+        }
+        static constexpr std::array<const wchar_t*,32> numbers{L"",L"1",L"2",L"3",L"4",L"5",L"6",L"7",L"8",L"9",L"10",L"11",
+            L"12",L"13",L"14",L"15",L"16",L"17",L"18",L"19",L"20",L"21",L"22",L"23",L"24",L"25",L"26",L"27",L"28",L"29",
+            L"30",L"31"};
+        for(int day=1;day<=std::min(content.length,31);++day){
+            constexpr int row=31;
+            const int cell=content.first+day-1,left=column(cell%7),top=112+cell/7*row;
+            add(numbers[static_cast<size_t>(day)],left,top,left+each,24,14,Ink::text,DT_CENTER);
+            if(day==content.today)fill(left+11,top+24,left+each-11,top+27,Ink::text);
+        }
+        break;
+    }
+    case BuiltInWidget::weather:{
+        constexpr std::wstring_view credit=L"open-meteo.com";
+        if(compact){
+            add(line(0),inset,12,wide-inset,20,13,Ink::quiet);
+            add(line(1),inset,32,wide-inset,44,34,Ink::text);
+            add(line(2),inset,76,wide-inset,20,14,Ink::text);
+            add(line(3),inset,96,wide-8,18,12,Ink::quiet);
+            add(credit,inset,116,wide-inset,18,11,Ink::quiet);
+            break;
+        }
+        add(line(1),inset,10,112,48,36,Ink::text);
+        add(line(2),112,12,wide-inset,22,15,Ink::text,DT_RIGHT);
+        add(line(0),112,33,wide-inset,20,12,Ink::quiet,DT_RIGHT);
+        if(!line(3).empty())add(line(3),inset,56,170,18,12,Ink::quiet);
+        add(credit,170,56,wide-inset,18,11,Ink::quiet,DT_RIGHT);
+        const int each=(wide-2*inset)/static_cast<int>(widgetHours);
+        for(size_t i=0;i<content.hours.size();++i){
+            const int left=inset+static_cast<int>(i)*each;
+            add(content.hours[i][0],left,78,left+each,18,12,Ink::quiet,DT_CENTER);
+            add(content.hours[i][1],left,96,left+each,20,14,Ink::text,DT_CENTER);
+            add(content.hours[i][2],left,117,left+each,20,13,Ink::text,DT_CENTER);
+        }
+        for(size_t i=0;i<content.days.size();++i){
+            const int top=150+static_cast<int>(i)*30;
+            add(content.days[i][0],inset+4,top,120,24,14,Ink::quiet);
+            add(content.days[i][1],120,top,170,24,14,Ink::text,DT_CENTER);
+            add(content.days[i][2],170,top,wide-inset-4,24,14,Ink::text,DT_RIGHT);
+        }
+        break;
+    }
+    case BuiltInWidget::stats:{
+        const auto level=[&](size_t at,const wchar_t* name,int left,int top,int right){
+            const int value=at<content.levels.size()?content.levels[at]:-1;
+            add(name,left,top,left+50,24,13,Ink::quiet);
+            add(line(at),left+40,top,right,24,17,Ink::text,DT_RIGHT);
+            // A thin line for the whole, a thick one for what is used.
+            fill(left,top+32,right,top+34,Ink::quiet);
+            fill(left,top+30,left+(right-left)*std::clamp(value,0,100)/100,top+36,Ink::text);
+        };
+        const int right=large?wide-inset:132;
+        level(0,L"CPU",inset,large?16:22,right);
+        level(1,L"RAM",inset,large?66:80,right);
+        if(compact)break;
+        const RECT graph=large?RECT{inset,146,wide-inset,wide-inset}:RECT{152,46,wide-inset,132};
+        add(L"CPU の推移",graph.left,graph.top-26,graph.right,20,12,Ink::quiet);
+        fill(graph.left,graph.bottom-1,graph.right,graph.bottom,Ink::quiet);
+        // The latest at the right edge.
+        constexpr int step=3;
+        int at=graph.right;
+        for(auto value=content.history.rbegin();value!=content.history.rend()&&at-step>=graph.left;++value,at-=step){
+            const int high=static_cast<int>(graph.bottom-graph.top)*std::clamp(*value,0,100)/100;
+            fill(at-step,graph.bottom-std::max(1,high),at,graph.bottom,Ink::text);
+        }
+        break;
+    }
+    }
+    return result;
+}
+
+std::vector<Piece> pieces(BuiltInWidget kind,WidgetSize size,const WidgetContent& content) {
+    if(size!=WidgetSize::standard)return sizedPieces(kind,size,content);
+    const auto& lines=content.lines;
     std::vector<Piece> result;
     const auto line=[&](size_t at){return at<lines.size()?std::wstring_view(lines[at]):std::wstring_view{};};
     const auto add=[&](std::wstring_view text,int top,int high,int size,Ink ink){
@@ -29,8 +134,8 @@ std::vector<Piece> pieces(BuiltInWidget kind,const WidgetLines& lines) {
             // The columns reach as far to the left of the text as their signs are narrower than they are.
             constexpr int each=32,left=textLeft-9;
             const int x=left+i*each;
-            result.push_back({dayNames[static_cast<size_t>(i)],{x,86,x+each,107},13,Ink::quiet,true});
-            result.push_back({line(static_cast<size_t>(i)+2),{x,109,x+each,132},13,Ink::text,true});
+            result.push_back({dayNames[static_cast<size_t>(i)],{x,86,x+each,107},13,Ink::quiet,DT_CENTER});
+            result.push_back({line(static_cast<size_t>(i)+2),{x,109,x+each,132},13,Ink::text,DT_CENTER});
         }
         break;
     case BuiltInWidget::weather:
@@ -90,7 +195,7 @@ DWORD premultiplied(unsigned red,unsigned green,unsigned blue,unsigned alpha) {
 }
 }
 
-std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,const WidgetLines& lines) {
+std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,const WidgetContent& content) {
     const auto canvas=[&]{return std::unique_ptr<ui::DibCanvas>(new(std::nothrow) ui::DibCanvas(size.cx,size.cy));};
     auto picture=canvas();
     if(!picture||!*picture)return nullptr;
@@ -98,16 +203,23 @@ std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,con
     const RECT all{0,0,size.cx,size.cy};
     const size_t count=static_cast<size_t>(size.cx)*static_cast<size_t>(size.cy);
     const int radius=dip(ui::widgetRadius,style.dpi);
-    const auto parts=pieces(style.kind,lines);
+    const auto parts=pieces(style.kind,style.size,content);
     Fonts fonts(style.face,style.dpi);
     // One pass for every text: each on its own would cost several times as much.
     const auto write=[&](COLORREF text,COLORREF quiet){
         for(const auto& part:parts){
             const RECT area{dip(part.area.left,style.dpi),dip(part.area.top,style.dpi),dip(part.area.right,style.dpi),
                 dip(part.area.bottom,style.dpi)};
+            if(part.filled)continue;
             if(const auto font=fonts.of(part.size))ui::label(picture->dc,part.text,area,font,part.ink==Ink::text?text:quiet,
-                DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS|(part.centred?DT_CENTER:DT_LEFT));
+                DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX|DT_END_ELLIPSIS|part.align);
         }
+    };
+    // Before the texts: these go to the picture itself, which must not be done within the pass.
+    const auto bars=[&](COLORREF text,COLORREF quiet){
+        for(const auto& part:parts)if(part.filled)ui::fill(picture->dc,{dip(part.area.left,style.dpi),
+            dip(part.area.top,style.dpi),dip(part.area.right,style.dpi),dip(part.area.bottom,style.dpi)},
+            part.ink==Ink::text?text:quiet);
     };
     if(!style.transparent){
         // What is drawn has no transparency. The same shape in white on black tells how much of each pixel it covers.
@@ -117,6 +229,7 @@ std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,con
         ui::card(shape->dc,all,radius,RGB(255,255,255),RGB(255,255,255));
         ui::fill(picture->dc,all,theme.line); // Under the edge, so that it keeps its colour as it fades out.
         ui::card(picture->dc,all,radius,theme.base,theme.line);
+        bars(theme.text,theme.quiet);
         ui::onePass(picture->dc,all,[&]{write(theme.text,theme.quiet);});
         if(!GdiFlush())return nullptr;
         for(size_t i=0;i<count;++i){
@@ -128,6 +241,7 @@ std::unique_ptr<ui::DibCanvas> drawWidget(const WidgetStyle& style,SIZE size,con
     // Only text, over a soft shadow. Each ink is drawn in a channel of its own on black, which then holds how much of
     // the pixel it covers.
     ui::fill(picture->dc,all,RGB(0,0,0));
+    bars(RGB(255,0,0),RGB(0,255,0));
     ui::onePass(picture->dc,all,[&]{write(RGB(255,0,0),RGB(0,255,0));});
     if(!GdiFlush())return nullptr;
     std::vector<BYTE> shade(count);

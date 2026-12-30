@@ -213,6 +213,7 @@ void checkHistory() {
         dx::WidgetHistory corners;
         dx::WidgetPlaces stood{{L"", L"clock", L"", 16, 16, 255, 148, true}}, left = stood;
         left[0].automatic = false;
+        left[0].size = L"large";
         corners.record(stood, left);
         auto shown = left;
         require(corners.undo(shown) && shown == stood && corners.redo(shown) && shown == left, "corner");

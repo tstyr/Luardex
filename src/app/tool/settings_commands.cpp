@@ -531,6 +531,12 @@ bool App::handleWidgetsSettings(int id,SettingsChange& change) {
             change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
                 {first+2,id==first+2},{first+3,id==first+3}});
         }
+        else if(what>=widgetLookSize&&what<widgetLookSize+static_cast<int>(widgetSizeCount)){
+            look.resize(static_cast<WidgetSize>(what-widgetLookSize));
+            const int first=id-(what-widgetLookSize);
+            change.rebuild=updateSettingsSelection({{first,id==first},{first+1,id==first+1},
+                {first+2,id==first+2},{first+3,id==first+3}});
+        }
         else if(what==widgetLookFainter||what==widgetLookStronger)
             look.opacity=std::clamp(look.opacity+(what==widgetLookFainter?-10:10),35,100);
         else return false;

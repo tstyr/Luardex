@@ -67,6 +67,8 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     auto& clock = c.widget(Kind::clock);
     clock.shown = true;
     clock.style = L"outline";
+    clock.size = L"huge";
+    c.widget(Kind::stats).resize(dx::WidgetSize::large);
     clock.automatic = false;
     clock.monitor = L"display-2";
     clock.x = 40;
@@ -79,7 +81,9 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     second.shown = true;
     second.opacity = 50;
     c.widgets.push_back(second);
-    require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent(),
+    require(second.id == L"clock-2" && again(c).widgets == c.widgets && !c.widget(Kind::clock).transparent() &&
+        c.widget(Kind::clock).sized() == dx::WidgetSize::standard && c.widget(Kind::stats).sized() == dx::WidgetSize::large &&
+        c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
     // A version without the list reads its keys and saves no list: the first of each kind comes back, in its corner.
     std::ifstream stream(exported, std::ios::binary);

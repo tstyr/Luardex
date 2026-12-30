@@ -119,9 +119,10 @@ inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImpo
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
 // On the widgets page, for each built-in widget in the order of BuiltInWidget: whether its background is transparent,
-// its corner (four) and its opacity.
-inline constexpr int widgetLookFirst=300, widgetLookStride=10, widgetLookCount=3;
-inline constexpr int widgetLookTransparent=0, widgetLookCorner=1, widgetLookFainter=5, widgetLookStronger=6;
+// its corner (four), its opacity and its size (four, in the order of WidgetSize).
+inline constexpr int widgetLookFirst=300, widgetLookStride=12, widgetLookCount=3;
+inline constexpr int widgetLookTransparent=0, widgetLookCorner=1, widgetLookFainter=5, widgetLookStronger=6,
+    widgetLookSize=7;
 // On the performance page: fewer drawings of the widgets of plugins while Windows saves battery, and none while a
 // window hides them.
 inline constexpr int widgetSaverSetting=275, widgetPauseSetting=276;

@@ -53,6 +53,90 @@ void checkLeaving() {
     dx::leaveWidgetCorner(moved[0], moved);
     require(moved[1].automatic, "one that had left its corner took another along");
 }
+void checkSizes() {
+    using S = dx::WidgetSize;
+    for (const auto kind : {K::clock, K::weather, K::stats}) {
+        for (const auto size : {S::standard, S::compact, S::wide, S::large}) {
+            const SIZE has = dx::builtInWidgetSize(kind, size, 96);
+            require(dx::nearestWidgetSize(kind, has) == size, "a size is not the nearest to itself");
+        }
+        require(dx::nearestWidgetSize(kind, {-50, -50}) != S::large && dx::nearestWidgetSize(kind, {4000, 4000}) == S::large,
+            "drawn far too small or large");
+    }
+    require(dx::nearestWidgetSize(K::clock, {300, 260}) == S::large && dx::nearestWidgetSize(K::clock, {300, 180}) == S::wide,
+        "between two sizes");
+    require(dx::nextWidgetSize(S::compact, false) == S::compact && dx::nextWidgetSize(S::compact, true) == S::standard &&
+        dx::nextWidgetSize(S::standard, true) == S::wide && dx::nextWidgetSize(S::wide, true) == S::large &&
+        dx::nextWidgetSize(S::large, true) == S::large && dx::nextWidgetSize(S::large, false) == S::wide, "stepping through the sizes");
+
+    // Each corner keeps its edge whatever the widths, and starts another column when the display is too low.
+    const RECT screen{0, 0, 1280, 797};
+    for (int corner = 0; corner < 4; ++corner) {
+        const bool right = corner & dx::widgetCornerRight;
+        const auto mixed = dx::stackWidgets(screen, 96, {{K::clock, corner, S::compact}, {K::weather, corner, S::wide}, {K::stats, corner}});
+        for (const auto& box : mixed)
+            require(right ? box.right == 1280 - 24 : box.left == 24, "a width moved a widget off its edge");
+        const auto all = dx::stackWidgets(screen, 96, {{K::clock, corner, S::large}, {K::weather, corner, S::large}, {K::stats, corner, S::large}});
+        for (size_t i = 0; i < all.size(); ++i) {
+            require(inside(screen, all[i]), "a large widget left the display");
+            for (size_t j = 0; j < i; ++j) require(apart(all[i], all[j]), "large widgets overlap");
+        }
+        require(all[0].left == all[1].left && (right ? all[2].right == all[0].left - 12 : all[2].left == all[0].right + 12),
+            "the second column");
+        require(corner & dx::widgetCornerTop ? all[2].top == all[0].top : all[2].bottom == all[1].bottom, "the second column's end");
+    }
+}
+dx::Forecast sampleForecast() {
+    dx::Forecast result;
+    result.place = L"白石 · 宮城県";
+    result.current = L"晴れ時々くもり -1°";
+    result.condition = L"晴れ時々くもり";
+    result.observation = {-1, 2, {}, {}};
+    for (int i = 0; i < 8; ++i) result.hours.push_back({L"1" + std::to_wstring(i) + L":00", {i - 3, i * 10, {}, {}}});
+    for (int i = 0; i < 7; ++i) result.days.push_back({L"2026-12-" + std::to_wstring(25 + i), 5 + i, -2, 71, 10});
+    return result;
+}
+std::deque<int> sampleHistory() {
+    std::deque<int> result;
+    for (int i = 0; i < 90; ++i) result.push_back((i * 37) % 101);
+    return result;
+}
+void checkContents() {
+    using S = dx::WidgetSize;
+    const auto month = [](WORD year, WORD number, WORD day, WORD name) {
+        SYSTEMTIME now{year, number, name, day, 9, 5, 0, 0};
+        return dx::clockContent(S::large, now);
+    };
+    auto clock = month(2026, 12, 29, 2); // A Tuesday; the 1st was one too.
+    require(clock.lines[0] == L"09:05" && clock.first == 2 && clock.length == 31 && clock.today == 29, "December");
+    require(clock.lines[1].find(L"29") != std::wstring::npos && !clock.lines[2].empty(), "the day and its name");
+    clock = month(2027, 2, 1, 1);
+    require(clock.first == 1 && clock.length == 28, "February");
+    clock = month(2028, 2, 29, 2);
+    require(clock.first == 2 && clock.length == 29, "a leap year");
+    const auto week = dx::clockContent(S::wide, SYSTEMTIME{2026, 12, 2, 29, 9, 5, 0, 0});
+    require(week.lines.size() == 10 && week.lines[3] == L"27" && week.lines[8] == L"—" && !week.length, "the week at the end of a month");
+
+    const auto forecast = sampleForecast();
+    auto weather = dx::weatherContent(S::standard, forecast);
+    require(weather.lines == dx::WidgetLines{L"晴れ時々くもり -1°"} && weather.hours.empty(), "the standard weather");
+    weather = dx::weatherContent(S::compact, forecast);
+    require(weather.lines == dx::WidgetLines{L"白石 · 宮城県", L"-1°", L"晴れ時々くもり", L"最高 5°  最低 -2°"} &&
+        weather.hours.empty() && weather.days.empty(), "the small weather");
+    weather = dx::weatherContent(S::large, forecast);
+    require(weather.hours.size() == dx::widgetHours && weather.days.size() == dx::widgetDays &&
+        weather.days[0] == std::array<std::wstring, 3>{L"25 (金)", L"雪", L"5° / -2°"} && weather.hours[1][1] == L"—", "the large weather");
+    weather = dx::weatherContent(S::large, {});
+    require(weather.lines == dx::WidgetLines{L"天気", L"—", L"未取得", L""} && weather.days.empty(), "before the first forecast");
+
+    // Only what a size shows makes it be drawn again.
+    const auto history = sampleHistory();
+    require(dx::statsContent(S::standard, 12, 43, history).lines == dx::WidgetLines{L"CPU 12%   RAM 43%"}, "the standard figures");
+    require(dx::statsContent(S::compact, 12, 43, history) == dx::statsContent(S::compact, 12, 43, {}), "the small figures have no history");
+    const auto wide = dx::statsContent(S::wide, -1, 43, history).history;
+    require(wide.size() == dx::widgetWideHistory && wide.back() == history.back() &&
+        dx::statsContent(S::large, 12, 43, history).history.size() == 90 && dx::statsContent(S::large, -1, -1, {}).history.empty(), "the history");
+}
 void checkStack() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) {
         const auto px = [&](int value) { return MulDiv(value, static_cast<int>(dpi), 96); };
@@ -98,7 +182,7 @@ void checkPictures() {
     for (const UINT dpi : {96u, 120u, 144u, 192u}) for (size_t kind = 0; kind < dx::builtInWidgetCount; ++kind) {
         const SIZE size{dx::dip(dx::builtInWidgetWidth, dpi), dx::dip(dx::builtInWidgetHeights[kind], dpi)};
         const auto draw = [&](bool transparent, const dx::WidgetLines& lines) {
-            auto picture = dx::drawWidget({static_cast<dx::BuiltInWidget>(kind), dpi, transparent, {}}, size, lines);
+            auto picture = dx::drawWidget({static_cast<dx::BuiltInWidget>(kind), dpi, transparent, {}, {}}, size, {lines});
             require(picture && *picture, "no picture");
             for (LONG i = 0; i < size.cx * size.cy; ++i) {
                 const DWORD pixel = picture->pixels[i], alpha = pixel >> 24;
@@ -136,17 +220,47 @@ void checkPictures() {
     require(!dx::drawWidget({}, {0, 0}, {}), "a picture of nothing");
 }
 
+// The other sizes: whole, and with nothing of their texts and bars cut off at the edge.
+void checkSizedPictures() {
+    using S = dx::WidgetSize;
+    const auto history = sampleHistory();
+    const SYSTEMTIME now{2026, 8, 1, 31, 23, 58, 0, 0}; // A month that takes six rows.
+    for (const UINT dpi : {96u, 120u, 144u, 192u}) for (const auto size : {S::compact, S::wide, S::large})
+        for (const auto kind : {K::clock, K::weather, K::stats}) {
+            const auto content = kind == K::clock ? dx::clockContent(size, now) : kind == K::weather ?
+                dx::weatherContent(size, sampleForecast()) : dx::statsContent(size, 100, 43, history);
+            const SIZE box = dx::builtInWidgetSize(kind, size, dpi);
+            const auto card = dx::drawWidget({kind, dpi, false, {}, size}, box, content), blank = dx::drawWidget({kind, dpi, false, {}, size}, box, {});
+            const auto clear = dx::drawWidget({kind, dpi, true, {}, size}, box, content);
+            require(card && blank && clear, "no picture of a size");
+            int changed{}, solid{};
+            for (LONG i = 0; i < box.cx * box.cy; ++i) {
+                changed += card->pixels[i] != blank->pixels[i];
+                solid += clear->pixels[i] >> 24 > 200;
+                const DWORD alpha = clear->pixels[i] >> 24;
+                require((clear->pixels[i] >> 16 & 255) <= alpha && (clear->pixels[i] >> 8 & 255) <= alpha &&
+                    (clear->pixels[i] & 255) <= alpha, "a pixel is brighter than it is opaque");
+            }
+            require(changed > 100 && solid > 50, "a size shows nothing");
+            require(card->pixels[box.cy / 2 * box.cx + box.cx / 2] >> 24 == 255 && !(card->pixels[0] >> 24), "the card of a size");
+            for (LONG x = 0; x < box.cx; ++x)
+                require(!(clear->pixels[x] >> 24) && !(clear->pixels[(box.cy - 1) * box.cx + x] >> 24), "a size reaches the upper or lower edge");
+            for (LONG y = 0; y < box.cy; ++y)
+                require(!(clear->pixels[y * box.cx] >> 24) && !(clear->pixels[(y + 1) * box.cx - 1] >> 24), "a size reaches the side");
+        }
+}
+
 void checkWindows() {
     dx::WidgetHost host;
     require(host.needsTick(), "the first tick would not show the widgets after the start");
-    struct Setting { bool shown{}, transparent{}; int corner{}, opacity{94}; std::wstring text; std::optional<dx::WidgetItem::Spot> spot; };
+    struct Setting { bool shown{}, transparent{}; int corner{}, opacity{94}; std::wstring text; std::optional<dx::WidgetItem::Spot> spot; dx::WidgetSize size{}; };
     std::array<Setting, 3> set{};
     dx::WidgetItems more; // On top of those.
     const auto show = [&](UINT dpi = 96, const wchar_t* face = L"") {
         dx::WidgetItems items;
         for (size_t i = 0; i < set.size(); ++i) if (set[i].shown)
             items.push_back({std::wstring(dx::builtInWidgetNames[i]) + L"-1", static_cast<K>(i), set[i].transparent, set[i].opacity,
-                set[i].corner, set[i].spot, set[i].text});
+                set[i].corner, set[i].spot, {{set[i].text}}, set[i].size});
         items.insert(items.end(), more.begin(), more.end());
         return host.update(display, dpi, items, face);
     };
@@ -202,7 +316,7 @@ void checkWindows() {
 
     // One with a place of its own leaves the stack, keeps its scale and its window, and can be one of two.
     set[weatherAt].spot = dx::WidgetItem::Spot{{display.left + 300, display.top + 400, display.left + 555, display.top + 487}, 96};
-    more.push_back({L"clock-2", K::clock, false, 94, 1, {}, {}});
+    more.push_back({L"clock-2", K::clock, false, 94, 1, {}, {}, {}});
     require(show() && after(0, 2, 1) && windowOf(L"天気ウィジェット") == weather && windowOf(L"システム情報ウィジェット") == stats,
         "a place of its own drew or replaced a widget");
     areas = host.areas();
@@ -219,12 +333,19 @@ void checkWindows() {
     require(show(144) && attached == before + 4 && after(1, 3, 2), "another scale");
     require(show(144, L"Yu Gothic UI") && after(2, 4, 3), "another face");
 
+    // Another size is another picture in the same window.
+    set[weatherAt].size = dx::WidgetSize::compact;
+    require(show(144, L"Yu Gothic UI") && after(2, 5, 3) && windowOf(L"天気ウィジェット") == weather &&
+        dx::width(host.areas()[1]) == dx::dip(148, 144), "another size");
+    set[weatherAt].size = {};
+    require(show(144, L"Yu Gothic UI") && after(2, 6, 3), "the standard size again");
+
     // Hidden while others stand in for them, and back with the same windows and pictures.
     host.conceal();
     for (const auto window : {clock, weather, stats})
         require(IsWindow(window) && !(GetWindowLongPtrW(window, GWL_STYLE) & WS_VISIBLE), "concealing left one or lost its window");
     require(host.needsTick(), "those that stand in need the tick");
-    require(show(144, L"Yu Gothic UI") && after(2, 4, 3) && windowOf(L"時計ウィジェット") == clock &&
+    require(show(144, L"Yu Gothic UI") && after(2, 6, 3) && windowOf(L"時計ウィジェット") == clock &&
         (GetWindowLongPtrW(clock, GWL_STYLE) & WS_VISIBLE), "back after arranging");
 
     // Only what is on screen and changes by itself asks for the tick.
@@ -254,6 +375,9 @@ int main() {
     require(Gdiplus::GdiplusStartup(&graphics, &input, nullptr) == Gdiplus::Ok, "GDI+");
     checkStack();
     checkLeaving();
+    checkSizes();
+    checkContents();
+    checkSizedPictures();
     checkPictures();
     checkWindows();
     std::puts("built-in widgets passed");

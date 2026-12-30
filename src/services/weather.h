@@ -1,6 +1,8 @@
 #pragma once
 #include "core/common.h"
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
 #include <iterator>
 #include <memory>
@@ -22,6 +24,17 @@ inline std::optional<WeatherCondition> weatherCondition(std::optional<int> code)
     case 95:case 96:case 99:return WeatherCondition::storm;
     default:return {};
     }
+}
+
+// The name of the day of a date of the forecast, as 2026-12-29.
+inline std::wstring_view weatherWeekday(const std::wstring& date) {
+    using namespace std::chrono;
+    unsigned y{},m{},d{};
+    if(swscanf_s(date.c_str(),L"%u-%u-%u",&y,&m,&d)!=3)return L"—";
+    const auto day=year{static_cast<int>(y)}/m/d;
+    if(!day.ok())return L"—";
+    constexpr std::array names{L"日",L"月",L"火",L"水",L"木",L"金",L"土"};
+    return names[weekday{sys_days{day}}.c_encoding()];
 }
 
 // The query for a place on the earth. Empty for anything else, which the service should not have sent.
