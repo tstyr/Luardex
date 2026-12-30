@@ -331,7 +331,7 @@ struct Scratch {
     fs::path folder;
     Scratch() {
         std::random_device random;
-        folder = fs::temp_directory_path() / ("luardex-ai-usage-" + std::to_string(random()) + "-" + std::to_string(random()));
+        folder = fs::current_path() / ("luardex-ai-usage-" + std::to_string(random()) + "-" + std::to_string(random()));
         fs::create_directories(folder);
     }
     ~Scratch() {

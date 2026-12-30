@@ -994,7 +994,8 @@ bool eachFile(const fs::path& root, const ScanLimits& limits, const std::atomic<
         std::error_code error;
         fs::directory_iterator entry(folder, fs::directory_options::skip_permission_denied, error);
         for (; !error && entry != fs::directory_iterator(); entry.increment(error)) {
-            if (cancel.load() || ++looked > limits.entries) return false;
+            if (cancel.load()) return false;
+            if (++looked > limits.entries) return false;
             std::error_code failed;
             const auto status = entry->symlink_status(failed);
             if (failed) continue;
