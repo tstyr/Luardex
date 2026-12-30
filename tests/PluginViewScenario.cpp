@@ -1063,6 +1063,167 @@ void checkUnreadWidget() {
     require(!pluginFoundSince(missing, status(PluginState::running, 2), L"test.gone"), "news of another plugin");
 }
 
+void checkCrossVersionCompatibility() {
+    struct LegacyCase {
+        const char* name;
+        const wchar_t* json;
+        bool hasImage;
+    };
+    const LegacyCase legacyCases[]{
+        {"minimal text", LR"({"view":{"type":"text","text":"14:05"}})", false},
+        {"alpha.8 clock", LR"({"view":{"type":"column","children":[)"
+            LR"({"type":"row","children":[{"type":"text","text":"14:05","style":"title"}]},)"
+            LR"({"type":"label","text":"2026年12月25日"}]}})", false},
+        {"alpha.8 pomodoro", LR"({"view":{"type":"column","children":[)"
+            LR"({"type":"row","children":[{"type":"text","text":"作業","style":"strong"},)"
+            LR"({"type":"spacer"},{"type":"badge","text":"停止中"}]},)"
+            LR"({"type":"text","text":"24:59","style":"title"},)"
+            LR"({"type":"progress","value":0.1},)"
+            LR"({"type":"row","children":[{"type":"button","id":"toggle","label":"開始"},)"
+            LR"({"type":"button","id":"reset","label":"最初から"},)"
+            LR"({"type":"button","id":"skip","label":"次へ"}]},)"
+            LR"({"type":"label","text":"終えた作業 0 回"}]}})", false},
+        {"alpha.8 hydration", LR"({"view":{"type":"column","children":[)"
+            LR"({"type":"icon","glyph":"\uEB42"},)"
+            LR"({"type":"progress","value":0.375},)"
+            LR"({"type":"row","children":[{"type":"button","id":"minus","label":"戻す"},)"
+            LR"({"type":"button","id":"plus","label":"1 杯飲んだ"}]},)"
+            LR"({"type":"slider","id":"goal","label":"目標（杯）","value":8,"min":4,"max":16}]}})", false},
+        {"sdk-0.10 media", LR"({"view":{"type":"column","children":[)"
+            LR"({"type":"image","source":"media.artwork"},)"
+            LR"({"type":"slider","id":"seek","label":"1:23 / 3:45","value":83,"min":0,"max":225},)"
+            LR"({"type":"button","id":"toggle","label":"停止"}]}})", true},
+        {"sdk-0.10 calendar grid", LR"({"view":{"type":"grid","columns":7,"cells":[)"
+            LR"({"text":"日"},{"text":"月"},{"text":"火"},{"text":"水"},{"text":"木"},{"text":"金"},{"text":"土"},)"
+            LR"({"text":"1"},{"text":"2"},{"text":"3"},{"text":"4"},{"text":"5"},{"text":"6"},{"text":"7"}]}})", false},
+        {"sdk-0.10 monitor chart", LR"({"view":{"type":"chart","values":[0.2,0.8]}})", false},
+    };
+    for (const auto& each : legacyCases) {
+        std::wstring error;
+        const auto view = parse(each.json, &error);
+        require(view.has_value(), std::string("legacy view refused: ") + each.name + ": " + winrt::to_string(error));
+        if (!each.hasImage) {
+            std::wstring previewError;
+            require(parsePluginPreview(each.json, previewError).has_value(),
+                std::string("legacy preview refused: ") + each.name + ": " + winrt::to_string(previewError));
+        }
+        if (std::string_view(each.name) == "alpha.8 hydration") {
+            const auto* goal = find(*view, L"goal");
+            require(goal && goal->valueShown && std::abs(goal->step - 0.12) < 1e-9, "legacy slider defaults");
+        } else if (std::string_view(each.name) == "sdk-0.10 media") {
+            const auto* seek = find(*view, L"seek");
+            require(view->children[0].value == 48 && seek && seek->valueShown, "legacy media defaults");
+        } else if (std::string_view(each.name) == "sdk-0.10 calendar grid") {
+            require(view->value == 0, "legacy grid rowHeight defaults to 0");
+        } else if (std::string_view(each.name) == "sdk-0.10 monitor chart") {
+            require(view->value == 48 && !view->color, "legacy chart defaults");
+        }
+        for (const auto& [w, h] : {std::pair{120, 48}, std::pair{160, 80}, std::pair{240, 112},
+                 std::pair{260, 230}, std::pair{320, 280}, std::pair{480, 480}}) {
+            const auto room = widgetPartsRoom(w, h);
+            for (const int dpi : {96, 120, 168}) {
+                auto sizes = metrics();
+                sizes.dpi = dpi;
+                const int across = MulDiv(room.width, dpi, 96);
+                const auto layout = layoutPluginView(*view, across, sizes);
+                require(layout.height >= 0, std::string("legacy layout height: ") + each.name);
+                if (std::string_view(each.name) == "sdk-0.10 calendar grid")
+                    require(layout.parts[0].box.bottom - layout.parts[0].box.top == 2 * sizes.cell,
+                        "legacy grid uses default row height");
+                for (size_t a = 0; a < layout.parts.size(); ++a) {
+                    const auto& first = layout.parts[a];
+                    require(first.box.left >= 0 && first.box.right <= across && first.box.left <= first.box.right &&
+                        first.box.top >= 0 && first.box.bottom <= layout.height && first.box.top <= first.box.bottom,
+                        std::string("legacy part out of bounds: ") + each.name);
+                    if (viewInteractive(first.node->type) && !first.node->disabled &&
+                        first.box.right > first.box.left && first.box.bottom > first.box.top) {
+                        const POINT mid{(first.box.left + first.box.right) / 2, (first.box.top + first.box.bottom) / 2};
+                        const auto* hit = viewHit(layout, mid);
+                        require(hit && hit->node == first.node, std::string("legacy part hit test: ") + each.name);
+                    }
+                    if (viewContainer(first.node->type)) continue;
+                    for (size_t b = a + 1; b < layout.parts.size(); ++b) {
+                        const auto& second = layout.parts[b];
+                        if (viewContainer(second.node->type)) continue;
+                        require(!overlaps(first.box, second.box), std::string("legacy parts overlap: ") + each.name);
+                    }
+                }
+            }
+        }
+    }
+
+    // Low re-approval and manifest-changed notices across widget sizes (PR #466 / PR #550).
+    const auto across = [](std::wstring_view text, int japanese, int other) {
+        int width = 0;
+        for (const wchar_t c : text) width += c >= 0x2000 ? japanese : other;
+        return width;
+    };
+    const auto wide = [&](std::wstring_view text) { return across(text, 12, 7); };
+    const auto noticeAt = [&](std::wstring_view message, int w, int h) {
+        const int width = widgetPartsRoom(w, h).width;
+        const int height = std::max(0, widgetPartsRoom(w, h).height - 24);
+        const auto high = [across, width](std::wstring_view text) {
+            int lines = 0;
+            for (size_t at = 0;;) {
+                const auto end = text.find(L'\n', at);
+                const auto line = text.substr(at, end == text.npos ? end : end - at);
+                lines += (across(line, 14, 8) + width - 1) / std::max(1, width);
+                if (end == text.npos) return 21 * lines;
+                at = end + 1;
+            }
+        };
+        return std::pair{widgetNotice(L"付箋メモ", message, width, height, wide, high),
+            std::pair{high, height}};
+    };
+    const auto approvalMsg = widgetStopMessage(false, PluginError::manifest, PluginHold::approval, false, false,
+        L"再承認が必要です。オフにしてからオンにしてください。");
+    {
+        const auto [n120x48, _1] = noticeAt(approvalMsg, 120, 48);
+        require(n120x48.title == L"再承認が必要 · 付箋メモ" && n120x48.body.empty(), "re-approval at 120x48");
+        const auto [n120x80, _2] = noticeAt(approvalMsg, 120, 80);
+        require(n120x80.title.find(L"再承認が必要") != std::wstring::npos && n120x80.body == L"オフ→オン",
+            "re-approval at 120x80");
+        const auto [n240x80, _3] = noticeAt(approvalMsg, 240, 80);
+        require(n240x80.title == L"付箋メモ · 再承認が必要" && n240x80.body == L"設定でオフ→オン",
+            "re-approval at 240x80");
+        for (const auto& [w, h] : {std::pair{320, 280}, std::pair{480, 480}}) {
+            const auto [n, _4] = noticeAt(approvalMsg, w, h);
+            require(n.title == L"付箋メモ · 再承認が必要" &&
+                n.body == L"再承認が必要です。オフにしてからオンにしてください。", "re-approval at large size");
+        }
+    }
+    const auto changedMsg = widgetStopMessage(false, PluginError::manifest, PluginHold::changed, false, false,
+        L"the manifest changed; verify the plugin and enable it again");
+    for (const auto& [w, h] : {std::pair{120, 48}, std::pair{240, 80}, std::pair{320, 280}}) {
+        const auto [n, fit] = noticeAt(changedMsg, w, h);
+        require(n.title.find(L"付箋メモ") != std::wstring::npos &&
+            (n.body.empty() || fit.first(n.body) <= fit.second), "manifest-changed notice fits");
+    }
+
+    // Unknown future keys are skipped, and stripping showValue/rowHeight stays valid.
+    const std::wstring withExtras =
+        LR"({"view":{"type":"column","children":[)"
+        LR"({"type":"slider","id":"s","label":"l","value":1,"min":0,"max":10,"showValue":false,"futureOption":{"a":1}},)"
+        LR"({"type":"grid","columns":2,"rowHeight":40,"futureGrid":true,"cells":[{"text":"1"},{"text":"2"}]}]}})";
+    std::wstring error;
+    const auto current = parse(withExtras, &error);
+    require(current.has_value() && !current->children[0].valueShown && current->children[1].value == 40,
+        "unknown keys skipped alongside new keys: " + winrt::to_string(error));
+    require(parsePluginPreview(withExtras, error).has_value(), "preview skips unknown keys");
+    std::wstring stripped = withExtras;
+    for (const std::wstring_view key : {std::wstring_view(L"\"showValue\":false,"),
+             std::wstring_view(L"\"rowHeight\":40,")}) {
+        const auto at = stripped.find(key);
+        require(at != std::wstring::npos, "strip key present");
+        stripped.erase(at, key.size());
+    }
+    const auto older = parse(stripped, &error);
+    require(older.has_value() && older->children[0].valueShown && older->children[1].value == 0,
+        "stripped view uses legacy defaults: " + winrt::to_string(error));
+    require(older->children[0].id == current->children[0].id &&
+        layoutPluginView(*older, 240, metrics()).height >= 0, "stripped view lays out cleanly");
+}
+
 int main() {
     checkUnreadWidget();
     checkPluginGone();
@@ -1084,5 +1245,6 @@ int main() {
     checkGridRowHeight();
     checkDamaged();
     checkPreview();
+    checkCrossVersionCompatibility();
     return 0;
 }

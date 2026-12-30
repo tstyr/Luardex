@@ -3,6 +3,7 @@
 #include "plugins/plugin_host.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 
 namespace {
@@ -54,6 +55,203 @@ bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widge
     plugin.stop();
     return true;
 }
+
+dx::PluginHostInfo alpha8Host() {
+    return {L"0.1.0.8", {L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
+        L"media-events", L"window-events", L"quick-actions", L"power-events", L"display-events", L"network-events",
+        L"app-events"}};
+}
+dx::PluginHostInfo pre466Host() {
+    auto host = alpha8Host();
+    for (const wchar_t* feature : {L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size",
+             L"events-weather", L"data-folder"})
+        host.features.emplace_back(feature);
+    return host;
+}
+dx::PluginLimits compatLimits() {
+    dx::PluginLimits limits;
+    limits.startMs = 5000;
+    limits.requestMs = 3000;
+    limits.memoryBytes = 1024ull * 1024 * 1024;
+    return limits;
+}
+bool alpha8ViewAllowed(const dx::ViewNode& node) {
+    using dx::ViewType;
+    if (node.type == ViewType::image || node.type == ViewType::field || node.type == ViewType::grid ||
+        node.type == ViewType::chart) return false;
+    if (node.type == ViewType::slider && !node.valueShown) return false;
+    return std::all_of(node.children.begin(), node.children.end(), alpha8ViewAllowed);
+}
+bool hasGridRowHeight(const dx::ViewNode& node) {
+    if (node.type == dx::ViewType::grid && node.value > 0) return true;
+    return std::any_of(node.children.begin(), node.children.end(), hasGridRowHeight);
+}
+size_t countViewType(const dx::ViewNode& node, dx::ViewType type) {
+    size_t count = node.type == type ? 1 : 0;
+    for (const auto& child : node.children) count += countViewType(child, type);
+    return count;
+}
+bool layoutFitsWidth(const dx::ViewNode& view, int width) {
+    dx::ViewMetrics metrics;
+    metrics.measure = [width](const dx::ViewNode& node, int room) {
+        const int wanted = std::max(24, static_cast<int>(node.text.size()) * 8 + 16);
+        return SIZE{std::min(std::min(width, room), wanted),
+            node.type == dx::ViewType::button || node.type == dx::ViewType::toggle ? 34 : 20};
+    };
+    const auto layout = dx::layoutPluginView(view, width, metrics);
+    if (layout.height < 0) return false;
+    for (const auto& part : layout.parts) {
+        if (part.box.left < 0 || part.box.right > width || part.box.right < part.box.left ||
+            part.box.top < 0 || part.box.bottom < part.box.top || part.box.bottom > layout.height)
+            return false;
+    }
+    return true;
+}
+winrt::Windows::Data::Json::JsonObject sampleWeatherData() {
+    using namespace winrt::Windows::Data::Json;
+    const auto nowSeconds = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    JsonObject data;
+    data.SetNamedValue(L"available", JsonValue::CreateBooleanValue(true));
+    data.SetNamedValue(L"city", JsonValue::CreateStringValue(L"見本の市"));
+    data.SetNamedValue(L"stale", JsonValue::CreateBooleanValue(false));
+    // Omit "updated" so weatherview::cityDate is empty and all 7 days stay visible regardless of system date.
+    data.SetNamedValue(L"fetched", JsonValue::CreateNumberValue(static_cast<double>(nowSeconds)));
+    data.SetNamedValue(L"temperature", JsonValue::CreateNumberValue(12));
+    data.SetNamedValue(L"code", JsonValue::CreateNumberValue(2));
+    JsonArray hours;
+    for (int hour = 15; hour < 23; ++hour) {
+        JsonObject item;
+        item.SetNamedValue(L"time", JsonValue::CreateStringValue(std::to_wstring(hour) + L":00"));
+        item.SetNamedValue(L"temperature", JsonValue::CreateNumberValue(11));
+        item.SetNamedValue(L"code", JsonValue::CreateNumberValue(61));
+        hours.Append(item);
+    }
+    data.SetNamedValue(L"hours", hours);
+    JsonArray days;
+    for (int day = 25; day < 32; ++day) {
+        JsonObject item;
+        item.SetNamedValue(L"date", JsonValue::CreateStringValue(L"2026-12-" + std::to_wstring(day)));
+        item.SetNamedValue(L"high", JsonValue::CreateNumberValue(15));
+        item.SetNamedValue(L"low", JsonValue::CreateNumberValue(8));
+        item.SetNamedValue(L"code", JsonValue::CreateNumberValue(3));
+        days.Append(item);
+    }
+    data.SetNamedValue(L"days", days);
+    return data;
+}
+winrt::Windows::Data::Json::JsonObject samplePowerData() {
+    using namespace winrt::Windows::Data::Json;
+    JsonObject data;
+    data.SetNamedValue(L"source", JsonValue::CreateStringValue(L"battery"));
+    data.SetNamedValue(L"percent", JsonValue::CreateNumberValue(15));
+    data.SetNamedValue(L"resumes", JsonValue::CreateNumberValue(0));
+    return data;
+}
+winrt::Windows::Data::Json::JsonObject sampleNetworkData() {
+    using namespace winrt::Windows::Data::Json;
+    JsonObject data;
+    data.SetNamedValue(L"connectivity", JsonValue::CreateStringValue(L"internet"));
+    data.SetNamedValue(L"metered", JsonValue::CreateBooleanValue(true));
+    return data;
+}
+bool checkOlderHosts(const dx::PluginManifest& manifest) {
+    using namespace dx;
+    const auto alpha8 = alpha8Host();
+    if (!pluginUnmetRequirement(manifest, alpha8).empty()) {
+        PluginProcess refused(manifest, compatLimits(), {}, alpha8);
+        if (refused.start() || refused.errorCode() != PluginError::unsupported || refused.processId()) {
+            std::fprintf(stderr, "%ls: alpha.8 host did not refuse unsupported sample\n", manifest.id.c_str());
+            return false;
+        }
+    } else {
+        PluginProcess plugin(manifest, compatLimits(), {}, alpha8);
+        if (!plugin.start()) {
+            std::fprintf(stderr, "%ls: alpha.8 host failed to start (%ls)\n",
+                manifest.id.c_str(), plugin.error().c_str());
+            return false;
+        }
+        if (manifest.has(L"events:power")) plugin.sendEvent(L"power.changed", samplePowerData());
+        if (manifest.has(L"events:network")) plugin.sendEvent(L"network.changed", sampleNetworkData());
+        for (const auto& widget : manifest.widgets) {
+            const std::wstring_view requestedStyle = widget.styles.empty() ? std::wstring_view{}
+                                                                           : std::wstring_view(widget.styles.back().id);
+            if (!plugin.sendWidgetState(widget.id, true)) return false;
+            const auto view = plugin.renderWidget(widget.id, {}, widgetPartsRoom(480, 480), requestedStyle);
+            if (!view || !alpha8ViewAllowed(*view) ||
+                !layoutFitsWidth(*view, widgetPartsRoom(widget.width, widget.height).width)) {
+                std::fprintf(stderr, "%ls: alpha.8 widget view failed (%ls)\n",
+                    manifest.id.c_str(), plugin.error().c_str());
+                return false;
+            }
+            if (manifest.id == L"io.github.luardex.clock" &&
+                (countViewType(*view, ViewType::label) < 1 || countViewType(*view, ViewType::grid) != 0)) {
+                std::fprintf(stderr, "%ls: alpha.8 clock view did not fall back as expected\n", manifest.id.c_str());
+                return false;
+            }
+        }
+        if (manifest.offers(L"topbar")) {
+            const auto items = plugin.render(L"topbar");
+            if (!items) return false;
+            if (manifest.offers(L"panel")) {
+                for (const auto& item : *items) {
+                    if (item.panel.empty()) continue;
+                    if (!plugin.sendPanelState(item.panel, true)) return false;
+                    const auto panelView = plugin.renderPanel(item.panel);
+                    if (!panelView || !alpha8ViewAllowed(*panelView) || !layoutFitsWidth(*panelView, 332)) {
+                        std::fprintf(stderr, "%ls: alpha.8 panel view failed (%ls)\n",
+                            manifest.id.c_str(), plugin.error().c_str());
+                        return false;
+                    }
+                }
+            }
+        }
+        plugin.stop();
+    }
+
+    const auto pre466 = pre466Host();
+    if (!pluginUnmetRequirement(manifest, pre466).empty()) {
+        std::fprintf(stderr, "%ls: pre-#466 host unexpectedly refused sample\n", manifest.id.c_str());
+        return false;
+    }
+    PluginProcess plugin(manifest, compatLimits(), {}, pre466);
+    if (!plugin.start()) {
+        std::fprintf(stderr, "%ls: pre-#466 host failed to start (%ls)\n", manifest.id.c_str(), plugin.error().c_str());
+        return false;
+    }
+    if (manifest.has(L"events:weather")) plugin.sendEvent(L"weather.changed", sampleWeatherData());
+    if (manifest.has(L"events:power")) plugin.sendEvent(L"power.changed", samplePowerData());
+    if (manifest.has(L"events:network")) plugin.sendEvent(L"network.changed", sampleNetworkData());
+    for (const auto& widget : manifest.widgets) {
+        if (!plugin.sendWidgetState(widget.id, true)) return false;
+        const std::wstring_view requestedStyle = widget.styles.empty() ? std::wstring_view{}
+                                                                       : std::wstring_view(widget.styles.back().id);
+        const WidgetRoom rooms[]{
+            widgetPartsRoom(120, 48), widgetPartsRoom(widget.width, widget.height), widgetPartsRoom(480, 480)};
+        for (size_t i = 0; i < std::size(rooms); ++i) {
+            const auto view = plugin.renderWidget(widget.id, {}, rooms[i], requestedStyle);
+            if (!view || hasGridRowHeight(*view) || !layoutFitsWidth(*view, rooms[i].width)) {
+                std::fprintf(stderr, "%ls: pre-#466 widget view failed at room %zu (%ls)\n",
+                    manifest.id.c_str(), i, plugin.error().c_str());
+                return false;
+            }
+            if (i == 1 && manifest.id == L"io.github.luardex.clock" && countViewType(*view, ViewType::label) < 1) {
+                std::fprintf(stderr, "%ls: pre-#466 clock did not keep default style\n", manifest.id.c_str());
+                return false;
+            }
+            if (i == 2 && manifest.id == L"io.github.luardex.calendar" && countViewType(*view, ViewType::grid) != 1) {
+                std::fprintf(stderr, "%ls: pre-#466 calendar missing grid\n", manifest.id.c_str());
+                return false;
+            }
+            if (i == 2 && manifest.id == L"io.github.luardex.weather" && countViewType(*view, ViewType::grid) != 2) {
+                std::fprintf(stderr, "%ls: pre-#466 weather missing grids\n", manifest.id.c_str());
+                return false;
+            }
+        }
+    }
+    plugin.stop();
+    return true;
+}
 }
 
 int wmain(int argc,wchar_t** argv) {
@@ -74,15 +272,27 @@ int wmain(int argc,wchar_t** argv) {
         if(manifest.id.ends_with(L".system-monitor")||manifest.id.ends_with(L".gpu-monitor"))
             if(manifest.widgets.empty()||!keepsItsFigure(manifest,manifest.widgets.front().id))
                 fail("lost its figure while it was hidden");
+        if(!checkOlderHosts(manifest))fail("failed older-host compatibility checks");
         const PluginLimits limits;
         PluginProcess plugin(manifest,limits);
         if(!plugin.start()){
             fail("did not start");
             continue;
         }
+        if(manifest.has(L"events:weather"))plugin.sendEvent(L"weather.changed",sampleWeatherData());
         bool shown=true;
         for(const auto& widget:manifest.widgets)
             shown=shown&&plugin.sendWidgetState(widget.id,true)&&plugin.renderWidget(widget.id);
+        if(shown&&!manifest.widgets.empty()){
+            if(manifest.id==L"io.github.luardex.calendar"||manifest.id==L"io.github.luardex.weather"){
+                const auto large=plugin.renderWidget(manifest.widgets.front().id,{},widgetPartsRoom(480,480));
+                if(!large||!hasGridRowHeight(*large))fail("current host did not get taller grid rows");
+            }else if(manifest.id==L"io.github.luardex.clock"){
+                const auto simple=plugin.renderWidget(manifest.widgets.front().id,{},widgetPartsRoom(240,112),L"simple");
+                if(!simple||countViewType(*simple,ViewType::label)!=0||countViewType(*simple,ViewType::grid)!=0)
+                    fail("current host did not apply clock simple style");
+            }
+        }
         if(manifest.offers(L"topbar")){
             const auto items=plugin.render(L"topbar");
             shown=shown&&items;
