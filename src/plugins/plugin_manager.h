@@ -1,4 +1,5 @@
 #pragma once
+#include "plugins/plugin_demand.h"
 #include "plugins/plugin_host.h"
 #include "plugins/plugin_recovery.h"
 #include <atomic>
@@ -7,14 +8,15 @@
 
 // The coordinator discovers enabled IDs. Each running generation has its own process owner.
 namespace dx {
-inline constexpr size_t pluginMaxRunning=8;
+inline constexpr size_t pluginMaxRunning=pluginMaxActive; // At the same time, of the pluginMaxStandby enabled.
 
 inline constexpr size_t pluginWidgetsShown=8; // Across all plugins.
 
 // The phase of a plugin that the user stopped: it is not running, and that is not a failure.
 inline constexpr wchar_t pluginStoppedPhase[]=L"stopped";
 
-// idle: started when a quick action is used. recovering: it stopped on its own and is started again shortly.
+// idle: enabled and without a process until something needs it (plugin_demand.h). PluginStatus::hold says when it is
+// needed already and has to wait. recovering: it stopped on its own and is started again shortly.
 enum class PluginState { starting, running, failed, idle, recovering };
 // A quick action of an enabled plugin, for whatever offers it to the user.
 enum class PluginQuickActionState { ready, running, failed };
@@ -74,7 +76,7 @@ struct PluginStatus {
     ULONGLONG restartAt{};
     DWORD restartDelayMs{};
     bool restartLimited{}; // Failed for good: it was started again as often as one window allows.
-    PluginHold hold{};     // Why it was not started, where code does not tell it.
+    PluginHold hold{};     // Why it was not started, where code does not tell it. While idle: what it waits for.
     bool operator==(const PluginStatus&) const=default;
 };
 
@@ -104,7 +106,16 @@ public:
     PluginManager(const PluginManager&)=delete;
     PluginManager& operator=(const PluginManager&)=delete;
 
-    void setEnabled(std::vector<std::wstring> ids); // Starts and stops plugins to match.
+    // The plugins that may run, at most pluginMaxStandby. One with a top bar item runs from now on; the others are
+    // started when a widget of theirs is on screen, or a panel, an action or the search needs them, and are ended
+    // again once they have been unused for a while. At most pluginMaxRunning run at the same time.
+    void setEnabled(std::vector<std::wstring> ids);
+    // While a scene such as a game, a presentation or battery saving is active, plugins run only for what the user
+    // opens, runs or searches for. The top bar items and the widgets wait for its end. A process that was given input
+    // goes on running, as it may be the only one to hold it.
+    void setSceneSuspended(bool suspended);
+    // How long a process is kept after its last use; PluginLimits::idleMs until this is called.
+    void setIdleHibernateMs(uint64_t ms);
     // Config::pluginStops: what is not sent, whatever a plugin declares. At start-up it goes before setEnabled, so
     // that a plugin is never told anything on the way up.
     void setStops(std::vector<std::wstring> stops);
@@ -161,6 +172,10 @@ public:
     // declare launcher:query are asked for candidates without being waited for. Returns the number their
     // answers carry. The text is kept out of status() and logs.
     uint64_t setSearch(std::wstring query);
+    // Who is given the text: every plugin that offers search while empty, otherwise only those named, and no other is
+    // started for it either. Set it before the text it is for. A text that is there already is taken back from those
+    // that are now left out, and does not go to those that were left out before until setSearch() gives it once more.
+    void setSearchTargets(std::vector<std::wstring> pluginIds);
     // Tells the plugin that a candidate was chosen. Refused unless it is in the answer status() shows for the
     // current query.
     bool activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation);
@@ -172,7 +187,8 @@ public:
     // In the order of the enabled ids and, within a plugin, of its manifest.
     std::vector<PluginQuickAction> quickActions() const;
     // Returns at once; the outcome shows in quickActions(). Starts the plugin if it waits for this. Ignored while
-    // the same action runs and for an action that is not listed or not enabled.
+    // the same action runs and for an action that is not listed or not enabled. Fails with a message where no place
+    // can be made for the plugin.
     void runQuickAction(const std::wstring& plugin,const std::wstring& action);
 
 private:
@@ -228,6 +244,16 @@ private:
     uint64_t searchGeneration_{};
     struct Chosen { std::wstring plugin,result; uint64_t generation; };
     std::vector<Chosen> chosen_;
+    std::map<std::wstring,ULONGLONG> choseAt_; // By plugin, when a candidate of it was last chosen.
+    std::vector<std::wstring> searchTargets_;
+    // The targets there have been since searchQuery_ was given. Only a plugin that all of them allow is given it.
+    std::vector<std::vector<std::wstring>> searchRoutes_;
+    bool searchRouted(const std::wstring& plugin) const; // With mutex_ held.
+    bool sceneSuspended_{};
+    uint64_t idleMs_{limits_.idleMs};
+    // By plugin, the generation that was given input or ran an action. What came of it may be nowhere but in that
+    // process, and a plugin cannot say so: it is not ended for being unused, for a scene or to make room.
+    std::map<std::wstring,uint64_t> touched_;
     std::optional<PluginTheme> theme_;
     std::optional<PluginMedia> media_;
     std::optional<std::wstring> foreground_;
@@ -243,7 +269,6 @@ private:
     bool eventsDirty_{};
     struct ActionRun { PluginQuickActionState state{}; std::wstring message; bool queued{}; };
     std::map<std::pair<std::wstring,std::wstring>,ActionRun> actions_; // By plugin and action id.
-    bool actionQueued(const std::wstring& plugin) const; // With mutex_ held.
     std::vector<std::wstring> reloadSettings_;
     bool retry_{},themeDirty_{};
     std::vector<std::wstring> stops_;
