@@ -1423,6 +1423,96 @@ void checkTallRows() {
     require(!asked(weather(placed, false), weather(placed, true)), "a forecast as it is placed, five days of it");
 }
 
+bool alpha8NodeAllowed(const dx::ViewNode& node) {
+    using dx::ViewType;
+    if (node.type == ViewType::image || node.type == ViewType::field || node.type == ViewType::grid ||
+        node.type == ViewType::chart) return false;
+    if (node.type == ViewType::slider && !node.valueShown) return false;
+    return std::all_of(node.children.begin(), node.children.end(), alpha8NodeAllowed);
+}
+
+void checkCrossVersionCompat() {
+    const std::pair<int, int> commonSizes[]{{120, 48}, {240, 112}, {260, 230}, {280, 240}, {320, 280}, {480, 480}};
+    const auto checkAlpha8 = [&](const luardex::View& view, int width, int height, const char* what, int below = 0,
+                                 bool low = false) {
+        require(alpha8NodeAllowed(hostRead(view)), what);
+        fits(view, width, height, what, below, low);
+    };
+
+    usageview::Reading usage;
+    for (int index = 0; index < 8; ++index) usage.take(0.4, 12, 32);
+    gpuview::Reading gpu;
+    GpuLoad load;
+    load.busiest = 42;
+    load.types = {{L"3D", 42}, {L"VideoDecode", 12}};
+    for (int index = 0; index < 8; ++index) gpu.take(false, false, load, 512.0 * 1024 * 1024);
+
+    // Alpha.8 feature set: no view-grid, no view-chart, no view-row-height, no view-slider-value.
+    for (const auto& [width, height] : commonSizes) {
+        const auto room = roomOf(width, height);
+        checkAlpha8(face(options(), room, moment(2026, 12, 25, 14, 5, 9), false).view, width, height,
+            "alpha.8 clock", clockface::below);
+        checkAlpha8(face(options({L"ロンドン", L"ホノルル"}), room, moment(2026, 12, 25, 14, 5, 9), false).view,
+            width, height, "alpha.8 clock with cities");
+        checkAlpha8(calendarView({2026, 12, 25}, {}, false, room, false), width, height, "alpha.8 calendar");
+        checkAlpha8(weatherview::draw(forecast(), fetchedAt + 60, room, false), width, height, "alpha.8 weather");
+        const auto cpuView = usageview::draw(usage, room, false);
+        require(countOf(hostRead(cpuView), dx::ViewType::chart) == 0, "alpha.8 usage has no chart");
+        checkAlpha8(cpuView, width, height, "alpha.8 usage");
+        const auto gpuView = gpuview::draw(gpu, room, false);
+        require(countOf(hostRead(gpuView), dx::ViewType::chart) == 0, "alpha.8 gpu has no chart");
+        checkAlpha8(gpuView, width, height, "alpha.8 gpu");
+        checkAlpha8(pomoview::draw(pomodoro(false, true), room), width, height, "alpha.8 pomodoro", 0, room.height < 34);
+        checkAlpha8(waterview::draw(3, 8, room), width, height, "alpha.8 hydration", 0, room.height < 34);
+        checkAlpha8(statusview::draw(drivesOf(2, false), mains, online, room), width, height, "alpha.8 status", 0,
+            room.height < 34);
+    }
+
+    // Pre-#466 feature set: view-grid without view-row-height.
+    const std::pair<int, int> pre466Sizes[]{{120, 48}, {240, 112}, {260, 230}, {320, 280}, {480, 480}};
+    const auto checkNoRowHeight = [](const luardex::View& view, int width, int height, const char* what) {
+        require(std::wstring(view.result().Stringify()).find(L"\"rowHeight\"") == std::wstring::npos, what);
+        const auto read = hostRead(view);
+        for (const auto* grid : partsOf(read, dx::ViewType::grid)) require(grid->value == 0, what);
+        fits(view, width, height, what);
+    };
+    for (const auto& [width, height] : pre466Sizes) {
+        const auto room = roomOf(width, height);
+        checkNoRowHeight(calendarView({2026, 12, 25}, {}, false, room, true), width, height, "pre-#466 calendar 5w");
+        checkNoRowHeight(calendarView({2026, 8, 31}, {}, false, room, true), width, height, "pre-#466 calendar 6w");
+        checkNoRowHeight(weatherview::draw(forecast(), fetchedAt + 60, room, true), width, height, "pre-#466 weather");
+    }
+
+    // Simulate a pre-#466 host skipping the unknown "rowHeight" key emitted by a tall-row-enabled sample.
+    const auto stripRowHeightAndCheck = [](const luardex::View& tall, const char* what) {
+        std::wstring json(tall.result().Stringify());
+        constexpr std::wstring_view key = L",\"rowHeight\":";
+        const auto at = json.find(key);
+        require(at != std::wstring::npos, what);
+        size_t end = at + key.size();
+        while (end < json.size() && json[end] >= L'0' && json[end] <= L'9') ++end;
+        json.erase(at, end - at);
+        std::wstring error;
+        const auto parsed = dx::parsePluginView(winrt::Windows::Data::Json::JsonObject::Parse(json), error);
+        require(parsed.has_value(), what);
+        const auto grids = partsOf(*parsed, dx::ViewType::grid);
+        require(!grids.empty(), what);
+        for (const auto* grid : grids) require(grid->value == 0, what);
+        for (const int dpi : {96, 120, 168}) {
+            const int across = scaled(480, dpi) - 2 * scaled(dx::widgetPadding, dpi);
+            const int down = scaled(480, dpi) - 2 * scaled(dx::widgetPadding, dpi);
+            const auto layout = dx::layoutPluginView(*parsed, across, hostSizes(dpi));
+            require(layout.height <= down + (dpi == 96 ? 0 : scaled(6, dpi)), what);
+        }
+    };
+    const auto largeRoom = roomOf(480, 480);
+    std::optional<YearMonth> viewed;
+    stripRowHeightAndCheck(monthview::draw({2026, 8, 31}, viewed, false, largeRoom, true, true),
+        "calendar with rowHeight stripped");
+    stripRowHeightAndCheck(weatherview::draw(forecast(), fetchedAt + 60, largeRoom, true, nullptr, true),
+        "weather with rowHeight stripped");
+}
+
 void checkNextDay() {
     const auto next = [](std::wstring_view name, SYSTEMTIME utc) {
         const auto there = zone(name);
@@ -1523,6 +1613,7 @@ int main(int count, char** arguments) {
     checkCalendar();
     checkMonthReached();
     checkTallRows();
+    checkCrossVersionCompat();
     checkNextDay();
     checkAlarm();
     winrt::uninit_apartment();
