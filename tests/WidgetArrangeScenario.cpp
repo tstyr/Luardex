@@ -453,6 +453,11 @@ void checkFreeSpace() {
     place({600, 300}, {{0, 0, 200, 300}, {432, 0, 600, 300}}, 216, 16);
     // The only free space starts between two vertical grid lines.
     place({300, 300}, {{0, 0, 300, 89}, {0, 221, 300, 300}}, 84, 105);
+    // Room for it, but not for the whole margins: closer to the others instead of over them.
+    place({600, 300}, {{0, 0, 200, 300}, {430, 0, 600, 300}}, 215, 15);
+    place({600, 300}, {{0, 0, 200, 300}, {400, 0, 600, 300}}, 200, 0);
+    place({300, 300}, {{0, 0, 300, 95}, {0, 205, 300, 300}}, 95, 100);
+    place({600, 300}, {{0, 0, 200, 300}, {399, 0, 600, 300}}, 384, 16); // One short.
     place({220, 110}, {}, 4, 10); // Less room than the margins.
     place({120, 80}, {}, 0, 0);
     place(work, {{0, 0, 1000, 600}}, 784, 16); // Full.
