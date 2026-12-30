@@ -301,9 +301,12 @@ std::optional<Transaction> parseTransaction(const Record& values) {
         (!transaction.earlier.empty() && !versionName(transaction.earlier))) return std::nullopt;
     return transaction;
 }
+bool interrupted(const Transaction& transaction) {
+    return transaction.step != Step::completed && transaction.step != Step::failed;
+}
 bool interrupted(const Layout& layout) {
     const auto transaction = readTransaction(layout);
-    return transaction && transaction->step != Step::completed && transaction->step != Step::failed;
+    return transaction && interrupted(*transaction);
 }
 Status applyUpdate(Environment& environment, Platform& platform) {
     Run run(environment, platform);

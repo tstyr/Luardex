@@ -34,6 +34,7 @@ std::optional<Transaction> parseTransaction(const Record& values);
 enum class SnapshotState { usable, unavailable, damaged };
 SnapshotState rollbackSnapshot(const Layout& layout, const Transaction& transaction);
 // A transaction was started and did not reach its end.
+bool interrupted(const Transaction& transaction);
 bool interrupted(const Layout& layout);
 // Copies the settings an update could rewrite to updates\snapshots\<name>, replacing an older copy.
 bool snapshotSettings(const Layout& layout, const std::filesystem::path& data, const std::wstring& name);
