@@ -45,6 +45,19 @@ class SdkSchemaTest(unittest.TestCase):
     def test_manifests(self):
         self.check_fixtures("plugin.json", self.validator_for("manifest.schema.json"))
 
+    def test_manifest_cases(self):
+        # The same file is read by the parser of the application in tests/PluginAuthoringScenario.cpp.
+        validator = self.validator_for("manifest.schema.json")
+        document = read_json(ROOT / "tests/plugins/fixtures/manifest-cases.json")
+        names = [case["name"] for case in document["cases"]]
+        self.assertEqual(len(names), len(set(names)))
+        for case in document["cases"]:
+            with self.subTest(case=case["name"]):
+                self.assertEqual(case["schema"], validator.is_valid({**document["base"], **case["with"]}))
+                # A manifest that the host takes must not look wrong in an editor. The other way round needs a reason.
+                self.assertEqual(case["schema"] != case["host"], "why" in case)
+                self.assertFalse(case["host"] and not case["schema"])
+
     def test_script_fixtures(self):
         self.check_fixtures("test.json", self.script_validator)
 

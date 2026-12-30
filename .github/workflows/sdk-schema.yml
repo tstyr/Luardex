@@ -10,6 +10,7 @@ on:
       - 'sdk/templates/**/test.json'
       - 'samples/plugins/**/plugin.json'
       - 'samples/plugins/**/test.json'
+      - 'tests/plugins/fixtures/manifest-cases.json'
       - 'tests/portable/test_plugin_script_schema.py'
       - 'tests/portable/sdk-schema-requirements.txt'
   push:
@@ -21,6 +22,7 @@ on:
       - 'sdk/templates/**/test.json'
       - 'samples/plugins/**/plugin.json'
       - 'samples/plugins/**/test.json'
+      - 'tests/plugins/fixtures/manifest-cases.json'
       - 'tests/portable/test_plugin_script_schema.py'
       - 'tests/portable/sdk-schema-requirements.txt'
   workflow_dispatch:
