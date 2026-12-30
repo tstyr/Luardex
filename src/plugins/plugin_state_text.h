@@ -22,7 +22,10 @@ inline PluginRowState describePluginRow(bool on,bool listed,std::wstring_view un
     row.line=L"起動中";
     if(!status)return row;
     if(status->state==PluginState::running)row.line=L"実行中";
-    if(status->state==PluginState::idle)row.line=L"待機中（操作すると起動します）";
+    if(status->state==PluginState::idle)row.line=
+        status->hold==PluginHold::budget?L"待機中 (空き待ち): "+describePluginWait(status->hold):
+        status->hold==PluginHold::scene?L"休止中: "+describePluginWait(status->hold):
+        std::wstring(L"待機中 (オンデマンド)"); // Nothing needs it now; no failure.
     row.stopped=status->state==PluginState::failed&&status->phase==pluginStoppedPhase;
     if(status->state==PluginState::failed)
         row.line=row.stopped?L"停止中（再起動で再開します）":L"停止しました: "+describePluginReason(status->error);
