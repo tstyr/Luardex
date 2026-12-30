@@ -18,6 +18,9 @@
 | [todo](todo/README.md) | 2 つのやること一覧。加える、完了、並べ替え、消す | 同上 | なし |
 | [github](github/README.md) | 設定した公開リポジトリのスター、Issue と PR、リリース、`main` の CI | 同上 | パネルかウィジェットの表示中だけ。15 分に 1 回 |
 | [stopwatch](stopwatch/main.cpp) | 経過時間の計測、一時停止・再開、直近 5 件のラップ | 同上 | 計測中にパネルかウィジェットが見える間だけ 1 秒ごと |
+| [workspace-bridge](workspace-bridge/main.cpp) | GlazeWM か komorebi のワークスペースの一覧（[説明](#外部ツールとの連携)） | トップバー、パネル | パネルの表示中だけ。2 秒ごと、読めない間は 10 秒ごと |
+| [everything-search](everything-search/main.cpp) | ランチャー検索に、Everything（`es.exe`）で見つけたファイルとフォルダー | ランチャー検索 | なし。入力のたびに `es.exe` を 1 回 |
+| [obs-status](obs-status/main.cpp) | OBS Studio の起動と、状態ファイルによる配信・録画の状態と経過時間 | トップバー、パネル、ウィジェット | パネルかウィジェットの表示中だけ。OBS の起動中は 1 秒ごと、ほかは 5 秒ごと |
 
 `hello` と `counter` は、通信層の確認に使う最小の例です。
 
@@ -38,6 +41,46 @@
 最新のものが上に並びます。「停止」で経過を保持し、「再開」で続きから測ります。
 小さいウィジェットでは開始・停止と経過を優先します。すべての操作はパネルで使えます。
 閉じている間も時間は進みます。プラグインを終了すると計測とラップは消えます。
+
+## 外部ツールとの連携
+
+次の 3 つは、入れてある別のツールを読むだけのサンプルです。どのツールも本体には要りません。ないときは、何も表示しないか、ないことを表示します。ウィンドウの配置や OBS の操作はしません。
+
+実際の GlazeWM、komorebi、Everything、OBS を使った確認はまだです。出力の読み取りは、作った入力と代わりのプログラムで確かめています。
+
+### ワークスペース（workspace-bridge）
+
+`glazewm.exe` か `komorebi.exe` が動いているときだけ、`glazewm query workspaces` か `komorebic state` を実行して、ワークスペースの名前、使用中と表示中の区別、ウィンドウの数を表示します。実行するのはこの 2 つだけです。
+
+- `glazewm.exe` と `komorebic.exe` は、`PATH` の中のドライブ上のフォルダーから探します。
+- 設定の「ウィンドウマネージャー」が `auto` で両方動いているときは、komorebi を読みます。
+- 表示は 32 個まで、モニターは 8 台までです。それを超える分は数だけを出します。
+
+### Everything 検索（everything-search）
+
+ランチャー検索に 2 文字以上を入力すると、`es.exe`（Everything のコマンドライン版）を実行し、見つけた順に 8 件までを出します。選ぶと、ダブルクリックと同じように開きます（プログラムは実行されます）。Everything が動いていないとき、`es.exe` がないとき、300 ms 以内に終わらないときは、候補を出しません。
+
+- `es.exe` は Everything とは別に配布されています。`PATH` に置くか、設定の「es.exe の場所」にドライブから始まるパスを指定します。出力を UTF-8 にする `-cp` に対応した版が必要です。
+- 空白で区切った語は、それぞれ引用符で囲んで渡します。`-` か `/` で始まる語、`"` を含む入力は、`es.exe` の操作と解釈されないように検索しません。
+- 入力した語は `es.exe` のコマンドラインになります。プロセスの起動を記録する仕組み（監査ログなど）がある PC では、語も記録されます。プラグインは語を保存もログにも出しません。
+
+同じく Everything を使う `file-search` は、`es.exe` を使わず Everything と直接やり取りします。こちらはパネルとウィジェットで探すもので、ランチャー検索には出ません。
+
+### OBS の状態（obs-status）
+
+`obs64.exe` が動いているかを調べ、ウィンドウのタイトルからプロファイル名とシーンコレクション名を表示します。**タイトルからは、配信中や録画中かは分かりません。** これらは、次の JSON の状態ファイルがあるときだけ表示します。OBS はこのファイルを書かないので、OBS のスクリプトなどで用意します（このリポジトリには、書き出すスクリプトはありません）。ないときは「状態は不明」と表示し、停止中とは表示しません。
+
+```json
+{
+  "stream": {"outputActive": true, "outputDuration": 61000},
+  "record": {"outputActive": true, "outputPaused": false, "outputDuration": 5000}
+}
+```
+
+- 項目の名前は、obs-websocket 5 の `GetStreamStatus` と `GetRecordStatus` の応答と同じです。`outputDuration` はミリ秒で、代わりに `"outputTimecode": "00:01:01.000"` も使えます。OBS には接続せず、パスワードも使いません。
+- 場所は、設定の「状態ファイル」にドライブから始まるパス（128 文字まで）で指定します。指定しないときは、このプラグインの保存先（`plugin-data\io.github.luardex.obs-status`）の `status.json` を読みます。ネットワークのドライブと共有フォルダーは読みません。
+- 経過時間は、ファイルの時間に、書いてからの時間を足して出します。状態が変わるたびに書き直してください。OBS の起動より前に書かれたファイルは使いません。OBS が動いたまま書き出しが止まると、最後の状態が表示され続けます。
+- 64 KiB を超えるファイルは読みません。
 
 ## ビルドと導入
 
@@ -66,6 +109,8 @@ cmake --install build --config Release --prefix dist
 `file-search` にも `test.json` があり、検索を実行しない操作だけを確かめます。
 
 `notes`、`todo`、`github` にも `test.json` があります。`github` は通信しない操作だけです。
+
+`workspace-bridge`、`everything-search`、`obs-status` の `test.json` は、外部ツールの有無で結果が変わらない操作だけを確かめます。出力の読み取りは `tests/portable` の `bridge-plugins` で確かめます。
 
 ## 音楽（media-control）
 
@@ -105,6 +150,8 @@ Windows がいま操作の対象とするメディア（GSMTC）を表示しま�
 `media-control` は、再生中の曲名、演者、位置、再生しているアプリを Windows から直接読みます。歌詞のフォルダーを指定した場合は、その中の曲に合う `.lrc` ファイルを読みます。曲名、演者、歌詞、ファイル名は、記録も送信もしません。manifest の `permissions` は本体が渡す情報だけを制限するため、これらの読み取りは有効化の確認画面に出ません。プラグインは利用者の権限で動くので、信頼できるものだけを有効にしてください。
 
 `file-search` は、`permissions` が空のまま、Everything か Windows Search からこの PC のファイル名、場所、大きさ、更新日時を読みます。この読み取りも確認画面に出ません。
+
+`workspace-bridge` はウィンドウマネージャーの出力を受け取ります（ウィンドウのタイトルも含まれますが、使わず保存しません）。`everything-search` はこの PC のファイル名と場所を受け取ります。`obs-status` は OBS のウィンドウのタイトルと状態ファイルを読みます。これらの読み取りは確認画面に出ません。`everything-search` の `launcher:query`（入力した語を受け取る許可）は確認画面に出ます。
 
 `notes` と `todo` は、書いた内容を `plugin-data` のフォルダーに暗号化せずに保存します。`github` は、設定したリポジトリ名を `api.github.com` に送ります。どれも `permissions` は空で、確認画面には出ません。保存先は[下の説明](#保存先notestodogithub)、消し方は各フォルダーの README にあります。
 

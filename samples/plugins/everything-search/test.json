@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"do": "settings", "values": {"es-path": "C:\\no-such-folder\\es.exe", "limit": 8}},
+    {"do": "search", "query": "report", "lacks": "result"},
+    {"do": "search", "query": "-export-csv out.csv", "lacks": "result"},
+    {"do": "search", "query": "a\"b", "lacks": "result"},
+    {"do": "settings", "values": {"es-path": "relative\\es.exe", "limit": 3}},
+    {"do": "search", "query": "report", "lacks": "result"}
+  ]
+}
