@@ -109,7 +109,7 @@ void commands() {
             require(foldPalette(alias)==alias,"values are kept the way typed text is folded");
     }
     require(paletteCommandNamed(L"shutdown")==nullptr&&paletteCommandNamed(L"")==nullptr,"an unknown key is no command");
-    require(paletteScenes.size()==4,"one scene for each layout profile");
+    require(paletteScenes.size()==6,"one scene for each layout profile");
 
     const auto all=matchPaletteCommands(L"");
     require(all.size()==paletteCommands.size(),"no word finds every command");
@@ -160,10 +160,14 @@ void commands() {
     found=matchPaletteCommands(L"診断");
     require(!found.empty()&&found.front().command->id==PaletteCommandId::diagnostics,"and the diagnostics by their Japanese one");
 
-    require(matchPaletteChoices(paletteCommands[5],L"").size()==4,"no text offers every value");
+    require(matchPaletteChoices(paletteCommands[5],L"").size()==6,"no text offers every value");
     const auto scenes=matchPaletteChoices(*paletteCommandNamed(L"scene"),L"ゲ");
     require(scenes.size()==1&&scenes.front()->key==L"game","a value by the beginning of its name");
-    require(matchPaletteChoices(*paletteCommandNamed(L"scene"),L"プレゼン").empty(),"a scene without a profile is not offered");
+    const auto present=matchPaletteChoices(*paletteCommandNamed(L"scene"),L"プレゼン");
+    require(present.size()==1&&present.front()->key==L"presentation","presentation scene matches its profile");
+    const auto battery=matchPaletteChoices(*paletteCommandNamed(L"scene"),L"省電力");
+    require(battery.size()==1&&battery.front()->key==L"battery","battery scene matches its profile");
+    require(matchPaletteChoices(*paletteCommandNamed(L"scene"),L"会議").empty(),"a scene without a profile is not offered");
     require(matchPaletteChoices(*paletteCommandNamed(L"mute"),L"").empty(),"a command without values has none");
 }
 
@@ -183,13 +187,15 @@ void rows() {
         }
     }
     listed=paletteCommandRows(parsePaletteInput(L"> シーン"));
-    require(listed.size()==4&&parsePaletteKey(listed[0].key).choice==L"regular"&&parsePaletteKey(listed[3].key).choice==L"simple",
+    require(listed.size()==6&&parsePaletteKey(listed[0].key).choice==L"regular"&&parsePaletteKey(listed[3].key).choice==L"simple"&&
+        parsePaletteKey(listed[4].key).choice==L"presentation"&&parsePaletteKey(listed[5].key).choice==L"battery",
         "a whole name lists its values");
     listed=paletteCommandRows(parsePaletteInput(L"> シーン ゲーム"));
     require(listed.size()==1&&listed.front().key==paletteCommandKey(L"scene",L"game")&&listed.front().completion.empty(),
         "a named value is the one row, ready to run");
     require(paletteCommandRows(parsePaletteInput(L"> scene gam")).size()==1,"so is one named by its beginning");
-    require(paletteCommandRows(parsePaletteInput(L"> シーン プレゼン")).empty(),"an unknown value shows nothing to run");
+    require(paletteCommandRows(parsePaletteInput(L"> シーン プレゼン")).size()==1,"presentation scene is ready to run");
+    require(paletteCommandRows(parsePaletteInput(L"> シーン 会議")).empty(),"an unknown value shows nothing to run");
     listed=paletteCommandRows(parsePaletteInput(L"> テーマ"));
     require(listed.size()==3&&parsePaletteKey(listed.front().key).choice==L"toggle","the theme is switched by its first row");
     listed=paletteCommandRows(parsePaletteInput(L"> theme dark"));
