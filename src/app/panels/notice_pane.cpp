@@ -200,7 +200,7 @@ std::wstring App::noticeName(const NoticeCell& cell) const {
     const auto& notice=visibleNotices[cell.members.front()];
     if(cell.kind==NoticeCell::Kind::head)return notice.app+L"、表示を減らす";
     std::wstring name=notice.app;
-    for(const auto& part:{noticeText(notice.title),noticeText(notice.body),noticeTime(localTime(notice.time),localTime(noticeNow100ns()))})
+    for(const auto& part:{noticeText(notice.title),noticeBody(notice,false),noticeTime(localTime(notice.time),localTime(noticeNow100ns()))})
         if(!part.empty())name+=L"、"+part;
     if(cell.kind==NoticeCell::Kind::stack)name+=L"、ほか "+std::to_wstring(cell.members.size()-1)+L" 件、すべて表示";
     else if(!notice.source.empty())name+=L"、アプリを開く";
@@ -496,7 +496,7 @@ void App::drawNoticeBanner(HDC dc) {
     line(notice.app,left,9,right-count-(count?p(ui::space::s):0),20,smallFont,c.accent);
     if(count)line(more,right-count,9,right,20,smallFont,c.quiet,DT_RIGHT);
     // Without a title the text takes its place. Hidden, there is a word for it: an empty line looks like a fault.
-    const auto body=cfg.hideNoticeText&&!notice.body.empty()?std::wstring(L"本文は表示しない設定です"):noticeText(notice.body);
+    const auto body=noticeBody(notice,cfg.hideNoticeText);
     line(notice.title.empty()?body:noticeText(notice.title),left,29,right,24,bold,c.text);
     if(!notice.title.empty())line(body,left,54,right,25,font,c.quiet);
 }
@@ -651,7 +651,7 @@ void App::drawNoticeCell(HDC dc,RECT r,size_t at) const {
         y+=p(21);
     }
     if(cell.lines){
-        ui::label(dc,noticeText(notice.body),{x,y,right,y+cell.lines*pane.line},font,c.quiet,cell.lines>1?DT_WORDBREAK|DT_END_ELLIPSIS:oneLine);
+        ui::label(dc,noticeBody(notice,false),{x,y,right,y+cell.lines*pane.line},font,c.quiet,cell.lines>1?DT_WORDBREAK|DT_END_ELLIPSIS:oneLine);
         y+=cell.lines*pane.line;
     }
     if(cell.kind==Kind::stack){

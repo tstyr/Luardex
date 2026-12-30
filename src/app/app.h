@@ -26,7 +26,9 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
+#include "services/mic_monitor.h"
 #include "services/notice_timing.h"
+#include "services/privacy_shield.h"
 #include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
@@ -35,6 +37,7 @@
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
+#include "app/bar/activity_pill.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
 #include "app/dock/dock_images.h"
@@ -782,6 +785,41 @@ private:
     ImeIndicatorState imeState;
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
+    // What goes on now (bar/live_capsule.cpp).
+    std::array<BarItem,livePills> liveButtons;
+    ActivityPill activity;
+    MicMonitor mic; // Open while the app runs, except in safe mode.
+    std::shared_ptr<const MicSnapshot> micNow{std::make_shared<MicSnapshot>()};
+    PrivacyShield privacy;
+    // A look at every process can take long enough to be seen, so the regular ones happen on another thread.
+    struct CaptureLook {
+        std::mutex lock;
+        HWND owner{}; // None once the app ends.
+        bool busy{};
+        unsigned number{}; // captureNumber when it began.
+        std::optional<std::vector<std::wstring>> running;
+    };
+    std::shared_ptr<CaptureLook> captureLook{std::make_shared<CaptureLook>()};
+    ULONGLONG captureLookAt{};
+    unsigned captureNumber{}; // Of the looks made at once. What began before the last of them is out of date.
+    std::vector<std::wstring> captureRunning; // What the last look found.
+    bool captureUnknown{};                    // It found out nothing; logged once.
+    void createLiveButtons();
+    int measureLiveButtons(int room);
+    int placeLiveButtons(int total);
+    bool isLiveButton(HWND control) const;
+    std::array<std::wstring,2> liveTip(int slot) const;
+    void refreshLiveButton(int slot,bool measure);
+    void setActivity(ActivityPill next);
+    void micChanged();
+    void updatePrivacyShield();
+    void captureLooked();
+    PrivacyShield lookForCapture();
+    PrivacyShield withCapture(const std::optional<std::vector<std::wstring>>& running);
+    void togglePrivacyShield();
+    void showPrivacyShield(const PrivacyShield& next);
+    std::wstring noticeBody(const Notice& notice,bool hide) const;
+    void pressLive(int slot);
     std::array<BarItem,trayIconSlots+1> trayButtons;
     std::array<int,trayIconSlots> traySlots{-1,-1,-1};
     TrayApps trayApps;
@@ -1439,6 +1477,7 @@ private:
     void paintDockBeneath(const ButtonPaint& paint);
     void drawBarButton(const ButtonPaint& paint);
     void drawPluginButton(const ButtonPaint& paint);
+    void drawLiveButton(const ButtonPaint& paint);
     void drawWeatherButton(const ButtonPaint& paint);
     bool drawPanelButton(const ButtonPaint& paint);
     void drawGalleryButton(const ButtonPaint& paint);

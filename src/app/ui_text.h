@@ -151,6 +151,12 @@ inline std::wstring_view uiEnglish(std::wstring_view text) {
             L"Try the top bar, Dock, and launcher with the Windows taskbar visible. Press Ctrl + Alt + Shift + F12 to restore the taskbar if you hide it."},
         {L"作業は Dock を自動で隠します。ゲームはバー、Dock、ウィジェットを隠し、動画と新着表示を止めます。シンプルは時計と操作ボタンを表示します。Ctrl + Alt + Shift + L で設定を開けます。",
             L"Work hides the Dock when overlapped. Gaming hides Luardex surfaces and pauses video and notification banners. Minimal shows the clock and controls. Press Ctrl + Alt + Shift + L to open Settings."},
+        {L"プライバシーシールド",L"Privacy Shield"}, {L"オン（自動）",L"On (automatic)"}, {L"オン（手動）",L"On (manual)"},
+        {L"オフ（手動）",L"Off (manual)"}, {L"クリックで通知の本文を表示",L"Click to show notification text"},
+        {L"クリックで通知の本文を隠す",L"Click to hide notification text"},
+        {L"プライバシーシールドで本文を隠しています",L"Text hidden by Privacy Shield"},
+        {L"マイクを使用中",L"Microphone in use"}, {L"マイクはミュート中",L"Microphone muted"}, {L"アプリ",L"App"},
+        {L"クリックでミュート",L"Click to mute"}, {L"クリックでミュートを解除",L"Click to unmute"},
     };
     for(const auto& [source,translated]:labels)if(source==text)return translated;
     return text;
