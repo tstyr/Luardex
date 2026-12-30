@@ -3,8 +3,10 @@
 // update that was cut short. Kept small; only the installer replaces it.
 #include "update/files.h"
 #include "update/layout.h"
+#include "update/settle.h"
 #include <windows.h>
 #include <shellapi.h>
+#include <optional>
 #include <string>
 
 namespace {
@@ -25,17 +27,19 @@ const wchar_t* commandTail() {
     while (*p == L' ' || *p == L'\t') ++p;
     return p;
 }
-DWORD run(const fs::path& program, const std::wstring& arguments, bool wait) {
+// Its exit code, or nothing while it still runs after so many milliseconds. 0 does not wait.
+std::optional<DWORD> run(const fs::path& program, const std::wstring& arguments, DWORD wait) {
     std::wstring command = L"\"" + program.wstring() + L"\"";
     if (!arguments.empty()) command += L' ' + arguments;
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION child{};
     if (!CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &child))
         return 1;
-    DWORD code{};
+    std::optional<DWORD> code{DWORD{0}};
     if (wait) {
-        WaitForSingleObject(child.hProcess, INFINITE);
-        if (!GetExitCodeProcess(child.hProcess, &code)) code = 1;
+        DWORD value{};
+        if (WaitForSingleObject(child.hProcess, wait) == WAIT_TIMEOUT) code.reset();
+        else code = GetExitCodeProcess(child.hProcess, &value) ? value : 1;
     }
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
@@ -56,26 +60,25 @@ std::wstring unfinished(const Layout& layout) {
 // Waits for an updater that is switching versions, and has a cut-off transaction undone. False when an
 // updater is still at work after the limit: starting a version then could undo its health check.
 bool settle(const Layout& layout, bool development) {
-    const ULONGLONG deadline = GetTickCount64() + settleLimit;
-    for (;;) {
-        const auto from = unfinished(layout);
-        if (from.empty()) return true;
-        const ULONGLONG now = GetTickCount64();
-        if (now >= deadline) return false;
-        if (const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, updaterMutex)) {
-            const DWORD waited = WaitForSingleObject(mutex, static_cast<DWORD>(deadline - now));
-            if (waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED) ReleaseMutex(mutex);
-            CloseHandle(mutex); // The next updater must be able to create it anew.
-            if (waited == WAIT_TIMEOUT || waited == WAIT_FAILED) return false;
-            Sleep(100); // Others may still hold the object open for a moment.
-            continue;
-        }
+    std::wstring from;
+    return settleUpdate<ULONGLONG>(settleLimit, [&] {
+        from = unfinished(layout);
+        return !from.empty();
+    }, [](ULONGLONG most) {
+        const HANDLE mutex = OpenMutexW(SYNCHRONIZE, FALSE, updaterMutex);
+        if (!mutex) return UpdaterWait::none;
+        const DWORD waited = WaitForSingleObject(mutex, static_cast<DWORD>(most));
+        const bool ended = waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED;
+        if (ended) ReleaseMutex(mutex);
+        CloseHandle(mutex); // The next updater must be able to create it anew.
+        return ended ? UpdaterWait::ended : UpdaterWait::timeout;
+    }, [&](ULONGLONG most) {
         const auto updater = layout.version(from) / L"LuardexUpdater.exe";
-        if (!fileExists(updater)) return true;
-        // 4: another updater got there first; wait for that one. Anything else: recovery had its turn.
-        if (run(updater, development ? L"--dev-profile recover" : L"recover", true) != 4) return true;
-        Sleep(200);
-    }
+        if (!fileExists(updater)) return Recovery::missing;
+        // One that goes on holds the mutex, so the next start waits for it instead of starting another.
+        const auto code = run(updater, development ? L"--dev-profile recover" : L"recover", static_cast<DWORD>(most));
+        return !code ? Recovery::running : *code == 4 ? Recovery::busy : Recovery::ended;
+    }, [] { return GetTickCount64(); }, [](DWORD time) { Sleep(time); });
 }
 }
 
@@ -123,5 +126,5 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
             MB_OK | MB_ICONERROR);
         return 1;
     }
-    return static_cast<int>(run(program, commandTail(), command));
+    return static_cast<int>(run(program, commandTail(), command ? INFINITE : 0).value_or(1));
 }

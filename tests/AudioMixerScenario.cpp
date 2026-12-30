@@ -5,6 +5,8 @@
 #include "services/audio_mixer.h"
 #include <atomic>
 #include <cstdio>
+#include <new>
+#include <stdexcept>
 
 using namespace dx;
 namespace {
@@ -150,6 +152,26 @@ void model() {
 
     mixer.open(nullptr,0,{[](ComPtr<IMMDeviceEnumerator>&){return E_ACCESSDENIED;},{}});
     check(within([&]{return mixer.snapshot()->ready;})&&mixer.snapshot()->status==E_ACCESSDENIED,"a failure is not an empty list");
+
+    // A fault on the worker must not end the program. A picture that cannot be made costs only the picture.
+    check(mixer.finish(5000),"the failed worker has ended");
+    std::atomic<int> asked{};
+    mixer.open(nullptr,0,{[&](ComPtr<IMMDeviceEnumerator>& out){return devices.As(&out);},
+        [&](const std::wstring&)->std::shared_ptr<const void>{++asked;throw std::runtime_error("no picture");}});
+    check(within([&]{return asked>0;}),"a picture is asked for");
+    audio=mixer.snapshot();
+    const auto* pictureless=app(*audio,L"{last}",L"プレーヤー");
+    check(pictureless&&!pictureless->icon,"the app is listed without it");
+    if(pictureless){
+        number=mixer.setVolume(L"{last}",pictureless->key(),.35f);
+        check(within([&]{return mixer.snapshot()->applied>=number;})&&close(player->volume,.35f),"and can be changed");
+        check(asked==1,"the picture is not asked for again");
+    }
+    check(mixer.finish(5000)&&!devices->listeners.count(),"closing still takes every listener back");
+    // Anything else ends the worker, and the list says so.
+    mixer.open(nullptr,0,{[](ComPtr<IMMDeviceEnumerator>&)->HRESULT{throw std::bad_alloc();},{}});
+    check(within([&]{return mixer.snapshot()->ready;})&&mixer.snapshot()->status==E_OUTOFMEMORY,"a fault is told as a failure");
+    check(mixer.finish(5000),"and the worker has ended");
 }
 
 void list() {

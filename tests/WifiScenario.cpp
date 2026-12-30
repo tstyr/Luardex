@@ -163,6 +163,20 @@ void states() {
         check(page.until([&](const auto& s){return s.state==state;}),"a source that does not open");
         check(!dx::networkRows(*page.wifi.snapshot()).empty.empty(),"has words for it");
     }
+    { // A fault while it runs is told, and does not end the program.
+        auto air=street();
+        Page page(air);
+        check(page.until(ready),"the networks are shown");
+        air->change([](fake::Air& a){a.broken=true;});
+        check(page.until([](const auto& s){return s.state==dx::WifiState::failed;}),"a worker that cannot go on says so");
+        check(!dx::networkRows(*page.wifi.snapshot()).empty.empty(),"instead of loading for ever");
+        for(int i=0;i<2000&&air->sources;++i)Sleep(5);
+        check(!air->sources,"and lets go of Windows");
+        page.wifi.close();
+        air->change([](fake::Air& a){a.broken=false;});
+        page.wifi.open(page.window,WM_APP,fake::over(air));
+        check(page.until(ready),"opening it again starts afresh");
+    }
     {
         auto air=street();air->holdScan=true;
         Page page(air);

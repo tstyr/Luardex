@@ -276,7 +276,7 @@ void PluginProcess::writeLoop() {
             std::unique_lock lock(mutex_);
             queued_.wait(lock,[this]{return stopping_||!outgoing_.empty();});
             if(outgoing_.empty())return;
-            line=std::move(outgoing_.front());
+            line=std::move(outgoing_.front().line);
             outgoing_.pop_front();
             outgoingBytes_-=line.size();
         }
@@ -296,7 +296,7 @@ void PluginProcess::writeLoop() {
     }
 }
 
-bool PluginProcess::send(std::string line) {
+bool PluginProcess::send(std::string line,std::wstring permission) {
     if(!running()||line.empty()||line.size()-1>pluginLineBytes)return false;
     bool full=false;
     {
@@ -305,7 +305,7 @@ bool PluginProcess::send(std::string line) {
         if(outgoing_.size()>=outgoingLines||line.size()>pluginOutgoingBytes-outgoingBytes_)full=true;
         else{
             outgoingBytes_+=line.size();
-            outgoing_.push_back(std::move(line));
+            outgoing_.push_back({std::move(line),std::move(permission)});
             ++traffic_.sent;
         }
     }
@@ -448,16 +448,33 @@ std::optional<std::vector<PluginItem>> PluginProcess::render(std::wstring_view t
     return items;
 }
 
+void PluginProcess::withhold(std::vector<std::wstring> permissions) {
+    withheld_=std::move(permissions);
+    if(withheld_.empty())return;
+    bool asked=false;
+    {
+        std::lock_guard lock(mutex_);
+        std::erase_if(outgoing_,[&](const Outgoing& waiting){
+            if(waiting.permission.empty()||!withheld(waiting.permission))return false;
+            outgoingBytes_-=waiting.line.size();
+            --traffic_.sent;
+            asked|=waiting.permission==L"launcher:query";
+            return true;
+        });
+    }
+    if(asked)abandonSearch(); // The question did not go out, so no answer comes.
+}
 bool PluginProcess::withheld(std::wstring_view permission) const {
     return std::find(withheld_.begin(),withheld_.end(),permission)!=withheld_.end();
 }
 bool PluginProcess::sendEvent(std::wstring_view name,const JsonObject& data) {
-    if(!permitted(manifest_,name)||withheld(L"events:"+std::wstring(name.substr(0,name.find(L'.')))))return false;
+    const auto permission=L"events:"+std::wstring(name.substr(0,name.find(L'.')));
+    if(!permitted(manifest_,name)||withheld(permission))return false;
     drain();
     JsonObject params;
     params.SetNamedValue(L"name",JsonValue::CreateStringValue(winrt::hstring(name)));
     params.SetNamedValue(L"data",data);
-    return send(pluginNotification(L"event",params));
+    return send(pluginNotification(L"event",params),permission);
 }
 bool PluginProcess::sendAction(std::wstring_view buttonId) {
     drain();
@@ -564,7 +581,7 @@ bool PluginProcess::sendSearch(std::wstring_view query,uint64_t generation) {
     nextSearchId_=nextSearchId_==INT_MAX?searchIdBase:nextSearchId_+1;
     searchAnswer_.reset();
     searchDeadline_=GetTickCount64()+limits_.requestMs;
-    if(!send(pluginRequest(nextSearchId_,L"search",params)))return false;
+    if(!send(pluginRequest(nextSearchId_,L"search",params),L"launcher:query"))return false;
     searchId_=nextSearchId_;
     return true;
 }

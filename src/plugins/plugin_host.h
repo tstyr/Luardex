@@ -88,8 +88,9 @@ public:
 
     bool start();  // Launches and agrees on the API version. Once per object, whatever the outcome.
     std::optional<std::vector<PluginItem>> render(std::wstring_view target); // "topbar" or "widget"
-    // Permissions the user has stopped. What they cover is not sent from here on, whatever the manifest declares.
-    void withhold(std::vector<std::wstring> permissions) { withheld_=std::move(permissions); }
+    // Permissions the user has stopped. What they cover is not sent from here on, whatever the manifest declares. What
+    // still waits for a plugin that is slow to read is dropped; only what its pipe has taken cannot be taken back.
+    void withhold(std::vector<std::wstring> permissions);
     // Refused without the matching permission: "theme.changed" needs "events:theme".
     bool sendEvent(std::wstring_view name,const winrt::Windows::Data::Json::JsonObject& data);
     bool sendAction(std::wstring_view buttonId);
@@ -144,7 +145,7 @@ private:
     bool sendInput(const wchar_t* target,std::wstring_view name,const PluginPanelInput& input);
     std::optional<winrt::Windows::Data::Json::JsonObject> request(std::wstring_view method,
         const winrt::Windows::Data::Json::JsonObject& params,DWORD timeout,bool* refused=nullptr);
-    bool send(std::string line);
+    bool send(std::string line,std::wstring permission={}); // permission: what the line is told by, if by any.
     void handle(const PluginMessage& message,ULONGLONG received);
     void drain();
     void fail(std::wstring reason,PluginError code=PluginError::launch); // Records the first reason and ends the plugin's processes.
@@ -176,7 +177,8 @@ private:
     std::condition_variable received_,queued_;
     struct Incoming {std::string line;ULONGLONG received;};
     std::deque<Incoming> incoming_;
-    std::deque<std::string> outgoing_;
+    struct Outgoing {std::string line;std::wstring permission;};
+    std::deque<Outgoing> outgoing_;
     bool readerDone_{},stopping_{};
     std::wstring error_,phase_{L"initialize"},errorPhase_;
     PluginError code_{};

@@ -37,8 +37,9 @@ Linux と Windows では `wchar_t` の幅が違います。UTF-16 の境界、�
 ## SDK の JSON を検査する
 
 [Plugin SDK schemas](../../.github/workflows/sdk-schema.yml) は、公開する Draft 2020-12 スキーマと、
-サンプル・雛形の manifest と台本を Ubuntu で検査します。SDK 内の参照は同梱のファイルから
-解決します。リポジトリのルートで、Linux の Python 3.12 を使って再現できます。
+サンプル・雛形の manifest と台本を Ubuntu で検査します。[manifest の例](../plugins/fixtures/manifest-cases.json)
+は、Windows の CTest `plugin-authoring` が本体のパーサーでも読み、両方の判定を照合します。
+manifest の規則を変えるときは、この例にも加えてください。SDK 内の参照は同梱のファイルから解決します。リポジトリのルートで、Linux の Python 3.12 を使って再現できます。
 
     python3.12 -m venv work/sdk-schema-venv
     work/sdk-schema-venv/bin/python -m pip install --only-binary=:all: --require-hashes -r tests/portable/sdk-schema-requirements.txt

@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "luardex_version.h"
 #include "plugins/plugin_values.h"
 #include <span>
 #include <stop_token>
@@ -94,7 +95,7 @@ struct PluginHostInfo {
     std::vector<std::wstring> features;
 };
 // This build of Luardex. A feature is listed only once the application really provides it.
-inline PluginHostInfo luardexPluginHost() { return {L"0.1.0.8",{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events",
+inline PluginHostInfo luardexPluginHost() { return {LUARDEX_VERSION_NUMBERS_WIDE,{L"topbar",L"theme",L"settings",L"panel",L"native-ui",L"widget",L"search",L"media-events",L"window-events",L"quick-actions",L"power-events",L"display-events",L"network-events",L"app-events",
     L"view-image",L"view-field",L"view-grid",L"view-chart",L"widget-size",L"events-weather",L"data-folder",
     L"view-slider-value",L"view-row-height",L"widget-style"}}; }
 // Empty when the host meets what the manifest asks for; otherwise why not, in words for the user.
