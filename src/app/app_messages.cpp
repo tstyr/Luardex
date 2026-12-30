@@ -849,8 +849,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(tool&&toolType!=Tool::settings&&searchVisible()&&windowText(find)==latestSearch)fillResults();
         return 0;
     case wallpaperFound:{
-        const std::unique_ptr<std::wstring> path(reinterpret_cast<std::wstring*>(l));
-        if(hwnd==bar&&!exiting&&path)wallpaperChanged(std::move(*path));
+        if(hwnd==bar&&!exiting&&wallPane.updates){
+            if(auto path=wallPane.updates->take())wallpaperChanged(std::move(*path));
+        }
         return 0;
     }
     case pluginsReady:if(hwnd==bar&&!exiting)pluginsChanged();return 0;
