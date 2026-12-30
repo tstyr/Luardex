@@ -28,10 +28,8 @@ if (!$cmake) {
 }
 
 $folder = if ($Sanitize) { "work/asan" } else { "work/ninja" }
-$configure = '"{0}" --preset win-x64 -B {1}' -f $cmake, $folder
-if ($Sanitize) {
-    $configure += ' -DLUARDEX_SANITIZE=ON'
-}
+$preset = if ($Sanitize) { "win-x64-asan" } else { "win-x64" }
+$configure = '"{0}" --preset {1}' -f $cmake, $preset
 if ($Fresh) {
     $configure += ' --fresh'
 }

@@ -184,7 +184,7 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
-          & $ctest --test-dir work/ninja -C Debug --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
+          & $ctest --preset win-x64-debug --parallel $env:NUMBER_OF_PROCESSORS
 
   # The tests again with AddressSanitizer: a read after free or out of bounds fails the test that ran into it.
   # Its programs are never packaged.
@@ -219,4 +219,4 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ctest = Join-Path $env:RUNNER_TEMP 'desktop-extension-tools/Scripts/ctest.exe'
-          & $ctest --test-dir work/asan -C Release --output-on-failure --parallel $env:NUMBER_OF_PROCESSORS
+          & $ctest --preset win-x64-asan --parallel $env:NUMBER_OF_PROCESSORS
