@@ -551,7 +551,9 @@ void App::requestNoticeIcons(const std::vector<Notice>& notices) {
                     std::lock_guard guard(state->lock);
                     if(!state->owner||!state->ready.contains(source))break; // The panel was closed.
                 }
-                auto image=std::make_shared<DockImages::Image>(images.load(L"shell:AppsFolder\\"+source,side));
+                std::shared_ptr<DockImages::Image> image;
+                try{image=std::make_shared<DockImages::Image>(images.load(L"shell:AppsFolder\\"+source,side));}
+                catch(...){log(L"Notice icon could not be read");continue;} // The bell stays.
                 std::lock_guard guard(state->lock);
                 const auto at=state->ready.find(source);
                 if(!state->owner||at==state->ready.end())break;

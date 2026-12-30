@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
+#include <new>
 #include <shlwapi.h>
 #include <wrl/implements.h>
 
@@ -214,15 +215,21 @@ class Worker {
 public:
     explicit Worker(std::shared_ptr<State> state):state_(std::move(state)){}
     void run() {
-        const HRESULT opened=start();
-        if(FAILED(opened)){
-            log(L"Audio mixer unavailable "+errorHex(opened));
+        // Nobody above catches: an exception that left the thread would end the program.
+        HRESULT result=E_FAIL;
+        try{
+            result=start();
+            if(SUCCEEDED(result))while(!state_->stop){
+                step();
+                if(WaitForSingleObject(state_->wake.event,INFINITE)==WAIT_FAILED)break;
+            }
+        }catch(const std::bad_alloc&){result=E_OUTOFMEMORY;}
+        catch(...){result=E_FAIL;}
+        if(FAILED(result)){
+            log(L"Audio mixer unavailable "+errorHex(result));
             AudioSnapshot failed;
-            failed.ready=true;failed.status=opened;
+            failed.ready=true;failed.status=result;
             publish(std::move(failed));
-        }else while(!state_->stop){
-            step();
-            if(WaitForSingleObject(state_->wake.event,INFINITE)==WAIT_FAILED)break;
         }
         for(auto& output:outputs_)output->end();
         outputs_.clear();
@@ -495,7 +502,12 @@ private:
             auto& app=group.app;
             if(app.icon||app.target.empty())continue;
             auto found=icons_.find(app.target);
-            if(found==icons_.end())found=icons_.emplace(app.target,state_->sources.icon(app.target)).first;
+            if(found==icons_.end()){
+                std::shared_ptr<const void> icon; // Without one the row keeps the general picture.
+                try{icon=state_->sources.icon(app.target);}
+                catch(...){log(L"Audio mixer icon could not be read");}
+                found=icons_.emplace(app.target,std::move(icon)).first;
+            }
             if(!found->second){app.target.clear();continue;}
             app.icon=found->second;
             state_->valuesChanged=true;
