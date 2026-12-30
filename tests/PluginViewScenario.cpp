@@ -877,10 +877,11 @@ void checkWidgetNotice() {
         // At the restart limit, what to do goes before the reason, and is told in fewer words where there is
         // less room.
         const bool over = stop.limited && !stop.byUser && !stop.recovering && stop.hold == PluginHold::none;
+        const bool approval = stop.hold == PluginHold::approval;
         const std::wstring advice = L"もう自動では再開しません。設定で再起動できます。";
-        const std::vector<std::wstring> bodies = over
-            ? std::vector<std::wstring>{advice + L"\n" + whole, advice, L"設定で再起動できます", L"設定で再起動"}
-            : std::vector<std::wstring>{whole};
+        std::vector<std::wstring> bodies{whole};
+        if (over) bodies = {advice + L"\n" + whole, advice, L"設定で再起動できます", L"設定で再起動"};
+        if (approval) bodies = {whole, L"設定でオフ→オン", L"オフ→オン"};
         const auto known = [&](const std::wstring& body) {
             return std::find(bodies.begin(), bodies.end(), body) != bodies.end() || (!over && body == brief);
         };
@@ -921,6 +922,10 @@ void checkWidgetNotice() {
                     notice.body.find(L"再起動") != std::wstring::npos, "that it can be started again");
                 check(!over || said == widgetShortReason(stop.code, stop.hold, stop.byUser, stop.limited),
                     "that the limit was reached");
+                check(!approval || said == brief, "that reapproval is needed");
+                check(!approval || high(bodies.back()) > height ||
+                    (notice.body.find(L"オフ") != std::wstring::npos && notice.body.find(L"オン") != std::wstring::npos),
+                    "how to approve the plugin again when an instruction fits");
                 if (w == 120 && h == 48 && !stop.recovering) smallest.insert(notice.title);
             }
     }

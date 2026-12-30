@@ -67,18 +67,21 @@ inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool
     return widgetStopped;
 }
 // What a widget says instead of its view while its plugin is not running: the state, the few words and then what
-// goes under them, on lines of their own. That is the whole reason. At the restart limit it is what the user can
-// do, with the reason and in fewer words, the longest first and a form feed between them.
+// goes under them, on lines of their own. The restart limit and reapproval also give shorter instructions,
+// the longest first and a form feed between them.
 inline std::wstring widgetStopMessage(bool recovering,PluginError code,PluginHold hold,bool byUser,bool limited,
     std::wstring_view reason) {
     const bool over=limited&&!recovering&&!byUser&&hold==PluginHold::none;
+    const bool approval=!recovering&&!byUser&&hold==PluginHold::approval;
+    const auto brief=widgetShortReason(code,hold,byUser,limited);
     std::wstring message(recovering?widgetRecovering:over?widgetLimited:
-        code==PluginError::manifest?widgetAct:widgetStopped);
+        approval?brief:code==PluginError::manifest?widgetAct:widgetStopped);
     message+=L'\n';
-    message+=widgetShortReason(code,hold,byUser,limited);
+    message+=brief;
     message+=L'\n';
     auto whole=describePluginReason(reason); // Can hold words of the plugin.
     std::ranges::replace(whole,L'\f',L' ');
+    if(approval)return message+whole+L"\f設定でオフ→オン\fオフ→オン";
     if(!over)return message+whole;
     const std::wstring advice=L"もう自動では再開しません。設定で再起動できます。";
     return message+advice+L'\n'+whole+L'\f'+advice+L"\f設定で再起動できます\f設定で再起動";
