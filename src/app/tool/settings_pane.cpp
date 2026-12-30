@@ -1,6 +1,7 @@
 #include "app/app.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
+#include "app/tool/plugin_list_cache.h"
 #include "app/tool/settings_choices.h"
 #include "luardex_version.h"
 
@@ -640,7 +641,8 @@ struct App::SettingsPageBuilder {
         add(Kind::field,{field,action(L"検索",galleryQueryApply)});
         const auto category=view.category.empty()?std::wstring(L"すべて"):pluginCategoryLabel(view.category);
         choice(L"分類",category,galleryCategoryChoice);
-        const auto shown=pluginGalleryPage(*published,view.query,view.category,view.page,app.installedPlugins());
+        const auto shown=pluginGalleryPage(*published,view.query,view.category,view.page,
+            app.installedPlugins(*shownPluginList()));
         view.page=shown.page;
         const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
         bool newerApp=false; // One of the rows needs a newer Luardex.
@@ -716,8 +718,9 @@ struct App::SettingsPageBuilder {
             return nullptr;
         };
         const bool free=!app.gallery.fetch.busy()&&!app.gallery.fetch.getting();
-        const auto folder=pluginFolder();
-        const auto found=folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
+        // Kept while the page is made again (plugin_list_cache.h), and held here while the rows point into it.
+        const auto read=shownPluginList();
+        const auto& found=*read;
         const auto listed=app.installedPlugins(found);
         const auto running=app.plugins?app.plugins->status():std::vector<PluginStatus>{};
         const auto installed=[&](const std::wstring& id){
@@ -873,6 +876,9 @@ void App::buildSettings() {
         leaveGallery();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();
+    // The plugins folder is read again when the page is opened or its files may have changed; what was read is
+    // dropped when another page is shown.
+    if(page!=pluginsPage||page!=settingsBuiltPage||pluginPageStale)forgetPluginList();
     pluginPageStale=false;
     settingsBuiltPage=page;
     settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
@@ -944,6 +950,7 @@ void App::rebuildPluginPage() {
     }
     settingsBody.motion={};
     settingsRows.clear();pluginFilterEdit=nullptr;
+    if(pluginPageStale)forgetPluginList(); // As in buildSettings().
     pluginPageStale=false;
     SettingsPageBuilder builder{*this};
     builder.kept=box;
