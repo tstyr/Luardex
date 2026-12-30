@@ -160,6 +160,8 @@ inline std::wstring_view uiEnglish(std::wstring_view text) {
         {L"それぞれ別のウィジェットです。同じ位置を選んだものは、上からこの順に並びます。",L"Each is a widget of its own. Those in the same position are stacked in this order."},
         {L"スタイル",L"Style"}, {L"透過",L"Clear"}, {L"標準",L"Standard"}, {L"小",L"Small"}, {L"中",L"Medium"}, {L"大",L"Large"},
         {L"見た目",L"Appearance"}, {L"ウィジェットの編集",L"Edit widget"}, {L"詳細",L"Details"}, {L"編集・追加",L"Edit / Add"},
+        {L"重ね置き",L"Stack"}, {L"いちばん近いウィジェットに重ねる",L"Stack on the nearest widget"}, {L"重ねたウィジェット",L"Stacked widgets"},
+        {L"前へ",L"Previous"}, {L"次へ",L"Next"}, {L"スタック解除",L"Unstack"},
         {L"複製",L"Duplicate"}, {L"標準のウィジェット",L"Built-in widgets"},
         {L"ウィジェットはまだありません",L"No widgets yet"},
         {L"追加できるウィジェットはありません。プラグインは設定で追加できます。",L"There are no widgets to add. Plugins are added in the settings."},

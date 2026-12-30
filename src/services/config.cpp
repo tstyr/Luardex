@@ -41,6 +41,22 @@ int numberOr(const JsonObject& json, const wchar_t* key, int otherwise, int low,
     if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::Number) return otherwise;
     return static_cast<int>(std::clamp(json.GetNamedNumber(key), static_cast<double>(low), static_cast<double>(high)));
 }
+// The stack a widget is in. Only what is not the default is written, so that the entries of the others stay as they were.
+// Which of a stack is in front is told when they are shown: it may be one that cannot be then.
+template<class Placement>
+void readStack(const JsonObject& entry, Placement& placed) {
+    placed.stackId = shortText(entry, L"stackId", 32);
+    if (placed.stackId.empty()) return;
+    placed.stackOrder = numberOr(entry, L"stackOrder", 0, 0, widgetStackOrderMost);
+    placed.stackActive = !holds(entry, L"stackActive", JsonValueType::Boolean) || entry.GetNamedBoolean(L"stackActive");
+}
+template<class Placement>
+void writeStack(JsonObject& entry, const Placement& placed) {
+    if (placed.stackId.empty()) return;
+    entry.SetNamedValue(L"stackId", JsonValue::CreateStringValue(placed.stackId));
+    if (placed.stackOrder) entry.SetNamedValue(L"stackOrder", JsonValue::CreateNumberValue(placed.stackOrder));
+    if (!placed.stackActive) entry.SetNamedValue(L"stackActive", JsonValue::CreateBooleanValue(false));
+}
 // An entry that cannot be used is left out rather than making the whole file unreadable.
 std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& whole) {
     std::vector<PluginWidgetPlacement> result;
@@ -68,6 +84,7 @@ std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& 
             if (settings.size() <= 4096) placed.settings = settings;
         }
         placed.style = shortText(entry, L"style", 32);
+        readStack(entry, placed);
         result.push_back(std::move(placed));
     }
     return result;
@@ -86,6 +103,7 @@ JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
         number(L"x", placed.x); number(L"y", placed.y); number(L"width", placed.width); number(L"height", placed.height);
         entry.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(placed.visible));
         if (!placed.style.empty()) text(L"style", placed.style);
+        writeStack(entry, placed);
         JsonObject settings;
         if (!placed.settings.empty() && JsonObject::TryParse(placed.settings, settings))
             entry.SetNamedValue(L"settings", settings);
@@ -122,6 +140,7 @@ std::vector<WidgetPlacement> readWidgets(const JsonObject& json, bool& whole) {
         placed.monitor = shortText(entry, L"monitor", 512);
         placed.x = numberOr(entry, L"x", 0, -32000, 32000);
         placed.y = numberOr(entry, L"y", 0, -32000, 32000);
+        readStack(entry, placed);
         result.push_back(std::move(placed));
     }
     return result;
@@ -139,6 +158,7 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
         flag(L"shown", placed.shown); text(L"style", placed.style); text(L"size", placed.size); number(L"opacity", placed.opacity);
         flag(L"automatic", placed.automatic); number(L"corner", placed.corner);
         text(L"monitor", placed.monitor); number(L"x", placed.x); number(L"y", placed.y);
+        writeStack(entry, placed);
         result.Append(entry);
     }
     return result;

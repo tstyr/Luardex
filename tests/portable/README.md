@@ -30,7 +30,8 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
 - `github-store` はリポジトリの入力、Releases API の応答、`.sha256`、署名のない一覧、接続先の規則を検査します。
   公開する [catalog.json](../../registry/catalog.json) がサンプルの `plugin.json` と合うことも確かめます。
 - `widget-arrange` は Windows と共通の配置・吸着・履歴・複数画面のシナリオを実行します。
-  このターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
+- `widget-stacks` は、重ねたウィジェットの順、切り替え、出入り、ホイールと点の計算を検査します。
+  この 2 つのターゲットだけ [Win32 の矩形と倍率計算の代替](geometry/core/common.h) を使います。
   実際の DPI 通知と Explorer のデスクトップ上の操作は Windows で確認します。
 - `theme-pack-ambient` はテーマパックの読み書き、個人の設定が入らないこと、範囲と拒否、適用と元に戻す、
   アルバムアートの色の抽出、コントラスト、色の移り変わりが止まることを検査します。アプリと同じ `Config` を使い、

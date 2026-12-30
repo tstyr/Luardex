@@ -8,7 +8,10 @@
 
 namespace dx {
 using ViewEvent=PluginPanelInput;     // What the user did with a part.
-struct ViewPartState { bool hover{},pressed{},focused{}; };
+struct ViewPartState {
+    bool hover{},pressed{},focused{};
+    int corner{}; // Of a card, in DIP, where the parts lie in a rounded surface; 0 for the usual one.
+};
 
 struct PluginViewPane {
     HWND window{};

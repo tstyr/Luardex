@@ -72,6 +72,7 @@ inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the po
 inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
+inline constexpr UINT stackStepLater=WM_APP+60; // To a widget in a stack: the one lParam places further on comes to the front.
 inline constexpr UINT fieldComposed=WM_APP+56; // To a field: the input method has ended its composition.
 inline constexpr UINT fieldPause=250; // Milliseconds without typing after which a plugin is given the text of a live field.
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.

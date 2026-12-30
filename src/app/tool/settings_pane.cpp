@@ -1886,7 +1886,7 @@ void App::paintPluginSample(HDC dc,const RECT& client) {
     const int pad=p(widgetPadding);
     RECT face=client;
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
-    ui::card(dc,face,p(ui::widgetRadius),c.base,c.line);
+    ui::widgetSurface(dc,face,p(ui::widgetRadius),c.base,ui::widgetShade(c.base,lightTheme()),c.line,RGB(255,255,255),highContrast());
     const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),
         sampleMetrics(viewMetrics()));
     RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad},note=inner;

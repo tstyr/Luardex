@@ -142,9 +142,9 @@ void App::pluginsChanged() {
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
         [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error&&a.hold==b.hold;});
     // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
-    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
-        return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);
-    });
+    const auto declares=[&](const auto& widget){return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);};
+    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),declares)||
+        std::any_of(deskBehind.begin(),deskBehind.end(),declares);
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
@@ -424,7 +424,11 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         return true;
     }
     if(show>=0){
-        if(placed!=cfg.pluginWidgets.end()){ placed->visible=!placed->visible; change.changed=true; }
+        if(placed!=cfg.pluginWidgets.end()){
+            placed->visible=!placed->visible;
+            if(!placed->visible)clearStack(*placed); // Shown again behind another one, it would seem to be missing.
+            change.changed=true;
+        }
     }else if(placed!=cfg.pluginWidgets.end()){
         cfg.pluginWidgets.erase(placed);
         change.changed=true;
