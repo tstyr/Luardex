@@ -15,7 +15,7 @@ void App::syncPlugins() {
         const HWND owner=bar;
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
-        plugins->setTheme({lightTheme(),contrast,palette().accent});
+        plugins->setTheme({lightTheme(),contrast,settledAccent()});
         sendPluginMedia();
         sendPluginPower();
         sendPluginDisplay();

@@ -271,6 +271,8 @@ struct App::SettingsPageBuilder {
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
         choice(L"アクセント",accentChoices[app.cfg.tint],appearanceAccentChoice);
         toggle(L"壁紙からアクセントを取得",58,app.cfg.wallAccent);
+        toggle(L"アルバムアートの色共鳴",ambientMediaSetting,app.cfg.ambientMedia,
+            L"再生中は、アクセントをアルバムアートの色に合わせます。ハイコントラストでは使いません。");
         group(L"文字と大きさ");
         const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
         choice(L"表示フォント",face,appearanceFontChoice);
@@ -283,6 +285,14 @@ struct App::SettingsPageBuilder {
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
         toggle(L"リモート接続でも動かす",remoteMotionSetting,app.cfg.remoteMotion,
             L"リモート デスクトップでは、Windows が動きを止めます。接続が遅いと、動きが途切れることがあります。");
+        group(L"テーマパック");
+        std::vector<HWND> pack{label(L"この外観をファイルで共有"),action(L"書き出し",themeExportSetting),
+            action(L"読み込み",themeImportSetting)};
+        // Only while there is something to take back, so the row says by itself whether a pack is in use.
+        if(app.themeUndo)pack.push_back(action(L"元に戻す",themeUndoSetting));
+        add(Kind::named,std::move(pack));
+        footnote(L"色、フォント、形、トップバーの並びを .luardex-theme ファイルにします。壁紙、ピン留め、地域などの個人の設定は入りません。"
+            L"読み込む前に、変更する内容を確認できます。");
     }
 
     void bar() {

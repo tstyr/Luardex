@@ -17,6 +17,7 @@ JsonArray strings(const std::vector<std::wstring>& input) {
     return result;
 }
 constexpr double settingsSchema = 1; // The schemaVersion this version writes. 0 is a file from before there was one.
+static_assert(lookLimits::faceMost == LF_FACESIZE - 1, "a face name fits a LOGFONT");
 bool holds(const JsonObject& json, const wchar_t* key, JsonValueType type) {
     return json.HasKey(key) && json.GetNamedValue(key).ValueType() == type;
 }
@@ -252,6 +253,7 @@ Config interpret(const JsonObject& json) {
     }
     flag(L"englishInterface", c.englishInterface);
     flag(L"wallAccent", c.wallAccent);
+    flag(L"ambientMedia", c.ambientMedia);
     flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
@@ -268,7 +270,7 @@ Config interpret(const JsonObject& json) {
     int sharedCorner{widgetCornerRight};
     flag(L"widgetTransparent", sharedClear);
     number(L"widgetCorner", sharedCorner, 0, 3);
-    number(L"widgetOpacity", c.widgetOpacity, 35, 100);
+    number(L"widgetOpacity", c.widgetOpacity, lookLimits::widgetOpacityLeast, 100);
     // A version that knows no list saves none, so these keys are then what the user last chose.
     auto listed = std::vector<WidgetPlacement>{};
     if (usable(L"widgets", JsonValueType::Array)) {
@@ -296,13 +298,13 @@ Config interpret(const JsonObject& json) {
     flag(L"autoScene", c.autoScene);
     for(size_t i=0;i<c.layoutApps.size();++i)
         c.layoutApps[i]=shortText(json,(L"layoutApp"+std::to_wstring(i)).c_str(),260);
-    number(L"uiScale", c.uiScale, 80, 130);
-    number(L"corner", c.corner, 16, 32);
-    number(L"spacing", c.spacing, 6, 16);
-    number(L"tint", c.tint, 0, 3);
-    number(L"surfaceOpacity", c.surfaceOpacity, 75, 100);
+    number(L"uiScale", c.uiScale, lookLimits::scaleLeast, lookLimits::scaleMost);
+    number(L"corner", c.corner, lookLimits::cornerLeast, lookLimits::cornerMost);
+    number(L"spacing", c.spacing, lookLimits::spacingLeast, lookLimits::spacingMost);
+    number(L"tint", c.tint, 0, lookLimits::tintMost);
+    number(L"surfaceOpacity", c.surfaceOpacity, lookLimits::opacityLeast, 100);
     text(L"face", c.face);
-    c.face.resize(std::min<size_t>(c.face.size(), LF_FACESIZE - 1));
+    c.face.resize(std::min(c.face.size(), lookLimits::faceMost));
     flag(L"showMetrics", c.showMetrics);
     flag(L"showMedia", c.showMedia);
     flag(L"showNotifications", c.showNotifications);
@@ -379,6 +381,7 @@ std::string serialize(const Config& c) {
     json.SetNamedValue(L"schemaVersion", JsonValue::CreateNumberValue(settingsSchema));
     flag(L"notificationAccess", c.notificationAccess);flag(L"persistNotices", c.persistNotices);
     flag(L"glass", c.glass); flag(L"light", c.light);flag(L"wallAccent",c.wallAccent); flag(L"dockAlways", c.dockAlways);
+    flag(L"ambientMedia", c.ambientMedia);
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
     flag(L"systemTheme", c.systemTheme);
