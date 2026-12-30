@@ -101,7 +101,7 @@ inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleV
 // The gallery of the plugin page: the two views, what searches and narrows its list, and its buttons; galleryOpen
 // and galleryGet take pluginGalleryPageSize rows each, pluginUpdate and pluginSizeText pluginListLimit rows.
 inline constexpr int pluginViewInstalled=1260, pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
-    galleryQueryApply=1264, galleryCategoryChoice=1265, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
+    galleryQueryApply=1264, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
     galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryProgress=1272, galleryProgressHint=1273, galleryStatusHint=1274, pluginChangingNote=1275, galleryOpen=1280,
     galleryGet=1300,
     pluginUpdate=1320, pluginSizeText=1360;
@@ -112,6 +112,12 @@ inline constexpr int pluginFailureText=1140;
 // The line under each switch, which follows the plugin while the page waits to be made again; pluginListLimit rows.
 inline constexpr int pluginStateText=1400;
 static_assert(pluginSizeText+pluginListLimit<=pluginStateText);
+// The store on the plugin page: the third view, for a repository that the user names, its box and its button; what
+// is opened in the browser; the categories; and one button for each package of the release (storeAssetLimit).
+inline constexpr int pluginViewDirect=1440, githubField=1441, githubCheck=1442, galleryHomepage=1443, gallerySource=1444,
+    githubReleasePage=1445, galleryPill=1450, githubGet=1460;
+static_assert(pluginStateText+pluginListLimit<=pluginViewDirect&&githubReleasePage<galleryPill&&galleryPill+9<=githubGet&&
+    githubGet+20<=1500);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
@@ -120,6 +126,9 @@ inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImpo
 inline constexpr int autoSceneSetting=281, autoTopologySetting=282;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
+// On the appearance page: the accent follows the album art, and a look as a file to hand on, to take in, and to
+// take back.
+inline constexpr int ambientMediaSetting=294, themeExportSetting=295, themeImportSetting=296, themeUndoSetting=297;
 // On the widgets page, for each built-in widget in the order of BuiltInWidget: its corner (four), its opacity, its
 // size and its look (four each, in the order of WidgetSize and WidgetLook).
 inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=3;

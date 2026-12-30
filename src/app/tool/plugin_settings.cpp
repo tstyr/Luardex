@@ -15,7 +15,7 @@ void App::syncPlugins() {
         const HWND owner=bar;
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
-        plugins->setTheme({lightTheme(),contrast,palette().accent});
+        plugins->setTheme({lightTheme(),contrast,settledAccent()});
         sendPluginMedia();
         sendPluginPower();
         sendPluginDisplay();
@@ -155,7 +155,7 @@ void App::pluginsChanged() {
     quickActionsChanged();
     // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
     // come by themselves: not under words that are typed or composed in its filter.
-    if(states&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
+    if(states&&gallery.installedShown()&&tool&&toolType==Tool::settings&&page==pluginsPage){
         // The lines of the rows at once: the page can have to wait. Not before the window is seen, which would
         // end the measuring that the page has just asked for.
         if(IsWindowVisible(tool)&&!toolClosing)updatePluginUsage();
@@ -168,7 +168,7 @@ void App::pluginsChanged() {
 
 void App::updatePluginUsage() {
     const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing&&
-        !gallery.shown;
+        gallery.installedShown();
     if(!shown||!plugins||!settingsBody.window){
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);

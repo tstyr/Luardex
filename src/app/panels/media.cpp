@@ -1,8 +1,48 @@
 #include "app/app.h"
 
 namespace dx {
+namespace {
+static_assert(ui::ambientTransitionMs==ui::motion::stage,"the accent changes as other things on the whole screen do");
+
+ui::Rgb rgbOf(COLORREF color) { return {GetRValue(color),GetGValue(color),GetBValue(color)}; }
+COLORREF colorOf(ui::Rgb color) { return RGB(color.r,color.g,color.b); }
+// The surface of a theme from which its accent stands out least: readable there, it is readable on all of them.
+ui::Rgb ambientGround(bool light) { return rgbOf((light?ui::day:ui::night).hover); }
+// The colour of the art as the accent of a theme: a part of the way to the colour of the text, as the accents of
+// the settings are pale in the dark theme and deep in the light one, and then 4.5:1 from the surfaces at the least.
+// A filled surface in it, which needs 3:1, has that with it. What is written on such a surface is in the base or
+// the card of the theme, which lie further from the accent than this surface does, and so has no less.
+ui::Rgb ambientFit(ui::Rgb art,bool light) {
+    return ui::ensureAmbientContrast(ui::mixRgb(art,rgbOf((light?ui::day:ui::night).text),.3),ambientGround(light),4.5);
+}
+// Read from the art drawn small, so that a large cover is not unpacked in full a second time.
+std::optional<ui::Rgb> artworkAccent(Gdiplus::Bitmap& art) {
+    constexpr int side=static_cast<int>(ui::ambientSampleSide);
+    Gdiplus::Bitmap sample(side,side,PixelFormat32bppARGB);
+    if(sample.GetLastStatus()!=Gdiplus::Ok)return std::nullopt;
+    {
+        Gdiplus::Graphics graphics(&sample);
+        graphics.SetInterpolationMode(Gdiplus::InterpolationModeBilinear);
+        graphics.SetCompositingMode(Gdiplus::CompositingModeSourceCopy);
+        if(graphics.DrawImage(&art,Gdiplus::Rect(0,0,side,side),0,0,static_cast<INT>(art.GetWidth()),
+            static_cast<INT>(art.GetHeight()),Gdiplus::UnitPixel)!=Gdiplus::Ok)return std::nullopt;
+    }
+    Gdiplus::BitmapData data{};
+    Gdiplus::Rect all(0,0,side,side);
+    if(sample.LockBits(&all,Gdiplus::ImageLockModeRead,PixelFormat32bppARGB,&data)!=Gdiplus::Ok)return std::nullopt;
+    // The rows of a bitmap that is kept bottom-up go backwards from Scan0. Their order does not matter here.
+    const auto stride=static_cast<std::ptrdiff_t>(data.Stride);
+    const auto* first=static_cast<const std::uint8_t*>(data.Scan0);
+    if(stride<0)first+=stride*(static_cast<std::ptrdiff_t>(data.Height)-1);
+    const auto accent=ui::extractAmbientAccent(first,data.Width,data.Height,static_cast<size_t>(stride<0?-stride:stride));
+    sample.UnlockBits(&data);
+    return accent;
+}
+}
+
 void App::loadArtwork() {
     albumTint=CLR_INVALID;
+    albumAccent.reset();
     art.reset();
     artStream.Reset();
     if(snapshot.media.artwork.empty())return;
@@ -18,6 +58,7 @@ void App::loadArtwork() {
                 }
             }
             if(n)albumTint=RGB(r/n,g/n,b/n);
+            albumAccent=artworkAccent(*bitmap);
             art=std::move(bitmap);
         }
     }
@@ -189,5 +230,91 @@ void App::drawSpectrum(HDC dc,RECT bounds) {
         ui::card(dc,{column,middle-barHeight/2,column+p(2),middle+(barHeight+1)/2},p(1),
             spectrumLevels[i]?c.accent:c.quiet);
     }
+}
+} // namespace dx
+
+namespace dx {
+double App::ambientClock() const {
+    LARGE_INTEGER now{};
+    return motionFrequency&&QueryPerformanceCounter(&now)?1000.0*static_cast<double>(now.QuadPart)/static_cast<double>(motionFrequency):
+        static_cast<double>(ticks());
+}
+
+// Where the accent is to go as things are now. False while it is, and stays, the accent of the settings.
+bool App::aimAmbientAccent(bool animate) {
+    const bool follow=ambientWanted(),light=lightTheme();
+    if(!follow&&!ambientShown)return false;
+    const auto resting=rgbOf(restingAccent(light));
+    const double now=ambientClock();
+    if(!ambientShown)ambient.retarget(resting,now,false); // From the accent that is on screen.
+    ambientShown=true;
+    ambientFollows=follow;
+    // An accent of the settings may be less than 4.5:1 from the surfaces. The way to and from it keeps what it has;
+    // asking for more would make the colour jump where the change ends.
+    ambientFloor=std::min(4.5,ui::contrastRatio(resting,ambientGround(light)));
+    // An open launcher or settings window draws a great deal in the accent, the launcher into pictures that it keeps:
+    // there the colour changes once and not twenty times. Nor is there a change to watch behind a full-screen window.
+    ambient.retarget(follow?ambientFit(*albumAccent,light):resting,now,animate&&animationsEnabled()&&!tool&&!full);
+    showAmbientAccent();
+    return true;
+}
+
+// The colour of this moment for both themes. The one in use changes over time; the other is where it would be.
+void App::showAmbientAccent() {
+    const bool light=lightTheme(),follow=ambientFollows&&albumAccent;
+    if(!ambient.active()&&!follow){
+        ambientShown=false;
+        ambientAccent={CLR_INVALID,CLR_INVALID};
+        return;
+    }
+    // Two readable colours can have one between them that is not, so every step is brought back.
+    const auto now=ui::ensureAmbientContrast(ambient.current(),ambientGround(light),ambient.active()?ambientFloor:4.5);
+    ambientAccent[light?1:0]=colorOf(now);
+    ambientAccent[light?0:1]=follow?colorOf(ambientFit(*albumAccent,!light)):CLR_INVALID;
+}
+
+void App::updateAmbientAccent(bool animate) {
+    const auto before=ambientAccent;
+    const bool moving=ambient.active();
+    if(!aimAmbientAccent(animate))return;
+    if(ambient.active()){
+        scheduleFrame();
+        if(frameArmed)return;
+        ambient.finish();
+        showAmbientAccent();
+    }
+    if(moving||before!=ambientAccent)ambientSettled();
+}
+
+void App::animateAmbient() {
+    if(!ambient.active())return;
+    if(animationsEnabled()&&!tool&&!full)ambient.advance(ambientClock());
+    else ambient.finish();
+    showAmbientAccent();
+    if(!ambient.active()){ambientSettled();return;}
+    // Only what is on screen and cheap to draw again follows every step; the rest takes the colour it ends on.
+    for(const HWND surface:{bar,dropdown,dock})
+        if(surface&&IsWindowVisible(surface))RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
+    if(waveShown()&&!waveMoving)dropdownSurface.refreshOverlay();
+}
+
+// Once for each change, and not for the colours on the way: plugins are told, and what was drawn ahead in the
+// accent until now is drawn again. No frame is asked for after this.
+void App::ambientSettled() {
+    if(!bar||exiting)return;
+    if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
+    gridPictures.clear();
+    updateWidgets();
+    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
+    for(const HWND surface:{bar,dropdown,dock,tool,preview})
+        if(surface&&IsWindowVisible(surface))RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
+    if(waveShown())dropdownSurface.refreshOverlay();
+}
+
+COLORREF App::settledAccent() const {
+    const bool light=lightTheme();
+    // A high-contrast scheme and the appearance editor have accents of their own.
+    if(contrast||!ambient.active()||appearanceEdit.palette[light?1:0])return palette().accent;
+    return ambientFollows&&albumAccent?colorOf(ambientFit(*albumAccent,light)):restingAccent(light);
 }
 } // namespace dx

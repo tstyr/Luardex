@@ -57,7 +57,7 @@ bool allowedRequestUrl(const std::wstring& url, const HttpOptions& options) {
 }
 HttpResult WinHttpTransport::get(const HttpRequest& input, const HttpSink& sink, HANDLE cancel) {
     HttpResult result;
-    Handle session{WinHttpOpen(L"Luardex-Updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    Handle session{WinHttpOpen(options_.agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0)};
     if (!session.value) return result;
     WinHttpSetTimeouts(session.value, options_.connectTimeout, options_.connectTimeout, options_.receiveTimeout,
@@ -89,6 +89,8 @@ HttpResult WinHttpTransport::get(const HttpRequest& input, const HttpSink& sink,
         std::wstring headers;
         if (!input.etag.empty() && input.etag.find_first_of(L"\r\n") == std::wstring::npos && hop == 0)
             headers = L"If-None-Match: " + input.etag + L"\r\n";
+        if (!input.accept.empty() && input.accept.find_first_of(L"\r\n") == std::wstring::npos)
+            headers += L"Accept: " + input.accept + L"\r\n";
         if (!WinHttpSendRequest(request.value, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
                 headers.empty() ? 0 : static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
             !WinHttpReceiveResponse(request.value, nullptr)) {

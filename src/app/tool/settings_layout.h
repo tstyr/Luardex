@@ -63,6 +63,10 @@ enum class SettingsColumns {
     buttons,    // Buttons at the trailing edge.
     named,      // A name and buttons.
     field,      // A text box that takes the width, and its buttons.
+    search,     // The same with the higher box of a search.
+    pills,      // Choices or marks from the leading edge, in as many lines as they need.
+    store,      // Something to get: its name, its tile, a caption, a mark, the text under them, and its buttons.
+    hero,       // The same, larger and on a surface of its own.
     stacked,    // A name over a control of the full width.
     gallery,    // Pictures, two or three in a line.
     cards,      // Large samples outside a card.
@@ -98,6 +102,8 @@ struct SettingsGrid {
     int listReach;                      // How far a list goes beyond the text of the rows: its plates have room there.
     int groupGap, titleGap, noteGap, cardGap, top, bottom;
     int gutter, galleryPad, galleryCard, galleryThree, cardsMin, cardsHeight;
+    int search, badge;                  // The height of the box of a search, and of a mark.
+    int tile, heroTile, heroPad;        // The tile of something to get, and the room inside the large one.
 };
 // scale turns DIPs into pixels.
 SettingsGrid settingsGrid(const std::function<int(int)>& scale);

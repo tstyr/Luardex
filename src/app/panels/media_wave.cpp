@@ -56,8 +56,10 @@ void App::animateWave(long long now) {
 
 void App::paintWave(const ui::OverlayPixels& target) const {
     const bool light=lightTheme();
-    const auto style=light?ui::WaveStyle{RGB(88,94,104),.25f,.075f,p(100)/100.f*1.75f}:
-        ui::WaveStyle{RGB(226,230,238),.29f,.07f,p(100)/100.f*1.75f};
+    // While the accent follows the album art, the line takes half of that colour, so the wave is of the music too.
+    const auto ink=[&](COLORREF plain){return ambientShown?ui::mix(plain,palette().accent,.5):plain;};
+    const auto style=light?ui::WaveStyle{ink(RGB(88,94,104)),.25f,.075f,p(100)/100.f*1.75f}:
+        ui::WaveStyle{ink(RGB(226,230,238)),.29f,.07f,p(100)/100.f*1.75f};
     const auto box=[&](int left,int top,int right,int bottom){return RECT{p(left),p(top),p(right),p(bottom)};};
     const std::array<ui::WaveCalm,3> calm{{
         {box(112,20,388,84),.45f,p(26)},                                      // Title and artist.

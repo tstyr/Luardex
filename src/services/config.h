@@ -26,9 +26,18 @@ inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
 inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
+// The ranges of the look, for a value that a file gives: settings.json and a theme pack alike.
+namespace lookLimits {
+inline constexpr int scaleLeast=80, scaleMost=130, cornerLeast=16, cornerMost=32, spacingLeast=6, spacingMost=16,
+    tintMost=3, opacityLeast=75, widgetOpacityLeast=35;
+inline constexpr size_t faceMost=31; // LF_FACESIZE without the end.
+}
+
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
     bool weatherBar{};
+    // While something plays, the accent follows the colour of its album art. Not with a high-contrast scheme.
+    bool ambientMedia{true};
     std::vector<WidgetPlacement> widgets{standardWidgets()}; // The built-in ones; at least one of each kind.
     WidgetPlacement& widget(BuiltInWidget kind) { return firstWidget(widgets,kind); }
     // Whether any of the kind is on, so that what it shows has to be kept up to date.
