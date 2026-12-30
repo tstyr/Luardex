@@ -2118,6 +2118,55 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
     require(media.GetNamedString(L"title").size() == 199 && media.GetNamedString(L"artist") == L"line  break",
         "events: long text is cut between characters, without control characters");
 }
+// What waits for a plugin that is not reading goes with the permission it needs. The rest arrives, in order.
+void checkQueuedStops(const fs::path& testPlugin, const fs::path& root) {
+    const auto folder = root / "queued";
+    fs::create_directories(folder);
+    fs::copy_file(testPlugin, folder / "plugin.exe", fs::copy_options::overwrite_existing);
+    write(folder / "mode.txt", "gated-event");
+    write(folder / "plugin.json", R"({"manifestVersion":1,"apiVersion":0,"id":"test.stop.queued","name":"Queued",
+        "version":"1.0.0","entry":"plugin.exe","contributes":["topbar","search"],
+        "permissions":["launcher:query","events:media","events:window"]})");
+    const auto loaded = loadPluginManifest(folder);
+    require(loaded.manifest.has_value(), "queued: manifest");
+    const PluginGate gate;
+    PluginProcess plugin(*loaded.manifest, quick());
+    require(plugin.start(), "queued: start");
+    const auto window = [&](const wchar_t* app) {
+        JsonObject data;
+        data.SetNamedValue(L"app", JsonValue::CreateStringValue(app));
+        return plugin.sendEvent(L"window.foreground", data);
+    };
+    const auto media = [&](const std::wstring& title) {
+        JsonObject data;
+        data.SetNamedValue(L"state", JsonValue::CreateStringValue(L"playing"));
+        data.SetNamedValue(L"title", JsonValue::CreateStringValue(title));
+        data.SetNamedValue(L"artist", JsonValue::CreateStringValue(L"x"));
+        return plugin.sendEvent(L"media.changed", data);
+    };
+    std::vector<std::wstring> lines;
+    const auto logged = [&](std::wstring_view line) {
+        for (auto& each : plugin.takeLog()) lines.push_back(std::move(each));
+        return std::find(lines.begin(), lines.end(), line) != lines.end();
+    };
+    require(window(L"first.exe") && gate.reached(6000), "queued: the plugin stops reading");
+    // Far more than the pipe holds, so that what follows waits here.
+    require(media(std::wstring(40000, L'm')) && window(L"secret.exe") && plugin.sendSearch(L"typed", 1) && media(L"after") &&
+        window(L"secret2.exe"), "queued: more is sent");
+    const auto sent = plugin.traffic().sent;
+    plugin.withhold({L"events:window", L"launcher:query"});
+    require(plugin.traffic().sent + 3 == sent, "queued: what is dropped does not count as sent");
+    gate.resume();
+    require(eventually([&] { return logged(L"media playing after / x"); }), "queued: the rest arrives");
+    require(logged(L"app first.exe") && !logged(L"app secret.exe") && !logged(L"asked"),
+        "queued: what was stopped before it was written does not");
+    plugin.withhold({});
+    require(plugin.sendSearch(L"again", 2) && eventually([&] { return plugin.takeSearch().has_value(); }),
+        "queued: a question that was dropped is not waited for");
+    require(window(L"later.exe") && eventually([&] { return logged(L"app later.exe"); }) && !logged(L"app secret2.exe"),
+        "queued: allowed again, only what is new arrives");
+}
+
 // What the user stopped is not sent: not when a plugin starts, not on a change, not after it is started again. The
 // approval and the declaration stay as they are.
 void checkStops(const fs::path& testPlugin, const fs::path& root) {
@@ -2932,6 +2981,7 @@ int wmain(int argc, wchar_t** argv) {
     checkState(argv[1], scratch / L"state");
     checkWeather();
     checkEvents(argv[1], scratch / L"events");
+    checkQueuedStops(argv[1], scratch / L"queued-stops");
     checkStops(argv[1], scratch / L"stops");
     checkQuickActions(argv[1], scratch / L"quick");
     checkNegotiation(argv[1], argv[7], argv[2], fs::path(argv[4]) / "../../src/resources/app.rc", argv[6],
