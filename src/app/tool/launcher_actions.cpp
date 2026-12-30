@@ -102,12 +102,10 @@ bool App::runPaletteRow(const AppItem& item) {
     }
     case PaletteCommandId::scene:
         closeTool();
-        cfg.layoutMode=choice;
-        changed(layoutFirstSetting);
+        chooseScene(static_cast<LayoutMode>(choice));
         break;
     case PaletteCommandId::privacy:
-        cfg.hideNoticeText=!cfg.hideNoticeText;
-        changed(noticeTextSetting);
+        togglePrivacyShield();
         refreshPluginSearch(); // The row tells what it is now.
         break;
     case PaletteCommandId::theme:{

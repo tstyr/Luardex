@@ -16,7 +16,8 @@ void App::readSearchProviders(const std::wstring& typed) {
     if(plugins){
         if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
         for(const auto& seen:pluginSeen){
-            if(seen.state!=PluginState::running)continue;
+            // Include on-demand standby search plugins so @provider hints show them and wake them on demand.
+            if(seen.state!=PluginState::running&&!(seen.state==PluginState::idle&&seen.hold==PluginHold::none))continue;
             const auto found=std::find_if(deskPlugins->begin(),deskPlugins->end(),
                 [&](const PluginManifestResult& entry){return entry.manifest&&entry.manifest->id==seen.id;});
             if(found==deskPlugins->end()||!found->manifest->offers(L"search")||!found->manifest->has(L"launcher:query"))continue;
@@ -38,15 +39,26 @@ PaletteRoute App::searchRoute(const std::wstring& typed) const {
 // a plugin, and nothing for a command or another provider. Text still being composed is not sent.
 void App::askSearchPlugins(const std::wstring& query) {
     if(!plugins||toolClosing||composingLauncherText(find))return;
-    // Lane 4A hook: plugins->setSearchTargets({searchRoute(latestSearch).plugin}) goes here, before an unchanged text returns.
-    if(query==pluginQuery)return;
+    const auto route=searchRoute(latestSearch);
+    std::vector<std::wstring> targets;
+    if(route.target==PaletteTarget::plugin&&!route.plugin.empty())targets.push_back(route.plugin);
+    const bool retargeted=targets!=pluginSearchTargets;
+    if(retargeted){
+        pluginSearchTargets=targets;
+        plugins->setSearchTargets(std::move(targets));
+    }
+    if(query==pluginQuery&&!retargeted)return;
     pluginQuery=query;
     pluginQueryGeneration=plugins->setSearch(query);
 }
 
 // The launcher no longer shows a search: plugins are told, and what they offered can no longer be chosen.
 void App::endPluginSearch() {
-    if(plugins&&!pluginQuery.empty())plugins->setSearch({});
+    if(plugins){
+        if(!pluginSearchTargets.empty())plugins->setSearchTargets({});
+        if(!pluginQuery.empty())plugins->setSearch({});
+    }
+    pluginSearchTargets.clear();
     pluginQuery.clear();
 }
 
@@ -63,7 +75,7 @@ std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
             // Where it would do nothing now, the row says why.
             switch(row.command->id){
             case PaletteCommandId::privacy:
-                told=cfg.hideNoticeText?L"通知の本文を表示します（今は隠しています）":L"通知の本文を隠します（今は表示しています）";
+                told=privacy.active()?L"プライバシーシールドをオフにします（今はオンです）":L"プライバシーシールドをオンにします（今はオフです）";
                 break;
             case PaletteCommandId::wallpaperPause:if(cfg.video.empty())told=L"動画の壁紙は再生していません";break;
             case PaletteCommandId::wallpaperResume:

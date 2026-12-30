@@ -1001,6 +1001,7 @@ private:
     bool searchWaiting() const;
     const wchar_t* searchStatus() const;
     std::wstring pluginQuery; // What plugins were last asked; empty while no search is shown.
+    std::vector<std::wstring> pluginSearchTargets; // Explicit @provider routing target passed to PluginManager.
     uint64_t pluginQueryGeneration{};
     void askSearchPlugins(const std::wstring& query);
     void endPluginSearch();

@@ -156,6 +156,7 @@ void App::updateLayoutProfile(HWND foreground) {
     const auto next=turn.to;
     activeLayout=next;
     const auto mode=layoutProfile(next);
+    if(plugins)plugins->setSceneSuspended(mode.suspendHeavyPlugins);
     ShowWindow(bar,full||mode.hideBar?SW_HIDE:SW_SHOWNOACTIVATE);
     if(mode.hideBar){hoverTray(nullptr);barSurface.hide();}
     if(mode.hideBar||(mode.quiet&&panel==Panel::fresh))setPanel(Panel::closed);
@@ -167,6 +168,11 @@ void App::updateLayoutProfile(HWND foreground) {
     syncDeskWidgets();
     updateSpectrumActivity();
     sceneChanged();
+    if(noticePane.window){
+        if(GetCapture())refreshNoticePanel=true;
+        else layoutNotices();
+        InvalidateRect(noticePane.window,nullptr,FALSE);
+    }
 }
 
 void App::policy() {

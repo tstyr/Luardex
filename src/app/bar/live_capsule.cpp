@@ -182,7 +182,7 @@ void App::showPrivacyShield(const PrivacyShield& next) {
 // hide: the setting that applies where the text is shown.
 std::wstring App::noticeBody(const Notice& notice,bool hide) const {
     if(notice.body.empty()||!effectiveHideNoticeText(hide,privacy.active()))return noticeText(notice.body);
-    return privacy.active()?uiText(L"プライバシーシールドで本文を隠しています"):L"本文は表示しない設定です";
+    return privacy.active()||layoutProfile(activeLayout).privacyShield?uiText(L"プライバシーシールドで本文を隠しています"):L"本文は表示しない設定です";
 }
 
 void App::pressLive(int slot) {
