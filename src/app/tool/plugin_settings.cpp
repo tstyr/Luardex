@@ -191,7 +191,7 @@ void App::pluginsChanged() {
 
 void App::updatePluginUsage() {
     const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
-    if(!shown||!plugins||!settingsBody.window){
+    if(!shown||!plugins||!settingsBody.window||cfg.plugins.empty()){ // Turning one on makes the page again.
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);
         return;
