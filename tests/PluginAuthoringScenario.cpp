@@ -583,7 +583,9 @@ void scaffolds(const fs::path& repository,const fs::path& work) {
     for(const auto& bad:std::initializer_list<tools::ScaffoldRequest>{{templates,L"cpp-none",work/L"n",L"a.b",L""},
         {templates,L"..",work/L"n",L"a.b",L""},{templates,L"cpp-topbar",work/L"n",L"single",L""},
         {templates,L"cpp-topbar",work/L"n",L"A.b",L""},{templates,L"cpp-topbar",work/L"n",L"a.b",std::wstring(65,L'x')},
-        {work/L"none",L"cpp-topbar",work/L"n",L"a.b",L""}}){
+        {work/L"none",L"cpp-topbar",work/L"n",L"a.b",L""},
+        // No package could have these: a device name first, and a program with too long a name.
+        {templates,L"cpp-topbar",work/L"n",L"con.sample",L""},{templates,L"cpp-topbar",work/L"n",L"a."+std::wstring(61,L'b'),L"b"}}){
         error.clear();
         CHECK(!tools::createPlugin(bad,error)&&!error.empty());
     }

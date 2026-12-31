@@ -48,7 +48,11 @@ std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring
     const auto fail=[&](std::wstring why){error=std::move(why);return std::nullopt;};
     if(!validPluginId(request.id))
         return fail(L"The id has to be two or more parts of a-z, 0-9 and inner hyphens with dots between them, such as io.github.someone.my-plugin.");
+    if(!update::safePackagePath(request.id))
+        return fail(L"The id must not begin with a name that Windows keeps for a device, such as con or nul: no package can have it.");
     Scaffold made{programName(request.id),request.name};
+    if(!update::safePackagePath(made.program+L".exe"))
+        return fail(L"The last part of the id is too long to name a program that a package can carry.");
     if(made.name.empty())made.name=request.id.substr(request.id.rfind(L'.')+1);
     if(made.name.size()>64)
         return fail(L"The name has to have 1 to 64 characters.");
