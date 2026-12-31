@@ -369,7 +369,7 @@ void App::SettingsPageBuilder::plugins() {
             if(state.stopped)command(L"対象のプラグイン",L"再起動",pluginRestart+number);
             else{
                 const auto target=label(L"対象のプラグイン");
-                add(Kind::named,{target,action(L"停止",pluginStop+number),action(L"再起動",pluginRestart+number)});
+                add(Kind::named,{target,commandButton(L"停止",pluginStop+number),commandButton(L"再起動",pluginRestart+number)});
             }
             // Measured only while this page is shown; the timer ends both when it is not.
             app.plugins->setMonitoring(true);
