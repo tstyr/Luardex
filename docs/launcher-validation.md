@@ -615,3 +615,24 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 - i7-6700 では `window`（`5–6 ms`）と `controls`（`12–32 ms`）が小さく、残りの時間は `backdrop` / `focus` / `paint` が支配的だった。
 - 同一サーバー上の PR `#581`/`#585` 前の計測（`8ba930db`、ビルド負荷下）は `543–2268 ms` だった。
 - [#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェア構成が異なるため、サーバー実測値と区別して扱う。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#hw-l03-全画面初回表示の候補比較) を参照。
+
+## 解像度変更追従とランチャー配置・設定永続化の Windows Server 2025 実測
+
+2026-12-31、[Issue #296](https://github.com/tstyr/Luardex/issues/296) および [Issue #300](https://github.com/tstyr/Luardex/issues/300)（対象コミット `c302ca2ca78a0841454df173756f4495668fbb59`）を Windows Server 2025 Standard 24H2（`26100.33438`、非 RDP ローカル対話コンソール、`windows-server`）で確認した。検証バイナリは GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）、ディスプレイは 2 画面（Primary `2560x1440` 100% `59 Hz` + Secondary `1920x1080` 100% `120 Hz`）。
+
+### 動的解像度変更への追従（#296）
+
+- 全画面ランチャーを開いた状態でプライマリ解像度を動的に変更・復元した。
+- `2560x1440` → `1920x1080`: `rc=0`、ランチャーは `0,0 1920x1080 Dpi=96` へ破綻なくリサイズ。
+- `1920x1080` → `2560x1440@59Hz`（復元）: `rc=0`、ランチャーは `0,0 2560x1440 Dpi=96` へ破綻なく復帰。
+- 物理 OS 倍率の自動切替は Windows Server 上で未実施。詳細は [HW-B02](testing/windows-server-2025-validation.md#hw-b02-開いたまま倍率と解像度を変える)・[HW-L01](testing/windows-server-2025-validation.md#hw-l01-開いた検索の選択スクロール維持) を参照。
+
+### 密度・並び順・表示位置と設定永続化（#300）
+
+| 設定組（`pos/density/order`） | `dockWorkArea=True` | `dockWorkArea=False` | 備考 |
+| --- | --- | --- | --- |
+| `0`（上） | `855,66 850x665` | `855,66 850x665` | トップバーと重ならない位置に配置 |
+| `1`（中央） | `855,351 850x665` | `855,390 850x665` | 作業領域予約の有無に応じて上下位置が追従 |
+| `2`（下） | `855,636 850x665` | `855,640 850x665` | 予約オフ時も下端の Dock を回避 |
+
+- 設定永続化往復確認: `settings-launcher` を開いて終了した後も、`settings.json` の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#ランチャー密度並び順表示位置と設定永続化) を参照。

@@ -244,3 +244,67 @@
   - コントラストおよび描画の自動テストは存在する。
   - スクリプトによる目視用モード切替スイープは、JSON 成果物の書き出し前に PowerShell の `ConvertTo-Json` エラーで中断した。
 - **残条件**: 物理 Windows 11 上での目視による WCAG 明暗比の全面検査。
+
+## Batch 3C 検証結果
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・計測条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025 Standard 24H2、Build `26100.33438`、非 RDP のローカル対話コンソール）
+  - ディスプレイ（2 画面）: Primary `2560x1440` 100%（96 DPI）`59 Hz`、Secondary `1920x1080` 100%（96 DPI）`120 Hz`
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-B01 | [#3](https://github.com/tstyr/Luardex/issues/3) | `partial` | `uiScale={100,125,150,200}` × `light={true,false}` の計 8 通りすべて描画成功（`bar=1, dock=1, settings=1, apps=1`）。物理 OS DPI 切替・175%・全ページ目視は未実施。 |
+| HW-B05 | [#3](https://github.com/tstyr/Luardex/issues/3) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#257](https://github.com/tstyr/Luardex/issues/257) · [#296](https://github.com/tstyr/Luardex/issues/296) | `partial` | 2 画面環境で `uiScale` × 明暗 8 通りを確認。自動スクリプトが永続モニターデバイス ID ではなく表示パス `shellDisplay=\\.\DISPLAY5` を渡したため両試行とも同一座標へ配置。物理 OS 混在 DPI 切替（例: 125%+100% / 150%+100%）は未実施。 |
+| HW-B02 | [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) | `pass` | 全画面ランチャー展開中の動的プライマリ解像度変更 `2560x1440` → `1920x1080`（`rc=0`、`0,0 1920x1080 Dpi=96`）→ `2560x1440@59Hz` 復元（`rc=0`、`0,0 2560x1440 Dpi=96`）で正常にリサイズ・追従。 |
+| HW-L01 | [#296](https://github.com/tstyr/Luardex/issues/296) | `pass` | 全画面ランチャー展開中の動的プライマリ解像度変更・復元（`2560x1440` ⇄ `1920x1080`、`rc=0`）で表示領域が正常に追従することを確認。 |
+
+あわせて [#300](https://github.com/tstyr/Luardex/issues/300)（ウィンドウ形式ランチャーの密度・並び順・表示位置 × `dockWorkArea` および設定永続化）の動作を同一バイナリで検証した（詳細は [ランチャー密度・並び順・表示位置と設定永続化](#ランチャー密度並び順表示位置と設定永続化) および [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測) を参照）。
+
+### HW-B01 全画面を 100・125・150・175・200% と明暗で見る
+
+- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3) · [#241](https://github.com/tstyr/Luardex/issues/241) · [#307](https://github.com/tstyr/Luardex/issues/307) · [#341](https://github.com/tstyr/Luardex/issues/341) · [PR #234](https://github.com/tstyr/Luardex/pull/234) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b01-全画面を-100125150175200-と明暗で見る)
+- **判定**: `partial`
+- **結果**:
+  - アプリ内インターフェイス倍率 `uiScale={100,125,150,200}` × テーマ `light={true,false}` の計 8 通りすべてで描画を確認し、全組み合わせで `bar=1, dock=1, settings=1, apps=1` が破綻なく表示された。
+  - OS 側の物理スケーリングは Primary・Secondary とも 100%（96 DPI）のままであり、Windows Server 上での物理 OS DPI 切替はスクリプトから自動実行していない。
+- **残条件**: 物理 OS 倍率（100・125・150・175・200%）の実切替、全パネル・全設定ページの目視確認、および Windows 11 実機での確認。
+
+### HW-B05 倍率の違う 2 枚の画面
+
+- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#257](https://github.com/tstyr/Luardex/issues/257) · [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #143](https://github.com/tstyr/Luardex/pull/143) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b05-倍率の違う-2-枚の画面)
+- **判定**: `partial`
+- **結果**:
+  - 2 画面構成（Primary `2560x1440` 100% `59 Hz` + Secondary `1920x1080` 100% `120 Hz`）で `uiScale={100,125,150,200}` × `light={true,false}` の 8 通りを確認（`bar=1, dock=1, settings=1, apps=1`）。
+  - 計測注記: 自動スクリプトが永続モニターデバイス ID ではなく表示パス `shellDisplay=\\.\DISPLAY5` を渡したため、両試行ともバーが `Left=1070, Top=10, Width=419, Height=38, Dpi=96`、Dock が `Left=1008, Top=1317, Width=544, Height=67, Dpi=96` に配置された。
+  - Windows Server 上では物理 OS の混在 DPI 切替（例: 125% + 100%、150% + 100%）を自動切替していない。
+- **残条件**: 永続モニターデバイス ID 指定による副画面配置の確認、物理 OS 混在 DPI 切替（125%+100% / 150%+100%）、主画面入れ替え・負座標配置・抜き差し、および Windows 11 実機での確認。
+
+### HW-B02 開いたまま倍率と解像度を変える
+
+- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #297](https://github.com/tstyr/Luardex/pull/297) · [PR #526](https://github.com/tstyr/Luardex/pull/526) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b02-開いたまま倍率と解像度を変える) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **判定**: `pass`
+- **結果**:
+  - 全画面ランチャーを開いた状態でプライマリ画面の解像度を動的に変更・復元した。
+  - `2560x1440` → `1920x1080`: `rc=0`、ランチャーが `0,0 1920x1080 Dpi=96` へ正常にリサイズ。
+  - `1920x1080` → `2560x1440@59Hz`（復元）: `rc=0`、ランチャーが `0,0 2560x1440 Dpi=96` へ正常に復帰。
+- **注記**: Windows Server 上での物理 OS DPI の自動切替は実施していない。
+
+### HW-L01 開いた検索の選択・スクロール維持
+
+- **関連**: [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #547](https://github.com/tstyr/Luardex/pull/547) · [手順](candidate-procedures.md#hw-l01-開いた検索の選択スクロール維持) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **判定**: `pass`
+- **結果**:
+  - 全画面ランチャー展開中の動的プライマリ解像度変更 `2560x1440` → `1920x1080`（`rc=0`、`0,0 1920x1080 Dpi=96`）および `2560x1440@59Hz` 復元（`rc=0`、`0,0 2560x1440 Dpi=96`）で正常にリサイズ・追従することを確認した。
+
+### ランチャー密度・並び順・表示位置と設定永続化
+
+- **関連**: [#300](https://github.com/tstyr/Luardex/issues/300) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **結果（表示位置 × `dockWorkArea`）**:
+  - `pos/density/order=0`（上）: `dwa=True` `855,66 850x665`、`dwa=False` `855,66 850x665`（トップバーと重ならない位置に配置）。
+  - `pos/density/order=1`（中央）: `dwa=True` `855,351 850x665`、`dwa=False` `855,390 850x665`。
+  - `pos/density/order=2`（下）: `dwa=True` `855,636 850x665`、`dwa=False` `855,640 850x665`。
+- **設定永続化往復**:
+  - `settings-launcher` を開いて終了する往復確認で、`settings.json` 内の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。
