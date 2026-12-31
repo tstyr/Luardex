@@ -76,7 +76,7 @@ struct WidgetDraft : PluginWidgetPlacement {
     bool operator==(const WidgetDraft&) const=default;
 };
 struct AddableWidget { std::wstring plugin,widget,name; };
-// Widgets on displays of another scale are measured and drawn with that scale. app/panels/plugin_widgets.cpp.
+// Widgets on displays of another scale are measured and drawn with that scale. app/panels/widget_view.cpp.
 struct DeskFonts {                     // The fonts of one such scale, made like those of the primary display.
     static constexpr size_t count=12;
     UINT scale{};

@@ -529,7 +529,7 @@ private:
     void pluginsChanged();
     WidgetUi widgetUi; // The widgets on the desktop.
     // Widgets that lie on top of each other (desktop/widget_stack_group.h). Those behind have no window on screen, are not
-    // drawn and their plugins are not asked for them. app/panels/plugin_widgets.cpp.
+    // drawn and their plugins are not asked for them. app/panels/widget_stacks.cpp.
     StackMembers stackMembers() const;         // Every widget that can be shown now, in the draft while arranging.
     static bool behindInStack(const StackMembers& members,const std::wstring& plugin,const std::wstring& widget);
     static void restBehind(DeskWidget& widget);
@@ -543,7 +543,7 @@ private:
     void dropStackCovers();
     void paintStackCover(StackCover& cover);
     static LRESULT CALLBACK stackCoverProc(HWND,UINT,WPARAM,LPARAM);
-    // While arranging. app/panels/plugin_widget_edit.cpp.
+    // While arranging.
     WidgetKey stackDropUnder(const DeskWidget& dragged) const;
     void markStackDrop(const WidgetKey& target);
     bool stackOnto(const WidgetKey& moved,const WidgetKey& onto); // Only in the draft, as the next three.
@@ -553,7 +553,7 @@ private:
     void dissolveWidgetStack();
     WidgetKey nearestOther() const;            // To the selected one.
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
-    // app/panels/plugin_widget_edit.cpp.
+    // app/panels/plugin_widget_edit.cpp, widget_drafts.cpp and widget_drag.cpp.
     void adoptStackPlace(WidgetDraft& draft,const WidgetDraft& front,bool sized) const; // The place, and nearly the size.
     void followStack(const WidgetDraft& front,bool sized); // Those behind one that was moved or sized.
     void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
