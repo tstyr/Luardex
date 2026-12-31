@@ -550,6 +550,9 @@ void examples(const fs::path& topbar,const fs::path& widgets,const fs::path& pan
 void scaffolds(const fs::path& repository,const fs::path& work) {
     CHECK(tools::programName(L"io.github.someone.my-clock")==L"MyClock");
     CHECK(tools::programName(L"someone.3d-view")==L"Plugin3dView");
+    // A package cannot carry a file that is named as a device, so the program gets another name.
+    CHECK(tools::programName(L"someone.con")==L"PluginCon"&&tools::programName(L"someone.c-on")==L"PluginCOn");
+    CHECK(tools::programName(L"someone.com1")==L"PluginCom1"&&tools::programName(L"someone.console")==L"Console");
     const auto templates=repository/L"sdk/templates";
     const auto kinds=tools::pluginTemplates(templates);
     CHECK(kinds==(std::vector<std::wstring>{L"cpp-panel",L"cpp-search",L"cpp-topbar",L"cpp-widgets"}));
@@ -586,7 +589,9 @@ void scaffolds(const fs::path& repository,const fs::path& work) {
     for(const auto& bad:std::initializer_list<tools::ScaffoldRequest>{{templates,L"cpp-none",work/L"n",L"a.b",L""},
         {templates,L"..",work/L"n",L"a.b",L""},{templates,L"cpp-topbar",work/L"n",L"single",L""},
         {templates,L"cpp-topbar",work/L"n",L"A.b",L""},{templates,L"cpp-topbar",work/L"n",L"a.b",std::wstring(65,L'x')},
-        {work/L"none",L"cpp-topbar",work/L"n",L"a.b",L""}}){
+        {work/L"none",L"cpp-topbar",work/L"n",L"a.b",L""},
+        // No package could have these: a device name first, and a program with too long a name.
+        {templates,L"cpp-topbar",work/L"n",L"con.sample",L""},{templates,L"cpp-topbar",work/L"n",L"a."+std::wstring(61,L'b'),L"b"}}){
         error.clear();
         CHECK(!tools::createPlugin(bad,error)&&!error.empty());
     }
