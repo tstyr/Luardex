@@ -33,9 +33,9 @@ WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std:
     return {keepWidgetWithin(display.work,box),pixels};
 }
 void App::updateWidgets() {
-    if(widgetToolbar){ // Others stand in for them.
+    if(widgetUi.toolbar){ // Others stand in for them.
         dropStackCovers();
-        for(const auto& widget:deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
+        for(const auto& widget:widgetUi.deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
         return;
     }
     const bool show=!layoutProfile(activeLayout).hideWidgets;
@@ -50,7 +50,7 @@ void App::updateWidgets() {
         items.push_back(std::move(item));
     }
     if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent(),widgetContrast()))log(L"Widget desktop attachment unavailable");
-    stacksShown=members;
+    widgetUi.stacksShown=members;
     syncStackCovers(members);
 }
 
@@ -525,8 +525,8 @@ int App::run() {
             }
         }
         // Tab moves among the buttons of the widget arranging bar.
-        if(widgetPanel&&(msg.hwnd==widgetPanel||IsChild(widgetPanel,msg.hwnd))&&IsDialogMessageW(widgetPanel,&msg))continue;
-        if(widgetToolbar&&IsDialogMessageW(widgetToolbar,&msg))continue;
+        if(widgetUi.panel&&(msg.hwnd==widgetUi.panel||IsChild(widgetUi.panel,msg.hwnd))&&IsDialogMessageW(widgetUi.panel,&msg))continue;
+        if(widgetUi.toolbar&&IsDialogMessageW(widgetUi.toolbar,&msg))continue;
         if(pluginPane.window&&(msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd))){
             if(viewPaneKey(pluginPane,msg))continue;
             const auto previousFocus=GetFocus();

@@ -185,7 +185,7 @@ bool App::packageWorkBusy() {
 }
 void App::pluginFilesChanged() {
     forgetPluginList();
-    deskPlugins.reset();
+    widgetUi.deskPlugins.reset();
     syncDeskWidgets();
     gallery.sized=false; // Counted again, after a count that may be under way.
     if(gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);

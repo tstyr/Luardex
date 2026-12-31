@@ -93,7 +93,7 @@
 #include "app/panels/weather_art.h"
 #include "app/panels/weather_chart.h"
 #include "app/panels/plugin_view_pane.h"
-#include "app/panels/desk_widgets.h"
+#include "app/panels/widget_state.h"
 
 // Defined by <oleacc.h>. weather_ui.cpp includes it after <initguid.h>.
 struct IAccPropServices;
@@ -527,10 +527,9 @@ private:
     std::vector<PluginQuickAction> pluginQuickActions() const;
     void runPluginQuickAction(const std::wstring& plugin,const std::wstring& action);
     void pluginsChanged();
-    std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
+    WidgetUi widgetUi; // The widgets on the desktop.
     // Widgets that lie on top of each other (desktop/widget_stack_group.h). Those behind have no window on screen, are not
     // drawn and their plugins are not asked for them. app/panels/plugin_widgets.cpp.
-    std::vector<std::unique_ptr<DeskWidget>> deskBehind; // Those of plugins. They keep their last view for their return.
     StackMembers stackMembers() const;         // Every widget that can be shown now, in the draft while arranging.
     static bool behindInStack(const StackMembers& members,const std::wstring& plugin,const std::wstring& widget);
     static void restBehind(DeskWidget& widget);
@@ -540,16 +539,11 @@ private:
     void cycleWidgetStack(const std::wstring& stackId,int by);
     void turnStackWheel(HWND window,int delta);
     void paintStackDots(HDC dc,const RECT& area,const WidgetStackInfo& stack,UINT scale) const;
-    std::optional<StackMembers> stacksShown;   // As updateWidgets() showed them; empty before its first time.
-    std::wstring stackCycled;                  // Its marks are shown for a moment.
-    int stackWheel{};                          // What is left of a notch.
-    std::vector<std::unique_ptr<StackCover>> stackCovers;
     void syncStackCovers(const StackMembers& members);
     void dropStackCovers();
     void paintStackCover(StackCover& cover);
     static LRESULT CALLBACK stackCoverProc(HWND,UINT,WPARAM,LPARAM);
     // While arranging. app/panels/plugin_widget_edit.cpp.
-    WidgetKey stackDrop;                       // What the dragged one would be put on, if it were let go now.
     WidgetKey stackDropUnder(const DeskWidget& dragged) const;
     void markStackDrop(const WidgetKey& target);
     bool stackOnto(const WidgetKey& moved,const WidgetKey& onto); // Only in the draft, as the next three.
@@ -558,13 +552,8 @@ private:
     void stackOnNearest();                     // The selected one, as one step. So is the next.
     void dissolveWidgetStack();
     WidgetKey nearestOther() const;            // To the selected one.
-    // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
-    std::optional<std::vector<PluginManifestResult>> deskPlugins;
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
     // app/panels/plugin_widget_edit.cpp.
-    HWND widgetToolbar{};                  // Set while arranging.
-    HWND widgetPanel{};                    // The looks and the numbers of the selected widget. app/panels/widget_panel.cpp.
-    std::vector<WidgetDraft> widgetDraft;
     void adoptStackPlace(WidgetDraft& draft,const WidgetDraft& front,bool sized) const; // The place, and nearly the size.
     void followStack(const WidgetDraft& front,bool sized); // Those behind one that was moved or sized.
     void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
@@ -582,14 +571,9 @@ private:
     void removeWidget();                   // The selected one, until undone or the arranging is cancelled.
     std::wstring freeDraftId(BuiltInWidget kind) const;
     std::vector<AddableWidget> addableWidgets(); // Those of plugins that are on and not on the desktop.
-    std::vector<AddableWidget> widgetOffers;     // As the panel lists them.
     void syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner);
     void paintBuiltInStandIn(DeskWidget& widget);
     bool arrangingOff() const;             // Where nothing may be arranged.
-    size_t widgetSelected{};               // The one the keys move.
-    WidgetHistory widgetHistory;           // Undo and redo, kept only while arranging.
-    WidgetPlaces widgetDragBefore;         // The places when the drag began.
-    std::vector<HWND> widgetGuides;        // Thin windows that show what the arranged widget lines up with.
     void startWidgetArrange();
     void finishWidgetArrange(bool keep);
     void resetWidgetPlaces();
@@ -604,7 +588,6 @@ private:
     WidgetPlaces widgetPlaces() const;     // Of the draft.
     void placeWidgetDrafts();              // All of them, after more than one changed.
     void changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,const std::wstring& run={}); // Of the selected one, as one step.
-    int widgetPanelPage{};                 // The tab of the panel that was used last.
     bool widgetHasSettings();
     const PluginWidget* selectedDeclaration(); // Of a plugin's widget, while its manifest can be read.
     void openWidgetSettings();
@@ -614,13 +597,12 @@ private:
     void putWidget(DeskWidget& widget,const std::wstring& monitor,POINT to,WidgetAxes axes,const std::wstring& run={});
     void alignWidget(int edge);
     void moveWidgetToNextDisplay();
-    // Where a widget can go, by the path its place is saved with: the display of the bar first, which has none.
-    std::vector<std::pair<std::wstring,std::wstring>> widgetScreens; // And their names, while the panel is open.
-    std::wstring widgetHome;               // The path of the first, which a place may have been saved with, too.
     void readWidgetScreens();
     size_t widgetScreenOf(const WidgetDraft& draft) const;
     void selectWidget(size_t which);
-    DeskWidget* selectedWidget() { return widgetSelected<deskWidgets.size()?deskWidgets[widgetSelected].get():nullptr; }
+    DeskWidget* selectedWidget() {
+        return widgetUi.selected<widgetUi.deskWidgets.size()?widgetUi.deskWidgets[widgetUi.selected].get():nullptr;
+    }
     void toggleWidgetPanel();
     void updateWidgetPanel();              // After the selection or what it shows changed.
     void layoutWidgetPanel();
@@ -656,7 +638,6 @@ private:
     // the windows: it moves and draws nothing.
     bool markDeskWidget(DeskWidget& widget); // Sets whether it is hidden; true when that changed.
     void deskWidgetSeen(DeskWidget& widget); // The pointer reached one that was taken to be hidden.
-    std::vector<HWND> namedCovers;           // Windows the log has named for hiding a widget.
     void checkDeskCover();
     void requestDeskWidgets();
     void paceDeskWidgets(); // Fewer drawings while Windows saves battery, unless the settings say not to.
@@ -666,7 +647,6 @@ private:
     void layoutDeskWidgets(); // All of them, after display() has made the fonts again.
     struct DeskFontSlot { HFONT App::*font; int size; }; // The member that holds it, and its height in DIP.
     std::array<DeskFontSlot,DeskFonts::count> deskFontTable() const;
-    std::vector<std::unique_ptr<DeskFonts>> deskFonts;
     const DeskFonts& fontsForDisplay(UINT monitorDpi);
     void dropUnusedDeskFonts();
     // While one exists, p() and the fonts are those of the widget's display. It does nothing for the primary
@@ -685,7 +665,6 @@ private:
     };
     // The dots per inch a widget is drawn at, the interface scale included; 0 stands for the primary display.
     UINT deskScale(UINT monitorDpi) const { return scaledDpi(monitorDpi?monitorDpi:dpi,cfg.uiScale); }
-    WidgetDisplayChange widgetDisplayChange; // Set while a new placement for other displays is on its way.
     void queueDeskPlacement(HWND window);
     void deskWorkAreaChanged(const DeskWidget& widget);
     void replaceDeskWidgets(HWND window);
@@ -696,7 +675,6 @@ private:
     // not taken; the widget then shows what the plugin drew last.
     bool giveDeskWidget(DeskWidget& widget,PluginPanelInput input);
     // Fields of a plugin's view. app/panels/plugin_field.cpp.
-    WidgetField widgetField;
     void openWidgetField(DeskWidget& widget,ViewNode node); // A copy: closing the one before may replace the view.
     void placeWidgetField();
     // Where the window goes, on screen, and what it looks like at the scale of the widget's display. Nothing when the

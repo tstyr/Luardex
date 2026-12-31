@@ -79,10 +79,10 @@ StackMembers App::stackMembers() const {
     // One that cannot be shown must not hide the others behind it, so it does not count.
     const auto shows=[&](const std::wstring& plugin,const std::wstring& widget){
         return plugins&&!arrangingOff()&&std::find(cfg.plugins.begin(),cfg.plugins.end(),plugin)!=cfg.plugins.end()&&
-            (!deskPlugins||declaredWidget(*deskPlugins,plugin,widget)||pluginNotFound(*deskPlugins,plugin));
+            (!widgetUi.deskPlugins||declaredWidget(*widgetUi.deskPlugins,plugin,widget)||pluginNotFound(*widgetUi.deskPlugins,plugin));
     };
-    if(widgetToolbar){
-        for(const auto& draft:widgetDraft)
+    if(widgetUi.toolbar){
+        for(const auto& draft:widgetUi.draft)
             if(draft.visible&&(draft.plugin.empty()||shows(draft.plugin,draft.widget)))add(draft,draft.plugin,draft.widget);
     }else{
         if(!layoutProfile(activeLayout).hideWidgets)for(const auto& placed:cfg.widgets)if(placed.shown)add(placed,{},placed.id);
@@ -121,7 +121,7 @@ void App::keepStackMembers(const StackMembers& before,const StackMembers& after)
         }
         if(touched(placed.stackId))placed.stackActive=false; // It cannot be shown now, and is behind when it can again.
     };
-    if(widgetToolbar)for(auto& draft:widgetDraft)keep(draft,std::wstring(draft.plugin),std::wstring(draft.widget));
+    if(widgetUi.toolbar)for(auto& draft:widgetUi.draft)keep(draft,std::wstring(draft.plugin),std::wstring(draft.widget));
     else{
         for(auto& placed:cfg.widgets)keep(placed,{},placed.id);
         for(auto& placed:cfg.pluginWidgets)keep(placed,placed.plugin,placed.widget);
@@ -145,37 +145,37 @@ void App::tidyStacks() {
 // Only the one that comes to the front is drawn and asked for; the one that was there rests from now on.
 void App::cycleWidgetStack(const std::wstring& stackId,int by) {
     if(exiting)return;
-    if(widgetToolbar)endWidgetDrags();
+    if(widgetUi.toolbar)endWidgetDrags();
     auto members=stackMembers();
     const auto before=members;
     if(!cycleStack(members,stackId,by))return;
     const auto front=std::find_if(members.begin(),members.end(),
         [&](const StackMember& each){return each.stackId==stackId&&each.stackActive;});
     if(front==members.end())return;
-    if(widgetToolbar){
-        for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    if(widgetUi.toolbar){
+        for(const auto& each:widgetUi.deskWidgets)draftOf(*each); // So that both states list every widget.
         const auto places=widgetPlaces();
         keepStackMembers(before,members);
-        widgetHistory.endRun();
-        widgetHistory.record(places,widgetPlaces());
+        widgetUi.history.endRun();
+        widgetUi.history.record(places,widgetPlaces());
         showStacksArranged({front->plugin,front->widget});
         return;
     }
     keepStackMembers(before,members);
-    stackCycled=stackId;
+    widgetUi.stackCycled=stackId;
     // The new one is there before the old one goes.
     if(front->plugin.empty())updateWidgets();
     syncDeskWidgets(); // Goes on to the built-in ones when they do not show this yet.
     HWND marked{};
-    for(const auto& widget:deskWidgets)if(widget->stackId==stackId)marked=widget->window;
-    for(const auto& cover:stackCovers)if(cover->stackId==stackId)marked=cover->window;
-    if(!marked||!SetTimer(marked,stackMarkTimer,stackMarkTime,nullptr))stackCycled.clear();
+    for(const auto& widget:widgetUi.deskWidgets)if(widget->stackId==stackId)marked=widget->window;
+    for(const auto& cover:widgetUi.stackCovers)if(cover->stackId==stackId)marked=cover->window;
+    if(!marked||!SetTimer(marked,stackMarkTimer,stackMarkTime,nullptr))widgetUi.stackCycled.clear();
     settingsChanged();
 }
 
 void App::turnStackWheel(HWND window,int delta) {
     // Posted: the window may go as another one comes to the front.
-    if(const int steps=stackWheelSteps(stackWheel,delta))PostMessageW(window,stackStepLater,0,-steps);
+    if(const int steps=stackWheelSteps(widgetUi.stackWheel,delta))PostMessageW(window,stackStepLater,0,-steps);
 }
 
 void App::paintStackDots(HDC dc,const RECT& area,const WidgetStackInfo& stack,UINT scale) const {
@@ -193,8 +193,8 @@ void App::paintStackDots(HDC dc,const RECT& area,const WidgetStackInfo& stack,UI
 }
 
 void App::dropStackCovers() {
-    for(const auto& cover:stackCovers)if(cover&&cover->window)DestroyWindow(cover->window); // Those that were taken out are empty.
-    stackCovers.clear();
+    for(const auto& cover:widgetUi.stackCovers)if(cover&&cover->window)DestroyWindow(cover->window); // Those that were taken out are empty.
+    widgetUi.stackCovers.clear();
 }
 
 void App::syncStackCovers(const StackMembers& members) {
@@ -203,11 +203,11 @@ void App::syncStackCovers(const StackMembers& members) {
         if(!member.plugin.empty()||member.stackId.empty()||!member.stackActive)continue;
         const auto spot=widgets.spot(member.widget);
         if(!spot)continue; // The desktop did not take it.
-        const auto old=std::find_if(stackCovers.begin(),stackCovers.end(),
+        const auto old=std::find_if(widgetUi.stackCovers.begin(),widgetUi.stackCovers.end(),
             [&](const auto& cover){return cover&&cover->stackId==member.stackId;});
-        auto cover=old!=stackCovers.end()?std::move(*old):std::make_unique<StackCover>();
+        auto cover=old!=widgetUi.stackCovers.end()?std::move(*old):std::make_unique<StackCover>();
         const auto stack=stackInfo(members,member);
-        const bool marked=cover->over||stackCycled==member.stackId;
+        const bool marked=cover->over||widgetUi.stackCycled==member.stackId;
         bool stale=!EqualRect(&cover->box,&spot->box)||cover->dpi!=spot->dpi||cover->stack!=stack||cover->marked!=marked;
         cover->stackId=member.stackId;cover->box=spot->box;cover->dpi=spot->dpi;cover->stack=stack;
         if(!cover->window&&ticks()>=cover->retry){
@@ -232,7 +232,7 @@ void App::syncStackCovers(const StackMembers& members) {
         next.push_back(std::move(cover));
     }
     dropStackCovers();
-    stackCovers=std::move(next);
+    widgetUi.stackCovers=std::move(next);
 }
 
 // Almost clear: a pixel without any opacity would let the pointer through.
@@ -240,7 +240,7 @@ void App::paintStackCover(StackCover& cover) {
     SIZE size{static_cast<LONG>(width(cover.box)),static_cast<LONG>(height(cover.box))};
     ui::DibCanvas picture(size.cx,size.cy);
     if(!picture){log(L"The marks of a stack could not be drawn");return;}
-    cover.marked=cover.over||stackCycled==cover.stackId;
+    cover.marked=cover.over||widgetUi.stackCycled==cover.stackId;
     const RECT area{0,0,size.cx,size.cy};
     if(cover.marked&&!ui::paintTransparent(picture.pixels,size.cx,size.cy,
         [&](HDC dc,COLORREF){paintStackDots(dc,area,cover.stack,cover.dpi);}))log(L"The marks of a stack could not be drawn");
@@ -258,12 +258,12 @@ LRESULT CALLBACK App::stackCoverProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
     auto* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
     StackCover* cover{};
-    if(self)for(const auto& each:self->stackCovers)if(each&&each->window==hwnd)cover=each.get();
+    if(self)for(const auto& each:self->widgetUi.stackCovers)if(each&&each->window==hwnd)cover=each.get();
     if(!cover)return msg==WM_MOUSEACTIVATE?MA_NOACTIVATE:DefWindowProcW(hwnd,msg,w,l);
     const auto over=[&](bool on){
         if(cover->over==on)return;
         cover->over=on;
-        if(cover->marked!=(on||self->stackCycled==cover->stackId))self->paintStackCover(*cover);
+        if(cover->marked!=(on||self->widgetUi.stackCycled==cover->stackId))self->paintStackCover(*cover);
     };
     switch(msg){
     case WM_NCDESTROY:cover->window=nullptr;cover->over=false;break; // Explorer takes the windows it owns with it.
@@ -286,7 +286,7 @@ LRESULT CALLBACK App::stackCoverProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_TIMER:
         if(w!=stackMarkTimer)break;
         KillTimer(hwnd,stackMarkTimer);
-        if(self->stackCycled==cover->stackId)self->stackCycled.clear();
+        if(self->widgetUi.stackCycled==cover->stackId)self->widgetUi.stackCycled.clear();
         if(cover->marked!=cover->over)self->paintStackCover(*cover);
         return 0;
     case stackStepLater:{
@@ -318,9 +318,9 @@ const DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
     std::array<LOGFONTW,DeskFonts::count> from{};
     for(size_t i=0;i<DeskFonts::count;++i)
         if(const HFONT handle=this->*table[i].font)GetObjectW(handle,sizeof(from[i]),&from[i]);
-    auto found=std::find_if(deskFonts.begin(),deskFonts.end(),[&](const auto& set){return set->scale==scale;});
+    auto found=std::find_if(widgetUi.deskFonts.begin(),widgetUi.deskFonts.end(),[&](const auto& set){return set->scale==scale;});
     // Compared by what they are: a new font may be given the handle of a deleted one.
-    if(found!=deskFonts.end()&&std::memcmp((*found)->from.data(),from.data(),sizeof(from))==0)return **found;
+    if(found!=widgetUi.deskFonts.end()&&std::memcmp((*found)->from.data(),from.data(),sizeof(from))==0)return **found;
     auto made=std::make_unique<DeskFonts>();
     made->scale=scale;
     made->from=from;
@@ -335,14 +335,14 @@ const DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
         complete=complete&&made->fonts[i];
     }
     if(!complete)log(L"Widget fonts for another scale unavailable; the primary ones are used");
-    if(found!=deskFonts.end()){*found=std::move(made);return **found;}
-    deskFonts.push_back(std::move(made));
-    return *deskFonts.back();
+    if(found!=widgetUi.deskFonts.end()){*found=std::move(made);return **found;}
+    widgetUi.deskFonts.push_back(std::move(made));
+    return *widgetUi.deskFonts.back();
 }
 
 void App::dropUnusedDeskFonts() {
-    std::erase_if(deskFonts,[&](const auto& set){
-        return std::none_of(deskWidgets.begin(),deskWidgets.end(),
+    std::erase_if(widgetUi.deskFonts,[&](const auto& set){
+        return std::none_of(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),
             [&](const auto& widget){return widget->dpi&&deskScale(widget->dpi)==set->scale;});
     });
 }
@@ -368,8 +368,8 @@ App::DeskScale::~DeskScale() {
 }
 
 void App::queueDeskPlacement(HWND window) {
-    if(widgetDisplayChange.pending()||exiting)return;
-    if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetDisplayChange.ask();
+    if(widgetUi.displayChange.pending()||exiting)return;
+    if(SetTimer(window,deskPlacementTimer,deskPlacementDelay,nullptr))widgetUi.displayChange.ask();
 }
 
 void App::deskWorkAreaChanged(const DeskWidget& widget) {
@@ -384,25 +384,25 @@ void App::deskWorkAreaChanged(const DeskWidget& widget) {
 void App::replaceDeskWidgets(HWND window) {
     KillTimer(window,deskPlacementTimer);
     // Not when another placement has answered the change meanwhile.
-    if(widgetDisplayChange.pending())syncDeskWidgets();
+    if(widgetUi.displayChange.pending())syncDeskWidgets();
 }
 
 void App::closeDeskWidgets() {
     closeWidgetField();
-    if(widgetToolbar)DestroyWindow(std::exchange(widgetToolbar,nullptr));
+    if(widgetUi.toolbar)DestroyWindow(std::exchange(widgetUi.toolbar,nullptr));
     closeWidgetArrangeParts();
-    for(const auto* held:{&deskWidgets,&deskBehind})for(const auto& widget:*held)if(widget->window)DestroyWindow(widget->window);
-    deskWidgets.clear();
-    deskBehind.clear();
+    for(const auto* held:{&widgetUi.deskWidgets,&widgetUi.deskBehind})for(const auto& widget:*held)if(widget->window)DestroyWindow(widget->window);
+    widgetUi.deskWidgets.clear();
+    widgetUi.deskBehind.clear();
     dropStackCovers();
     viewArt.clear();
-    deskFonts.clear();
+    widgetUi.deskFonts.clear();
 }
 
 void App::syncDeskWidgets() {
     if(exiting)return;
     // Whichever placement comes first after a change of the displays answers it, for the bar and a drag too.
-    if(widgetDisplayChange.take()&&widgetToolbar){
+    if(widgetUi.displayChange.take()&&widgetUi.toolbar){
         endWidgetDrags(); // The display under it may be gone, or another size.
         layoutWidgetToolbar();
         layoutWidgetPanel();
@@ -410,31 +410,31 @@ void App::syncDeskWidgets() {
     hideWidgetGuides(); // The widgets they belong to may move.
     // Nothing is shown in safe mode or a review run, and nothing is asked for while the desktop is covered.
     const bool off=arrangingOff(),none=off||!plugins;
-    if(none||full||widgetToolbar)closeWidgetField();
-    if(widgetToolbar&&(off||full)){ finishWidgetArrange(false); return; } // That comes back here.
+    if(none||full||widgetUi.toolbar)closeWidgetField();
+    if(widgetUi.toolbar&&(off||full)){ finishWidgetArrange(false); return; } // That comes back here.
     std::vector<std::unique_ptr<DeskWidget>> next,behind;
     std::pair<std::wstring,std::wstring> selected;
-    if(const auto* widget=widgetToolbar?selectedWidget():nullptr)selected={widget->plugin,widget->widget};
-    if(widgetToolbar)takeInWidgets();
+    if(const auto* widget=widgetUi.toolbar?selectedWidget():nullptr)selected={widget->plugin,widget->widget};
+    if(widgetUi.toolbar)takeInWidgets();
     const auto listed=arrangedPluginWidgets();
     const auto wanted=[&](const PluginWidgetPlacement& placed){
         return placed.visible&&std::find(cfg.plugins.begin(),cfg.plugins.end(),placed.plugin)!=cfg.plugins.end();
     };
     if(!none&&std::any_of(listed.begin(),listed.end(),wanted)){
-        if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
+        if(!widgetUi.deskPlugins)widgetUi.deskPlugins=discoverPlugins(pluginFolder());
         const auto members=stackMembers();
         // The desktop is only looked up (which messages Explorer) while no window is on it already.
         HWND owner{};
-        for(const auto& widget:deskWidgets)
+        for(const auto& widget:widgetUi.deskWidgets)
             if(widget->window&&!widget->builtIn())if(const HWND current=GetWindow(widget->window,GW_OWNER);
                 current&&FindWindowExW(current,nullptr,L"SHELLDLL_DefView",nullptr))owner=current;
         if(!owner)owner=DesktopHost::icons();
         for(const auto& placed:listed){
             if(!wanted(placed))continue;
-            const auto* declared=declaredWidget(*deskPlugins,placed.plugin,placed.widget);
+            const auto* declared=declaredWidget(*widgetUi.deskPlugins,placed.plugin,placed.widget);
             // With no manifest to read for the plugin, its place stays: it says why the plugin is not running, or
             // goes on as it was while that still runs. A plugin that is there without this widget shows nothing.
-            if(!declared&&!pluginNotFound(*deskPlugins,placed.plugin))continue;
+            if(!declared&&!pluginNotFound(*widgetUi.deskPlugins,placed.plugin))continue;
             std::optional<std::vector<PluginValue>> values;
             if(declared){
                 values.emplace();
@@ -445,7 +445,7 @@ void App::syncDeskWidgets() {
                 }
             }
             std::unique_ptr<DeskWidget> widget;
-            for(auto* held:{&deskWidgets,&deskBehind})for(auto& old:*held)
+            for(auto* held:{&widgetUi.deskWidgets,&widgetUi.deskBehind})for(auto& old:*held)
                 if(old&&old->plugin==placed.plugin&&old->widget==placed.widget)widget=std::move(old);
             if(behindInStack(members,placed.plugin,placed.widget)){
                 if(widget)behind.push_back(std::move(widget)); // One that was never in front is made once it is.
@@ -471,31 +471,31 @@ void App::syncDeskWidgets() {
             next.push_back(std::move(widget));
         }
     }
-    if(widgetToolbar)syncBuiltInStandIns(next,DesktopHost::icons());
-    for(const auto* held:{&deskWidgets,&deskBehind})for(const auto& widget:*held)if(widget&&widget->window){
+    if(widgetUi.toolbar)syncBuiltInStandIns(next,DesktopHost::icons());
+    for(const auto* held:{&widgetUi.deskWidgets,&widgetUi.deskBehind})for(const auto& widget:*held)if(widget&&widget->window){
         endWidgetDrag(*widget); // Taken off while being dragged.
         DestroyWindow(widget->window);
     }
-    deskWidgets=std::move(next);
-    deskBehind=std::move(behind);
+    widgetUi.deskWidgets=std::move(next);
+    widgetUi.deskBehind=std::move(behind);
     dropUnusedDeskFonts();
-    if(widgetToolbar){ // Another one may have come before the selected one, or that one gone.
-        const auto same=std::find_if(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
+    if(widgetUi.toolbar){ // Another one may have come before the selected one, or that one gone.
+        const auto same=std::find_if(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),[&](const auto& widget){
             return widget->plugin==selected.first&&widget->widget==selected.second;
         });
-        selectWidget(same!=deskWidgets.end()?static_cast<size_t>(same-deskWidgets.begin()):
-            deskWidgets.empty()?0:std::min(widgetSelected,deskWidgets.size()-1));
+        selectWidget(same!=widgetUi.deskWidgets.end()?static_cast<size_t>(same-widgetUi.deskWidgets.begin()):
+            widgetUi.deskWidgets.empty()?0:std::min(widgetUi.selected,widgetUi.deskWidgets.size()-1));
     }
     // Once the one in front is there, so that nothing is seen between them, and once both lists are whole: closing a field
     // and ending a drag go through them.
-    for(const auto& widget:deskBehind){
+    for(const auto& widget:widgetUi.deskBehind){
         endWidgetDrag(*widget);
-        if(widgetField.widget==widget.get())closeWidgetField();
+        if(widgetUi.field.widget==widget.get())closeWidgetField();
         if(widget->window)ShowWindow(widget->window,SW_HIDE);
         restBehind(*widget);
     }
     // Once they are where they will be.
-    for(const auto& widget:deskWidgets)markDeskWidget(*widget);
+    for(const auto& widget:widgetUi.deskWidgets)markDeskWidget(*widget);
     syncWidgetShield(); // For those that have just come, and after a change of the scene.
     requestDeskWidgets();
     paceDeskWidgets();
@@ -503,7 +503,7 @@ void App::syncDeskWidgets() {
     placeWidgetField(); // Its widget may have moved, or the fonts changed.
     trimViewArtwork();
     // Which of a stack is in front may depend on the plugins, which have only been read here.
-    if(!widgetToolbar&&stacksShown&&*stacksShown!=stackMembers())updateWidgets();
+    if(!widgetUi.toolbar&&widgetUi.stacksShown&&*widgetUi.stacksShown!=stackMembers())updateWidgets();
 }
 
 bool App::widgetShieldOn() const {
@@ -521,16 +521,16 @@ std::wstring App::deskWidgetTitle(const DeskWidget& widget) const {
 
 void App::syncWidgetShield() {
     if(exiting)return;
-    for(const auto& widget:deskWidgets){
+    for(const auto& widget:widgetUi.deskWidgets){
         const bool shielded=deskWidgetShielded(*widget);
         if(shielded==widget->shielded)continue;
         widget->shielded=shielded;
         if(shielded){
             // A field left open would go on showing what was typed, and a press would still reach the plugin.
-            if(widgetField.widget==widget.get())closeWidgetField();
+            if(widgetUi.field.widget==widget.get())closeWidgetField();
             widget->hover.clear();widget->pressed.clear();widget->wanted.clear();
             // While arranging, the capture is that of a drag, which goes on.
-            if(!widgetToolbar&&widget->window&&GetCapture()==widget->window)ReleaseCapture();
+            if(!widgetUi.toolbar&&widget->window&&GetCapture()==widget->window)ReleaseCapture();
         }
         if(!widget->window)continue;
         SetWindowTextW(widget->window,deskWidgetTitle(*widget).c_str());
@@ -545,7 +545,7 @@ void App::useDeskWidget(DeskWidget& widget) {
     const bool parts=!deskWidgetShielded(widget)&&widget.message.empty()&&std::any_of(widget.layout.parts.begin(),
         widget.layout.parts.end(),
         [](const ViewPlacement& part){return viewInteractive(part.node->type)&&!part.node->disabled;});
-    const bool usable=widgetToolbar||widget.stack.count>1||parts;
+    const bool usable=widgetUi.toolbar||widget.stack.count>1||parts;
     const auto style=GetWindowLongPtrW(widget.window,GWL_EXSTYLE);
     const auto wanted=usable?style&~static_cast<LONG_PTR>(WS_EX_TRANSPARENT):style|WS_EX_TRANSPARENT;
     if(wanted!=style)SetWindowLongPtrW(widget.window,GWL_EXSTYLE,wanted);
@@ -565,13 +565,13 @@ bool App::markDeskWidget(DeskWidget& widget) {
     RECT area{};
     const CoverWindow* cover=widget.window&&GetWindowRect(widget.window,&area)?
         widgetCover(area,deskScale(widget.dpi),tracker.covers(),widget.seenUnder):nullptr;
-    const bool hidden=widgetHidden(cfg.widgetPause||layoutProfile(activeLayout).suspendHeavyPlugins,full,widgetToolbar!=nullptr,widgetField.widget==&widget,
+    const bool hidden=widgetHidden(cfg.widgetPause||layoutProfile(activeLayout).suspendHeavyPlugins,full,widgetUi.toolbar!=nullptr,widgetUi.field.widget==&widget,
         cover!=nullptr);
     const HWND behind=hidden&&!full?cover->window:nullptr;
     const auto mark=markWidget(widget,hidden,behind);
     // For finding out why a widget stood still, such as one behind a window that shows it through. A window that has
     // gone since the list was read has no name left to say.
-    if(mark.named&&IsWindow(behind)&&firstCover(namedCovers,behind))
+    if(mark.named&&IsWindow(behind)&&firstCover(widgetUi.namedCovers,behind))
         log(L"Widget updates paused behind "+coverName(processPath(behind),windowClassName(behind)));
     return mark.changed;
 }
@@ -593,12 +593,12 @@ void App::deskWidgetSeen(DeskWidget& widget) {
 void App::checkDeskCover() {
     if(full)return; // None is asked for.
     bool changed=false;
-    for(const auto& widget:deskWidgets)changed=markDeskWidget(*widget)||changed;
+    for(const auto& widget:widgetUi.deskWidgets)changed=markDeskWidget(*widget)||changed;
     if(changed)requestDeskWidgets();
 }
 
 void App::requestDeskWidgets() {
-    if(plugins)plugins->setWidgets(askedWidgets<PluginWidgetRequest>(deskWidgets));
+    if(plugins)plugins->setWidgets(askedWidgets<PluginWidgetRequest>(widgetUi.deskWidgets));
 }
 
 void App::paceDeskWidgets() {
@@ -646,10 +646,10 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
     if(!standIn)SetLayeredWindowAttributes(widget.window,0,static_cast<BYTE>(std::clamp(cfg.widgetOpacity,35,100)*255/100),LWA_ALPHA);
     // Below every other window the owner has; applications are above the owner itself. Above them all while
     // being arranged.
-    SetWindowPos(widget.window,widgetToolbar?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
+    SetWindowPos(widget.window,widgetUi.toolbar?HWND_TOPMOST:HWND_BOTTOM,box.left,box.top,static_cast<int>(width(box)),
         static_cast<int>(height(box)),SWP_NOACTIVATE);
     // The arranging bar stays above, so that a widget put over it does not take its buttons.
-    if(widgetToolbar)SetWindowPos(widgetToolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    if(widgetUi.toolbar)SetWindowPos(widgetUi.toolbar,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
     if(standIn){
         // Its picture moves with it.
         if(rescaled||width(before)!=width(box)||height(before)!=height(box))paintBuiltInStandIn(widget);
@@ -675,7 +675,7 @@ void App::layoutDeskWidget(DeskWidget& widget) {
 
 // The parts were measured with the fonts that display() has just replaced.
 void App::layoutDeskWidgets() {
-    for(const auto& widget:deskWidgets){
+    for(const auto& widget:widgetUi.deskWidgets){
         if(!widget||!widget->window)continue;
         layoutDeskWidget(*widget);
         InvalidateRect(widget->window,nullptr,FALSE);
@@ -683,9 +683,9 @@ void App::layoutDeskWidgets() {
 }
 
 void App::updateDeskWidgets() {
-    if(!plugins||deskWidgets.empty())return;
+    if(!plugins||widgetUi.deskWidgets.empty())return;
     const auto statuses=plugins->status();
-    for(const auto& widget:deskWidgets){
+    for(const auto& widget:widgetUi.deskWidgets){
         if(!widget->window||widget->builtIn())continue;
         std::shared_ptr<const ViewNode> view;
         std::wstring failed;
@@ -717,7 +717,7 @@ void App::updateDeskWidgets() {
             if(dragged&&dragged->type==ViewType::slider)kept=dragged->value;
             widget->shown=view;
             widget->view=*view;
-            keepViewDrafts(widget->view,widget->drafts,widgetField.widget==widget.get()?widgetField.id:std::wstring{});
+            keepViewDrafts(widget->view,widget->drafts,widgetUi.field.widget==widget.get()?widgetUi.field.id:std::wstring{});
             widget->message.clear();
             if(kept)if(auto* part=const_cast<ViewNode*>(viewPart(widget->view,widget->pressed));
                 part&&part->type==ViewType::slider)part->value=std::clamp(*kept,part->minimum,part->maximum);
@@ -730,14 +730,14 @@ void App::updateDeskWidgets() {
         }
         useDeskWidget(*widget);
         if(changed)InvalidateRect(widget->window,nullptr,FALSE);
-        if(changed&&widgetField.widget==widget.get())placeWidgetField();
+        if(changed&&widgetUi.field.widget==widget.get())placeWidgetField();
     }
     trimViewArtwork();
 }
 
 bool App::giveDeskWidget(DeskWidget& widget,PluginPanelInput input) {
     std::vector<PluginPanelInput> inputs;
-    if(widgetField.widget==&widget)inputs=widgetField.live.before(std::move(input));
+    if(widgetUi.field.widget==&widget)inputs=widgetUi.field.live.before(std::move(input));
     else inputs.push_back(std::move(input));
     bool taken=false;
     for(auto& each:inputs){
@@ -748,7 +748,7 @@ bool App::giveDeskWidget(DeskWidget& widget,PluginPanelInput input) {
     if(taken)return true;
     if(widget.shown){
         widget.view=*widget.shown;
-        keepViewDrafts(widget.view,widget.drafts,widgetField.widget==&widget?widgetField.id:std::wstring{});
+        keepViewDrafts(widget.view,widget.drafts,widgetUi.field.widget==&widget?widgetUi.field.id:std::wstring{});
         layoutDeskWidget(widget);
         if(widget.window)InvalidateRect(widget.window,nullptr,FALSE);
     }
@@ -761,8 +761,8 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
     ui::fill(dc,client,c.base);
     ui::widgetSurface(dc,client,p(widgetRadius),c.base,ui::widgetShade(c.base,lightTheme()),c.line,RGB(255,255,255),highContrast());
     const auto marks=[&]{
-        if(widgetToolbar)paintArrangeMarks(widget,dc,client);
-        else if(widget.stack.count>1&&(widget.over||stackCycled==widget.stackId))
+        if(widgetUi.toolbar)paintArrangeMarks(widget,dc,client);
+        else if(widget.stack.count>1&&(widget.over||widgetUi.stackCycled==widget.stackId))
             paintStackDots(dc,client,widget.stack,deskScale(widget.dpi));
     };
     if(deskWidgetShielded(widget)){
@@ -842,7 +842,7 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // Explorer takes the windows it owns with it.
         if(widget&&widget->window==hwnd){
             widget->window=nullptr;widget->shown.reset();widget->layout={};
-            if(self&&self->widgetField.widget==widget)self->closeWidgetField();
+            if(self&&self->widgetUi.field.widget==widget)self->closeWidgetField();
         }
     }
     // A display added, removed or given another scale; display() only reaches the widgets when the desktop as a
@@ -861,7 +861,7 @@ LRESULT CALLBACK App::deskWidgetProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     // Painting and hit testing the parts take the sizes of the widget's display. While arranging the pointer
     // moves the window instead, which must not happen under another scale.
     std::optional<DeskScale> scale;
-    if(msg==WM_PAINT||(!self->widgetToolbar&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP)))
+    if(msg==WM_PAINT||(!self->widgetUi.toolbar&&(msg==WM_MOUSEMOVE||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP)))
         scale.emplace(*self,*widget);
     return self->deskWidgetMessage(*widget,hwnd,msg,w,l);
 }
@@ -892,7 +892,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         send({node.id,value});
     };
     // While arranging, the pointer moves and sizes the widget instead of using it.
-    if(widgetToolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
+    if(widgetUi.toolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
         return arrangeDeskWidget(widget,hwnd,msg,w,l);
     if(widget.hidden&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)deskWidgetSeen(widget); // Before it is handled.
     // Behind the privacy shield nothing of the view is pointed at, pressed or given to the plugin. The stack it may
@@ -936,7 +936,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_TIMER:
         if(w!=stackMarkTimer)break;
         KillTimer(hwnd,stackMarkTimer);
-        if(stackCycled==widget.stackId)stackCycled.clear();
+        if(widgetUi.stackCycled==widget.stackId)widgetUi.stackCycled.clear();
         InvalidateRect(hwnd,nullptr,FALSE);
         return 0;
     case WM_LBUTTONDOWN:{
@@ -948,7 +948,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
             }
         }
         const auto* under=shielded?nullptr:viewHit(widget.layout,at);
-        if(!under&&!widgetField.window)return 0;
+        if(!under&&!widgetUi.field.window)return 0;
         SetCapture(hwnd); // Beside the parts, too: an open field closes once it is lost.
         if(!under)return 0;
         widget.pressed=under->node->id;
@@ -981,12 +981,12 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_CAPTURECHANGED:
         // A widget does not become active, which would close the field. Not before the press is over: closing changes
         // the active window, and that would take the capture away. Posted, so that the press is handled first.
-        if(widgetField.window)PostMessageW(widgetField.window,WM_CLOSE,0,0);
+        if(widgetUi.field.window)PostMessageW(widgetUi.field.window,WM_CLOSE,0,0);
         if(!widget.pressed.empty()){widget.pressed.clear();InvalidateRect(hwnd,nullptr,FALSE);}
         return 0;
     case openWidgetFieldLater:{
         const auto* node=viewPart(widget.view,std::exchange(widget.wanted,{}));
-        if(node&&node->type==ViewType::field&&!node->disabled&&!widgetToolbar&&!full&&!shielded)openWidgetField(widget,*node);
+        if(node&&node->type==ViewType::field&&!node->disabled&&!widgetUi.toolbar&&!full&&!shielded)openWidgetField(widget,*node);
         return 0;
     }
     }
