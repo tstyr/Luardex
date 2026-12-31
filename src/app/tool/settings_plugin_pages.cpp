@@ -34,8 +34,9 @@ void App::SettingsPageBuilder::settingsFields(const PluginSettings& definition,c
         const auto* on=std::get_if<bool>(&value);
         const bool listed=on||field.type==PluginField::Type::choice;
         if(listed){
-            input=action(on?std::wstring_view(switchChoices[*on]):
-                std::wstring_view(pluginChoiceShown(field,std::get<std::wstring>(value))),id);
+            // As it is, without uiText(): saving reads the choice back from the button.
+            const auto shown=on?std::wstring(switchChoices[*on]):pluginChoiceShown(field,std::get<std::wstring>(value));
+            input=app.button(body,shown.c_str(),setting+id,0,0,1);
             SetPropW(input,settingChoice,reinterpret_cast<HANDLE>(1));
         }else if(const auto valueText=std::get_if<std::wstring>(&value)){
             input=edit(*valueText,id);
