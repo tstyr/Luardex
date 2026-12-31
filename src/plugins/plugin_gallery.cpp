@@ -47,7 +47,7 @@ PluginGalleryNotice pluginGalleryNotice(const std::optional<RegistryLoad>& load,
     notice.reload=true;
     notice.folder=load->failure==RegistryFailure::storage;
     notice.next=load->error.empty()?advice(load->failure):load->error+L"\n"+advice(load->failure);
-    if(listed)notice.title=L"前に取得した一覧を表示しています";
+    if(listed)notice.title=load->bundled?L"本体に付属の一覧を表示しています":L"前に取得した一覧を表示しています";
     else switch(load->failure){
     case RegistryFailure::network:notice.title=L"一覧を取得できません";break;
     case RegistryFailure::refused:notice.title=L"受け取った一覧は使えません";break;
@@ -93,6 +93,7 @@ std::wstring pluginCategoryLabel(std::wstring_view category) {
     if(category==L"search")return L"検索";
     if(category==L"information")return L"情報";
     if(category==L"developer")return L"開発";
+    if(category==L"ai")return L"AI";
     if(category==L"fun")return L"遊び";
     return std::wstring(category);
 }
@@ -122,6 +123,7 @@ PluginGalleryRow pluginGalleryRow(const RegistryPlugin& plugin,const PluginInsta
     PluginGalleryRow row;
     row.plugin=&plugin;
     row.version=status.version;
+    row.installed=installed!=nullptr;
     // Only the id says that the installed one and the listed one belong together. A package of the same id can
     // come from elsewhere, so each line says which is which.
     const auto unusable=status.reason.empty()?std::wstring{}:L"公開の一覧の新しい版は使えません: "+status.reason;
@@ -205,6 +207,108 @@ std::vector<std::pair<std::wstring,std::wstring>> pluginGalleryDetail(const Plug
     return lines;
 }
 
+PluginGalleryRow pluginStoreRow(PluginGalleryRow row) {
+    const auto& listed=row.version?*row.version:row.plugin->versions.front();
+    if(!listed.packageUrl.empty())return row;
+    const bool newer=row.version||row.action==PluginGalleryAction::appUpdate;
+    row.action=PluginGalleryAction::none;
+    row.version=nullptr;
+    if(!row.installed)row.state=L"配布パッケージはまだ公開されていません。GitHub でソースを見られます。";
+    else if(newer)row.state=L"同じ ID を導入済み。一覧の v"+listed.version+L" の配布パッケージはまだ公開されていません。";
+    return row;
+}
+
+PluginStoreCard pluginStoreCard(const PluginGalleryRow& row,PluginTrustTier tier,bool fetching,bool free) {
+    const auto& plugin=*row.plugin;
+    const auto& version=row.version?*row.version:plugin.versions.front();
+    const bool package=!version.packageUrl.empty();
+    PluginStoreCard card;
+    card.caption=plugin.author+L" ・ v"+version.version+(package?L" ・ "+pluginSizeLabel(version.size):std::wstring{})+
+        L" ・ "+pluginCategoryLabel(plugin.category);
+    card.badge=pluginTrustTierLabel(tier)+L" ・ "+(!package?L"配布なし":version.sha256.empty()?L"SHA-256 なし":L"SHA-256 あり");
+    using Button=PluginStoreButton;
+    card.button=fetching?Button::fetching:!row.gets()?row.installed?Button::installed:Button::none:
+        row.action==PluginGalleryAction::update?Button::update:Button::get;
+    switch(card.button){
+    case Button::none:break;
+    case Button::get:card.label=L"入手";break;
+    case Button::update:card.label=L"アップデート";break;
+    case Button::installed:card.label=L"導入済み";break;
+    case Button::fetching:card.label=L"取得中…";break;
+    }
+    card.ready=free&&(card.button==Button::get||card.button==Button::update);
+    return card;
+}
+
+size_t pluginStoreFeatured(const std::vector<PluginGalleryRow>& rows) {
+    for(size_t at=0;at<rows.size();++at)if(rows[at].action==PluginGalleryAction::install&&rows[at].gets())return at;
+    return 0; // Also the size of no rows.
+}
+
+std::vector<std::wstring> pluginPlaces(const std::vector<std::wstring>& contributes) {
+    std::vector<std::wstring> places;
+    for(const auto& place:contributes)places.emplace_back(placeLabel(place));
+    return places;
+}
+
+std::vector<std::pair<std::wstring,std::wstring>> pluginStoreDetail(const PluginGalleryRow& row,PluginTrustTier tier) {
+    const auto& plugin=*row.plugin;
+    const auto& version=row.version?*row.version:plugin.versions.front();
+    const bool package=!version.packageUrl.empty();
+    auto lines=pluginGalleryDetail(row);
+    std::erase_if(lines,[&](const auto& line){
+        return line.first==L"表示先"||(!package&&line.first==L"ダウンロードの容量"); // The one is shown as marks.
+    });
+    auto from=plugin.repository;
+    if(from.empty())if(const auto address=storePackageAddress(version.packageUrl))
+        from=address->owner+L"/"+address->repository;
+    if(!from.empty())lines.push_back({L"配布元のリポジトリ",from});
+    if(package){
+        std::wstring digest;
+        // In groups: it can be compared by eye, and has places to break the line at.
+        for(size_t at=0;at<version.sha256.size();at+=8)digest+=(at?L" ":L"")+version.sha256.substr(at,8);
+        lines.push_back({L"SHA-256",digest.empty()?std::wstring(L"記載なし"):digest});
+        lines.push_back({pluginTrustTierLabel(tier),pluginTrustTierDetail(tier,!version.sha256.empty())});
+    }else lines.push_back({pluginTrustTierLabel(tier),
+        L"署名のない GitHub の一覧です。配布パッケージがないため、ここからは導入できません。"});
+    return lines;
+}
+
+std::wstring pluginPackageOrigin(PluginTrustTier tier,bool digest,std::wstring_view from,bool replaces) {
+    auto text=L"取得元: "+pluginTrustTierLabel(tier)+L"\n";
+    if(!from.empty())text+=L"リポジトリ: "+std::wstring(from)+L"\n";
+    text+=L"SHA-256: "+std::wstring(digest?L"取得元に書かれたものと一致しました":L"取得元に記載がなく、照合していません")+L"\n";
+    if(tier!=PluginTrustTier::officialSigned)text+=L"作者と安全は確認されていません。\n";
+    // The id alone ties the two.
+    if(replaces)text+=L"取得したものに入れ替えます。導入済みのものと作者が同じとは限りません。\n";
+    return text+L"\n";
+}
+
+std::wstring pluginReleaseLine(const GitHubRelease& release) {
+    auto text=release.name()+L" ・ "+release.tag;
+    if(release.prerelease)text+=L" ・ プレリリース";
+    if(release.publishedAt.size()>=10)text+=L" ・ "+release.publishedAt.substr(0,10)+L" 公開";
+    return text;
+}
+std::wstring pluginAssetLine(const GitHubAsset& asset) {
+    return pluginSizeLabel(asset.size)+L" ・ "+(asset.digestUrl.empty()?
+        L"SHA-256 のファイルなし（内容の照合はできません）":L"SHA-256 のファイルあり（取得したときに照合します）");
+}
+
+std::wstring pluginDirectFailure(RegistryFailure failure,std::wstring_view error) {
+    const wchar_t* next=L"もう一度実行してください。";
+    switch(failure){
+    case RegistryFailure::network:next=L"接続を確かめて、時間をおいてからもう一度実行してください。";break;
+    case RegistryFailure::refused:
+    case RegistryFailure::notListed:next=L"リポジトリの名前と、GitHub のリリースの内容を確かめてください。";break;
+    case RegistryFailure::storage:next=L"データフォルダーの空き容量と権限を確かめて、もう一度実行してください。";break;
+    case RegistryFailure::incompatible:next=L"「情報」の更新で、新しい版の Luardex があるか確認してください。";break;
+    case RegistryFailure::unreadable:next=L"パッケージの内容を作者に確かめてください。";break;
+    default:break;
+    }
+    return error.empty()?std::wstring(next):std::wstring(error)+L"\n\n"+next;
+}
+
 PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit,std::stop_token stop) {
     PluginFolderSize size;
     std::error_code error;
@@ -284,6 +388,7 @@ std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFe
 
 PluginGalleryFetch::List PluginGalleryState::wanted() const {
     using List=PluginGalleryFetch::List;
+    if(direct)return List::none;
     // Not busy(): while the installed page's own reading runs, the server is still to be asked after it.
     if(shown)return !asked&&!fetch.loading()?List::server:List::none;
     return !sized&&!fetch.busy()?List::disk:List::none;

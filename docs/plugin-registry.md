@@ -1,6 +1,16 @@
 # プラグインの一覧（レジストリ）
 
-GitHub Releases に置いたプラグインのパッケージを、GitHub Pages の静的な一覧から探す仕組みです。サーバーは持ちません。 [Issue #400](https://github.com/tstyr/Luardex/issues/400)
+GitHub Releases に置いたプラグインのパッケージを、GitHub の静的な一覧から探す仕組みです。サーバーは持ちません。 [Issue #400](https://github.com/tstyr/Luardex/issues/400)
+
+取得元は 3 つに分け、画面と導入前の確認で必ず示します（`PluginTrustTier`）。
+
+| 区分 | 取得元 | 確かめること | 使える条件 |
+| --- | --- | --- | --- |
+| 公式・署名済み | 署名した `index.json`（下の「仕組み」） | 一覧の署名、`sequence`、大きさ、SHA-256、宣言 | 鍵を組み込んだビルド |
+| GitHub 一覧・未署名 | [registry/catalog.json](../registry/catalog.json)（[下の節](#署名のない一覧とリポジトリからの取得)） | HTTPS、大きさ、宣言。SHA-256 は記載がある場合だけ | 鍵のないビルド |
+| GitHub 直接・未署名 | 利用者が入力したリポジトリの Releases | HTTPS、大きさ。SHA-256 は同じリリースに `.sha256` がある場合だけ | いつも |
+
+鍵を組み込んだビルドは、署名した一覧だけを使います。署名した一覧を使えないときも、署名のない一覧には切り替えません。
 
 **一覧に載っていることは、安全の保証ではありません。** プラグインは利用者の権限で動きます（[セキュリティ](plugins.md#セキュリティ)）。
 
@@ -10,10 +20,11 @@ GitHub Releases に置いたプラグインのパッケージを、GitHub Pages 
 | --- | --- |
 | 一覧の形式、検査と作成のスクリプト、PR での検査、静的なページ | 実装済み。CTest `registry-build` |
 | 本体側の読み取り、検索、更新の判定、取得と展開（`src/plugins/plugin_registry.h`） | 実装済み。CTest `plugin-registry` |
-| 設定画面のギャラリーと、導入済みの更新の表示 | 実装済み。状態と並びは CTest `plugin-gallery`。鍵がないため、今の製品のビルドではギャラリーを表示せず、「導入済み」だけになる。画面の目視は未確認 |
-| 一覧の署名の鍵 | 未発行。このソースから作るビルドは、一覧を使わない |
+| 設定画面のストアと、導入済みの更新の表示 | 実装済み。状態と並びは CTest `plugin-gallery`、配置は `settings-layout` |
+| 署名のない一覧とリポジトリからの取得（`src/plugins/github_store.h`） | 実装済み。規則は [移植用のテスト](../tests/portable/README.md) `github-store`、取得と展開は代わりのサーバーを使う `plugin-gallery`。今のビルドはこちらを使う |
+| 一覧の署名の鍵 | 未発行。このソースから作るビルドは、署名した一覧を使わない |
 | GitHub Pages | 未公開。有効化と公開は管理者が行う |
-| 載っているプラグイン | なし |
+| 載っているプラグイン | 署名する一覧はなし。署名のない一覧には公式サンプル 14 件があり、どれもパッケージは未公開（ソースの案内だけ） |
 
 Windows 11 の実機と、実際の GitHub Pages・Releases に対しては確認していません。
 
@@ -32,6 +43,8 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 `index.json` は `registryVersion`（1）、`sequence`、`generatedAt`、`plugins` を持ちます。鍵を失効させるときだけ `revokedKeyIds` が加わります。形式は [index](../registry/schemas/index.schema.json) と [項目](../registry/schemas/plugin.schema.json) の schema にあります。署名ファイルの形式と計算は [更新のマニフェスト](distribution.md#マニフェスト) と同じです（ECDSA P-256、ファイルのバイト列そのままに署名）。鍵は更新用と分け、[src/plugins/registry_keys.h](../src/plugins/registry_keys.h) に置きます。
 
 ### 本体の扱い
+
+署名した一覧の扱いです。署名のない一覧は[下の節](#署名のない一覧とリポジトリからの取得)にあります。
 
 - 信頼する鍵が 1 つもないビルドは、通信せずに「一覧はまだ用意されていません」という結果を返します。鍵があり、一覧の場所が 404 を返し、控えも受け付けた記録もない場合も同じです。どちらも故障とは区別します（`RegistryFailure::notPrepared`）。404 でも、控えや記録が壊れていればその誤りを返し、前に受け付けた記録があるのに控えがなければ通信の失敗にします。
 - 署名を確かめるまで中身を読みません。大きさ（一覧は 2 MiB、500 件まで）、署名、形式、`sequence` の順に確かめ、どれかで失敗した一覧は使いません。
@@ -74,27 +87,54 @@ GitHub Releases                     パッケージ（.luardex-plugin）
 
 プラグインを 1 件ずつ失効させる仕組みは、一覧の形式にありません。一覧から項目を消すと、新しく取得できなくなります（導入済みのものはそのままです）。失効できるのは署名の鍵で、失効した鍵が署名した控えは使わないため、そこから更新を勧めることも取得することもありません。
 
+## 署名のない一覧とリポジトリからの取得
+
+署名の鍵がないビルドが使う取得元です。規則は `src/plugins/github_store_rules.h`（窓も通信も持たない）、取得は `src/plugins/github_store.cpp` にあります。
+
+| 通信 | 接続先（転送先を含む） | 上限 |
+| --- | --- | --- |
+| 一覧 `https://raw.githubusercontent.com/tstyr/Luardex/main/registry/catalog.json` | `raw.githubusercontent.com`、`tstyr.github.io` | 1 MiB、60 秒 |
+| Releases API | `api.github.com` | 1 MiB、60 秒 |
+| パッケージと `.sha256` | `github.com`、`objects.githubusercontent.com`、`release-assets.githubusercontent.com` | 64 MiB と 4 KiB、10 分 |
+
+HTTPS だけを使い、転送のたびに接続先を確かめます。トークンやサインインは使いません。`User-Agent` は `Luardex` です。
+
+### 署名のない一覧
+
+- 取得した一覧は形式を確かめてからデータフォルダーの `github-store\catalog.json` に残します。取得できないか、形式が正しくないときは、残した一覧を理由と一緒に表示します。
+- 本体には、ビルドした時の `registry/catalog.json` を入れてあります。残した一覧がないか、`updatedAt` がそれより古いときに使い、「本体に付属の一覧」と表示します。
+- 1 件の誤りは、その 1 件を外して数えます。形式は [catalog の schema](../registry/schemas/catalog.schema.json) にあります。分類には、署名する一覧の 7 つに `ai` を加えています。
+- `status` は `available`（`packageUrl`、`size`、`publishedAt` が必須、`sha256` は任意）か `source`（パッケージは未公開。その 4 つを書くと誤り）です。`packageUrl` は `repository` と同じリポジトリの Releases に限ります。
+- 載せ方: `registry/catalog.json` に項目を足し、`updatedAt` を進めます。サンプルの項目は `plugin.json` と同じ `id`、名前、権限、表示先、必要な機能にします。CI の `github-store` が確かめます。
+
+### リポジトリから導入
+
+- `owner/repo`、`https://github.com/owner/repo`、`https://github.com/owner/repo/releases/tag/<タグ>` を受け付けます。ほかのサイト、`http`、クエリ、`..` を含むものは断ります。
+- 最新のリリースを確認します。正式なリリースがなければ、プレリリースのうち最も新しいものを、そうと示して表示します。
+- 名前が `.luardex-plugin` で終わるファイルを一覧にします。同じリリースに `<名前>.sha256` があれば先に読み、合わないものは使いません。その内容は、小文字 64 桁の SHA-256、またはそのあとに空白とファイル名を続けた 1 行です。`.sha256` があるのに読めない、形式が違う場合も中止します。「なし」として続けることはありません。
+- リポジトリの名前が変わっていて、ファイルが別のリポジトリのものになる場合は断ります。
+
+どちらも、取得したパッケージは `openPluginPackage` で開き、取得元の区分と SHA-256 を照合したかを添えて、ファイルから追加するときと同じ確認を出します。導入しても有効にはなりません。
+
 ## 設定画面
 
-設定の「プラグイン」で「導入済み」と「ギャラリー」を切り替えます。操作は [プラグイン](plugins.md#ギャラリー) にあります。
-
-使える鍵（失効していない鍵）が 1 つもないビルドでは、切り替えと更新の説明を出さず、「導入済み」だけにします（`pluginRegistryHasKey`）。容量と受け取る情報の要約は表示します。鍵を組み込むと、ほかの変更なしでギャラリーが現れます。
+設定の「プラグイン」で「導入済み」、「ストア」、「GitHubから導入」を切り替えます。操作は [プラグイン](plugins.md#ストア) にあります。
 
 | 部品 | 内容 |
 | --- | --- |
 | `src/plugins/plugin_gallery` | 状態ごとの文と次にできること、行の操作と並び、ページ、取得の順番。窓、スレッド、通信を持ちません |
-| `src/plugins/plugin_gallery_source` | 一覧を使えるかの判定と、画面が使う 3 つの取得（控え、一覧、パッケージ） |
+| `src/plugins/plugin_gallery_source` | 使う一覧とその区分の判定、画面が使う取得（控え、一覧、パッケージ、リリース、リリースのパッケージ） |
 | `src/app/tool/plugin_gallery_page.cpp` | 取得の開始と取り消し、ボタンの処理 |
 
 - 一覧と控えと導入済みの容量は専用の作業スレッドで、パッケージの取得と展開はパッケージの追加・削除と同じ作業スレッドで行います。一覧の取得とパッケージの取得は同時に行いません。
-- サーバーへ聞くのは、ギャラリーを開いたときと「再読み込み」を押したときだけです。「導入済み」は控えだけを読みます。定期的な確認はありません。
+- サーバーへ聞くのは、ストアを開いたとき、「再読み込み」「入手」「アップデート」を押したとき、「GitHubから導入」で「リリースを確認」「ダウンロードして確認」を押したときだけです。「導入済み」は控えと付属の一覧だけを読みます。定期的な確認はありません。
 - 設定を閉じるか別のページへ移ると、進んでいる取得に中止を伝え、終わりを待ちません。待ちの途中の通信は 20 秒ほど残ることがあり、その間に開き直すと、終わってから取得し直します。導入と削除は中止しません。
 - 取得したパッケージは、ファイルから追加するときと同じ確認を通します。
 - 一覧の形式に見本の項目はないため、導入前の詳細には見本を出しません。
 
 ### 画面の確認用のビルド
 
-鍵も公開先もないため、製品ではギャラリーを表示できません。確認用のビルドは `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
+通信せずに、いろいろな状態の画面を確かめるためのビルドです。 `plugin_gallery_source.cpp` の代わりに [tests/gallery/GalleryStandIn.cpp](../tests/gallery/GalleryStandIn.cpp) を組み込んだ別の実行ファイルで、名前を指定したときだけ作ります。製品の実行ファイルには、一覧の取得元を変える方法はありません。
 
 先に `.\Build.ps1` を一度実行します。続けて「x64 Native Tools Command Prompt for VS 2022」で、リポジトリのフォルダーから次を実行します。
 
@@ -105,7 +145,7 @@ work\ninja\Release\LuardexGalleryQa.exe --dev-profile --keep-taskbar --open sett
 
 起動中の Luardex（開発版を含む）があると、確認用の実行ファイルは何もせず終わります。先に終了してください。
 
-表示する状態は、開発プロファイルのフォルダーの `gallery-qa.txt` に 1 語で書きます（`ok`、`cached`、`notPrepared`、`network`、`refused`、`storage`、`empty`、`slow`）。開発プロファイル以外では何も返しません。
+表示する状態は、開発プロファイルのフォルダーの `gallery-qa.txt` に 1 語で書きます（`ok`、`cached`、`bundled`、`notPrepared`、`network`、`refused`、`storage`、`empty`、`slow`）。開発プロファイル以外では何も返しません。
 
 ## 一覧に載せる（作者）
 

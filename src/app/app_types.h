@@ -41,6 +41,9 @@ struct Index {
     std::vector<std::wstring> loading; // Taken from pending, and not there yet.
     std::unordered_map<std::wstring,std::shared_ptr<const DockImages::Image>> images;
     std::vector<std::wstring> arrived; // Icons loaded since the last gridImagesReady was handled.
+    std::vector<std::wstring> fresh; // Targets whose file changed on disk: bypass shell cache first.
+    std::vector<std::pair<std::wstring,HWND>> fallbackWindows; // Running Dock HWNDs for fallback if file load fails.
+    std::vector<std::wstring> fallbackUsed; // Arrived targets loaded from a window handle; retry file load.
     bool ready{}, imagesPosted{};
 };
 struct DockItem { std::wstring exe,name; std::vector<HWND> windows; };
@@ -75,6 +78,8 @@ struct SettingsPane {
     bool scrollHover{};
     ui::SettingsScrollMotion motion;
     std::vector<RECT> sections, rules;
+    RECT hero{}; // The large card of the store; empty when the page has none.
+    int heroTile{}; // The category whose colour it has.
 };
 using DropdownPose=ui::PanelPose;
 struct DropdownMotion {

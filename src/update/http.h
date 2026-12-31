@@ -9,6 +9,7 @@ struct HttpRequest {
     std::wstring url;
     std::wstring etag;          // Sent as If-None-Match when set.
     unsigned long long limit{}; // A longer body fails the request.
+    std::wstring accept;        // Sent as Accept when set.
 };
 enum class HttpFailure { none, offline, timeout, tls, redirect, tooLarge, truncated, cancelled, rateLimited, status, sink };
 struct HttpResult {
@@ -34,6 +35,7 @@ struct HttpOptions {
         L"release-assets.githubusercontent.com"};
     bool loopbackHttp{}; // For tests only: plain http to 127.0.0.1.
     int connectTimeout{10000}, receiveTimeout{15000};
+    std::wstring agent{L"Luardex-Updater"}; // User-Agent.
 };
 class WinHttpTransport : public Transport {
 public:

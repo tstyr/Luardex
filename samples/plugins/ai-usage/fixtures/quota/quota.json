@@ -1,0 +1,21 @@
+{
+  "claude": {
+    "usedPercent": 42,
+    "secondaryUsedPercent": 76
+  },
+  "codex": {
+    "usedPercent": 91,
+    "secondaryUsedPercent": 12
+  },
+  "antigravity": {
+    "usedPercent": 76,
+    "secondaryUsedPercent": 24,
+    "usedTokens": 1200,
+    "limitTokens": 5000,
+    "sessions": 3,
+    "models": [
+      {"name": "Sample model A", "usedPercent": 30},
+      {"name": "Sample model B", "usedPercent": 91}
+    ]
+  }
+}

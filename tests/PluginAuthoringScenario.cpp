@@ -195,6 +195,9 @@ void drawings() {
     items[0].type=PluginItemType::number;items[0].value=12.5;items[0].text=L"%";items[0].color=RGB(1,2,255);
     items[1].type=PluginItemType::button;items[1].id=L"open";items[1].text=L"開く";items[1].panel=L"main";
     CHECK(tools::describeDrawing(items)==L"number 12.5 \"%\" #0102FF\nbutton open \"開く\" opens main\n");
+    // A glyph on a button is named, so that a script can ask for it.
+    items[1].glyph=0xE99A;items[1].color=RGB(0xE0,0x5A,0x5A);
+    CHECK(tools::describeDrawing(items)==L"number 12.5 \"%\" #0102FF\nbutton open \"開く\" glyph U+E99A opens main #E05A5A\n");
     // Every part of a view, through the builder of the SDK and the reader of the host.
     luardex::View view;
     auto row=view.group(L"組").row();

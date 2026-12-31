@@ -32,6 +32,8 @@ void writeFixture(const dx::fs::path& path, std::string_view json) {
     require(static_cast<bool>(stream), "could not write test fixture");
 }
 
+void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported);
+
 void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
     using Kind = dx::BuiltInWidget;
     const auto looks = [](dx::Config& c, Kind kind, bool shown, bool clear, int corner, int opacity) {
@@ -87,6 +89,33 @@ void checkWidgets(const dx::fs::path& fixture, const dx::fs::path& exported) {
         c.widget(Kind::stats).look() == dx::WidgetLook::accent && c.widget(Kind::clock).look() == dx::WidgetLook::card &&
         c.widget(Kind::weather).size == L"standard",
         "the widgets changed when they were saved");
+    // Widgets on top of each other, of both kinds. The others say nothing about it, as before.
+    dx::Config stacked = c;
+    const auto text = [&] {
+        std::ifstream file(exported, std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(file), {}};
+    };
+    stacked.pluginWidgets.push_back({L"p", L"w", L"", 1, 2, 240, 120, true, {}});
+    require(again(stacked).pluginWidgets == stacked.pluginWidgets && text().find("stack") == std::string::npos,
+        "a widget on its own tells of a stack");
+    auto& front = stacked.widget(Kind::stats);
+    front.stackId = stacked.widget(Kind::weather).stackId = stacked.pluginWidgets[0].stackId = L"stack-1";
+    front.stackOrder = 1;
+    stacked.widget(Kind::weather).stackActive = stacked.pluginWidgets[0].stackActive = false;
+    stacked.pluginWidgets[0].stackOrder = 2;
+    require(again(stacked).widgets == stacked.widgets && again(stacked).pluginWidgets == stacked.pluginWidgets,
+        "a stack changed when it was saved");
+    front.stand(2);
+    require(front.automatic && front.corner == 2 && front.stackId.empty() && !front.stackOrder, "a corner is for one on its own");
+    dx::showWidgets(stacked.widgets, Kind::weather, false);
+    require(stacked.widget(Kind::weather).stackId.empty() && stacked.widget(Kind::weather).stackActive, "one that is off stayed in its stack");
+    const auto odd = read(R"({"widgets":[{"kind":"clock","stackId":7,"stackOrder":3,"stackActive":false},
+        {"kind":"stats","stackId":"s","stackOrder":1e9,"stackActive":"no"},{"kind":"weather","stackId":"s","stackOrder":-4}],
+        "pluginWidgets":[{"plugin":"p","widget":"w","stackId":"s","stackOrder":null,"stackActive":false}]})");
+    require(odd.ignored.empty() && odd.widgets[0].stackId.empty() && odd.widgets[0].stackActive && !odd.widgets[0].stackOrder &&
+        odd.widgets[1].stackId == L"s" && odd.widgets[1].stackOrder == dx::widgetStackOrderMost && odd.widgets[1].stackActive &&
+        !odd.widgets[2].stackOrder && odd.pluginWidgets[0].stackId == L"s" && !odd.pluginWidgets[0].stackActive, "a stack with mistakes");
+
     // Taking one off, and the switch that is for all of a kind.
     auto taken = c.widgets;
     dx::takeOffWidget(taken, L"clock-1");
@@ -147,6 +176,7 @@ void checkConfig(const dx::fs::path& directory) {
     require(!legacy.debugMenu, "previous settings must keep the debug menu locked");
     require(!legacy.hideNoticeText && legacy.quietNotices.empty(), "previous settings must show every arrival with its text");
     require(!legacy.remoteMotion, "previous settings must stay still over Remote Desktop");
+    require(legacy.ambientMedia, "previous settings should let the accent follow the album art");
     require(legacy.wallpaperHistory.empty(), "a history of wallpapers came from nowhere");
     require(!legacy.launcherList && legacy.launcherRecent && legacy.launcherMotion && legacy.launcherSmooth &&
         legacy.launcherIcon == 40 && legacy.launcherWidth == 850 && legacy.launcherHeight == 665 &&
@@ -167,6 +197,7 @@ void checkConfig(const dx::fs::path& directory) {
     legacy.launcherPosition = 0;
     legacy.launcherStyle = 1;
     legacy.remoteMotion = true;
+    legacy.ambientMedia = false;
     legacy.hideNoticeText = true;
     legacy.quietNotices = {L"test.app\nテスト", L"\nID なし"};
     legacy.launcherFavorites = {L"test-launcher:second", L"test-launcher:first"};
@@ -202,6 +233,11 @@ void checkConfig(const dx::fs::path& directory) {
     require(roundTrip.launcherStyle == 1, "the launcher's window style changed during export and import");
     require(roundTrip.hideNoticeText && roundTrip.quietNotices == legacy.quietNotices, "the arrival settings changed during export and import");
     require(roundTrip.remoteMotion, "motion over Remote Desktop changed during export and import");
+    require(!roundTrip.ambientMedia, "following the album art changed during export and import");
+    writeFixture(fixture, R"({"ambientMedia":"no","corner":28})");
+    dx::Config oddAmbient;
+    require(dx::Config::importFrom(fixture, oddAmbient) && oddAmbient.ambientMedia && oddAmbient.corner == 28 &&
+        oddAmbient.ignored == std::vector<std::wstring>{L"ambientMedia"}, "a value of another kind leaves the album art setting at its default");
     require(!roundTrip.widgetSaver, "saving battery on widgets changed during export and import");
     require(!roundTrip.widgetPause, "pausing hidden widgets changed during export and import");
     require(roundTrip.pluginStops == legacy.pluginStops, "stopped permissions changed during export and import");
@@ -216,6 +252,7 @@ void checkConfig(const dx::fs::path& directory) {
         "a launcher style below its range must become the full screen");
 
     checkWidgets(fixture, exported);
+    checkTopologies(fixture, exported);
 
     require(roundTrip.pluginWidgets == legacy.pluginWidgets, "placed widgets changed during export and import");
     // The used and the added wallpapers were one list before.
@@ -446,10 +483,66 @@ void checkStoredValues(const dx::fs::path& directory) {
     require(layout.exportLayout(fixture) && dx::Config::importLayout(fixture)==layout.layoutMode,
         "shared layout did not round-trip");
     require(readFixture(fixture).find("example-game")==std::string::npos,"shared layout leaked an application rule");
-    for(const auto json:{R"({"layoutVersion":1,"mode":3.5})",R"({"layoutVersion":2,"mode":1})",R"({"schemaVersion":1})"}){
+    require(defaults.autoScene && defaults.autoTopologyRestore && defaults.topologyProfiles.empty(), "the first scene settings");
+    writeFixture(fixture, R"({"schemaVersion":1,"layoutMode":3,"autoScene":1})");
+    require(dx::Config::importFrom(fixture, current) && current.layoutMode==static_cast<int>(dx::LayoutMode::simple) &&
+        current.autoScene && current.autoTopologyRestore && current.topologyProfiles.empty() &&
+        current.ignored==std::vector<std::wstring>{L"autoScene"}, "settings from before there were scenes");
+    layout.layoutMode=static_cast<int>(dx::LayoutMode::battery);
+    layout.autoScene=layout.autoTopologyRestore=false;
+    require(layout.exportTo(exported) && dx::Config::importFrom(exported, current) && current.layoutMode==5 &&
+        !current.autoScene && !current.autoTopologyRestore, "a locked scene did not round-trip");
+    require(layout.exportLayout(fixture) && dx::Config::importLayout(fixture)==5, "a new shared layout did not round-trip");
+    for(const auto json:{R"({"layoutVersion":1,"mode":6})",R"({"layoutVersion":1,"mode":3.5})",R"({"layoutVersion":2,"mode":1})",R"({"schemaVersion":1})"}){
         writeFixture(fixture,json);
         require(!dx::Config::importLayout(fixture),"an incompatible profile was imported");
     }
+}
+
+// The places of the bar, the Dock and the widgets for each set of displays.
+void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) {
+    const std::wstring desk=L"0123456789abcdef", road=L"fedcba9876543210";
+    dx::Config config;
+    config.shellDisplay=L"desk-display";
+    config.dockAlways=config.dockWorkArea=true;
+    auto& clock=config.widget(dx::BuiltInWidget::clock);
+    clock.shown=true;clock.automatic=false;clock.monitor=L"desk-display";clock.x=30;clock.y=40;clock.opacity=70;
+    config.pluginWidgets={{L"sample.player",L"main",L"desk-display",5,6,300,200,true,LR"({"a":1})",L"wide"}};
+    dx::saveTopologySnapshot(config.topologyProfiles,dx::captureTopology(config,desk));
+    dx::Config read;
+    require(config.exportTo(exported) && dx::Config::importFrom(exported,read) && read.ignored.empty() &&
+        read.topologyProfiles==config.topologyProfiles, "saved displays did not round-trip");
+
+    // Elsewhere. What is no place, such as the look and a plugin's own settings, stays as it is now.
+    read.shellDisplay.clear();read.dockAlways=read.dockWorkArea=false;
+    auto& moved=read.widget(dx::BuiltInWidget::clock);
+    moved.shown=false;moved.automatic=true;moved.monitor.clear();moved.x=moved.y=0;moved.opacity=50;
+    read.pluginWidgets[0].monitor.clear();read.pluginWidgets[0].x=99;read.pluginWidgets[0].width=240;
+    read.pluginWidgets[0].visible=false;read.pluginWidgets[0].style=L"small";
+    const auto away=dx::captureTopology(read,road);
+    auto places=away;
+    require(!dx::applyTopologySnapshot(read.topologyProfiles,road,places) && places==away, "unknown displays changed the places");
+    require(dx::applyTopologySnapshot(read.topologyProfiles,desk,places), "known displays were not found");
+    dx::restoreTopology(places,read);
+    const auto& back=read.widget(dx::BuiltInWidget::clock);
+    require(read.shellDisplay==L"desk-display" && read.dockAlways && read.dockWorkArea && back.shown && !back.automatic &&
+        back.monitor==L"desk-display" && back.x==30 && back.y==40 && back.opacity==50, "the places did not come back");
+    const auto& player=read.pluginWidgets[0];
+    require(player.monitor==L"desk-display" && player.x==5 && player.width==300 && player.height==200 && player.visible &&
+        player.style==L"small" && player.settings==config.pluginWidgets[0].settings, "the widget of a plugin did not come back");
+
+    writeFixture(fixture, R"({"topologyProfiles":[3,{"key":"C:\\Users\\name"},{"key":"0123456789abcdef","dockAlways":"yes",
+        "widgets":[{"x":1},{"id":"clock-1","x":99999,"width":9999,"height":10,"corner":9}]},{"key":"0123456789abcdef"}]})");
+    require(dx::Config::importFrom(fixture,read) && read.ignored==std::vector<std::wstring>{L"topologyProfiles"} &&
+        read.topologyProfiles.size()==1 && !read.topologyProfiles[0].dockAlways && read.topologyProfiles[0].widgets.size()==1,
+        "unusable displays were not left out");
+    const auto& odd=read.topologyProfiles[0].widgets[0];
+    require(odd.x==32000 && odd.width==0 && odd.height==0 && odd.corner==3 && odd.visible, "a place was not kept in range");
+    std::string many=R"({"topologyProfiles":[)";
+    for(int i=0;i<20;++i)many+=(i?",":"")+std::string(R"({"key":"00000000000000)")+std::to_string(10+i)+"\"}";
+    writeFixture(fixture,many+"]}");
+    require(dx::Config::importFrom(fixture,read) && read.ignored.empty() &&
+        read.topologyProfiles.size()==dx::topologyProfileLimit, "the number of saved displays is not bounded");
 }
 
 void checkSafeModeSave(const dx::fs::path& directory) {

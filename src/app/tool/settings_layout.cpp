@@ -67,6 +67,8 @@ SettingsGrid settingsGrid(const std::function<int(int)>& scale) {
     g.top = scale(4); g.bottom = scale(24);
     g.gutter = scale(8); g.galleryPad = scale(16); g.galleryCard = scale(104); g.galleryThree = scale(420);
     g.cardsMin = scale(160); g.cardsHeight = scale(100);
+    g.search = scale(settingsFrame::searchHeight); g.badge = scale(20);
+    g.tile = scale(48); g.heroTile = scale(64); g.heroPad = scale(20);
     return g;
 }
 
@@ -237,18 +239,63 @@ SettingsRowPlan planSettingsRow(const SettingsRowInput& row, int width, const Se
         }
         break;
     }
+    case SettingsColumns::search:
     case SettingsColumns::field: {
+        const int box = row.kind == SettingsColumns::search ? g.search : g.control;
         const int trailing = buttonsWidth(row.wants, 1, g);
         if (room - trailing - g.buttonGap >= g.labelMin) {
-            middle(0, left, room - trailing - g.buttonGap);
+            const int top = settle(box);
+            cells[0] = {left, top, room - trailing - g.buttonGap, box};
             placeButtons(cells, row.wants, 1, right - trailing, right, (plan.height - g.control) / 2, g);
         } else {
             std::vector<SettingsCell> measured(count);
             const int used = placeButtons(measured, row.wants, 1, left, right, 0, g);
-            const int top = settle(g.control + g.buttonGap + used);
-            cells[0] = {left, top, room, g.control};
-            placeButtons(cells, row.wants, 1, left, right, top + g.control + g.buttonGap, g);
+            const int top = settle(box + g.buttonGap + used);
+            cells[0] = {left, top, room, box};
+            placeButtons(cells, row.wants, 1, left, right, top + box + g.buttonGap, g);
         }
+        break;
+    }
+    case SettingsColumns::pills: {
+        int x = left, y = 0;
+        for (size_t at = 0; at < count; ++at) {
+            const int w = std::min(row.wants[at], room);
+            if (x > left && x + w > right) { x = left; y += g.control + g.buttonGap; }
+            cells[at] = {x, y, w, g.control};
+            x += w + g.buttonGap;
+        }
+        const int top = settle(y + g.control);
+        for (auto& cell : cells) cell.y += top;
+        break;
+    }
+    case SettingsColumns::store:
+    case SettingsColumns::hero: {
+        // 0 the name, 1 the tile, 2 the caption, 3 the mark, 4 the text, and from 5 the buttons.
+        const bool large = row.kind == SettingsColumns::hero;
+        const int padX = large ? g.heroPad : g.padX, padY = large ? g.heroPad : g.padY + g.lineGap;
+        const int from = padX, to = std::max(from + 1, width - padX), tile = large ? g.heroTile : g.tile;
+        const int x = from + tile + g.gap, trailing = count > 5 ? buttonsWidth(row.wants, 5, g) : 0;
+        const int beside = to - x - (trailing ? trailing + g.gap : 0);
+        // Where the words would get too little room, the buttons stand under them instead.
+        const bool wide = !trailing || beside >= g.labelMin + g.gap;
+        const int w = std::max(1, wide ? beside : to - x), all = std::max(1, to - x);
+        const int title = textHeight(0, w), caption = textHeight(2, w), words = textHeight(4, all);
+        int y = padY;
+        const auto put = [&](size_t at, int across, int high) { cells[at] = {x, y, across, high}; y += high; };
+        put(0, w, title);
+        y += g.lineGap;
+        put(2, w, caption);
+        y += 2 * g.lineGap;
+        put(3, std::min(row.wants[3], all), g.badge);
+        y += 4 * g.lineGap;
+        put(4, all, words);
+        cells[1] = {from, padY, tile, tile};
+        if (trailing && wide) placeButtons(cells, row.wants, 5, to - trailing, to, padY + (std::min(title + g.lineGap + caption, tile) - g.control) / 2, g);
+        else if (trailing) {
+            y += g.buttonGap;
+            y += placeButtons(cells, row.wants, 5, x, to, y, g);
+        }
+        plan.height = std::max({row.height, padY + tile + padY, y + padY});
         break;
     }
     case SettingsColumns::stacked: {

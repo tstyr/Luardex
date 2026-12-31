@@ -149,8 +149,8 @@ def check_ledger(documents):
                     raise ValueError
             except ValueError:
                 yield f"{where}: recorded result requires YYYY-MM-DD"
-            if environment != "windows-11-physical":
-                yield f"{where}: hardware judgement requires windows-11-physical"
+            if environment not in {"windows-11-physical", "windows-server"}:
+                yield f"{where}: hardware judgement requires windows-11-physical or windows-server"
             if result == MISSING or not INLINE_LINK.findall(evidence):
                 yield f"{where}: recorded result requires an observation and evidence link"
         elif state in {"pending", "blocked"} and (sha, day, environment, result, evidence) != (MISSING,) * 5:

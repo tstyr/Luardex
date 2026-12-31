@@ -26,7 +26,8 @@ void App::syncPlugins() {
         const HWND owner=bar;
         plugins=std::make_unique<PluginManager>(folder,[owner]{PostMessageW(owner,pluginsReady,0,0);},PluginLimits{},
             [](const std::wstring& id,const std::wstring& line){pluginLog(id+L": "+line);},dataPath());
-        plugins->setTheme({lightTheme(),contrast,palette().accent});
+        plugins->setTheme({lightTheme(),contrast,settledAccent()});
+        plugins->setSceneSuspended(layoutProfile(activeLayout).suspendHeavyPlugins);
         sendPluginMedia();
         sendPluginPower();
         sendPluginDisplay();
@@ -151,11 +152,11 @@ void App::pluginsChanged() {
                 log(L"Plugin "+plugin.id+L" is being started again");
     // The page shows states and reasons, not items: a plugin that redraws must not rebuild it.
     const bool states=!std::equal(next.begin(),next.end(),pluginSeen.begin(),pluginSeen.end(),
-        [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error;});
+        [](const PluginStatus& a,const PluginStatus& b){return a.id==b.id&&a.state==b.state&&a.error==b.error&&a.hold==b.hold;});
     // A widget placed without its declaration stays so until the manifests are read again: once its plugin is found.
-    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),[&](const auto& widget){
-        return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);
-    });
+    const auto declares=[&](const auto& widget){return widget->undeclared&&pluginFoundSince(pluginSeen,next,widget->plugin);};
+    const bool found=std::any_of(deskWidgets.begin(),deskWidgets.end(),declares)||
+        std::any_of(deskBehind.begin(),deskBehind.end(),declares);
     pluginSeen=std::move(next);
     updatePluginItems();
     updatePluginPanel();
@@ -166,7 +167,7 @@ void App::pluginsChanged() {
     quickActionsChanged();
     // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
     // come by themselves: not under words that are typed or composed in its filter.
-    if(states&&!gallery.shown&&tool&&toolType==Tool::settings&&page==pluginsPage){
+    if(states&&gallery.installedShown()&&tool&&toolType==Tool::settings&&page==pluginsPage){
         // The lines of the rows at once: the page can have to wait. Not before the window is seen, which would
         // end the measuring that the page has just asked for.
         if(IsWindowVisible(tool)&&!toolClosing)updatePluginUsage();
@@ -179,7 +180,7 @@ void App::pluginsChanged() {
 
 void App::updatePluginUsage() {
     const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing&&
-        !gallery.shown;
+        gallery.installedShown();
     if(!shown||!plugins||!settingsBody.window){
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);
@@ -382,8 +383,8 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(!std::erase(cfg.plugins,target)){
         // Its files are on their way: what is approved now might not be what stays.
         if(target==packageChanging&&packageWorkBusy())return true;
-        if(cfg.plugins.size()>=pluginMaxRunning){
-            MessageBoxW(tool,(L"同時に有効にできるプラグインは "+std::to_wstring(pluginMaxRunning)+L" 個までです。").c_str(),
+        if(cfg.plugins.size()>=pluginMaxStandby){
+            MessageBoxW(tool,(L"有効にできるプラグインは "+std::to_wstring(pluginMaxStandby)+L" 個までです。").c_str(),
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);
             return true;
         }
@@ -442,7 +443,11 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         return true;
     }
     if(show>=0){
-        if(placed!=cfg.pluginWidgets.end()){ placed->visible=!placed->visible; change.changed=true; }
+        if(placed!=cfg.pluginWidgets.end()){
+            placed->visible=!placed->visible;
+            if(!placed->visible)clearStack(*placed); // Shown again behind another one, it would seem to be missing.
+            change.changed=true;
+        }
     }else if(placed!=cfg.pluginWidgets.end()){
         cfg.pluginWidgets.erase(placed);
         change.changed=true;

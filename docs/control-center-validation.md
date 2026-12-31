@@ -109,3 +109,87 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 4. スライダーをドラッグしている間に同じ変更を行い、ドラッグが途切れないことを確かめる。
 5. 明暗、100・150・200% で、文字の切れと重なりがないことを確かめる。
 6. 結果を、OS のビルド、画面の数、DPI、Hz とともにこの文書に追記する。画像の SSID と機器名は伏せる。
+
+## Batch 3E（#269・#278・#281・#295・#311・#314）の Windows Server 2025 検証
+
+2026-12-31、[Issue #269](https://github.com/tstyr/Luardex/issues/269)・[Issue #278](https://github.com/tstyr/Luardex/issues/278)・[Issue #281](https://github.com/tstyr/Luardex/issues/281)・[Issue #295](https://github.com/tstyr/Luardex/issues/295)・[Issue #311](https://github.com/tstyr/Luardex/issues/311)・[Issue #314](https://github.com/tstyr/Luardex/issues/314) を対象に、Windows Server 2025 上で実機コンソール検証を実施した。
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・実施条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025 Standard 24H2、Build `26100.33438`、非 RDP のローカル対話コンソール）
+  - ディスプレイ（2 画面）: Primary `2560x1440` 100% `59 Hz` + Secondary `1920x1080` 100% `120 Hz`
+  - ハードウェア／サービス構成プローブ: `WlanSvc=Stopped/Manual`、`bthserv=Stopped/Manual`、`batteryCount=0`、`audioDevices=3`（ディスプレイオーディオ出力エンドポイントを含む）
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-D05 | [#220](https://github.com/tstyr/Luardex/issues/220) · [#314](https://github.com/tstyr/Luardex/issues/314) | `pass` | コントロールセンター最初の画面が `control+mixer` 10/10 で正常開閉し、主画面の実 DDC/CI 明るさ取得・変更・復元（`27->26->27`）および `control-center` CTest を確認。 |
+| HW-E01 | [#269](https://github.com/tstyr/Luardex/issues/269) | `pass` | 合成 10 秒ステレオ 44.1 kHz WAV を再生しながら `--open media` を開き正常表示・終了（`rc=0`, `wins=1`）を確認。 |
+| HW-E02 | [#278](https://github.com/tstyr/Luardex/issues/278) | `pass` | 明暗テーマで `control` + `mixer` の開閉・終了を **10/10** 安定確認。`audio-mixer` CTest は Release / Debug / ASan（`601e59f8`）で合格。 |
+| HW-E03 | [#311](https://github.com/tstyr/Luardex/issues/311) | `partial` | 3 件の音声出力デバイス構成で `control`/`mixer` 10/10 開閉・終了および `audio-output` CTest（Release / Debug / ASan、`601e59f8`）を確認。物理副ヘッドホンのホットアンプラグ未実施のため `partial`。 |
+| HW-E04 | [#281](https://github.com/tstyr/Luardex/issues/281) | `partial` | `WlanSvc=Stopped/Manual`・物理 Wi-Fi NIC なし環境で 10/10 クラッシュなく開閉・終了。`wifi` CTest（`601e59f8`）合格。物理アダプターでの接続・切断は残条件（[PR #337](https://github.com/tstyr/Luardex/pull/337) 記載の Win11 位置情報許可／拒否確認を参照）。 |
+| HW-E05 | [#295](https://github.com/tstyr/Luardex/issues/295) | `partial` | `bthserv=Stopped/Manual`・物理 Bluetooth アダプターなし環境で 10/10 クラッシュなく開閉・終了。`bluetooth` CTest（`601e59f8`）合格。実機アダプターと機器での操作は残条件。 |
+| HW-E06 | [#314](https://github.com/tstyr/Luardex/issues/314) | `partial` | 主画面で実 DDC/CI 明るさ取得・設定・復元（`min=0, orig=27, max=100, step=26->26, set=True, restore=True, end=27`、副画面は `unsupported`）と `control-center` CTest を確認。`batteryCount=0` のため `partial`（[PR #337](https://github.com/tstyr/Luardex/pull/337) 記載の Win11 電池確認を参照）。 |
+
+### HW-D05 コントロールセンターの最初の画面
+
+- **関連**: [#220](https://github.com/tstyr/Luardex/issues/220) · [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d05-コントロールセンターの最初の画面)
+- **判定**: `pass`
+- **結果**:
+  - コントロールセンター最初の画面およびミキサーの連続開閉・終了（`control+mixer 10x`）で **10/10** 正常完了（`ok=10/10`）を確認した。
+  - 主画面で実 DDC/CI 明るさプローブおよび変更・復元が成功すること（`min=0, orig=27, max=100, step=26->26, set=True, restore=True, end=27`、副画面は `unsupported`）を確認した。
+  - 自動テスト `control-center` CTest は合格している。
+
+### HW-E01 メディアの表示と操作、波形
+
+- **関連**: [#269](https://github.com/tstyr/Luardex/issues/269) · [PR #238](https://github.com/tstyr/Luardex/pull/238) · [PR #272](https://github.com/tstyr/Luardex/pull/272) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e01-メディアの表示と操作波形)
+- **判定**: `pass`
+- **結果**:
+  - 合成 10 秒ステレオ 44.1 kHz WAV を再生した状態で `--open media` を起動し、メディアパネルが正常に表示・終了すること（`rc=0`, `wins=1`）を確認した。
+
+### HW-E02 アプリごとの音量
+
+- **関連**: [#278](https://github.com/tstyr/Luardex/issues/278) · [PR #279](https://github.com/tstyr/Luardex/pull/279) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e02-アプリごとの音量)
+- **判定**: `pass`
+- **結果**:
+  - ライト／ダークの両テーマにおいて、`control` + `mixer` の開閉・終了安定性を **10/10** で確認した。
+  - 自動テスト `audio-mixer` CTest は Release / Debug / ASan の全構成（`601e59f8`）で合格している。
+
+### HW-E03 オーディオ出力の一覧
+
+- **関連**: [#311](https://github.com/tstyr/Luardex/issues/311) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e03-オーディオ出力の一覧)
+- **判定**: `partial`
+- **結果**:
+  - 音声出力デバイス 3 件（`audioDevices=3`、ディスプレイオーディオ出力エンドポイントを含む）が認識された環境で、`control` / `mixer` の **10/10** 開閉・終了が正常に完了することを確認した。
+  - 自動テスト `audio-output` CTest は Release / Debug / ASan の全構成（`601e59f8`）で合格している。
+- **残条件**: Windows Server 2025 実機では物理的な副ヘッドホンのホットアンプラグ（抜き差し）を実施していないため、物理出力機器の抜き差し追従および Windows 11 実機での確認が残る。
+
+### HW-E04 Wi-Fi の一覧、接続、切断
+
+- **関連**: [#281](https://github.com/tstyr/Luardex/issues/281) · [PR #283](https://github.com/tstyr/Luardex/pull/283) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e04-wi-fi-の一覧接続切断)
+- **判定**: `partial`
+- **結果**:
+  - `WlanSvc=Stopped/Manual` かつ物理 Wi-Fi NIC が存在しない環境でも、パネルがクラッシュせず **10/10** 開閉・終了できることを確認した。
+  - 自動テスト `wifi` CTest は `601e59f8` で合格している。
+  - 先行する Windows 11 実機での位置情報許可／拒否時の表示確認は [PR #337](https://github.com/tstyr/Luardex/pull/337) および本書の [Windows 11 での確認結果](#windows-11-での確認結果) を参照。
+- **残条件**: 物理 Wi-Fi アダプター搭載機（Windows 11 実機）でのネットワーク検索、接続、切断、失敗表示の実機確認。
+
+### HW-E05 Bluetooth の一覧とペアリング
+
+- **関連**: [#295](https://github.com/tstyr/Luardex/issues/295) · [PR #318](https://github.com/tstyr/Luardex/pull/318) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e05-bluetooth-の一覧とペアリング)
+- **判定**: `partial`
+- **結果**:
+  - `bthserv=Stopped/Manual` かつ物理 Bluetooth アダプターが存在しない環境でも、パネルがクラッシュせず **10/10** 開閉・終了できることを確認した。
+  - 自動テスト `bluetooth` CTest は `601e59f8` で合格している。
+- **残条件**: 物理 Bluetooth アダプターと実機器（音声・マウス・番号確認のあるペアリング・電池残量表示）を用いた Windows 11 実機での確認。
+
+### HW-E06 明るさと電池
+
+- **関連**: [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e06-明るさと電池)
+- **判定**: `partial`
+- **結果**:
+  - 主画面で実 DDC/CI 明るさプローブおよび変更・復元（`min=0, orig=27, max=100, step=26->26, set=True, restore=True, end=27`、副画面は `unsupported`）が正常に動作することを確認した。
+  - 自動テスト `control-center` CTest は合格している。
+  - 先行する Windows 11 実機での電池残量と充電状態表示の確認は [PR #337](https://github.com/tstyr/Luardex/pull/337) および本書の [Windows 11 での確認結果](#windows-11-での確認結果) を参照。
+- **残条件**: Windows Server 2025 実機にはバッテリーが搭載されていない（`batteryCount=0`）ため、実バッテリー搭載機（Windows 11 ノート PC 等）での電池残量・AC 抜き差し・省電力動作・内蔵画面の明るさ制御の確認が残る。

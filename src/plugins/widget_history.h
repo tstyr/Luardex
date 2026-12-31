@@ -13,6 +13,9 @@ struct WidgetPlace {
     std::wstring size{},style{}; // And the names of its size and look.
     int opacity{};
     bool visible{true}; // Off for one that was taken away, which undoing brings back.
+    std::wstring stackId{}; // The stack it is in, and whether it is the one in front there.
+    int stackOrder{};
+    bool stackActive{true};
     bool operator==(const WidgetPlace&) const=default;
 };
 using WidgetPlaces=std::vector<WidgetPlace>; // Every widget, at one moment.

@@ -62,18 +62,26 @@ public:
         });
     }
     // id: 1 to 32 characters of a-z, 0-9, dot, hyphen or underscore. It comes back in action().
-    Items& button(std::wstring_view id, std::wstring_view label) {
+    // glyph: one of the Windows icon fonts, U+E000 to U+F8FF, drawn before the label, or 0 for none. A host without
+    // the feature "topbar-button-glyph" draws the label alone: check has() of the Host, and say in the label there
+    // what the glyph would have said. color: "#RRGGBB" for the glyph and the label, or empty for the theme's text.
+    Items& button(std::wstring_view id, std::wstring_view label, wchar_t glyph = 0, std::wstring_view color = {}) {
         if (!wire::buttonId(id)) throw std::invalid_argument("invalid button id");
         if (!wire::itemText(label, wire::labelUnits)) throw std::invalid_argument("invalid button label");
+        if (glyph && (glyph < 0xE000 || glyph > 0xF8FF)) throw std::invalid_argument("invalid button glyph");
+        if (!color.empty() && !wire::color(color)) throw std::invalid_argument("invalid button color");
         return add(L"button", [&](JsonObject& item) {
             set(item, L"id", id);
             set(item, L"label", label);
+            if (glyph) set(item, L"glyph", std::wstring_view(&glyph, 1));
+            if (!color.empty()) set(item, L"color", color);
         });
     }
     // A button that opens a panel of this plugin. A host without panels sends action(id) instead.
-    Items& panelButton(std::wstring_view id, std::wstring_view label, std::wstring_view panel) {
+    Items& panelButton(std::wstring_view id, std::wstring_view label, std::wstring_view panel, wchar_t glyph = 0,
+        std::wstring_view color = {}) {
         if (!wire::buttonId(panel)) throw std::invalid_argument("invalid panel id");
-        button(id, label);
+        button(id, label, glyph, color);
         auto added = list_.GetObjectAt(list_.Size() - 1); // The same object as in the list.
         set(added, L"panel", panel);
         return *this;

@@ -94,6 +94,7 @@ void App::galleryWorkAnswered() {
     const auto answer=galleryWork.take();
     if(gallery.fetch.listDone()&&answer)answer();
     startGalleryList();
+    if(gallery.checkWaiting&&!gallery.fetch.reading())checkGitHubRelease();
 }
 // The settings close, or another page is shown: the transfers are told to stop, and nobody waits for them.
 void App::leaveGallery() {
@@ -101,6 +102,8 @@ void App::leaveGallery() {
     if(stop.list)galleryWork.stop();
     if(!stop.get)return;
     packageWork.stop();
+    // Nothing is waited for any more, though the transfer may take a while to notice. At exit the bar is going.
+    if(!exiting)setActivity({});
     notePackageWork(L"取得を取り消しています…");
 }
 PluginInstalledMap App::installedPlugins(const std::vector<PluginManifestResult>& found) const {
@@ -119,7 +122,7 @@ std::wstring App::pluginSizeLine(const std::wstring& id) const {
     return L"容量 "+pluginSizeLabel(found->second.bytes)+(found->second.more?L" 以上":L"");
 }
 void App::showPluginSizes() {
-    if(!settingsOpen()||page!=pluginsPage||gallery.shown||!settingsBody.window)return;
+    if(!settingsOpen()||page!=pluginsPage||!gallery.installedShown()||!settingsBody.window)return;
     for(size_t row=0;row<pluginRows.size();++row)
         if(const auto text=GetDlgItem(settingsBody.window,setting+pluginSizeText+static_cast<int>(row))){
             SetWindowTextW(text,pluginSizeLine(pluginRows[row]).c_str());
@@ -129,7 +132,7 @@ void App::showPluginSizes() {
 // A rebuild can take away the button that was pressed: the keyboard then goes on from a neighbour.
 void App::keepPluginFocus(int fallback) {
     if(!tool||!settingsBody.window||IsChild(tool,GetFocus()))return;
-    if(const auto control=GetDlgItem(settingsBody.window,setting+fallback)){
+    if(const auto control=GetDlgItem(settingsBody.window,setting+fallback);control&&IsWindowEnabled(control)){
         SetFocus(control);
         ensureSettingVisible(control);
     }
@@ -141,23 +144,28 @@ std::wstring App::listedVersion(const std::wstring& id) const {
     const auto have=installed.find(id);
     for(const auto& plugin:gallery.list->index->plugins){
         if(plugin.id!=id)continue;
-        const auto row=pluginGalleryRow(plugin,have==installed.end()?nullptr:&have->second);
-        const bool gets=row.action==PluginGalleryAction::install||row.action==PluginGalleryAction::update;
-        return gets&&row.version?row.version->version:std::wstring{};
+        const auto row=pluginStoreRow(pluginGalleryRow(plugin,have==installed.end()?nullptr:&have->second));
+        return row.gets()?row.version->version:std::wstring{};
     }
     return {};
 }
+HWND App::pluginSearchBox() const {
+    return page==pluginsPage&&settingsBody.window&&!gallery.installedShown()?
+        GetDlgItem(settingsBody.window,setting+(gallery.shown?galleryQueryField:githubField)):nullptr;
+}
 bool App::handlePluginGallery(int id) {
-    if(id==pluginViewInstalled||id==pluginViewGallery||id==galleryToInstalled){
-        const bool shown=id==pluginViewGallery&&galleryOffered();
-        if(gallery.shown==shown)return true;
+    if(id==pluginViewInstalled||id==pluginViewGallery||id==pluginViewDirect||id==galleryToInstalled){
+        const bool shown=id==pluginViewGallery&&galleryOffered(),direct=id==pluginViewDirect&&galleryOffered();
+        if(gallery.shown==shown&&gallery.direct==direct)return true;
         gallery.shown=shown;
+        gallery.direct=direct;
+        gallery.checkWaiting=false;
         gallery.detail.clear();
         pluginEditId.clear();
         pluginEditWidget.clear();
         settingsBody.scroll=0;
         buildTool();
-        keepPluginFocus(shown?pluginViewGallery:pluginViewInstalled);
+        keepPluginFocus(shown?pluginViewGallery:direct?pluginViewDirect:pluginViewInstalled);
         return true;
     }
     if(id==galleryReload){
@@ -173,15 +181,35 @@ bool App::handlePluginGallery(int id) {
         rebuildPluginPage();
         return true;
     }
-    if(id==galleryCategoryChoice){
-        std::vector<SettingOption> options{{L"すべて",0}};
-        int selected=0;
-        for(const auto category:pluginRegistryCategories()){
-            const int at=static_cast<int>(options.size());
-            if(category==gallery.category)selected=at;
-            options.push_back({pluginCategoryLabel(category),at});
-        }
-        openSettingChoices(id,std::move(options),selected);
+    if(const auto categories=pluginStoreCategories();id>=galleryPill&&id<=galleryPill+static_cast<int>(categories.size())){
+        // Words that were typed are applied with it: the box keeps showing them.
+        if(const auto box=pluginSearchBox())gallery.query=windowText(box);
+        gallery.category=id==galleryPill?std::wstring{}:std::wstring(categories[static_cast<size_t>(id-galleryPill)-1]);
+        gallery.page=0;
+        gallery.detail.clear();
+        rebuildPluginPage();
+        return true;
+    }
+    if(id==githubCheck){
+        checkGitHubRelease();
+        keepPluginFocus(githubField);
+        return true;
+    }
+    if(id>=githubGet&&id<githubGet+static_cast<int>(storeAssetLimit)){
+        getGitHubAsset(static_cast<size_t>(id-githubGet));
+        keepPluginFocus(githubField);
+        return true;
+    }
+    if(id==galleryHomepage||id==gallerySource||id==githubReleasePage){
+        std::wstring address;
+        if(id==githubReleasePage){
+            if(gallery.release&&gallery.release->release)
+                address=githubRepositoryUrl(gallery.release->release->name())+L"/releases";
+        }else if(gallery.list&&gallery.list->index)
+            for(const auto& plugin:gallery.list->index->plugins)if(plugin.id==gallery.detail)
+                address=id==galleryHomepage?plugin.homepage:githubRepositoryUrl(plugin.repository);
+        // Both were read with the rules for a plain https address; asked again where it is handed to Windows.
+        if(storeHomepageUrl(address))launchTarget(address);
         return true;
     }
     if(id==galleryClear){

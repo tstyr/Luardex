@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Luardex serverless plugin catalog (registry/catalog.json)",
+  "description": "Not signed. The application reads it from GitHub while no registry key is compiled in, and shows every entry as unsigned. src/plugins/github_store_rules.h holds the same rules and the ones a schema cannot say: which symbols a text may not have, that no id is listed twice, and that packageUrl is of the repository.",
+  "type": "object",
+  "required": ["catalogVersion", "updatedAt", "plugins"],
+  "properties": {
+    "catalogVersion": {"const": 1},
+    "updatedAt": {"$ref": "#/$defs/time"},
+    "plugins": {"type": "array", "maxItems": 500, "items": {"$ref": "#/$defs/plugin"}}
+  },
+  "$defs": {
+    "time": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
+    "names": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^[a-z0-9:-]{1,32}$"}
+    },
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "name", "author", "summary", "description", "category", "license", "repository", "status",
+        "version", "permissions", "contributes"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$"
+        },
+        "name": {"type": "string", "minLength": 1, "maxLength": 64},
+        "author": {"type": "string", "minLength": 1, "maxLength": 64},
+        "summary": {"type": "string", "minLength": 1, "maxLength": 160},
+        "description": {"type": "string", "minLength": 1, "maxLength": 1000},
+        "category": {
+          "enum": ["productivity", "system", "media", "search", "information", "developer", "ai", "fun"]
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1, "maxLength": 32}
+        },
+        "homepage": {"type": "string", "maxLength": 200, "pattern": "^https://"},
+        "license": {"type": "string", "minLength": 1, "maxLength": 64},
+        "repository": {
+          "description": "owner/repo on GitHub. A package has to be a release file of it.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}$"
+        },
+        "status": {
+          "description": "available: packageUrl is published. source: there is only source code, and nothing to download.",
+          "enum": ["available", "source"]
+        },
+        "version": {"type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){2}$"},
+        "minHostVersion": {"type": "string", "pattern": "^[0-9]{1,6}(\\.[0-9]{1,6}){2,3}$"},
+        "requires": {"$ref": "#/$defs/names", "maxItems": 16},
+        "permissions": {"$ref": "#/$defs/names", "maxItems": 16},
+        "contributes": {"$ref": "#/$defs/names", "maxItems": 8},
+        "packageUrl": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/releases/download/[A-Za-z0-9._+-]+/[A-Za-z0-9._+-]+\\.luardex-plugin$"
+        },
+        "size": {"type": "integer", "minimum": 1, "maximum": 67108864},
+        "sha256": {
+          "description": "Of the package. Without it the application says that the file cannot be compared.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "publishedAt": {"$ref": "#/$defs/time"}
+      },
+      "if": {"properties": {"status": {"const": "available"}}},
+      "then": {"required": ["packageUrl", "size", "publishedAt"]},
+      "else": {
+        "properties": {"packageUrl": false, "size": false, "sha256": false, "publishedAt": false}
+      }
+    }
+  }
+}
