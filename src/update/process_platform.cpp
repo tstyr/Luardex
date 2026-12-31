@@ -33,8 +33,8 @@ bool below(const std::wstring& program, const std::wstring& directory) {
         CompareStringOrdinal(program.c_str(), static_cast<int>(directory.size()), directory.c_str(),
             static_cast<int>(directory.size()), TRUE) == CSTR_EQUAL;
 }
-// The application passes its working folder on to what is opened from the Dock. That must not be a folder that an
-// update or the uninstaller removes, for as long as such a program runs it cannot be. As with the shell: the user's.
+// The application passes its working folder on to what is opened from the Dock, and a folder in use cannot be removed.
+// So it is not one that an update or the uninstaller takes away, but the user's own, as in a program the shell starts.
 fs::path workingFolder() {
     PWSTR text{};
     fs::path result;
