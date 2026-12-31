@@ -81,6 +81,7 @@ struct LauncherUi {
     // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
     std::vector<LauncherUse> uses;
     bool usesRead{};
+    LauncherUsageFile usesFile{}; // What the last reading made of the file.
     std::vector<GridFolder> gridFolders;
     std::unordered_map<std::wstring,std::vector<std::wstring>> gridFolderIcons;
     launcher::Layout gridLayout;

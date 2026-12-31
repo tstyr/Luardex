@@ -1478,6 +1478,31 @@ void checkLauncherUsage(const dx::fs::path& directory) {
         "the list is bounded and forgets the oldest");
     require(dx::loadLauncherUsage({}).empty() && !dx::saveLauncherUsage({}, loaded), "no folder, no file");
     require(dx::loadLauncherUsage(directory / "none").empty(), "a missing file is an empty list");
+
+    using dx::LauncherUsageFile;
+    auto state = LauncherUsageFile::damaged;
+    require(dx::loadLauncherUsage(directory / "none", &state).empty() && state == LauncherUsageFile::read,
+        "a missing file may be written");
+    const auto file = directory / dx::launcherUsageFile;
+    {
+        // As a backup or a virus scanner holds it.
+        const auto held = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        require(held != INVALID_HANDLE_VALUE, "could not hold the usage list");
+        const auto refused = dx::loadLauncherUsage(directory, &state);
+        CloseHandle(held);
+        require(refused.empty() && state == LauncherUsageFile::unread, "a held file is told apart from a missing one");
+    }
+    require(dx::loadLauncherUsage(directory, &state).size() == 4 && state == LauncherUsageFile::read,
+        "the list is there once the file is let go");
+    { std::ofstream(file, std::ios::binary) << "not a record\n"; }
+    require(dx::loadLauncherUsage(directory, &state).empty() && state == LauncherUsageFile::damaged, "no line is a record");
+    require(dx::saveLauncherUsage(directory, uses, true), "could not save over the damaged list");
+    auto old = file;
+    old += L".bak";
+    std::string before;
+    std::getline(std::ifstream(old, std::ios::binary), before);
+    require(before == "not a record" && dx::loadLauncherUsage(directory, &state).size() == 3 && state == LauncherUsageFile::read,
+        "a damaged list is kept beside the new one");
 }
 
 void checkWriteLoss(const dx::fs::path& directory) {
