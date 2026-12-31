@@ -86,8 +86,8 @@ int run(std::vector<std::wstring>& arguments) {
     // After any command, so that an entry left behind by an earlier updater is corrected by the next check as well.
     // The update itself does not fail for it.
     if (root)
-        if (const auto installation = readInstallation(environment.layout);
-            installation && !listVersion(listedKey(development), *root, installation->current))
+        if (const auto version = settledVersion(environment.layout);
+            version && !listVersion(listedKey(development), *root, *version))
             log(L"The version in the list of applications could not be changed");
     return status.state == State::failed ? 1 : 0;
 }
