@@ -163,7 +163,7 @@ void App::wallpaperWidgets() {
         thumbs->setTile({wallpaperGrid().tileWidth(),wallpaperGrid().tileHeight()});
         thumbs->retry();
     }
-    wallpaperNote.clear();
+    wallpaperNote=std::exchange(wallpaperRefusal,{});
     refreshWallpapers(false);
     showWallpaper();
     watchWallpaper();
@@ -357,7 +357,7 @@ void App::hoverWallpaper(int next) {
 void App::saveWallpapers() {
     settingsChanged();
     // The settings may show the same lists.
-    if(tool&&toolType==Tool::settings&&page==4)buildTool();
+    if(settingsOpen()&&page==4&&IsWindowEnabled(tool))buildTool();
 }
 
 void App::useWallpaper(size_t at) {

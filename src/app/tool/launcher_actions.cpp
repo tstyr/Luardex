@@ -61,6 +61,7 @@ bool App::runPaletteRow(const AppItem& item) {
     const auto showWallpaperPath=[&](std::wstring path){
         applyWallpaper(path,dropdown);
         if(wallpaperNote.empty()){closeTool();return;}
+        wallpaperRefusal=wallpaperNote;
         DestroyWindow(tool);
         setPanel(Panel::wallpaper);
     };

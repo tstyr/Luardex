@@ -23,22 +23,18 @@ void App::videoClosed() {
     if(wallpaper->refused()){
         const auto before=videoTrial.refused();
         if(!before){showWallpaper();return;} // It has played before: the file or its drive may come back.
-        const auto reason=wallpaper->status(),refused=cfg.video;
+        const auto reason=wallpaper->status();
         cfg.video=*before;
         startVideo(cfg.video);
         if(!wallpaper->active()){cfg.video.clear();video.clear();}
         refreshWallpaperTint();
-        dropPath(cfg.wallpaperHistory,refused);
         log(L"Wallpaper choice taken back");
         saveWallpapers();
-        // Where it was chosen: the settings, or the panel, which also stands in for the launcher (runPalette).
-        const bool settings=tool&&toolType==Tool::settings;
-        if(panel!=Panel::wallpaper&&!settings&&!full)setPanel(Panel::wallpaper);
-        wallpaperNote=reason;
-        refreshWallpapers(true);
-        showWallpaper();
-        if(panel!=Panel::wallpaper&&settings)
-            MessageBoxW(tool,(filename(refused)+L"\n"+reason).c_str(),L"壁紙",MB_OK|MB_ICONWARNING);
+        if(panel==Panel::wallpaper){wallpaperNote=reason;showWallpaper();return;}
+        // The panel tells it, wherever it was chosen. No message box: this runs inside the message of the video, and
+        // a dialog may be open already. In that case the reason waits for the next look at the panel.
+        wallpaperRefusal=reason;
+        if(!full&&!(tool&&!IsWindowEnabled(tool)))setPanel(Panel::wallpaper);
         return;
     }
     if(!wallpaper->deviceLost())return;
@@ -107,7 +103,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     }
     if (adding||error.empty()) {
         keepInGallery(cfg.gallery,cfg.favorites,path,adding);
-        if (error.empty()) rememberWallpaper(cfg.wallpaperHistory,path);
+        if (error.empty()&&!videoTrial.open()) rememberWallpaper(cfg.wallpaperHistory,path);
         settingsChanged();
         refreshWallpapers(true);
         if (tool&&toolType==Tool::settings&&page==4) {
@@ -222,7 +218,13 @@ void App::policy() {
         syncDeskWidgets(); // A plugin draws nothing while its widget is covered or the session cannot show it.
     }
     if (!wallpaper||!wallpaper->loaded()) return;
-    if(videoTrial.open()){videoTrial.end();stoppedVideo.clear();}
+    if(videoTrial.open()){
+        videoTrial.end();
+        stoppedVideo.clear();
+        rememberWallpaper(cfg.wallpaperHistory,cfg.video);
+        settingsChanged();
+        refreshWallpapers(true);
+    }
     const bool game=foregroundFull&&knownGame(active,gameRule.empty()?cfg.game:gameRule,cfg.keepPlaying);
     const bool covered=monitorFull||(IsZoomed(active)&&MonitorFromWindow(active,MONITOR_DEFAULTTONULL)==monitor);
     const bool pause=locked||screenOff||sleeping||game||layoutProfile(activeLayout).pauseVideo||(cfg.saver&&covered);
