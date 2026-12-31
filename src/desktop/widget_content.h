@@ -2,6 +2,7 @@
 #include "desktop/widget_stack.h"
 #include "services/weather.h"
 #include <deque>
+#include <optional>
 
 // What a built-in widget says, for the size it has: only what is shown there, so that it is not drawn again for the rest.
 namespace dx {
@@ -14,6 +15,21 @@ struct WidgetContent {
     std::vector<std::array<std::wstring,3>> hours,days; // When, the condition in a word, the temperature.
     int first{},length{},today{};                       // The month: the column of its first day, and its days.
     std::vector<int> levels,history;                    // CPU and RAM, and the CPU before, in percent; -1 is unknown.
+    int dayOfWeek{-1};                                  // Today's column in the week, from Sunday; -1 marks none.
+    // The weather as it is drawn, beside the words above: of now, then of each of the hours and days.
+    struct Sign {
+        std::optional<WeatherCondition> condition;
+        bool night{};
+        bool operator==(const Sign&) const=default;
+    };
+    struct Range {
+        std::optional<int> low,high;
+        bool operator==(const Range&) const=default;
+    };
+    Sign sky;
+    std::vector<Sign> hourSigns,daySigns;
+    std::array<std::wstring,3> brief;                   // The standard weather in parts: temperature, condition, place.
+    std::vector<Range> ranges;                          // Of the days, which are drawn within the lowest and the highest of all.
     bool operator==(const WidgetContent&) const=default;
 };
 
@@ -42,6 +58,7 @@ inline WidgetContent clockContent(WidgetSize size,const SYSTEMTIME& now) {
         result.lines.push_back(widgetDateText(now,L"dddd"));
     }
     const int length=widgetMonthLength(now);
+    if(size!=WidgetSize::compact)result.dayOfWeek=now.wDayOfWeek;
     if(size==WidgetSize::standard||size==WidgetSize::wide)for(int i=0;i<7;++i){
         // Those of another month are left out.
         const int day=static_cast<int>(now.wDay)-static_cast<int>(now.wDayOfWeek)+i;
@@ -69,14 +86,19 @@ inline std::wstring weatherWord(std::optional<int> code) {
     }
 }
 inline std::wstring weatherDegrees(std::optional<int> value){return value?std::to_wstring(*value)+L"°":L"—";}
+inline WidgetContent::Sign weatherSign(const WeatherReading& reading) {
+    return {weatherCondition(reading.code),!reading.daylight.value_or(true)};
+}
 inline constexpr size_t widgetHours=6,widgetDays=5;
 inline WidgetContent weatherContent(WidgetSize size,const Forecast& forecast) {
     WidgetContent result;
+    const auto& now=forecast.observation;
+    if(!forecast.current.empty())result.sky=weatherSign(now);
     if(size==WidgetSize::standard){
         result.lines={forecast.current.empty()?L"未取得":forecast.current};
+        if(result.sky.condition&&now.temperature)result.brief={weatherDegrees(now.temperature),forecast.condition,forecast.place};
         return result;
     }
-    const auto& now=forecast.observation;
     const bool known=!forecast.current.empty();
     result.lines={known&&!forecast.place.empty()?forecast.place:L"天気",weatherDegrees(now.temperature),
         !known?L"未取得":forecast.condition,{}};
@@ -86,24 +108,27 @@ inline WidgetContent weatherContent(WidgetSize size,const Forecast& forecast) {
     for(size_t i=0;i<std::min(widgetHours,forecast.hours.size());++i){
         const auto& hour=forecast.hours[i];
         result.hours.push_back({hour.time,weatherWord(hour.reading.code),weatherDegrees(hour.reading.temperature)});
+        result.hourSigns.push_back(weatherSign(hour.reading));
     }
     if(size==WidgetSize::large)for(size_t i=0;i<std::min(widgetDays,forecast.days.size());++i){
         const auto& day=forecast.days[i];
         result.days.push_back({(day.date.size()==10?day.date.substr(8):day.date)+L" ("+std::wstring(weatherWeekday(day.date))+L")",
             weatherWord(day.code),weatherDegrees(day.high)+L" / "+weatherDegrees(day.low)});
+        result.daySigns.push_back({weatherCondition(day.code),false}); // A day is drawn as one.
+        result.ranges.push_back({day.low,day.high});
     }
     return result;
 }
 
 inline std::wstring percentText(int value){return value<0?L"—":std::to_wstring(value)+L"%";}
-inline constexpr size_t widgetWideHistory=49;
+inline constexpr size_t widgetWideHistory=49,widgetLargeHistory=90; // As the measuring keeps it.
 inline WidgetContent statsContent(WidgetSize size,int cpu,int ram,const std::deque<int>& history) {
     WidgetContent result;
+    result.levels={cpu,ram};
     if(size==WidgetSize::standard){
         result.lines={L"CPU "+percentText(cpu)+L"   RAM "+percentText(ram)};
         return result;
     }
-    result.levels={cpu,ram};
     result.lines={percentText(cpu),percentText(ram)};
     if(size==WidgetSize::compact)return result;
     const auto shown=size==WidgetSize::wide?std::min(widgetWideHistory,history.size()):history.size();

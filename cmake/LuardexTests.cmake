@@ -17,6 +17,15 @@ target_compile_definitions(SettingChoicesScenario PRIVATE UNICODE _UNICODE WIN32
 target_compile_options(SettingChoicesScenario PRIVATE /W4 /utf-8 /EHsc)
 set_property(TARGET SettingChoicesScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 add_test(NAME setting-choices COMMAND SettingChoicesScenario)
+add_executable(RedrawHoldScenario tests/RedrawHoldScenario.cpp)
+target_include_directories(RedrawHoldScenario PRIVATE src)
+target_compile_features(RedrawHoldScenario PRIVATE cxx_std_20)
+target_compile_definitions(RedrawHoldScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(RedrawHoldScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+set_property(TARGET RedrawHoldScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(RedrawHoldScenario PRIVATE user32 gdi32)
+add_test(NAME redraw-hold COMMAND RedrawHoldScenario)
+set_tests_properties(redraw-hold PROPERTIES TIMEOUT 30)
 add_executable(KonamiScenario tests/KonamiScenario.cpp)
 target_compile_features(KonamiScenario PRIVATE cxx_std_20)
 target_compile_options(KonamiScenario PRIVATE /W4 /utf-8 /EHsc)
@@ -278,6 +287,17 @@ target_link_libraries(AudioMixerScenario PRIVATE user32 shell32 shlwapi ole32 uu
 add_test(NAME audio-mixer COMMAND AudioMixerScenario)
 set_tests_properties(audio-mixer PROPERTIES TIMEOUT 60)
 
+add_executable(MicMonitorScenario tests/MicMonitorScenario.cpp src/services/mic_monitor.cpp
+  src/services/privacy_shield.cpp src/core/data_profile.cpp src/core/storage.cpp)
+target_include_directories(MicMonitorScenario PRIVATE src)
+target_compile_features(MicMonitorScenario PRIVATE cxx_std_20)
+target_compile_definitions(MicMonitorScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(MicMonitorScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)
+set_property(TARGET MicMonitorScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(MicMonitorScenario PRIVATE user32 shell32 ole32 uuid propsys advapi32 windowsapp)
+add_test(NAME mic-monitor COMMAND MicMonitorScenario)
+set_tests_properties(mic-monitor PROPERTIES TIMEOUT 60)
+
 add_executable(AudioOutputScenario tests/AudioOutputScenario.cpp src/services/audio_mixer.cpp
   src/services/app_catalog.cpp src/core/data_profile.cpp src/core/storage.cpp)
 target_include_directories(AudioOutputScenario PRIVATE src)
@@ -290,7 +310,7 @@ add_test(NAME audio-output COMMAND AudioOutputScenario)
 set_tests_properties(audio-output PROPERTIES TIMEOUT 60)
 
 add_executable(ConfigScenario tests/ConfigScenario.cpp src/core/data_profile.cpp src/core/storage.cpp
-  src/services/config.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
+  src/services/config.cpp src/services/display_topology.cpp src/services/history.cpp src/services/config_effects.cpp src/services/launcher_usage.cpp)
 target_compile_features(ConfigScenario PRIVATE cxx_std_20)
 target_compile_definitions(ConfigScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(ConfigScenario PRIVATE /W4 /utf-8 /EHsc)
@@ -417,6 +437,15 @@ add_dependencies(PluginRecoveryScenario PluginTestProcess)
 add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:PluginTestProcess>
   "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginRecovery/$<CONFIG>")
 set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
+# Enabled plugins that wait without a process until something needs them.
+add_executable(PluginOnDemandScenario tests/PluginOnDemandScenario.cpp src/plugins/plugin_manifest.cpp
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
+  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+target_link_libraries(PluginOnDemandScenario PRIVATE shell32 ole32 uuid bcrypt)
+add_dependencies(PluginOnDemandScenario PluginTestProcess)
+add_test(NAME plugin-on-demand COMMAND PluginOnDemandScenario $<TARGET_FILE:PluginTestProcess>
+  "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginOnDemand/$<CONFIG>")
+set_tests_properties(plugin-on-demand PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 # Plugin packages: install, update, removal and refusals. No plugin is started.
 add_executable(PluginPackageScenario tests/PluginPackageScenario.cpp src/plugins/plugin_package.cpp
   src/plugins/plugin_package_work.cpp
@@ -523,7 +552,7 @@ if(TARGET LuardexPluginTool)
     -Tool $<TARGET_FILE:LuardexPluginTool> -Work "${CMAKE_CURRENT_BINARY_DIR}/Testing/PluginAuthor/$<CONFIG>")
   set_tests_properties(plugin-author PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE) # It compiles: not beside timed tests.
 endif()
-foreach(plugin_target PluginScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
+foreach(plugin_target PluginScenario PluginOnDemandScenario PluginMetricsScenario PluginPackageScenario PluginRegistryScenario PluginViewScenario
     PluginTextScenario PluginGalleryScenario
     PluginAuthoringScenario PluginRecoveryScenario
     WidgetArrangeScenario PluginTestProcess LuardexHelloPlugin LuardexCounterPlugin)
@@ -693,7 +722,19 @@ set_tests_properties(plugin-data PROPERTIES TIMEOUT 120)
 luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario
   SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
   GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
-  PluginScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginTextScenario PluginRegistryScenario PluginSamplesScenario
+  PluginScenario PluginOnDemandScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginTextScenario PluginRegistryScenario PluginSamplesScenario
   PluginGalleryScenario
-  PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario WifiScenario
+  PluginSampleShutdownScenario PluginAuthoringScenario AppNameScenario MediaPanelScenario AudioMixerScenario MicMonitorScenario WifiScenario
   AccessibilityScenario PluginRecoveryScenario WidgetArrangeScenario)
+
+# The pictures of the built-in widgets. Give the program a directory to look at them.
+add_executable(WidgetVisualScenario tests/WidgetVisualScenario.cpp src/desktop/widget_picture.cpp src/graphics/design.cpp
+  src/resources/app.manifest)
+target_include_directories(WidgetVisualScenario PRIVATE src)
+target_compile_features(WidgetVisualScenario PRIVATE cxx_std_20)
+target_compile_definitions(WidgetVisualScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(WidgetVisualScenario PRIVATE /W4 /utf-8 /EHsc)
+set_property(TARGET WidgetVisualScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(WidgetVisualScenario PRIVATE user32 gdi32 gdiplus d2d1 dwrite dwmapi)
+add_test(NAME widget-visual COMMAND WidgetVisualScenario)
+set_tests_properties(widget-visual PROPERTIES TIMEOUT 60)

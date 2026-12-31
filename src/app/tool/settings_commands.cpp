@@ -1,10 +1,15 @@
 #include "app/app.h"
 #include "app/tool/settings_choices.h"
 #include "graphics/control_input.h"
+#include <fstream>
 
 namespace dx {
 namespace {
 constexpr int recolorFade=220;
+// The summary of a theme pack names the accents as the appearance page does.
+static_assert(std::equal(accentChoices.begin(),accentChoices.end(),themeTintNames.begin(),themeTintNames.end(),
+    [](const wchar_t* shown,std::wstring_view named){return std::wstring_view(shown)==named;}));
+constexpr wchar_t themeExtension[]=L".luardex-theme";
 
 // A pair is offered only while both of its faces are installed; the others are drawn with Segoe UI if missing.
 std::vector<std::wstring> recommendedFaces() {
@@ -17,9 +22,10 @@ std::vector<std::wstring> recommendedFaces() {
 
 void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
-    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField?pluginFilterEdit:nullptr;
+    if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField||id==githubField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
     if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginFilterDraft=windowText(pluginFilterEdit);
+    if(id==githubField&&event==EN_CHANGE&&pluginFilterEdit)gallery.repository=windowText(pluginFilterEdit);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
@@ -195,6 +201,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         openSettingChoices(id,std::move(options),cfg.layoutMode);
         return true;
     }
+    case autoSceneSetting:cfg.autoScene=!cfg.autoScene;change.changed=true;break;
     case layoutExportSetting:{
         const auto path=selectFile(tool,L"Luardex レイアウト\0*.json\0",true);
         if(!path.empty()&&!cfg.exportLayout(path))
@@ -250,8 +257,10 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         if(services&&configEffects(cfg,next).eraseHistory&&
             MessageBoxW(tool,L"保存した通知履歴を削除しますか？\n「キャンセル」の場合は永続履歴の保存を続けます。",L"永続履歴",
                 MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK)next.persistNotices=true;
-        // Safe mode never autosaves, so an explicit replacement (docs/recovery.md) is written here.
-        const bool write=safe&&!exercise&&reviewAssets.empty();
+        // Safe mode never autosaves, nor does a run beside the settings of a newer version, so an explicit
+        // replacement (docs/recovery.md) is written here.
+        const bool newer=settingsSave.unread.newer;
+        const bool write=(safe||newer)&&!exercise&&reviewAssets.empty();
         const auto file=dataPath()/L"settings.json";
         // A reset turns every plugin off; an import keeps this PC's choice (the stored one in safe mode). What the user
         // stopped handing to plugins survives both.
@@ -261,16 +270,20 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
             const auto saved=Config::stored(file);
             keepSavedHistory(saved,next);
             keepPluginStops(saved,next);
-            if(id==4)keepPluginChoice(saved,next);
+            // What was stopped since then is only in the newer file, so no plugin starts by the older one.
+            if(id==4&&!newer)keepPluginChoice(saved,next);
         }
         if(exiting)return true;
         firstRunSetup=false;
         // The debug menu is a developer's state, not a feature or the look: neither a reset nor a file changes it.
         next.debugMenu=cfg.debugMenu;
         change.effects=configEffects(cfg,next);cfg=std::move(next);change.changed=true;
+        themeUndo.reset(); // What a pack changed is no longer what there is to go back to.
         syncTrayApps();
-        if(write&&!cfg.replaceFile(file))
-            MessageBoxW(tool,L"設定を保存できませんでした。",L"設定",MB_OK|MB_ICONWARNING);
+        if(write){
+            if(cfg.replaceFile(file))settingsSave.unread.newer=false; // It has been set aside.
+            else MessageBoxW(tool,L"設定を保存できませんでした。",L"設定",MB_OK|MB_ICONWARNING);
+        }
         if(services){
             if(change.effects.history)services->persistHistory(cfg.persistNotices);
             if(change.effects.notifications){
@@ -336,9 +349,82 @@ bool App::handleAppearanceSettings(int id,SettingsChange& change) {
         cfg.wallAccent=!cfg.wallAccent;
         if(cfg.wallAccent)refreshWallpaperTint();
         material();change.changed=true;break;
+    case ambientMediaSetting:
+        cfg.ambientMedia=!cfg.ambientMedia;
+        updateAmbientAccent();
+        change.changed=true;break;
+    case themeExportSetting:exportTheme();break;
+    case themeImportSetting:importTheme(change);break;
+    case themeUndoSetting:undoTheme(change);break;
     default:return false;
     }
     return true;
+}
+
+void App::exportTheme() {
+    auto path=selectFile(tool,L"Luardex テーマ (*.luardex-theme)\0*.luardex-theme\0JSON (*.json)\0*.json\0",true,themeExtension+1);
+    if(path.empty()||exiting)return;
+    // The dialog adds the ending only to a name without a dot, and older ones cut it to three letters. A file with
+    // another ending would not be found again when a theme is read.
+    if(const auto ending=fs::path(path).extension().wstring();!equal(ending,themeExtension)&&!equal(ending,L".json")){
+        path+=themeExtension;
+        if(GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES&&MessageBoxW(tool,(filename(path)+
+            L" は既にあります。置き換えますか？").c_str(),L"テーマパック",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2)!=IDOK)return;
+    }
+    // Named as the file, which is the one name the user has just given. Nothing else of this PC goes in, and of the
+    // settings only what exportThemePack() lists.
+    auto pack=exportThemePack(cfg,{fs::path(path).stem().wstring(),{},{}});
+    pack.light=lightTheme(); // What is on screen, also while the settings follow Windows.
+    if(!atomicWrite(path,serializeThemePack(pack),false))
+        MessageBoxW(tool,L"テーマを書き出せませんでした。",L"テーマパック",MB_OK|MB_ICONWARNING);
+}
+
+void App::importTheme(SettingsChange& change) {
+    const auto path=selectFile(tool,L"Luardex テーマ (*.luardex-theme;*.json)\0*.luardex-theme;*.json\0");
+    if(path.empty())return;
+    const auto refuse=[&](const wchar_t* why){MessageBoxW(tool,why,L"テーマパック",MB_OK|MB_ICONWARNING);};
+    // One byte more than a pack may have: a larger file is known as such without being read.
+    std::string bytes(themePackMostBytes+1,'\0');
+    std::ifstream file(fs::path(path),std::ios::binary);
+    if(file)file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+    if(!file.is_open()||file.bad()||!file.gcount()){refuse(L"テーマのファイルを読み込めませんでした。");return;}
+    bytes.resize(static_cast<size_t>(file.gcount()));
+    ThemePackError why{};
+    const auto pack=parseThemePack(bytes,&why);
+    if(!pack){
+        refuse(why==ThemePackError::tooLarge?L"ファイルが大きすぎます。テーマパックは 64 KiB までです。":
+            why==ThemePackError::version?L"Luardex のテーマパックではないか、この版では読めない形式です。":
+            why==ThemePackError::text?L"名前や説明に、表示できない文字か長すぎる文字列があります。このテーマは読み込みません。":
+            L"テーマのファイルが壊れているか、形式が正しくありません。");
+        return;
+    }
+    if(themePackEmpty(*pack)){refuse(L"このファイルには、この版で使える外観の設定がありません。");return;}
+    const auto question=describeThemePack(*pack)+L"\n\nこのテーマを適用しますか？ 適用したあとは「元に戻す」で戻せます。";
+    if(MessageBoxW(tool,question.c_str(),L"テーマパックを読み込む",MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDOK||exiting)return;
+    const auto before=cfg;
+    // One step back, to the settings as they are now: also when another pack was applied before this one.
+    themeUndo=applyThemePack(cfg,*pack);
+    themeChanged(before,change);
+}
+
+void App::undoTheme(SettingsChange& change) {
+    if(!themeUndo)return;
+    const auto before=cfg;
+    revertThemePack(cfg,*themeUndo);
+    themeUndo.reset();
+    themeChanged(before,change);
+}
+
+// What the running app does after a pack, or taking one back, has changed the look. finishSettingsChange() follows.
+void App::themeChanged(const Config& before,SettingsChange& change) {
+    change.effects=configEffects(before,cfg); // The scale and the face are laid out by display().
+    change.changed=true;
+    if(!change.effects.display)beginToolFade(recolorFade); // display() makes the window again.
+    if(cfg.wallAccent&&!safe)refreshWallpaperTint();
+    material();
+    // As after the sliders for the corner and the spacing: the backings follow the new shapes.
+    measureBar();layoutBar();syncSurface(bar);layoutDropdown();syncSurface(dropdown);layoutDock();
+    layoutDockIndicator();
 }
 
 void App::selectSettingChoice(int optionIndex) {
@@ -388,14 +474,6 @@ void App::selectSettingChoice(int optionIndex) {
     case appearanceAccentChoice:cfg.tint=value.value;break;
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
-    case galleryCategoryChoice:{ // Not part of settings.json either.
-        const auto categories=pluginRegistryCategories();
-        gallery.category=value.value>0&&static_cast<size_t>(value.value)<=categories.size()?
-            std::wstring(categories[static_cast<size_t>(value.value)-1]):std::wstring{};
-        gallery.page=0;
-        rebuildPluginPage();
-        return;
-    }
     default:return;
     }
     SettingsChange change;
@@ -416,6 +494,7 @@ bool App::handleBarSettings(int id,SettingsChange& change) {
         openSettingChoices(id,std::move(options),selected);
         return true;
     }
+    case autoTopologySetting:cfg.autoTopologyRestore=!cfg.autoTopologyRestore;change.changed=true;break;
     case 11:cfg.reserveTop=!cfg.reserveTop;reserve();change.changed=true;break;
     case 12:case 13:case 14:{
         if(!toolList)return true;

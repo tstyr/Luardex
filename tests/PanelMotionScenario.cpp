@@ -212,6 +212,34 @@ void checkWithoutMotion() {
     d.request(Id::closed);
     require(!d.running && d.shown == Id::closed && !d.visible, "closes at once");
 }
+
+void checkInterruptedSwitch() {
+    Dropdown d;
+    d.request(Id::media);
+    d.advance(60);
+    require(d.shown == Id::media && d.pose.opacity > 0 && d.pose.opacity < 1, "first panel is mid-open");
+    d.request(Id::control);
+    require(d.shown == Id::media && d.to.opacity == 0 && d.to.offset == 0, "interrupted switch leaves without sliding");
+    while (d.running && d.shown == Id::media) d.advance(8);
+    require(d.shown == Id::control && d.running && d.elapsed == 0 && d.pose.opacity == 1.0 / 255 &&
+        d.pose.offset == panelEntrance(false).offset,
+        "after swap the new panel starts fresh with a zero elapsed timer");
+    d.settle();
+    require(d.shown == Id::control && d.pose.opacity == 1 && d.pose.content == 1, "new panel settles open");
+
+    d.request(Id::media);
+    d.advance(16);
+    const auto leaving = d.pose;
+    require(d.shown == Id::control && leaving.opacity > 0 && leaving.content < 1, "leaving panel is mid-fade");
+    d.request(Id::control);
+    require(d.shown == Id::control && d.from.opacity == leaving.opacity && d.from.content == leaving.content,
+        "switching back mid-leave reverses from current opacity and content");
+    while (d.running) {
+        d.advance(8);
+        require(d.visible && d.pose.opacity > 0, "reversal never hides the panel");
+    }
+    require(d.shown == Id::control && d.pose.opacity == 1 && d.pose.content == 1, "reversal settles open");
+}
 }
 
 int main() {
@@ -224,4 +252,5 @@ int main() {
     checkSwitching();
     checkRapidToggling();
     checkWithoutMotion();
+    checkInterruptedSwitch();
 }

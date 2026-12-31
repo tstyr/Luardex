@@ -11,10 +11,10 @@ namespace dx {
 namespace {
 constexpr wchar_t lookPanelClass[]=L"DesktopExtension.WidgetPanel";
 constexpr int tabFirst=10,styleFirst=20,givenSizeFirst=24,sizeFirst=30,fieldFirst=40,cornerFirst=50,edgeFirst=60,panelDisplay=70,panelSettings=71,
-    panelCopy=72,panelRemove=73,addFirst=80,offerFirst=90;
+    panelCopy=72,panelRemove=73,panelStack=74,stackFirst=75,addFirst=80,offerFirst=90;
 enum PanelPage { looksPage,placePage,addPage };
 enum PanelField { fieldX,fieldY,fieldWide,fieldHigh,fieldOpacity };
-constexpr int panelWide=344,panelHigh=530,panelPad=16,panelGap=4; // DIP, as below.
+constexpr int panelWide=344,panelHigh=594,panelPad=16,panelGap=4; // DIP, as below.
 constexpr int rowHigh=32,captionHigh=20,tabTop=46,contentTop=88;
 constexpr int sampleTop=contentTop+captionHigh+rowHigh+8+captionHigh+2;
 constexpr int sampleWide=152,sampleHigh=150,sampleGap=8,sampleCaption=26;
@@ -28,11 +28,12 @@ constexpr std::array sizeNames{L"標準",L"小",L"中",L"大"};
 constexpr std::array addNames{L"日付・時計",L"天気",L"システム情報"}; // As BuiltInWidget.
 constexpr std::array cornerNames{L"左下",L"右下",L"左上",L"右上"}; // As the settings keep them.
 constexpr std::array edgeNames{L"左",L"左右の中央",L"右",L"上",L"上下の中央",L"下"}; // As WidgetEdge.
+constexpr std::array stackNames{L"前へ",L"次へ",L"スタック解除"};
 constexpr std::array fieldCaptions{L"横",L"縦",L"幅",L"高さ",L"%"};
 constexpr std::array fieldNames{L"左からの位置",L"上からの位置",L"幅",L"高さ",L"不透明度"};
 
 // The rows of the page with the numbers, from the top. Those a widget has no use for leave no gap.
-struct PlaceRows { int place{},size{},edges{},opacity{},display{},settings{}; };
+struct PlaceRows { int place{},size{},edges{},opacity{},display{},stack{},settings{}; };
 PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
     PlaceRows rows;
     int top=contentTop;
@@ -40,6 +41,7 @@ PlaceRows placeRows(bool builtIn,bool displays,bool settings) {
     take(rows.place);take(rows.size);take(rows.edges,2);
     if(builtIn)take(rows.opacity);
     if(displays)take(rows.display);
+    take(rows.stack);
     if(settings)rows.settings=footerTop-rowHigh-panelGap;
     return rows;
 }
@@ -70,7 +72,7 @@ void App::openWidgetSettings() {
     const auto plugin=widget->plugin,name=widget->widget;
     finishWidgetArrange(true);
     if(plugin.empty())page=weatherPage;
-    else{ page=pluginsPage;gallery.shown=false;pluginEditId=plugin;pluginEditWidget=name; }
+    else{ page=pluginsPage;gallery.shown=gallery.direct=false;pluginEditId=plugin;pluginEditWidget=name; }
     showTool(Tool::settings);
     if(plugin.empty())return;
     if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
@@ -112,6 +114,8 @@ void App::toggleWidgetPanel() {
     for(size_t i=0;i<edgeNames.size();++i)add(edgeNames[i],edgeFirst+static_cast<int>(i),!i);
     field(fieldOpacity);
     add(L"",panelDisplay,true);
+    add(L"いちばん近いウィジェットに重ねる",panelStack,true);
+    for(size_t i=0;i<stackNames.size();++i)add(stackNames[i],stackFirst+static_cast<int>(i),!i);
     add(L"確定して設定を開く",panelSettings,true);
     for(size_t i=0;i<addNames.size();++i)add(addNames[i],addFirst+static_cast<int>(i),!i);
     for(size_t i=0;i<offerLimit;++i)add(L"",offerFirst+static_cast<int>(i),!i);
@@ -165,6 +169,8 @@ void App::layoutWidgetPanel() {
     row(cornerFirst,cornerNames.size(),rows.size,static_cast<int>(cornerNames.size()));
     row(edgeFirst,edgeNames.size(),rows.edges,3);
     row(panelDisplay,1,rows.display,1);
+    row(panelStack,1,rows.stack,1);
+    row(stackFirst,stackNames.size(),rows.stack,static_cast<int>(stackNames.size()));
     row(panelSettings,1,rows.settings,1);
     row(addFirst,addNames.size(),addTop,static_cast<int>(addNames.size()));
     row(offerFirst,offerLimit,offerTop,1);
@@ -246,12 +252,16 @@ void App::updateWidgetPanel() {
             SetWindowTextW(control,widgetScreens[widgetScreenOf(*draft)].second.c_str());
         show(panelDisplay,widgetScreens.size()>1);
     }else show(panelDisplay,false);
+    const bool stacked=widget&&widget->stack.count>1;
+    show(panelStack,numbers&&!stacked);
+    each(stackFirst,stackNames.size(),numbers&&stacked,[](size_t){return false;});
     show(panelSettings,numbers&&widgetHasSettings());
     const auto enable=[&](int id,bool usable){
         const auto control=GetDlgItem(widgetPanel,id);
         if(control&&!usable&&GetFocus()==control)SetFocus(GetDlgItem(widgetPanel,tabFirst+widgetPanelPage));
         if(control)EnableWindow(control,usable);
     };
+    enable(panelStack,nearestOther()!=WidgetKey{});
     const bool roomy=roomForWidget(true);
     for(size_t i=0;i<addNames.size();++i){
         const int id=addFirst+static_cast<int>(i);
@@ -421,8 +431,7 @@ bool App::widgetPanelKey(const MSG& msg) {
 void App::drawWidgetSample(HDC dc,const RECT& area,const WidgetDraft& draft) {
     const UINT tiny=static_cast<UINT>(std::max(1,MulDiv(static_cast<int>(scaledDpi(dpi,cfg.uiScale)),sampleScale,100)));
     const SIZE size=builtInWidgetSize(draft.kind,draft.sized(),tiny);
-    const auto picture=drawWidget({draft.kind,tiny,draft.look(),shellFace(),draft.sized(),
-        draft.look()==WidgetLook::accent?widgetAccent():COLORREF{}},size,
+    const auto picture=drawWidget(builtInStyle(draft.kind,draft.sized(),draft.look(),tiny),size,
         widgetContent(draft.kind,draft.sized(),builtInContent(draft.kind,draft.sized())));
     if(!picture){log(L"Widget sample could not be drawn");return;}
     const int left=area.left+(static_cast<int>(width(area))-size.cx)/2,top=area.top+(static_cast<int>(height(area))-size.cy)/2;
@@ -499,6 +508,17 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(within(id,edgeFirst,edgeNames.size())){self->alignWidget(id-edgeFirst);return 0;}
         if(id==panelDisplay){self->moveWidgetToNextDisplay();return 0;}
         if(id==panelSettings){self->openWidgetSettings();return 0;}
+        if(id==panelStack){self->stackOnNearest();return 0;}
+        if(within(id,stackFirst,stackNames.size())){
+            const auto* widget=self->selectedWidget();
+            if(id==stackFirst+2)self->dissolveWidgetStack();
+            else if(widget){
+                const auto stack=widget->stackId;
+                self->commitWidgetFields();
+                self->cycleWidgetStack(stack,id==stackFirst?-1:1);
+            }
+            return 0;
+        }
         if(id==panelCopy){self->duplicateWidget();return 0;}
         if(id==panelRemove){self->removeWidget();return 0;}
         if(within(id,addFirst,addNames.size())){self->addBuiltInWidget(static_cast<BuiltInWidget>(id-addFirst));return 0;}
@@ -582,6 +602,9 @@ LRESULT CALLBACK App::widgetPanelProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             caption(L"画面にそろえる",rows.edges-above);
             if(rows.opacity)caption(L"不透明度",rows.opacity-above);
             if(rows.display)caption(L"表示する画面（押すと次の画面へ）",rows.display-above);
+            // How many there are, and which of them is seen.
+            line(self->uiText(L"重ね置き")+(widget->stack.count<2?std::wstring{}:L"（"+std::to_wstring(widget->stack.index+1)+L" / "+
+                std::to_wstring(widget->stack.count)+L"）"),rows.stack-above,captionHigh,self->smallFont,c.quiet);
             for(int i=0;i<static_cast<int>(fieldNames.size());++i){
                 const auto edit=GetDlgItem(hwnd,fieldFirst+i);
                 if(!edit||!(GetWindowLongPtrW(edit,GWL_STYLE)&WS_VISIBLE))continue;

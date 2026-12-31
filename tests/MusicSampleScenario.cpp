@@ -775,6 +775,85 @@ void checkCurrentLyric() {
     const auto missing = widget();
     require(!missing.shown.lines && says(missing, L"歌詞ファイルがありません"), "missing file");
 }
+
+void checkCrossVersionSlider() {
+    auto metricsFor = [](int textHeight) {
+        dx::ViewMetrics metrics;
+        metrics.control = 34;
+        metrics.slider = 30;
+        metrics.caption = textHeight - 1;
+        metrics.measure = [textHeight](const dx::ViewNode& node, int width) {
+            int columns = 0;
+            for (const wchar_t character : node.text) columns += character >= 0x1100 ? 2 : 1;
+            const bool quiet = node.type == dx::ViewType::label;
+            const int wide = columns * (quiet ? 6 : 7), line = quiet ? textHeight - 3 : textHeight;
+            if (node.type == dx::ViewType::button) return SIZE{wide + 28 + (node.glyph ? 24 : 0), 34};
+            const int lines = std::max(1, (wide + width - 1) / std::max(1, width));
+            return SIZE{std::min(wide, width), lines * line};
+        };
+        return metrics;
+    };
+    const auto findSlider = [](const dx::ViewLayout& layout) -> const dx::ViewPlacement* {
+        for (const auto& part : layout.parts)
+            if (part.node->type == dx::ViewType::slider) return &part;
+        return nullptr;
+    };
+
+    const Playing playing = song();
+    const auto metrics = metricsFor(21);
+    for (const auto& [surface, room] : {std::pair{Surface::widget, luardex::Size{292, 156}},
+             std::pair{Surface::widget, luardex::Size{292, 292}}, std::pair{Surface::panel, luardex::Size{332, 600}}}) {
+        Shown shown;
+        const auto view = draw(playing, surface, room, shown);
+        std::wstring json(view.result().Stringify());
+        constexpr std::wstring_view key = L",\"showValue\":false";
+        const auto at = json.find(key);
+        require(at != std::wstring::npos, "music slider omits raw seconds value");
+        std::wstring error;
+        const auto current = dx::parsePluginView(view.result(), error);
+        require(current.has_value(), "current host accepts music view");
+        const auto currentLayout = dx::layoutPluginView(*current, room.width, metrics);
+        const auto* currentSlider = findSlider(currentLayout);
+        require(currentSlider && !currentSlider->node->valueShown, "current host keeps showValue false");
+
+        json.erase(at, key.size());
+        const auto stripped = dx::parsePluginView(winrt::Windows::Data::Json::JsonObject::Parse(json), error);
+        require(stripped.has_value(), "pre-#466 stripped music view parses");
+        const auto strippedLayout = dx::layoutPluginView(*stripped, room.width, metrics);
+        const auto* strippedSlider = findSlider(strippedLayout);
+        require(strippedSlider && strippedSlider->node->valueShown, "stripped slider defaults valueShown to true");
+        require(strippedLayout.height == currentLayout.height &&
+            (strippedSlider->box.bottom - strippedSlider->box.top) ==
+                (currentSlider->box.bottom - currentSlider->box.top),
+            "showValue does not change layout height");
+        for (const auto& part : strippedLayout.parts)
+            require(part.box.left >= 0 && part.box.right <= room.width && part.box.right >= part.box.left &&
+                part.box.top >= 0 && part.box.bottom <= strippedLayout.height && part.box.bottom >= part.box.top,
+                "stripped music view stays within width");
+    }
+
+    // Legacy pre-#466 music view omitting image.size, image.label, slider.showValue and slider.step.
+    const std::wstring legacy =
+        LR"({"view":{"type":"column","children":[{"type":"image","source":"media.artwork"},)"
+        LR"({"type":"slider","id":"seek","label":"1:23 / 3:45","value":83,"min":0,"max":225},)"
+        LR"({"type":"button","id":"toggle","label":"停止"}]}})";
+    std::wstring error;
+    const auto parsed = dx::parsePluginView(winrt::Windows::Data::Json::JsonObject::Parse(legacy), error);
+    require(parsed.has_value() && parsed->children.size() == 3, "legacy music view accepted");
+    require(parsed->children[0].type == dx::ViewType::image && parsed->children[0].value == 48 &&
+        parsed->children[0].text.empty(), "legacy image defaults");
+    require(parsed->children[1].type == dx::ViewType::slider && parsed->children[1].valueShown &&
+        std::abs(parsed->children[1].step - 2.25) < 1e-9, "legacy slider defaults");
+    for (const luardex::Size room : {luardex::Size{92, 92}, luardex::Size{292, 120},
+             luardex::Size{292, 156}, luardex::Size{292, 292}}) {
+        const auto layout = dx::layoutPluginView(*parsed, room.width, metrics);
+        require(layout.height >= 0, "legacy music layout height");
+        for (const auto& part : layout.parts)
+            require(part.box.left >= 0 && part.box.right <= room.width && part.box.right >= part.box.left &&
+                part.box.top >= 0 && part.box.bottom <= layout.height && part.box.bottom >= part.box.top,
+                "legacy music layout stays within bounds");
+    }
+}
 }
 
 int main() {
@@ -790,6 +869,7 @@ int main() {
     checkSchedule();
     checkViews();
     checkCurrentLyric();
+    checkCrossVersionSlider();
     std::puts("music sample ok");
     return 0;
 }

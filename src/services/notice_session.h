@@ -1,7 +1,14 @@
 #pragma once
 #include "services/notice_dismissal.h"
+#include <optional>
 
 namespace dx {
+// What a list read that brought no list says about the permission. `answered` is what Windows replied, if the
+// question got that far; 1 is allowed. -2: only the read failed. A call that threw is not a revocation.
+inline int failedReadStatus(std::optional<int> answered) {
+    return !answered || *answered == 1 ? -2 : *answered;
+}
+
 // Protected by Services::State::lock. A Windows call can finish after notifications have been
 // switched off and on again. Its result and its in-flight flags belong to the old session.
 struct NoticeSession {

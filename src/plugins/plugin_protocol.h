@@ -32,6 +32,8 @@ struct PluginItem {
     double value{};    // Number only.
     std::optional<COLORREF> color;
     std::wstring panel; // Button only: the panel that pressing it opens. Empty: the plugin is told instead.
+    // Button only: a glyph of the Windows icon fonts that is drawn before the label, or 0 for none.
+    wchar_t glyph{};
     bool operator==(const PluginItem&) const=default;
 };
 // A candidate a plugin offers in the launcher search. Choosing it only tells the plugin its id.

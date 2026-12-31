@@ -138,8 +138,11 @@ TaskbarResult restoreOnce(bool explicitlyRequested, DWORD lockWait, bool wait) {
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested) {
     return restoreOnce(explicitlyRequested, 0, false);
 }
+TaskbarResult restoreTaskbarResult(bool explicitlyRequested, DWORD lockWait) {
+    return restoreOnce(explicitlyRequested, lockWait, true);
+}
 bool restoreTaskbar(bool explicitlyRequested, DWORD lockWait, bool requireSpace) {
-    const auto result = restoreOnce(explicitlyRequested, lockWait, true);
+    const auto result = restoreTaskbarResult(explicitlyRequested, lockWait);
     return result.shown && (result.space || !requireSpace);
 }
 bool recheckTaskbarSpace(UINT previous) {

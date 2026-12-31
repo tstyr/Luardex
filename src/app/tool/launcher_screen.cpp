@@ -20,6 +20,208 @@ constexpr size_t shelfRoom=160;       // Icons at the size of a tile that the sh
 constexpr int screenWarmPause=16;
 
 bool sameTone(const launcher::BackdropTone& a,const launcher::BackdropTone& b) { return a.base==b.base&&a.text==b.text; }
+
+bool sameChildBounds(HWND parent,HWND control,RECT wanted,bool show) {
+    const bool shown=(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)!=0;
+    if(!show)return !shown;
+    if(!shown)return false;
+    RECT placed{};
+    if(!GetWindowRect(control,&placed))return false;
+    MapWindowPoints(nullptr,parent,reinterpret_cast<POINT*>(&placed),2);
+    return EqualRect(&placed,&wanted)!=FALSE;
+}
+
+// Tracks full-screen tile tooltip registrations so first-open skips 35 synchronous TTM_ADDTOOLW calls
+// while hover and idle warm ticks register each HWND at most once and unregister cleanly on destroy.
+struct ScreenTileTooltips {
+    HWND tooltip{};
+    HWND viewport{};
+    std::unordered_set<HWND> registered;
+    size_t nextSlot{};
+    bool settled{};
+
+    void sync(HWND nextTooltip,HWND nextViewport) {
+        if(tooltip==nextTooltip&&viewport==nextViewport)return;
+        reset(nextTooltip,nextViewport);
+    }
+    void reset(HWND nextTooltip=nullptr,HWND nextViewport=nullptr) {
+        registered.clear();
+        tooltip=nextTooltip;
+        viewport=nextViewport;
+        nextSlot=0;
+        settled=false;
+    }
+    void noteGrown() { settled=false; }
+    bool has(HWND tile) const { return registered.contains(tile); }
+    bool pending(size_t buttonCount) const {
+        return tooltip&&viewport&&!settled&&nextSlot<buttonCount;
+    }
+    bool registerTile(HWND targetTooltip,HWND targetViewport,HWND tile) {
+        if(!targetTooltip||!targetViewport||!tile)return false;
+        sync(targetTooltip,targetViewport);
+        if(registered.contains(tile))return true;
+        if(!IsWindow(targetTooltip)||!IsWindow(tile)||GetParent(tile)!=targetViewport)return false;
+        TTTOOLINFOW tip{sizeof(tip)};
+        tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
+        tip.hwnd=targetViewport;
+        tip.uId=reinterpret_cast<UINT_PTR>(tile);
+        tip.lpszText=LPSTR_TEXTCALLBACKW;
+        if(!SendMessageW(targetTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip)))return false;
+        registered.insert(tile);
+        return true;
+    }
+    void clearAndUnregister(HWND targetTooltip,HWND targetViewport) {
+        if(targetTooltip&&targetViewport&&targetTooltip==tooltip&&targetViewport==viewport&&
+            IsWindow(targetTooltip)&&IsWindow(targetViewport)){
+            for(const auto tile:registered){
+                if(!IsWindow(tile)||GetParent(tile)!=targetViewport)continue;
+                TTTOOLINFOW tip{sizeof(tip)};
+                tip.uFlags=TTF_IDISHWND;
+                tip.hwnd=targetViewport;
+                tip.uId=reinterpret_cast<UINT_PTR>(tile);
+                SendMessageW(targetTooltip,TTM_DELTOOLW,0,reinterpret_cast<LPARAM>(&tip));
+            }
+        }
+        reset();
+    }
+} screenTileTooltips;
+
+struct ScreenBindState {
+    bool fromPosition{};
+    size_t freshFrom{SIZE_MAX};
+    int sheet{-1};
+} screenBind;
+
+struct ScreenBindScope {
+    ScreenBindState previous;
+    ScreenBindScope(bool fromPosition,size_t freshFrom,int sheet)
+        : previous(std::exchange(screenBind,{fromPosition,freshFrom,sheet})) {}
+    ~ScreenBindScope() { screenBind=previous; }
+    ScreenBindScope(const ScreenBindScope&)=delete;
+    ScreenBindScope& operator=(const ScreenBindScope&)=delete;
+};
+
+// Numeric-only milestone trace for a single full-screen launcher opening in the development profile.
+// Never records app names, search queries, file paths, or user-specific strings.
+struct LauncherTrace {
+    std::uint64_t trial{};
+    HWND window{};
+    std::chrono::steady_clock::time_point started{};
+    bool active{},cold{};
+    bool layoutLogged{},readyLayoutLogged{},backdropLogged{},backdropTimedOut{};
+    bool searchReadyLogged{},catalogReadyLogged{},firstPaintLogged{},stageLogged{};
+    bool selectableLogged{},settledLogged{},iconsReadyLogged{};
+    size_t lastMissingIcons{};
+
+    long long elapsedMs() const {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-started).count();
+    }
+    bool matches(HWND hwnd) const { return active&&hwnd&&window==hwnd; }
+    std::wstring prefix(const wchar_t* event) const {
+        return L"Launcher trace trial="+std::to_wstring(trial)+L" event="+event+L" ms="+std::to_wstring(elapsedMs());
+    }
+} launcherTrace;
+
+void traceOpen(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!hwnd||launcherTrace.matches(hwnd))return;
+    const auto next=launcherTrace.trial+1;
+    launcherTrace={};
+    launcherTrace.trial=next;
+    launcherTrace.window=hwnd;
+    launcherTrace.started=std::chrono::steady_clock::now();
+    launcherTrace.active=true;
+    launcherTrace.cold=next==1;
+    log(L"Launcher trace trial="+std::to_wstring(launcherTrace.trial)+L" event=open cold="+
+        std::to_wstring(launcherTrace.cold?1:0));
+}
+
+void traceLayout(HWND hwnd,size_t items,size_t visible,size_t buttons,int dots,int sheets,bool indexReady,
+    bool toolVisible,bool veiled,long long layoutMs) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    const bool first=!launcherTrace.layoutLogged;
+    const bool becameReady=launcherTrace.layoutLogged&&!launcherTrace.readyLayoutLogged&&items>0;
+    if(!first&&!becameReady)return;
+    if(first)launcherTrace.layoutLogged=true;
+    if(items>0)launcherTrace.readyLayoutLogged=true;
+    log(launcherTrace.prefix(first?L"layout":L"layout_ready")+L" layout_ms="+std::to_wstring(layoutMs)+
+        L" items="+std::to_wstring(items)+L" visible="+std::to_wstring(visible)+L" buttons="+std::to_wstring(buttons)+
+        L" dots="+std::to_wstring(dots)+L" pages="+std::to_wstring(sheets)+
+        L" index_ready="+std::to_wstring(indexReady?1:0));
+    if(toolVisible&&indexReady&&!launcherTrace.catalogReadyLogged){
+        launcherTrace.searchReadyLogged=launcherTrace.catalogReadyLogged=true;
+        log(launcherTrace.prefix(L"search_ready")+L" index_ready=1");
+    }
+    if(toolVisible&&!veiled&&visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+L" veiled=0");
+    }
+}
+
+void traceBackdropTimeout(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.backdropTimedOut)return;
+    launcherTrace.backdropTimedOut=true;
+    log(launcherTrace.prefix(L"backdrop_wait")+L" state=timeout");
+}
+
+void traceBackdropResult(HWND hwnd,const wchar_t* state,long long workerMs,bool read,bool late,int code) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.backdropLogged)return;
+    launcherTrace.backdropLogged=true;
+    log(launcherTrace.prefix(L"backdrop")+L" state="+state+L" worker_ms="+std::to_wstring(workerMs)+
+        L" read="+std::to_wstring(read?1:0)+L" late="+std::to_wstring(late?1:0)+L" code="+std::to_wstring(code));
+}
+
+void traceFirstPaint(HWND hwnd,bool hasFind,bool indexReady,size_t visible,bool hasBackdrop,bool motionEnabled,bool veiled) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    if(!launcherTrace.firstPaintLogged){
+        launcherTrace.firstPaintLogged=true;
+        log(launcherTrace.prefix(L"first_paint")+L" visible="+std::to_wstring(visible)+
+            L" backdrop="+std::to_wstring(hasBackdrop?1:0));
+    }
+    if(hasFind&&(!launcherTrace.searchReadyLogged||(indexReady&&!launcherTrace.catalogReadyLogged))){
+        launcherTrace.searchReadyLogged=true;
+        if(indexReady)launcherTrace.catalogReadyLogged=true;
+        log(launcherTrace.prefix(L"search_ready")+L" index_ready="+std::to_wstring(indexReady?1:0));
+    }
+    if(!motionEnabled&&!veiled&&visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+L" veiled=0");
+    }
+}
+
+void traceStage(HWND hwnd,size_t rows,size_t visible,bool veiled,long long stageMs) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.stageLogged)return;
+    launcherTrace.stageLogged=true;
+    log(launcherTrace.prefix(L"stage")+L" stage_ms="+std::to_wstring(stageMs)+L" rows="+std::to_wstring(rows)+
+        L" veiled="+std::to_wstring(veiled?1:0));
+    if(visible>0&&!launcherTrace.selectableLogged){
+        launcherTrace.selectableLogged=true;
+        log(launcherTrace.prefix(L"selectable")+L" visible="+std::to_wstring(visible)+
+            L" veiled="+std::to_wstring(veiled?1:0));
+    }
+}
+
+void traceSettled(HWND hwnd,size_t visible) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.settledLogged)return;
+    launcherTrace.settledLogged=true;
+    log(launcherTrace.prefix(L"settled")+L" visible="+std::to_wstring(visible));
+}
+
+void traceClose(HWND hwnd) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd))return;
+    log(launcherTrace.prefix(L"close")+L" selectable="+std::to_wstring(launcherTrace.selectableLogged?1:0)+
+        L" icons_ready="+std::to_wstring(launcherTrace.iconsReadyLogged?1:0)+
+        L" missing="+std::to_wstring(launcherTrace.lastMissingIcons));
+    launcherTrace.active=false;
+    launcherTrace.window=nullptr;
+}
+}
+
+void noteLauncherIcons(HWND hwnd,size_t total,size_t missing) {
+    if(dataProfile()!=DataProfile::development||!launcherTrace.matches(hwnd)||launcherTrace.iconsReadyLogged)return;
+    launcherTrace.lastMissingIcons=missing;
+    if(missing!=0)return;
+    launcherTrace.iconsReadyLogged=true;
+    log(launcherTrace.prefix(L"icons_ready")+L" total="+std::to_wstring(total)+L" missing=0");
 }
 
 // What the bar and the Dock leave free, in the coordinates of the window. Both lie in front of the launcher.
@@ -77,8 +279,10 @@ void App::placeScreenHeader() {
     const bool folder=!gridFolders.empty()&&!appSearch;
     if(const auto back=GetDlgItem(tool,gridBackId)){
         const auto& box=screenFolder.back;
-        SetWindowPos(back,nullptr,box.left,box.top,std::max(1,static_cast<int>(width(box))),std::max(1,static_cast<int>(height(box))),
-            SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+        const int w=std::max(1,static_cast<int>(width(box))),h=std::max(1,static_cast<int>(height(box)));
+        if(!sameChildBounds(tool,back,{box.left,box.top,box.left+w,box.top+h},folder))
+            SetWindowPos(back,nullptr,box.left,box.top,w,h,
+                SWP_NOZORDER|SWP_NOACTIVATE|(folder?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     }
     if(appSearch)updateGridDots(); // When there is a page, showGridPage places the dots with its tiles.
 }
@@ -92,6 +296,9 @@ launcher::Pages App::measureRootPages(const RECT& content) const {
 
 void App::positionScreen() {
     if(!gridViewport||!find)return;
+    const bool tracing=dataProfile()==DataProfile::development&&tool&&!toolClosing;
+    if(tracing)traceOpen(tool);
+    const auto layoutStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     const int scale=static_cast<int>(launcherScale()),icon=launcher::screenIcon(cfg.launcherIcon);
     const auto content=launcherContent();
     screenContent=content;
@@ -116,31 +323,48 @@ void App::positionScreen() {
     positionLauncherHeader();
     // Windows would take along what the list and its tiles show, and that would be seen in the wrong places until
     // the new content is painted. Without it the screen stays as it is until everything changes at once, below.
-    SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,std::max(1,static_cast<int>(width(gridPages.grid))),
-        std::max(1,static_cast<int>(height(gridPages.grid))),SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
+    const int viewportW=std::max(1,static_cast<int>(width(gridPages.grid)));
+    const int viewportH=std::max(1,static_cast<int>(height(gridPages.grid)));
     const auto first=gridPages.first(gridOffset),last=gridPages.last(gridOffset);
-    while(gridButtons.size()<std::min<size_t>(gridPages.last(0),gridMaxItems)){
-        const auto item=first+gridButtons.size();
-        // Start with the accessible name already in place. Binding the new page can then keep these
-        // controls hidden until the batch that shows them, without toggling WM_SETREDRAW for each caption.
-        const auto name=item<last?gridMatches[item].name.c_str():L"";
-        const auto tile=CreateWindowExW(0,L"BUTTON",name,WS_CHILD|BS_OWNERDRAW|WS_TABSTOP,0,0,1,1,gridViewport,
-            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(gridButtons.size()))),instance(),nullptr);
+    const size_t previousButtons=gridButtons.size();
+    if(previousButtons==0)screenTileTooltips.reset(gridTooltip,gridViewport);
+    const auto targetButtons=std::min<size_t>(gridPages.last(0),gridMaxItems);
+    const auto tileFont=launcherFont(font);
+    gridButtons.reserve(targetButtons);
+    while(gridButtons.size()<targetButtons){
+        const auto slot=gridButtons.size();
+        const auto item=first+slot;
+        const bool used=item<last;
+        // Start with the accessible name, bounds and visibility already in place inside the viewport before
+        // it is shown, so binding skips caption readbacks, placement and WM_SETREDRAW toggles.
+        const auto name=used?gridMatches[item].name.c_str():L"";
+        const auto box=used?gridPages.bounds(item):RECT{0,0,1,1};
+        const DWORD style=WS_CHILD|BS_OWNERDRAW|WS_TABSTOP|(used?WS_VISIBLE:0);
+        const auto tile=CreateWindowExW(0,L"BUTTON",name,style,box.left,box.top,width(box),height(box),gridViewport,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridItemId+static_cast<int>(slot))),instance(),nullptr);
         if(!tile)break;
-        SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
+        SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(tileFont),FALSE);
         SetWindowSubclass(tile,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
         gridButtons.push_back(tile);
-        if(gridTooltip){
-            TTTOOLINFOW tip{sizeof(tip)};
-            tip.uFlags=TTF_IDISHWND|TTF_SUBCLASS;
-            tip.hwnd=gridViewport;tip.uId=reinterpret_cast<UINT_PTR>(tile);
-            tip.lpszText=LPSTR_TEXTCALLBACKW;
-            SendMessageW(gridTooltip,TTM_ADDTOOLW,0,reinterpret_cast<LPARAM>(&tip));
-        }
     }
+    if(gridButtons.size()>previousButtons)screenTileTooltips.noteGrown();
+    if(!sameChildBounds(tool,gridViewport,{gridPages.grid.left,gridPages.grid.top,
+        gridPages.grid.left+viewportW,gridPages.grid.top+viewportH},true))
+        SetWindowPos(gridViewport,nullptr,gridPages.grid.left,gridPages.grid.top,viewportW,viewportH,
+            SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     gridBindingsDirty=true;
-    showGridPage(gridOffset);
-    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+    {
+        ScreenBindScope bind(true,previousButtons,gridOffset);
+        showGridPage(gridOffset);
+    }
+    if(tracing&&gridFolders.empty()&&!appSearch){
+        const auto layoutMs=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now()-layoutStart).count();
+        traceLayout(tool,gridMatches.size(),visibleGrid.size(),gridButtons.size(),screenDots.boxes(),gridPages.pages(),
+            indexReady,IsWindowVisible(tool)!=FALSE,screenVeil,layoutMs);
+    }
+    if(tool&&IsWindowVisible(tool))
+        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
 // Puts the items of a page on the tiles. The tiles keep their windows, their order for Tab and their numbers.
@@ -148,43 +372,54 @@ void App::showGridPage(int sheet) {
     gridOffset=gridPages.page(sheet);
     gridFirst=gridPages.first(gridOffset);
     const auto visible=std::min(gridPages.last(gridOffset)-gridFirst,gridButtons.size());
+    const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
+    const bool freshPosition=screenBind.fromPosition&&screenBind.sheet==gridOffset;
+    const bool freshAll=freshPosition&&screenBind.freshFrom==0;
     const auto slotOf=[&](HWND control){
         return static_cast<size_t>(std::find(gridButtons.begin(),gridButtons.end(),control)-gridButtons.begin());
     };
     // A press on a tile ends here: the tile is about to stand for another app.
-    if(const auto capture=GetCapture();capture&&slotOf(capture)<gridButtons.size())SendMessageW(capture,WM_CANCELMODE,0,0);
-    const auto focus=slotOf(GetFocus());
-    if(gridTooltip)SendMessageW(gridTooltip,TTM_POP,0,0);
+    if(!freshAll)if(const auto capture=GetCapture();capture&&slotOf(capture)<gridButtons.size())SendMessageW(capture,WM_CANCELMODE,0,0);
+    const auto focus=freshAll?gridButtons.size():slotOf(GetFocus());
+    if(gridTooltip&&toolShown)SendMessageW(gridTooltip,TTM_POP,0,0);
     visibleGrid.assign(gridMatches.begin()+gridFirst,gridMatches.begin()+gridFirst+visible);
     for(size_t slot=0;slot<visible;++slot){
         const auto tile=gridButtons[slot];
-        launcherFades.erase(tile);
+        if(!launcherFades.empty())launcherFades.erase(tile);
+        if(freshPosition&&slot>=screenBind.freshFrom)continue;
         if(windowText(tile)!=visibleGrid[slot].name){
             // A button paints itself as soon as its text changes. Paint the page together below.
-            SendMessageW(tile,WM_SETREDRAW,FALSE,0);
+            if(toolShown)SendMessageW(tile,WM_SETREDRAW,FALSE,0);
             SetWindowTextW(tile,visibleGrid[slot].name.c_str());
-            SendMessageW(tile,WM_SETREDRAW,TRUE,0);
+            if(toolShown)SendMessageW(tile,WM_SETREDRAW,TRUE,0);
         }
     }
-    if(!launcher::positionTiles(gridButtons,visible,nullptr,
+    if(!freshAll&&!launcher::positionTiles(gridButtons,visible,nullptr,
         [&](size_t slot){return gridPages.bounds(gridFirst+slot);}))
         log(L"Launcher page placement failed");
     // The focus stays on a tile that can be seen, or goes back to the field.
     if(focus<gridButtons.size()&&focus>=visible){
         // A button paints itself as soon as it gets the focus, here before the rest of its page.
         const auto next=visible?gridButtons[visible-1]:nullptr;
-        if(next)SendMessageW(next,WM_SETREDRAW,FALSE,0);
+        if(next&&toolShown)SendMessageW(next,WM_SETREDRAW,FALSE,0);
         SetFocus(next?next:find);
-        if(next)SendMessageW(next,WM_SETREDRAW,TRUE,0);
+        if(next&&toolShown)SendMessageW(next,WM_SETREDRAW,TRUE,0);
     }
     gridBindingsDirty=false;
     // What the launcher shows first when it opens is the last to go when it has closed (restLauncherIcons).
     if(gridFolders.empty()&&!appSearch&&gridOffset==0)
         shelfRest={shelfWants(0,gridPages.perPage()),shelfTileSide(),shelfBudget()};
     queueGridImages();
+    if(dataProfile()==DataProfile::development&&gridFolders.empty()&&!appSearch&&gridOffset==0&&!visibleGrid.empty()){
+        const auto wants=visibleGrid.size()==gridPages.last(0)?shelfRest.first:shelfWants(gridFirst,gridFirst+visibleGrid.size());
+        size_t missing{};
+        for(const auto& want:wants)if(launcherShelf.side(want.target)<want.side)++missing;
+        noteLauncherIcons(tool,wants.size(),missing);
+    }
     updateGridDots();
     SetTimer(bar,screenWarmTimer,screenWarmPause,nullptr);
-    RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+    if(!screenBind.fromPosition&&toolShown)
+        RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
 }
 
 void App::turnGridPage(int sheet,bool animate) {
@@ -214,14 +449,39 @@ void App::paintGridPage() {
         const auto old=SelectObject(memory,bitmap);
         paintLauncherUnder(memory,gridViewport,area);
         const bool cues=!(SendMessageW(tool,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
-        const auto focus=GetFocus();
+        const auto focus=GetFocus(),capture=GetCapture();
+        const auto tileDc=CreateCompatibleDC(memory);
+        const auto colors=palette();
         for(size_t slot=0;slot<visibleGrid.size()&&slot<gridButtons.size();++slot){
             const auto tile=gridButtons[slot];
-            const auto target=SendMessageW(tile,BM_GETSTATE,0,0)&BST_PUSHED?launcher::pressLevel:
+            const bool pressed=(tile==focus||tile==capture)&&(SendMessageW(tile,BM_GETSTATE,0,0)&BST_PUSHED);
+            const auto target=pressed?launcher::pressLevel:
                 GetPropW(tile,buttonHover)?launcher::hoverLevel:launcher::restLevel;
-            drawScreenTile(memory,visibleGrid[slot],gridPages.bounds(gridFirst+slot),launcherUnderColor(tile),
-                launcherLevel(tile,target),cues&&tile==focus);
+            const double level=launcherLevel(tile,target);
+            const auto bounds=gridPages.bounds(gridFirst+slot);
+            const auto& entry=visibleGrid[slot];
+            if(tileDc&&level<=launcher::hoverLevel&&width(bounds)==gridPages.tileWidth&&height(bounds)==gridPages.tileHeight){
+                if(level>0||(cues&&tile==focus)){
+                    RECT plate=bounds;InflateRect(&plate,-lp(2),-lp(2));
+                    ui::card(memory,plate,lp(ui::cardRadius),
+                        level>0?launcherFace(launcherUnderColor(tile),level):CLR_INVALID,
+                        cues&&tile==focus?colors.focus:CLR_INVALID);
+                }
+                const auto* cached=screenTile(entry);
+                bool drawn=false;
+                if(cached){
+                    const auto oldTile=SelectObject(tileDc,cached->bitmap);
+                    drawn=AlphaBlend(memory,bounds.left,bounds.top,width(bounds),height(bounds),tileDc,0,0,
+                        width(bounds),height(bounds),{AC_SRC_OVER,0,255,AC_SRC_ALPHA})!=FALSE;
+                    SelectObject(tileDc,oldTile);
+                }
+                if(!drawn)drawScreenContent(memory,entry,bounds,0);
+            }else{
+                drawScreenTile(memory,entry,bounds,level>0?launcherUnderColor(tile):launcherBackground(),
+                    level,cues&&tile==focus);
+            }
         }
+        if(tileDc)DeleteDC(tileDc);
         painted=BitBlt(dc,0,0,width(area),height(area),memory,0,0,SRCCOPY)!=FALSE;
         SelectObject(memory,old);
         DeleteObject(bitmap);
@@ -234,29 +494,42 @@ void App::paintGridPage() {
 // One button for each page, or a single one that names the page when there are too many for dots.
 void App::updateGridDots() {
     const int wanted=launcherScreen()&&!appSearch&&gridViewport?screenDots.boxes():0;
+    const int sheets=gridPages.pages();
+    const int previous=static_cast<int>(gridDots.size());
+    const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
     while(static_cast<int>(gridDots.size())<wanted){
-        const auto dot=CreateWindowExW(0,L"BUTTON",L"",WS_CHILD|BS_OWNERDRAW|BS_NOTIFY,0,0,1,1,tool,
-            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridDotId+static_cast<int>(gridDots.size()))),instance(),nullptr);
+        const int at=static_cast<int>(gridDots.size());
+        const int sheet=screenDots.text?gridOffset:at;
+        const auto name=launcher::pageName(sheet,sheets);
+        const auto box=screenDots.box(at);
+        const DWORD style=WS_CHILD|WS_VISIBLE|BS_OWNERDRAW|BS_NOTIFY|(sheet==gridOffset?WS_TABSTOP:0);
+        const auto dot=CreateWindowExW(0,L"BUTTON",name.c_str(),style,box.left,box.top,width(box),height(box),tool,
+            reinterpret_cast<HMENU>(static_cast<INT_PTR>(gridDotId+at)),instance(),nullptr);
         if(!dot)break;
         SetWindowSubclass(dot,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
         toolChildren.push_back(dot);
         gridDots.push_back(dot);
     }
-    const int sheets=gridPages.pages();
-    for(int at=0;at<static_cast<int>(gridDots.size());++at){
+    for(int at=0;at<previous;++at){
         const auto dot=gridDots[at];
-        if(at>=wanted){ShowWindow(dot,SW_HIDE);continue;}
+        if(at>=wanted){
+            if(GetWindowLongPtrW(dot,GWL_STYLE)&WS_VISIBLE)ShowWindow(dot,SW_HIDE);
+            continue;
+        }
         const int sheet=screenDots.text?gridOffset:at;
         const auto name=launcher::pageName(sheet,sheets);
-        if(windowText(dot)!=name)SetWindowTextW(dot,name.c_str());
+        const bool textChanged=windowText(dot)!=name;
+        if(textChanged)SetWindowTextW(dot,name.c_str());
         // Tab stops at the dot of the page on screen; the arrow keys go on from there.
         const auto style=GetWindowLongPtrW(dot,GWL_STYLE);
         const auto next=sheet==gridOffset?style|WS_TABSTOP:style&~WS_TABSTOP;
-        if(next!=style)SetWindowLongPtrW(dot,GWL_STYLE,next);
+        const bool styleChanged=next!=style;
+        if(styleChanged)SetWindowLongPtrW(dot,GWL_STYLE,next);
         const auto box=screenDots.box(at);
-        SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
+        const bool moved=!sameChildBounds(tool,dot,box,true);
+        if(moved)SetWindowPos(dot,nullptr,box.left,box.top,width(box),height(box),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|SWP_SHOWWINDOW);
-        InvalidateRect(dot,nullptr,FALSE);
+        if(toolShown&&(moved||textChanged||styleChanged))InvalidateRect(dot,nullptr,FALSE);
     }
 }
 
@@ -291,6 +564,9 @@ void App::paintLauncherUnder(HDC dc,HWND control,const RECT& area) const {
 }
 
 void App::drawLauncherScreen(HDC dc,RECT area) {
+    if(dataProfile()==DataProfile::development&&tool&&!toolClosing&&IsWindowVisible(tool))
+        traceFirstPaint(tool,find!=nullptr,indexReady,visibleGrid.size(),backdropPicture.bitmap!=nullptr,
+            gridMotionEnabled(),screenVeil);
     const auto colors=palette();
     paintLauncherUnder(dc,tool,area);
     const auto chrome=launcherChrome();
@@ -520,7 +796,14 @@ bool App::handleScreenMouse(const MSG& msg) {
         SetCapture(tool);
         return true;
     }
-    if(!screenPress.held)return false;
+    if(!screenPress.held){
+        if(msg.message==WM_MOUSEMOVE&&tile&&gridTooltip&&gridViewport&&
+            (screenTileTooltips.pending(gridButtons.size())||
+             screenTileTooltips.tooltip!=gridTooltip||
+             screenTileTooltips.viewport!=gridViewport))
+            screenTileTooltips.registerTile(gridTooltip,gridViewport,msg.hwnd);
+        return false;
+    }
     const bool across=!appSearch&&!gridMatches.empty();
     if(msg.message==WM_MOUSEMOVE){
         if(!(msg.wParam&MK_LBUTTON)){endScreenPress(true);return false;} // Let go where no message told of it.
@@ -585,11 +868,13 @@ void App::releaseBackdrop() {
 // Asks for the picture in the colours of the theme as it is now. Until it is there, and where there is none,
 // the launcher has the plain colour of the theme.
 void App::requestBackdrop() {
+    if(tool&&launcherScreen()&&!toolClosing)traceOpen(tool);
     const launcher::BackdropTone tone{palette().base,palette().text};
     // Where even the plain colour would not carry the text, a picture toned towards it would not either.
     if(!tool||!backdropWanted()||launcher::backdropContrastOn(tone,tone.base)<launcher::backdropContrast){
         const bool shown=backdropPicture.bitmap!=nullptr;
         releaseBackdrop();
+        if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"plain",0,false,false,0);
         if(shown&&tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
         return;
     }
@@ -607,7 +892,10 @@ void App::requestBackdrop() {
     if(std::exchange(backdropAsked,number)!=number)
         backdropAskedAt=std::chrono::steady_clock::now();
     static bool reported;
-    if(!backdropAsked&&!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
+    if(!backdropAsked){
+        if(tool&&launcherScreen()&&!toolClosing)traceBackdropResult(tool,L"failed",0,false,false,0);
+        if(!std::exchange(reported,true))log(L"Launcher backdrop could not be requested; keeping the plain colour");
+    }
 }
 
 void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
@@ -626,12 +914,20 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     report(trouble);
     if(!number||number!=backdropAsked)return; // Asked again since, or closed.
     auto picture=backdropLoader.take(number);
-    if(!picture.bitmap)return;
+    if(!picture.bitmap){
+        if(tool&&launcherScreen()&&!toolClosing)
+            traceBackdropResult(tool,L"trouble",0,false,false,static_cast<int>(trouble));
+        return;
+    }
     backdropPatience.came(picture.took,picture.read);
     const bool fits=tool&&!toolClosing&&backdropWanted()&&picture.size.cx==width(toolFinal)&&picture.size.cy==height(toolFinal);
     const auto dc=fits?CreateCompatibleDC(nullptr):nullptr;
     if(!dc){
-        if(fits)report(launcher::BackdropTrouble::noBitmap);
+        if(fits){
+            report(launcher::BackdropTrouble::noBitmap);
+            traceBackdropResult(tool,L"trouble",picture.took.count(),picture.read,false,
+                static_cast<int>(launcher::BackdropTrouble::noBitmap));
+        }
         else backdropAsked=0; // It came for a launcher that is closing, which asks again if it turns round.
         DeleteObject(picture.bitmap);
         return;
@@ -639,15 +935,18 @@ void App::showBackdrop(unsigned number,launcher::BackdropTrouble trouble) {
     // A launcher that is already there keeps its look above the new one for a moment, and lets it through.
     const bool late=!launcherStarted&&launcherAlpha>=1.&&IsWindowVisible(tool)&&gridMotionEnabled()&&
         !pageSlide.active&&!screenSwap.active;
+    traceBackdropResult(tool,L"ready",picture.took.count(),picture.read,late,0);
     dropBackdropPicture();
     const bool fade=late&&backdropFade.capture(tool,0)&&backdropFade.show(1);
     if(late&&!fade)backdropFade.reset();
     backdropPicture=picture;
     backdropDc=dc;
     backdropOld=SelectObject(dc,picture.bitmap);
-    if(find)InvalidateRect(find,nullptr,TRUE); // The field takes its colour from the picture.
-    recolorScreenRows();
-    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|(fade?RDW_UPDATENOW:0));
+    if(IsWindowVisible(tool)){
+        if(find)InvalidateRect(find,nullptr,TRUE); // The field takes its colour from the picture.
+        recolorScreenRows();
+        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|(fade?RDW_UPDATENOW:0));
+    }
     if(!fade)return;
     GdiFlush();
     backdropFadeStarted=std::chrono::steady_clock::now();
@@ -662,7 +961,10 @@ void App::awaitBackdrop() {
     if(!backdropAsked||backdropPicture.bitmap)return;
     const auto passed=std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-backdropAskedAt);
     if(const auto told=backdropLoader.wait(backdropAsked,backdropPatience.wait(passed)))showBackdrop(backdropAsked,*told);
-    else backdropPatience.missed();
+    else{
+        backdropPatience.missed();
+        traceBackdropTimeout(tool);
+    }
 }
 
 // ---- Movement ----
@@ -957,6 +1259,16 @@ void App::warmScreenTiles() {
     if(!wanted){KillTimer(bar,screenWarmTimer);return;}
     if(launcherStarted||screenMoving()||screenPress.held)return; // Later: now every millisecond belongs to the movement.
     const auto since=std::chrono::steady_clock::now();
+    if(gridTooltip&&!gridButtons.empty()){
+        screenTileTooltips.sync(gridTooltip,gridViewport);
+        while(screenTileTooltips.nextSlot<gridButtons.size()){
+            const auto tile=gridButtons[screenTileTooltips.nextSlot++];
+            if(!screenTileTooltips.has(tile))screenTileTooltips.registerTile(gridTooltip,gridViewport,tile);
+            const std::chrono::duration<double,std::milli> spent=std::chrono::steady_clock::now()-since;
+            if(spent.count()>=budget)return;
+        }
+        screenTileTooltips.settled=true;
+    }
     for(const int sheet:{gridOffset,gridOffset+1,gridOffset-1}){
         if(sheet<0||sheet>=gridPages.pages())continue;
         for(auto item=gridPages.first(sheet);item<gridPages.last(sheet)&&item<gridMatches.size();++item){
@@ -1285,8 +1597,22 @@ void App::enterScreenContent(double outScale,double inScale,std::optional<POINT>
     swap.active=true;
     screenVeil=true;
     if(!placeScreenSwap(0)||!screenStage.commit()){endScreenSwap(true);return;}
-    // Underneath, the new content is in place and shows nothing yet.
-    RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    // Underneath, the new content is in place and shows nothing yet. During root arrival only the tiles in
+    // gridViewport are hidden by screenVeil; the search field, backdrop and dots on tool stay unchanged.
+    const bool onlyViewport=gridFolders.empty()&&!appSearch&&swap.lift&&!swap.whole&&gridViewport!=nullptr;
+    bool blanked=false;
+    if(onlyViewport&&IsWindowVisible(gridViewport)){
+        RECT area{};
+        if(GetClientRect(gridViewport,&area)&&!IsRectEmpty(&area)){
+            if(const auto dc=GetDCEx(gridViewport,nullptr,DCX_CACHE|DCX_CLIPSIBLINGS)){
+                paintLauncherUnder(dc,gridViewport,area);
+                blanked=RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN)!=FALSE;
+                ReleaseDC(gridViewport,dc);
+            }
+        }
+    }
+    if(!blanked)
+        RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     scheduleFrame();
     if(!frameArmed)endScreenSwap(true);
 }
@@ -1324,12 +1650,21 @@ bool App::placeScreenSwap(double progress) {
 
 void App::endScreenSwap(bool repaint) {
     const bool was=screenSwap.active||screenSwap.prepared||screenVeil;
+    const bool onlyViewport=gridFolders.empty()&&!appSearch&&screenSwap.lift&&!screenSwap.whole&&gridViewport!=nullptr;
     screenSwap={};
     screenVeil=false;
     if(!was)return;
     if(repaint&&tool){
-        RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        if(onlyViewport&&!visibleGrid.empty()&&IsWindowVisible(gridViewport)){
+            InvalidateRect(gridViewport,nullptr,FALSE);
+            paintGridPage();
+            if(GetUpdateRect(gridViewport,nullptr,FALSE))
+                RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        }else{
+            RedrawWindow(onlyViewport?gridViewport:tool,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        }
         GdiFlush();
+        if(!toolClosing)traceSettled(tool,visibleGrid.size());
     }
     if(!pageSlide.active)screenStage.close();
 }
@@ -1376,6 +1711,8 @@ void App::stopScreenMotion(bool repaint) {
 // The launcher arrives: the rows of its page come up from below, one after the other, while the window fades in
 // around them. When it leaves, the page sinks and nothing takes its place.
 void App::startScreenShow() {
+    const bool tracing=dataProfile()==DataProfile::development&&!toolClosing&&tool!=nullptr;
+    const auto stageStart=tracing?std::chrono::steady_clock::now():std::chrono::steady_clock::time_point{};
     auto& swap=screenSwap;
     const int lift=lp(toolClosing?ui::motion::showSink:ui::motion::showRise);
     const int duration=toolClosing?ui::motion::stageOut:ui::motion::show;
@@ -1388,13 +1725,19 @@ void App::startScreenShow() {
         return;
     }
     stopScreenMotion(false);
-    if(!leaveScreenContent(toolClosing))return;
+    if(!leaveScreenContent(toolClosing)){
+        if(tracing)traceStage(tool,0,visibleGrid.size(),screenVeil,
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
+        return;
+    }
     swap.lift=lift;swap.leaving=toolClosing;
     if(swap.out>=0){
         swap.rows.push_back({std::exchange(swap.out,-1),swap.outArea,0,1,0,1});
         swap.whole=true;
     }
     enterScreenContent(1,1,std::nullopt,duration,!toolClosing);
+    if(tracing)traceStage(tool,swap.rows.size(),visibleGrid.size(),screenVeil,
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-stageStart).count());
 }
 
 // ---- Input ----
@@ -1436,9 +1779,11 @@ void App::pressGridDot(int at) {
 
 // The window is about to go: nothing of the launcher on the whole screen outlives it.
 void App::closeLauncherScreen() {
+    if(tool)traceClose(tool);
     stopScreenMotion(false);
     releaseBackdrop();
     clearScreenTiles();
+    screenTileTooltips.clearAndUnregister(gridTooltip,gridViewport);
     sharpIcons.take();
     KillTimer(bar,screenWarmTimer);
     if(screenLabel.face)DeleteObject(screenLabel.face);

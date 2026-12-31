@@ -286,6 +286,16 @@ Check ($links -eq 2 -and [regex]::Matches($code, '(?<!function )\blink\([^()]*, 
 Check ([regex]::Matches($code, '\.href\b').Count -eq 1 -and $code.Contains('made.href = address;')) `
     'a link address is set in another place'
 
+# src/update is a folder of its own in a build, so the package tool is under it. A workflow that looks elsewhere
+# fails only when it is started by hand, which no check of a pull request does.
+$toolPaths = @(foreach ($workflow in 'registry.yml', 'draft-release.yml') {
+    [regex]::Matches([IO.File]::ReadAllText((Join-Path $repo ".github/workflows/$workflow"), $utf8),
+        'work[/\\]ninja[/\\][A-Za-z0-9/\\_-]*LuardexPackageTool\.exe') | ForEach-Object { $_.Value }
+})
+Check ($toolPaths.Count -ge 2 -and
+    @($toolPaths | Where-Object { $_ -cne 'work/ninja/src/update/Release/LuardexPackageTool.exe' }).Count -eq 0) `
+    'a workflow looks for LuardexPackageTool where the build does not put it'
+
 # The official samples become packages, and drafts that have to be completed by hand.
 if ($BuildDirectory) {
     $packager = Join-Path $repo 'packaging/Build-PluginPackages.ps1'

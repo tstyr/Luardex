@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.workspace-bridge",
+  "name": "ワークスペース連携",
+  "version": "1.0.0",
+  "entry": "LuardexWorkspaceBridgePlugin.exe",
+  "contributes": ["topbar", "panel"],
+  "requires": ["panel", "native-ui", "settings"],
+  "permissions": [],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "provider", "label": "ウィンドウマネージャー（auto は動いている方）", "type": "enum", "choices": ["auto", "glazewm", "komorebi"], "default": "auto"}
+    ]
+  },
+  "preview": {
+    "view": {"type": "column", "children": [
+      {"type": "label", "text": "例"},
+      {"type": "text", "text": "● 1　2 個（使用中）", "style": "strong"},
+      {"type": "text", "text": "　 2　0 個"}
+    ]}
+  }
+}

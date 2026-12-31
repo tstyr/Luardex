@@ -1,6 +1,7 @@
 #pragma once
 #include "core/common.h"
 #include "desktop/widget_stack.h"
+#include "desktop/widget_stack_group.h"
 
 // The built-in widgets as the settings keep them: a list, in which each entry has an id of its own, so that there can
 // be more than one of a kind.
@@ -31,13 +32,16 @@ struct WidgetPlacement {
     int corner{widgetCornerRight};
     std::wstring monitor;               // Device path of the display; empty is the primary one.
     int x{},y{};                        // As those of a plugin's widget: DIP from the top left of the work area.
+    std::wstring stackId{};             // Those with the same one lie on top of each other, also those of plugins.
+    int stackOrder{};
+    bool stackActive{true};             // It is the one in front (widget_stack_group.h).
     WidgetLook look() const { return widgetStyleNamed(style); }
     void dress(WidgetLook to){ style=widgetStyleNames[static_cast<size_t>(to)]; }
     bool transparent() const { return look()==WidgetLook::clear; }
     void clear(bool on){ dress(on?WidgetLook::clear:WidgetLook::card); }
     WidgetSize sized() const { return widgetSizeNamed(size); }
     void resize(WidgetSize to){ size=widgetSizeNames[static_cast<size_t>(to)]; }
-    void stand(int where){ automatic=true;corner=where; }
+    void stand(int where){ automatic=true;corner=where;clearStack(*this); }
     bool operator==(const WidgetPlacement&) const=default;
 };
 
@@ -56,10 +60,14 @@ inline WidgetPlacement& firstWidget(std::vector<WidgetPlacement>& widgets,BuiltI
     added.kind=kind;
     return widgets.emplace_back(std::move(added));
 }
-// All of a kind on or off, for the switch of the settings page. The first is added when there is none.
+// All of a kind on or off, for the switch of the settings page. The first is added when there is none. One that is turned
+// off leaves its stack: turned on again behind another one, it would seem to be missing.
 inline void showWidgets(std::vector<WidgetPlacement>& widgets,BuiltInWidget kind,bool on) {
     firstWidget(widgets,kind);
-    for(auto& each:widgets)if(each.kind==kind)each.shown=on;
+    for(auto& each:widgets)if(each.kind==kind){
+        each.shown=on;
+        if(!on)clearStack(each);
+    }
 }
 // Takes one off the desktop. The last of its kind keeps how it looked, for when it is wanted again.
 inline void takeOffWidget(std::vector<WidgetPlacement>& widgets,const std::wstring& id) {
@@ -67,7 +75,7 @@ inline void takeOffWidget(std::vector<WidgetPlacement>& widgets,const std::wstri
     if(found==widgets.end())return;
     const auto kind=found->kind;
     if(std::count_if(widgets.begin(),widgets.end(),[&](const auto& each){return each.kind==kind;})>1)widgets.erase(found);
-    else found->shown=false;
+    else{found->shown=false;clearStack(*found);}
 }
 inline std::vector<WidgetPlacement> standardWidgets() {
     std::vector<WidgetPlacement> result;

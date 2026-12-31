@@ -1,7 +1,7 @@
 // Stands in for the list of published plugins when the screens of the gallery are checked (LuardexGalleryQa). It
 // takes the place of src/plugins/plugin_gallery_source.cpp; the application itself has no way to reach it.
 // The state to show is one word in gallery-qa.txt of the profile folder, read at each fetch:
-//   ok, cached, notPrepared, network, refused, storage, empty, slow
+//   ok, cached, bundled, notPrepared, network, refused, storage, empty, slow
 // It works only on a folder whose name ends in ".Dev", the development profile, so that nothing made up here
 // reaches the plugins that are really used.
 #include "plugins/plugin_gallery_source.h"
@@ -20,7 +20,8 @@ std::string state(const fs::path& data) {
 }
 std::wstring number(int value) { return (value<10?L"0":L"")+std::to_wstring(value); }
 
-// 26 plugins: two pages, every category, one that needs a newer Luardex, long words and a homepage.
+// 26 plugins: two pages, every category, one that needs a newer Luardex, long words and a homepage, one without a
+// SHA-256 and one without a package.
 RegistryIndex made() {
     RegistryIndex index;
     index.sequence=1;
@@ -56,6 +57,15 @@ RegistryIndex made() {
                 L"折り返したあとの行の高さと、隣の行との間隔を確かめます。";
             plugin.homepage=L"https://example.com/sample";
         }
+        plugin.repository=L"example/example";
+        if(at==5)version.sha256.clear();
+        if(at==7){ // Listed, with nothing to get.
+            version.packageUrl.clear();
+            version.sha256.clear();
+            version.publishedAt.clear();
+            version.size=0;
+        }
+        if(at==8)plugin.category=L"ai";
         plugin.versions={version};
         index.plugins.push_back(std::move(plugin));
     }
@@ -81,8 +91,9 @@ RegistryLoad told(const std::string& word) {
         load.index->plugins.clear();
         load.index->skipped.clear();
     }
-    if(word=="cached"){
+    if(word=="cached"||word=="bundled"){
         load.cached=true;
+        load.bundled=word=="bundled";
         return failed(RegistryFailure::network,L"サーバーに接続できません");
     }
     return load;
@@ -123,7 +134,8 @@ RegistryPackage package(const fs::path& data,const RegistryPlugin& plugin,const 
 }
 }
 
-bool pluginGalleryUsable() { return true; } // It signs nothing: its lists are made here.
+bool pluginGalleryUsable() { return true; }
+PluginTrustTier pluginGalleryTier() { return PluginTrustTier::githubCatalog; } // Its lists are made here: never told as signed.
 
 // The kept copy is what the last "ok" would have left.
 RegistryLoad pluginGalleryKept(const fs::path& data) {
@@ -171,5 +183,34 @@ RegistryPackage pluginGalleryPackage(const fs::path& data,std::wstring_view id,s
             if(each.version==version)return package(data,plugin,each,plugins,stop);
     }
     return failed(RegistryFailure::notListed,L"一覧にありません");
+}
+// Two packages, one with a SHA-256 file. "empty" is a repository without releases.
+GitHubInspection pluginGalleryRelease(const fs::path& data,const GitHubTarget& target,std::stop_token stop) {
+    const auto failed=[](RegistryFailure failure,const wchar_t* why){return GitHubInspection{std::nullopt,failure,why};};
+    if(!development(data))return failed(RegistryFailure::storage,notDevelopment);
+    const auto word=state(data);
+    for(int waited=0;waited<(word=="slow"?100:5)&&!stop.stop_requested();++waited)Sleep(100);
+    if(stop.stop_requested())return failed(RegistryFailure::cancelled,L"中止しました");
+    if(word=="network"||word=="cached"||word=="bundled")return failed(RegistryFailure::network,L"サーバーに接続できません");
+    if(word=="refused")return failed(RegistryFailure::refused,L"GitHub の応答の形式が正しくないため使いません");
+    if(word=="empty")return failed(RegistryFailure::notListed,L"このリポジトリにはリリースがありません");
+    GitHubRelease release;
+    release.owner=target.owner;
+    release.repository=target.repository;
+    release.tag=target.tag.empty()?L"v1.1.0":target.tag;
+    release.title=L"確認用のリリース";
+    release.notes=L"・画面を確かめるための、作り物のリリースです。\n・<b>この文字は太字になりません</b>";
+    release.publishedAt=L"2026-01-02T03:04:05Z";
+    release.prerelease=true;
+    const auto base=L"https://github.com/"+release.name()+L"/releases/download/"+release.tag+L"/";
+    release.packages={{L"sample.luardex-plugin",base+L"sample.luardex-plugin",40000,base+L"sample.luardex-plugin.sha256"},
+        {L"sample-without-digest.luardex-plugin",base+L"sample-without-digest.luardex-plugin",80000,{}}};
+    return {std::move(release),RegistryFailure::none,{}};
+}
+RegistryPackage pluginGalleryDirect(const fs::path& data,const GitHubAsset& asset,const fs::path& plugins,
+    std::stop_token stop) {
+    auto got=pluginGalleryPackage(data,L"qa.sample.p01",L"1.1.0",plugins,stop);
+    got.undigested=asset.digestUrl.empty();
+    return got;
 }
 }
