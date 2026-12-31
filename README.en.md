@@ -81,15 +81,15 @@ The rules for spacing, type, color and motion are in the [design notes](docs/des
 
 Luardex stays running all day, so its limits were set first and are then measured: for **the app and its recovery guard together**, a private working set of 30 MB or less, 0.1% average CPU or less, and ready for input within one second.
 
-| Idle, default settings | Limit | alpha.7 | **alpha.8** |
+| Idle, default settings | Limit | alpha.8 | **alpha.9** |
 | --- | ---: | ---: | ---: |
-| Memory | 30 MB | 15.1 MiB | **15.2 MiB** |
+| Memory | 30 MB | 15.2 MiB | **15.2 MiB** |
 | Average CPU | 0.1% | 0.068% | **0.068%** |
-| From start to answering input | 1 s | 0.48 s | **0.43 s** |
+| From start to answering input | 1 s | 0.46 s | **0.50 s** |
 
-Medians on Windows Server 2025 (build 26100), Core i7-6700, one display at 2560×1600 and 150%, over Remote Desktop. The two versions took turns, five runs each for idle and seven for start-up. **alpha.8 has not been measured on a Windows 11 machine yet.**
+Medians on Windows Server 2025 (build 26100), Core i7-6700, a 2560×1440 display at 100%. The two versions took turns, five runs each. Idle load is unchanged; start-up takes about 0.04 s longer. **alpha.9 has not been measured on a Windows 11 machine yet.**
 
-Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [performance record](docs/alpha8-performance.md) (Japanese). Earlier versions: [alpha.7](docs/alpha7-performance.md), [alpha.5](docs/alpha5-performance.md), [alpha.4](docs/alpha4-performance.md).
+Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [release record](docs/alpha9-release.md#性能) (Japanese). Earlier versions: [alpha.8](docs/alpha8-performance.md), [alpha.7](docs/alpha7-performance.md), [alpha.5](docs/alpha5-performance.md), [alpha.4](docs/alpha4-performance.md).
 
 ## Getting started
 
