@@ -663,15 +663,17 @@ inline std::wstring countdownText(Seconds remaining) {
 
 // 999, 1.2K, 12K, 3.4M, 5.6B: cut, not rounded up, so that a count never reads as the next unit.
 inline std::wstring compactCount(std::uint64_t count) {
-    static constexpr std::array<std::pair<std::uint64_t, wchar_t>, 3> units{{{1000000000ull, L'B'}, {1000000ull, L'M'}, {1000ull, L'K'}}};
-    for (const auto& [size, letter] : units) {
-        if (count < size) continue;
-        const std::uint64_t whole = count / size, tenth = count % size * 10 / size;
-        std::wstring text = std::to_wstring(whole);
-        if (whole < 10 && tenth) text += L"." + std::to_wstring(tenth);
-        return text + letter;
-    }
-    return std::to_wstring(count);
+    std::uint64_t size = 0;
+    wchar_t letter = L'\0';
+    if (count >= 1000000000ull) { size = 1000000000ull; letter = L'B'; }
+    else if (count >= 1000000ull) { size = 1000000ull; letter = L'M'; }
+    else if (count >= 1000ull) { size = 1000ull; letter = L'K'; }
+    else return std::to_wstring(count);
+    const std::uint64_t whole = count / size;
+    const std::uint64_t tenth = count % size * 10 / size;
+    std::wstring text = std::to_wstring(whole);
+    if (whole < 10 && tenth) text += L"." + std::to_wstring(tenth);
+    return text + letter;
 }
 inline std::wstring tokensText(const Tokens& tokens) {
     std::wstring text = L"入力 " + compactCount(tokens.input) + L"・出力 " + compactCount(tokens.output);

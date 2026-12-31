@@ -5,8 +5,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <string>
 
 namespace {
+std::wstring hostVersion(int major, int minor, int patch, int build) {
+    return std::to_wstring(major) + L'.' + std::to_wstring(minor) + L'.' +
+        std::to_wstring(patch) + L'.' + std::to_wstring(build);
+}
 // What the monitors show in place of a figure they do not have yet.
 bool waiting(const dx::ViewNode& node) {
     return node.text==L"計測中"||std::any_of(node.children.begin(),node.children.end(),waiting);
@@ -57,7 +62,7 @@ bool keepsItsFigure(const dx::PluginManifest& manifest,const std::wstring& widge
 }
 
 dx::PluginHostInfo alpha8Host() {
-    return {L"0.1.0.8", {L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
+    return {hostVersion(0, 1, 0, 8), {L"topbar", L"theme", L"settings", L"panel", L"native-ui", L"widget", L"search",
         L"media-events", L"window-events", L"quick-actions", L"power-events", L"display-events", L"network-events",
         L"app-events"}};
 }

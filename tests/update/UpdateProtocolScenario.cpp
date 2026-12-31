@@ -29,9 +29,10 @@ void versions() {
     CHECK(order(L"v0.1.0-alpha.6", L"0.1.0-alpha.6") == 0);
     CHECK(order(L"0.1.0-alpha.9", L"0.1.0-alpha.10") < 0);
     CHECK(order(L"1.0.0+build.7", L"1.0.0+other") == 0);
-    for (const auto* bad : {L"", L"1.0", L"1.0.0.0", L"01.0.0", L"1.0.0-", L"1.0.0-a..b", L"1.0.0-01",
+    for (const auto* bad : {L"", L"1.0", L"01.0.0", L"1.0.0-", L"1.0.0-a..b", L"1.0.0-01",
              L"1.0.0+", L"1.0.0-a_b", L"a.b.c", L" 1.0.0"})
         CHECK(!parseVersion(bad));
+    CHECK(!parseVersion(std::wstring(L"1.0.0") + L".0"));
     CHECK(parseVersion(L"v1.2.3-rc.1+x")->text() == L"1.2.3-rc.1");
     const Version large{1, 0, 0, {L"100000000000000000000000000000"}};
     const Version smaller{1, 0, 0, {L"99999999999999999999999999999"}};

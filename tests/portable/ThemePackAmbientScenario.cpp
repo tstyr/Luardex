@@ -363,8 +363,10 @@ void applyAndUndo() {
     round.corner = 32;
     auto partial = before;
     const auto small = applyThemePack(partial, round);
+    ThemePack expectedBefore;
+    expectedBefore.corner = before.corner;
     require(small.before.corner == before.corner && !small.systemTheme && small.widgetStyles.empty() &&
-        small.before == [&] { ThemePack only; only.corner = before.corner; return only; }(), "only what the pack changed is remembered");
+        small.before == expectedBefore, "only what the pack changed is remembered");
     require(partial.systemTheme && partial.light == before.light, "a pack without a colour mode goes on following Windows");
     partial.tint = 0;
     partial.city = L"moved";

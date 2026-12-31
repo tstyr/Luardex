@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <string>
+#include <string_view>
 #include <shellapi.h>
 #include <fstream>
 #include <array>
@@ -18,10 +19,10 @@ void paintScene(HDC dc, RECT area) {
             OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Cascadia Mono");
         const auto old=SelectObject(dc,font);
         SetBkMode(dc,TRANSPARENT);
-        const auto line=L"layout    |    display scale    |    media transport    |    appearance    |    canvas";
+        constexpr std::wstring_view line=L"layout    |    display scale    |    media transport    |    appearance    |    canvas";
         for(int y=18,index=0;y<area.bottom;y+=36,++index){
             SetTextColor(dc,index%2?RGB(48,60,79):RGB(10,17,27));
-            for(int x=35;x<area.right;x+=1080)TextOutW(dc,x+(index%4)*31,y,line,static_cast<int>(wcslen(line)));
+            for(int x=35;x<area.right;x+=1080)TextOutW(dc,x+(index%4)*31,y,line.data(),static_cast<int>(line.size()));
         }
         SelectObject(dc,old);DeleteObject(font);
         return;

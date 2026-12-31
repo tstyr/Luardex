@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -179,12 +180,12 @@ int main() {
 
     // GDI draws the text of an EDIT control. Without grey levels between ink and paper its edges are jagged.
     if (japaneseFace) {
-        const auto smooth = [&](const wchar_t* text, HFONT with) {
+        const auto smooth = [&](std::wstring_view text, HFONT with) {
             fill(canvas.dc, {0, 0, Canvas::width, Canvas::height}, RGB(0, 0, 0));
             const auto previous = SelectObject(canvas.dc, with);
             SetTextColor(canvas.dc, RGB(255, 255, 255));
             SetBkMode(canvas.dc, TRANSPARENT);
-            TextOutW(canvas.dc, 4, 4, text, static_cast<int>(wcslen(text)));
+            TextOutW(canvas.dc, 4, 4, text.data(), static_cast<int>(text.size()));
             GdiFlush();
             SelectObject(canvas.dc, previous);
             auto levels = canvas.columns(Canvas::width);

@@ -117,8 +117,13 @@ void checkPages() {
 void checkWheel() {
     WheelPager wheel;
     unsigned time=1000;
-    require(wheel.feed(120,time)==1&&wheel.feed(120,time+=40)==1&&wheel.feed(-120,time+=40)==-1,"each notch of a wheel is a page");
-    require(wheel.feed(-360,time+=40)==-3&&wheel.feed(0,time)==0,"several notches at once are as many pages");
+    const bool forwardOnce=wheel.feed(120,time)==1;
+    time+=40;
+    const bool forwardTwice=forwardOnce&&wheel.feed(120,time)==1;
+    time+=40;
+    require(forwardTwice&&wheel.feed(-120,time)==-1,"each notch of a wheel is a page");
+    time+=40;
+    require(wheel.feed(-360,time)==-3&&wheel.feed(0,time)==0,"several notches at once are as many pages");
     // A stroke on a touchpad: it rises, and then goes on by itself for a long time.
     const auto stroke=[&](WheelPager& pager,int sign,int strength){
         int turned{};
@@ -141,7 +146,10 @@ void checkWheel() {
     for(const int part:{14,30,46,40,30,20,12,8,5,3,2,1})turned+=pad.feed(part,time+=10);
     require(turned==2,"a new push during the run-out turns the next page at once");
     // Turning back needs no pause.
-    require(pad.feed(-30,time+=8)==0&&pad.feed(-40,time+=8)==-1,"the other direction counts from its first part");
+    time+=8;
+    const bool heldBack=pad.feed(-30,time)==0;
+    time+=8;
+    require(heldBack&&pad.feed(-40,time)==-1,"the other direction counts from its first part");
     // A hand that only gets faster is one stroke.
     WheelPager rising;
     time+=1000;

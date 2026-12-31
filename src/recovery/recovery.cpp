@@ -299,7 +299,13 @@ int runGuard(DWORD pid, ULONGLONG created, const wchar_t* instanceMutex) {
         if (instance) CloseHandle(instance);
         return instance != nullptr;
     };
-    while (!(ok = restoreTaskbar()) && guardRetries(++failures, GetTickCount64() - ended, successor())) Sleep(250);
+    while (true) {
+        ok = restoreTaskbar();
+        if (ok) break;
+        ++failures;
+        if (!guardRetries(failures, GetTickCount64() - ended, successor())) break;
+        Sleep(250);
+    }
     if (!ok) log(L"Guard could not confirm the taskbar; the record is kept for the next start");
     CloseHandle(pulse); CloseHandle(owner);
     return ok ? 0 : 3;
