@@ -1,4 +1,5 @@
 #include "recovery/recovery_journal.h"
+#include "recovery/taskbar_transaction.h"
 
 #include <cstdio>
 #include <fstream>
@@ -175,6 +176,22 @@ void checkBarState(const fs::path& root) {
         sets.clear();
         require(restoreBarState(path, bar, &changedState) && state == previous && sets.size() == 1 &&
             !fs::exists(path) && changedState == previous, "the recorded state did not come back");
+
+        RestoredSpace space;
+        space.remember(*changedState, 1000);
+        // Simulate Explorer restarting with auto-hide still enabled before flushing StuckRects3.
+        state = previous | ABS_AUTOHIDE;
+        space.explorerRestarted(1500);
+        const auto check = space.check(1500, [&](unsigned remembered) {
+            write(path, barStateRecord(remembered));
+            return true;
+        });
+        require(check == RestoredSpace::Check::settled && fs::exists(path),
+            "recheck did not rewrite the remembered bar state record");
+        sets.clear();
+        require(restoreBarState(path, bar, &changedState) && state == previous && sets.size() == 1 &&
+            !fs::exists(path) && changedState == previous,
+            "follow-up restore did not apply the rewritten bar state record");
     }
 
     write(path, barStateRecord(0));
