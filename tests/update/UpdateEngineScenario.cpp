@@ -350,6 +350,14 @@ void updatingAndBack() {
     CHECK(status.state == State::completed && status.current == L"0.2.0" && status.previous == L"0.1.0");
     CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
     CHECK(runningVersion() == L"0.2.0");
+    // Not in the version's folder: every program opened from there would keep it from being removed.
+    const auto startedIn = world.root.parent_path() / L"started-in.txt";
+    const auto outside = [&] {
+        const auto folder = read(startedIn);
+        return folder.find("install dir") == std::string::npos && fs::is_directory(wide(folder));
+    };
+    CHECK(outside());
+    fs::remove(startedIn);
     CHECK(world.userDataKept());
     CHECK(!interrupted(Layout{world.root}));
     const std::vector<std::string> expected{"applying", "health-checking", "completed"};
@@ -361,6 +369,7 @@ void updatingAndBack() {
     status = world.rollback();
     CHECK(status.state == State::completed && world.current() == L"0.1.0" && world.previous() == L"0.2.0");
     CHECK(runningVersion() == L"0.1.0");
+    CHECK(outside());
     CHECK(world.settings().find("later") != std::string::npos);
 
     // Updating again, with a version that rewrote the settings in a form the old one cannot read.
