@@ -58,7 +58,12 @@ void App::material() {
         L"AppsUseLightTheme",RRF_RT_REG_DWORD,nullptr,&appTheme,&size);
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
-    if(plugins)plugins->setTheme({lightTheme(),contrast,palette().accent});
+    // The colour of the album art for the theme and the contrast as they are now, at once: all is drawn again below.
+    const auto ambientBefore=ambientAccent;
+    aimAmbientAccent(false);
+    if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
+    // The widgets of the desktop keep the accent they were made with, so one that ended here is taken from them.
+    if(initialized&&ambientBefore!=ambientAccent)updateWidgets();
     for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
@@ -100,6 +105,7 @@ void App::material() {
     if(preview)InvalidateRect(preview,nullptr,FALSE);
     if(launcherScreen()){stopScreenMotion(false);requestBackdrop();} // In the colours of the theme as it is now.
     if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
+    if(initialized)updateWidgets(); // A high-contrast scheme has colours of its own.
 }
 
 std::vector<std::pair<std::wstring,std::wstring>> App::shellDisplays() const {
@@ -119,6 +125,44 @@ std::vector<std::pair<std::wstring,std::wstring>> App::shellDisplays() const {
         return TRUE;
     },reinterpret_cast<LPARAM>(&screens));
     return screens;
+}
+
+// Before display() when the displays may have changed: keeps the places for those that were connected and takes those
+// for the ones that are. True when the settings changed; settleTopology() then follows display(). Windows of other
+// programs stay where Windows put them.
+bool App::followTopology() {
+    auto key=topologyKey(connectedMonitors(displayDevicePath));
+    if(key==topologyNow)return false;
+    // Unreadable in the middle of a change, the key is empty: until the next message nothing is saved for any displays.
+    const auto now=ticks();
+    const auto before=std::exchange(topologyNow,std::move(key));
+    const auto since=std::exchange(topologySince,now);
+    if(!keepsTopology())return false;
+    // Windows can pass through other sets on the way. One that was there for a moment only is not worth a place, and a
+    // change of the settings during it is saved by settingsChanged().
+    if(!before.empty()&&now-since>=3000){
+        saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,before));
+        if(!settingsSave.unread.newer)settingsSave.changed(bar);
+    }
+    if(topologyNow.empty()||widgetToolbar)return false; // Or the widgets are being arranged for these displays now.
+    const auto current=captureTopology(cfg,topologyNow);
+    auto places=current;
+    if(!applyTopologySnapshot(cfg.topologyProfiles,topologyNow,places)){
+        // At the start only kept in memory: a first run must not write settings by itself.
+        if(before.empty())saveTopologySnapshot(cfg.topologyProfiles,current);
+        log(L"Display topology "+topologyNow+L" is new");
+        return false;
+    }
+    if(places==current)return false; // As at most starts: nothing to move and nothing to write.
+    restoreTopology(places,cfg);
+    if(!settingsSave.unread.newer)settingsSave.changed(bar);
+    log(L"Display topology "+topologyNow+L" restored");
+    return true;
+}
+// What display() does not reach: the widgets of plugins and the room that is held for the Dock.
+void App::settleTopology() {
+    syncDeskWidgets();
+    applyDockSpace();
 }
 
 void App::display() {
@@ -159,6 +203,7 @@ void App::display() {
         unreserve();
         unreserveDock();
     }
+    const auto oldDpi=dpi;
     UINT across{},down{};
     if(SUCCEEDED(GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&across,&down))&&across)dpi=across;
     else if(const auto found=GetDpiForWindow(bar))dpi=found;
@@ -196,6 +241,11 @@ void App::display() {
     for (auto handle:oldFonts) if(handle) DeleteObject(handle);
     log(L"Display "+std::to_wstring(width(screen.rcMonitor))+L"x"+std::to_wstring(height(screen.rcMonitor))+
         L" dpi="+std::to_wstring(dpi)+L" refresh="+std::to_wstring(refresh));
+    if(oldDpi!=dpi||!EqualRect(&old,&screen.rcMonitor)){
+        // Room that was given up at the old size is worth another try.
+        if(topArea.overlay())unreserve();
+        if(dockArea.overlay())unreserveDock();
+    }
     reserve();
     if(dockRegistered)reserveDock();
     measureBar(); layoutBar(); layoutDropdown(); layoutDock();
@@ -226,28 +276,76 @@ void App::settleDesktop() {
     syncDeskWidgets(); // Their place and size follow the display.
 }
 
+namespace {
+constexpr UINT_PTR appBarRetryTimer=1; // On the reserving window itself, which has no other timer.
+
+void removeAppBar(HWND window,bool& registered) {
+    APPBARDATA data{sizeof(data),window};
+    SHAppBarMessage(ABM_REMOVE,&data);registered=false;
+}
+
+// Brings the app bar to data.rc. On AppBarState::Result::overlay the caller removes it. `name` is for the log.
+AppBarState::Result settleAppBar(AppBarState& area,APPBARDATA& data,TIMERPROC retry,const wchar_t* name) {
+    using Result=AppBarState::Result;
+    DWORD error{};
+    bool asked{};
+    const auto result=area.update(data.rc,[&](const RECT&){
+        asked=true;
+        SHAppBarMessage(ABM_SETPOS,&data); // Always TRUE; the answer is the rectangle.
+        return data.rc;
+    },[&](const RECT& room){
+        if(SetWindowPos(data.hWnd,HWND_BOTTOM,room.left,room.top,width(room),height(room),SWP_NOACTIVATE))return true;
+        error=GetLastError();
+        return false;
+    },[&](const RECT& room){
+        RECT now{};
+        return GetWindowRect(data.hWnd,&now)&&EqualRect(&now,&room);
+    });
+    if(result==Result::retry){
+        log(std::wstring(name)+L" work area window not placed: "+std::to_wstring(error)+L"; attempt "+
+            std::to_wstring(area.failures())+L" of "+std::to_wstring(AppBarState::limit));
+        // Without the timer, the next display or work-area message tries again.
+        if(!SetTimer(data.hWnd,appBarRetryTimer,AppBarState::retryMs,retry))area.retryDue();
+    }else if(result==Result::overlay)
+        log(std::wstring(name)+L" work area window not placed: "+std::to_wstring(error)+L"; released, shown over windows");
+    else if(result==Result::unconfirmed&&asked)log(std::wstring(name)+L" work area window stands elsewhere");
+    return result;
+}
+}
+
+// Goes the way of a notification from Explorer, which also lays out the Dock.
+void CALLBACK App::retryAppBar(HWND window,UINT,UINT_PTR id,DWORD) {
+    KillTimer(window,id);
+    auto self=reinterpret_cast<App*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+    if(!self||self->exiting)return;
+    (window==self->dockReservedWindow?self->dockArea:self->topArea).retryDue();
+    SendMessageW(window,appbarMessage,ABN_POSCHANGED,0);
+}
+
 void App::reserve() {
-    if (!reservedWindow||!cfg.reserveTop||safe||layoutProfile(activeLayout).hideBar) { unreserve(); return; }
+    if (!reservedWindow||!cfg.reserveTop||safe||exiting||layoutProfile(activeLayout).hideBar) { unreserve(); return; }
+    if (topArea.overlay()) return; // Until unreserve(), or another size or scale of the display.
     APPBARDATA data{sizeof(data),reservedWindow,appbarMessage,ABE_TOP};
     if (!registered) registered=SHAppBarMessage(ABM_NEW,&data)!=0;
     if (!registered) return;
     data.rc=screen.rcMonitor; data.rc.bottom=data.rc.top+p(54);
     SHAppBarMessage(ABM_QUERYPOS,&data);
     data.rc.bottom=data.rc.top+p(54);
-    if (EqualRect(&data.rc,&reservedRect)) return;
-    SHAppBarMessage(ABM_SETPOS,&data); reservedRect=data.rc;
-    SetWindowPos(reservedWindow,HWND_BOTTOM,data.rc.left,data.rc.top,width(data.rc),height(data.rc),SWP_NOACTIVATE);
+    if (settleAppBar(topArea,data,retryAppBar,L"Top bar")==AppBarState::Result::overlay)
+        removeAppBar(reservedWindow,registered);
 }
 
 void App::unreserve() {
-    if (!registered) return;
-    APPBARDATA data{sizeof(data),reservedWindow};
-    SHAppBarMessage(ABM_REMOVE,&data); registered=false; reservedRect={};
+    if (reservedWindow) KillTimer(reservedWindow,appBarRetryTimer);
+    topArea.reset(); // Also after the fallback, which has removed the app bar already.
+    if (registered) removeAppBar(reservedWindow,registered);
 }
 
 // The bottom strip for the expanded Dock. Windows releases it by itself if the process dies.
 void App::reserveDock() {
     if (!dockReservedWindow) return;
+    // The fallback also sets dockSpaceFailed, which keeps callers away. Cleared, the settings ask for another try.
+    if (dockArea.overlay()) dockArea.reset();
     APPBARDATA data{sizeof(data),dockReservedWindow,appbarMessage,ABE_BOTTOM};
     if (!dockRegistered) {
         dockRegistered=SHAppBarMessage(ABM_NEW,&data)!=0;
@@ -257,16 +355,20 @@ void App::reserveDock() {
     SHAppBarMessage(ABM_QUERYPOS,&data);
     const LONG edge=shellHidden?screen.rcMonitor.bottom:data.rc.bottom;
     data.rc=dockReservation(data.rc,edge,p(67),p(8),p(4));
-    if (EqualRect(&data.rc,&dockReserved)) return;
-    SHAppBarMessage(ABM_SETPOS,&data); dockReserved=data.rc;
-    SetWindowPos(dockReservedWindow,HWND_BOTTOM,data.rc.left,data.rc.top,width(data.rc),height(data.rc),SWP_NOACTIVATE);
-    log(L"Dock work area reserved "+std::to_wstring(data.rc.top)+L".."+std::to_wstring(data.rc.bottom));
+    const RECT before=dockReserved;
+    if (settleAppBar(dockArea,data,retryAppBar,L"Dock")==AppBarState::Result::overlay) {
+        removeAppBar(dockReservedWindow,dockRegistered);
+        dockSpaceFailed=true;
+    } else if (!EqualRect(&before,&dockReserved))
+        log(L"Dock work area reserved "+std::to_wstring(dockReserved.top)+L".."+std::to_wstring(dockReserved.bottom));
 }
 
 void App::unreserveDock() {
+    if (dockReservedWindow) KillTimer(dockReservedWindow,appBarRetryTimer);
+    if (dockArea.overlay()) dockSpaceFailed=false; // Set by the fallback. A refused registration is left alone.
+    dockArea.reset();
     if (!dockRegistered) return;
-    APPBARDATA data{sizeof(data),dockReservedWindow};
-    SHAppBarMessage(ABM_REMOVE,&data); dockRegistered=false; dockReserved={};
+    removeAppBar(dockReservedWindow,dockRegistered);
     log(L"Dock work area released");
 }
 

@@ -601,3 +601,125 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 ### 未検証
 
 - Windows 11 の実機。60 Hz 以上の表示。リモート接続でないときの、開く動きのコマの間隔。
+
+## 全画面初回表示の Windows Server 2025 実測
+
+2026-12-31、[Issue #491](https://github.com/tstyr/Luardex/issues/491)（[PR #581](https://github.com/tstyr/Luardex/pull/581)・[PR #585](https://github.com/tstyr/Luardex/pull/585) を含む `c302ca2ca78a0841454df173756f4495668fbb59`）を Windows Server 2025 Standard 24H2（`26100.33438`、非 RDP ローカル対話コンソール、`windows-server`）で計測した。成果物は GitHub Actions run `52880774058` の `Luardex.exe`（`0.1.0-alpha.8`、SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）。機材は Intel Core i7-6700、47.9 GiB RAM、NVIDIA GeForce GTX 1070、2 画面（Primary `2560x1440` 100% `59 Hz`、Secondary `1920x1080` 100% `120 Hz`）。計測中のみ `SPI_SETCLIENTAREAANIMATION=true` に一時変更し、終了後に `false` へ復元した。コンパイル処理の実行はない。
+
+| 待機時間 | 回数 | 初回表示 | 内訳（各段階） |
+| --- | ---: | --- | --- |
+| `delay=0s` | 3/3 | `226 / 226 / 253 ms` | `window 5 ms`, `controls 12–26 ms`, `focus 57–78 ms`, `backdrop 123–126 ms [timeout]`, `paint 17–24 ms`, `layout_ready 366–407 ms`, `icons_ready 1079–1207 ms` |
+| `delay=10s` | 3/3 | `251 / 245 / 247 ms` | `window 6 ms`, `controls 29–32 ms`, `focus 68–86 ms`, `backdrop 31–35 ms [ready]`, `paint 93–111 ms`, `first_paint 101–137 ms`, `settled 756–770 ms` |
+| `delay=30s` | 3/3 | `195 / 238 / 247 ms` | `window 5–6 ms`, `controls 29–32 ms`, `focus 14–80 ms`, `backdrop 32–33 ms [ready]`, `paint 94–110 ms`, `first_paint 82–131 ms`, `settled 713–769 ms` |
+
+- i7-6700 では `window`（`5–6 ms`）と `controls`（`12–32 ms`）が小さく、残りの時間は `backdrop` / `focus` / `paint` が支配的だった。
+- 同一サーバー上の PR `#581`/`#585` 前の計測（`8ba930db`、ビルド負荷下）は `543–2268 ms` だった。
+- [#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェア構成が異なるため、サーバー実測値と区別して扱う。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#hw-l03-全画面初回表示の候補比較) を参照。
+
+## 解像度変更追従とランチャー配置・設定永続化の Windows Server 2025 実測
+
+2026-12-31、[Issue #296](https://github.com/tstyr/Luardex/issues/296) および [Issue #300](https://github.com/tstyr/Luardex/issues/300)（対象コミット `c302ca2ca78a0841454df173756f4495668fbb59`）を Windows Server 2025 Standard 24H2（`26100.33438`、非 RDP ローカル対話コンソール、`windows-server`）で確認した。検証バイナリは GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）、ディスプレイは 2 画面（Primary `2560x1440` 100% `59 Hz` + Secondary `1920x1080` 100% `120 Hz`）。
+
+### 動的解像度変更への追従（#296）
+
+- 全画面ランチャーを開いた状態でプライマリ解像度を動的に変更・復元した。
+- `2560x1440` → `1920x1080`: `rc=0`、ランチャーは `0,0 1920x1080 Dpi=96` へ破綻なくリサイズ。
+- `1920x1080` → `2560x1440@59Hz`（復元）: `rc=0`、ランチャーは `0,0 2560x1440 Dpi=96` へ破綻なく復帰。
+- 物理 OS 倍率の自動切替は Windows Server 上で未実施。詳細は [HW-B02](testing/windows-server-2025-validation.md#hw-b02-開いたまま倍率と解像度を変える)・[HW-L01](testing/windows-server-2025-validation.md#hw-l01-開いた検索の選択スクロール維持) を参照。
+
+### 密度・並び順・表示位置と設定永続化（#300）
+
+| 設定組（`pos/density/order`） | `dockWorkArea=True` | `dockWorkArea=False` | 備考 |
+| --- | --- | --- | --- |
+| `0`（上） | `855,66 850x665` | `855,66 850x665` | トップバーと重ならない位置に配置 |
+| `1`（中央） | `855,351 850x665` | `855,390 850x665` | 作業領域予約の有無に応じて上下位置が追従 |
+| `2`（下） | `855,636 850x665` | `855,640 850x665` | 予約オフ時も下端の Dock を回避 |
+
+- 設定永続化往復確認: `settings-launcher` を開いて終了した後も、`settings.json` の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#ランチャー密度並び順表示位置と設定永続化) を参照。
+
+## Batch 3D（#142・#257・#265・#273・#285・#340・#346）の Windows Server 2025 検証
+
+2026-12-31、[Issue #142](https://github.com/tstyr/Luardex/issues/142)・[Issue #257](https://github.com/tstyr/Luardex/issues/257)・[Issue #265](https://github.com/tstyr/Luardex/issues/265)・[Issue #273](https://github.com/tstyr/Luardex/issues/273)・[Issue #285](https://github.com/tstyr/Luardex/issues/285)・[Issue #340](https://github.com/tstyr/Luardex/issues/340)・[Issue #346](https://github.com/tstyr/Luardex/issues/346) を対象に、Windows Server 2025 上で実機コンソール検証を実施した。
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・実施条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025 Standard 24H2、Build `26100.33438`、非 RDP のローカル対話コンソール）
+  - ディスプレイ（2 画面）: Primary `2560x1440` 100% `59 Hz` + Secondary `1920x1080` 100% `120 Hz`
+  - アニメーション設定: 検証中のみ `SPI_SETCLIENTAREAANIMATION=true` に一時変更し、終了後に `false` へ復元
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-C02 | [#273](https://github.com/tstyr/Luardex/issues/273) · [#340](https://github.com/tstyr/Luardex/issues/340) | `partial` | `launcherMotion=true`・`launcherSmooth=true` で正常描画を確認。物理タッチパッド／タッチ画面がないため `partial`。 |
+| HW-C03 | [#265](https://github.com/tstyr/Luardex/issues/265) · [#340](https://github.com/tstyr/Luardex/issues/340) | `pass` | `launcherPinned/Frequent/Recent/All=true` の各区分が正常描画（`panel=1`）され、`settings.json` へ永続化されることを確認。 |
+| HW-C04 | [#142](https://github.com/tstyr/Luardex/issues/142) · [#285](https://github.com/tstyr/Luardex/issues/285) | `partial` | `WSearch` 停止・無効下でも検索 UI がクラッシュせず起動（`rc=0`, `wins=1`）。`file-search` CTest 合格。実 OS ファイル索引検索と対話 IME は残条件。 |
+| HW-C05 | [#257](https://github.com/tstyr/Luardex/issues/257) | `pass` | ウィンドウ形式（`launcherStyle=1`）で 20 回連続高速開閉 **20/20** 合格（`gdi=90->145`, `privMiB=20.8->32.6`）。 |
+| HW-D01 | [#346](https://github.com/tstyr/Luardex/issues/346) | `pass` | `reduceMotion=true` および検証中のアニメーション有効設定下で破綻なく描画されることを確認（終了後に `SPI_SETCLIENTAREAANIMATION=false` へ復元）。 |
+| HW-D02 | [#346](https://github.com/tstyr/Luardex/issues/346) | `pass` | `--open settings-*` で `settings-general` から `settings-launcher` まで全 **16/16** 設定ページが正常に開くことを確認。 |
+| HW-D07 | [#340](https://github.com/tstyr/Luardex/issues/340) | `partial` | アクセシビリティ／UIA の自動テストは合格。サーバー環境ではナレーターの手動音声読み上げ確認を省略したため `partial`。 |
+| HW-L02 | [#142](https://github.com/tstyr/Luardex/issues/142) · [#340](https://github.com/tstyr/Luardex/issues/340) | `pass` | 全画面 Launchpad（`launcherStyle=0`）が `0,0 2560x1440 Dpi=96` で正常描画されることを実機確認し、タイル配置失敗時の復帰は自動テストと合わせて合格。 |
+
+### HW-C02 ページ、フォルダー、タッチパッド
+
+- **関連**: [#273](https://github.com/tstyr/Luardex/issues/273) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #245](https://github.com/tstyr/Luardex/pull/245) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c02-ページフォルダータッチパッド)
+- **判定**: `partial`
+- **結果**:
+  - `launcherMotion=true`、`launcherSmooth=true` を有効にした状態で、ランチャーが破綻なく描画されることを確認した。
+- **残条件**: Windows Server 2025 実機には物理タッチパッドおよびタッチ画面がないため、実タッチパッド／タッチ入力によるページ送り、慣性スクロール、`1366x768` 狭画面でのフォルダー操作、および Windows 11 実機での確認は未実施。
+
+### HW-C03 お気に入り、並べ替え、絞り込み、見出し
+
+- **関連**: [#191](https://github.com/tstyr/Luardex/issues/191) · [#265](https://github.com/tstyr/Luardex/issues/265) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #266](https://github.com/tstyr/Luardex/pull/266) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c03-お気に入り並べ替え絞り込み見出し)
+- **判定**: `pass`
+- **結果**:
+  - 区分表示設定（`launcherPinned=true`、`launcherFrequent=true`、`launcherRecent=true`、`launcherAll=true`）でランチャーの各区分が正常に描画されること（`panel=1`）を確認した。
+  - 設定値が `settings.json` に永続化されることを確認した。
+
+### HW-C04 検索と日本語入力
+
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#285](https://github.com/tstyr/Luardex/issues/285) · [PR #268](https://github.com/tstyr/Luardex/pull/268) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c04-検索と日本語入力)
+- **判定**: `partial`
+- **結果**:
+  - Windows Server 2025 環境では `WSearch` サービスが `Stopped/Disabled` 状態であるが、検索 UI はクラッシュせず正常に起動・表示されること（`rc=0`、`wins=1`）を確認した。
+  - ファイル検索ロジックは Release / Debug / ASan の各構成で `file-search` CTest により検証済み。
+- **残条件**: `WSearch` サービス稼働下での実 OS ファイル索引検索、対話的な日本語 IME 変換入力、および Windows 11 実機での確認。
+
+### HW-C05 ウィンドウ形式のランチャー
+
+- **関連**: [#257](https://github.com/tstyr/Luardex/issues/257) · [#300](https://github.com/tstyr/Luardex/issues/300) · [PR #258](https://github.com/tstyr/Luardex/pull/258) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c05-ウィンドウ形式のランチャー)
+- **判定**: `pass`
+- **結果**:
+  - ウィンドウ形式ランチャー（`launcherStyle=1`）で 20 回の連続高速開閉トグルを実施し、**20/20** すべて正常に完了した。
+  - リソース推移: `gdi=90->145`、`privMiB=20.8->32.6`。
+
+### HW-D01 Windows のテーマ、コントラスト、透明効果、動き
+
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #235](https://github.com/tstyr/Luardex/pull/235) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d01-windows-のテーマコントラスト透明効果動き)
+- **判定**: `pass`
+- **結果**:
+  - `reduceMotion=true` を設定した状態で破綻なく描画されることを確認した。
+  - 検証中のみ `SPI_SETCLIENTAREAANIMATION=true` として動作を確認し、終了後に `false` へ復元した。
+
+### HW-D02 設定の全ページ
+
+- **関連**: [#341](https://github.com/tstyr/Luardex/issues/341) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #147](https://github.com/tstyr/Luardex/pull/147) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d02-設定の全ページ)
+- **判定**: `pass`
+- **結果**:
+  - `--open settings-*` を用いて `settings-general` から `settings-launcher` までの全 **16/16** 設定ページがすべて破綻なく開くことを確認した。
+
+### HW-D07 読み上げとキーボード
+
+- **関連**: [#340](https://github.com/tstyr/Luardex/issues/340) · [#341](https://github.com/tstyr/Luardex/issues/341) · [PR #321](https://github.com/tstyr/Luardex/pull/321) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d07-読み上げとキーボード)
+- **判定**: `partial`
+- **結果**:
+  - アクセシビリティおよび UI Automation（UIA）の自動テストは合格している。
+- **残条件**: サーバー環境ではナレーターによる手動音声読み上げ確認を省略したため、実機でのナレーター音声読み上げとキーボード一周操作の確認が残る。
+
+### HW-L02 全画面タイル配置の失敗時の復帰
+
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #541](https://github.com/tstyr/Luardex/pull/541) · [手順](testing/candidate-procedures.md#hw-l02-全画面タイル配置の失敗時の復帰)
+- **判定**: `pass`
+- **結果**:
+  - `c302ca2c` 上で全画面 Launchpad（`launcherStyle=0`）が `0,0 2560x1440 Dpi=96` で破綻なく描画されることを実機確認した。
+  - タイル配置失敗時の復帰経路は専用自動テストと上記実画面確認を合わせて合格と判定した。

@@ -56,4 +56,12 @@ int main() {
     Button kept{true, bounds(0)}, refused, last;
     require(!positionTiles({&kept,&refused,&last}, 3, &viewport, bounds) &&
         state.direct == 2 && !refused.shown && last.shown, "skips unchanged and continues past direct failure");
+    // Full-screen cold start (0 visible tiles) keeps hidden tiles untouched, then binds them once ready.
+    state = {};
+    Button coldA, coldB;
+    require(positionTiles({&coldA,&coldB}, 0, nullptr, bounds) && !state.queued && state.begins == 1 && state.ends == 1,
+        "hidden tiles need no moves while empty");
+    state = {};
+    require(positionTiles({&coldA,&coldB}, 2, nullptr, bounds) && state.queued == 2 && !state.direct,
+        "cold-start tiles are queued once visible");
 }

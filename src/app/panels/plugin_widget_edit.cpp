@@ -75,6 +75,7 @@ void App::takeInWidgets() {
             draft->widget=placed.id;draft->monitor=placed.monitor;draft->x=placed.x;draft->y=placed.y;
             draft->automatic=placed.automatic;draft->corner=placed.corner;draft->kind=placed.kind;
             draft->size=placed.size;draft->style=placed.style;draft->opacity=placed.opacity;
+            draft->stackId=placed.stackId;draft->stackOrder=placed.stackOrder;draft->stackActive=placed.stackActive;
         }
         follow(*draft,placed.shown);
     }
@@ -97,14 +98,16 @@ void App::draftBuiltInWidgets() {
 
 void App::syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWND owner) {
     draftBuiltInWidgets();
+    const auto members=stackMembers();
     for(const auto& draft:std::vector<WidgetDraft>(widgetDraft)){
-        if(!draft.plugin.empty()||!draft.visible)continue;
+        if(!draft.plugin.empty()||!draft.visible||behindInStack(members,{},draft.widget))continue;
         const auto old=std::find_if(deskWidgets.begin(),deskWidgets.end(),
             [&](const auto& widget){return widget&&widget->builtIn()&&widget->widget==draft.widget;});
         auto widget=old!=deskWidgets.end()?std::move(*old):std::make_unique<DeskWidget>();
         widget->widget=draft.widget;
         constexpr const wchar_t* names[builtInWidgetCount]{L"日付・時計",L"天気",L"システム情報"};
         widget->name=uiText(names[static_cast<size_t>(draft.kind)]);
+        noteStack(*widget,members);
         placeDeskWidget(*widget,draft,owner);
         next.push_back(std::move(widget));
     }
@@ -154,6 +157,7 @@ void App::showWidgetDraft(const std::wstring& plugin,const std::wstring& widget,
     auto* draft=draftNamed(plugin,widget);
     if(!widgetToolbar||!draft)return;
     const auto before=widgetPlaces(); // Lists it already, as one that is not there.
+    if(!shown)leaveWidgetStack({plugin,widget}); // The next one comes to the front.
     draft->visible=shown;
     draftBuiltInWidgets(); // Those of its corner make room, or close up.
     widgetHistory.endRun();
@@ -206,6 +210,7 @@ void App::duplicateWidget() {
     WidgetDraft copy=*draft;
     copy.widget=freeDraftId(copy.kind);
     copy.automatic=copy.visible=copy.kept=copy.shownThere=false;
+    clearStack(copy); // Beside it, and not one more in its stack.
     if(copy.monitor.empty()){
         const POINT spot=defaultWidgetSpot({copy.width,copy.height},shownDrafts());
         copy.x=spot.x;copy.y=spot.y;
@@ -238,8 +243,7 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
     RECT client{};
     if(!draft||!widget.window||!GetClientRect(widget.window,&client)||IsRectEmpty(&client))return;
     SIZE size{static_cast<LONG>(width(client)),static_cast<LONG>(height(client))};
-    const auto picture=drawWidget({draft->kind,widget.dpi?widget.dpi:dpi,draft->look(),shellFace(),
-        draft->sized(),draft->look()==WidgetLook::accent?widgetAccent():COLORREF{}},size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
+    const auto picture=drawWidget(builtInStyle(draft->kind,draft->sized(),draft->look(),widget.dpi?widget.dpi:dpi),size,widgetContent(draft->kind,draft->sized(),builtInContent(draft->kind,draft->sized())));
     ui::DibCanvas marks(size.cx,size.cy);
     if(!picture||!marks){log(L"Widget to arrange could not be drawn");return;}
     const DeskScale scale(*this,widget);
@@ -247,7 +251,7 @@ void App::paintBuiltInStandIn(DeskWidget& widget) {
         log(L"Marks of the arranged widget could not be drawn");
         return;
     }
-    const DWORD opacity=static_cast<DWORD>(std::clamp(draft->opacity,35,100));
+    const DWORD opacity=contrast?100:static_cast<DWORD>(std::clamp(draft->opacity,35,100));
     for(LONG i=0;i<size.cx*size.cy;++i){
         const DWORD under=picture->pixels[i],over=marks.pixels[i],left=255-(over>>24);
         const auto channel=[&](int shift){return ((over>>shift&255)+(under>>shift&255)*opacity/100*left/255)<<shift;};
@@ -297,6 +301,7 @@ void App::startWidgetArrange() {
     }
     syncDeskWidgets(); // Adds those that stand in for the built-in ones.
     widgets.conceal();
+    dropStackCovers();
     checkDeskCover(); // Above every window now, so none is hidden.
     ShowWindow(widgetToolbar,SW_SHOW);
     SetForegroundWindow(widgetToolbar);
@@ -352,6 +357,7 @@ void App::closeWidgetArrangeParts() {
     for(const HWND line:std::exchange(widgetGuides,{}))DestroyWindow(line);
     widgetHistory.clear();
     widgetDragBefore.clear();
+    stackDrop={};
 }
 
 void App::finishWidgetArrange(bool keep) {
@@ -372,6 +378,7 @@ void App::finishWidgetArrange(bool keep) {
             placed->visible=draft.visible;
             placed->monitor=draft.monitor;placed->x=draft.x;placed->y=draft.y;
             placed->width=draft.width;placed->height=draft.height;placed->style=draft.style;
+            placed->stackId=draft.stackId;placed->stackOrder=draft.stackOrder;placed->stackActive=draft.stackActive;
         }
         while(cfg.pluginWidgets.size()>pluginPlacementLimit){ // Those that are not shown give way.
             const auto hidden=std::find_if(cfg.pluginWidgets.begin(),cfg.pluginWidgets.end(),[](const auto& each){return !each.visible;});
@@ -388,12 +395,14 @@ void App::finishWidgetArrange(bool keep) {
             }
             placed->automatic=draft.automatic;placed->corner=draft.corner;placed->size=draft.size;placed->style=draft.style;
             placed->opacity=draft.opacity;
+            placed->stackId=draft.stackId;placed->stackOrder=draft.stackOrder;placed->stackActive=draft.stackActive;
             if(draft.visible)placed->shown=true;
             if(draft.automatic)continue;
             placed->monitor=draft.monitor;placed->x=draft.x;placed->y=draft.y;
         }
         for(const auto& draft:widgetDraft)
             if(draft.plugin.empty()&&draft.kept&&draft.shownThere&&!draft.visible)takeOffWidget(cfg.widgets,draft.widget);
+        tidyStacks();
     }
     updateWidgets(); // The built-in ones are back before those that stood in for them go.
     if(keep)settingsChanged();
@@ -411,7 +420,8 @@ void App::finishWidgetArrange(bool keep) {
 WidgetPlaces App::widgetPlaces() const {
     WidgetPlaces places;
     for(const auto& each:widgetDraft)
-        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity,each.visible});
+        places.push_back({each.plugin,each.widget,each.monitor,each.x,each.y,each.width,each.height,each.automatic,each.size,each.style,each.opacity,each.visible,
+            each.stackId,each.stackOrder,each.stackActive});
     return places;
 }
 
@@ -430,6 +440,7 @@ void App::stepWidgetHistory(bool redo) {
             draft.width=place.width;draft.height=place.height;
             draft.automatic=place.automatic;draft.size=place.size;draft.style=place.style;draft.opacity=place.opacity;
             draft.visible=place.visible;
+            draft.stackId=place.stackId;draft.stackOrder=place.stackOrder;draft.stackActive=place.stackActive;
         }
     syncDeskWidgets(); // Which of them there are, and what the plugins draw.
     if(!widgetToolbar)return;
@@ -451,9 +462,17 @@ void App::changeWidgetDraft(const std::function<void(WidgetDraft&)>& change,cons
     endWidgetDrags();
     for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
     const auto before=widgetPlaces();
-    if(auto* draft=draftOf(*widget))change(*draft);
+    bool restacked=false;
+    if(auto* draft=draftOf(*widget)){
+        const WidgetDraft old=*draft;
+        change(*draft);
+        if(draft->automatic&&!draft->stackId.empty()){ // To a corner, where it stands on its own.
+            leaveWidgetStack({widget->plugin,widget->widget});
+            restacked=true;
+        }else followStack(*draft,draft->width!=old.width||draft->height!=old.height||draft->size!=old.size);
+    }
     draftBuiltInWidgets(); // Those of a corner make room for another size.
-    if(widget->builtIn())placeWidgetDrafts();
+    if(widget->builtIn()&&!restacked)placeWidgetDrafts();
     else syncDeskWidgets(); // The plugin draws it as it is now.
     if(!widgetToolbar)return;
     if(run.empty())widgetHistory.endRun();
@@ -493,6 +512,13 @@ void App::resetWidgetPlaces() {
     endWidgetDrags();
     for(const auto& widget:deskWidgets)draftOf(*widget); // So that both states list the same widgets.
     const auto before=widgetPlaces();
+    const auto* chosen=selectedWidget();
+    const WidgetKey select=chosen?WidgetKey{chosen->plugin,chosen->widget}:WidgetKey{};
+    if(std::any_of(widgetDraft.begin(),widgetDraft.end(),[](const auto& draft){return !draft.stackId.empty();})){
+        for(auto& draft:widgetDraft)clearStack(draft);
+        showStacksArranged(select); // Those that were behind have to be there, too.
+        if(!widgetToolbar)return;
+    }
     std::vector<PluginWidgetPlacement> placedSoFar;
     // The built-in ones go back to their corners and the standard size first; the others keep off them.
     for(auto& draft:widgetDraft)if(draft.plugin.empty()&&draft.visible){draft.automatic=true;sizeBuiltInDraft(draft,WidgetSize::standard);}
@@ -560,6 +586,7 @@ void App::arrangeWidgetAt(DeskWidget& widget,const std::wstring& path,const RECT
     }
     if(*placed!=before){
         if(widget.builtIn())leaveWidgetCorner(*placed,widgetDraft);
+        followStack(*placed,sizing);
         placeDeskWidget(widget,*placed,GetWindow(widget.window,GW_OWNER));
         InvalidateRect(widget.window,nullptr,FALSE);
     }
@@ -592,6 +619,163 @@ void App::dragDeskWidget(DeskWidget& widget,POINT cursor) {
     const POINT at=widgetDip(display.work,
         widgetDragOrigin(cursor,widget.dragFrom,widget.dragBox,widget.dragScale,scale),scale);
     arrangeWidgetAt(widget,path,{at.x,at.y,at.x,at.y},false,loose);
+    markStackDrop(loose?WidgetKey{}:stackDropUnder(widget));
+}
+
+// What the dragged widget lies on so far that it is meant to be put on it: the one it covers most.
+App::WidgetKey App::stackDropUnder(const DeskWidget& dragged) const {
+    WidgetKey found;
+    RECT box{},other{};
+    long long most=0;
+    if(!dragged.window||!GetWindowRect(dragged.window,&box))return found;
+    for(const auto& widget:deskWidgets){
+        if(widget.get()==&dragged||!widget->window||!GetWindowRect(widget->window,&other)||!shouldGroupIntoStack(box,other))continue;
+        if(const auto shared=widgetOverlap(box,other);shared>most){most=shared;found={widget->plugin,widget->widget};}
+    }
+    return found;
+}
+
+void App::markStackDrop(const WidgetKey& target) {
+    if(target==stackDrop)return;
+    const auto before=std::exchange(stackDrop,target);
+    for(const auto& widget:deskWidgets){
+        if(!widget)continue; // Taken out while the widgets are placed anew.
+        const WidgetKey key{widget->plugin,widget->widget};
+        if(widget->window&&(key==before||key==target))InvalidateRect(widget->window,nullptr,FALSE);
+    }
+}
+
+void App::adoptStackPlace(WidgetDraft& draft,const WidgetDraft& front,bool sized) const {
+    draft.automatic=false;
+    draft.monitor=front.monitor;draft.x=front.x;draft.y=front.y;
+    if(!sized)return;
+    if(draft.plugin.empty()){ // The nearest of its sizes, which leave out the interface scale.
+        sizeBuiltInDraft(draft,nearestWidgetSize(draft.kind,{MulDiv(front.width,cfg.uiScale,100),MulDiv(front.height,cfg.uiScale,100)}));
+        return;
+    }
+    // The view of a plugin is not squeezed into as low a box as that of the standard CPU and RAM.
+    constexpr int lowest=96;
+    draft.width=std::clamp(front.width,widgetNarrowest,widgetLargest);
+    if(front.height>=lowest)draft.height=std::min(front.height,widgetLargest);
+}
+
+void App::followStack(const WidgetDraft& front,bool sized) {
+    if(front.stackId.empty())return;
+    for(auto& draft:widgetDraft)if(&draft!=&front&&draft.stackId==front.stackId)adoptStackPlace(draft,front,sized);
+}
+
+// A whole stack goes on top of the other one, with the one that is seen of it in front.
+bool App::stackOnto(const WidgetKey& moved,const WidgetKey& onto) {
+    auto members=stackMembers();
+    const auto before=members;
+    const auto indexOf=[&](const WidgetKey& key){
+        return static_cast<size_t>(std::find_if(members.begin(),members.end(),
+            [&](const StackMember& each){return each.plugin==key.first&&each.widget==key.second;})-members.begin());
+    };
+    const size_t from=indexOf(moved),to=indexOf(onto);
+    if(from==members.size()||to==members.size()||from==to)return false;
+    auto joining=stackSequence(members,members[from].stackId);
+    std::erase(joining,from);
+    joining.push_back(from);
+    bool joined=false;
+    for(const size_t each:joining)joined=joinStack(members,each,to)||joined;
+    if(!joined)return false;
+    // A new stack may get the name of one whose widgets cannot be shown now. They are not of this one.
+    if(before[to].stackId.empty())for(auto& draft:widgetDraft)if(draft.stackId==members[to].stackId)clearStack(draft);
+    keepStackMembers(before,members);
+    auto* front=draftNamed(onto.first,onto.second);
+    if(!front)return false;
+    leaveWidgetCorner(*front,widgetDraft); // What stands in a corner stays there, but no longer moves with it.
+    for(const size_t each:joining)if(auto* draft=draftNamed(members[each].plugin,members[each].widget)){
+        leaveWidgetCorner(*draft,widgetDraft);
+        adoptStackPlace(*draft,*front,true);
+    }
+    return true;
+}
+
+void App::leaveWidgetStack(const WidgetKey& leaving) {
+    auto* draft=draftNamed(leaving.first,leaving.second);
+    if(!draft||draft->stackId.empty())return;
+    auto members=stackMembers();
+    const auto before=members;
+    for(size_t i=0;i<members.size();++i)if(members[i].plugin==leaving.first&&members[i].widget==leaving.second){
+        if(leaveStack(members,i))keepStackMembers(before,members);
+        break;
+    }
+    clearStack(*draft); // Also of one that cannot be shown.
+}
+
+void App::showStacksArranged(const WidgetKey& select) {
+    syncDeskWidgets(); // Which of them there are, and what the plugins draw.
+    if(!widgetToolbar)return;
+    for(size_t i=0;i<deskWidgets.size();++i)
+        if(deskWidgets[i]->plugin==select.first&&deskWidgets[i]->widget==select.second){selectWidget(i);break;}
+    hideWidgetGuides();
+    updateWidgetHistoryButtons();
+}
+
+App::WidgetKey App::nearestOther() const {
+    WidgetKey found;
+    RECT box{},other{};
+    if(widgetSelected>=deskWidgets.size())return found;
+    const auto& selected=deskWidgets[widgetSelected];
+    if(!selected->window||!GetWindowRect(selected->window,&box))return found;
+    long long least=std::numeric_limits<long long>::max();
+    for(const auto& widget:deskWidgets){
+        if(widget==selected||!widget->window||!GetWindowRect(widget->window,&other))continue;
+        const long long across=static_cast<long long>(box.left)+box.right-other.left-other.right,
+            down=static_cast<long long>(box.top)+box.bottom-other.top-other.bottom,away=across*across+down*down;
+        if(away<least){least=away;found={widget->plugin,widget->widget};}
+    }
+    return found;
+}
+
+void App::stackOnNearest() {
+    commitWidgetFields();
+    endWidgetDrags();
+    const auto* widget=selectedWidget();
+    const auto onto=nearestOther();
+    if(!widgetToolbar||!widget||onto==WidgetKey{})return;
+    const WidgetKey moved{widget->plugin,widget->widget};
+    for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    const auto before=widgetPlaces();
+    if(!stackOnto(moved,onto))return;
+    widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces());
+    showStacksArranged(moved);
+}
+
+// Each stands on its own again. The one that is seen keeps the place, and the others go where there is room.
+void App::dissolveWidgetStack() {
+    commitWidgetFields();
+    endWidgetDrags();
+    const auto* widget=selectedWidget();
+    const auto* front=widget?draftOf(*widget):nullptr;
+    if(!widgetToolbar||!front||front->stackId.empty())return;
+    const auto id=front->stackId;
+    const WidgetKey select{widget->plugin,widget->widget};
+    for(const auto& each:deskWidgets)draftOf(*each); // So that both states list every widget.
+    const auto before=widgetPlaces();
+    std::vector<WidgetKey> parting;
+    for(auto& draft:widgetDraft)if(draft.stackId==id){
+        clearStack(draft);
+        if(WidgetKey{draft.plugin,draft.widget}!=select)parting.push_back({draft.plugin,draft.widget});
+    }
+    int step=0;
+    for(const auto& key:parting)if(auto* draft=draftNamed(key.first,key.second)){
+        if(!draft->monitor.empty()){ // Beside it; the display keeps it inside.
+            ++step;
+            draft->x+=step*widgetGrid;draft->y+=step*widgetGrid;
+            continue;
+        }
+        std::vector<PluginWidgetPlacement> others;
+        for(const auto& each:widgetDraft)if(each.visible&&std::addressof(each)!=draft)others.push_back(each);
+        const POINT spot=defaultWidgetSpot({draft->width,draft->height},others);
+        draft->x=spot.x;draft->y=spot.y;
+    }
+    widgetHistory.endRun();
+    widgetHistory.record(before,widgetPlaces());
+    showStacksArranged(select);
 }
 
 // A drag is one step, however it ends: the button released, the capture lost, or the widget or display gone.
@@ -600,6 +784,7 @@ void App::endWidgetDrag(DeskWidget& widget) {
     widget.moving=widget.sizing=false;
     if(GetCapture()==widget.window)ReleaseCapture();
     hideWidgetGuides();
+    markStackDrop({});
     if(!widgetToolbar)return;
     widgetHistory.record(widgetDragBefore,widgetPlaces());
     updateWidgetHistoryButtons();
@@ -650,9 +835,19 @@ LRESULT App::arrangeDeskWidget(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         dragDeskWidget(widget,cursor);
         return 0;
     }
-    case WM_LBUTTONUP:
+    case WM_LBUTTONUP:{
+        const WidgetKey moved{widget.plugin,widget.widget},onto=widget.moving?stackDrop:WidgetKey{};
+        const bool stacked=onto!=WidgetKey{}&&stackOnto(moved,onto);
+        endWidgetDrag(widget); // Both are one step.
+        if(stacked)showStacksArranged(moved);
+        return 0;
+    }
     case WM_CAPTURECHANGED:
         endWidgetDrag(widget);
+        return 0;
+    case WM_MOUSEWHEEL:
+        if(widget.stack.count<2||widget.moving||widget.sizing)break;
+        turnStackWheel(hwnd,GET_WHEEL_DELTA_WPARAM(w));
         return 0;
     }
     return DefWindowProcW(hwnd,msg,w,l);
@@ -718,14 +913,16 @@ LRESULT CALLBACK App::widgetGuideProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 void App::paintArrangeMarks(const DeskWidget& widget,HDC dc,const RECT& client) const {
     const auto c=palette();
     const bool selected=widgetSelected<deskWidgets.size()&&deskWidgets[widgetSelected].get()==&widget;
+    const bool under=stackDrop!=WidgetKey{}&&stackDrop==WidgetKey{widget.plugin,widget.widget}; // Letting go stacks on it.
     RECT ring=client;
     // One-pixel rings drawn inwards, the radius shrinking with them so that the corners stay filled.
-    for(int i=0;i<(selected?p(3):p(1));++i){
-        ui::card(dc,ring,p(18)-i,CLR_INVALID,c.accent);
+    for(int i=0;i<(under?p(6):selected?p(3):p(1));++i){
+        ui::card(dc,ring,std::max(1,p(ui::widgetRadius)-i),CLR_INVALID,c.accent);
         InflateRect(&ring,-1,-1);
     }
     const RECT corner{client.right-p(18),client.bottom-p(18),client.right-p(8),client.bottom-p(8)};
     ui::card(dc,corner,p(3),c.accent);
+    paintStackDots(dc,client,widget.stack,deskScale(widget.dpi));
 }
 
 // Delete takes the selected widget away and Ctrl+D puts another one like it on the desktop.
@@ -852,7 +1049,7 @@ LRESULT CALLBACK App::widgetToolbarProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const auto c=self->palette();
             ui::fill(out,client,c.base);
             ui::card(out,client,self->p(ui::cardRadius),CLR_INVALID,c.line);
-            ui::label(out,L"ドラッグで移動、右下の印で大きさを変更。Alt でそろえずに置き、Esc で取りやめます。",
+            ui::label(out,L"ドラッグで移動、右下の印で大きさを変更、ほかの上で放すと重ねます。Alt で自由に置き、Esc で取りやめます。",
                 {self->p(16),self->p(12),client.right-self->p(16),self->p(40)},self->smallFont,c.quiet,
                 DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
         });

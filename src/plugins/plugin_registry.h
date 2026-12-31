@@ -30,6 +30,8 @@ struct RegistryPlugin {
     std::wstring id,name,author,summary,description,category,homepage,license; // homepage may be empty.
     std::vector<std::wstring> tags;
     std::vector<RegistryVersion> versions;            // Newest first; never empty.
+    // owner/repo of an entry of the unsigned list (github_store.h). Empty in a signed one, which has none.
+    std::wstring repository;
 };
 // Entries that were left out, counted by why. The reasons are for the user.
 struct RegistrySkipped {
@@ -80,6 +82,7 @@ struct RegistryLoad {
     bool unavailable{}; // This build trusts no key, so no list can be used.
     std::wstring error; // In Japanese. It can come with a kept index.
     RegistryFailure failure{};
+    bool bundled{};     // The index is the one that came with the application (github_store.h). cached is set too.
 };
 // Whether any list can be used: there is a key that was not retired.
 bool pluginRegistryHasKey(std::span<const update::PublicKey> keys=pluginRegistryKeys());
@@ -116,6 +119,7 @@ struct RegistryPackage {
     std::optional<PluginPackage> package; // Discard it when it is not installed.
     RegistryFailure failure{};
     std::wstring error;
+    bool undigested{}; // No SHA-256 was named to compare it with. Only from github_store.h.
 };
 // The plugin and version are taken from the kept list, checked again here, so that only what a trusted key
 // signed is asked for, whatever the caller still holds. plugins and staging are as for openPluginPackage:

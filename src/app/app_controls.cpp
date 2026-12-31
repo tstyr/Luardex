@@ -379,6 +379,7 @@ void App::drawButton(const DRAWITEMSTRUCT& item,HWND parent) {
     if(onDock){drawDockButton(paint);return;}
     if(onBar&&id>=1&&id<=9){drawBarButton(paint);return;}
     if(onBar&&id==debugButtonId){drawDebugButton(paint);return;}
+    if(onBar&&id>=liveButtonBase&&id<liveButtonBase+livePills){drawLiveButton(paint);return;}
     if(onBar&&id>=pluginButtonBase&&id<pluginButtonBase+pluginBarSlots){drawPluginButton(paint);return;}
     if(onTool&&id>=setting+100&&id<setting+106&&page==4){drawGalleryButton(paint);return;}
     if(sample){drawMaterialChoice(paint);return;}

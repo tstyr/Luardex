@@ -161,7 +161,7 @@ int main() {
 }
 ```
 
-- 雛形が 4 種類、動く[公式サンプル](samples/plugins/README.md)が 14 個あります（alpha.8 に合うものは 7 個で、[alpha.8 のソース](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins)にあります）。
+- 雛形が 4 種類、動く[公式サンプル](samples/plugins/README.md)が 18 個あります（alpha.8 に合うものは 7 個で、[alpha.8 のソース](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins)にあります）。
 - 通信は標準入出力の JSON-RPC なので、`.exe` を作れる言語なら C++ 以外でも書けます。
 - 置いただけでは動きません。表示先と受け取る情報を確認画面で見てから有効にします。実行ファイルが変わると、もう一度確認します。
 

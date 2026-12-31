@@ -198,6 +198,156 @@ void checkSessionEnd() {
 }
 }
 
+void checkRestoreMessageHandoff() {
+    // Signature/link check only; do not invoke against the live desktop taskbar.
+    dx::TaskbarResult (*restoreResultFn)(bool, DWORD) = &dx::restoreTaskbarResult;
+    require(restoreResultFn != nullptr, "restoreTaskbarResult missing");
+
+    struct SimulatedShell {
+        bool spaceRecordPresent{true};
+        UINT savedPrevious{};
+        UINT barState{};
+        bool lockBusy{};
+        bool hidden{true};
+        bool temporaryTray{};
+        dx::TaskbarRestore trayRestore;
+        dx::RestoredSpace restoredSpace;
+
+        explicit SimulatedShell(UINT previous)
+            : savedPrevious(previous), barState(previous | ABS_AUTOHIDE) {}
+
+        dx::TaskbarResult restoreOnce() {
+            if (lockBusy) return {};
+            std::optional<UINT> previous;
+            if (spaceRecordPresent) {
+                barState = savedPrevious;
+                spaceRecordPresent = false;
+                previous = savedPrevious;
+            }
+            return {true, true, previous};
+        }
+
+        void appShow(bool explicitlyRequested, ULONGLONG now) {
+            temporaryTray = true;
+            trayRestore.hideAfter = false;
+            trayRestore.begin(explicitlyRequested);
+            trayRestore.attempt(hidden, [&](bool requested) {
+                const auto restored = restoreOnce();
+                if (requested && restored.previousSpace)
+                    restoredSpace.remember(*restored.previousSpace, now);
+                return restored;
+            });
+        }
+
+        void appMessage(WPARAM w, LPARAM l, ULONGLONG now) {
+            dx::receiveRestoreMessage(w, l, now, restoredSpace, [&](bool explicitlyRequested) {
+                appShow(explicitlyRequested, now);
+            });
+        }
+
+        void restartExplorerAndRecover(ULONGLONG now) {
+            // Explorer restarts before flushing StuckRects3, reverting auto-hide to on.
+            barState = savedPrevious | ABS_AUTOHIDE;
+            restoredSpace.explorerRestarted(now);
+            const auto check = restoredSpace.check(now, [&](unsigned previous) {
+                if (!(barState & ABS_AUTOHIDE)) return true;
+                savedPrevious = previous;
+                spaceRecordPresent = true;
+                return true;
+            });
+            if (check == dx::RestoredSpace::Check::settled) {
+                trayRestore.begin(false);
+                trayRestore.attempt(hidden, [&](bool) { return restoreOnce(); });
+            }
+        }
+    };
+
+    for (const UINT previous : {0u, static_cast<UINT>(ABS_ALWAYSONTOP)}) {
+        // 1. App remembers first before --restore-windows runs its restore.
+        {
+            SimulatedShell shell(previous);
+            shell.appMessage(dx::restoreRequest, 0, 1000);
+            require(!shell.spaceRecordPresent && shell.barState == previous, "app did not restore space first");
+            const auto cli = shell.restoreOnce();
+            require(cli.shown && cli.space && !cli.previousSpace, "cli saw a deleted space record");
+            shell.restartExplorerAndRecover(1500);
+            require(shell.barState == previous && !shell.spaceRecordPresent,
+                "app-first restore lost auto-hide state after Explorer restart");
+            shell.restartExplorerAndRecover(3000);
+            require(shell.barState == previous && !shell.spaceRecordPresent,
+                "app-first restore lost auto-hide state after second Explorer restart");
+        }
+
+        // 2. CLI restores and deletes taskbar-space.state before the app handles restoreMessage, then hands off w=1.
+        {
+            SimulatedShell shell(previous);
+            const auto cli = shell.restoreOnce();
+            require(cli.shown && cli.space && cli.previousSpace == previous, "cli did not report restored previousSpace");
+            require(!shell.spaceRecordPresent && shell.barState == previous, "cli did not clear space record");
+            shell.appMessage(dx::restoreRequest, 0, 1000);
+            shell.appMessage(dx::restoreSpaceHandoff, static_cast<LPARAM>(*cli.previousSpace), 1010);
+            shell.restartExplorerAndRecover(1500);
+            require(shell.barState == previous && !shell.spaceRecordPresent,
+                "cli-first handoff lost auto-hide state after Explorer restart");
+        }
+
+        // 3. Initial w=0 hits a busy journal lock while CLI restores, then w=1 hands off previousSpace.
+        {
+            SimulatedShell shell(previous);
+            shell.lockBusy = true;
+            shell.appMessage(dx::restoreRequest, 0, 1000);
+            require(shell.hidden && shell.trayRestore.pending && shell.spaceRecordPresent,
+                "busy lock did not defer app restore");
+            shell.lockBusy = false;
+            const auto cli = shell.restoreOnce();
+            require(cli.shown && cli.space && cli.previousSpace == previous, "cli did not restore after lock released");
+            shell.appMessage(dx::restoreSpaceHandoff, static_cast<LPARAM>(*cli.previousSpace), 1020);
+            require(!shell.hidden && !shell.trayRestore.pending && shell.temporaryTray,
+                "handoff message did not complete deferred restore");
+            shell.restartExplorerAndRecover(1520);
+            require(shell.barState == previous && !shell.spaceRecordPresent,
+                "busy-lock handoff lost auto-hide state after Explorer restart");
+        }
+    }
+
+    // 4. Invalid handoff values and non-handoff wParam are ignored, while show(true) still runs.
+    for (const auto& [w, l] : std::vector<std::pair<WPARAM, LPARAM>>{
+             {dx::restoreSpaceHandoff, ABS_AUTOHIDE},
+             {dx::restoreSpaceHandoff, ABS_AUTOHIDE | ABS_ALWAYSONTOP},
+             {dx::restoreSpaceHandoff, -1},
+             {dx::restoreRequest, ABS_ALWAYSONTOP}}) {
+        dx::RestoredSpace space;
+        bool shown = false, explicitlyRequested = false;
+        unsigned rechecked = 0;
+        dx::receiveRestoreMessage(w, l, 1000, space, [&](bool requested) {
+            shown = true;
+            explicitlyRequested = requested;
+        });
+        require(shown && explicitlyRequested, "restoreMessage did not request an explicit show");
+        space.explorerRestarted(1500);
+        const auto check = space.check(1500, [&](unsigned) { ++rechecked; return true; });
+        require(check == dx::RestoredSpace::Check::idle && rechecked == 0,
+            "invalid restoreMessage state was remembered");
+    }
+
+    // 5. A newer previousSpace restored during show(true) supersedes an older handed-off value.
+    {
+        dx::RestoredSpace space;
+        unsigned recheckedValue = 99;
+        dx::receiveRestoreMessage(dx::restoreSpaceHandoff, 0, 1000, space, [&](bool explicitlyRequested) {
+            require(explicitlyRequested, "handoff did not call show(true)");
+            space.remember(ABS_ALWAYSONTOP, 1000);
+        });
+        space.explorerRestarted(1500);
+        const auto check = space.check(1500, [&](unsigned previous) {
+            recheckedValue = previous;
+            return true;
+        });
+        require(check == dx::RestoredSpace::Check::settled && recheckedValue == ABS_ALWAYSONTOP,
+            "newer restored state did not supersede handed-off value");
+    }
+}
+
 int wmain(int argc, wchar_t** argv) {
     std::vector<std::wstring> args(argv + 1, argv + argc);
     const auto profile = dx::takeDataProfile(args);
@@ -208,6 +358,7 @@ int wmain(int argc, wchar_t** argv) {
             checkRestoreRetries();
             checkDeferredHide();
             checkSessionEnd();
+            checkRestoreMessageHandoff();
             return 0;
         }
         // An explicit switch keeps an unexpected guard command line from starting the test again.

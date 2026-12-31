@@ -388,6 +388,26 @@ void checkWindows() {
     require(host.needsTick() && show() && host.areas().size() == 1, "a lost window did not come back");
     host.clear();
     require(host.areas().empty() && !host.needsTick(), "clear");
+
+    // Two in a stack: only the one in front is given. The other one comes in its place, and the first has no window then.
+    const RECT place{display.left + 300, display.top + 200, display.left + 300 + dx::builtInWidgetWidth, display.top + 400};
+    const auto only = [&](const wchar_t* id, dx::BuiltInWidget kind, const std::optional<dx::WidgetContrast>& contrast = {}) {
+        dx::WidgetItem item{id, kind};
+        item.spot = dx::WidgetItem::Spot{place, 96};
+        item.content = kind == K::stats ? dx::statsContent({}, 12, 43, {}) : dx::WidgetContent{};
+        return host.update(display, 96, {item}, {}, {}, contrast);
+    };
+    require(only(L"clock-1", K::clock) && host.spot(L"clock-1") && !host.spot(L"stats-1"), "the one in front");
+    require(only(L"stats-1", K::stats) && !windowOf(L"時計ウィジェット") && !host.spot(L"clock-1") && host.areas().size() == 1,
+        "the one behind is still there");
+    const auto spot = host.spot(L"stats-1");
+    require(spot && EqualRect(&spot->box, &place) && spot->dpi == 96, "the next one stands elsewhere");
+    // A high-contrast scheme is a reason to draw, and so are other colours of it. The same ones are not.
+    require(host.pictures(L"stats-1") == 1, "drawn more than once");
+    const dx::WidgetContrast dark{RGB(255, 255, 255), RGB(0, 0, 0), RGB(0, 255, 255), RGB(0, 0, 0)};
+    require(only(L"stats-1", K::stats, dark) && host.pictures(L"stats-1") == 2 && only(L"stats-1", K::stats, dark) &&
+        host.pictures(L"stats-1") == 2 && only(L"stats-1", K::stats) && host.pictures(L"stats-1") == 3, "a high-contrast scheme");
+    host.clear();
     DestroyWindow(desktop);
 }
 }

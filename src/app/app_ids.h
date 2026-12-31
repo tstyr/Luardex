@@ -35,6 +35,8 @@ inline constexpr UINT sharpIconsReady=WM_APP+50; // Icons at the size of the lau
 inline constexpr UINT pluginNetworkReady=WM_APP+47; // Windows reported a change, for events:network.
 inline constexpr UINT imeStatusReady=WM_APP+34;
 inline constexpr UINT noticeIconsReady=WM_APP+54; // Icons for the cards of the notification panel.
+inline constexpr UINT micReady=WM_APP+58; // Another app uses the microphone, or no longer does.
+inline constexpr UINT captureReady=WM_APP+59; // The programs that run have been looked through for the privacy shield.
 inline constexpr UINT mixerReady=WM_APP+35,wifiReady=WM_APP+36,bluetoothReady=WM_APP+38,outputsReady=WM_APP+39;
 // videoDeviceReady: the video wallpaper of the start can open now.
 inline constexpr UINT videoDeviceReady=WM_APP+52;
@@ -67,8 +69,10 @@ inline constexpr UINT_PTR launcherAheadTimer=29; // While the icons that the lau
 inline constexpr UINT launcherAheadPause=7000; // Milliseconds after a window has closed until that goes on.
 inline constexpr UINT_PTR searchAskTimer=44; // Files and plugins are asked for the typed text once typing rests.
 inline constexpr UINT_PTR controlTipTimer=43; // Once, for the tile under the pointer.
+inline constexpr UINT_PTR captureTimer=45; // Once, for a change of the windows soon after the last look for recordings.
 inline constexpr UINT_PTR pluginUsageTimer=30; // Runs only while the plugin page is on screen.
 inline constexpr UINT openWidgetFieldLater=WM_APP+55; // To a widget: the field that was pressed is to be typed in.
+inline constexpr UINT stackStepLater=WM_APP+60; // To a widget in a stack: the one lParam places further on comes to the front.
 inline constexpr UINT fieldComposed=WM_APP+56; // To a field: the input method has ended its composition.
 inline constexpr UINT fieldPause=250; // Milliseconds without typing after which a plugin is given the text of a live field.
 // updateTimer: while the updater runs. updateStartTimer and updateNoticeTimer: once each.
@@ -100,7 +104,7 @@ inline constexpr int pluginDetailOpen=1180, pluginPermission=1220, pluginSampleV
 // The gallery of the plugin page: the two views, what searches and narrows its list, and its buttons; galleryOpen
 // and galleryGet take pluginGalleryPageSize rows each, pluginUpdate and pluginSizeText pluginListLimit rows.
 inline constexpr int pluginViewInstalled=1260, pluginViewGallery=1261, galleryReload=1262, galleryQueryField=1263,
-    galleryQueryApply=1264, galleryCategoryChoice=1265, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
+    galleryQueryApply=1264, galleryPrevious=1266, galleryNext=1267, galleryClear=1268,
     galleryUpdates=1269, galleryStatus=1270, galleryToInstalled=1271, galleryProgress=1272, galleryProgressHint=1273, galleryStatusHint=1274, pluginChangingNote=1275, galleryOpen=1280,
     galleryGet=1300,
     pluginUpdate=1320, pluginSizeText=1360;
@@ -111,13 +115,23 @@ inline constexpr int pluginFailureText=1140;
 // The line under each switch, which follows the plugin while the page waits to be made again; pluginListLimit rows.
 inline constexpr int pluginStateText=1400;
 static_assert(pluginSizeText+pluginListLimit<=pluginStateText);
+// The store on the plugin page: the third view, for a repository that the user names, its box and its button; what
+// is opened in the browser; the categories; and one button for each package of the release (storeAssetLimit).
+inline constexpr int pluginViewDirect=1440, githubField=1441, githubCheck=1442, galleryHomepage=1443, gallerySource=1444,
+    githubReleasePage=1445, galleryPill=1450, githubGet=1460;
+static_assert(pluginStateText+pluginListLimit<=pluginViewDirect&&githubReleasePage<galleryPill&&galleryPill+9<=githubGet&&
+    githubGet+20<=1500);
 inline constexpr int pluginButtonBase=1500, pluginBarSlots=8;
 inline constexpr int dockIndicatorSetting=66, remoteMotionSetting=67;
 inline constexpr int firstRunKeepTaskbarSetting=277, firstRunHideTaskbarSetting=278;
 inline constexpr int layoutFirstSetting=280, layoutExportSetting=284, layoutImportSetting=285,
     layoutRuleFirst=286, layoutRuleApply=289;
+inline constexpr int autoSceneSetting=281, autoTopologySetting=282;
 inline constexpr int shellDisplaySetting=292;
 inline constexpr int languageChoiceSetting=293;
+// On the appearance page: the accent follows the album art, and a look as a file to hand on, to take in, and to
+// take back.
+inline constexpr int ambientMediaSetting=294, themeExportSetting=295, themeImportSetting=296, themeUndoSetting=297;
 // On the widgets page, for each built-in widget in the order of BuiltInWidget: its corner (four), its opacity, its
 // size and its look (four each, in the order of WidgetSize and WidgetLook).
 inline constexpr int widgetLookFirst=300, widgetLookStride=16, widgetLookCount=3;
@@ -142,6 +156,8 @@ inline constexpr int updateFirstSetting=updateCheckSetting, updateLastSetting=up
 inline constexpr int trayModule=10, trayButtonBase=1400, trayIconSlots=3;
 inline constexpr int imeIndicatorId=1399;
 inline constexpr int debugButtonId=1398;
+// The pills for what goes on now, from left to right.
+inline constexpr int liveButtonBase=1390, activityPill=0, micPill=1, shieldPill=2, livePills=3;
 inline constexpr int trayRowFirst=60, trayRows=6, trayNative=66, trayPrev=67, trayNext=68;
 inline constexpr UINT_PTR trayPeekTimer=18;
 inline constexpr UINT_PTR trayRestoreTimer=19; // Once, shortly after a taskbar show was requested.
@@ -153,6 +169,7 @@ inline constexpr int controlFocus=44,controlDisplay=45; // Quick actions that op
 inline constexpr int mixerLink=27; // Opens the volume mixer of Windows.
 // The first tiles of the plugins' quick actions on the overview, and the way to all of them.
 inline constexpr int pluginTileFirst=50,pluginTilesAll=58;
+inline constexpr int sceneFirst=70; // The scene switcher of the overview, in the order of sceneOrder.
 inline constexpr int listRefresh=46; // Looks for the things of a list page again.
 inline constexpr int noticeNow=6,noticePast=7,noticeCloseAll=24; // The two lists of the notification panel, and closing all of one.
 inline constexpr int weatherEarlier=28,weatherLater=29;

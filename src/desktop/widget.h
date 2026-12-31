@@ -37,6 +37,7 @@ public:
     bool visible() const {return window_&&IsWindowVisible(window_);}
     bool due() const {return ticks()>=retry_;}
     std::optional<RECT> area() const; // On screen, while it is shown.
+    UINT dpi() const {return style_.dpi;}
     unsigned pictures() const {return pictures_;} // Drawn so far, for the tests.
 private:
     HWND window_{},parent_{};
@@ -57,13 +58,15 @@ private:
 class WidgetHost {
 public:
     bool needsTick() const;
-    bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={},COLORREF accent={});
+    bool update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face={},COLORREF accent={},
+        const std::optional<WidgetContrast>& contrast={});
     void clear();
     // While they are arranged others stand in for them. They keep their windows, and update() shows them again.
     void conceal();
     void relayout(){for(auto& each:shown_)each.window->relayout();}
     unsigned pictures(const std::wstring& id) const;
     std::vector<RECT> areas() const; // One for each that is on screen.
+    std::optional<WidgetItem::Spot> spot(const std::wstring& id) const; // Of one, while it is.
 private:
     struct Shown {
         std::wstring id;

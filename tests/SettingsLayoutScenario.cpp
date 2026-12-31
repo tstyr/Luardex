@@ -255,7 +255,59 @@ void pluginDetail() {
         "a permission with details that wrap");
 }
 
+// The store: a search, its choices, and the cards of what can be got, from the narrowest page to the widest.
+void store() {
+    for (const int percent : {100, 125, 150, 200, 300}) {
+        const auto scale = scaled(percent);
+        const auto grid = settingsGrid(scale);
+        for (const int page : {settingsFrame::minWidth - settingsFrame::sidebar - 2 * settingsFrame::margin - 14,
+                480, settingsFrame::contentWidest}) {
+            const int width = scale(page), line = scale(18);
+            const auto inside = [&](const SettingsRowPlan& made, const char* message) {
+                for (std::size_t a = 0; a < made.cells.size(); ++a) {
+                    const auto& cell = made.cells[a];
+                    require(cell.width > 0 && cell.height > 0 && cell.x >= 0 && cell.y >= 0 &&
+                        cell.x + cell.width <= width && cell.y + cell.height <= made.height, message);
+                    for (std::size_t b = a + 1; b < made.cells.size(); ++b)
+                        require(!overlap(cell, made.cells[b]), message);
+                }
+            };
+            const auto search = plan(SettingsColumns::search, width, grid, {1, scale(64)}, line);
+            inside(search, "the search fits");
+            require(search.cells[0].height == grid.search && search.cells[1].height == grid.control,
+                "the box of the search is higher than its button");
+            const auto pills = plan(SettingsColumns::pills, width, grid, std::vector<int>(9, scale(72)), line);
+            inside(pills, "the choices fit");
+            require(pills.cells[0].x == grid.padX, "the choices start at the leading edge");
+            require(pills.cells[8].y > pills.cells[0].y, "nine choices take more than one line");
+            for (const auto kind : {SettingsColumns::store, SettingsColumns::hero})
+                for (const int name : {60, 900})
+                    for (std::size_t buttons = 0; buttons < 3; ++buttons) {
+                        std::vector<int> wants{scale(name), 1, scale(260), scale(190), scale(700)};
+                        wants.insert(wants.end(), buttons, scale(104));
+                        const auto card = plan(kind, width, grid, wants, line);
+                        inside(card, "nothing of a card is cut off or lies over another part");
+                        const int tile = kind == SettingsColumns::hero ? grid.heroTile : grid.tile;
+                        require(card.cells[1].width == tile && card.cells[1].height == tile, "the tile is square");
+                        require(card.cells[0].y < card.cells[2].y && card.cells[2].y < card.cells[3].y &&
+                            card.cells[3].y < card.cells[4].y, "the lines are in order");
+                        for (std::size_t at = 5; at < card.cells.size(); ++at)
+                            require(card.cells[at].height == grid.control, "buttons keep their height");
+                    }
+        }
+    }
+    // A mark that is wider than the page is cut, not laid over the edge.
+    const auto grid = settingsGrid(scaled(100));
+    const auto cut = plan(SettingsColumns::store, 320, grid, {80, 1, 80, 5000, 80, 5000}, 18);
+    for (const auto& cell : cut.cells) require(cell.x + cell.width <= 320, "a card stays inside the page");
+    // The large card is no part of a group.
+    const auto stack = stackSettingsRows({{SettingsColumns::hero, false, 100}, {SettingsColumns::store, true, 80}}, grid);
+    require(stack.cards.size() == 1 && stack.tops[1] == stack.tops[0] + 100 + grid.cardGap,
+        "the large card stands apart from the next one");
+}
+
 int main() {
+    store();
     sidebar();
     pluginDetail();
     window();

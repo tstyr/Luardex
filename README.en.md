@@ -161,7 +161,7 @@ int main() {
 }
 ```
 
-- There are 4 templates to start from and 14 working [official samples](samples/plugins/README.md). Seven of them were made for alpha.8; those versions are in the [alpha.8 source](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins).
+- There are 4 templates to start from and 18 working [official samples](samples/plugins/README.md). Seven of them were made for alpha.8; those versions are in the [alpha.8 source](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins).
 - Plugins talk JSON-RPC over standard input and output, so any language that can build an `.exe` will do.
 - Copying a plugin into place does not run it. You turn it on after seeing where it appears and what it receives, and you are asked again when its program changes.
 
