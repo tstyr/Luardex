@@ -11,4 +11,4 @@
 | 動き | 60 Hz から高 Hz に適応。アプリ内の記録と DWM が提示したフレームを区別し、フレーム間隔・P95・最大遅延・処理時間を採取。 |
 | 長時間・反復 | GDI、USER、ハンドル、PWS、Private Bytes と子プロセスの勾配を同一条件で比較し、閉じたあとの保持と継続的な増加を区別。 |
 
-[実機台帳](testing/実機検証項目.md) の P 系と HW-X09、HW-X15 に条件と手順があります。測定値は、SHA、機材、集計範囲、採取時間、反復数と一緒に記録します。過去の測定は [版別索引](README.md#過去の仕様と検証記録) を参照します。とくに [alpha.8 の Windows Server 2025／RDP 測定](alpha8-performance.md) と [#491 の Windows 11 実機での初回ランチャー計測](https://github.com/tstyr/Luardex/issues/491) は対象動作、SHA、表示条件が異なります。
+[実機台帳](testing/実機検証項目.md) の P 系と HW-X09、HW-X15 に条件と手順があります。測定値は、SHA、機材、集計範囲、採取時間、反復数と一緒に記録します。過去の測定は [版別索引](README.md#過去の仕様と検証記録) を参照します。とくに [alpha.8 の Windows Server 2025／RDP 測定](archive/alpha8/performance.md) と [#491 の Windows 11 実機での初回ランチャー計測](https://github.com/tstyr/Luardex/issues/491) は対象動作、SHA、表示条件が異なります。
