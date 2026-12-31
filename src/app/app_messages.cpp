@@ -1010,6 +1010,8 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar&&!exiting&&msg==WM_SETTINGCHANGE){
             updateCalendarClocks();
             if(cfg.shows(BuiltInWidget::clock)&&w!=SPI_SETWORKAREA)updateWidgets(); // Date format may have changed.
+            // The scale of the main display can change without a word to a bar on another one. The same is not sent twice.
+            sendPluginDisplay();
         }
         if(hwnd==bar&&!exiting){
             // A work-area change, often our own reservation, needs no new material. layoutDock() reads
