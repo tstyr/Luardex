@@ -431,7 +431,7 @@ bool App::handleInput(const MSG& msg) {
         const bool inTool=tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd));
         if(msg.wParam==VK_RETURN&&isLiveButton(msg.hwnd)&&IsWindowVisible(msg.hwnd)){
             // As for the buttons of plugins below.
-            if(!(msg.lParam&(1LL<<30)))pressLive(GetDlgCtrlID(msg.hwnd)-liveButtonBase);
+            if(!(msg.lParam&(1LL<<30))){pressLive(GetDlgCtrlID(msg.hwnd)-liveButtonBase);syncWidgetShield();}
             return true;
         }
         if(msg.wParam==VK_RETURN&&GetParent(msg.hwnd)==bar){

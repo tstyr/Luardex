@@ -70,6 +70,10 @@ bool isPrivateWidgetId(std::wstring_view id,bool markedPrivate) {
     return false;
 }
 
+bool pluginWidgetShielded(bool shieldActive,std::wstring_view pluginId,std::wstring_view widgetId,bool markedPrivate) {
+    return shieldActive&&(isPrivateWidgetId(widgetId,markedPrivate)||isPrivateWidgetId(pluginId));
+}
+
 #ifdef _WIN32
 std::optional<std::vector<std::wstring>> runningCaptureApps(const std::vector<CaptureApp>& apps) {
     constexpr int processLimit=8192;

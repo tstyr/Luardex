@@ -106,6 +106,7 @@ bool App::runPaletteRow(const AppItem& item) {
         break;
     case PaletteCommandId::privacy:
         togglePrivacyShield();
+        syncWidgetShield();
         refreshPluginSearch(); // The row tells what it is now.
         break;
     case PaletteCommandId::theme:{

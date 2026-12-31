@@ -1,0 +1,131 @@
+# Windows Server 2025 実機コンソール検証記録
+
+プロジェクトオーナー承認済みの非 RDP ローカル対話コンソール（`windows-server`）で実施した Windows Server 2025 Standard 上の検証記録です。項目ごとの判定は [実機検証項目](実機検証項目.md) に集約し、復旧時の既知事項は [復旧手順](../recovery.md) と同期します。本記録は [SECURITY.md](../../SECURITY.md) に従い、利用者名・コンピューター名・ローカルパス・SSID・個人情報を除いて記載しています。
+
+## 対象ビルドと自動検証
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `601e59f83d2403fff31ac800429b0bdb238ca487`
+- **検証バイナリ**: Release `Luardex.exe`（FileVersion `0.1.0-alpha.8`、SHA-256 `8a3ea62f6b86e11eacec3a115a24421315e954de2c60c2a6b7acdd6b8f3e1a38`）
+- **自動検証（同一 SHA）**:
+  - Release CTest: `134/134` PASS（並列実行 `133/134` + `plugin-package` 単体再実行 PASS `5.50s`）
+  - Debug CTest: `134/134` PASS（`207.06s`）
+  - ASan CTest: `133/133` PASS（`364.80s`）
+  - `Plugin-External.ps1`: PASS
+  - 関連単体テスト `dock-space`・`appbar-state`: Release / Debug / ASan 全構成で PASS
+
+## 検証環境
+
+- **実施環境区分**: `windows-server`（非 RDP のローカル対話コンソール、`remote: false`、プロジェクトオーナー承認済み）
+- **OS**: Microsoft Windows Server 2025 Standard、24H2、Build `26100.33438`
+- **CPU / RAM / GPU**: Intel Core i7-6700 @ 3.40GHz（4C/8T）、47.9 GiB RAM、NVIDIA GeForce GTX 1070 + Virtual Display Driver
+- **ディスプレイ構成（2 画面）**:
+  - Primary: `2560x1440`、100%（96 DPI）、59 Hz、座標 `0,0`、初期作業領域 `0,0 2560x1392`
+  - Secondary: `1920x1080`、100%（96 DPI）、120 Hz、座標 `2560,0`、初期作業領域 `2560,0 1920x1032`
+- **ベースライン設定**: `clientAreaAnimation=false`、`highContrastFlags=126`、Light テーマ、透明効果 ON、標準タスクバー `visible=2/2`、`autoHide=false`
+
+## Batch 3A 検証結果
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-R02 | [#495](https://github.com/tstyr/Luardex/issues/495) | `pass` | 2 画面・`autoHide=false/true` 各 3/3 合格。Explorer 再起動後も `visible=0` を維持し初期値へ復元。 |
+| HW-B04 | [#106](https://github.com/tstyr/Luardex/issues/106) | `pass` | `dockWorkArea=true/false` の作業領域・最大化・全画面不変・通常終了/強制終了後の復元を確認。 |
+| HW-R04 | [#6](https://github.com/tstyr/Luardex/issues/6) · [#106](https://github.com/tstyr/Luardex/issues/106) | `pass` | `dockWorkArea=true/false` の予約切替と通常終了・強制終了後の両画面初期作業領域への一致を確認。 |
+| HW-A02 | [#6](https://github.com/tstyr/Luardex/issues/6) | `pass` | `Smoke.ps1 -Case Taskbar -DevelopmentProfile` 合格、`--restore-windows` 後 20 秒安定確認（`autoHide=false/true`）。 |
+| HW-A03 | [#6](https://github.com/tstyr/Luardex/issues/6) | `pass` | 本体のみ強制終了 10/10、本体+ガード強制終了後 `--restore-windows` 3/3、起動 0.5 秒後強制終了 3/3 合格。 |
+| HW-A04 | [#2](https://github.com/tstyr/Luardex/issues/2) · [#6](https://github.com/tstyr/Luardex/issues/6) | `pass` | Dock・時計ウィジェット・動画壁紙（前後 `engine dropped=0`）で Explorer 再起動後の復旧・再非表示を確認。 |
+| HW-R03 | [#6](https://github.com/tstyr/Luardex/issues/6) | `pass` | PR [#538](https://github.com/tstyr/Luardex/pull/538) を含む対象 SHA で `HW-A03`・`HW-A04` を通じて確認。 |
+| HW-A05 | [#6](https://github.com/tstyr/Luardex/issues/6) | `partial` | 自動検証セッション保護のため実サインアウト取り消し未実施（既存 CTest・復旧ロジックのみ確認）。 |
+| HW-A06 | [#2](https://github.com/tstyr/Luardex/issues/2) · [#6](https://github.com/tstyr/Luardex/issues/6) | `partial` | 自動検証セッション保護のため実サインアウト・再サインイン未実施。 |
+| HW-R01 | [#494](https://github.com/tstyr/Luardex/issues/494) | `pending`（据え置き） | `Ctrl+Alt+Shift+F12` 経路は 3/3 合格、`--restore-windows` 経路は 10/10 で再現。別途修正 PR 進行中のため台帳未更新。 |
+
+### HW-R02 副画面のタスクバー再表示
+
+- **関連**: [#495](https://github.com/tstyr/Luardex/issues/495) · [PR #510](https://github.com/tstyr/Luardex/pull/510) · [手順](candidate-procedures.md#hw-r02-副画面のタスクバー再表示)
+- **判定**: `pass`
+- **条件**: 2 画面構成、`hideTaskbar: true`、`dockAlways: true`、初期 `autoHide=false` および `autoHide=true` で各 3 試行。
+- **結果**:
+  - `autoHide=false`: 3/3 PASS。非表示完了 `1.22s` / `1.29s` / `1.28s`。t=0 および t=11s 時点で `visible=0`、Explorer 再起動後も `visible=0` を維持し、復旧・終了後は `autoHide=false` へ正常復元。
+  - `autoHide=true`: 3/3 PASS。非表示完了 `0.38s` / `0.33s` / `0.34s`。t=0 および t=11s 時点で `visible=0`、Explorer 再起動後も `visible=0` を維持し、復旧・終了後は `autoHide=true` へ正常復元。
+
+### HW-B04 作業領域、最大化、スナップ、Alt+Tab
+
+- **関連**: [#106](https://github.com/tstyr/Luardex/issues/106) · [PR #109](https://github.com/tstyr/Luardex/pull/109) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b04-作業領域最大化スナップalttab)
+- **判定**: `pass`
+- **結果**:
+  - `dockWorkArea=true`: Dock 表示中の作業領域は `workOpen=0,54 2560x1307 / 2560,0 1920x1080`。最大化した `WindowScenario.exe` の高さは `1323` で Dock 上端にて停止。全画面表示時は `workFs=0,54 2560x1307 / 2560,0 1920x1080` で変化なし。通常終了・強制終了の双方で初期作業領域 `0,0 2560x1392 / 2560,0 1920x1032` に復元。
+  - `dockWorkArea=false`: Dock 表示中の作業領域は `workOpen=0,54 2560x1386 / 2560,0 1920x1080`。最大化ウィンドウの高さは `1402`。全画面表示時は変化なし。通常終了・強制終了の双方で `0,0 2560x1392 / 2560,0 1920x1032` に復元。
+  - 自動テスト `dock-space`・`appbar-state` も Release / Debug / ASan 全構成で PASS。
+
+### HW-R04 復旧後の作業領域と外部 AppBar
+
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6) · [#106](https://github.com/tstyr/Luardex/issues/106) · [手順](candidate-procedures.md#hw-r04-復旧後の作業領域と外部-appbar)
+- **判定**: `pass`
+- **結果**:
+  - `dockWorkArea=true`（`workOpen=0,54 2560x1307 / 2560,0 1920x1080`）および `dockWorkArea=false`（`workOpen=0,54 2560x1386 / 2560,0 1920x1080`）の双方で、主画面の Dock 作業領域予約の切替と全画面表示時の非変更を確認。
+  - 通常終了および強制終了の双方で、両画面とも開始時の作業領域 `0,0 2560x1392 / 2560,0 1920x1032` へ一致して復元。
+  - 自動テスト `dock-space`・`appbar-state` も Release / Debug / ASan 全構成で PASS。
+
+### HW-A02 標準タスクバーを隠す、戻す、隠し直す
+
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #254](https://github.com/tstyr/Luardex/pull/254) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-a02-標準タスクバーを隠す戻す隠し直す)
+- **判定**: `pass`
+- **結果**:
+  - `Smoke.ps1 -Case Taskbar -DevelopmentProfile` PASS（初回非表示、復旧コマンド、再起動、強制終了、ガード復旧を確認）。
+  - `--restore-windows` 後の 20 秒安定確認:
+    - 初期 `autoHide=false`: 20 秒後 `vis20=2`、`endAh=False`（再非表示なし）。
+    - 初期 `autoHide=true`: 20 秒後 `vis20=2`、`endAh=True`（再非表示なし）。
+
+### HW-A03 強制終了とガードによる復旧
+
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #293](https://github.com/tstyr/Luardex/pull/293) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-a03-強制終了とガードによる復旧)
+- **判定**: `pass`
+- **結果**:
+  - 本体のみ強制終了: 10/10 PASS（ガードによる復旧 `0.23–0.37s`、`autoHide=false` 復元）。
+  - 本体＋ガード同時強制終了後に明示 `--restore-windows`: 3/3 PASS（`rc=0`、`visible=2`、`autoHide=false`、作業領域復元）。
+  - 起動 0.5 秒後の本体強制終了: 3/3 PASS（`0.01–0.02s`、`autoHide=false` 復元）。
+
+### HW-A04 エクスプローラーの再起動
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #143](https://github.com/tstyr/Luardex/pull/143) · [PR #510](https://github.com/tstyr/Luardex/pull/510) · [PR #511](https://github.com/tstyr/Luardex/pull/511) · [PR #538](https://github.com/tstyr/Luardex/pull/538) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-a04-エクスプローラーの再起動)
+- **判定**: `pass`
+- **構成**: Dock + 標準時計ウィジェット + 動画壁紙（`1920x1080` H.264 30fps、NVIDIA GeForce GTX 1070）。Explorer 再起動の前後ともに `engine dropped=0`。
+- **結果**:
+  - Explorer 再起動後に復旧と再非表示が完了したシーケンスを診断ログで確認（`Taskbar journal restored` → `Taskbar space released under guard` → `Taskbar hide requested under guard` → `Wallpaper first frame presented`）。
+  - クリーン起動した 4/4 試行で `before=7 after=7 diff=0 visible=0` を確認。
+  - 計測注記: 初回試行 1 は固定 16 秒待機時点で `tbVis=1` を観測したが、再非表示の収束まで待機した追加検証では +1.18–1.22 秒で完了し 3/3 で `visible=0` となった（追加試行 1 のみ起動直後の初期ウィンドウ出現完了前に `before=0` を採取したが、終了時は `after=7 visible=0` で一致）。
+
+### HW-R03 非表示前の記録とガードの再確認
+
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #538](https://github.com/tstyr/Luardex/pull/538) · [手順](candidate-procedures.md#hw-r03-非表示前の記録とガードの再確認)
+- **判定**: `pass`
+- **結果**:
+  - 対象 SHA `601e59f83d2403fff31ac800429b0bdb238ca487` は PR [#538](https://github.com/tstyr/Luardex/pull/538) を含む。
+  - [HW-A03](#hw-a03-強制終了とガードによる復旧)（本体のみ強制終了 10/10、本体＋ガード強制終了＋明示 `--restore-windows` 3/3、起動 0.5 秒後強制終了 3/3）および [HW-A04](#hw-a04-エクスプローラーの再起動)（Explorer 再起動時のガード配下での記録復旧・再非表示）により合格を確認。
+
+### HW-A05 サインアウトの取り消し
+
+- **関連**: [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #61](https://github.com/tstyr/Luardex/pull/61) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-a05-サインアウトの取り消し)
+- **判定**: `partial`
+- **結果**:
+  - 自動検証ランナーのセッション終了リスクを回避するため、OS の実サインアウト取り消し操作は未実施。
+  - 既存の CTest および復旧ロジックの自動検証のみ確認済み。
+- **残条件**: 専用対話セッションにおける実サインアウト取り消し操作（タスクバー非表示中・一時表示中の各 3 回）。
+
+### HW-A06 サインアウトとサインイン直後の起動
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#6](https://github.com/tstyr/Luardex/issues/6) · [PR #334](https://github.com/tstyr/Luardex/pull/334) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-a06-サインアウトとサインイン直後の起動)
+- **判定**: `partial`
+- **結果**:
+  - 自動検証ランナーのセッション保護のため、OS の実サインアウトおよび再サインイン操作は未実施。
+- **残条件**: 実サインアウト後の標準タスクバーおよび `autoHide` 復元、再サインイン直後（5 秒以内）の起動・1000 ms 以内入力応答（`Input answered`）・Dock アイコン表示、および OS 再起動直後の初回起動確認。
+
+## HW-R01 復旧直後の Explorer 再起動に関する再現記録
+
+- **関連**: [#494](https://github.com/tstyr/Luardex/issues/494) · [PR #511](https://github.com/tstyr/Luardex/pull/511) · [手順](candidate-procedures.md#hw-r01-復旧直後に-explorer-が再起動)
+- **台帳上の扱い**: 修正 PR の取り込みと再検証が完了するまで、[実機検証項目](実機検証項目.md) の `HW-R01` 行は **`pending` のまま維持**する。
+- **検証結果（`601e59f83d2403fff31ac800429b0bdb238ca487`、`windows-server`）**:
+  - `Ctrl+Alt+Shift+F12` によるアプリ内復旧の 0.5 秒後に Explorer を強制終了: **3/3 PASS**（初期状態へ正常復元）。
+  - `--restore-windows` 実行の 0.5 秒後に Explorer を強制終了: **10/10 で再現**（Explorer 再起動後に `autoHide=true` が残存）。
+- **原因**: `main.cpp` が `restoreMessage` の処理前に `taskbar-space.state` を削除し、さらに `app_messages.cpp` が `explicitlyRequested=false` を渡していたため、Explorer 再起動後の再確認で明示復旧として扱われず `autoHide` の復元が欠落した。
+- **状況**: 別途修正 PR を進行中。修正取り込み後に `HW-R01` を再検証して台帳を更新する。

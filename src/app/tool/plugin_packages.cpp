@@ -9,6 +9,11 @@ namespace {
 constexpr wchar_t idleNote[]=L"パッケージ（.luardex-plugin）";
 constexpr wchar_t directFetch[]=L"release"; // Not an id of a plugin: those have a dot.
 constexpr wchar_t brokenOff[]=L"処理を続けられませんでした。空き容量を確かめて、もう一度実行してください。";
+// On the pill of the top bar while the work runs, where the settings need not be open. Short: activitySpan().
+constexpr wchar_t checkingPill[]=L"プラグイン確認";
+constexpr wchar_t fetchingPill[]=L"プラグイン取得";
+constexpr wchar_t addingPill[]=L"プラグイン導入";
+constexpr wchar_t removingPill[]=L"プラグイン削除";
 
 void say(HWND owner,const std::wstring& text,UINT icon) {
     MessageBoxW(owner,text.c_str(),L"プラグイン",MB_OK|icon);
@@ -49,14 +54,20 @@ void App::notePackageWork(std::wstring note) {
         InvalidateRect(text,nullptr,TRUE);
     }
 }
-void App::startPackageWork(std::wstring note,PluginPackageWork::Work work) {
+// The pill is taken away by packageWorkAnswered(), which the end of every piece of work comes to: its answer, a
+// failure on the worker and a stop alike. leaveGallery() takes it away as soon as a fetch is given up.
+void App::startPackageWork(std::wstring note,std::wstring pill,PluginPackageWork::Work work) {
     const auto failed=[this]{
         log(L"Plugin package work broke off");
         say(settingsOpen()?tool:nullptr,brokenOff,MB_ICONWARNING);
         pluginFilesChanged();
     };
     notePackageWork(std::move(note));
-    if(packageWork.start(bar,pluginPackageReady,std::move(work),failed))return;
+    if(packageWork.start(bar,pluginPackageReady,std::move(work),failed)){
+        setActivity({std::move(pill),std::nullopt}); // How far it is cannot be told.
+        return;
+    }
+    setActivity({});
     notePackageWork({});
     packageChanging.clear();
     failed();
@@ -64,6 +75,8 @@ void App::startPackageWork(std::wstring note,PluginPackageWork::Work work) {
 // From the message of the work, which the regular tick sends again if it was lost or came too early.
 void App::packageWorkAnswered() {
     if(exiting||!packageWork.answered())return;
+    // The work is over, whatever keeps its answer waiting below. Before the answer, which may start the next piece.
+    setActivity({});
     // Another question of the settings is open: that one first.
     if(settingsOpen()&&!IsWindowEnabled(tool))return;
     // Nor while words are composed in a box of the page: taking the lines about a fetch out would move it. Once the
@@ -78,7 +91,7 @@ void App::packageWorkAnswered() {
     if(answer){
         if(wanted)answer();
         // Given up while it was answering: what it holds is removed away from this thread.
-        else startPackageWork(L"パッケージを片付けています…",[dropped=std::move(answer)](std::stop_token) mutable {
+        else startPackageWork(L"パッケージを片付けています…",{},[dropped=std::move(answer)](std::stop_token) mutable {
             dropped=nullptr;
             return PluginPackageWork::Answer{};
         });
@@ -91,10 +104,10 @@ void App::packageWorkAnswered() {
     refreshPluginPage();
 }
 // Something that is asked of a server, one at a time. what: the plugin, or the page, whose row says so.
-void App::startPluginFetch(const std::wstring& what,std::wstring note,PluginPackageWork::Work work) {
+void App::startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work) {
     if(!galleryOffered()||packageWorkBusy()||!gallery.fetch.startGet())return;
     gallery.fetching=what;
-    startPackageWork(std::move(note),std::move(work));
+    startPackageWork(std::move(note),std::move(pill),std::move(work));
     if(!packageWork.busy()){ // It could not be started.
         gallery.fetch.getDone();
         startGalleryList();
@@ -107,7 +120,7 @@ void App::getListedPlugin(const std::wstring& id,const std::wstring& version) {
     std::wstring from; // owner/repo of the unsigned list.
     if(gallery.list&&gallery.list->index)
         for(const auto& plugin:gallery.list->index->plugins)if(plugin.id==id)from=plugin.repository;
-    startPluginFetch(id,L"プラグインを取得しています…",[this,id,version,from,profile,folder](std::stop_token stop)
+    startPluginFetch(id,L"プラグインを取得しています…",fetchingPill,[this,id,version,from,profile,folder](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryPackage(profile,id,version,folder,stop);
         if(!got.package)return [this,id,failure=got.failure,error=got.error]{
@@ -139,8 +152,8 @@ void App::checkGitHubRelease() {
         return;
     }
     const auto before=std::exchange(gallery.release,std::nullopt);
-    startPluginFetch(directFetch,L"リリースを確認しています…",[this,target=*target,profile=dataPath()](std::stop_token stop)
-        ->PluginPackageWork::Answer{
+    startPluginFetch(directFetch,L"リリースを確認しています…",checkingPill,
+        [this,target=*target,profile=dataPath()](std::stop_token stop)->PluginPackageWork::Answer{
         auto found=pluginGalleryRelease(profile,target,stop);
         // The page is made again with it by packageWorkAnswered().
         return [this,found=std::move(found)]() mutable {gallery.release=std::move(found);};
@@ -150,7 +163,7 @@ void App::checkGitHubRelease() {
 void App::getGitHubAsset(size_t at) {
     if(!gallery.release||!gallery.release->release||at>=gallery.release->release->packages.size())return;
     const auto& release=*gallery.release->release;
-    startPluginFetch(directFetch,L"パッケージを取得しています…",[this,asset=release.packages[at],
+    startPluginFetch(directFetch,L"パッケージを取得しています…",fetchingPill,[this,asset=release.packages[at],
         from=release.name()+L" "+release.tag,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
         ->PluginPackageWork::Answer{
         auto got=pluginGalleryDirect(profile,asset,folder,stop);
@@ -201,7 +214,8 @@ void App::addPluginPackage() {
     if(safe||exercise||!reviewAssets.empty()||folder.empty()||packageWorkBusy())return;
     const auto path=selectFile(tool,L"Luardex プラグイン (*.luardex-plugin)\0*.luardex-plugin\0");
     if(path.empty()||exiting)return;
-    startPackageWork(L"パッケージを確認しています…",[this,path,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
+    startPackageWork(L"パッケージを確認しています…",checkingPill,
+        [this,path,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
         std::wstring error;
         // Beside the plugin folder, so that putting it in place is a rename.
         auto opened=openPluginPackage(path,folder,profile/L"plugin-staging",error,luardexPluginHost(),stop);
@@ -215,7 +229,7 @@ void App::addPluginPackage() {
 void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view before) {
     const auto id=package->manifest.id;
     const auto drop=[&]{
-        if(!exiting)startPackageWork(L"パッケージを片付けています…",
+        if(!exiting)startPackageWork(L"パッケージを片付けています…",{},
             [package=std::move(package)](std::stop_token) mutable {package.reset();return PluginPackageWork::Answer{};});
     };
     if(!settingsOpen()){ // Closed meanwhile: there is nobody to ask.
@@ -241,7 +255,7 @@ void App::askForPackage(std::shared_ptr<PluginPackage> package,std::wstring_view
     notePackageWork(note);
     pluginPageStale=true; // Its row says what is going on.
     refreshPluginPage();
-    startPackageWork(note,[this,id,profile=dataPath(),package=std::move(package)](std::stop_token stop) mutable
+    startPackageWork(note,addingPill,[this,id,profile=dataPath(),package=std::move(package)](std::stop_token stop) mutable
         ->PluginPackageWork::Answer{
         std::wstring error;
         const bool added=installPluginPackage(*package,profile,error,{},stop);
@@ -277,7 +291,7 @@ void App::removePlugin(const std::wstring& id) {
     notePackageWork(note);
     pluginPageStale=true; // Its row says what is going on.
     refreshPluginPage(); // Before the work starts, as when one is added.
-    startPackageWork(note,[this,id,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
+    startPackageWork(note,removingPill,[this,id,folder,profile](std::stop_token stop)->PluginPackageWork::Answer{
         std::wstring error;
         const bool removed=uninstallPlugin(folder,profile/L"plugin-staging",profile,id,error,stop);
         return [this,id,removed,error]{
