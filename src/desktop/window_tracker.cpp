@@ -94,6 +94,10 @@ CoverWindow coverWindow(HWND window, const RECT& bounds) {
     cover.minimized = IsIconic(window) != FALSE;
     return cover;
 }
+bool minimizedApp(HWND window) {
+    return IsWindowVisible(window) && IsIconic(window) && !GetWindow(window, GW_OWNER) &&
+        !(GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW);
+}
 bool holdsDesktopIcons(HWND window, std::wstring_view className) {
     return (className == L"Progman" || className == L"WorkerW") &&
         FindWindowExW(window, nullptr, L"SHELLDLL_DefView", nullptr);

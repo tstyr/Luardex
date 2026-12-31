@@ -37,6 +37,8 @@ private:
 };
 // What windowHides() looks at. bounds: what is drawn of the window, without its shadow.
 CoverWindow coverWindow(HWND window, const RECT& bounds);
+// Whether a minimized window belongs in the Dock, as far as its styles tell.
+bool minimizedApp(HWND window);
 // Whether this window holds the icons of the desktop.
 bool holdsDesktopIcons(HWND window, std::wstring_view className);
 bool knownGame(HWND foreground, const std::wstring& include, const std::wstring& exclude);
