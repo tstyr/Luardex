@@ -19,18 +19,52 @@ void prepareShellIcons() {
     SHFILEINFOW details{};
     SHGetFileInfoW(L"file",FILE_ATTRIBUTE_NORMAL,&details,sizeof(details),SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX);
 }
+// Non-owning icon from a running window belonging to target. Never pass the result to DestroyIcon.
+HICON liveWindowIcon(HWND hwnd,const std::wstring& target) {
+    if(!hwnd||!IsWindow(hwnd)||!equal(processPath(hwnd),target))return nullptr;
+    DWORD_PTR result{};
+    if(SendMessageTimeoutW(hwnd,WM_GETICON,ICON_BIG,0,SMTO_ABORTIFHUNG|SMTO_NORMAL,100,&result)&&result)
+        return reinterpret_cast<HICON>(result);
+    result=0;
+    if(SendMessageTimeoutW(hwnd,WM_GETICON,ICON_SMALL2,0,SMTO_ABORTIFHUNG|SMTO_NORMAL,100,&result)&&result)
+        return reinterpret_cast<HICON>(result);
+    if(const auto cls=GetClassLongPtrW(hwnd,GCLP_HICON))return reinterpret_cast<HICON>(cls);
+    if(const auto clsSmall=GetClassLongPtrW(hwnd,GCLP_HICONSM))return reinterpret_cast<HICON>(clsSmall);
+    return nullptr;
+}
 // The image loader of one thread.
 struct ShellImageLoader {
+    Index& index;
     ComApartment apartment; // First, so that it ends after what the loader holds.
     DockImages images;
     std::shared_ptr<const DockImages::Image> operator()(const std::wstring& target,std::stop_token stop) {
-        auto image=std::make_shared<DockImages::Image>(images.load(target));
+        bool fresh{};
+        HWND fallbackWindow{};
+        {
+            std::lock_guard lock(index.mutex);
+            fresh=std::erase_if(index.fresh,[&](const std::wstring& entry){return equal(entry,target);})!=0;
+            if(const auto found=std::find_if(index.fallbackWindows.begin(),index.fallbackWindows.end(),
+                [&](const auto& entry){return equal(entry.first,target);});found!=index.fallbackWindows.end())
+                fallbackWindow=found->second;
+        }
+        auto image=std::make_shared<DockImages::Image>(fresh?images.loadFresh(target):images.load(target));
         // A failure would be kept as a blank, and the same load can succeed the second time.
         if(stop.stop_requested())return image;
-        if(!image->pixels)*image=images.load(target);
+        if(!image->pixels)*image=fresh?images.loadFresh(target):images.load(target);
         if(!image->pixels&&!stop.stop_requested()){
             IconCache fallback(1);
             if(auto handle=fallback.get(target,targetIcon))*image=images.decode(handle);
+        }
+        if(!image->pixels&&fallbackWindow&&!stop.stop_requested()){
+            if(auto handle=liveWindowIcon(fallbackWindow,target)){
+                *image=images.decode(handle);
+                if(image->pixels&&!stop.stop_requested()){
+                    std::lock_guard lock(index.mutex);
+                    if(std::none_of(index.fallbackUsed.begin(),index.fallbackUsed.end(),
+                        [&](const std::wstring& entry){return equal(entry,target);}))
+                        index.fallbackUsed.push_back(target);
+                }
+            }
         }
         return image;
     }
@@ -73,7 +107,7 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
     const ComApartment apartment;
     serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,prepareShellIcons,
         [&](std::stop_token token){if(SUCCEEDED(apartment.result))listCatalog(index,owner,token);},
-        []{return ShellImageLoader{};},
+        [&index]{return ShellImageLoader{index};},
         [](const wchar_t* message){log(message);});
 }
 }

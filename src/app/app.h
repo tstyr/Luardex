@@ -1029,6 +1029,15 @@ private:
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     IconCache icons;
     DockPictures<DockImages::Image> dockImages;
+    struct DockIconWatch {
+        std::wstring exe;
+        ULONGLONG writeTime{}, fileSize{};
+        bool known{}, exists{};
+        bool pendingReload{}, pendingFresh{};
+        ULONGLONG retryAt{};
+        int attempts{};
+    };
+    std::vector<DockIconWatch> dockIconWatches;
     RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
@@ -1970,6 +1979,11 @@ private:
     int dockDragLimit() const;
     bool dockPinned(const std::wstring& exe) const;
     int dockPinnedCount() const;
+    void syncDockWatches();
+    void requestDockIconReload(const std::wstring& exe,bool fresh);
+    void noteDockIconArrivals(const std::vector<std::wstring>& arrived,const std::vector<std::wstring>& fallbacks);
+    void retryDockIcons();
+    void checkDockIconFiles();
     void refreshDockVisibility();
     int dockHiddenOffset() const;
     void startDockMove(double to);
