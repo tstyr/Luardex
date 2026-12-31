@@ -172,7 +172,7 @@ void App::trimViewArtwork() {
         return std::any_of(layout.parts.begin(),layout.parts.end(),
             [](const ViewPlacement& part){return part.node->type==ViewType::image;});
     };
-    for(const auto* pane:{&pluginPane,&debugViewPane})if(pane->window&&shows(pane->layout))return;
+    for(const auto* pane:{&pluginPane,&debugUi.viewPane})if(pane->window&&shows(pane->layout))return;
     for(const auto& widget:deskWidgets)
         if(widget->window&&IsWindowVisible(widget->window)&&shows(widget->layout))return;
     viewArt.clear();
@@ -180,7 +180,7 @@ void App::trimViewArtwork() {
 
 void App::viewArtworkChanged() {
     viewArt.clear();
-    for(const auto* pane:{&pluginPane,&debugViewPane})
+    for(const auto* pane:{&pluginPane,&debugUi.viewPane})
         for(size_t i=0;pane->window&&i<pane->controls.size();++i)
             if(pane->controls[i]&&pane->layout.parts[i].node->type==ViewType::image)
                 InvalidateRect(pane->controls[i],nullptr,FALSE);

@@ -201,7 +201,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         const auto& c=app.palette();
         const auto parent=GetParent(hwnd);
-        const bool onCard=settings||(parent&&parent==app.debugComponents); // The samples show the slider of the settings.
+        const bool onCard=settings||(parent&&parent==app.debugUi.components); // The samples show the slider of the settings.
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,area,onCard?c.card:
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);

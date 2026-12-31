@@ -515,12 +515,12 @@ int App::run() {
                 continue;
             }
         }
-        if(debugViews&&(msg.hwnd==debugViews||IsChild(debugViews,msg.hwnd))){
-            if(viewPaneKey(debugViewPane,msg))continue;
+        if(debugUi.views&&(msg.hwnd==debugUi.views||IsChild(debugUi.views,msg.hwnd))){
+            if(viewPaneKey(debugUi.viewPane,msg))continue;
             const auto previousFocus=GetFocus();
-            if(IsDialogMessageW(debugViews,&msg)){
+            if(IsDialogMessageW(debugUi.views,&msg)){
                 const auto focused=GetFocus();
-                if(focused!=previousFocus)revealViewControl(debugViewPane,focused);
+                if(focused!=previousFocus)revealViewControl(debugUi.viewPane,focused);
                 continue;
             }
         }

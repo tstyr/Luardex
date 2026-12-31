@@ -72,7 +72,7 @@
 #include "graphics/control_input.h"
 #include "app/debug/konami.h"
 #include "app/debug/frame_probe.h"
-#include "app/debug/debug_cell.h"
+#include "app/debug/debug_state.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -1793,11 +1793,8 @@ private:
     void toggleDebugMenu();
     void openDebugPage();
     void drawDebugButton(const ButtonPaint& paint);
+    DebugUi debugUi; // What its windows keep.
     // The animation window of the debug menu (app/debug/animation_window.cpp).
-    HWND debugAnimation{};
-    int debugReplayKind{-1},debugReplayStep{},debugLastReplay{-1};
-    bool debugLoop{};
-    std::wstring debugReplayNote;
     void showDebugAnimation();
     void closeDebugWindows();
     static LRESULT CALLBACK debugAnimationProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
@@ -1809,10 +1806,6 @@ private:
     void stepDebugReplay();
     void stopDebugReplay();
     // The component window of the debug menu (app/debug/components_window.cpp).
-    HWND debugComponents{};
-    int debugCategory{},debugComponentsScroll{};
-    bool debugContrast{};
-    std::vector<DebugCell> debugCells;
     void showDebugComponents();
     void buildDebugComponents();
     void layoutDebugComponents();
@@ -1883,19 +1876,10 @@ private:
     static LRESULT CALLBACK viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     LRESULT viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     // The plugin part window of the debug menu (app/debug/plugin_view_window.cpp).
-    HWND debugViews{};
-    PluginViewPane debugViewPane;
-    bool debugViewContrast{};
-    double debugViewLevel{40},debugViewSeconds{15};
-    bool debugViewOn{true};
-    std::wstring debugViewChosen{L"notes"},debugViewNote,debugViewTyped;
     void showDebugViews();
     void rebuildDebugViews();
     static LRESULT CALLBACK debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     // The appearance editor of the debug menu (app/debug/appearance_window.cpp).
-    HWND debugAppearance{};
-    bool debugEditLight{};
-    bool debugFontsPending{};
     void showDebugAppearance();
     void layoutDebugAppearance();
     void syncDebugAppearance();
