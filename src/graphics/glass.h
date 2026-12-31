@@ -7,6 +7,8 @@ namespace dx::ui {
 
 // This ink is removed by the native content window. It is never a material color.
 inline constexpr COLORREF clearInk = RGB(17, 29, 25);
+// The largest picture kept for one surface, in pixels: a 3840x2160 window and the shadow around it, about 40 MB.
+inline constexpr unsigned long long surfacePixelLimit = 10'000'000;
 inline constexpr wchar_t immediateSurfaceClick[] = L"DesktopExtension.ImmediateSurfaceClick";
 inline constexpr wchar_t surfaceHoverControl[] = L"DesktopExtension.SurfaceHoverControl";
 inline constexpr UINT WM_SURFACE_HOVER = WM_APP + 31;

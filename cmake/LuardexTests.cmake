@@ -131,6 +131,16 @@ target_link_libraries(SurfacePlateScenario PRIVATE user32 shell32 gdi32)
 add_test(NAME surface-plates COMMAND SurfacePlateScenario)
 set_tests_properties(surface-plates PROPERTIES TIMEOUT 30)
 
+add_executable(CrossfadeScenario tests/CrossfadeScenario.cpp src/graphics/crossfade.cpp src/graphics/glass.cpp)
+target_include_directories(CrossfadeScenario PRIVATE src)
+target_compile_features(CrossfadeScenario PRIVATE cxx_std_20)
+target_compile_definitions(CrossfadeScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_options(CrossfadeScenario PRIVATE /W4 /utf-8 /EHsc)
+set_property(TARGET CrossfadeScenario PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+target_link_libraries(CrossfadeScenario PRIVATE user32 shell32 gdi32 psapi)
+add_test(NAME crossfade COMMAND CrossfadeScenario)
+set_tests_properties(crossfade PROPERTIES TIMEOUT 30)
+
 add_executable(CapsuleMotionScenario tests/CapsuleMotionScenario.cpp src/graphics/capsule_motion.cpp src/graphics/capsule_trace.cpp)
 target_compile_features(CapsuleMotionScenario PRIVATE cxx_std_20)
 target_compile_options(CapsuleMotionScenario PRIVATE /W4 /EHsc)
@@ -723,7 +733,7 @@ set_tests_properties(plugin-data PROPERTIES TIMEOUT 120)
 # The small tests that include few headers stay out, and so do the sample plugins: they are built the way
 # a plugin author builds them.
 luardex_use_precompiled(SettingChoicesScenario DockSpaceScenario SearchLogicScenario WeatherScenario WindowEventsScenario VideoDeviceScenario WindowScenario
-  SurfacePlateScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
+  SurfacePlateScenario CrossfadeScenario TypographyScenario MotionScenario IconImageScenario LauncherPagesScenario NoticeViewScenario RecoveryJournalScenario
   GuardScenario DataScenario ConfigScenario WallpaperScenario TrayAppScenario ControlInputScenario TaskbarPeekScenario
   PluginScenario PluginOnDemandScenario PluginViewScenario PluginMetricsScenario PluginPackageScenario PluginTextScenario PluginRegistryScenario PluginSamplesScenario
   PluginGalleryScenario

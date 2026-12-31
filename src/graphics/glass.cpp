@@ -424,7 +424,7 @@ void GlassSurface::releaseBitmap() {
     width_ = height_ = stride_ = capacityHeight_ = 0;
 }
 bool GlassSurface::allocate(int width, int height) {
-    if (width <= 0 || height <= 0 || static_cast<unsigned long long>(width) * height > 8'000'000) return false;
+    if (width <= 0 || height <= 0 || static_cast<unsigned long long>(width) * height > surfacePixelLimit) return false;
     if (pixels_ && width <= stride_ && height <= capacityHeight_) {
         width_ = width;
         height_ = height;
@@ -433,7 +433,7 @@ bool GlassSurface::allocate(int width, int height) {
     const int reserveWidth=std::max(stride_,(width+63)/64*64);
     const int reserveHeight=std::max(capacityHeight_,(height+63)/64*64);
     releaseBitmap();
-    const bool reserve=static_cast<unsigned long long>(reserveWidth)*reserveHeight<=8'000'000;
+    const bool reserve=static_cast<unsigned long long>(reserveWidth)*reserveHeight<=surfacePixelLimit;
     stride_=reserve?reserveWidth:width;
     capacityHeight_=reserve?reserveHeight:height;
     dc_ = CreateCompatibleDC(nullptr);
@@ -644,7 +644,8 @@ bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& ma
     const bool overlayChanged = overlay_ ? under_.empty() : !under_.empty();
     RECT partial{};
     if (repaint) {
-        if (!allocate(w, h)) return false;
+        // The picture of the earlier size must not stay behind a window that has another one now.
+        if (!allocate(w, h)) { hide(); return false; }
         under_.clear();
         rasterize({contentW, contentH, radius}, fringe, material);
         material_ = material; radius_ = radius; fringe_ = fringe;
