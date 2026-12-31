@@ -57,10 +57,11 @@ void inUse() {
 
 void trials() {
     dx::VideoTrial trial;
-    check(!trial.refused(),"nothing was tried");
+    check(!trial.refused()&&!trial.open(),"nothing was tried");
     trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
+    check(trial.open(),"it is tried");
     check(trial.refused()==L"C:\\a.mp4","the one before comes back");
-    check(!trial.refused(),"once");
+    check(!trial.open()&&!trial.refused(),"once");
     trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
     trial.end();
     check(!trial.refused(),"one that has played is kept when it stops later");

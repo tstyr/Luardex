@@ -64,6 +64,7 @@ public:
         open_=true;
     }
     void end() {open_=false;before_.clear();}
+    bool open() const {return open_;}
     // It could not be played: what to go back to, empty for none. Nothing when it was not on trial.
     std::optional<std::wstring> refused() {
         if(!open_)return std::nullopt;

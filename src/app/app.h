@@ -2011,10 +2011,12 @@ private:
     WallpaperPane wallPane;
     WallpaperTab wallTab{};
     std::wstring wallpaperNow;  // The still picture Windows shows, as it told last.
+    bool wallpaperTold{};       // Windows has told it, so that an empty one is a plain colour.
     std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
     VideoTrial videoTrial;      // The video chosen last, until it plays.
     std::wstring wallpaperNote; // Why the last command came to nothing.
     const std::wstring& wallpaperShown() const;
+    bool wallpaperUsed(const std::wstring& path) const;
     const std::vector<std::wstring>& wallpaperList() const;
     void watchWallpaper();
     void wallpaperChanged(std::wstring path);
