@@ -69,6 +69,21 @@ void checkKinds() {
     DestroyWindow(tip); DestroyWindow(hidden);
 }
 
+// The Dock lists a minimized window by the same rule as one that is on screen.
+void checkMinimized() {
+    const HWND owner = make(L"owner", WS_OVERLAPPEDWINDOW);
+    const HWND app = make(L"app", WS_OVERLAPPEDWINDOW | WS_VISIBLE, WS_EX_APPWINDOW, owner);
+    const HWND dialog = make(L"dialog", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, owner);
+    const HWND tool = make(L"tool", WS_OVERLAPPEDWINDOW | WS_VISIBLE, WS_EX_TOOLWINDOW);
+    const HWND plain = make(L"plain", WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+    require(!dx::minimizedApp(plain) && !dx::minimizedApp(app), "a window on screen was taken for a minimized one");
+    for (const HWND window : {app, dialog, tool, plain}) ShowWindow(window, SW_SHOWMINNOACTIVE);
+    require(dx::minimizedApp(plain), "a minimized window was left out");
+    require(dx::minimizedApp(app), "a minimized window that asks for a place in the taskbar was left out");
+    require(!dx::minimizedApp(dialog) && !dx::minimizedApp(tool), "a minimized window that is never listed was taken");
+    for (const HWND window : {app, dialog, tool, plain, owner}) DestroyWindow(window);
+}
+
 void checkListed() {
     const auto name = L"Local\\Luardex.WindowEvents." + std::to_wstring(GetCurrentProcessId());
     const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, name.c_str());
@@ -279,6 +294,7 @@ int wmain(int argc, wchar_t** argv) {
     checkWidgetRounding();
     checkRead();
     checkKinds();
+    checkMinimized();
     checkListed();
     std::puts("window event checks passed");
     return 0;
