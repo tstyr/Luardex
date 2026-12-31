@@ -41,8 +41,11 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int) {
     }
     if(args.size()==1&&args[0]==L"--restore-windows"){
         auto existing=FindWindowW(barClass,nullptr);
-        if(existing)PostMessageW(existing,restoreMessage,0,0);
-        return restoreTaskbar(true,10000)?0:3;
+        if(existing)PostMessageW(existing,restoreMessage,restoreRequest,0);
+        const auto restored=restoreTaskbarResult(true,10000);
+        if(existing&&restored.previousSpace)
+            PostMessageW(existing,restoreMessage,restoreSpaceHandoff,static_cast<LPARAM>(*restored.previousSpace));
+        return (restored.shown&&restored.space)?0:3;
     }
     if(args.size()==2&&args[0]==L"--open"){
         auto existing=FindWindowW(barClass,nullptr);

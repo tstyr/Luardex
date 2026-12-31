@@ -147,10 +147,58 @@ void checkProtocol() {
         {"type":"button","id":"go.now","label":"Go"}]})");
     require(all && all->size() == 4 && (*all)[0].color == RGB(0x10, 0xa0, 0xff) && (*all)[2].value == 2.5 &&
         (*all)[3].id == L"go.now", "the four item types");
+    // A button may have a glyph before its label and a colour. On any other item a glyph is passed over, as an
+    // unknown key is.
+    const auto marked = items(LR"({"items":[
+        {"type":"button","id":"open","label":"42%","glyph":"\uE99A","color":"#E05A5A","panel":"usage"},
+        {"type":"button","id":"plain","label":"Plain"},{"type":"text","text":"a","glyph":"A"},
+        {"type":"button","id":"low","label":"a","glyph":"\uE000"},{"type":"button","id":"high","label":"b","glyph":"\uF8FF"}]})");
+    require(marked && (*marked)[0].glyph == 0xE99A && (*marked)[0].color == RGB(0xE0, 0x5A, 0x5A) &&
+        (*marked)[0].panel == L"usage" && (*marked)[0].text == L"42%" && (*marked)[1].glyph == 0 && !(*marked)[1].color &&
+        (*marked)[2].glyph == 0 && (*marked)[3].glyph == 0xE000 && (*marked)[4].glyph == 0xF8FF,
+        "a button with a glyph and a colour");
+    // What the SDK writes for such a button is what the host reads.
+    {
+        luardex::Items written;
+        written.panelButton(L"open", L"42%", L"usage", L'\uE99A', L"#E05A5A").button(L"go", L"Go", L'\uE72C').button(L"old", L"Old");
+        JsonObject result;
+        result.SetNamedValue(L"items", written.list());
+        std::wstring error;
+        const auto read = parsePluginItems(result, error);
+        require(read && *read == std::vector<PluginItem>{(*marked)[0],
+            PluginItem{.type = PluginItemType::button, .text = L"Go", .id = L"go", .glyph = 0xE72C},
+            PluginItem{.type = PluginItemType::button, .text = L"Old", .id = L"old"}}, "the SDK writes a button with a glyph");
+        require(!written.list().GetObjectAt(2).HasKey(L"glyph") && !written.list().GetObjectAt(2).HasKey(L"color"),
+            "a button without a glyph is written as before");
+        for (const auto& wrong : std::vector<std::function<void(luardex::Items&)>>{
+                 [](luardex::Items& list) { list.button(L"a", L"b", L'A'); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", wchar_t{0xDFFF}); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", wchar_t{0xF900}); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", 0, L"red"); },
+                 [](luardex::Items& list) { list.button(L"a", L"b", L'\uE99A', L"#12345"); },
+                 [](luardex::Items& list) { list.panelButton(L"a", L"b", L"c", L'\uE99A', L"#GGGGGG"); },
+                 [](luardex::Items& list) { list.panelButton(L"a", L"b", L"c", wchar_t{0xDFFF}); }}) {
+            luardex::Items list;
+            bool refused = false;
+            try {
+                wrong(list);
+            } catch (const std::invalid_argument&) {
+                refused = true;
+            }
+            require(refused && list.list().Size() == 0, "the SDK refuses an invalid glyph or colour and adds nothing");
+        }
+    }
     for (const auto* json : {LR"({})", LR"({"items":{}})", LR"({"items":[1]})", LR"({"items":[{"type":"image"}]})",
              LR"({"items":[{"type":"text","text":""}]})", LR"({"items":[{"type":"text","text":"a","color":"red"}]})",
              LR"({"items":[{"type":"icon","glyph":"A"}]})", LR"({"items":[{"type":"number","value":"2"}]})",
              LR"({"items":[{"type":"button","id":"Bad Id","label":"x"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"A"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":""}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uE700\uE701"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uF900"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":57344}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","glyph":"\uE99A","color":"#12345"}]})",
+             LR"({"items":[{"type":"button","id":"a","label":"b","color":"#GGGGGG"}]})",
              LR"({"items":[{"type":"text","text":"a\nb"}]})",
              LR"({"items":[{},{},{},{},{},{},{},{},{}]})"})
         require(!items(json), "an invalid item list was accepted");
@@ -1031,17 +1079,17 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         return view ? view->children.at(0).text : std::wstring{};
     };
     manager.setEnabled({only});
-    const bool ran = settled([&] { return find(only).state == PluginState::running; });
-    if (!ran) { // It has failed now and then, and the reason is not known.
+    const bool ready = settled([&] { return find(only).state == PluginState::idle; });
+    if (!ready) { // It has failed now and then, and the reason is not known.
         const auto status = find(only);
         std::fprintf(stderr, "  %s: state %d, code %d, phase [%s], error [%s]\n", winrt::to_string(only).c_str(),
             static_cast<int>(status.state), static_cast<int>(status.code), winrt::to_string(status.phase).c_str(),
             winrt::to_string(status.error).c_str());
     }
-    require(ran, "a widget-only plugin runs");
+    require(ready, "a widget-only plugin waits for a widget");
     Sleep(300);
-    require(find(only).widgets.empty() && !logged(L"widget-render") && !logged(L"shown"),
-        "nothing is drawn before a widget is on screen");
+    require(find(only).state == PluginState::idle && !find(only).pid && find(only).widgets.empty() &&
+        !logged(L"widget-render") && !logged(L"shown"), "nothing runs or is drawn before a widget is on screen");
     require(!manager.widgetInput(only, L"counter", {L"add"}), "no input to a widget that is not shown");
 
     manager.setWidgets({{only, L"counter", {PluginValue{std::wstring(L"mine")}}}, {only, L"clock"},
@@ -1109,8 +1157,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     { // The view kept for a widget that left goes with its plugin. Nothing but the manager holds these.
         const auto back = [&] {
             manager.setEnabled({only});
-            require(settled([&] { return find(only).state == PluginState::running; }), "it runs again");
             manager.setWidgets({{only, L"counter"}});
+            require(settled([&] { return find(only).state == PluginState::running; }), "it runs again");
             require(settled([&] { return shown(only, L"counter") != nullptr; }), "its widget is drawn");
         };
         back();
@@ -1131,8 +1179,8 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         manager.setWidgets({});
         require(settled([&] { return last.expired(); }), "also when the widgets are taken off right after");
         manager.setEnabled({only});
-        require(settled([&] { return find(only).state == PluginState::running; }), "on again");
         manager.setWidgets({{only, L"counter"}});
+        require(settled([&] { return find(only).state == PluginState::running; }), "on again");
         require(settled([&] { return shown(only, L"counter") != nullptr; }), "drawn before a stop");
         const std::weak_ptr<const ViewNode> stopped = shown(only, L"counter");
         manager.setWidgets({});
@@ -1141,14 +1189,14 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
         require(settled([&] { return find(only).phase == pluginStoppedPhase && stopped.expired(); }),
             "stopping a plugin releases its hidden widget");
         manager.restart(only);
-        require(settled([&] { return find(only).state == PluginState::running; }), "running after a stop");
+        require(settled([&] { return find(only).state == PluginState::idle; }), "ready after a stop");
     }
 
     // However often it asks, a widget is drawn at most about once a second.
     const std::wstring busy = L"test.widgets.widgets-busy";
     manager.setEnabled({busy, only});
-    require(settled([&] { return find(busy).state == PluginState::running; }), "busy runs");
     manager.setWidgets({{busy, L"clock"}});
+    require(settled([&] { return find(busy).state == PluginState::running; }), "busy runs");
     require(settled([&] { return shown(busy, L"clock") != nullptr; }), "busy is drawn");
     const auto start = logged(L"widget-render clock");
     const auto since = GetTickCount64();
@@ -1580,7 +1628,8 @@ void checkSearch(const fs::path& testPlugin, const fs::path& root) {
     };
     manager.setEnabled({both, only, failing});
     require(settled([&] { return find(both).state == PluginState::running &&
-        find(only).state == PluginState::running && find(failing).state == PluginState::running; }), "they run");
+        find(only).state == PluginState::idle && find(failing).state == PluginState::running; }),
+        "those with a top bar item run, one that only searches waits");
     const auto first = manager.setSearch(L"abc");
     require(settled([&] { return title(both, first) == L"3" && title(only, first) == L"3"; }), "both answer");
     require(settled([&] { return find(failing).search && find(failing).search->results.empty(); }) &&
@@ -2703,6 +2752,27 @@ void checkState(const fs::path& program,const fs::path& root) {
     manager.setTheme({true,false,RGB(1,2,3)});
     manager.setEnabled({L"test.state.minimal"});
     require(eventually([&]{return refused(L"test.state.minimal");}),"a plugin without a recorded approval is not started");
+    {
+        PluginStatus unapprovedStatus;
+        for(const auto& each:manager.status())if(each.id==L"test.state.minimal")unapprovedStatus=each;
+        const auto msg=widgetStopMessage(false,unapprovedStatus.code,unapprovedStatus.hold,false,false,
+            unapprovedStatus.error);
+        const auto across=[](std::wstring_view text,int japanese,int other){
+            int width=0;
+            for(const wchar_t c:text)width+=c>=0x2000?japanese:other;
+            return width;
+        };
+        for(const auto& [w,h]:{std::pair{120,80},std::pair{240,80}}){
+            const int width=widgetPartsRoom(w,h).width;
+            const int height=std::max(0,widgetPartsRoom(w,h).height-24);
+            const auto notice=widgetNotice(L"Minimal",msg,width,height,
+                [&](std::wstring_view text){return across(text,12,7);},
+                [&](std::wstring_view text){return 21*((across(text,14,8)+width-1)/std::max(1,width));});
+            require(notice.title.find(L"再承認が必要")!=std::wstring::npos&&
+                notice.body.find(L"オフ")!=std::wstring::npos&&notice.body.find(L"オン")!=std::wstring::npos,
+                "unapproved plugin re-approval notice fits on low heights");
+        }
+    }
     manager.setEnabled({});
     require(approve(*minimal.manifest),"minimal approved");
     manager.setEnabled({L"test.state.opted",L"test.state.minimal"});
@@ -2738,7 +2808,7 @@ void checkState(const fs::path& program,const fs::path& root) {
 
     // Why one was not started is told apart where the code is the same or says too little.
     std::vector<std::wstring> absent;
-    for(size_t i=0;i<=pluginMaxRunning;++i)absent.push_back(L"test.state.absent"+std::to_wstring(i));
+    for(size_t i=0;i<=pluginMaxStandby;++i)absent.push_back(L"test.state.absent"+std::to_wstring(i));
     manager.setEnabled(absent);
     require(eventually([&]{
         const auto all=manager.status();
@@ -2814,6 +2884,129 @@ void checkSearchCallbacks() {
     }
 }
 
+void checkCrossVersionCompat(const fs::path& testPlugin, const fs::path& frozenFolder, const fs::path& folder) {
+    const auto alpha8Host = PluginHostInfo{L"0.1.0.8", {L"topbar", L"theme", L"settings", L"panel", L"native-ui",
+        L"widget", L"search", L"media-events", L"window-events", L"quick-actions", L"power-events", L"display-events",
+        L"network-events", L"app-events"}};
+    const auto currentHost = luardexPluginHost();
+
+    // Direction 1: current SDK plugin adapting to pre-negotiation, alpha.8, and pre-#466 hosts over wire.
+    const auto runSdkAgainstHost = [&](const std::string& lines, bool expectGrid, bool expectRowHeight,
+                                       const std::wstring& expectText, const char* what) {
+        bool hasGrid = false, hasRowHeight = false, hasSliderValue = false, hasStyle = false;
+        luardex::Plugin plugin;
+        plugin.connected = [&](const luardex::Host& host) {
+            hasGrid = host.has(L"view-grid");
+            hasRowHeight = host.has(L"view-row-height");
+            hasSliderValue = host.has(L"view-slider-value");
+            hasStyle = host.has(L"widget-style");
+        };
+        plugin.widget = [&](std::wstring_view, const JsonObject&) {
+            luardex::View view;
+            const auto room = luardex::widgetSize().value_or(luardex::Size{212, 92});
+            const auto style = luardex::widgetStyle();
+            view.text(std::to_wstring(room.width) + L"x" + std::to_wstring(room.height) +
+                (style.empty() ? L"" : L":" + style));
+            view.slider(L"s", L"L", 1, 0, 10, 1, false, !hasSliderValue);
+            if (hasGrid) view.grid(2, {{L"1"}, {L"2"}}, hasRowHeight ? 36 : 0);
+            return view;
+        };
+        std::stringstream input(lines), output;
+        const auto tied = std::cin.tie();
+        auto* originalInput = std::cin.rdbuf(input.rdbuf());
+        auto* originalOutput = std::cout.rdbuf(output.rdbuf());
+        const int exit = luardex::run(plugin);
+        std::cin.rdbuf(originalInput);
+        std::cout.rdbuf(originalOutput);
+        std::cin.tie(tied);
+        require(exit == 0, std::string("compat wire run: ") + what);
+        std::vector<std::string> answers;
+        for (std::string line; std::getline(output, line);) answers.push_back(line);
+        require(answers.size() == 2, std::string("compat wire reply count: ") + what);
+        const auto rendered = parsePluginMessage(answers[1]);
+        require(rendered && rendered->kind == PluginMessage::Kind::response, std::string("compat wire reply: ") + what);
+        std::wstring error;
+        const auto view = parsePluginView(rendered->body, error);
+        require(view.has_value(), std::string("compat wire view: ") + what + ": " + winrt::to_string(error));
+        require(view->children[0].text == expectText, std::string("compat wire text: ") + what);
+        require(view->children[1].type == ViewType::slider && view->children[1].valueShown,
+            std::string("compat wire slider showValue: ") + what);
+        require((view->children.size() == 3) == expectGrid, std::string("compat wire grid presence: ") + what);
+        if (expectGrid)
+            require(view->children[2].type == ViewType::grid &&
+                (view->children[2].value > 0) == expectRowHeight, std::string("compat wire rowHeight: ") + what);
+    };
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat"}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board"}})" "\n",
+        false, false, L"212x92", "pre-negotiation host");
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat","hostVersion":"0.1.0.8","features":["topbar","theme","settings","panel","native-ui","widget","search","media-events","window-events","quick-actions","power-events","display-events","network-events","app-events"]}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board"}})" "\n",
+        false, false, L"212x92", "alpha.8 host");
+    runSdkAgainstHost(
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"apiVersion":0,"id":"test.compat","hostVersion":"0.1.0.8","features":["topbar","theme","settings","panel","native-ui","widget","search","media-events","window-events","quick-actions","power-events","display-events","network-events","app-events","view-image","view-field","view-grid","view-chart","widget-size","events-weather","data-folder"]}})" "\n"
+        R"({"jsonrpc":"2.0","id":2,"method":"render","params":{"target":"widget","widget":"board","size":{"width":452,"height":452}}})" "\n",
+        true, false, L"452x452", "pre-#466 host");
+
+    const auto makePlugin = [&](const fs::path& program, const std::string& name, const std::string& mode,
+                                const std::string& id, const std::string& extra,
+                                const std::string& contributes = "[\"topbar\",\"panel\",\"widget\"]") {
+        const auto target = folder / name;
+        fs::create_directories(target);
+        fs::copy_file(program, target / "plugin.exe", fs::copy_options::overwrite_existing);
+        if (!mode.empty()) write(target / "mode.txt", mode);
+        auto text = manifest(id, "plugin.exe", extra);
+        text.replace(text.find("[\"topbar\"]"), 10, contributes);
+        write(target / "plugin.json", text);
+        const auto loaded = loadPluginManifest(target);
+        require(loaded.manifest.has_value(), "compat manifest: " + name);
+        return *loaded.manifest;
+    };
+
+    // Direction 1: subprocess PluginProcess with sizes & styles under alpha.8 (no widget-size / widget-style).
+    const auto styled = makePlugin(testPlugin, "styled-parts", "parts", "test.compat.parts",
+        R"(,"widgets":[{"id":"board","name":"Board",)"
+        R"("sizes":[{"name":"Small","width":160,"height":80},{"name":"Large","width":480,"height":480}],)"
+        R"("styles":[{"id":"plain","name":"Plain"},{"id":"bold","name":"Bold"}]}])");
+    {
+        PluginProcess process(styled, quick(), {}, alpha8Host);
+        require(process.start(), "compat styled start");
+        const auto view = process.renderWidget(L"board", {}, widgetPartsRoom(480, 480), L"bold");
+        require(view && view->children.at(1).text == L"no size", "compat styled room/style negotiation");
+    }
+
+    // Direction 2: legacy manifests without "widgets" checked without spawning extra processes.
+    {
+        std::string topbarAndWidget = manifest("test.compat.frozenw", "plugin.exe");
+        topbarAndWidget.replace(topbarAndWidget.find("[\"topbar\"]"), 10, "[\"topbar\",\"widget\"]");
+        const auto both = parsePluginManifest(topbarAndWidget, frozenFolder);
+        require(both.manifest && pluginRunnable(*both.manifest, currentHost),
+            "sdk-v0 legacy topbar+widget manifest still runnable");
+        std::string widgetOnly = manifest("test.compat.frozeno", "plugin.exe");
+        widgetOnly.replace(widgetOnly.find("[\"topbar\"]"), 10, "[\"widget\"]");
+        const auto only = parsePluginManifest(widgetOnly, frozenFolder);
+        require(only.manifest && !pluginRunnable(*only.manifest, currentHost),
+            "sdk-v0 legacy widget-only manifest without widgets array is not runnable");
+    }
+
+    // Direction 2: legacy minimal widget plugin (no sizes, styles, requires, minHostVersion) on current host.
+    const auto legacyManifest = makePlugin(testPlugin, "legacy-counter", "widgets", "test.compat.legacy",
+        R"(,"widgets":[{"id":"counter","name":"Counter"}])", "[\"widget\"]");
+    {
+        PluginProcess process(legacyManifest, quick(), {}, currentHost);
+        require(process.start() && process.sendWidgetState(L"counter", true), "legacy widget start");
+        for (const auto& [w, h] : {std::pair{120, 48}, std::pair{240, 120}, std::pair{280, 240}, std::pair{480, 480}}) {
+            const auto view = process.renderWidget(L"counter", {}, widgetPartsRoom(w, h), L"simple");
+            require(view && view->children.size() >= 4 && view->children[3].type == ViewType::slider &&
+                view->children[3].valueShown, "legacy widget render on current host");
+        }
+        require(process.sendWidgetInput(L"counter", {L"add"}), "legacy widget input");
+        const auto updated = process.renderWidget(L"counter", {}, widgetPartsRoom(240, 120));
+        require(updated && updated->children.at(1).text == L"1", "legacy widget count updated");
+    }
+}
+
 void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const fs::path& hello,
     const fs::path& appResource, const fs::path& fixtures, const fs::path& folder) {
     checkSearchCallbacks();
@@ -2885,13 +3078,15 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
             "a plugin whose requirements are not met is not started");
     }
     {
-        PluginProcess process(make(frozen, "frozen", "", ""), quick());
+        PluginProcess process(make(frozen, "frozen", "", ""), quick(), {}, luardexPluginHost(), folder / "frozen-data");
         require(process.start() && process.sdkVersion().empty(), "a plugin built with the old SDK starts");
         auto items = process.render(L"topbar");
         require(items && (*items)[0].text == L"Frozen" && process.sendAction(L"greet"), "old SDK render and action");
         require(eventually([&] { return process.takeInvalidated(); }), "old SDK invalidate");
         items = process.render(L"topbar");
         require(items && (*items)[0].text == L"Changed" && process.error().empty(), "old SDK render after action");
+        require(!process.renderWidget(L"counter") && process.running() && process.error().empty(),
+            "old SDK ignores undeclared renderWidget");
     }
     {
         PluginProcess process(make(hello, "current", "", ""), quick());
@@ -2902,7 +3097,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 L"media-events", L"window-events", L"quick-actions",
                 L"power-events", L"display-events", L"network-events", L"app-events",
                 L"view-image", L"view-field", L"view-grid", L"view-chart", L"widget-size", L"events-weather",
-                L"data-folder", L"view-slider-value", L"view-row-height", L"widget-style"},
+                L"data-folder", L"view-slider-value", L"view-row-height", L"widget-style", L"topbar-button-glyph"},
             "what this app offers");
         // A plugin can refuse to run where a part is missing, instead of having its view refused there.
         const auto needs = make(hello, "needs-field", "", ",\"requires\":[\"view-field\",\"widget-size\"]");
@@ -2952,6 +3147,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
                 !status[1].pid && status[1].error.find(L"9.0.0") != std::wstring::npos;
         }), "the manager runs what it can and explains what it cannot");
     }
+    checkCrossVersionCompat(testPlugin, folder / "frozen", folder / "cross-compat");
 }
 
 int wmain(int argc, wchar_t** argv) {

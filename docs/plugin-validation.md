@@ -536,3 +536,190 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 - 覆った窓の記録（`b63c215`）: 全画面の後ろで覆った窓のプログラム名が、窓ごとに 1 回だけ残った。窓の題名とパスは残らなかった。
 
 未確認（実機検証待ち、HW-F05、HW-G06、HW-W02、HW-W04、HW-W09。ギャラリー、状態の行、作者向けの道具の手順は、PR #481 で指示書に加える）: Windows 11、Windows の倍率 125% 以上、コントラスト テーマ、ナレーター、実際の公開先からの取得、変換候補の一覧が出ている間、予報がある状態から見つからない状態に変えた後の天気のウィジェットとトップバー。
+
+## Batch 3G（#241・#251・#271・#445）の Windows Server 2025 検証
+
+2026-12-31、[Issue #241](https://github.com/tstyr/Luardex/issues/241)・[Issue #251](https://github.com/tstyr/Luardex/issues/251)・[Issue #271](https://github.com/tstyr/Luardex/issues/271)・[Issue #445](https://github.com/tstyr/Luardex/issues/445) を対象に、Windows Server 2025 上の非 RDP ローカル対話コンソールで検証と自動テスト結果の照合を実施した。
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・実施条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025、非 RDP のローカル対話コンソール）
+  - ディスプレイ（2 画面）: Primary `2560x1440` `59 Hz` + Secondary `1920x1080` `120 Hz`
+
+### Windows Server 2025 実機確認（`c302ca2c`）
+
+- `--safe-mode`（設定で 4 雛形 `topbar`・`panel`・`widgets`・`search` を有効化）: 起動プラグインプロセス数 `0`（`safe-mode plugin procs=0`）。
+- 対話 UI での事前承認なしに 4 雛形（`topbar`・`panel`・`widgets`・`search`）および公式サンプル（`clock`・`weather`）を配置: 安全に起動ブロック（`active=0`、`visible PluginWidgets=0`、ログ `再承認が必要です。オフにしてからオンにしてください。`）。
+- `topbar` 実行ファイルの 1 バイト改ざん検証: 安全に拒否（`tamper logs=4`）。
+- `--exit` 後残留確認: 残留プラグインプロセス `0`（`afterExit=0`）。
+- 20 秒アイドル計測: `cpu=0.029%`、`pws=18.4 MiB`、`procs=1`。
+- `#445` `v0.1.0-alpha.8` と現行公式サンプルの共存実機実行: クラッシュせず生存（`alpha8Alive=True`、`alpha8Procs=0`）。
+
+### 自動テスト（`601e59f8`、PR #595 を含み `c302ca2c` へ反映済み）
+
+- Release CTest **134/134**（並列 133/134 + `plugin-package` 単独 PASS 5.50s）、Debug CTest **134/134**、ASan CTest **133/133**。
+- 対象スイート: `plugin-host`、`plugin-recovery`、`plugin-package`、`plugin-gallery`、`plugin-view`、`plugin-data`、`plugin-on-demand`、`widget-sample`、`widget-sample-sizes`、`music-sample`、`plugin-sample-shutdown`、`plugin-sample-shutdown-widgets`、および [PR #595](https://github.com/tstyr/Luardex/pull/595) の `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向クロスバージョン互換テスト。
+- `Plugin-External.ps1` **100% PASS**（公式サンプル全種を含む。CI 成果物 `plugin-sdk-x64-c302ca2c` のビルドも確認）。
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-G01 | [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #230](https://github.com/tstyr/Luardex/pull/230) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認ブロック（`active=0`、`再承認が必要です。` ログ）・1 バイト改ざん拒否（`tamper logs=4`）・`--safe-mode` 0 件・`--exit` 後 0 件・`plugin-package` / `plugin-host` / PR #595 / `Plugin-External.ps1` 100% PASS を確認。対話 UI での手動承認クリックは未実施。 |
+| HW-G02 | [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #233](https://github.com/tstyr/Luardex/pull/233) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認時のパネル起動ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・`plugin-view` / `plugin-host` / `music-sample` / PR #595 を含む全自動テスト合格を確認。実パネルの手動操作・ドラッグ・倍率変更は未実施。 |
+| HW-G03 | [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #244](https://github.com/tstyr/Luardex/pull/244) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認時のウィジェット非表示（`visible PluginWidgets=0`）・`--safe-mode` 0 件・`--exit` 後 0 件・`widget-sample` / `widget-sample-sizes` / `plugin-sample-shutdown-widgets` / PR #595 合格を確認。承認後の実ウィジェット配置・タッチは未実施。 |
+| HW-G04 | [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #276](https://github.com/tstyr/Luardex/pull/276) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | `--safe-mode` 0 件・`topbar` 1 バイト改ざん拒否（`tamper logs=4`）・`--exit` 後 0 件・`plugin-recovery` / `plugin-sample-shutdown*` 合格を確認。手動停止・本体強制終了後の UI 表示確認は未実施。 |
+| HW-G05 | [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#251](https://github.com/tstyr/Luardex/issues/251) | `partial` | 2 画面環境（`2560x1440` 59 Hz + `1920x1080` 120 Hz）での起動・未承認ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・20 秒待機 `cpu=0.029%`・全自動テスト合格を確認。表示中の実環境切替は未実施。 |
+| HW-G07 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認 `search` 雛形の起動ブロック・1 バイト改ざん拒否・`plugin-host` / `plugin-on-demand` / `Plugin-External.ps1` 100% PASS を確認。実機 IME・Narrator・手動権限撤回 UI 操作は未実施。 |
+| HW-G08 | [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #540](https://github.com/tstyr/Luardex/pull/540) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `pass` | `Plugin-External.ps1` 100% PASS（公式サンプル全種を含む）、CI 成果物 `plugin-sdk-x64-c302ca2c` ビルド、Release 134/134・Debug 134/134・ASan 133/133（`plugin-host`・PR #595 双方向互換テストを含む）および `alpha.8` 共存実機実行で合格。 |
+| HW-G10 | [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認 6 個（4 雛形＋2 公式サンプル）起動ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・20 秒待機（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）・改ざん拒否・全自動テスト合格を確認。8/32 個承認済み実負荷計測は未実施。 |
+| HW-T02 | [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #537](https://github.com/tstyr/Luardex/pull/537) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 2 画面環境での未承認ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・`widget-sample` / `widget-sample-sizes` / PR #595 合格を確認。承認後の狭い作業領域での実配置再現・150% 検証は未実施。 |
+| HW-T03 | [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #550](https://github.com/tstyr/Luardex/pull/550) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認時の再承認ブロックログ・1 バイト改ざん拒否（`tamper logs=4`）・`alpha.8` 共存生存（`alpha8Alive=True`）・PR #595 双方向互換テスト合格を確認。低いウィジェット上の手動再承認クリックは未実施。 |
+| HW-T08 | [PR #557](https://github.com/tstyr/Luardex/pull/557) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#445](https://github.com/tstyr/Luardex/issues/445) | `partial` | `#445` `v0.1.0-alpha.8` 共存実行生存（`alpha8Alive=True`）・`widget-sample-sizes` / PR #595 双方向互換・`Plugin-External.ps1` 100% PASS を確認。「見た目」UI での手動選択・確定・キャンセル確認は未実施。 |
+| HW-W01 | [#251](https://github.com/tstyr/Luardex/issues/251) · [#398](https://github.com/tstyr/Luardex/issues/398) · [PR #410](https://github.com/tstyr/Luardex/pull/410) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 2 画面環境での未承認ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・20 秒待機 `cpu=0.029%`・全自動テスト合格を確認。編集バーの実ドラッグ・元に戻す／やり直す操作は未実施。 |
+| HW-W02 | [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#399](https://github.com/tstyr/Luardex/issues/399) · [#439](https://github.com/tstyr/Luardex/issues/439) · [PR #412](https://github.com/tstyr/Luardex/pull/412) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認ブロック・`--safe-mode` 0 件・`--exit` 後 0 件・`plugin-view` / `plugin-data` / `plugin-host` / PR #595 合格を確認。手動承認後の部品入力・日本語 IME・Narrator は未実施。 |
+| HW-W04 | [#271](https://github.com/tstyr/Luardex/issues/271) · [#402](https://github.com/tstyr/Luardex/issues/402) · [PR #423](https://github.com/tstyr/Luardex/pull/423) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | `--safe-mode` 0 件・改ざん拒否（`tamper logs=4`）・`--exit` 後 0 件・`plugin-recovery` / `plugin-sample-shutdown*` 合格を確認。手動承認後のクラッシュ再開待機 UI 確認は未実施。 |
+| HW-W09 | [#407](https://github.com/tstyr/Luardex/issues/407) · [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #433](https://github.com/tstyr/Luardex/pull/433) · [PR #595](https://github.com/tstyr/Luardex/pull/595) | `partial` | 未承認 `clock`・`weather` ブロック・`#445` `v0.1.0-alpha.8` 共存生存（`alpha8Alive=True`）・`widget-sample` / `widget-sample-sizes` / PR #595 / `Plugin-External.ps1` 100% PASS を確認。承認後の実画面表示・DPI 目視は未実施。 |
+
+### HW-G01 プラグインの導入、承認、更新
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #230](https://github.com/tstyr/Luardex/pull/230) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g01-プラグインの導入承認更新)
+- **判定**: `partial`
+- **結果**:
+  - 4 雛形（`topbar`・`panel`・`widgets`・`search`）と公式サンプル（`clock`・`weather`）を事前承認なしで配置したところ、安全に起動がブロックされた（`active=0`、`visible PluginWidgets=0`、ログ: `再承認が必要です。オフにしてからオンにしてください。`）。
+  - `topbar` 実行ファイルに 1 バイト改ざんを加えて起動すると、安全に拒否された（`tamper logs=4`）。
+  - `--safe-mode`（4 雛形有効設定）では起動プラグインプロセス `0`、`--exit` 後は残留 `0` を確認した。
+  - `601e59f8`（`c302ca2c` 反映済み）の自動テストで Release 134/134（並列 133/134 + `plugin-package` 単独 PASS 5.50s）・Debug 134/134・ASan 133/133（`plugin-host`・`plugin-package`・`plugin-gallery`・PR #595 双方向互換を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上で対話 UI の承認ダイアログ手動クリック、設定画面からの手動取り込み・更新・削除、更新途中の強制終了復帰、および Windows 11 実機での確認は未実施。
+
+### HW-G02 プラグインのパネル
+
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #233](https://github.com/tstyr/Luardex/pull/233) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g02-プラグインのパネル)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で未承認の `panel` 雛形を含む 4 雛形＋公式サンプルが起動ブロックされること（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` で `0` プロセス、`--exit` 後残留 `0` を確認した。
+  - 20 秒アイドル計測は `cpu=0.029%`、`pws=18.4 MiB`、`procs=1` だった。
+  - `601e59f8`（`c302ca2c` 反映済み）の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-view`・`plugin-host`・`plugin-sample-shutdown`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上で対話 UI 承認後のパネル表示・手動クリック／スライダードラッグ、タッチ、Narrator、開いたままのテーマ／DPI 変更、全画面アプリ前面化時の非表示、および Windows 11 実機での確認は未実施。
+
+### HW-G03 ウィジェットとデスクトップ
+
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #244](https://github.com/tstyr/Luardex/pull/244) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g03-ウィジェットとデスクトップ)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機（2 画面）で未承認の `widgets` 雛形と公式サンプル（`clock`・`weather`）が起動ブロックされ `active=0`、`visible PluginWidgets=0` となることを確認した。
+  - `--safe-mode` で起動プラグイン `0`、`--exit` 後残留 `0`、`#445` `v0.1.0-alpha.8` 共存実行でクラッシュなし（`alpha8Alive=True`、`alpha8Procs=0`）を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`widget-sample`・`widget-sample-sizes`・`plugin-sample-shutdown-widgets`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、承認後デスクトップウィジェットのアイコン操作・Win+D・実パネル／ウィジェット手動ドラッグ、タッチ、Narrator、および Windows 11 実機での確認は未実施。
+
+### HW-G04 プラグインの異常と終了
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #276](https://github.com/tstyr/Luardex/pull/276) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g04-プラグインの異常と終了)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で `--safe-mode`（4 雛形有効設定）時に起動プラグイン `0`、`--exit` 後に残留プラグイン `0` を確認した。
+  - `topbar` 実行ファイルの 1 バイト改ざんで安全に拒否されること（`tamper logs=4`）、および未承認配置時の再承認ブロックログを確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-recovery`・`plugin-host`・`plugin-sample-shutdown`・`plugin-sample-shutdown-widgets` を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認後のプラグイン手動停止・理由表示確認、タスクマネージャー停止、本体強制終了後の後始末UI目視、Narrator、タッチ、パネル手動ドラッグ、および Windows 11 実機確認は未実施。
+
+### HW-G05 表示中の環境の変化
+
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#251](https://github.com/tstyr/Luardex/issues/251) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g05-表示中の環境の変化)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機（2 画面: `2560x1440` 59 Hz + `1920x1080` 120 Hz）で未承認ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0`、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-host`・`plugin-view`・`widget-sample`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 承認後に表示させた状態でのテーマ・DPI・画面構成変更、パネル手動ドラッグ、タッチ、Narrator、実スリープ復帰、および Windows 11 実機での確認は未実施。
+
+### HW-G07 実機 IME と外部検索・権限撤回
+
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g07-実機-ime-と外部検索権限撤回)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で未承認の `search` 雛形を含む 4 雛形が起動ブロックされること（`active=0`、ログ: `再承認が必要です。オフにしてからオンにしてください。`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-host`・`plugin-on-demand`・`plugin-view`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、実機 IME（変換中・確定・競合）、Narrator 読み上げ、タッチ、パネル手動ドラッグ、手動の権限撤回操作、および Windows 11 実機確認は未実施。
+
+### HW-G08 C++ SDK 検索文脈の互換性
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #540](https://github.com/tstyr/Luardex/pull/540) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g08-c-sdk-検索文脈の互換性)
+- **判定**: `pass`
+- **結果**:
+  - `601e59f8`（`c302ca2c` 反映済み）で Release CTest **134/134**（並列 133/134 + `plugin-package` 単独 PASS 5.50s）、Debug CTest **134/134**、ASan CTest **133/133** が全件合格した。`plugin-host`・`plugin-on-demand` および [PR #595](https://github.com/tstyr/Luardex/pull/595) の `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換テストを含む。
+  - `Plugin-External.ps1` が公式サンプル全種を含めて **100% PASS** し、CI 成果物 `plugin-sdk-x64-c302ca2c` のビルドも確認した。
+  - `c302ca2c`（Actions run `52880774058`）の Windows Server 2025 実機でも、`#445` `v0.1.0-alpha.8` と現行公式サンプルの共存実行が生存完了し（`alpha8Alive=True`、`alpha8Procs=0`）、未承認ブロック・`--safe-mode` 0 件・`--exit` 後 0 件を確認した。
+
+### HW-G10 0・8・32 個の導入、権限と子プロセス寿命
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g10-0832-個の導入権限と子プロセス寿命)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で未承認の 4 雛形＋公式サンプル（`clock`・`weather`）が起動ブロックされ（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` で `0` プロセス、`--exit` 後に残留 `0` を確認した。
+  - 20 秒アイドル計測は `cpu=0.029%`、`pws=18.4 MiB`、`procs=1`、`topbar` 1 バイト改ざん拒否は `tamper logs=4` だった。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-host`・`plugin-recovery`・`plugin-on-demand`・`plugin-sample-shutdown*`）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、8 個・32 個を承認して同時運用した際の Job／ハンドル／CPU・PWS 実測、タッチ、Narrator、パネル手動ドラッグ、および Windows 11 実機での確認は未実施。
+
+### HW-T02 プラグインの隙間配置の再現
+
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #537](https://github.com/tstyr/Luardex/pull/537) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-t02-プラグインの隙間配置の再現)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機（2 画面）で未承認ウィジェット配置時の起動ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`widget-sample`・`widget-sample-sizes`・PR #595 双方向互換を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、100%・150% の狭い作業領域での隙間配置・再起動再現、パネル／ウィジェット手動ドラッグ、タッチ、Narrator、および Windows 11 実機確認は未実施。
+
+### HW-T03 低いウィジェットでの再承認操作
+
+- **関連**: [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #550](https://github.com/tstyr/Luardex/pull/550) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-t03-低いウィジェットでの再承認操作)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で事前承認なし配置時に起動ブロックされ、`再承認が必要です。オフにしてからオンにしてください。` のログと `active=0`、`visible PluginWidgets=0` を確認した。
+  - `topbar` 1 バイト改ざん拒否（`tamper logs=4`）、および `#445` `v0.1.0-alpha.8` と現行公式サンプルの共存実行での生存（`alpha8Alive=True`、`alpha8Procs=0`）を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（PR #595 `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換テストを含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での低いウィジェット上の再承認ボタン目視・手動クリック操作、明暗・複数 DPI 確認、タッチ、Narrator、パネル手動ドラッグ、および Windows 11 実機確認は未実施。
+
+### HW-T08 プラグインが宣言した大きさと見た目
+
+- **関連**: [PR #557](https://github.com/tstyr/Luardex/pull/557) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#445](https://github.com/tstyr/Luardex/issues/445) · [手順](testing/candidate-procedures.md#hw-t08-プラグインが宣言した大きさと見た目)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で `#445` `v0.1.0-alpha.8` と現行公式サンプルの共存実行がクラッシュせず生存し（`alpha8Alive=True`、`alpha8Procs=0`）、未承認ブロック・`--safe-mode` `procs=0`・`--exit` 後 `afterExit=0` を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`widget-sample`・`widget-sample-sizes`・PR #595 `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、「見た目」画面でのサイズ・スタイル手動切替／確定／キャンセル・宣言削除更新確認、タッチ、Narrator、手動ドラッグ、および Windows 11 実機確認は未実施。
+
+### HW-W01 ウィジェットの配置の編集
+
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#398](https://github.com/tstyr/Luardex/issues/398) · [PR #410](https://github.com/tstyr/Luardex/pull/410) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w01-ウィジェットの配置の編集)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機（2 画面）で未承認ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0`、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`widget-sample`・`widget-sample-sizes`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、配置編集モードの実パネル／ウィジェット手動ドラッグ・スナップ・元に戻す／やり直す、タッチ、Narrator、および Windows 11 実機確認は未実施。
+
+### HW-W02 プラグインの画面の部品
+
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#399](https://github.com/tstyr/Luardex/issues/399) · [#439](https://github.com/tstyr/Luardex/issues/439) · [PR #412](https://github.com/tstyr/Luardex/pull/412) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w02-プラグインの画面の部品)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で未承認ブロック（`active=0`、`visible PluginWidgets=0`、再承認ログ）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-view`・`plugin-data`・`plugin-host`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、承認後画面部品の手動入力／ドラッグ、実機 IME 変換、タッチ、Narrator、および Windows 11 実機確認は未実施。
+
+### HW-W04 落ちたプラグインの自動再開と起動時の保護
+
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [#402](https://github.com/tstyr/Luardex/issues/402) · [PR #423](https://github.com/tstyr/Luardex/pull/423) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w04-落ちたプラグインの自動再開と起動時の保護)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で `--safe-mode`（4 雛形有効設定）時に `procs=0`、未承認配置時に `active=0`・`visible PluginWidgets=0`、`topbar` 1 バイト改ざん拒否で `tamper logs=4`、`--exit` 後 `afterExit=0` を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`plugin-recovery`・`plugin-host`・`plugin-sample-shutdown`・`plugin-sample-shutdown-widgets` を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認後の実プロセス強制終了・自動再開待機表示目視、タッチ、Narrator、パネル手動ドラッグ、および Windows 11 実機確認は未実施。
+
+### HW-W09 時計、CPU とメモリ、GPU、天気、カレンダー
+
+- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407) · [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #433](https://github.com/tstyr/Luardex/pull/433) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w09-時計cpu-とメモリgpu天気カレンダー)
+- **判定**: `partial`
+- **結果**:
+  - `c302ca2c` 実機で未承認の公式サンプル（`clock`・`weather`）を含む配置が安全にブロックされ（`active=0`、`visible PluginWidgets=0`）、`#445` `v0.1.0-alpha.8` 共存実行でクラッシュなく生存した（`alpha8Alive=True`、`alpha8Procs=0`）。
+  - `--safe-mode` `procs=0`、`--exit` 後 `afterExit=0`、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）を確認した。
+  - `601e59f8` の Release 134/134・Debug 134/134・ASan 133/133 CTest（`widget-sample`・`widget-sample-sizes`・`music-sample`・`plugin-sample-shutdown-widgets`・PR #595 を含む）および `Plugin-External.ps1` 100% PASS を確認した。
+- **残条件**: Windows Server 上での対話 UI 手動承認クリック、承認後の時計・CPU/RAM・GPU・天気・カレンダーの実表示と DPI／書体確認、タッチ、Narrator、パネル手動ドラッグ、および Windows 11 実機確認は未実施。

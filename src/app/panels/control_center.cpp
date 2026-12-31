@@ -15,16 +15,17 @@ constexpr int circle=44,dot=40,capsule=controlLevelHeight;
 
 SIZE controlTileSize(ControlTile::Kind kind) {
     using Kind=ControlTile::Kind;
-    const auto rows=controlLayout(false,false,1);
+    const auto rows=controlLayout(false,false,1,INT_MAX,true);
     const auto& box=kind==Kind::connection?rows.network:kind==Kind::action?rows.actions[0]:
-        kind==Kind::settings?rows.settings:kind==Kind::plugin?rows.plugins[0]:kind==Kind::more?rows.pluginAll:rows.mute;
+        kind==Kind::settings?rows.settings:kind==Kind::plugin?rows.plugins[0]:kind==Kind::more?rows.pluginAll:
+        kind==Kind::scene?rows.scenes[0]:rows.mute;
     return {box.w,box.h};
 }
 
 // The parts for what is known now, in the room that layoutDropdown() leaves a panel below the bar.
 ControlLayout App::fittingControlRows() const {
     const int room=std::max(0,dropdownRoom())*96/static_cast<int>(scaledDpi(dpi,cfg.uiScale));
-    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room);
+    return controlLayout(radio.brightness>=0,radio.battery.present(),shownQuickActions.size(),room,!safe);
 }
 
 // The bar, the work area or the scale moved: built anew where that changes what fits.
@@ -73,6 +74,7 @@ void App::controlCenterWidgets() {
     add(L"",10,rows.network);
     add(L"",11,rows.bluetooth);
     for(size_t i=0;i<controlActions.size();++i)add(controlActions[i].name,controlActions[i].id,rows.actions[i]);
+    if(rows.showScenes)for(size_t i=0;i<rows.scenes.size();++i)add(L"",sceneFirst+static_cast<int>(i),rows.scenes[i]);
     slider=level(L"システム音量",31,rows.volume,0);
     add(L"",8,rows.mute);
     if(radio.brightness>=0)level(L"ディスプレイの明るさ",33,rows.brightness,radio.brightness);
@@ -90,8 +92,29 @@ void App::nameControls() {
     };
     name(10,controlCards[0].caption+L"、"+controlCards[0].status);
     name(11,controlCards[1].caption+L"、"+controlCards[1].status);
+    for(size_t i=0;i<sceneOrder.size();++i)
+        name(sceneFirst+static_cast<int>(i),L"シーン、"+sceneName(sceneOrder[i])+(sceneOrder[i]==activeLayout?L"、選択中":L""));
     for(size_t i=0;i<shownQuickActions.size()&&i<4;++i)
         name(pluginTileFirst+static_cast<int>(i),shownQuickActions[i].label+L"、"+quickActionLine(shownQuickActions[i]));
+}
+
+std::wstring App::sceneName(LayoutMode mode) const { return uiText(layoutNames[static_cast<size_t>(mode)]); }
+
+// Another scene is in effect, whoever chose it.
+void App::sceneChanged() {
+    if(!controlOverview())return;
+    for(size_t i=0;i<sceneOrder.size();++i)
+        if(const auto pill=GetDlgItem(dropdown,detail+sceneFirst+static_cast<int>(i)))InvalidateRect(pill,nullptr,FALSE);
+    nameControls();
+}
+
+// A scene picked by hand is locked, also over a restart. The regular one gives the choice back to the situation.
+void App::chooseScene(LayoutMode mode) {
+    cfg.layoutMode=static_cast<int>(mode);
+    cfg.autoScene=mode==LayoutMode::regular;
+    settingsChanged();
+    if(tool&&toolType==Tool::settings&&!toolClosing&&page==0)rebuildSettingsPage();
+    policy(); // Closes this panel where the scene hides the bar.
 }
 
 // The connections changed: only the cards are drawn again, and the controls stay.
@@ -256,6 +279,9 @@ void App::addControlPlates(std::vector<ui::Plate>& plates,const ControlBox& box,
     }
     case Kind::settings:case Kind::more:surface(box,ControlVeil::group);break;
     case Kind::mute:surface(box,ControlVeil::circle);break;
+    case Kind::scene: // On the plate of the whole row.
+        if(hover)plates.push_back(controlPlate({box.x+2,box.y+2,box.w-4,box.h-4},(box.h-4)/2,ControlVeil::hover));
+        break;
     }
 }
 
@@ -263,7 +289,7 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
     using Kind=ControlTile::Kind;
     const auto& rows=controlRows;
     std::vector<ui::Plate> plates;
-    plates.reserve(24);
+    plates.reserve(28);
     const auto add=[&](const ControlBox& box,Kind kind,int id){
         addControlPlates(plates,box,kind,dropdownHover&&GetDlgCtrlID(dropdownHover)==detail+id);
     };
@@ -277,6 +303,10 @@ std::vector<ui::Plate> App::controlCenterPlates() const {
     add(rows.bluetooth,Kind::connection,11);
     plates.push_back(controlPlate(rows.quick,24,ControlVeil::group));
     for(size_t i=0;i<controlActions.size();++i)add(rows.actions[i],Kind::action,controlActions[i].id);
+    if(rows.showScenes){
+        plates.push_back(controlPlate(rows.sceneRow,rows.sceneRow.h/2,ControlVeil::track));
+        for(size_t i=0;i<rows.scenes.size();++i)add(rows.scenes[i],Kind::scene,sceneFirst+static_cast<int>(i));
+    }
     plates.push_back(controlPlate(rows.volume,capsule/2,ControlVeil::track));
     add(rows.mute,Kind::mute,8);
     if(GetDlgItem(dropdown,detail+33))plates.push_back(controlPlate(rows.brightness,capsule/2,ControlVeil::track));
@@ -342,6 +372,10 @@ ControlTile App::controlTile(int choice) const {
         tile.bars=card.bars;
     }else if(choice==8)tile={Kind::mute,Glyph::sound,{},{},volumeMuted};
     else if(choice==13)tile={Kind::settings,Glyph::settings};
+    else if(choice>=sceneFirst&&choice<sceneFirst+static_cast<int>(sceneOrder.size())){
+        const auto mode=sceneOrder[static_cast<size_t>(choice-sceneFirst)];
+        tile={Kind::scene,{},sceneName(mode),{},mode==activeLayout};
+    }
     // At the top it has no heading beside it, so it says where it leads.
     else if(choice==pluginTilesAll)tile={Kind::more,Glyph::chevron,controlRows.allOnTop?L"プラグイン":L"すべて表示"};
     else if(choice>=pluginTileFirst&&choice<pluginTileFirst+static_cast<int>(shownQuickActions.size())){
@@ -420,6 +454,14 @@ void App::drawControlTile(HDC dc,RECT r,const ControlTile& tile) const {
         ui::icon(dc,tile.glyph,symbolAt((width(r)-size)/2,(height(r)-size)/2,size),tile.active?onAccent:ink);
         if(tile.active)ui::icon(dc,Glyph::close,symbolAt(width(r)-p(17),height(r)-p(17),p(10)),onAccent);
         outline(r,height(r)/2);
+        break;
+    }
+    case ControlTile::Kind::scene:{
+        const RECT pill{p(2),p(2),r.right-p(2),r.bottom-p(2)};
+        if(tile.active)ui::card(dc,pill,height(pill)/2,c.accent);
+        ui::label(dc,tile.caption,pill,smallFont,tile.active?onAccent:ink,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);
+        outline(pill,height(pill)/2);
         break;
     }
     }
@@ -597,6 +639,11 @@ void App::showControlTip() {
         first=cut||action.description.empty()?action.label:action.description;
         second=ui::textWidth(line,smallFont)>room?line:!action.message.empty()?action.message:
             cut?action.description:std::wstring{};
+    }else if(id>=sceneFirst&&id<sceneFirst+static_cast<int>(sceneOrder.size())){
+        const auto mode=sceneOrder[static_cast<size_t>(id-sceneFirst)];
+        first=mode==LayoutMode::regular?L"前面のアプリや電源に合わせて切り替えます":
+            !cfg.autoScene&&cfg.layoutMode==static_cast<int>(mode)?sceneName(mode)+L"に固定しています":sceneName(mode)+L"に固定します";
+        if(mode!=LayoutMode::regular)second=sceneName(LayoutMode::regular)+L"を押すと自動に戻ります";
     }else if(id==13||id==8)first=windowText(dropdownHover);
     else for(const auto& action:controlActions)if(action.id==id)first=action.name;
     if(first.empty())return;

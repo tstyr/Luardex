@@ -1,5 +1,6 @@
 #pragma once
 #include <cwchar>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,7 +91,7 @@ inline std::wstring pluginFieldText(std::wstring_view written,std::wstring_view 
     if(problem.empty()&&!written.empty()){
         if(shown.altered){
             wchar_t symbol[16]{};
-            swprintf_s(symbol,L"U+%04X",static_cast<unsigned>(shown.refused));
+            swprintf(symbol,std::size(symbol),L"U+%04X",static_cast<unsigned>(shown.refused));
             problem=L"名前や説明に、見えないか文字の向きを変える記号があります: "+std::wstring(field)+L"（"+symbol+L"）";
         }else if(shown.blank)problem=L"名前や説明に、見える文字がありません: "+std::wstring(field);
     }

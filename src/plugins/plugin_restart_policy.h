@@ -11,8 +11,9 @@ inline constexpr std::array<uint32_t, 3> pluginRestartDelaysMs{2000, 10000, 6000
 inline constexpr uint64_t pluginRestartWindowMs = 10ull * 60 * 1000;
 
 // Why a plugin was not started, where its code does not tell it: manifest covers several faults, and
-// capacity also the lines of a plugin that sends too much. For what the app shows.
-enum class PluginHold { none, approval, missing, changed, tooMany };
+// capacity also the lines of a plugin that sends too much. For what the app shows. The last two are no failure: the
+// plugin waits for a place among those that run, or for the end of a scene, and starts by itself then.
+enum class PluginHold { none, approval, missing, changed, tooMany, budget, scene };
 
 // Portable mirror of PluginError so the restart rules can be tested without plugin_host.h or Windows headers.
 enum class PluginRestartReason : uint32_t {

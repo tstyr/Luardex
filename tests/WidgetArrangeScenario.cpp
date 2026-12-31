@@ -1,3 +1,4 @@
+#include "desktop/widget_stack_group.h"
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include <cstdio>
@@ -226,6 +227,20 @@ void checkHistory() {
         added.record(absent, present);
         auto shown = present;
         require(added.undo(shown) && shown == absent && added.redo(shown) && shown == present, "added");
+    }
+    // And one that only came to the front of its stack, or left it.
+    {
+        dx::WidgetHistory stacked;
+        dx::WidgetPlaces before = places(0), after = before;
+        for (auto* all : {&before, &after}) for (auto& place : *all) place.stackId = L"stack-1";
+        before[1].stackActive = after[0].stackActive = false;
+        stacked.record(before, after);
+        auto parted = after;
+        for (auto& place : parted) dx::clearStack(place);
+        stacked.record(after, parted);
+        auto shown = parted;
+        require(parted[0].stackActive && stacked.undo(shown) && shown == after && stacked.undo(shown) && shown == before &&
+            stacked.redo(shown) && shown == after, "stack");
     }
     // A new operation drops what was undone; one that changes nothing does not.
     require(history.undo(now), "undo");

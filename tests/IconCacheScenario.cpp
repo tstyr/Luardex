@@ -74,6 +74,75 @@ int main() {
         require(dock.find(items[0].exe)&&*dock.find(items[0].exe)==1,"and the shown one is kept");
     }
     {
+        struct TestImage { std::unique_ptr<int> pixels; };
+        struct Item { std::wstring exe; };
+        const auto makeImg = [](int value) {
+            return std::make_shared<const TestImage>(TestImage{std::make_unique<int>(value)});
+        };
+        const auto blank = std::make_shared<const TestImage>();
+
+        dx::DockPictures<TestImage> dock;
+        std::vector<Item> items{{L"C:\\Apps\\Sample\\app-1.0.0\\Sample.exe"}};
+        std::deque<std::wstring> pending;
+        std::unordered_map<std::wstring, std::shared_ptr<const TestImage>> images;
+
+        // A blank image must never be cached or block future retries.
+        images.emplace(items[0].exe, blank);
+        int painted = 0;
+        dock.sync(items, images, [&](size_t) { ++painted; });
+        require(!painted && !dock.find(items[0].exe) && dock.needsLoad(items[0].exe),
+            "a blank image is not stored and keeps needsLoad true");
+        dock.prioritize(pending, items);
+        require(pending.size() == 1 && pending.front() == items[0].exe,
+            "a slot with only a blank image is queued again");
+
+        // A valid image arrives, replaces the missing slot, and clears needsLoad.
+        const auto v1 = makeImg(10);
+        images[items[0].exe] = v1;
+        dock.sync(items, images, [&](size_t slot) { require(slot == 0, "valid image repaints slot 0"); ++painted; });
+        require(painted == 1 && dock.find(items[0].exe) && *dock.find(items[0].exe)->pixels == 10 &&
+            !dock.needsLoad(items[0].exe), "valid image is shown and clears needsLoad");
+
+        // markRefresh retains the existing valid image, ignores blank reloads, and swaps on a new valid image.
+        dock.markRefresh(items[0].exe);
+        require(dock.find(items[0].exe) && *dock.find(items[0].exe)->pixels == 10 && dock.needsLoad(items[0].exe),
+            "markRefresh keeps the displayed icon while requesting reload");
+        pending.clear();
+        dock.prioritize(pending, items);
+        require(pending.size() == 1 && pending.front() == items[0].exe,
+            "markRefresh prioritizes the slot for reloading");
+        images[items[0].exe] = blank;
+        dock.sync(items, images, [&](size_t) { ++painted; });
+        require(painted == 1 && dock.find(items[0].exe) && *dock.find(items[0].exe)->pixels == 10 &&
+            dock.needsLoad(items[0].exe), "a failed refresh keeps the previous icon");
+        images[items[0].exe] = v1;
+        dock.sync(items, images, [&](size_t) { ++painted; });
+        require(painted == 1 && dock.needsLoad(items[0].exe),
+            "the same picture pointer does not satisfy a refresh");
+        const auto v2 = makeImg(20);
+        images[items[0].exe] = v2;
+        dock.sync(items, images, [&](size_t slot) { require(slot == 0, "refreshed image repaints slot 0"); ++painted; });
+        require(painted == 2 && dock.find(items[0].exe) && *dock.find(items[0].exe)->pixels == 20 &&
+            !dock.needsLoad(items[0].exe), "a new valid image completes refresh");
+
+        // migrate preserves the displayed icon under the new path until the new path's icon arrives.
+        const std::wstring newPath = L"C:\\Apps\\Sample\\app-1.0.1\\Sample.exe";
+        dock.migrate(items[0].exe, newPath);
+        items[0].exe = newPath;
+        images.clear();
+        dock.sync(items, images, [&](size_t) { ++painted; });
+        require(painted == 2 && dock.find(newPath) && *dock.find(newPath)->pixels == 20 &&
+            dock.needsLoad(newPath), "migrated icon survives sync until new icon arrives");
+        pending.clear();
+        dock.prioritize(pending, items);
+        require(pending.size() == 1 && pending.front() == newPath,
+            "migrated slot queues the new path for loading");
+        images.emplace(newPath, makeImg(30));
+        dock.sync(items, images, [&](size_t slot) { require(slot == 0, "new version icon repaints slot 0"); ++painted; });
+        require(painted == 3 && dock.find(newPath) && *dock.find(newPath)->pixels == 30 &&
+            !dock.needsLoad(newPath), "new version icon replaces the migrated image");
+    }
+    {
         IconCache cache(3);
         const HICON first = cache.get(L"a", icon);
         require(first && cache.get(L"a", icon) == first && loads == 1, "a cached path is loaded once");

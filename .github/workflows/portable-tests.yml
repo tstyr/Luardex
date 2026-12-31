@@ -7,6 +7,10 @@ on:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
       - 'samples/plugins/stopwatch/**'
+      - 'samples/plugins/workspace-bridge/**'
+      - 'samples/plugins/everything-search/**'
+      - 'samples/plugins/obs-status/**'
+      - 'samples/plugins/ai-usage/**'
       - 'tests/**'
   push:
     branches: [main]
@@ -14,6 +18,10 @@ on:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
       - 'samples/plugins/stopwatch/**'
+      - 'samples/plugins/workspace-bridge/**'
+      - 'samples/plugins/everything-search/**'
+      - 'samples/plugins/obs-status/**'
+      - 'samples/plugins/ai-usage/**'
       - 'tests/**'
 
 permissions:

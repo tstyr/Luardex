@@ -1,5 +1,6 @@
 #include "app/app.h"
 #include "app/saved_apps.h"
+#include "services/audio_endpoint.h"
 #include <shobjidl.h>
 
 namespace dx {
@@ -20,6 +21,121 @@ std::wstring launcherDockPath(const AppItem& item) {
     return file.is_absolute()&&equal(file.extension().wstring(),L".exe")&&fs::is_regular_file(file,error)
         ?file.wstring():std::wstring{};
 }
+static_assert(paletteScenes.size()==layoutNames.size(),"the scenes of the palette are the layout profiles");
+constexpr int recoveryPage=12; // "互換性・復旧", which has the diagnostics.
+}
+
+// Opens a row of the action palette (app/tool/action_palette.h): a provider is written into the box as "@name ",
+// where the text for it follows, and a command is run by what the settings and the panels do for the same thing.
+// What was typed is used for nothing but finding the row, and is written to no log.
+bool App::runPaletteRow(const AppItem& item) {
+    if(item.kind!=AppKind::plugin)return false;
+    const auto key=parsePaletteKey(item.target);
+    if(key.kind==PaletteKeyKind::none)return false;
+    // Not while an input method composes, and not for a row of a text that is no longer in the box.
+    if(!tool||!find||toolClosing||composingLauncherText(find)||windowText(find)!=latestSearch)return true;
+    // The launcher stays, with the caret after the text, and shows what the new text finds.
+    const auto write=[&](const std::wstring& text){
+        SetFocus(find);
+        SetWindowTextW(find,text.c_str());
+        SendMessageW(find,EM_SETSEL,text.size(),text.size());
+        KillTimer(bar,searchTimer);
+        fillResults();
+    };
+    if(key.kind==PaletteKeyKind::provider){write(L"@"+key.name+L" ");return true;}
+    const auto* command=paletteCommandNamed(key.name);
+    if(!command)return true;
+    int choice=-1;
+    for(size_t at=0;at<command->choiceCount;++at)if(command->choices[at].key==key.choice)choice=static_cast<int>(at);
+    if(command->choiceCount&&choice<0){
+        if(key.choice.empty())write(L"> "+std::wstring(command->aliases.front())+L" "); // Its values are listed next.
+        return true;
+    }
+    const auto changed=[&](int id){
+        SettingsChange change;
+        change.changed=true;
+        change.rebuild=false; // No settings page shows it.
+        finishSettingsChange(id,change);
+    };
+    // A failure is told on the wallpaper panel, where the same command is: the launcher is no place for a message.
+    const auto showWallpaperPath=[&](std::wstring path){
+        applyWallpaper(path,dropdown);
+        if(wallpaperNote.empty()){closeTool();return;}
+        DestroyWindow(tool);
+        setPanel(Panel::wallpaper);
+    };
+    switch(command->id){
+    case PaletteCommandId::audioOutput:
+        // As a route to a panel (openRoute): the launcher goes at once and is not left in front of it.
+        DestroyWindow(tool);
+        setPanel(Panel::control,0,ControlPage::output);
+        break;
+    case PaletteCommandId::mute:{
+        float volume{};
+        bool muted{};
+        auto result=defaultVolume(volume,muted);
+        if(SUCCEEDED(result)){
+            const bool wanted=!muted;
+            result=defaultVolume(volume,muted,nullptr,&wanted);
+        }
+        if(FAILED(result)){log(L"Palette could not switch the mute "+errorHex(result));break;} // The launcher stays.
+        followVolume();
+        closeTool();
+        break;
+    }
+    case PaletteCommandId::wallpaperPause:
+        if(cfg.video.empty())break; // The row says that nothing plays.
+        closeTool();
+        stopVideo();
+        break;
+    case PaletteCommandId::wallpaperResume:
+        if(cfg.video.empty()&&!stoppedVideo.empty())showWallpaperPath(stoppedVideo);
+        break;
+    case PaletteCommandId::wallpaperNext:{
+        const auto& offered=cfg.favorites.empty()?cfg.gallery:cfg.favorites;
+        if(offered.empty())break;
+        const auto& shown=wallpaperShown();
+        const auto current=std::find_if(offered.begin(),offered.end(),[&](const std::wstring& path){return samePath(path,shown);});
+        const auto next=current==offered.end()||std::next(current)==offered.end()?offered.begin():std::next(current);
+        if(next!=current)showWallpaperPath(*next);
+        break;
+    }
+    case PaletteCommandId::scene:
+        closeTool();
+        chooseScene(static_cast<LayoutMode>(choice));
+        break;
+    case PaletteCommandId::privacy:
+        togglePrivacyShield();
+        syncWidgetShield();
+        refreshPluginSearch(); // The row tells what it is now.
+        break;
+    case PaletteCommandId::theme:{
+        const bool light=command->choices[choice].key==L"toggle"?!lightTheme():command->choices[choice].key==L"light";
+        closeTool();
+        cfg.systemTheme=false;
+        cfg.light=light;
+        material();
+        changed(light?8:9);
+        break;
+    }
+    case PaletteCommandId::pluginStore:
+        // The installed plugins, from where the gallery is one press away: the list of the gallery is only
+        // fetched when the user turns to it there.
+        page=pluginsPage;
+        showTool(Tool::settings);
+        break;
+    case PaletteCommandId::widgetArrange:startWidgetArrange();break; // It closes the launcher where it can begin.
+    case PaletteCommandId::settings:showTool(Tool::settings);break;
+    case PaletteCommandId::restoreTaskbar:
+        closeTool();
+        taskbar(false,true); // As "一時表示" of the settings.
+        break;
+    case PaletteCommandId::diagnostics:
+        page=recoveryPage;
+        showTool(Tool::settings);
+        break;
+    }
+    return true;
 }
 
 bool App::contextFile(HWND button,POINT position,AppItem file) {

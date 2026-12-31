@@ -1,5 +1,6 @@
 // Candidates that plugins offer for the launcher search. They are listed after the built-in results, and a
-// chosen one is only named to the plugin that offered it: nothing is launched by the app.
+// chosen one is only named to the plugin that offered it: nothing is launched by the app. The rows of the
+// commands after ">" and of the providers after "@" are made here as well (app/tool/action_palette.h).
 #include "app/app.h"
 
 namespace dx {
@@ -7,44 +8,130 @@ namespace {
 constexpr size_t searchRowsMax=16; // Over all plugins; one plugin may offer luardex::wire::searchResults.
 }
 
-// Sends the typed text to the plugins that may be given it. Text still being composed is not sent.
+// Which running plugins can be named after "@": those that offer search and are given what is typed. Read only
+// while a route is typed, and then every time, so that a plugin that was just stopped is not offered.
+void App::readSearchProviders(const std::wstring& typed) {
+    if(parsePaletteInput(typed).mode!=PaletteMode::routed)return;
+    auto next=builtInPaletteProviders();
+    if(plugins){
+        if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
+        for(const auto& seen:pluginSeen){
+            // Include on-demand standby search plugins so @provider hints show them and wake them on demand.
+            if(seen.state!=PluginState::running&&!(seen.state==PluginState::idle&&seen.hold==PluginHold::none))continue;
+            const auto found=std::find_if(deskPlugins->begin(),deskPlugins->end(),
+                [&](const PluginManifestResult& entry){return entry.manifest&&entry.manifest->id==seen.id;});
+            if(found==deskPlugins->end()||!found->manifest->offers(L"search")||!found->manifest->has(L"launcher:query"))continue;
+            const auto stopped=pluginStoppedPermissions(cfg.pluginStops,seen.id);
+            if(std::find(stopped.begin(),stopped.end(),L"launcher:query")!=stopped.end())continue;
+            addPaletteProvider(next,seen.id,seen.name.empty()?found->manifest->name:seen.name);
+        }
+    }
+    searchProviders=std::move(next);
+}
+
+// Who the text in the box is for. Inside a folder or a filtered list it is only searched there, as it is.
+PaletteRoute App::searchRoute(const std::wstring& typed) const {
+    if(!globalSearch())return {PaletteTarget::all,{},{},typed};
+    return routePaletteInput(parsePaletteInput(typed),searchProviders);
+}
+
+// Sends the text to the plugins that may be given it: what is typed in a plain search, what follows "@name " for
+// a plugin, and nothing for a command or another provider. Text still being composed is not sent.
 void App::askSearchPlugins(const std::wstring& query) {
-    if(!plugins||toolClosing||query==pluginQuery||composingLauncherText(find))return;
+    if(!plugins||toolClosing||composingLauncherText(find))return;
+    const auto route=searchRoute(latestSearch);
+    std::vector<std::wstring> targets;
+    if(route.target==PaletteTarget::plugin&&!route.plugin.empty())targets.push_back(route.plugin);
+    const bool retargeted=targets!=pluginSearchTargets;
+    if(retargeted){
+        pluginSearchTargets=targets;
+        plugins->setSearchTargets(std::move(targets));
+    }
+    if(query==pluginQuery&&!retargeted)return;
     pluginQuery=query;
     pluginQueryGeneration=plugins->setSearch(query);
 }
 
 // The launcher no longer shows a search: plugins are told, and what they offered can no longer be chosen.
 void App::endPluginSearch() {
-    if(plugins&&!pluginQuery.empty())plugins->setSearch({});
+    if(plugins){
+        if(!pluginSearchTargets.empty())plugins->setSearchTargets({});
+        if(!pluginQuery.empty())plugins->setSearch({});
+    }
+    pluginSearchTargets.clear();
     pluginQuery.clear();
 }
 
 std::vector<App::PluginSearchRow> App::pluginSearchRows() const {
     std::vector<PluginSearchRow> rows;
+    // Inside a folder or a filtered list the text is only searched there, as it is.
+    const auto parsed=globalSearch()?parsePaletteInput(latestSearch):
+        ParsedPaletteInput{PaletteMode::normal,{},{},{},latestSearch,false};
+    const auto route=routePaletteInput(parsed,searchProviders);
+    if(parsed.mode==PaletteMode::command){
+        // Commands of the app itself: matched here, and what is typed for them is sent to nobody.
+        for(auto& row:paletteCommandRows(parsed)){
+            auto told=std::wstring(row.command->detail);
+            // Where it would do nothing now, the row says why.
+            switch(row.command->id){
+            case PaletteCommandId::privacy:
+                told=privacy.active()?L"プライバシーシールドをオフにします（今はオンです）":L"プライバシーシールドをオンにします（今はオフです）";
+                break;
+            case PaletteCommandId::wallpaperPause:if(cfg.video.empty())told=L"動画の壁紙は再生していません";break;
+            case PaletteCommandId::wallpaperResume:
+                if(!cfg.video.empty())told=L"動画の壁紙は再生中です";
+                else if(stoppedVideo.empty())told=L"止めた動画の壁紙はありません";
+                break;
+            case PaletteCommandId::wallpaperNext:
+                if(cfg.favorites.empty()&&cfg.gallery.empty())told=L"お気に入りにもギャラリーにも壁紙がありません";
+                break;
+            case PaletteCommandId::widgetArrange:
+                if(full||arrangingOff())told=L"いまはウィジェットを並べ直せません";
+                break;
+            default:break;
+            }
+            if(!row.completion.empty())told+=L"  ·  選ぶと候補を表示します";
+            rows.push_back({std::move(row.key),{},{},std::move(row.title),std::move(told)});
+        }
+        return rows;
+    }
+    if(parsed.mode==PaletteMode::routed&&(route.target==PaletteTarget::none||route.query.empty())){
+        // Nothing is searched yet: the providers that can be named, or the one that the text will go to.
+        auto hints=matchProviderHints(parsed.provider,searchProviders);
+        if(route.target!=PaletteTarget::none)
+            std::erase_if(hints,[&](const PaletteProvider& hint){return hint.token!=route.token;});
+        else if(hints.empty())hints=searchProviders;
+        for(const auto& hint:hints)
+            rows.push_back({paletteProviderKey(hint.token),{},{},hint.name,
+                (hint.id.empty()?std::wstring{}:hint.id+L"  ·  ")+L"@"+hint.token+L" に続けて入力した語を、ここだけで検索します"});
+        return rows;
+    }
+    const bool everyone=route.target==PaletteTarget::all;
+    if(!everyone&&route.target!=PaletteTarget::plugin)return rows; // The apps or the files alone.
     // Quick actions are matched here: what is typed is not sent to anyone for them.
-    if(!latestSearch.empty())for(const auto& action:pluginQuickActions()){
+    if(!route.query.empty())for(const auto& action:pluginQuickActions()){
         if(rows.size()>=searchRowsMax)return rows;
-        if(!action.enabled||(!matchesSearch(action.label,latestSearch)&&
-            !matchesSearch(action.pluginName,latestSearch)))continue;
+        if(!action.enabled||(!everyone&&action.plugin!=route.plugin)||(!matchesSearch(action.label,route.query)&&
+            !matchesSearch(action.pluginName,route.query)))continue;
         const auto told=action.state==PluginQuickActionState::running?std::wstring(L"実行中…"):
             !action.message.empty()?action.message:
             !action.description.empty()?action.description:std::wstring(L"クイックアクション");
         // The second control character keeps it apart from a candidate with the same id.
-        rows.push_back({L"\x1f\x1e"+action.plugin+L"\x1f"+action.id,action.plugin,action.id,action.label,
-            action.pluginName+L"  ·  "+told,0,action.glyph,true});
+        rows.push_back({std::wstring{paletteKeyLead,paletteActionMark}+action.plugin+paletteKeyLead+action.id,action.plugin,
+            action.id,action.label,action.pluginName+L"  ·  "+told,0,action.glyph,true});
     }
-    if(pluginQuery.empty()||pluginQuery!=latestSearch)return rows;
+    if(pluginQuery.empty()||pluginQuery!=route.query)return rows;
     for(const auto& plugin:pluginSeen){
-        if(!plugin.search||plugin.search->generation!=pluginQueryGeneration)continue;
+        // After "@name " only the candidates of the named plugin are listed, whatever the others answered.
+        if(!plugin.search||plugin.search->generation!=pluginQueryGeneration||(!everyone&&plugin.id!=route.plugin))continue;
         for(const auto& found:plugin.search->results){
             if(rows.size()>=searchRowsMax)return rows;
             auto secondary=plugin.name.empty()?plugin.id:plugin.name;
             for(const auto* part:{&found.category,&found.note})
                 if(!part->empty())secondary+=L"  ·  "+*part;
             // The key starts with a control character, which no path or address does.
-            rows.push_back({L"\x1f"+plugin.id+L"\x1f"+found.id,plugin.id,found.id,found.title,std::move(secondary),
-                plugin.search->generation,found.glyph});
+            rows.push_back({std::wstring{paletteKeyLead}+plugin.id+paletteKeyLead+found.id,plugin.id,found.id,found.title,
+                std::move(secondary),plugin.search->generation,found.glyph});
         }
     }
     return rows;
@@ -59,6 +146,7 @@ const App::PluginSearchRow* App::searchRow(std::wstring_view key) const {
 // Answers arrive after the list was filled. A newer text is left to the search timer.
 void App::refreshPluginSearch() {
     if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||windowText(find)!=latestSearch)return;
+    readSearchProviders(latestSearch); // A plugin that stopped can no longer be named.
     if(pluginSearchRows()!=searchRows)fillResults();
 }
 

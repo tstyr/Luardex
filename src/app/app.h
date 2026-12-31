@@ -9,6 +9,7 @@
 #include "app/surface_menu.h"
 #include "services/catalog_worker.h"
 #include "app/accessibility.h"
+#include "app/tool/action_palette.h"
 #include "app/tool/launcher_layout.h"
 #include "app/tool/launcher_motion.h"
 #include "app/tool/launcher_pages.h"
@@ -16,6 +17,7 @@
 #include "app/tool/launcher_icons.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
+#include "app/appbar_state.h"
 #include "plugins/plugin_gallery.h"
 #include "core/common.h"
 #include "desktop/video_losses.h"
@@ -25,7 +27,9 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
+#include "services/mic_monitor.h"
 #include "services/notice_timing.h"
+#include "services/privacy_shield.h"
 #include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
@@ -34,6 +38,7 @@
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
+#include "app/bar/activity_pill.h"
 #include "app/bar/taskbar_peek.h"
 #include "app/dock/dock_space.h"
 #include "app/dock/dock_images.h"
@@ -47,6 +52,8 @@
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include "graphics/design.h"
+#include "graphics/ambient_color.h"
+#include "services/theme_pack.h"
 #include "graphics/capsule_trace.h"
 #include "services/tray_apps.h"
 #include "services/ime_status.h"
@@ -139,11 +146,12 @@ inline std::wstring clockText(const SYSTEMTIME* local=nullptr) {
 inline std::wstring pct(int value) { return value<0?L"—":std::to_wstring(value)+L"%"; }
 inline std::wstring filename(const std::wstring& value) { return fs::path(value).filename().wstring(); }
 inline fs::path pluginFolder() { const auto data=dataPath(); return data.empty()?fs::path{}:data/L"plugins"; }
-inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false) {
+// extension: what a name typed without one is saved as.
+inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false,const wchar_t* extension=L"json") {
     std::wstring value(32768,L'\0');
     OPENFILENAMEW of{sizeof(of)};
     of.hwndOwner=owner; of.lpstrFile=value.data(); of.nMaxFile=static_cast<DWORD>(value.size());
-    of.lpstrFilter=filter; of.lpstrDefExt=save?L"json":nullptr;
+    of.lpstrFilter=filter; of.lpstrDefExt=save?extension:nullptr;
     of.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
     if (!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of))) {
         if (const auto error=CommDlgExtendedError()) {
@@ -216,6 +224,19 @@ class App {
 public:
     Config cfg;
     LayoutMode activeLayout{};
+    SceneSwitch scene; // Decides activeLayout.
+    bool onBattery{},presenting{};
+    ULONGLONG presentingRead{};
+    void readPowerSource();
+    std::wstring sceneName(LayoutMode mode) const;
+    void sceneChanged();
+    void chooseScene(LayoutMode mode);
+    // The displays that are connected now, as topologyKey() tells them; empty until they were read.
+    std::wstring topologyNow;
+    ULONGLONG topologySince{};
+    bool keepsTopology() const { return cfg.autoTopologyRestore&&!safe&&!exercise&&reviewAssets.empty(); }
+    bool followTopology();
+    void settleTopology();
     HWND layoutForeground{};
     DWORD layoutForegroundPid{};
     bool layoutAppRead{};
@@ -241,7 +262,8 @@ private:
     // Room in the work area for the expanded Dock (app/dock/dock_space.h).
     DockState dockPresence{DockState::hidden};
     SettledChange dockSpace;
-    RECT dockReserved{};
+    AppBarState topArea,dockArea; // The app bars of the top bar and of the Dock.
+    const RECT& dockReserved{dockArea.approved()};
     RECT dockIndicatorBounds{};
     bool dockRegistered{},dockSpaceFailed{};
     bool dynamicDockSpace() const { return cfg.dockWorkArea&&!safe&&!dockSpaceFailed&&!layoutProfile(activeLayout).hideDock; }
@@ -270,6 +292,25 @@ private:
     void animateToolFade();
     void endToolFade();
     COLORREF wallpaperTint{CLR_INVALID},albumTint{CLR_INVALID};
+    // The accent while album art lends it its colour (panels/media.cpp). albumAccent: of the art that is loaded, none
+    // for a picture without colour. ambientAccent: what the dark and the light theme use in place of their accent,
+    // readable on their surfaces; CLR_INVALID while the accent is that of the settings. ambientFollows: the change
+    // under way, or the last one, goes to the colour of the art. ambientFloor: the contrast kept on the way.
+    std::optional<ui::Rgb> albumAccent;
+    ui::AmbientColorTransition ambient;
+    std::array<COLORREF,2> ambientAccent{CLR_INVALID,CLR_INVALID};
+    bool ambientShown{},ambientFollows{};
+    double ambientFloor{4.5};
+    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&albumAccent&&snapshot.media.playing; }
+    double ambientClock() const;
+    bool aimAmbientAccent(bool animate);
+    void showAmbientAccent();
+    // After the art, the playback, the setting or the colours it starts from have changed.
+    void updateAmbientAccent(bool animate=true);
+    void animateAmbient();
+    void ambientSettled();
+    // Where the accent is going. Plugins are told this and never a colour on the way.
+    COLORREF settledAccent() const;
     std::wstring wallpaperSample;
     void refreshWallpaperTint();
     ui::Material materialFor(bool soft=false, bool media=false,float density=0) const;
@@ -286,7 +327,7 @@ private:
     MONITORINFO screen{sizeof(screen)};
     bool readingDisplays{};
     std::vector<std::pair<std::wstring,std::wstring>> shellDisplays() const;
-    RECT dockRect{},reservedRect{};
+    RECT dockRect{};
     HFONT font{},bold{},heading{},smallFont{};
     HFONT editFont{}; // font for the text of EDIT controls, which GDI draws (ui::createInputFont).
     HFONT batteryFont{}; // The number on the battery mark of the control centre.
@@ -431,7 +472,8 @@ private:
     PluginPackageWork packageWork;
     std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
     std::wstring packageChanging; // The plugin whose folder it is replacing or removing.
-    void startPackageWork(std::wstring note,PluginPackageWork::Work work);
+    // pill: the few words for the pill of the top bar while it runs. Empty for work that only tidies up.
+    void startPackageWork(std::wstring note,std::wstring pill,PluginPackageWork::Work work);
     void notePackageWork(std::wstring note);
     std::wstring packageNote() const;
     void packageWorkAnswered();
@@ -455,6 +497,11 @@ private:
     std::wstring listedVersion(const std::wstring& id) const;
     void getListedPlugin(const std::wstring& id,const std::wstring& version);
     bool handlePluginGallery(int id);
+    // A repository that the user names: what its latest release has, and one package of it. Both on packageWork.
+    void checkGitHubRelease();
+    void getGitHubAsset(size_t at);
+    void startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work);
+    HWND pluginSearchBox() const; // The box of the store or of the page for a repository; null on the installed page.
     void pluginFilesChanged();
     void refreshPluginPage();
     void rebuildPluginPage(); // The gallery keeps its search box; elsewhere the whole window is built.
@@ -505,8 +552,63 @@ private:
         bool hidden{};                         // It cannot be: nothing is asked for.
         HWND coveredBy{};                      // While hidden: the window that is why; null for the desktop as a whole.
         HWND seenUnder{};                      // The window it was taken to be behind when the pointer reached it.
+        std::wstring stackId;                  // The stack it is in front of, and
+        WidgetStackInfo stack;                 // which of how many it is there.
+        bool over{};                           // The pointer is on it: the marks of the stack are shown.
+        bool shielded{};                       // The privacy shield hides what it shows, as syncWidgetShield() left it.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
+    // Widgets that lie on top of each other (desktop/widget_stack_group.h). Those behind have no window on screen, are not
+    // drawn and their plugins are not asked for them. app/panels/plugin_widgets.cpp.
+    std::vector<std::unique_ptr<DeskWidget>> deskBehind; // Those of plugins. They keep their last view for their return.
+    struct StackMember {
+        std::wstring plugin,widget;            // As in DeskWidget.
+        std::wstring stackId;
+        int stackOrder{};
+        bool stackActive{true};
+        bool operator==(const StackMember&) const=default;
+    };
+    using StackMembers=std::vector<StackMember>;
+    using WidgetKey=std::pair<std::wstring,std::wstring>; // The plugin, if any, and the widget.
+    StackMembers stackMembers() const;         // Every widget that can be shown now, in the draft while arranging.
+    static bool behindInStack(const StackMembers& members,const std::wstring& plugin,const std::wstring& widget);
+    static void restBehind(DeskWidget& widget);
+    static void noteStack(DeskWidget& widget,const StackMembers& members);
+    void keepStackMembers(const StackMembers& before,const StackMembers& after); // In the settings, or the draft.
+    void tidyStacks();                         // Of the settings: one that is left alone in a stack leaves it.
+    void cycleWidgetStack(const std::wstring& stackId,int by);
+    void turnStackWheel(HWND window,int delta);
+    void paintStackDots(HDC dc,const RECT& area,const WidgetStackInfo& stack,UINT scale) const;
+    std::optional<StackMembers> stacksShown;   // As updateWidgets() showed them; empty before its first time.
+    std::wstring stackCycled;                  // Its marks are shown for a moment.
+    int stackWheel{};                          // What is left of a notch.
+    // The built-in widgets let the pointer through to the desktop. One in front of a stack has a clear window over it, for
+    // the wheel, the marks and the clicks on them.
+    struct StackCover {
+        std::wstring stackId;
+        HWND window{};
+        RECT box{};
+        UINT dpi{};
+        WidgetStackInfo stack;
+        bool over{};
+        bool marked{};                         // As it was drawn.
+        ULONGLONG retry{};
+    };
+    std::vector<std::unique_ptr<StackCover>> stackCovers;
+    void syncStackCovers(const StackMembers& members);
+    void dropStackCovers();
+    void paintStackCover(StackCover& cover);
+    static LRESULT CALLBACK stackCoverProc(HWND,UINT,WPARAM,LPARAM);
+    // While arranging. app/panels/plugin_widget_edit.cpp.
+    WidgetKey stackDrop;                       // What the dragged one would be put on, if it were let go now.
+    WidgetKey stackDropUnder(const DeskWidget& dragged) const;
+    void markStackDrop(const WidgetKey& target);
+    bool stackOnto(const WidgetKey& moved,const WidgetKey& onto); // Only in the draft, as the next three.
+    void leaveWidgetStack(const WidgetKey& leaving);
+    void showStacksArranged(const WidgetKey& select); // After any of those.
+    void stackOnNearest();                     // The selected one, as one step. So is the next.
+    void dissolveWidgetStack();
+    WidgetKey nearestOther() const;            // To the selected one.
     // The installed manifests, read once and again when the plugins are reloaded or their choice changes.
     std::optional<std::vector<PluginManifestResult>> deskPlugins;
     // Arranging: the widgets come above the windows and are dragged and resized instead of used.
@@ -527,6 +629,8 @@ private:
         bool operator==(const WidgetDraft&) const=default;
     };
     std::vector<WidgetDraft> widgetDraft;
+    void adoptStackPlace(WidgetDraft& draft,const WidgetDraft& front,bool sized) const; // The place, and nearly the size.
+    void followStack(const WidgetDraft& front,bool sized); // Those behind one that was moved or sized.
     void sizeBuiltInDraft(WidgetDraft& draft,WidgetSize size) const;
     void measureBuiltInDraft(WidgetDraft& draft) const; // Its width and height from the size it has.
     void takeInWidgets();                  // Those of the settings that the draft does not have yet.
@@ -603,6 +707,16 @@ private:
     static LRESULT CALLBACK widgetToolbarProc(HWND,UINT,WPARAM,LPARAM);
     void syncDeskWidgets();   // Which are on screen and where, after a change of settings, display or cover.
     void updateDeskWidgets(); // Their views, after the plugins changed.
+    // The privacy shield on the widgets of plugins (services/privacy_shield.h). One that shows what a person wrote
+    // says only that it is hidden and takes no input; a stack can still be turned. It is asked each time a widget is
+    // drawn or pressed. syncWidgetShield() goes after everything that may switch the shield, since
+    // showPrivacyShield() does not: it draws them again, names them for screen readers and lets go of what was
+    // open or pressed. A change of the scene comes to it through syncDeskWidgets().
+    bool widgetShieldOn() const;
+    bool deskWidgetShielded(const DeskWidget& widget) const;
+    void syncWidgetShield();
+    std::wstring deskWidgetTitle(const DeskWidget& widget) const; // Of its window: the name, and that it is hidden.
+    void useDeskWidget(DeskWidget& widget); // Whether it takes the pointer or lets it through to the desktop.
     // A widget that a maximized or full-screen window hides is not asked for. checkDeskCover() is for a change of
     // the windows: it moves and draws nothing.
     bool markDeskWidget(DeskWidget& widget); // Sets whether it is hidden; true when that changed.
@@ -780,6 +894,41 @@ private:
     ImeIndicatorState imeState;
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
+    // What goes on now (bar/live_capsule.cpp).
+    std::array<BarItem,livePills> liveButtons;
+    ActivityPill activity;
+    MicMonitor mic; // Open while the app runs, except in safe mode.
+    std::shared_ptr<const MicSnapshot> micNow{std::make_shared<MicSnapshot>()};
+    PrivacyShield privacy;
+    // A look at every process can take long enough to be seen, so the regular ones happen on another thread.
+    struct CaptureLook {
+        std::mutex lock;
+        HWND owner{}; // None once the app ends.
+        bool busy{};
+        unsigned number{}; // captureNumber when it began.
+        std::optional<std::vector<std::wstring>> running;
+    };
+    std::shared_ptr<CaptureLook> captureLook{std::make_shared<CaptureLook>()};
+    ULONGLONG captureLookAt{};
+    unsigned captureNumber{}; // Of the looks made at once. What began before the last of them is out of date.
+    std::vector<std::wstring> captureRunning; // What the last look found.
+    bool captureUnknown{};                    // It found out nothing; logged once.
+    void createLiveButtons();
+    int measureLiveButtons(int room);
+    int placeLiveButtons(int total);
+    bool isLiveButton(HWND control) const;
+    std::array<std::wstring,2> liveTip(int slot) const;
+    void refreshLiveButton(int slot,bool measure);
+    void setActivity(ActivityPill next);
+    void micChanged();
+    void updatePrivacyShield();
+    void captureLooked();
+    PrivacyShield lookForCapture();
+    PrivacyShield withCapture(const std::optional<std::vector<std::wstring>>& running);
+    void togglePrivacyShield();
+    void showPrivacyShield(const PrivacyShield& next);
+    std::wstring noticeBody(const Notice& notice,bool hide) const;
+    void pressLive(int slot);
     std::array<BarItem,trayIconSlots+1> trayButtons;
     std::array<int,trayIconSlots> traySlots{-1,-1,-1};
     TrayApps trayApps;
@@ -864,15 +1013,31 @@ private:
     bool searchWaiting() const;
     const wchar_t* searchStatus() const;
     std::wstring pluginQuery; // What plugins were last asked; empty while no search is shown.
+    std::vector<std::wstring> pluginSearchTargets; // Explicit @provider routing target passed to PluginManager.
     uint64_t pluginQueryGeneration{};
     void askSearchPlugins(const std::wstring& query);
     void endPluginSearch();
     std::vector<PluginSearchRow> pluginSearchRows() const;
     const PluginSearchRow* searchRow(std::wstring_view key) const;
     void refreshPluginSearch();
+    // A command after ">" and the one place a text after "@name " is for (app/tool/action_palette.h). The
+    // providers are those that can be named now: the app's own searches and the running plugins that search.
+    std::vector<PaletteProvider> searchProviders;
+    void readSearchProviders(const std::wstring& typed);
+    PaletteRoute searchRoute(const std::wstring& typed) const;
+    bool runPaletteRow(const AppItem& item); // True for a row of a command or a provider, whatever came of it.
     static LRESULT CALLBACK searchInputSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     IconCache icons;
     DockPictures<DockImages::Image> dockImages;
+    struct DockIconWatch {
+        std::wstring exe;
+        ULONGLONG writeTime{}, fileSize{};
+        bool known{}, exists{};
+        bool pendingReload{}, pendingFresh{};
+        ULONGLONG retryAt{};
+        int attempts{};
+    };
+    std::vector<DockIconWatch> dockIconWatches;
     RefreshDelay refreshDelay;
     ComPtr<IStream> artStream;
     std::unique_ptr<Gdiplus::Bitmap> art;
@@ -1253,15 +1418,20 @@ private:
         if(!highContrast&&appearanceEdit.palette[light?1:0])return *appearanceEdit.palette[light?1:0];
         return paletteBase(light,highContrast);
     }
+    // The accent that the settings give: the chosen one, or that one tinted by the wallpaper.
+    COLORREF restingAccent(bool light) const {
+        const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
+        const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
+        const auto accent=(light?lightTints:darkTints)[static_cast<size_t>(cfg.tint)];
+        if(!cfg.wallAccent||wallpaperTint==CLR_INVALID)return accent;
+        return ui::mix(ui::mix(wallpaperTint,accent,.65),(light?ui::day:ui::night).text,.26);
+    }
     // The colours that the settings give, before the appearance editor.
     Palette paletteBase(bool light,bool highContrast) const {
         Palette color=light?ui::day:ui::night;
-        const std::array<COLORREF,4> darkTints{ui::night.accent,RGB(164,214,235),RGB(236,202,151),RGB(212,200,246)};
-        const std::array<COLORREF,4> lightTints{ui::day.accent,RGB(44,105,129),RGB(137,89,41),RGB(103,77,165)};
-        color.accent=(light?lightTints:darkTints)[static_cast<size_t>(cfg.tint)];
-        if(cfg.wallAccent&&wallpaperTint!=CLR_INVALID){
-            color.accent=ui::mix(ui::mix(wallpaperTint,color.accent,.65),color.text,.26);
-        }
+        color.accent=restingAccent(light);
+        // The colour of the album art, while something plays. A high-contrast scheme has its own accent below.
+        if(!highContrast&&ambientAccent[light?1:0]!=CLR_INVALID)color.accent=ambientAccent[light?1:0];
         if(highContrast){
             color.base=GetSysColor(COLOR_WINDOW);color.card=GetSysColor(COLOR_BTNFACE);color.text=GetSysColor(COLOR_WINDOWTEXT);
             color.quiet=color.text;color.accent=GetSysColor(COLOR_HOTLIGHT);color.sidebar=color.card;color.raised=color.card;
@@ -1322,6 +1492,7 @@ private:
     void material();
     void reserve();
     void unreserve();
+    static void CALLBACK retryAppBar(HWND window,UINT msg,UINT_PTR id,DWORD time);
     void taskbar(bool hide,bool explicitlyRequested=false);
     void retryTaskbarRestore();
     bool recheckRestoredSpace(); // True when a restore has to follow.
@@ -1436,6 +1607,7 @@ private:
     void paintDockBeneath(const ButtonPaint& paint);
     void drawBarButton(const ButtonPaint& paint);
     void drawPluginButton(const ButtonPaint& paint);
+    void drawLiveButton(const ButtonPaint& paint);
     void drawWeatherButton(const ButtonPaint& paint);
     bool drawPanelButton(const ButtonPaint& paint);
     void drawGalleryButton(const ButtonPaint& paint);
@@ -1448,7 +1620,12 @@ private:
     COLORREF settingsGround() const;
     COLORREF settingsPanel() const;
     COLORREF settingsInset(COLORREF under,double strength=1) const;
-    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph) const;
+    void drawSettingsTile(HDC dc,RECT area,int page,int radius,int glyph,std::optional<Glyph> sign={}) const;
+    bool settingsSearchBox(HWND edit) const; // Drawn as a search: the one of the window and those of the plugin page.
+    // What is under a control of the page: the card, the large card of the store, or the page itself.
+    COLORREF settingsUnder(HWND control) const;
+    void drawSettingsHero(HDC dc,RECT area) const;
+    void paintSettingsUnder(HDC dc,HWND control,const RECT& client) const;
     void drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,bool enabled) const;
     bool drawToolChromeButton(const ButtonPaint& paint);
     // app_accessibility.cpp: what WM_GETOBJECT is answered with.
@@ -1750,6 +1927,13 @@ private:
         bool changed{},rebuild{true};
         ConfigEffects effects;
     };
+    // A look from a file. themeUndo: what the last pack that was applied changed, until it is taken back, another
+    // file replaces the settings or Luardex ends.
+    std::optional<ThemePackUndo> themeUndo;
+    void exportTheme();
+    void importTheme(SettingsChange& change);
+    void undoTheme(SettingsChange& change);
+    void themeChanged(const Config& before,SettingsChange& change);
     bool handleGeneralSettings(int id,SettingsChange& change);
     bool handleAppearanceSettings(int id,SettingsChange& change);
     bool handleBarSettings(int id,SettingsChange& change);
@@ -1795,6 +1979,11 @@ private:
     int dockDragLimit() const;
     bool dockPinned(const std::wstring& exe) const;
     int dockPinnedCount() const;
+    void syncDockWatches();
+    void requestDockIconReload(const std::wstring& exe,bool fresh);
+    void noteDockIconArrivals(const std::vector<std::wstring>& arrived,const std::vector<std::wstring>& fallbacks);
+    void retryDockIcons();
+    void checkDockIconFiles();
     void refreshDockVisibility();
     int dockHiddenOffset() const;
     void startDockMove(double to);
@@ -1863,6 +2052,8 @@ private:
     void updateWidgets();
     WidgetContent builtInContent(BuiltInWidget kind,WidgetSize size) const;
     COLORREF widgetAccent() const;
+    WidgetStyle builtInStyle(BuiltInWidget kind,WidgetSize size,WidgetLook look,UINT pixels) const;
+    std::optional<WidgetContrast> widgetContrast() const; // While such a scheme of Windows is on.
     std::wstring shellFace() const; // That display() has chosen.
     // On screen, for a built-in widget at a place of its own.
     WidgetItem::Spot builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& monitor,int x,int y) const;
