@@ -32,6 +32,9 @@ add_executable(DesktopExtension WIN32
   src/app/panels/dropdown.cpp
   src/app/panels/weather_ui.cpp
   src/app/tool/app_grid.cpp
+  src/app/tool/app_grid_draw.cpp
+  src/app/tool/app_grid_fades.cpp
+  src/app/tool/app_grid_sections.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/launcher_backdrop.cpp
   src/app/tool/launcher_icons.cpp
