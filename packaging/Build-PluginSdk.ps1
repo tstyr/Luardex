@@ -48,7 +48,7 @@ function Copy-SdkPart([string]$Part, [string]$Destination) {
     }
 }
 
-$archive = [IO.Path]::GetFullPath($Output)
+$archive = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
 $archiveDir = Split-Path -Parent $archive
 $stage = Join-Path $archiveDir ('luardex-sdk-stage-' + [guid]::NewGuid())
 try {

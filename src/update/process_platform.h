@@ -23,6 +23,11 @@ public:
 private:
     PlatformOptions options_;
 };
+// Where Windows lists the installed applications, below HKEY_CURRENT_USER. The installer makes the entry.
+std::wstring listedKey(bool development);
+// Brings the version in that list up to date, which only the installer wrote before. Nothing happens when there is no
+// entry or it belongs to an installation elsewhere. False when it could not be written.
+bool listVersion(const std::wstring& key, const std::filesystem::path& root, const std::wstring& version);
 // Processes other than this one whose program is below the directory.
 std::vector<unsigned long> processesBelow(const std::filesystem::path& directory);
 // Appends one argument, quoted as CommandLineToArgvW reads it.

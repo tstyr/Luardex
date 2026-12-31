@@ -124,7 +124,7 @@ void App::SettingsPageBuilder::sliderRow(const wchar_t* name,int id,int low,int 
     const auto text=label(name);
     auto control=app.child(body,TRACKBAR_CLASSW,name,setting+id,0,0,1,1,WS_TABSTOP|TBS_NOTICKS);
     SetWindowSubclass(control,sliderSkin,0,reinterpret_cast<DWORD_PTR>(&app));
-    nameControl(control,name);
+    nameControl(control,app.uiText(name));
     SendMessageW(control,TBM_SETRANGE,TRUE,MAKELPARAM(low,high));
     SendMessageW(control,TBM_SETPOS,TRUE,value);
     add(Kind::slider,{text,control,label(std::to_wstring(value)+unit,SettingsText::value,setting+id+10)});

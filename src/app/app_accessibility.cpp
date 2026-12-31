@@ -6,7 +6,7 @@ namespace dx {
 namespace {
 // The state is told apart from the name, so that a name stays the same while its state changes.
 std::wstring withoutState(std::wstring name) {
-    for(const std::wstring_view state:{L" オン",L" オフ"})
+    for(const std::wstring_view state:{L" オン",L" オフ",L" on",L" off"}) // As App::uiText() has them.
         if(name.ends_with(state)){name.resize(name.size()-state.size());break;}
     return name;
 }

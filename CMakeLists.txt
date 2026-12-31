@@ -27,6 +27,12 @@ add_executable(DesktopExtension WIN32
   src/app/tool/tool_window.cpp
   src/app/bar/tray_ui.cpp
   src/app/dock/dock_ui.cpp
+  src/app/dock/dock_drag.cpp
+  src/app/dock/dock_drawing.cpp
+  src/app/dock/dock_files.cpp
+  src/app/dock/dock_icons.cpp
+  src/app/dock/dock_preview.cpp
+  src/app/dock/dock_visibility.cpp
   src/app/dock/dock_space.cpp
   src/app/panels/calendar_ui.cpp
   src/app/panels/dropdown.cpp

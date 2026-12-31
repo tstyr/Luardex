@@ -36,6 +36,8 @@ SnapshotState rollbackSnapshot(const Layout& layout, const Transaction& transact
 // A transaction was started and did not reach its end.
 bool interrupted(const Transaction& transaction);
 bool interrupted(const Layout& layout);
+// The version to name outside of Luardex: the current one, unless an update has yet to show that it stays.
+std::optional<std::wstring> settledVersion(const Layout& layout);
 // Copies the settings an update could rewrite to updates\snapshots\<name>, replacing an older copy.
 bool snapshotSettings(const Layout& layout, const std::filesystem::path& data, const std::wstring& name);
 // Applies the staged version of the stored offer. The application is started again either way: the

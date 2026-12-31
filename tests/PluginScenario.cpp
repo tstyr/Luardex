@@ -2056,7 +2056,8 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
 
     std::mutex mutex;
     std::vector<std::pair<std::wstring, std::wstring>> lines;
-    PluginManager manager(plugins, [] {}, quick(), [&](const std::wstring& id, const std::wstring& line) {
+    std::atomic<int> told = 0;
+    PluginManager manager(plugins, [&] { ++told; }, quick(), [&](const std::wstring& id, const std::wstring& line) {
         std::lock_guard lock(mutex);
         lines.emplace_back(id, line);
     }, profile);
@@ -2163,7 +2164,13 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
             return each.first == L"test.events.power" && each.second == L"power ac -1 1";
         }), "events: and it is told the power");
     }
+    // The application looks when it is told of a change, and at no other time. That the plugins leave the list is told
+    // while they still run, so the end of the last one that asks for the network has to be told as well.
+    require(manager.wantsNetwork(), "events: the network is still asked for");
+    told = 0;
     manager.setEnabled({});
+    require(eventually([&] { return !manager.wantsNetwork(); }) && told >= 2,
+        "events: the end of the last one that asks for the network is told");
     require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
         "events: not asked for once it stops");
 

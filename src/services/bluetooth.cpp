@@ -429,7 +429,11 @@ private:
             const int order=CompareStringOrdinal(a.name.c_str(),-1,b.name.c_str(),-1,TRUE);
             return order!=CSTR_EQUAL?order==CSTR_LESS_THAN:a.key<b.key;
         });
-        if(next.state!=BluetoothState::ready){searchEnd_=0;looked_=false;}
+        if(next.state!=BluetoothState::ready){
+            // Its results are not shown any more, so none is looked for either when the radio comes back.
+            if(looked_)source_->search(false);
+            searchEnd_=0;looked_=false;
+        }
         // A battery empties without a word.
         if(std::any_of(next.devices.begin(),next.devices.end(),[](const BluetoothDevice& d){return d.connected;}))batteryDue_=GetTickCount64()+batteryMs;
         devices_=next.devices;

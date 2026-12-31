@@ -471,7 +471,7 @@ void App::selectSettingChoice(int optionIndex) {
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;
     case launcherPositionSetting:cfg.launcherPosition=value.value;break;
     case launcherStyleSetting:cfg.launcherStyle=std::clamp(value.value,0,1);break;
-    case appearanceAccentChoice:cfg.tint=value.value;break;
+    case appearanceAccentChoice:cfg.tint=value.value;material();break; // For the plugins and the pictures of the launcher.
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
     default:return;
