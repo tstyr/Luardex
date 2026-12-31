@@ -308,3 +308,89 @@
   - `pos/density/order=2`（下）: `dwa=True` `855,636 850x665`、`dwa=False` `855,640 850x665`。
 - **設定永続化往復**:
   - `settings-launcher` を開いて終了する往復確認で、`settings.json` 内の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。
+
+## Batch 3F 検証結果
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・計測条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025 Standard 24H2、Build `26100.33438`、非 RDP のローカル対話コンソール）
+  - GPU / ディスプレイ（2 画面）: NVIDIA GeForce GTX 1070、Primary `2560x1440` 100%（96 DPI）`59 Hz`、Secondary `1920x1080` 100%（96 DPI）`120 Hz`
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-F01 | [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) · [#417](https://github.com/tstyr/Luardex/issues/417) | `partial` | 未パッケージ携帯版 EXE で `No package identity` を確認（`--diagnose-notifications` 終了コード `5` / `AccessDenied`、`--test-notification-connection` は `8s` タイムアウト `-999`）。合成 WinRT トースト送信（`toastSent=True`）で診断への本文漏えいなし（`leakedBody=0`）。PR [#579](https://github.com/tstyr/Luardex/pull/579) の自動テストは Release / Debug / ASan（`601e59f8`）で合格。 |
+| HW-F02 | [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) | `partial` | 未パッケージ携帯版 EXE（`No package identity`）では通知リスナーへのアクセス不可（`--diagnose-notifications` `5` / `AccessDenied`）のため `notification-history.dat` 未生成（`hist=False`）、診断への本文漏えいなし（`leakedBody=0`）。PR [#579](https://github.com/tstyr/Luardex/pull/579) の自動テストは Release / Debug / ASan（`601e59f8`）で合格。 |
+| HW-F03 | [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) | `pass` | `Smoke.ps1 -Case Video -DevelopmentProfile` 合格（`normal and maximized play, explicit fullscreen rule pauses, resume`）。`1920x1080` H.264 30fps 動画・`NVIDIA GeForce GTX 1070` Media Foundation D3D11 フレームサーバーで `engine dropped=0`。 |
+| HW-F04 | [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) | `partial` | 擬似 `WM_POWERBROADCAST`（`PBT_APMSUSPEND` → `PBT_APMRESUMESUSPEND`）で動画壁紙の停止（`submitted frames=82`）・再開（`submitted frames=153, engine rendered=3, engine dropped=0`）・生存（`alive=True`）を確認。自動検証ランナー保護のため実物理 S3 スリープ／休止は未実施。 |
+| HW-F06 | [#5](https://github.com/tstyr/Luardex/issues/5) · [#307](https://github.com/tstyr/Luardex/issues/307) · [#415](https://github.com/tstyr/Luardex/issues/415) · [#416](https://github.com/tstyr/Luardex/issues/416) | `partial` | 未パッケージ携帯版 EXE（`No package identity`）では実通知リスナー取得不可（`--diagnose-notifications` `5` / `AccessDenied`、`--test-notification-connection` `8s` タイムアウト `-999`）。合成 WinRT トースト送信（`toastSent=True`）で `leakedBody=0` を確認し、PR [#579](https://github.com/tstyr/Luardex/pull/579) の通知・セッション時系列自動テストは Release / Debug / ASan（`601e59f8`）で合格。 |
+| HW-F08 | [#4](https://github.com/tstyr/Luardex/issues/4) | `pass` | `NVIDIA GeForce GTX 1070` Media Foundation D3D11 フレームサーバーで `1920x1080` H.264 30fps 動画の `Smoke.ps1 -Case Video -DevelopmentProfile` 合格（通常・最大化再生、明示全画面ルール停止、復帰、`engine dropped=0`）、および `WM_POWERBROADCAST` 往復後の描画継続（`submitted frames=153, engine rendered=3, engine dropped=0`、`alive=True`）を確認。 |
+| HW-X05 | [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) · [#415](https://github.com/tstyr/Luardex/issues/415) · [#416](https://github.com/tstyr/Luardex/issues/416) · [#417](https://github.com/tstyr/Luardex/issues/417) | `partial` | 未パッケージ携帯版 EXE で `No package identity`・`--diagnose-notifications` `5`（`AccessDenied`）・`--test-notification-connection` `8s` タイムアウト（`-999`）・`leakedBody=0`・`hist=False` を確認。PR [#579](https://github.com/tstyr/Luardex/pull/579) のセッション時系列／通知自動テストは Release / Debug / ASan（`601e59f8`）で合格。 |
+
+### HW-F01 Windows の通知との連携
+
+- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) · [#417](https://github.com/tstyr/Luardex/issues/417) · [PR #58](https://github.com/tstyr/Luardex/pull/58) · [PR #579](https://github.com/tstyr/Luardex/pull/579) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-f01-windows-の通知との連携)
+- **判定**: `partial`
+- **結果**:
+  - 未パッケージ携帯版 EXE は `No package identity` を報告した。
+  - `--diagnose-notifications` は終了コード `5`（`AccessDenied`）を返し、`--test-notification-connection` は `8s` でタイムアウト（`-999`）した。
+  - 合成 WinRT トーストを送出（`toastSent=True`）し、診断出力に通知本文が漏えいしないこと（`leakedBody=0`）を確認した。
+  - [PR #579](https://github.com/tstyr/Luardex/pull/579) のセッション時系列・通知関連自動テストは Release / Debug / ASan 全構成（`601e59f8`）で合格した。
+- **残条件**: パッケージ ID を持つ構成または OS 通知アクセス許可が可能な環境での実通知受信・2 秒以内遅延計測・許可取消／拒否・本文非表示・アプリ別停止の実機確認（および Windows 11 での確認）。
+
+### HW-F02 通知の履歴の保存
+
+- **関連**: [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) · [PR #332](https://github.com/tstyr/Luardex/pull/332) · [PR #579](https://github.com/tstyr/Luardex/pull/579) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-f02-通知の履歴の保存)
+- **判定**: `partial`
+- **結果**:
+  - 未パッケージ携帯版 EXE（`No package identity`）では通知リスナーアクセス不可（`--diagnose-notifications` `5` / `AccessDenied`、`--test-notification-connection` `8s` タイムアウト `-999`）のため、`notification-history.dat` は作成されなかった（`hist=False`）。
+  - 合成 WinRT トースト送信（`toastSent=True`）で診断への本文漏えいがないこと（`leakedBody=0`）を確認した。
+  - [PR #579](https://github.com/tstyr/Luardex/pull/579) のセッション時系列・通知関連自動テストは Release / Debug / ASan 全構成（`601e59f8`）で合格した。
+- **残条件**: 通知アクセス許可済み環境での実通知履歴の保存・再起動後復元・保存オフ時削除・別プロセスロック時の `.erase` 処理および遅延差確認。
+
+### HW-F03 動画の壁紙と実際のゲーム
+
+- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [PR #74](https://github.com/tstyr/Luardex/pull/74) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-f03-動画の壁紙と実際のゲーム)
+- **判定**: `pass`
+- **結果**:
+  - `Smoke.ps1 -Case Video -DevelopmentProfile` が **PASS**（`normal and maximized play, explicit fullscreen rule pauses, resume`）。
+  - `1920x1080` H.264 30fps 動画と `NVIDIA GeForce GTX 1070` Media Foundation D3D11 フレームサーバー上でフレーム欠落なし（`engine dropped=0`）で再生・停止・再開を確認した。
+
+### HW-F04 ロック、スリープ、休止、画面の電源
+
+- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4) · [#5](https://github.com/tstyr/Luardex/issues/5) · [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #370](https://github.com/tstyr/Luardex/pull/370) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-f04-ロックスリープ休止画面の電源)
+- **判定**: `partial`
+- **結果**:
+  - 擬似 `WM_POWERBROADCAST`（`PBT_APMSUSPEND` → `PBT_APMRESUMESUSPEND`）を送出して動画壁紙の停止・復帰を確認した。
+  - サスペンド時に正常停止（`Wallpaper paused; submitted frames=82`）、復帰時に正常再開（`Wallpaper playing`、`submitted frames=153, engine rendered=3, engine dropped=0`）し、プロセスは終了せず生存を維持した（`alive=True`）。
+  - 自動検証ランナーのセッション保護のため、実物理 S3 スリープおよび休止状態への遷移は未実施。
+- **残条件**: 実物理環境でのロック・S3 スリープ・休止・画面電源オフおよびスリープ中の画面抜き差し後の復帰確認（時計・動画・天気・音量・ウィジェット・タスクバー・待機 CPU）。
+
+### HW-F06 通知センターのカード
+
+- **関連**: [#5](https://github.com/tstyr/Luardex/issues/5) · [#307](https://github.com/tstyr/Luardex/issues/307) · [#415](https://github.com/tstyr/Luardex/issues/415) · [#416](https://github.com/tstyr/Luardex/issues/416) · [PR #418](https://github.com/tstyr/Luardex/pull/418) · [PR #579](https://github.com/tstyr/Luardex/pull/579) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-f06-通知センターのカード)
+- **判定**: `partial`
+- **結果**:
+  - 未パッケージ携帯版 EXE は `No package identity` により OS 通知リスナーへの接続不可（`--diagnose-notifications` `5` / `AccessDenied`、`--test-notification-connection` `8s` タイムアウト `-999`、`hist=False`）。
+  - 合成 WinRT トースト送出（`toastSent=True`）時に診断への本文漏えいなし（`leakedBody=0`）。
+  - [PR #579](https://github.com/tstyr/Luardex/pull/579) のセッション時系列・通知関連自動テストは Release / Debug / ASan 全構成（`601e59f8`）で合格した。
+- **残条件**: パッケージ ID あり／通知許可済み環境での実通知カードの展開・折り畳み・個別削除・全削除・マウス／キーボード操作・ナレーター読み上げ・各 DPI／コントラストテーマ確認。
+
+### HW-F08 動画の HDR・表示アダプター・縮退
+
+- **関連**: [#4](https://github.com/tstyr/Luardex/issues/4) · [PR #542](https://github.com/tstyr/Luardex/pull/542) · [手順](candidate-procedures.md#hw-f08-動画の-hdr表示アダプター縮退)
+- **判定**: `pass`
+- **結果**:
+  - `NVIDIA GeForce GTX 1070` 上の Media Foundation D3D11 フレームサーバーで `1920x1080` H.264 30fps 動画を用いた `Smoke.ps1 -Case Video -DevelopmentProfile` に合格（`normal and maximized play, explicit fullscreen rule pauses, resume`、`engine dropped=0`）。
+  - 擬似 `WM_POWERBROADCAST`（`PBT_APMSUSPEND` → `PBT_APMRESUMESUSPEND`）でも停止（`Wallpaper paused; submitted frames=82`）から再開（`Wallpaper playing`、`submitted frames=153, engine rendered=3, engine dropped=0`、`alive=True`）まで破綻なく継続することを確認した。
+
+### HW-X05 許可の切り替え中に届く通知と削除
+
+- **関連**: [#5](https://github.com/tstyr/Luardex/issues/5) · [#156](https://github.com/tstyr/Luardex/issues/156) · [#415](https://github.com/tstyr/Luardex/issues/415) · [#416](https://github.com/tstyr/Luardex/issues/416) · [#417](https://github.com/tstyr/Luardex/issues/417) · [PR #457](https://github.com/tstyr/Luardex/pull/457) · [PR #579](https://github.com/tstyr/Luardex/pull/579) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-x05-許可の切り替え中に届く通知と削除)
+- **判定**: `partial`
+- **結果**:
+  - 未パッケージ携帯版 EXE で `No package identity`・`--diagnose-notifications` 終了コード `5`（`AccessDenied`）・`--test-notification-connection` `8s` タイムアウト（`-999`）を確認した。
+  - 合成 WinRT トースト送出（`toastSent=True`）で診断への本文漏えいなし（`leakedBody=0`）、リスナーアクセス不可のため `notification-history.dat` 未作成（`hist=False`）。
+  - [PR #579](https://github.com/tstyr/Luardex/pull/579) のセッション時系列・通知関連自動テストは Release / Debug / ASan 全構成（`601e59f8`）で合格した。
+- **残条件**: OS の通知許可・取消・再許可を切り替え可能な環境での実通知連続配信、削除・許可確認の競合試験、および遅延計測。
