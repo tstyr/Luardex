@@ -121,7 +121,9 @@ std::optional<std::vector<PluginItem>> parsePluginItems(const JsonObject& result
             }else return refuse(L"unknown item type");
             if(object.HasKey(L"color")){
                 std::wstring color;
-                if(!stringField(object,L"color",7,color)||!(item.color=luardex::wire::color(color)))return refuse(L"invalid color");
+                if(!stringField(object,L"color",7,color))return refuse(L"invalid color");
+                item.color=luardex::wire::color(color);
+                if(!item.color)return refuse(L"invalid color");
             }
             items.push_back(std::move(item));
         }

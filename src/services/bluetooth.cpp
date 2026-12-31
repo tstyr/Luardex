@@ -351,7 +351,10 @@ private:
         if(!due_)due_=GetTickCount64()+gatherMs;
         if(event.news==BluetoothNews::changed)return;
         if(event.news==BluetoothNews::searched){
-            if(searchEnd_&&++searched_>=2)endSearch();
+            if(searchEnd_){
+                ++searched_;
+                if(searched_>=2)endSearch();
+            }
             return;
         }
         if(pairingId_.empty()||event.id!=pairingId_)return; // The end of one that was given up.

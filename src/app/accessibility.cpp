@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cwchar>
+#include <limits>
 #include <memory>
 #include <new>
 #include <type_traits>
@@ -616,8 +618,10 @@ public:
         if (gone()) return UIA_E_ELEMENTNOTAVAILABLE;
         if (!IsWindowEnabled(window_)) return UIA_E_ELEMENTNOTENABLED;
         if (GetWindowLongPtrW(window_, GWL_STYLE) & ES_READONLY) return UIA_E_INVALIDOPERATION;
+        if (!value) return E_INVALIDARG;
         const auto limit = static_cast<size_t>(SendMessageW(window_, EM_GETLIMITTEXT, 0, 0));
-        if (!value || wcslen(value) > limit) return E_INVALIDARG;
+        const size_t bound = limit < (std::numeric_limits<size_t>::max)() ? limit + 1 : limit;
+        if (::wcsnlen(value, bound) > limit) return E_INVALIDARG;
         return SetWindowTextW(window_, value) ? S_OK : UIA_E_INVALIDOPERATION;
     }
     HRESULT STDMETHODCALLTYPE get_Value(BSTR* value) override {

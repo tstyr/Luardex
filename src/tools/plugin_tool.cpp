@@ -63,7 +63,9 @@ bool takes(std::wstring_view list,std::wstring_view mode) {
 std::optional<Options> parse(int argc,wchar_t** argv,std::wstring& error) {
     const auto refuse=[&](std::wstring why){error=std::move(why);return std::nullopt;};
     Options options;
-    if(argc<2||!takes(modes,options.mode=argv[1]))return refuse(argc<2?L"Nothing was asked for.":L"Not known: "+std::wstring(argv[1]));
+    if(argc<2)return refuse(L"Nothing was asked for.");
+    options.mode=argv[1];
+    if(!takes(modes,options.mode))return refuse(L"Not known: "+std::wstring(argv[1]));
     for(int index=2;index<argc;++index){
         const std::wstring_view given=argv[index];
         const auto argument=std::find_if(std::begin(arguments),std::end(arguments),[&](const Argument& each){return each.name==given;});

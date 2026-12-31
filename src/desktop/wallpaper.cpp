@@ -169,8 +169,10 @@ bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     ComPtr<IDXGIDevice> dxgi;
     ComPtr<IDXGIAdapter> adapter;
     ComPtr<IDXGIFactory2> factory;
-    if (FAILED(hr = device_.As(&dxgi)) || FAILED(hr = dxgi->GetAdapter(&adapter)) ||
-        FAILED(hr = adapter->GetParent(IID_PPV_ARGS(&factory)))) return fail(L"GPU 構成失敗", hr);
+    hr = device_.As(&dxgi);
+    if (SUCCEEDED(hr)) hr = dxgi->GetAdapter(&adapter);
+    if (SUCCEEDED(hr)) hr = adapter->GetParent(IID_PPV_ARGS(&factory));
+    if (FAILED(hr)) return fail(L"GPU 構成失敗", hr);
     DXGI_ADAPTER_DESC adapterInfo{}; adapter->GetDesc(&adapterInfo);
     log(L"Wallpaper D3D11 adapter " + std::wstring(adapterInfo.Description));
     DXGI_SWAP_CHAIN_DESC1 description{};
@@ -183,11 +185,12 @@ bool Wallpaper::open(const std::wstring& path, RECT monitor) {
     UINT token{};
     ComPtr<IMFAttributes> attributes;
     ComPtr<IMFMediaEngineClassFactory> engineFactory;
-    if (FAILED(hr = MFCreateDXGIDeviceManager(&token, &manager_)) ||
-        FAILED(hr = manager_->ResetDevice(device_.Get(), token)) ||
-        FAILED(hr = MFCreateAttributes(&attributes, 4)) ||
-        FAILED(hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER,
-            IID_PPV_ARGS(&engineFactory)))) return fail(L"動画エンジン初期化に失敗", hr);
+    hr = MFCreateDXGIDeviceManager(&token, &manager_);
+    if (SUCCEEDED(hr)) hr = manager_->ResetDevice(device_.Get(), token);
+    if (SUCCEEDED(hr)) hr = MFCreateAttributes(&attributes, 4);
+    if (SUCCEEDED(hr)) hr = CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&engineFactory));
+    if (FAILED(hr)) return fail(L"動画エンジン初期化に失敗", hr);
     auto notify = Microsoft::WRL::Make<EngineEvents>(owner_, child_);
     if (!notify) return fail(L"動画コールバック作成失敗", E_OUTOFMEMORY);
     attributes->SetUnknown(MF_MEDIA_ENGINE_CALLBACK, notify.Get());

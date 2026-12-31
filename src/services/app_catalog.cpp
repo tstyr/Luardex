@@ -80,7 +80,12 @@ void resolveStartMenu(std::vector<StartMenuEntry>& entries,std::stop_token stop)
     const auto workers=std::min<size_t>(std::clamp(std::thread::hardware_concurrency(),2u,8u),entries.size());
     std::atomic<size_t> next{0};
     const auto run=[&]{
-        for(size_t at;!stop.stop_requested()&&(at=next.fetch_add(1))<entries.size();)resolveStartMenu(entries[at]);
+        for(;;){
+            if(stop.stop_requested())break;
+            const size_t at=next.fetch_add(1);
+            if(at>=entries.size())break;
+            resolveStartMenu(entries[at]);
+        }
     };
     std::vector<std::jthread> threads;
     for(size_t i=1;i<workers&&!stop.stop_requested();++i){

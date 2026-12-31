@@ -222,11 +222,14 @@ void App::drawWeather(HDC dc,RECT area) {
     const int tileInset=MulDiv(inset+tileGap,height(row),p(weatherHoursBottom)-p(weatherHoursTop));
     label(L"時間別",row.left+inset+tileGap,right-p(58),128,weatherHoursTop,bold,c.text);
     int first=weatherHourOffset,shift=0,clip=0;
-    if(weatherHourSlide&&count>0&&hourWidth>0&&(clip=SaveDC(dc))!=0){
-        const int clipInset=std::min(inset,tileInset);
-        if(IntersectClipRect(dc,row.left+clipInset,row.top,row.right-clipInset,row.bottom)!=ERROR){
-            first=static_cast<int>(weatherHourSlide->position);
-            shift=static_cast<int>(std::lround((weatherHourSlide->position-first)*hourWidth/count));
+    if(weatherHourSlide&&count>0&&hourWidth>0){
+        clip=SaveDC(dc);
+        if(clip!=0){
+            const int clipInset=std::min(inset,tileInset);
+            if(IntersectClipRect(dc,row.left+clipInset,row.top,row.right-clipInset,row.bottom)!=ERROR){
+                first=static_cast<int>(weatherHourSlide->position);
+                shift=static_cast<int>(std::lround((weatherHourSlide->position-first)*hourWidth/count));
+            }
         }
     }
     const int visible=std::min(count+(shift>0),static_cast<int>(forecast.hours.size())+1-first);

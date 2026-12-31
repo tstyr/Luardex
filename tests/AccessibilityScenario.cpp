@@ -244,6 +244,17 @@ void editName(IUIAutomation* client) {
     check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"編集値" &&
         nameOf(edit.Get()) == L"テストの入力欄", "changing the value does not change the name");
     SysFreeString(text);
+
+    const auto limit = SendMessageW(host.edit, EM_GETLIMITTEXT, 0, 0);
+    SendMessageW(host.edit, EM_SETLIMITTEXT, 3, 0);
+    const BSTR tooLong = SysAllocString(L"長すぎる");
+    check(value && tooLong && value->SetValue(tooLong) == E_INVALIDARG, "a value over the edit's limit is refused");
+    SysFreeString(tooLong);
+    SendMessageW(host.edit, EM_SETLIMITTEXT, static_cast<WPARAM>(limit), 0);
+    text = nullptr;
+    check(value && SUCCEEDED(value->get_CurrentValue(&text)) && text && std::wstring_view(text) == L"編集値",
+        "a refused value leaves the text as it was");
+    SysFreeString(text);
 }
 
 void automation(IUIAutomation* client) {

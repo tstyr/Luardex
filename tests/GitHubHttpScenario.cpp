@@ -7,9 +7,9 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -152,8 +152,8 @@ int main() {
     {
         StandIn server;
         const gh::detail::Target here{L"127.0.0.1", server.port(), false};
-        const auto ask = [&](const char* name, const gh::detail::Target& target, const std::wstring& etag = {}) {
-            return gh::detail::get(target, L"/repos/example/" + std::wstring(name, name + std::strlen(name)), etag);
+        const auto ask = [&](std::string_view name, const gh::detail::Target& target, const std::wstring& etag = {}) {
+            return gh::detail::get(target, L"/repos/example/" + std::wstring(name.begin(), name.end()), etag);
         };
 
         auto reply = ask("plain", here, L"W/\"old\"");
