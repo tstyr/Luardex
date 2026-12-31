@@ -34,7 +34,7 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
             return {name.empty()?withoutState(windowText(control)):name,ROLE_SYSTEM_CHECKBUTTON,
                 GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
         const bool material=page==1&&(id==setting+6||id==setting+7);
-        if(material||GetPropW(control,segmentRow))
+        if(material||GetPropW(control,segmentRow)||GetPropW(control,settingPill))
             return {name,ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
         if(tile!=galleryButtons.end())
@@ -43,7 +43,8 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         for(const auto& row:settingsRows){
             // Among the plugins, one name may stand in front of two buttons.
             const bool behindName=row.controls.size()==2?row.controls[1]==control
-                :page==pluginsPage&&row.columns==SettingsColumns::named&&row.controls.size()>2&&
+                :page==pluginsPage&&(row.columns==SettingsColumns::named||row.columns==SettingsColumns::store||
+                    row.columns==SettingsColumns::hero)&&row.controls.size()>2&&
                     std::find(row.controls.begin()+1,row.controls.end(),control)!=row.controls.end();
             if(behindName&&(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
                 return {windowText(row.controls[0])+L"、"+windowText(control)};

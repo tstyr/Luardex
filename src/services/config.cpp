@@ -1,6 +1,7 @@
 #include "services/config.h"
 #include "core/storage.h"
 #include "services/wallpaper_library.h"
+#include <cmath>
 #include <fstream>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -15,6 +16,8 @@ JsonArray strings(const std::vector<std::wstring>& input) {
     for (auto& value : input) result.Append(JsonValue::CreateStringValue(value));
     return result;
 }
+constexpr double settingsSchema = 1; // The schemaVersion this version writes. 0 is a file from before there was one.
+static_assert(lookLimits::faceMost == LF_FACESIZE - 1, "a face name fits a LOGFONT");
 bool holds(const JsonObject& json, const wchar_t* key, JsonValueType type) {
     return json.HasKey(key) && json.GetNamedValue(key).ValueType() == type;
 }
@@ -37,6 +40,22 @@ std::wstring shortText(const JsonObject& json, const wchar_t* key, size_t most) 
 int numberOr(const JsonObject& json, const wchar_t* key, int otherwise, int low, int high) {
     if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::Number) return otherwise;
     return static_cast<int>(std::clamp(json.GetNamedNumber(key), static_cast<double>(low), static_cast<double>(high)));
+}
+// The stack a widget is in. Only what is not the default is written, so that the entries of the others stay as they were.
+// Which of a stack is in front is told when they are shown: it may be one that cannot be then.
+template<class Placement>
+void readStack(const JsonObject& entry, Placement& placed) {
+    placed.stackId = shortText(entry, L"stackId", 32);
+    if (placed.stackId.empty()) return;
+    placed.stackOrder = numberOr(entry, L"stackOrder", 0, 0, widgetStackOrderMost);
+    placed.stackActive = !holds(entry, L"stackActive", JsonValueType::Boolean) || entry.GetNamedBoolean(L"stackActive");
+}
+template<class Placement>
+void writeStack(JsonObject& entry, const Placement& placed) {
+    if (placed.stackId.empty()) return;
+    entry.SetNamedValue(L"stackId", JsonValue::CreateStringValue(placed.stackId));
+    if (placed.stackOrder) entry.SetNamedValue(L"stackOrder", JsonValue::CreateNumberValue(placed.stackOrder));
+    if (!placed.stackActive) entry.SetNamedValue(L"stackActive", JsonValue::CreateBooleanValue(false));
 }
 // An entry that cannot be used is left out rather than making the whole file unreadable.
 std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& whole) {
@@ -65,6 +84,7 @@ std::vector<PluginWidgetPlacement> readPlacements(const JsonObject& json, bool& 
             if (settings.size() <= 4096) placed.settings = settings;
         }
         placed.style = shortText(entry, L"style", 32);
+        readStack(entry, placed);
         result.push_back(std::move(placed));
     }
     return result;
@@ -83,6 +103,7 @@ JsonArray placements(const std::vector<PluginWidgetPlacement>& input) {
         number(L"x", placed.x); number(L"y", placed.y); number(L"width", placed.width); number(L"height", placed.height);
         entry.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(placed.visible));
         if (!placed.style.empty()) text(L"style", placed.style);
+        writeStack(entry, placed);
         JsonObject settings;
         if (!placed.settings.empty() && JsonObject::TryParse(placed.settings, settings))
             entry.SetNamedValue(L"settings", settings);
@@ -119,6 +140,7 @@ std::vector<WidgetPlacement> readWidgets(const JsonObject& json, bool& whole) {
         placed.monitor = shortText(entry, L"monitor", 512);
         placed.x = numberOr(entry, L"x", 0, -32000, 32000);
         placed.y = numberOr(entry, L"y", 0, -32000, 32000);
+        readStack(entry, placed);
         result.push_back(std::move(placed));
     }
     return result;
@@ -136,13 +158,79 @@ JsonArray widgetList(const std::vector<WidgetPlacement>& input) {
         flag(L"shown", placed.shown); text(L"style", placed.style); text(L"size", placed.size); number(L"opacity", placed.opacity);
         flag(L"automatic", placed.automatic); number(L"corner", placed.corner);
         text(L"monitor", placed.monitor); number(L"x", placed.x); number(L"y", placed.y);
+        writeStack(entry, placed);
+        result.Append(entry);
+    }
+    return result;
+}
+// As readPlacements(). One without a usable key is left out.
+std::vector<TopologyProfile> readTopologies(const JsonObject& json, bool& whole) {
+    std::vector<TopologyProfile> result;
+    for (const auto& value : json.GetNamedArray(L"topologyProfiles")) {
+        if (result.size() == topologyProfileLimit) break;
+        if (value.ValueType() != JsonValueType::Object) { whole = false; continue; }
+        const auto entry = value.GetObject();
+        const auto flag = [](const JsonObject& from, const wchar_t* key, bool otherwise) {
+            return holds(from, key, JsonValueType::Boolean) ? from.GetNamedBoolean(key) : otherwise;
+        };
+        TopologyProfile kept;
+        kept.key = shortText(entry, L"key", topologyKeyLength);
+        if (!topologyKeyValid(kept.key)) { whole = false; continue; }
+        if (std::any_of(result.begin(), result.end(), [&](const auto& other) { return other.key == kept.key; })) continue;
+        kept.shellDisplay = shortText(entry, L"shellDisplay", 512);
+        kept.dockAlways = flag(entry, L"dockAlways", false);
+        kept.dockWorkArea = flag(entry, L"dockWorkArea", false);
+        if (holds(entry, L"widgets", JsonValueType::Array)) for (const auto& item : entry.GetNamedArray(L"widgets")) {
+            if (kept.widgets.size() == topologyWidgetLimit) break;
+            if (item.ValueType() != JsonValueType::Object) { whole = false; continue; }
+            const auto from = item.GetObject();
+            TopologyWidget widget;
+            widget.id = shortText(from, L"id", 100);
+            if (widget.id.empty()) { whole = false; continue; }
+            widget.monitor = shortText(from, L"monitor", 512);
+            widget.x = numberOr(from, L"x", 0, -32000, 32000);
+            widget.y = numberOr(from, L"y", 0, -32000, 32000);
+            // 0 for a built-in one. Otherwise within what readPlacements() allows.
+            widget.width = numberOr(from, L"width", 0, 0, 480);
+            widget.height = numberOr(from, L"height", 0, 0, 480);
+            if (widget.width < 120 || widget.height < 48) widget.width = widget.height = 0;
+            widget.visible = flag(from, L"visible", true);
+            widget.automatic = flag(from, L"automatic", false);
+            widget.corner = numberOr(from, L"corner", 0, 0, 3);
+            kept.widgets.push_back(std::move(widget));
+        }
+        result.push_back(std::move(kept));
+    }
+    return result;
+}
+JsonArray topologies(const std::vector<TopologyProfile>& input) {
+    JsonArray result;
+    for (const auto& kept : input) {
+        JsonArray widgets;
+        for (const auto& widget : kept.widgets) {
+            JsonObject to;
+            const auto number = [&](const wchar_t* key, int value) { to.SetNamedValue(key, JsonValue::CreateNumberValue(value)); };
+            to.SetNamedValue(L"id", JsonValue::CreateStringValue(widget.id));
+            to.SetNamedValue(L"monitor", JsonValue::CreateStringValue(widget.monitor));
+            number(L"x", widget.x); number(L"y", widget.y); number(L"width", widget.width); number(L"height", widget.height);
+            to.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(widget.visible));
+            to.SetNamedValue(L"automatic", JsonValue::CreateBooleanValue(widget.automatic));
+            number(L"corner", widget.corner);
+            widgets.Append(to);
+        }
+        JsonObject entry;
+        entry.SetNamedValue(L"key", JsonValue::CreateStringValue(kept.key));
+        entry.SetNamedValue(L"shellDisplay", JsonValue::CreateStringValue(kept.shellDisplay));
+        entry.SetNamedValue(L"dockAlways", JsonValue::CreateBooleanValue(kept.dockAlways));
+        entry.SetNamedValue(L"dockWorkArea", JsonValue::CreateBooleanValue(kept.dockWorkArea));
+        entry.SetNamedValue(L"widgets", widgets);
         result.Append(entry);
     }
     return result;
 }
 Config interpret(const JsonObject& json) {
     const auto version = json.GetNamedNumber(L"schemaVersion", 0);
-    if (version != 0 && version != 1) throw hresult_invalid_argument();
+    if (version != 0 && version != settingsSchema) throw hresult_invalid_argument();
     Config c;
     // A value of another kind, from a newer version or an edit by hand, leaves that one setting at its default.
     // Refusing the whole file for it would take every other setting along.
@@ -177,8 +265,15 @@ Config interpret(const JsonObject& json) {
     flag(L"light", c.light);
     flag(L"systemTheme", c.systemTheme);
     c.shellDisplay=shortText(json,L"shellDisplay",512);
+    flag(L"autoTopologyRestore", c.autoTopologyRestore);
+    if (usable(L"topologyProfiles", JsonValueType::Array)) {
+        bool whole = true;
+        c.topologyProfiles = readTopologies(json, whole);
+        if (!whole) c.ignored.emplace_back(L"topologyProfiles");
+    }
     flag(L"englishInterface", c.englishInterface);
     flag(L"wallAccent", c.wallAccent);
+    flag(L"ambientMedia", c.ambientMedia);
     flag(L"dockAlways", c.dockAlways);
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
@@ -195,7 +290,7 @@ Config interpret(const JsonObject& json) {
     int sharedCorner{widgetCornerRight};
     flag(L"widgetTransparent", sharedClear);
     number(L"widgetCorner", sharedCorner, 0, 3);
-    number(L"widgetOpacity", c.widgetOpacity, 35, 100);
+    number(L"widgetOpacity", c.widgetOpacity, lookLimits::widgetOpacityLeast, 100);
     // A version that knows no list saves none, so these keys are then what the user last chose.
     auto listed = std::vector<WidgetPlacement>{};
     if (usable(L"widgets", JsonValueType::Array)) {
@@ -220,15 +315,16 @@ Config interpret(const JsonObject& json) {
     }
     c.widgets = std::move(listed);
     number(L"layoutMode", c.layoutMode, 0, static_cast<int>(layoutNames.size()-1));
+    flag(L"autoScene", c.autoScene);
     for(size_t i=0;i<c.layoutApps.size();++i)
         c.layoutApps[i]=shortText(json,(L"layoutApp"+std::to_wstring(i)).c_str(),260);
-    number(L"uiScale", c.uiScale, 80, 130);
-    number(L"corner", c.corner, 16, 32);
-    number(L"spacing", c.spacing, 6, 16);
-    number(L"tint", c.tint, 0, 3);
-    number(L"surfaceOpacity", c.surfaceOpacity, 75, 100);
+    number(L"uiScale", c.uiScale, lookLimits::scaleLeast, lookLimits::scaleMost);
+    number(L"corner", c.corner, lookLimits::cornerLeast, lookLimits::cornerMost);
+    number(L"spacing", c.spacing, lookLimits::spacingLeast, lookLimits::spacingMost);
+    number(L"tint", c.tint, 0, lookLimits::tintMost);
+    number(L"surfaceOpacity", c.surfaceOpacity, lookLimits::opacityLeast, 100);
     text(L"face", c.face);
-    c.face.resize(std::min<size_t>(c.face.size(), LF_FACESIZE - 1));
+    c.face.resize(std::min(c.face.size(), lookLimits::faceMost));
     flag(L"showMetrics", c.showMetrics);
     flag(L"showMedia", c.showMedia);
     flag(L"showNotifications", c.showNotifications);
@@ -302,13 +398,16 @@ std::string serialize(const Config& c) {
     JsonObject json;
     auto flag = [&](const wchar_t* key, bool setting) { json.SetNamedValue(key, JsonValue::CreateBooleanValue(setting)); };
     auto text = [&](const wchar_t* key, const std::wstring& setting) { json.SetNamedValue(key, JsonValue::CreateStringValue(setting)); };
-    json.SetNamedValue(L"schemaVersion", JsonValue::CreateNumberValue(1));
+    json.SetNamedValue(L"schemaVersion", JsonValue::CreateNumberValue(settingsSchema));
     flag(L"notificationAccess", c.notificationAccess);flag(L"persistNotices", c.persistNotices);
     flag(L"glass", c.glass); flag(L"light", c.light);flag(L"wallAccent",c.wallAccent); flag(L"dockAlways", c.dockAlways);
+    flag(L"ambientMedia", c.ambientMedia);
     flag(L"dockWorkArea", c.dockWorkArea);
     flag(L"dockIndicator", c.dockIndicator);
     flag(L"systemTheme", c.systemTheme);
     text(L"shellDisplay",c.shellDisplay);
+    flag(L"autoTopologyRestore", c.autoTopologyRestore);
+    json.SetNamedValue(L"topologyProfiles", topologies(c.topologyProfiles));
     flag(L"englishInterface", c.englishInterface);
     flag(L"hideTaskbar", c.hideTaskbar); flag(L"powerSaver", c.saver); flag(L"reserveTop", c.reserveTop);
     flag(L"weatherBar", c.weatherBar);
@@ -339,6 +438,7 @@ std::string serialize(const Config& c) {
     flag(L"showAdditionalClocks", c.showAdditionalClocks); flag(L"showTrayApps", c.showTrayApps);
     flag(L"widgetSaver", c.widgetSaver); flag(L"widgetPause", c.widgetPause);
     json.SetNamedValue(L"layoutMode",JsonValue::CreateNumberValue(c.layoutMode));
+    flag(L"autoScene", c.autoScene);
     for(size_t i=0;i<c.layoutApps.size();++i)text((L"layoutApp"+std::to_wstring(i)).c_str(),c.layoutApps[i]);
     text(L"pauseExecutable", c.game); text(L"continueExecutable", c.keepPlaying);
     text(L"video", c.video); text(L"image", c.image); text(L"city", c.city);
@@ -416,7 +516,8 @@ std::optional<int> Config::importLayout(const fs::path& path) try {
 
 namespace {
 // held: the file is there, but another program keeps it from being read. It says nothing about the content.
-enum class Loaded { yes, held, unusable };
+// newer: whole, but of a later version, whose settings this one does not know.
+enum class Loaded { yes, held, newer, unusable };
 Loaded read(const fs::path& path, Config& config, bool userFile) {
     const HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -439,6 +540,10 @@ Loaded read(const fs::path& path, Config& config, bool userFile) {
     try {
         if (value.starts_with("\xEF\xBB\xBF")) value.erase(0, 3);
         const auto json = JsonObject::Parse(to_hstring(value));
+        if (holds(json, L"schemaVersion", JsonValueType::Number)) {
+            const auto version = json.GetNamedNumber(L"schemaVersion");
+            if (version > settingsSchema && version == std::floor(version)) return Loaded::newer;
+        }
         if (userFile && !hasSettingsKey(json)) return Loaded::unusable;
         config = interpret(json);
         return Loaded::yes;
@@ -479,9 +584,20 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
     Config config;
     auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
+    // Both files stay as they are, for the version that wrote them. Until the user decides otherwise this run has
+    // the defaults, without what would change Windows and without plugins.
+    const auto leave = [&](bool keepBackup) {
+        if (problem) *problem = L"Configuration of a newer version; left unchanged";
+        if (unread) *unread = {false, keepBackup, true};
+        Config defaults;
+        defaults.hideTaskbar = false; defaults.reserveTop = false;
+        return defaults;
+    };
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
         // An interrupted replace can leave only the backup; the next save keeps it.
-        if (const auto result = readPatiently(backup, config); result == Loaded::yes) {
+        if (const auto result = readPatiently(backup, config); result == Loaded::newer) {
+            return leave(true);
+        } else if (result == Loaded::yes) {
             if (problem) *problem = L"Configuration missing; loaded backup";
             if (unread) unread->backup = !config.ignored.empty();
         } else if (GetFileAttributesW(backup.c_str()) != INVALID_FILE_ATTRIBUTES) {
@@ -491,9 +607,14 @@ Config Config::loadFrom(const fs::path& directory, std::wstring_view* problem, U
         }
     } else if (const auto result = readPatiently(path, config); result != Loaded::yes) {
         const bool held = result == Loaded::held;
+        if (result == Loaded::newer) {
+            const auto spare = readPatiently(backup, config);
+            return leave(spare == Loaded::newer || spare == Loaded::held || !config.ignored.empty());
+        }
         if (problem) *problem = held ? L"Configuration held by another program; attempting backup" :
             L"Invalid configuration; attempting backup";
         const auto spare = readPatiently(backup, config);
+        if (spare == Loaded::newer) return leave(true);
         if (spare != Loaded::yes) {
             config.hideTaskbar = false; config.reserveTop = false;
         }
@@ -529,6 +650,7 @@ bool Config::replaceFile(const fs::path& path) const {
 }
 bool Config::save(Unread& unread) const { return !dataPath().empty() && saveTo(dataPath(), unread); }
 bool Config::saveTo(const fs::path& directory, Unread& unread) const {
+    if (unread.newer) return false;
     const auto path = directory / L"settings.json";
     auto backup = path; backup += L".bak";
     // They may hold newer settings than these, and two saves would push both out.

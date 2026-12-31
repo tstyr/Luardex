@@ -1,6 +1,8 @@
 #include "app/app.h"
 #include "app/display_area.h"
+#include "app/dock/dock_pins.h"
 #include "app/saved_apps.h"
+#include <appmodel.h>
 #include <memory>
 #include <type_traits>
 
@@ -30,11 +32,159 @@ std::wstring dockAppName(const std::wstring& path) {
 double dockMagnification(int at,int hover) {
     return at==hover?1.0:0.0;
 }
+
+bool isLocalFixedPath(std::wstring_view path) {
+    if(path.size()<3||path[1]!=L':'||(path[2]!=L'\\'&&path[2]!=L'/'))return false;
+    const wchar_t root[4]{path[0],L':',L'\\',L'\0'};
+    return GetDriveTypeW(root)==DRIVE_FIXED;
+}
+
+struct FileStamp {
+    bool valid{}, exists{};
+    ULONGLONG writeTime{}, fileSize{};
+};
+
+FileStamp readLocalFileStamp(const std::wstring& path) {
+    if(!isLocalFixedPath(path))return {};
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if(!GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&data)){
+        const auto error=GetLastError();
+        if(error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND)return {true,false,0,0};
+        return {};
+    }
+    const ULONGLONG write=(static_cast<ULONGLONG>(data.ftLastWriteTime.dwHighDateTime)<<32)|data.ftLastWriteTime.dwLowDateTime;
+    const ULONGLONG size=(static_cast<ULONGLONG>(data.nFileSizeHigh)<<32)|data.nFileSizeLow;
+    return {true,true,write,size};
+}
+
+std::wstring resolveMissingVersionedPin(const std::wstring& pin) {
+    if(!isLocalFixedPath(pin)||GetFileAttributesW(pin.c_str())!=INVALID_FILE_ATTRIBUTES)return {};
+    const auto oldError=GetLastError();
+    const bool definitelyGone=oldError==ERROR_FILE_NOT_FOUND||oldError==ERROR_PATH_NOT_FOUND;
+    if(const auto msix=parseMsixPath(pin)){
+        const auto family=msix->familyName();
+        UINT32 count{},bufferLength{};
+        const auto probe=GetPackagesByPackageFamily(family.c_str(),&count,nullptr,&bufferLength,nullptr);
+        if((probe!=ERROR_INSUFFICIENT_BUFFER&&probe!=ERROR_SUCCESS)||!count||!bufferLength)return {};
+        std::vector<PWSTR> names(count);
+        std::vector<wchar_t> buffer(bufferLength);
+        if(GetPackagesByPackageFamily(family.c_str(),&count,names.data(),&bufferLength,buffer.data())!=ERROR_SUCCESS)
+            return {};
+        std::wstring best,bestVersion;
+        for(UINT32 i=0;i<count;++i){
+            UINT32 pathLength{};
+            const auto lenStatus=GetPackagePathByFullName(names[i],&pathLength,nullptr);
+            if(lenStatus!=ERROR_INSUFFICIENT_BUFFER||!pathLength)continue;
+            std::wstring pkgPath(pathLength,L'\0');
+            if(GetPackagePathByFullName(names[i],&pathLength,pkgPath.data())!=ERROR_SUCCESS)continue;
+            if(!pkgPath.empty()&&pkgPath.back()==L'\0')pkgPath.pop_back();
+            const auto candidate=(fs::path(pkgPath)/msix->subpath).wstring();
+            const auto match=matchUpdatedPin(pin,candidate);
+            if(match==PinMatch::none||(match!=PinMatch::newerVersion&&!definitelyGone))continue;
+            if(GetFileAttributesW(candidate.c_str())==INVALID_FILE_ATTRIBUTES)continue;
+            const auto candMsix=parseMsixPath(candidate);
+            if(!candMsix)continue;
+            if(best.empty()||compareDotVersion(candMsix->version,bestVersion)>0){
+                best=candidate;
+                bestVersion=candMsix->version;
+            }
+        }
+        return best;
+    }
+    if(const auto vp=parseVersionedPath(pin)){
+        if(!isLocalFixedPath(vp->parent))return {};
+        std::error_code error;
+        fs::directory_iterator it(vp->parent,fs::directory_options::skip_permission_denied,error),end;
+        std::wstring best,bestVersion;
+        bool bestNumeric{};
+        ULONGLONG bestTime{};
+        int scanned=0;
+        for(;!error&&it!=end&&scanned<256;it.increment(error),++scanned){
+            std::error_code dirError;
+            if(!it->is_directory(dirError)||dirError)continue;
+            const auto candidate=(it->path()/vp->subpath).wstring();
+            const auto match=matchUpdatedPin(pin,candidate);
+            if(match==PinMatch::none||(match!=PinMatch::newerVersion&&!definitelyGone))continue;
+            if(!fs::is_regular_file(candidate,dirError)||dirError)continue;
+            const auto candVp=parseVersionedPath(candidate);
+            if(!candVp)continue;
+            const auto stamp=readLocalFileStamp(candidate);
+            const auto writeTime=stamp.valid&&stamp.exists?stamp.writeTime:0ULL;
+            bool better=best.empty();
+            if(!better){
+                if(candVp->numeric&&bestNumeric){
+                    const int cmp=compareDotVersion(candVp->version,bestVersion);
+                    better=cmp>0||(cmp==0&&writeTime>bestTime);
+                }else{
+                    better=writeTime>bestTime;
+                }
+            }
+            if(better){
+                best=candidate;
+                bestVersion=candVp->version;
+                bestNumeric=candVp->numeric;
+                bestTime=writeTime;
+            }
+        }
+        return best;
+    }
+    return {};
+}
 }
 
 void App::refreshWindows() {
     tracker.refresh();
     checkDeskCover(); // A widget behind a maximized or full-screen window is not asked for.
+    std::vector<std::pair<std::wstring,HWND>> running;
+    for(const auto& record:tracker.entries())
+        if(!record.path.empty())running.emplace_back(record.path,record.hwnd);
+    struct MinimizedContext { std::vector<std::pair<std::wstring,HWND>>& list; } context{running};
+    EnumWindows([](HWND hwnd,LPARAM args)->BOOL {
+        if(!IsWindowVisible(hwnd)||!IsIconic(hwnd)||GetWindow(hwnd,GW_OWNER)||
+            (GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOOLWINDOW))return TRUE;
+        DWORD pid{},cloaked{};GetWindowThreadProcessId(hwnd,&pid);
+        DwmGetWindowAttribute(hwnd,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
+        if(pid!=GetCurrentProcessId()&&!cloaked){
+            auto title=windowText(hwnd);
+            if(!title.empty()){
+                auto path=processPath(hwnd);
+                if(!path.empty())reinterpret_cast<MinimizedContext*>(args)->list.emplace_back(std::move(path),hwnd);
+            }
+        }
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&context));
+    std::vector<std::wstring> runningPaths;
+    for(const auto& [path,hwnd]:running)
+        if(std::none_of(runningPaths.begin(),runningPaths.end(),[&](const auto& known){return equal(known,path);}))
+            runningPaths.push_back(path);
+    auto migrations=reconcileVersionedPins(cfg.pins,runningPaths,[](const std::wstring& path){
+        return !isLocalFixedPath(path)||GetFileAttributesW(path.c_str())!=INVALID_FILE_ATTRIBUTES;
+    });
+    if(dockItems.empty()){
+        for(size_t i=0;i<cfg.pins.size();++i){
+            const auto resolved=resolveMissingVersionedPin(cfg.pins[i]);
+            if(resolved.empty())continue;
+            if(std::any_of(cfg.pins.begin(),cfg.pins.end(),[&](const auto& entry){return equal(entry,resolved);}))continue;
+            migrations.push_back({i,cfg.pins[i],resolved});
+            cfg.pins[i]=resolved;
+        }
+    }
+    if(!migrations.empty()){
+        for(const auto& move:migrations){
+            dockImages.migrate(move.from,move.to);
+            for(auto& watch:dockIconWatches){
+                if(equal(watch.exe,move.from)){
+                    watch.exe=move.to;
+                    watch.known=false;
+                    watch.pendingReload=false;
+                    watch.pendingFresh=false;
+                    watch.retryAt=0;
+                    watch.attempts=0;
+                }
+            }
+        }
+        settingsChanged();
+    }
     std::vector<DockItem> next;
     auto add=[&](const std::wstring& exe,HWND hwnd) {
         if(exe.empty()) return;
@@ -48,19 +198,7 @@ void App::refreshWindows() {
     };
     for(const auto& pin:cfg.pins)add(pin,nullptr);
     const auto pinnedCount=next.size();
-    for(const auto& record:tracker.entries())add(record.path,record.hwnd);
-    struct MinimizedContext { decltype(add)& insert; } context{add};
-    EnumWindows([](HWND hwnd,LPARAM args)->BOOL {
-        if(!IsWindowVisible(hwnd)||!IsIconic(hwnd)||GetWindow(hwnd,GW_OWNER)||
-            (GetWindowLongPtrW(hwnd,GWL_EXSTYLE)&WS_EX_TOOLWINDOW))return TRUE;
-        DWORD pid{},cloaked{};GetWindowThreadProcessId(hwnd,&pid);
-        DwmGetWindowAttribute(hwnd,DWMWA_CLOAKED,&cloaked,sizeof(cloaked));
-        if(pid!=GetCurrentProcessId()&&!cloaked){
-            auto title=windowText(hwnd);
-            if(!title.empty())reinterpret_cast<MinimizedContext*>(args)->insert(processPath(hwnd),hwnd);
-        }
-        return TRUE;
-    },reinterpret_cast<LPARAM>(&context));
+    for(const auto& [path,hwnd]:running)add(path,hwnd);
     // Keep surviving unpinned apps ahead of newly discovered apps, independent of window Z-order.
     auto insertion=next.begin()+pinnedCount;
     std::vector<std::wstring> kept;
@@ -77,11 +215,44 @@ void App::refreshWindows() {
     const bool sameSlots=dockChildren.size()==next.size()+1&&next.size()==dockItems.size()&&
         std::equal(next.begin(),next.end(),dockItems.begin(),[](const auto& a,const auto& b){return equal(a.exe,b.exe);});
     const auto foreground=GetForegroundWindow();
+    std::vector<std::pair<std::wstring,bool>> toReload;
     if(sameSlots){
         for(size_t i=0;i<next.size();++i){
             const auto& old=dockItems[i];
             auto& item=next[i];
             item.name=old.name;
+            if(old.windows.empty()&&!item.windows.empty()){
+                const auto stamp=readLocalFileStamp(item.exe);
+                bool fileChanged=false;
+                auto watch=std::find_if(dockIconWatches.begin(),dockIconWatches.end(),
+                    [&](const auto& entry){return equal(entry.exe,item.exe);});
+                if(watch==dockIconWatches.end()){
+                    dockIconWatches.push_back({item.exe});
+                    watch=std::prev(dockIconWatches.end());
+                }
+                if(stamp.valid){
+                    if(watch->known){
+                        fileChanged=(!watch->exists&&stamp.exists)||
+                            (watch->exists&&stamp.exists&&(watch->writeTime!=stamp.writeTime||watch->fileSize!=stamp.fileSize));
+                    }
+                    watch->known=true;
+                    watch->exists=stamp.exists;
+                    watch->writeTime=stamp.writeTime;
+                    watch->fileSize=stamp.fileSize;
+                }
+                if(fileChanged){
+                    const auto name=dockAppName(item.exe);
+                    if(!name.empty()&&name!=item.name){
+                        item.name=name;
+                        SetWindowTextW(dockChildren[i+1],item.name.c_str());
+                    }
+                }
+                if(fileChanged||dockImages.needsLoad(item.exe)){
+                    watch->attempts=0;
+                    watch->retryAt=0;
+                    toReload.emplace_back(item.exe,fileChanged);
+                }
+            }
             const bool wasActive=std::find(old.windows.begin(),old.windows.end(),dockForeground)!=old.windows.end();
             const bool isActive=std::find(item.windows.begin(),item.windows.end(),foreground)!=item.windows.end();
             if(wasActive!=isActive||old.windows.empty()!=item.windows.empty())
@@ -135,11 +306,202 @@ void App::refreshWindows() {
         index.work.notify_all();
         layoutDock();
     }
+    syncDockWatches();
+    for(const auto& [exe,fresh]:toReload)requestDockIconReload(exe,fresh);
+    if(!sameSlots){
+        for(const auto& move:migrations)
+            if(dockImages.needsLoad(move.to))requestDockIconReload(move.to,false);
+    }
     policy();
     refreshDockVisibility();
     if(!sameSlots)updateDockHover();
     else if((IsWindowVisible(preview)||IsWindowVisible(dockTip.window))&&previewWindows!=dockPreviewWindows())
         showDockPreview();
+}
+
+void App::syncDockWatches() {
+    std::erase_if(dockIconWatches,[&](const auto& watch){
+        return std::none_of(dockItems.begin(),dockItems.end(),[&](const auto& item){return equal(item.exe,watch.exe);});
+    });
+    for(const auto& item:dockItems){
+        const auto existing=std::find_if(dockIconWatches.begin(),dockIconWatches.end(),
+            [&](const auto& watch){return equal(watch.exe,item.exe);});
+        if(existing!=dockIconWatches.end())continue;
+        DockIconWatch watch{item.exe};
+        const auto stamp=readLocalFileStamp(item.exe);
+        if(stamp.valid){
+            watch.known=true;
+            watch.exists=stamp.exists;
+            watch.writeTime=stamp.writeTime;
+            watch.fileSize=stamp.fileSize;
+        }
+        dockIconWatches.push_back(std::move(watch));
+    }
+    std::lock_guard lock(index.mutex);
+    index.fallbackWindows.clear();
+    for(const auto& item:dockItems){
+        if(!item.windows.empty()&&dockImages.needsLoad(item.exe))
+            index.fallbackWindows.emplace_back(item.exe,item.windows.front());
+    }
+}
+
+void App::requestDockIconReload(const std::wstring& exe,bool fresh) {
+    if(exe.empty())return;
+    auto watch=std::find_if(dockIconWatches.begin(),dockIconWatches.end(),
+        [&](const auto& entry){return equal(entry.exe,exe);});
+    if(watch==dockIconWatches.end()){
+        dockIconWatches.push_back({exe});
+        watch=std::prev(dockIconWatches.end());
+    }
+    dockImages.markRefresh(exe);
+    {
+        std::lock_guard lock(index.mutex);
+        const bool inFlight=std::any_of(index.loading.begin(),index.loading.end(),
+            [&](const std::wstring& target){return equal(target,exe);});
+        if(inFlight){
+            watch->pendingReload=true;
+            watch->pendingFresh=watch->pendingFresh||fresh;
+            watch->retryAt=ticks()+500;
+            return;
+        }
+        std::erase_if(index.images,[&](const auto& entry){return equal(entry.first,exe);});
+        std::erase_if(index.cachedOrder,[&](const std::wstring& target){return equal(target,exe);});
+        std::erase_if(index.arrived,[&](const std::wstring& target){return equal(target,exe);});
+        std::erase_if(index.fallbackUsed,[&](const std::wstring& target){return equal(target,exe);});
+        std::erase_if(index.fresh,[&](const std::wstring& target){return equal(target,exe);});
+        if(fresh)index.fresh.push_back(exe);
+        std::erase_if(index.fallbackWindows,[&](const auto& entry){return equal(entry.first,exe);});
+        if(!dockImages.find(exe)){
+            const auto item=std::find_if(dockItems.begin(),dockItems.end(),
+                [&](const auto& entry){return equal(entry.exe,exe);});
+            if(item!=dockItems.end()&&!item->windows.empty())
+                index.fallbackWindows.emplace_back(exe,item->windows.front());
+        }
+        std::erase_if(index.pending,[&](const std::wstring& target){return equal(target,exe);});
+        index.pending.push_front(exe);
+        while(index.pending.size()>110)index.pending.pop_back();
+    }
+    index.work.notify_all();
+}
+
+void App::noteDockIconArrivals(const std::vector<std::wstring>& arrived,const std::vector<std::wstring>& fallbacks) {
+    constexpr std::array<ULONGLONG,6> backoffs{1000,2000,4000,8000,15000,30000};
+    std::vector<std::pair<std::wstring,bool>> reloadNow;
+    std::vector<std::wstring> clearFallback;
+    for(const auto& item:dockItems){
+        const bool wasArrived=std::any_of(arrived.begin(),arrived.end(),
+            [&](const std::wstring& target){return equal(target,item.exe);});
+        const bool usedFallback=std::any_of(fallbacks.begin(),fallbacks.end(),
+            [&](const std::wstring& target){return equal(target,item.exe);});
+        if(usedFallback)dockImages.markRefresh(item.exe);
+        auto watch=std::find_if(dockIconWatches.begin(),dockIconWatches.end(),
+            [&](const auto& entry){return equal(entry.exe,item.exe);});
+        if(watch==dockIconWatches.end()){
+            dockIconWatches.push_back({item.exe});
+            watch=std::prev(dockIconWatches.end());
+        }
+        if(watch->pendingReload){
+            const bool fresh=std::exchange(watch->pendingFresh,false);
+            watch->pendingReload=false;
+            watch->retryAt=0;
+            reloadNow.emplace_back(item.exe,fresh);
+            continue;
+        }
+        if(!dockImages.needsLoad(item.exe)){
+            watch->attempts=0;
+            watch->retryAt=0;
+            clearFallback.push_back(item.exe);
+        }else if(wasArrived||usedFallback){
+            watch->retryAt=watch->attempts<static_cast<int>(backoffs.size())
+                ?ticks()+backoffs[watch->attempts++]:0;
+        }
+    }
+    if(!clearFallback.empty()){
+        std::lock_guard lock(index.mutex);
+        for(const auto& exe:clearFallback)
+            std::erase_if(index.fallbackWindows,[&](const auto& entry){return equal(entry.first,exe);});
+    }
+    for(const auto& [exe,fresh]:reloadNow)requestDockIconReload(exe,fresh);
+}
+
+void App::retryDockIcons() {
+    const auto now=ticks();
+    std::vector<std::pair<std::wstring,bool>> due;
+    for(auto& watch:dockIconWatches){
+        if(!watch.retryAt||now<watch.retryAt)continue;
+        if(!dockImages.needsLoad(watch.exe)&&!watch.pendingReload){
+            watch.retryAt=0;
+            watch.attempts=0;
+            continue;
+        }
+        watch.retryAt=0;
+        const bool fresh=watch.pendingReload?std::exchange(watch.pendingFresh,false):false;
+        watch.pendingReload=false;
+        due.emplace_back(watch.exe,fresh);
+    }
+    for(const auto& [exe,fresh]:due)requestDockIconReload(exe,fresh);
+}
+
+void App::checkDockIconFiles() {
+    std::vector<PinMigration> migrations;
+    for(size_t i=0;i<cfg.pins.size();++i){
+        const auto resolved=resolveMissingVersionedPin(cfg.pins[i]);
+        if(resolved.empty())continue;
+        if(std::any_of(cfg.pins.begin(),cfg.pins.end(),[&](const auto& entry){return equal(entry,resolved);}))continue;
+        migrations.push_back({i,cfg.pins[i],resolved});
+        cfg.pins[i]=resolved;
+    }
+    if(!migrations.empty()){
+        for(const auto& move:migrations){
+            dockImages.migrate(move.from,move.to);
+            for(auto& watch:dockIconWatches){
+                if(equal(watch.exe,move.from)){
+                    watch.exe=move.to;
+                    watch.known=false;
+                    watch.pendingReload=false;
+                    watch.pendingFresh=false;
+                    watch.retryAt=0;
+                    watch.attempts=0;
+                }
+            }
+        }
+        settingsChanged();
+        refreshWindows();
+        for(const auto& move:migrations)
+            if(dockImages.needsLoad(move.to))requestDockIconReload(move.to,false);
+        return;
+    }
+    std::vector<std::wstring> reload;
+    for(auto& watch:dockIconWatches){
+        const auto stamp=readLocalFileStamp(watch.exe);
+        if(!stamp.valid)continue;
+        if(!watch.known){
+            watch.known=true;
+            watch.exists=stamp.exists;
+            watch.writeTime=stamp.writeTime;
+            watch.fileSize=stamp.fileSize;
+            continue;
+        }
+        const bool appeared=!watch.exists&&stamp.exists;
+        const bool modified=watch.exists&&stamp.exists&&(watch.writeTime!=stamp.writeTime||watch.fileSize!=stamp.fileSize);
+        watch.exists=stamp.exists;
+        watch.writeTime=stamp.writeTime;
+        watch.fileSize=stamp.fileSize;
+        if(!appeared&&!modified)continue;
+        for(size_t i=0;i<dockItems.size();++i){
+            if(!equal(dockItems[i].exe,watch.exe))continue;
+            const auto name=dockAppName(dockItems[i].exe);
+            if(!name.empty()&&name!=dockItems[i].name){
+                dockItems[i].name=name;
+                if(i+1<dockChildren.size())SetWindowTextW(dockChildren[i+1],name.c_str());
+            }
+            break;
+        }
+        watch.attempts=0;
+        watch.retryAt=0;
+        reload.push_back(watch.exe);
+    }
+    for(const auto& exe:reload)requestDockIconReload(exe,true);
 }
 void App::layoutDock() {
     if(!dock)return;

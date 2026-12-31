@@ -95,6 +95,11 @@
                 "type": "string",
                 "pattern": "^[a-z0-9._-]{1,32}$"
               },
+              "glyph": {
+                "description": "Drawn before the label by a host with the feature \"topbar-button-glyph\". An older host ignores it.",
+                "type": "string",
+                "pattern": "^[\\uE000-\\uF8FF]$"
+              },
               "color": {
                 "type": "string",
                 "pattern": "^#[a-fA-F0-9]{6}$"

@@ -16,6 +16,13 @@ std::wstring App::shellFace() const {
 }
 // The same in both themes: a widget lies on the wallpaper.
 COLORREF App::widgetAccent() const { return paletteFor(true,false).accent; }
+WidgetStyle App::builtInStyle(BuiltInWidget kind,WidgetSize size,WidgetLook look,UINT pixels) const {
+    return {kind,pixels,look,shellFace(),size,look==WidgetLook::accent?widgetAccent():COLORREF{},widgetContrast()};
+}
+std::optional<WidgetContrast> App::widgetContrast() const {
+    if(!contrast)return std::nullopt;
+    return WidgetContrast{GetSysColor(COLOR_WINDOWTEXT),GetSysColor(COLOR_WINDOW),GetSysColor(COLOR_HIGHLIGHT),GetSysColor(COLOR_HIGHLIGHTTEXT)};
+}
 WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std::wstring& path,int x,int y) const {
     // Without its display it is shown on the primary one; what is saved stays as it is.
     const auto display=widgetDisplay(path,screen.rcWork);
@@ -27,19 +34,24 @@ WidgetItem::Spot App::builtInSpot(BuiltInWidget kind,WidgetSize sized,const std:
 }
 void App::updateWidgets() {
     if(widgetToolbar){ // Others stand in for them.
+        dropStackCovers();
         for(const auto& widget:deskWidgets)if(widget->builtIn())paintBuiltInStandIn(*widget);
         return;
     }
     const bool show=!layoutProfile(activeLayout).hideWidgets;
+    const auto members=stackMembers();
     WidgetItems items;
     for(size_t kind=0;show&&kind<builtInWidgetCount;++kind)for(const auto& placed:cfg.widgets){
         if(!placed.shown||static_cast<size_t>(placed.kind)!=kind)continue;
+        if(behindInStack(members,{},placed.id))continue; // Not drawn until it comes to the front. The CPU is still sampled: its line would have a gap.
         WidgetItem item{placed.id,placed.kind,placed.look(),placed.opacity,placed.corner,{},{},placed.sized()};
         if(!placed.automatic)item.spot=builtInSpot(placed.kind,item.size,placed.monitor,placed.x,placed.y);
         item.content=builtInContent(placed.kind,item.size);
         items.push_back(std::move(item));
     }
-    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent()))log(L"Widget desktop attachment unavailable");
+    if(!widgets.update(screen.rcMonitor,dpi,items,shellFace(),widgetAccent(),widgetContrast()))log(L"Widget desktop attachment unavailable");
+    stacksShown=members;
+    syncStackCovers(members);
 }
 
 void App::init() {
@@ -55,6 +67,7 @@ void App::init() {
     async=std::make_shared<AsyncSurface>();async->owner=bar;
     thumbs=std::make_unique<Thumbnails>(bar);
     refreshAdditionalClocks();
+    followTopology(); // The displays may be others than at the end of the last run.
     display();
     clock=clockText();
     for(size_t i=0;i<modules.size();++i){
@@ -64,6 +77,7 @@ void App::init() {
     if (!safe) imeIndicator.button=child(bar,L"STATIC",L"",imeIndicatorId,0,0,0,0,SS_OWNERDRAW,false);
     // Hidden at size 0 until the debug menu is unlocked; the product profile has no such window.
     if(dataProfile()==DataProfile::development)debugButton.button=button(bar,L"デバッグ",debugButtonId,0,0,0);
+    if(!safe)createLiveButtons();
     createTrayButtons();
     syncTrayApps();
     material();
@@ -91,6 +105,7 @@ void App::init() {
     // The battery saver and the energy saver, for the widgets of plugins. Each notification tells its state at once.
     // Without one, the state of the battery saver at the start stays.
     if(SYSTEM_POWER_STATUS power{};GetSystemPowerStatus(&power))powerSaving.battery=power.SystemStatusFlag==1;
+    readPowerSource();
     savingNotice=RegisterPowerSettingNotification(bar,&GUID_POWER_SAVING_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
     if(!savingNotice)log(L"Battery saver changes are not watched: "+std::to_wstring(GetLastError()));
     energyNotice=RegisterPowerSettingNotification(bar,&GUID_ENERGY_SAVER_STATUS,DEVICE_NOTIFY_WINDOW_HANDLE);
@@ -108,6 +123,7 @@ void App::init() {
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
+        mic.open(bar,micReady);
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
@@ -130,7 +146,10 @@ void App::init() {
 }
 
 void App::settingsChanged() {
-    if(!safe&&!exercise&&reviewAssets.empty())settingsSave.changed(bar);
+    // What is saved for the displays of now follows every change, so that the next start finds it whole.
+    if(keepsTopology())saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,topologyNow));
+    // Settings of a newer version stay as they are; the page "一般" says so.
+    if(!safe&&!exercise&&reviewAssets.empty()&&!settingsSave.unread.newer)settingsSave.changed(bar);
 }
 
 void App::endStartPriority() {
@@ -153,6 +172,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
+    {std::lock_guard lock(captureLook->lock);captureLook->owner=nullptr;}
     releaseNoticeIcons(); // exiting: also takes the window from the thread that reads them.
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
@@ -176,6 +196,7 @@ void App::shutdown() {
     outputs.close();
     wifi.close();
     bluetooth.close();
+    mic.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -188,7 +209,7 @@ void App::shutdown() {
     watchPluginNetwork(); // exiting: stops the report before its receiver goes.
     plugins.reset(); // After the taskbar is back: a plugin that hangs while starting can take seconds.
     // --exit gives the whole process 10 seconds. Of that, the history write above has no limit and the plugins
-    // can take seconds; from here on, these six workers and the catalog further below wait 2.5 seconds at most,
+    // can take seconds; from here on, these seven workers and the catalog further below wait 2.5 seconds at most,
     // and wWinMain half a second for the threads that nobody joins (core/background.h).
     // They were asked to end above and end side by side, so one deadline holds for all of them: a wait of
     // its own for each would add up.
@@ -199,6 +220,7 @@ void App::shutdown() {
     if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
+    if(!mic.finish(left()))log(L"Microphone monitor did not end in time");
     if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
@@ -407,6 +429,11 @@ bool App::handleInput(const MSG& msg) {
     if(msg.message==WM_KEYDOWN&&(msg.hwnd==bar||IsChild(bar,msg.hwnd)||msg.hwnd==dropdown||IsChild(dropdown,msg.hwnd)||
         tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd)))){
         const bool inTool=tool&&(msg.hwnd==tool||IsChild(tool,msg.hwnd));
+        if(msg.wParam==VK_RETURN&&isLiveButton(msg.hwnd)&&IsWindowVisible(msg.hwnd)){
+            // As for the buttons of plugins below.
+            if(!(msg.lParam&(1LL<<30))){pressLive(GetDlgCtrlID(msg.hwnd)-liveButtonBase);syncWidgetShield();}
+            return true;
+        }
         if(msg.wParam==VK_RETURN&&GetParent(msg.hwnd)==bar){
             const int slot=GetDlgCtrlID(msg.hwnd)-pluginButtonBase;
             if(slot>=0&&slot<pluginBarSlots&&pluginSlots[slot].item.type==PluginItemType::button&&
@@ -421,9 +448,9 @@ bool App::handleInput(const MSG& msg) {
         // input method.
         if(inTool&&msg.wParam==VK_RETURN&&msg.hwnd==pluginFilterEdit&&!composingLauncherText(msg.hwnd)){
             if(!(msg.lParam&(1LL<<30))){
-                settingsCommand(gallery.shown?galleryQueryApply:pluginFilterApply,BN_CLICKED);
+                settingsCommand(gallery.shown?galleryQueryApply:gallery.direct?githubCheck:pluginFilterApply,BN_CLICKED);
                 // The filter of the installed plugins is a new box after this: the caret goes on at its end.
-                if(!gallery.shown&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
+                if(gallery.installedShown()&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
                     const auto end=GetWindowTextLengthW(pluginFilterEdit);
                     SendMessageW(pluginFilterEdit,EM_SETSEL,end,end);
                 }

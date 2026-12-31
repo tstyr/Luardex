@@ -4,6 +4,7 @@
 #include <ctime>
 
 namespace dx {
+void noteLauncherIcons(HWND hwnd,size_t total,size_t missing);
 namespace {
 constexpr int listHeight=50, gridHeight=96, headingHeight=32, headingGap=8, letterHeight=24;
 // An app is "often used" once it has been opened this many times.
@@ -15,6 +16,16 @@ constexpr wchar_t backTip[]=L"上のフォルダーへ", clearTip[]=L"検索を�
 constexpr wchar_t listTip[]=L"リスト表示に切り替え", gridTip[]=L"グリッド表示に切り替え";
 
 bool sameTarget(const AppItem& item,std::wstring_view target) { return equal(item.target,target); }
+
+bool sameChildBounds(HWND parent,HWND control,RECT wanted,bool show) {
+    const bool shown=(GetWindowLongPtrW(control,GWL_STYLE)&WS_VISIBLE)!=0;
+    if(!show)return !shown;
+    if(!shown)return false;
+    RECT placed{};
+    if(!GetWindowRect(control,&placed))return false;
+    MapWindowPoints(nullptr,parent,reinterpret_cast<POINT*>(&placed),2);
+    return EqualRect(&placed,&wanted)!=FALSE;
+}
 
 template<class List,class Predicate>
 int rank(const List& items,Predicate match) {
@@ -270,29 +281,36 @@ void App::stopLauncherFades() {
 }
 
 void App::buildSearchField() {
-    const auto add=[&](const wchar_t* name,int id) {
-        const auto control=button(tool,name,id,0,0,0,0);
-        if(control)toolChildren.push_back(control);
+    const auto add=[&](const wchar_t* name,int id,bool visible=true) {
+        const auto control=visible?button(tool,name,id,0,0,0,0):
+            child(tool,L"BUTTON",name,id,0,0,0,0,BS_OWNERDRAW|WS_TABSTOP|BS_NOTIFY,false);
+        if(control){
+            if(!visible)SetWindowSubclass(control,buttonSkin,1,reinterpret_cast<DWORD_PTR>(this));
+            toolChildren.push_back(control);
+        }
         return control;
     };
-    if(toolType==Tool::apps)add(backTip,gridBackId);
+    if(toolType==Tool::apps)add(backTip,gridBackId,!gridFolders.empty());
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
     if(find){
         toolChildren.push_back(find);
-        SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(editFont)),FALSE);
+        const auto fieldFont=launcherFont(editFont);
+        if(fieldFont!=editFont)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(fieldFont),FALSE);
         SetWindowSubclass(find,searchInputSkin,2,reinterpret_cast<DWORD_PTR>(this));
         SendMessageW(find,EM_SETMARGINS,EC_LEFTMARGIN|EC_RIGHTMARGIN,0);
-        SetWindowTextW(find,latestSearch.c_str());
-        // Setting the text is told like typing. The list is filled right after this in any case, and would be
-        // filled and painted as a whole once more as soon as the window is there.
-        KillTimer(bar,searchTimer);
-        SendMessageW(find,EM_SETSEL,latestSearch.size(),latestSearch.size());
+        if(!latestSearch.empty()){
+            SetWindowTextW(find,latestSearch.c_str());
+            // Setting the text is told like typing. The list is filled right after this in any case, and would be
+            // filled and painted as a whole once more as soon as the window is there.
+            KillTimer(bar,searchTimer);
+            SendMessageW(find,EM_SETSEL,latestSearch.size(),latestSearch.size());
+        }
         nameControl(find,L"検索");
     }
-    add(clearTip,gridClearId);
+    add(clearTip,gridClearId,!latestSearch.empty());
     if(toolType==Tool::apps){
-        add(optionsTip,gridOptionsId);
-        if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId);
+        add(optionsTip,gridOptionsId,!searchVisible()&&(!launcherScreen()||latestSearch.empty()));
+        if(!launcherScreen())add(cfg.launcherList?gridTip:listTip,gridModeId,!searchVisible());
     }
 
     gridTooltip=CreateWindowExW(WS_EX_TOPMOST,TOOLTIPS_CLASSW,nullptr,WS_POPUP|TTS_NOPREFIX,
@@ -381,7 +399,9 @@ void App::positionLauncherHeader() {
     const auto chrome=launcherChrome();
     const auto place=[&](HWND control,int x,int y,int width,int height,bool show=true) {
         if(!control)return;
-        SetWindowPos(control,nullptr,x,y,std::max(1,width),std::max(1,height),
+        const int w=std::max(1,width),h=std::max(1,height);
+        if(sameChildBounds(tool,control,{x,y,x+w,y+h},show))return;
+        SetWindowPos(control,nullptr,x,y,w,h,
             SWP_NOZORDER|SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     };
     const auto byId=[&](int id){return GetDlgItem(tool,id);};
@@ -403,13 +423,16 @@ void App::positionLauncherHeader() {
         gridFilter!=launcher::Filter::all?std::wstring(filters[static_cast<size_t>(gridFilter)]):std::wstring{};
     const auto cue=scope.empty()?std::wstring(L"アプリ・設定・ファイルを検索"):L"「"+scope+L"」内を検索";
     const bool plain=!searchVisible()&&(!launcherScreen()||latestSearch.empty()); // There both buttons share a place.
+    const bool toolShown=tool&&IsWindowVisible(tool)!=FALSE;
     wchar_t shown[160]{};
     if(!SendMessageW(find,EM_GETCUEBANNER,reinterpret_cast<WPARAM>(shown),static_cast<LPARAM>(std::size(shown)))||cue!=shown){
         // The field would clear itself at once and stay empty until everything else has changed.
-        SendMessageW(find,WM_SETREDRAW,FALSE,0);
+        if(toolShown)SendMessageW(find,WM_SETREDRAW,FALSE,0);
         SendMessageW(find,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(cue.c_str()));
-        SendMessageW(find,WM_SETREDRAW,TRUE,0);
-        InvalidateRect(find,nullptr,TRUE);
+        if(toolShown){
+            SendMessageW(find,WM_SETREDRAW,TRUE,0);
+            InvalidateRect(find,nullptr,TRUE);
+        }
     }
     placeIn(gridClearId,chrome.clear,!latestSearch.empty());
     placeIn(gridOptionsId,chrome.options,plain);
@@ -439,7 +462,9 @@ void App::positionGrid() {
     const int left=lp(launcher::inset);
     const auto place=[&](HWND control,int x,int y,int width,int height,bool show=true) {
         if(!control)return;
-        SetWindowPos(control,nullptr,x,y,std::max(1,width),std::max(1,height),
+        const int w=std::max(1,width),h=std::max(1,height);
+        if(sameChildBounds(tool,control,{x,y,x+w,y+h},show))return;
+        SetWindowPos(control,nullptr,x,y,w,h,
             SWP_NOZORDER|SWP_NOACTIVATE|(show?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
     };
     const int viewportTop=chrome.listTop;
@@ -494,14 +519,19 @@ void App::filterGrid() {
 // Puts the apps and folders of the folder and filter on screen into gridMatches: all of them, or those a query
 // finds there and below.
 void App::collectGridMatches(const std::wstring& query) {
-    if(!launcherUsesRead&&!safe){
+    const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
+    const auto prefix=folder+L"\\";
+    const bool root=folder.empty(), global=root&&(gridFilter==launcher::Filter::favorites||gridFilter==launcher::Filter::recent);
+    const bool sectioned=root&&query.empty()&&gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name;
+    const bool needRecent=gridOrder==launcher::Order::recent||(root&&gridFilter==launcher::Filter::recent);
+    const bool needFrequent=gridOrder==launcher::Order::frequent;
+    const bool needUsage=needRecent||needFrequent||(sectioned&&!launcherScreen()&&(cfg.launcherRecent||cfg.launcherFrequent));
+    if(needUsage&&!launcherUsesRead&&!safe){
         launcherUses=loadLauncherUsage(dataPath());
         launcherUsesRead=true;
     }
-    const auto folder=gridFolders.empty()?std::wstring{}:gridFolders.back().item.target;
-    const auto prefix=folder+L"\\";
-    const auto recents=recentTargets();
-    const auto frequents=frequentTargets(launcherUses,1);
+    const auto recents=needRecent?recentTargets():std::vector<std::wstring>{};
+    const auto frequents=needFrequent?frequentTargets(launcherUses,1):std::vector<std::wstring>{};
     const auto recentRank=[&](const AppItem& item){
         return rank(recents,[&](const auto& target){return sameTarget(item,target);});
     };
@@ -511,8 +541,6 @@ void App::collectGridMatches(const std::wstring& query) {
     const auto favoriteRank=[&](const AppItem& item){
         return rank(cfg.launcherFavorites,[&](const auto& saved){return sameTarget(item,saved);});
     };
-    const bool root=folder.empty(), global=root&&(gridFilter==launcher::Filter::favorites||gridFilter==launcher::Filter::recent);
-    const bool sectioned=root&&query.empty()&&gridFilter==launcher::Filter::all&&gridOrder==launcher::Order::name;
     gridMatches.clear();gridSections.clear();
     {
         std::lock_guard lock(index.mutex);
@@ -810,14 +838,20 @@ void App::queueGridImages() {
     // enough is not asked for; one that is still in the store of the app moves over.
     const bool shelf=launcherScreen();
     const int tileSide=shelf?shelfTileSide():0,smallSide=shelf?shelfSmallSide():0;
-    std::vector<std::wstring> move;
+    std::vector<std::wstring> move,touchVisible;
     gridImagesAsked.clear();
     std::unique_lock lock(index.mutex);
     index.pending.clear();
-    const auto queue=[&](const std::wstring& target,int side){
-        if(shelf&&launcherShelf.side(target)>=side){launcherShelf.find(target);return;}
+    const auto queue=[&](const std::wstring& target,int side,bool visible){
+        if(shelf&&launcherShelf.side(target)>=side){
+            // Never decompress packed icons while holding index.mutex, and leave adjacent pages packed
+            // until warmScreenTiles() or a page turn actually draws them.
+            if(visible&&std::find(touchVisible.begin(),touchVisible.end(),target)==touchVisible.end())
+                touchVisible.push_back(target);
+            return;
+        }
         if(const auto found=index.images.find(target);found!=index.images.end()){
-            if(shelf){
+            if(shelf&&visible){
                 if(std::find(move.begin(),move.end(),target)==move.end())move.push_back(target);
                 return;
             }
@@ -828,22 +862,28 @@ void App::queueGridImages() {
             if(shelf)gridImagesAsked.insert(target);
         }
     };
-    const auto add=[&](const AppItem& item){
+    const auto add=[&](const AppItem& item,bool visible){
         if(item.kind==AppKind::settings||item.kind==AppKind::plugin)return; // They are drawn as symbols.
-        if(item.kind!=AppKind::folder)queue(item.target,tileSide);
+        if(item.kind!=AppKind::folder)queue(item.target,tileSide,visible);
         else if(const auto group=gridFolderIcons.find(item.target);group!=gridFolderIcons.end())
-            for(const auto& target:group->second)queue(target,smallSide);
+            for(const auto& target:group->second)queue(target,smallSide,visible);
     };
-    for(const auto& item:visibleGrid)add(item);
+    for(const auto& item:visibleGrid)add(item,true);
     // The row before and after, or the pages beside the one on screen, whose pictures slide in.
     const auto reach=launcherScreen()?gridPages.perPage():static_cast<size_t>(gridLayout.columns);
     const auto first=gridFirst>reach?gridFirst-reach:0;
-    const auto last=std::min(gridMatches.size(),gridFirst+visibleGrid.size()+reach);
-    for(auto at=first;at<last;++at)add(gridMatches[at]);
+    const auto visibleEnd=std::min(gridMatches.size(),gridFirst+visibleGrid.size());
+    const auto last=std::min(gridMatches.size(),visibleEnd+reach);
+    for(auto at=first;at<gridFirst;++at)add(gridMatches[at],false);
+    for(auto at=visibleEnd;at<last;++at)add(gridMatches[at],false);
     dockImages.prioritize(index.pending,dockItems); // Replacing the grid queue must not lose Dock requests.
     index.work.notify_all();
     lock.unlock();
-    if(!move.empty())shelveLauncherIcons(move);
+    if(!move.empty()){
+        // Keep already-shelved icons of the visible page fresh before shelving new ones.
+        for(const auto& target:touchVisible)launcherShelf.find(target);
+        shelveLauncherIcons(move);
+    }
 }
 
 // Icons have arrived from the loaders. On the whole screen they move to the icons of the pages first, also
@@ -857,7 +897,15 @@ void App::takeGridImages(const std::vector<std::wstring>& arrived) {
         InvalidateRect(toolList,nullptr,FALSE);
         if(whole)forgetScreenTiles(arrived);
     }else if(toolType==Tool::apps)showGridImages(arrived);
-    if(whole)askGridImagesLeft();
+    if(whole){
+        askGridImagesLeft();
+        if(dataProfile()==DataProfile::development&&!appSearch&&gridFolders.empty()&&gridOffset==0&&!visibleGrid.empty()){
+            const auto wants=shelfWants(gridFirst,gridFirst+visibleGrid.size());
+            size_t missing{};
+            for(const auto& want:wants)if(launcherShelf.side(want.target)<want.side)++missing;
+            noteLauncherIcons(tool,wants.size(),missing);
+        }
+    }
 }
 
 // Icons arrive one after another. Repainting every tile for each of them kept this thread busy for

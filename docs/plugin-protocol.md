@@ -40,7 +40,7 @@ Luardex は [JSON-RPC 2.0](https://www.jsonrpc.org/specification) の一部を U
 | --- | --- | --- |
 | `apiVersion` | 双方 | 通信契約。一致しないと起動しません |
 | `hostVersion` | initialize の params | 本体の版。4 つの数（alpha.6 は `0.1.0.6`） |
-| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`data-folder`、`view-slider-value`、`view-row-height`、`widget-style` |
+| `features` | initialize の params | 本体が実際に提供する機能名。現在は `topbar`、`theme`、`settings`、`panel`、`native-ui`、`widget`、`search`、`media-events`、`window-events`、`quick-actions`、`power-events`、`display-events`、`network-events`、`app-events`、`events-weather`、`view-image`、`view-field`、`view-grid`、`view-chart`、`widget-size`、`data-folder`、`view-slider-value`、`view-row-height`、`widget-style`、`topbar-button-glyph` |
 | `sdkVersion` | initialize の result（省略可） | SDK の版。32 文字以内の診断用。判定には使いません |
 | `minHostVersion` | manifest（省略可） | 必要な本体の版。3 つか 4 つの数（4 つ目の省略は 0） |
 | `requires` | manifest（省略可） | 必要な機能名の配列。16 個以内、各 `a-z 0-9 -` の 32 文字以内 |
@@ -96,9 +96,13 @@ LF または CRLF で区切ります。BOM を含む通信行は無効です。�
 | text | `text` は 1～128 UTF-16 コード単位 |
 | icon | `glyph` は U+E000～U+F8FF の 1 文字 |
 | number | `value` は有限。`unit` は省略可、指定時は 1～8 UTF-16 コード単位 |
-| button | `id` は ASCII の `[a-z0-9._-]` で 1～32 桁。`label` は 1～32 UTF-16 コード単位 |
+| button | `id` は ASCII の `[a-z0-9._-]` で 1～32 桁。`label` は 1～32 UTF-16 コード単位。`glyph` は省略可、指定時は U+E000～U+F8FF の 1 文字 |
 
 button の任意キー `panel`（`id` と同じ形式）は、押すと開くパネルの識別子です。パネルを扱わない本体は読み飛ばし、押すと通常の `action` を送ります。`panel` を宣言していないプラグインの値は本体が無視します。
+
+button の任意キー `glyph` は、ラベルの前に描く Windows のアイコンフォントの 1 文字です。`features` に `topbar-button-glyph` がある本体が描き、色を指定したときはアイコンとラベルの両方に使います。この機能のない本体はキーを読み飛ばしてラベルだけを描くので、そこではアイコンが表していた内容をラベルに含めてください。読み上げには、プラグインの名前（manifest の `name`）とラベルを続けて伝えます。button 以外の項目の `glyph` は読み飛ばします（icon の `glyph` は従来どおり必須です）。
+
+button の色は、ボタンの面の上で読める濃さ（コントラスト比 4.5）になるまで、テーマの文字色に寄せて描きます。ハイコントラストのときは、テーマの文字色を使います。
 
 任意の項目に `#RRGGBB` 色を指定できます。文字欄に U+0000～U+001F、U+007F は使えません。項目単位の検証に失敗すると結果全体を拒否します。schema の maxLength は Unicode コードポイント数です。UTF-16 制限、相対パスの解決、有限数、通信状態と ID の照合は実行時に検証します。
 
@@ -214,7 +218,8 @@ render の結果は `{"view": 部品}` です。形は [view.schema.json](../sdk
 - 画面に出ると `widget.shown`、続けて `render`（`target:"widget"`）を送ります。結果は「ビュー」の形です。`settings` は定義があるときだけ付き、`settings.changed` の data と同じ `{schemaVersion, values}` です。
 - `features` に `widget-size` がある本体は、`render` に `size`（`{width, height}`）を付けます。部品を置ける範囲（DIP、整数）です。画面に収めるために縮めて表示しているときは、縮めた後の範囲です。余白の値は変わり得るので、ウィジェットの大きさからの差を計算に使わないでください。範囲が変わると `render` を求めます。1 秒以上の間隔は同じで、画面上でドラッグしている間は送らず、確定した後に送ります。
 - `features` に `widget-style` がある本体は、`styles` を宣言したウィジェットの `render` に `style`（選ばれた `id`）を付けます。利用者が選ぶまでと、選んだものが宣言からなくなったときは、先頭の `id` です。変わると描き直しを求めます。知らない本体は `sizes` と `styles` を無視するので、`style` がないときは先頭の見た目で描いてください。
-- 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。最大化か全画面のウィンドウの後ろに隠れた場合も同じです（利用者は本体の設定で切れます）。戻った直後は、`render` より先に `action` が届くことがあります。見えるようになると `widget.shown`、`render` の順に送り、直前のビューはその間も表示したままです。プロセスは動き続け、クリックなどの操作の番号は隠れた後に数え直します。
+- 画面から外れると `widget.hidden` を送り、以後は `render` を要求しません。最大化か全画面のウィンドウの後ろに隠れた場合も同じです（利用者は本体の設定で切れます）。戻った直後は、`render` より先に `action` が届くことがあります。見えるようになると `widget.shown`、`render` の順に送り、直前のビューはその間も表示したままです。クリックなどの操作の番号は隠れた後に数え直します。
+- 見えるウィジェットも `topbar` もほかの用もないまま 30 秒たつと、`shutdown` を送って終了することがあり、見えるようになると起動し直します。操作を受けた後のプロセスは続けます。残す状態は、変わったときに[データの保存先](#データの保存先)へ保存し、描画の内容を起動からの経過に頼らないでください。
 - 更新したいときは `invalidate` を送ります。画面に出ているウィジェットだけを、1 秒以上の間隔で描き直します。利用者の操作の後の 1 回は間隔を待ちません。直前と同じビューを返したときは画面を描き直さないので、値は表示の細かさに丸めてください。
 - 曲の画像（`media.artwork`）は本体が直接描くので、曲が替わるとすぐ替わります。画像を置いたウィジェットは、本体が曲名かアーティストの変化を知ってから 1 秒の間、`invalidate` を受けると間隔を待たずに描き、先の 2 回分までを前借りします。前借りした分は、その後の描画の間隔を 1.5 秒にして少しずつ返します。平均の回数は変わらず、任意の 60 秒ではウィジェットごとに最大 2 回多くなります（利用者の操作の後と、画面に戻った直後の描画は別に数えます）。バッテリー節約中は前借りしません。
 - 画像を置いたウィジェットを持つプラグインは、`events:media` の権限がなくても、描き直しの早まりから曲が替わった時機に気づけます（曲名は渡りません）。
@@ -291,7 +296,7 @@ C++ SDK では `search(query)` が `luardex::Results` を返し、`activate(id)`
 - 現在の本体はランチャーの検索に出します。照合は本体が行い、入力した語はプラグインに渡しません（`launcher:query` は不要です）。コントロールセンターにも最大 4 件をカードで出し、残りは「すべて表示」の一覧に並べます。
 - 選ばれると `quickAction {id}` を送ります。`ok` は省略すると成功、`message` は結果の 1 行（改行と制御文字は空白にし、200 まで）です。3 秒以内に応答しないと個体を停止します。RPC の error を返した場合は「実行できませんでした」と表示し、個体は続けます。
 - 本体がコマンドやファイルを実行することはありません。manifest が持つのは表示する文字と ID だけです。
-- クイックアクションだけのプラグイン（`topbar`、`widget` の定義、`search` のいずれもない）は、有効にしても起動せず、選ばれたときに起動して、30 秒使われなければ終了します。残す状態はファイルに保存してください。
+- クイックアクションだけのプラグイン（`topbar`、`widget` の定義、`search` のいずれもない）は、有効にしても起動せず、選ばれたときに起動して、30 秒使われなければ終了します。残す状態はファイルに保存してください。ウィジェットだけ、検索だけのプラグインも、[必要なときだけ起動](plugins.md#必要なときの起動)します。
 - `features` に `quick-actions` がない本体は読み飛ばします。必要な場合は `requires` に書きます。
 
 ## 実行管理
@@ -312,7 +317,7 @@ initialize の成功後、宣言した個別設定、許可されたテーマ、
 
 | event 名 | data |
 | --- | --- |
-| `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB` |
+| `theme.changed` | `light` と `highContrast` は真偽値、`accent` は `#RRGGBB`。設定の「アルバムアートの色共鳴」がオンで再生中は、`accent` がアルバムアートから取った色になる。色が移る途中の値は送らず、落ち着いた色を 1 度だけ送る |
 | `settings.changed` | `schemaVersion` と `values`。値には定義済みのキーだけが入る |
 | `media.changed` | `state`（`playing`、`paused`、`none`）、`title`、`artist`（各 200 UTF-16 コード単位まで。`none` のときは空） |
 | `window.foreground` | `app`。前面のプログラムの実行ファイル名だけ（例 `notepad.exe`）。読めないときは空 |

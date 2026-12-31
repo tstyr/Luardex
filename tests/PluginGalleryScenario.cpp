@@ -3,10 +3,12 @@
 #include "plugins/plugin_gallery.h"
 #include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_view.h"
+#include "update/signature.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
 
 #define CHECK(condition) check((condition),#condition,__LINE__)
 
@@ -321,6 +323,315 @@ void sizes(const fs::path& work) {
     CHECK(pluginInstalledSizes({}).empty());
 }
 
+// The cards of the store say what can be done, where it comes from and what is checked.
+void cards() {
+    const auto made=[](const wchar_t* version,bool package,bool digest){
+        auto each=listed(version);
+        each.packageUrl=package?L"https://github.com/owner/repo/releases/download/v1/a.luardex-plugin":L"";
+        each.sha256=digest?std::wstring(64,L'a'):L"";
+        if(!package)each.size=0;
+        return each;
+    };
+    auto ready=plugin(L"test.ready",{made(L"1.2.0",true,true)}),open=plugin(L"test.open",{made(L"1.2.0",true,false)}),
+        source=plugin(L"test.source",{made(L"1.2.0",false,false)});
+    source.repository=L"owner/source";
+    const auto at=[](const RegistryPlugin& each,const PluginInstalled* have=nullptr){
+        return pluginStoreRow(pluginGalleryRow(each,have));
+    };
+    const PluginInstalled older{L"1.0.0"},same{L"1.2.0"},running{L"1.0.0",true};
+    using Button=PluginStoreButton;
+    const auto tier=PluginTrustTier::githubCatalog;
+
+    auto card=pluginStoreCard(at(ready),tier,false,true);
+    CHECK(card.button==Button::get&&card.label==L"入手"&&card.ready);
+    CHECK(has(card.badge,L"未署名")&&has(card.badge,L"SHA-256 あり"));
+    CHECK(has(card.caption,L"Author")&&has(card.caption,L"v1.2.0")&&has(card.caption,L"KB")&&has(card.caption,L"システム"));
+    CHECK(!pluginStoreCard(at(ready),tier,false,false).ready); // While something else is fetched.
+    card=pluginStoreCard(at(ready),tier,true,false);
+    CHECK(card.button==Button::fetching&&card.label==L"取得中…"&&!card.ready);
+    CHECK(has(pluginStoreCard(at(open),tier,false,true).badge,L"SHA-256 なし"));
+    CHECK(has(pluginStoreCard(at(ready),PluginTrustTier::officialSigned,false,true).badge,L"公式・署名済み"));
+    CHECK(pluginStoreCard(at(ready,&older),tier,false,true).label==L"アップデート");
+    CHECK(pluginStoreCard(at(ready,&same),tier,false,true).label==L"導入済み");
+    card=pluginStoreCard(at(ready,&running),tier,false,true); // It has to be turned off first.
+    CHECK(card.button==Button::installed&&!card.ready&&has(at(ready,&running).state,L"無効にすると"));
+
+    // Listed without a package: no button, and the reason instead of a promise.
+    card=pluginStoreCard(at(source),tier,false,true);
+    CHECK(card.button==Button::none&&card.label.empty()&&!card.ready&&has(card.badge,L"配布なし")&&!has(card.badge,L"SHA-256"));
+    CHECK(!at(source).gets()&&has(at(source).state,L"公開されていません")&&!has(card.caption,L" B"));
+    CHECK(pluginStoreCard(at(source,&older),tier,false,true).button==Button::installed&&!at(source,&older).version);
+    CHECK(has(at(source,&older).state,L"公開されていません")&&!has(at(source,&same).state,L"公開されていません"));
+
+    CHECK(pluginStoreFeatured({})==0);
+    CHECK(pluginStoreFeatured({at(source),at(ready,&older),at(ready)})==2);
+    CHECK(pluginStoreFeatured({at(source),at(source)})==0);
+
+    const auto told=[](const PluginGalleryRow& row,PluginTrustTier from){
+        std::wstring all;
+        for(const auto& [name,what]:pluginStoreDetail(row,from))all+=name+L": "+what+L"\n";
+        return all;
+    };
+    auto detail=told(at(ready),tier);
+    CHECK(has(detail,L"owner/repo")&&has(detail,L"aaaaaaaa aaaaaaaa")&&has(detail,L"未署名")&&has(detail,L"照合します"));
+    CHECK(has(told(at(open),tier),L"SHA-256: 記載なし"));
+    detail=told(at(source),tier);
+    CHECK(has(detail,L"owner/source")&&!has(detail,L"SHA-256: ")&&!has(detail,L"0 B")&&has(detail,L"導入できません"));
+    CHECK(pluginPlaces({L"topbar",L"widget"}).size()==2&&pluginCategoryLabel(L"ai")==L"AI");
+
+    // What stands over the question before the installation.
+    CHECK(has(pluginPackageOrigin(tier,true,L"owner/repo",false),L"一致しました"));
+    CHECK(has(pluginPackageOrigin(tier,false,L"owner/repo",true),L"照合していません")&&
+        has(pluginPackageOrigin(tier,false,L"owner/repo",true),L"入れ替えます"));
+    const auto direct=pluginPackageOrigin(PluginTrustTier::githubDirect,true,L"owner/repo",false);
+    CHECK(has(direct,L"直接")&&has(direct,L"owner/repo")&&has(direct,L"確認されていません"));
+    CHECK(!has(pluginPackageOrigin(PluginTrustTier::officialSigned,true,L"",false),L"未署名"));
+    for(const auto failure:{RegistryFailure::network,RegistryFailure::refused,RegistryFailure::notListed,RegistryFailure::storage,
+        RegistryFailure::incompatible,RegistryFailure::unreadable})
+        CHECK(has(pluginDirectFailure(failure,L"why"),L"why")&&!has(pluginDirectFailure(failure,L"why"),L"再読み込み"));
+
+    // A reading that nobody waits for any more still keeps the folder: a release is asked for after it.
+    PluginGalleryFetch left;
+    left.want(PluginGalleryFetch::List::server);
+    left.start();
+    left.leave();
+    CHECK(left.reading()&&!left.busy()&&!left.startGet());
+    left.listDone();
+    CHECK(!left.reading()&&left.startGet());
+
+    // The page for a repository asks for no list, and is left like the others.
+    PluginGalleryState state;
+    state.direct=true;
+    CHECK(!state.installedShown()&&state.wanted()==PluginGalleryFetch::List::none);
+    state.release=GitHubInspection{};
+    state.repository=L"owner/repo";
+    state.leave();
+    CHECK(!state.direct&&!state.release&&state.repository.empty()&&state.installedShown());
+
+    auto bundled=loaded(1,RegistryFailure::network);
+    bundled.bundled=true;
+    CHECK(has(pluginGalleryNotice(bundled,false).title,L"付属")&&pluginGalleryNotice(bundled,false).reload);
+}
+
+// Answers in place of GitHub.
+class Server : public update::Transport {
+public:
+    struct Reply { std::string body; int status{200}; };
+    std::map<std::wstring,Reply> replies;
+    std::vector<update::HttpRequest> requests;
+    bool offline{};
+    std::function<void()> before;
+    update::HttpResult get(const update::HttpRequest& request,const update::HttpSink& sink,HANDLE cancel) override {
+        requests.push_back(request);
+        update::HttpResult result;
+        if(before)before();
+        if(cancel&&WaitForSingleObject(cancel,0)==WAIT_OBJECT_0){
+            result.failure=update::HttpFailure::cancelled;
+            return result;
+        }
+        if(offline)return result; // As it is made: no connection.
+        const auto found=replies.find(request.url);
+        result.status=found==replies.end()?404:found->second.status;
+        result.failure=result.status==200?update::HttpFailure::none:update::HttpFailure::status;
+        if(result.status!=200)return result;
+        for(size_t at=0;at<found->second.body.size();at+=1000){
+            const auto piece=std::string_view(found->second.body).substr(at,1000);
+            if(!sink(piece.data(),piece.size(),0)){result.failure=update::HttpFailure::sink;break;}
+        }
+        return result;
+    }
+};
+std::string slurp(const fs::path& path) {
+    std::ifstream in(path,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),{}};
+}
+std::string narrow(const std::wstring& text) { return winrt::to_string(text); }
+
+// The list without a key, and packages from it and from a repository that was named. No network.
+void store(const fs::path& work) {
+    const auto data=work/L"store",plugins=data/L"plugins",staging=data/L"plugin-staging";
+    fs::remove_all(data);
+    fs::create_directories(plugins);
+    put(work/L"store-source"/L"plugin.json","{\"manifestVersion\":1,\"apiVersion\":0,\"id\":\"io.github.example.one\","
+        "\"name\":\"One\",\"version\":\"1.0.0\",\"entry\":\"one.exe\",\"contributes\":[\"topbar\"],"
+        "\"permissions\":[\"events:theme\"]}");
+    put(work/L"store-source"/L"one.exe","not a program; never started");
+    std::wstring error;
+    const auto archive=work/L"store-one.luardex-plugin";
+    fs::remove(archive);
+    CHECK(packPlugin(work/L"store-source",archive,error));
+    const auto bytes=slurp(archive);
+    const auto digest=narrow(update::sha256File(archive));
+    const std::wstring url=L"https://github.com/example/one/releases/download/v1/one.luardex-plugin";
+
+    Server catalog,api,packages;
+    StoreEnvironment environment;
+    environment.data=data;
+    environment.catalog=&catalog;
+    environment.api=&api;
+    environment.packages=&packages;
+    const auto list=[&](const std::string& time,const std::string& more,const std::string& permissions="\"events:theme\""){
+        return "{\"catalogVersion\":1,\"updatedAt\":\""+time+"\",\"plugins\":[{\"id\":\"io.github.example.one\","
+            "\"name\":\"One\",\"author\":\"A\",\"summary\":\"S\",\"description\":\"D\",\"category\":\"ai\",\"license\":\"MIT\","
+            "\"repository\":\"example/one\",\"version\":\"1.0.0\",\"permissions\":["+permissions+"],"
+            "\"contributes\":[\"topbar\"],"+more+"}]}";
+    };
+    const auto package=[&](const std::string& hash,size_t size){
+        return "\"status\":\"available\",\"publishedAt\":\"2026-12-01T00:00:00Z\",\"packageUrl\":\""+narrow(url)+
+            "\",\"size\":"+std::to_string(size)+(hash.empty()?"":",\"sha256\":\""+hash+"\"");
+    };
+    const auto nothingLeft=[&]{
+        for(const auto& folder:{data/L"github-store"/L"downloads",staging})
+            if(fs::exists(folder)&&!fs::is_empty(folder))return false;
+        return true;
+    };
+    const auto get=[&](std::stop_token stop={}){
+        return getStorePackage(environment,L"io.github.example.one",L"1.0.0",plugins,staging,luardexPluginHost(),stop);
+    };
+    using Failure=RegistryFailure;
+
+    // Nothing yet, then what came with the application, then what the server gives, whichever is newer.
+    CHECK(loadStoreCatalog(environment).failure==Failure::notPrepared&&get().failure==Failure::notPrepared);
+    environment.bundled=list("2026-12-02T00:00:00Z","\"status\":\"source\"");
+    auto load=loadStoreCatalog(environment);
+    CHECK(load.index&&load.bundled&&load.cached&&load.failure==Failure::none);
+    CHECK(load.index->plugins[0].repository==L"example/one"&&searchPluginRegistry(*load.index,L"one",L"ai").size()==1);
+    CHECK(get().failure==Failure::notListed&&packages.requests.empty()); // Listed without a package.
+    load=refreshStoreCatalog(environment); // Not there: the bundled one, with the reason.
+    CHECK(load.index&&load.bundled&&load.failure==Failure::network&&!load.error.empty());
+    catalog.offline=true;
+    CHECK(refreshStoreCatalog(environment).failure==Failure::network);
+    catalog.offline=false;
+    catalog.replies[storeCatalogUrl]={"<html>not a list</html>"};
+    load=refreshStoreCatalog(environment);
+    CHECK(load.index&&load.bundled&&load.failure==Failure::refused&&!fs::exists(data/L"github-store"/L"catalog.json"));
+    catalog.replies[storeCatalogUrl]={std::string(storeCatalogBytes+1,' ')};
+    CHECK(refreshStoreCatalog(environment).failure==Failure::refused);
+    catalog.replies[storeCatalogUrl]={list("2026-12-01T00:00:00Z","\"status\":\"source\"")};
+    CHECK(refreshStoreCatalog(environment).bundled); // An older one does not take the place of a newer one.
+    catalog.replies[storeCatalogUrl]={list("2026-12-03T00:00:00Z",package(digest,bytes.size()))};
+    load=refreshStoreCatalog(environment);
+    CHECK(load.index&&!load.bundled&&!load.cached&&load.failure==Failure::none);
+    catalog.offline=true;
+    load=refreshStoreCatalog(environment);
+    CHECK(load.index&&load.cached&&!load.bundled&&load.failure==Failure::network);
+    catalog.offline=false;
+    for(const auto& request:catalog.requests)CHECK(request.url==storeCatalogUrl);
+
+    // Only what matches is given, opened and not installed; nothing else stays on the disk.
+    packages.replies[url]={bytes};
+    auto got=get();
+    CHECK(got.package&&!got.undigested&&got.package->manifest.id==L"io.github.example.one");
+    CHECK(fs::is_empty(plugins)&&fs::is_empty(data/L"github-store"/L"downloads"));
+    discardPluginPackage(*got.package);
+    CHECK(nothingLeft());
+    const auto refused=[&](const std::string& as,Failure why){
+        catalog.replies[storeCatalogUrl]={as};
+        CHECK(!refreshStoreCatalog(environment).cached);
+        const auto result=get();
+        CHECK(!result.package&&result.failure==why&&!result.error.empty()&&nothingLeft());
+    };
+    refused(list("2026-12-04T00:00:00Z",package(std::string(64,'a'),bytes.size())),Failure::refused);
+    refused(list("2026-12-04T00:00:00Z",package(digest,bytes.size()-1)),Failure::refused);
+    refused(list("2026-12-04T00:00:00Z",package(digest,bytes.size()+1)),Failure::refused);
+    refused(list("2026-12-04T00:00:00Z",package(digest,bytes.size()),""),Failure::refused); // It asks for more than is told.
+    CHECK(getStorePackage(environment,L"io.github.example.one",L"2.0.0",plugins,staging).failure==Failure::notListed);
+    catalog.replies[storeCatalogUrl]={list("2026-12-05T00:00:00Z",package("",bytes.size()))};
+    refreshStoreCatalog(environment);
+    got=get();
+    CHECK(got.package&&got.undigested); // Told as not compared.
+    discardPluginPackage(*got.package);
+    packages.replies[url]={"short"};
+    CHECK(get().failure==Failure::refused&&nothingLeft());
+    packages.replies[url]={{},500};
+    CHECK(get().failure==Failure::network&&nothingLeft());
+    std::stop_source stop;
+    packages.replies[url]={bytes};
+    packages.before=[&]{stop.request_stop();};
+    CHECK(get(stop.get_token()).failure==Failure::cancelled&&nothingLeft());
+    packages.before={};
+    ULONGLONG now=0;
+    environment.clock=[&]{return now+=700000;};
+    CHECK(get().failure==Failure::network&&nothingLeft()); // It takes too long.
+    environment.clock=[]{return GetTickCount64();};
+
+    // A repository that the user names.
+    const GitHubTarget target{L"example",L"one",L""};
+    const auto asset=[&](const std::string& name,size_t size){
+        return "{\"name\":\""+name+"\",\"size\":"+std::to_string(size)+",\"browser_download_url\":"
+            "\"https://github.com/example/one/releases/download/v1/"+name+"\"}";
+    };
+    const auto release=[](const std::string& assets,const char* pre="false"){
+        return "{\"tag_name\":\"v1\",\"draft\":false,\"prerelease\":"+std::string(pre)+",\"assets\":["+assets+"]}";
+    };
+    const std::wstring latest=L"https://api.github.com/repos/example/one/releases/latest",
+        all=L"https://api.github.com/repos/example/one/releases?per_page=5";
+    CHECK(inspectGitHubRelease(environment,target).failure==Failure::notListed); // No such repository.
+    api.replies[all]={"[]"};
+    CHECK(inspectGitHubRelease(environment,target).failure==Failure::notListed);
+    api.replies[all]={"["+release(asset("one.luardex-plugin",bytes.size()),"true")+"]"};
+    auto found=inspectGitHubRelease(environment,target);
+    CHECK(found.release&&found.release->prerelease&&found.release->packages.size()==1&&found.failure==Failure::none);
+    api.replies[latest]={release(asset("one.luardex-plugin",bytes.size())+","+asset("one.luardex-plugin.sha256",64))};
+    api.requests.clear();
+    found=inspectGitHubRelease(environment,target);
+    CHECK(found.release&&!found.release->prerelease&&api.requests.size()==1&&api.requests[0].url==latest&&
+        api.requests[0].accept==L"application/vnd.github+json");
+    const auto withDigest=found.release->packages[0];
+    auto without=withDigest;
+    without.digestUrl.clear();
+    CHECK(has(pluginAssetLine(withDigest),L"ファイルあり")&&has(pluginAssetLine(without),L"ファイルなし"));
+    api.replies[latest]={release("")};
+    found=inspectGitHubRelease(environment,target);
+    CHECK(found.release&&found.failure==Failure::notListed&&!found.error.empty());
+    api.replies[latest]={"{}"};
+    CHECK(inspectGitHubRelease(environment,target).failure==Failure::refused);
+    api.replies[latest]={{},403}; // Asked too often.
+    CHECK(inspectGitHubRelease(environment,target).failure==Failure::network);
+    api.requests.clear();
+    CHECK(inspectGitHubRelease(environment,{L"..",L"one",L""}).failure==Failure::refused&&
+        inspectGitHubRelease(environment,{L"example",L"one",L"a/b"}).failure==Failure::refused&&api.requests.empty());
+    CHECK(inspectGitHubRelease(environment,{L"example",L"one",L"v9"}).failure==Failure::notListed&&api.requests.size()==1);
+
+    const auto take=[&](const GitHubAsset& each){return getGitHubPackage(environment,each,plugins,staging);};
+    got=take(without);
+    CHECK(got.package&&got.undigested);
+    discardPluginPackage(*got.package);
+    // The digest is read first. Without a good one nothing is taken, not even as unchecked.
+    const auto side=withDigest.digestUrl;
+    for(const auto& bad:{std::string{},std::string("none"),std::string(64,'a'),digest+"  another.luardex-plugin",
+        std::string(storeSidecarBytes+1,'a')}){
+        packages.replies[side]={bad};
+        CHECK(take(withDigest).failure==Failure::refused&&nothingLeft());
+    }
+    packages.replies.erase(side);
+    packages.requests.clear();
+    CHECK(take(withDigest).failure==Failure::network&&packages.requests.size()==1&&packages.requests[0].url==side);
+    packages.replies[side]={digest+"  one.luardex-plugin\n"};
+    got=take(withDigest);
+    CHECK(got.package&&!got.undigested&&fs::is_empty(plugins));
+    discardPluginPackage(*got.package);
+    CHECK(nothingLeft());
+    packages.requests.clear();
+    auto elsewhere=without;
+    elsewhere.url=L"https://example.com/one.luardex-plugin";
+    CHECK(take(elsewhere).failure==Failure::refused);
+    elsewhere=withDigest;
+    elsewhere.digestUrl=L"https://github.com/other/one/releases/download/v1/one.luardex-plugin.sha256";
+    CHECK(take(elsewhere).failure==Failure::refused&&packages.requests.empty());
+    packages.replies[url]={"PK not an archive"};
+    without.size=17;
+    CHECK(take(without).failure==Failure::unreadable&&nothingLeft());
+
+    // The transports of the application go nowhere else.
+    using update::allowedRequestUrl;
+    const auto lists=storeCatalogHttp(),releases=storeApiHttp();
+    CHECK(!lists.loopbackHttp&&!releases.loopbackHttp&&lists.agent==L"Luardex"&&releases.agent==L"Luardex");
+    CHECK(allowedRequestUrl(storeCatalogUrl,lists)&&!allowedRequestUrl(storeCatalogUrl,releases));
+    CHECK(allowedRequestUrl(latest,releases)&&!allowedRequestUrl(latest,lists)&&!allowedRequestUrl(url,releases));
+    CHECK(!allowedRequestUrl(L"http://raw.githubusercontent.com/a",lists)&&!allowedRequestUrl(L"https://example.com/a",lists));
+}
+
 void standIn(const fs::path& work) {
     const auto data=work/L"DesktopExtension.Dev",plugins=data/L"plugins";
     fs::remove_all(data);
@@ -371,6 +682,14 @@ void standIn(const fs::path& work) {
     CHECK(fetched==3&&pluginInstalledSizes(plugins).size()==fetched);
     CHECK(pluginGalleryRow(ok.index->plugins[2],nullptr).action==PluginGalleryAction::appUpdate);
     CHECK(pluginGalleryPackage(data,L"qa.sample.none",L"1.1.0",plugins,{}).failure==RegistryFailure::notListed);
+    CHECK(pluginGalleryTier()==PluginTrustTier::githubCatalog&&list("bundled").bundled);
+    put(data/L"gallery-qa.txt","ok");
+    const auto release=pluginGalleryRelease(data,{L"example",L"one",L""},{});
+    CHECK(release.release&&release.release->packages.size()==2);
+    const auto direct=pluginGalleryDirect(data,release.release->packages[1],plugins,{});
+    CHECK(direct.package&&direct.undigested);
+    discardPluginPackage(*direct.package);
+    CHECK(!pluginGalleryRelease(work/L"DesktopExtension",{L"example",L"one",L""},{}).release);
     put(data/L"gallery-qa.txt","network");
     CHECK(pluginGalleryPackage(data,L"qa.sample.p01",L"1.1.0",plugins,{}).failure==RegistryFailure::network);
 
@@ -393,6 +712,8 @@ int wmain(int count,wchar_t** arguments) {
     refresh();
     order();
     sizes(work);
+    cards();
+    store(work);
     standIn(work);
     std::puts("plugin gallery: ok");
     return 0;

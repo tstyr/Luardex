@@ -1,0 +1,24 @@
+{
+  "steps": [
+    {"do": "wait", "redraw": true, "within": 5000},
+    {"do": "topbar", "contains": "button open \"--%\" glyph U+E99A opens usage"},
+    {"do": "panel", "id": "usage", "contains": ["button tab.all \"すべて\" disabled", "Claude", "Codex", "Antigravity", "badge \"--%\"", "使用の記録が見つかりません", "quota.json がありません", "ローカルの数値集計のみ表示", "button refresh \"更新\""]},
+    {"do": "use", "panel": "usage", "id": "tab.claude", "redraw": true},
+    {"do": "panel", "id": "usage", "changes": true, "contains": ["button tab.claude \"Claude\" disabled", "直近 5 時間", "直近 7 日", "プラン: Pro（非公式の目安 19K）"]},
+    {"do": "settings", "values": {"claude-plan": "カスタム", "claude-limit-5h": 100}, "redraw": true, "within": 5000},
+    {"do": "panel", "id": "usage", "changes": true, "contains": "プラン: カスタム（5 時間の上限 100K）", "lacks": "非公式の目安"},
+    {"do": "use", "panel": "usage", "id": "tab.codex", "redraw": true},
+    {"do": "panel", "id": "usage", "changes": true, "contains": ["button tab.codex \"Codex\" disabled", "5 時間の枠", "7 日の枠", "使用の記録が見つかりません"]},
+    {"do": "use", "panel": "usage", "id": "tab.antigravity", "redraw": true},
+    {"do": "panel", "id": "usage", "changes": true, "contains": ["button tab.antigravity \"Antigravity\" disabled", "quota.json がありません", "更新されたファイル: 5 時間 0 件・7 日 0 件"]},
+    {"do": "settings", "values": {"antigravity-activity": false}, "redraw": true, "within": 5000},
+    {"do": "panel", "id": "usage", "changes": true, "lacks": "更新されたファイル"},
+    {"do": "use", "panel": "usage", "id": "refresh", "redraw": true, "within": 5000},
+    {"do": "panel", "id": "usage", "contains": "に更新"},
+    {"do": "close-panel", "id": "usage"},
+    {"do": "settings", "values": {"topbar-mode": "サービス別"}},
+    {"do": "topbar", "contains": ["button claude \"--%\" glyph U+E99A opens claude", "button codex \"--%\" glyph U+E943 opens codex", "button antigravity \"--%\" glyph U+E945 opens antigravity"]},
+    {"do": "panel", "id": "codex", "contains": ["button tab.codex \"Codex\" disabled", "5 時間の枠"]},
+    {"do": "close-panel", "id": "codex"}
+  ]
+}

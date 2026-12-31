@@ -76,7 +76,8 @@ std::wstring describeDrawing(const std::vector<PluginItem>& items) {
         case PluginItemType::text:out+=L"text"+inQuotes(item.text);break;
         case PluginItemType::icon:out+=L"icon "+(item.text.empty()?std::wstring{}:glyph(item.text.front()));break;
         case PluginItemType::number:out+=L"number "+number(item.value)+(item.text.empty()?std::wstring{}:inQuotes(item.text));break;
-        case PluginItemType::button:out+=L"button "+item.id+inQuotes(item.text)+(item.panel.empty()?std::wstring{}:L" opens "+item.panel);break;
+        case PluginItemType::button:out+=L"button "+item.id+inQuotes(item.text)+(item.glyph?L" glyph "+glyph(item.glyph):std::wstring{})+
+            (item.panel.empty()?std::wstring{}:L" opens "+item.panel);break;
         }
         out+=colour(item.color)+L"\n";
     }

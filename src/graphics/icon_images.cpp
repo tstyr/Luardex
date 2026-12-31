@@ -108,6 +108,23 @@ DockImages::Image DockImages::decode(IWICBitmapSource* source,int most) {
     return {std::move(result),{0,0,outWidth,outHeight},0};
 }
 unsigned DockImages::listFailures() { return shellIcons().failures; }
+DockImages::Image DockImages::extractFromFile(const std::wstring& target,int side) {
+    if(target.empty()||target.starts_with(L"shell:")||target.starts_with(L"::"))return {};
+    side=std::clamp(side,16,256);
+    HICON icon{};
+    UINT iconId{};
+    if(PrivateExtractIconsW(target.c_str(),0,side,side,&icon,&iconId,1,0)!=1||!icon)return {};
+    auto image=decode(icon,side);
+    DestroyIcon(icon);
+    return image;
+}
+DockImages::Image DockImages::loadFresh(const std::wstring& target,int side) {
+    side=std::clamp(side,16,256);
+    if(!target.starts_with(L"shell:")&&!target.starts_with(L"::")){
+        if(auto image=extractFromFile(target,side);image.pixels)return image;
+    }
+    return load(target,side);
+}
 DockImages::Image DockImages::load(const std::wstring& target,int side) {
     int index=-1;
     Image image;
@@ -146,6 +163,10 @@ DockImages::Image DockImages::read(const std::wstring& target,int side,int& inde
             DestroyIcon(icon);
             if(std::max(width(best.visible),height(best.visible))>=side)return best;
         }
+    }
+    if(!best.pixels&&!target.starts_with(L"shell:")&&!target.starts_with(L"::")){
+        consider(extractFromFile(target,side));
+        if(!best.pixels&&!shellImage)SHCreateItemFromParsingName(target.c_str(),nullptr,IID_PPV_ARGS(&shellImage));
     }
     if(shellImage){
         HBITMAP icon{};

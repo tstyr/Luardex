@@ -104,7 +104,8 @@ bool WidgetHost::needsTick() const {
     return now.wMinute!=time_.wMinute||now.wHour!=time_.wHour||now.wDay!=time_.wDay||
         now.wMonth!=time_.wMonth||now.wYear!=time_.wYear;
 }
-bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face,COLORREF accent) {
+bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std::wstring& face,COLORREF accent,
+    const std::optional<WidgetContrast>& contrast) {
     asked_=true;
     concealed_=false;
     if(!EqualRect(&display,&display_))relayout();
@@ -112,7 +113,8 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
     std::vector<WidgetTile> tiles;
     for(const auto& item:items)if(!item.spot)tiles.push_back({item.kind,item.corner,item.size});
     const auto boxes=stackWidgets(display,dpi,tiles);
-    // Those that stay keep their windows; the rest go with the old list.
+    // Those that stay keep their windows. The rest go once the others are shown: where one takes the place of another,
+    // nothing is seen between them.
     auto before=std::exchange(shown_,{});
     for(const auto& item:items){
         const auto kept=std::find_if(before.begin(),before.end(),[&](const Shown& each){
@@ -120,7 +122,6 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
         });
         shown_.push_back({item.id,item.kind,kept==before.end()?std::make_unique<WidgetWindow>():std::move(kept->window)});
     }
-    before.clear();
     if(std::any_of(items.begin(),items.end(),[](const WidgetItem& item){return item.kind==BuiltInWidget::clock;}))
         GetLocalTime(&time_);
     bool attached=true;
@@ -129,8 +130,8 @@ bool WidgetHost::update(RECT display,UINT dpi,const WidgetItems& items,const std
         const auto& item=items[i];
         const RECT box=item.spot?item.spot->box:boxes[tile++];
         attached&=shown_[i].window->update({item.kind,item.spot?item.spot->dpi:dpi,item.look,face,item.size,
-            item.look==WidgetLook::accent?accent:COLORREF{}},box,
-            item.opacity,widgetContent(item.kind,item.size,item.content));
+            item.look==WidgetLook::accent?accent:COLORREF{},contrast},box,
+            contrast?100:item.opacity,widgetContent(item.kind,item.size,item.content));
     }
     return attached;
 }
@@ -142,6 +143,10 @@ std::vector<RECT> WidgetHost::areas() const {
     std::vector<RECT> result;
     for(const auto& each:shown_)if(const auto box=each.window->area())result.push_back(*box);
     return result;
+}
+std::optional<WidgetItem::Spot> WidgetHost::spot(const std::wstring& id) const {
+    for(const auto& each:shown_)if(each.id==id)if(const auto box=each.window->area())return WidgetItem::Spot{*box,each.window->dpi()};
+    return std::nullopt;
 }
 LRESULT CALLBACK WidgetWindow::proc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_NCCREATE){

@@ -397,6 +397,8 @@ void App::panelCommand(int id,int event) {
     if(controlOverview()&&buttonPressed(event)){
         if(id>=pluginTileFirst&&id<pluginTilesAll)pressPluginTile(id-pluginTileFirst);
         else if(id==pluginTilesAll)turnControlPage(ControlPage::plugins);
+        else if(id>=sceneFirst&&id<sceneFirst+static_cast<int>(sceneOrder.size()))
+            chooseScene(sceneOrder[static_cast<size_t>(id-sceneFirst)]);
     }
     if(id==13)showTool(Tool::settings);
     // As in Windows' quick settings, the panel makes way for the page it opens.

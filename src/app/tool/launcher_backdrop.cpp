@@ -356,6 +356,7 @@ struct Backdrop::State {
     std::condition_variable answered;
     unsigned answeredNumber{};
     BackdropTrouble trouble{};
+    bool taken{};
     bool running{};
     // The last wallpaper, tiny and blurred, and what it was made from.
     std::wstring stamp;
@@ -379,6 +380,7 @@ void Backdrop::cancel() {
     ++state_->latest;
     if (state_->ready.bitmap) DeleteObject(state_->ready.bitmap);
     state_->ready = {};
+    state_->taken = false;
 }
 std::optional<BackdropTrouble> Backdrop::wait(unsigned number, std::chrono::milliseconds most) {
     std::unique_lock lock(state_->mutex);
@@ -387,6 +389,7 @@ std::optional<BackdropTrouble> Backdrop::wait(unsigned number, std::chrono::mill
 }
 Backdrop::Picture Backdrop::take(unsigned number) {
     std::lock_guard lock(state_->mutex);
+    if (number && number == state_->answeredNumber && number == state_->latest) state_->taken = true;
     if (number != state_->readyNumber || number != state_->latest) return {};
     const auto picture = state_->ready;
     state_->ready = {};
@@ -403,9 +406,10 @@ unsigned Backdrop::request(Request request, unsigned opening) {
                 a.tone.base == b.tone.base && a.tone.text == b.tone.text;
         };
         // Building the controls asks again. A fast worker can already have finished
-        // while its message is still queued. Keep that bitmap only for the same opening.
-        const bool unclaimed = opening && opening == state_->readyNumber && opening == state_->latest &&
-            state_->ready.bitmap;
+        // (with or without a bitmap) while its message is still queued. Keep that answer
+        // only until it is taken for the same opening.
+        const bool unclaimed = opening && opening == state_->answeredNumber && opening == state_->latest &&
+            !state_->taken;
         if (state_->lastNumber && state_->lastNumber == state_->latest &&
             (state_->answeredNumber != state_->latest || unclaimed) && same(request, state_->last))
             return state_->latest;
@@ -413,6 +417,7 @@ unsigned Backdrop::request(Request request, unsigned opening) {
         if (!number) number = ++state_->latest; // 0 means that nothing was asked for.
         if (state_->ready.bitmap) DeleteObject(state_->ready.bitmap);
         state_->ready = {};
+        state_->taken = false;
         state_->last = request;
         state_->lastNumber = number;
         state_->pending = std::move(request);
