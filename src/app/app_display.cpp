@@ -212,7 +212,7 @@ void App::display() {
     ui::useJapaneseFace(chosen);
     auto make=[&](ui::TypeStyle style) {return CreateFontW(-p(style.size),0,0,0,style.weight,FALSE,FALSE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,face.c_str());};
-    auto oldFonts=std::array{font,editFont,bold,smallFont,heading,plainHeading,batteryFont,headline,hero,mono,weatherUi.temperatureFont,pluginIconFont};
+    auto oldFonts=std::array{font,editFont,bold,smallFont,heading,plainHeading,batteryFont,headline,hero,mono,weatherTemperatureFont,pluginIconFont};
     // Plugins name icons by their code in the Windows icon font.
     pluginIconFont=CreateFontW(-p(17),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,DEFAULT_PITCH,L"Segoe Fluent Icons");
@@ -222,7 +222,7 @@ void App::display() {
     plainHeading=make({typeStyle(3).size,FW_NORMAL});
     headline=make(ui::type::headline);
     batteryFont=make({10,FW_NORMAL});
-    weatherUi.temperatureFont=make(typeStyle(5));
+    weatherTemperatureFont=make(typeStyle(5));
     mono=CreateFontW(-p(typeStyle(6).size),0,0,0,typeStyle(6).weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
     mediaUi.measuredWidth=0;pluginSpans.fill(0);

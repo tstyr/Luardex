@@ -177,7 +177,7 @@ void App::drawWeather(HDC dc,RECT area) {
         const int artLeft=right-artSize-p(18);
         const int textLeft=left+p(15),textRight=artLeft-p(9);
         label(weatherUi.forecast.place,textLeft,textRight,21,43,font,c.text);
-        label(weatherValue(weatherUi.forecast.observation.temperature,L"°"),textLeft,textRight,43,89,weatherUi.temperatureFont,c.text);
+        label(weatherValue(weatherUi.forecast.observation.temperature,L"°"),textLeft,textRight,43,89,weatherTemperatureFont,c.text);
         auto details=weatherUi.forecast.condition;
         if(hasToday){
             const auto& today=weatherUi.forecast.days.front();

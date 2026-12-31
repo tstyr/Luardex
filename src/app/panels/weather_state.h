@@ -17,7 +17,6 @@ struct WeatherHourSlide {
 
 struct WeatherUi {
     Forecast forecast;
-    HFONT temperatureFont{};
     int hourOffset{},wheelRemainder{};
     std::optional<WeatherHourSlide> hourSlide;
     std::unique_ptr<WeatherArt> art;

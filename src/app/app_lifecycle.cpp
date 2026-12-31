@@ -187,7 +187,7 @@ void App::shutdown() {
     auto retiringVideo=std::move(wallpaper);
     weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();
     weatherUi.art.reset();weatherUi.chart.reset();
-    if(weatherUi.temperatureFont){DeleteObject(weatherUi.temperatureFont);weatherUi.temperatureFont=nullptr;}
+    if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
     mediaUi.spectrum.close();
     mediaUi.art.reset();mediaUi.artStream.Reset();
