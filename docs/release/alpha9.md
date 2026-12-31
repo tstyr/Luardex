@@ -1,6 +1,6 @@
 # v0.1.0-alpha.9 のリリース記録
 
-2026-12-31（日本時間）の版の記録です。変更点は [CHANGELOG](../CHANGELOG.md)、手順は [alpha.7 の記録](alpha7-release-prep.md) にあります。
+2026-12-31（日本時間）の版の記録です。変更点は [CHANGELOG](../../CHANGELOG.md)、手順は [alpha.7 の記録](alpha7.md) にあります。
 
 公開したコミットは `057d29540771b52b91328e267e8cd2e37bd0cfda`、[リリース](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.9)のタグは `v0.1.0-alpha.9`（署名なしの注釈付きタグ）です。
 
@@ -24,9 +24,9 @@
 | 項目 | 決めた内容 | 理由 |
 | --- | --- | --- |
 | 配る形 | 署名なしのポータブル ZIP、ソース、SHA-256 の一覧。プレリリース | 本番の署名鍵がない。インストーラーと自動更新は公開しない |
-| Windows 11 の実機での確認 | 終えていないことを明記して公開する | 開発機が Windows Server 2025 のため。[Beta の条件](release/readiness.md#beta-の条件)には残す |
+| Windows 11 の実機での確認 | 終えていないことを明記して公開する | 開発機が Windows Server 2025 のため。[Beta の条件](readiness.md#beta-の条件)には残す |
 | ライセンス | 未決定のまま | [GPL-3.0-only の案](https://github.com/tstyr/Luardex/pull/294) は権利者全員の同意を待っている |
-| [alpha.9 候補の監査](qa/alpha8/README.md)の「公開は保留を推奨」 | 公開する | 保留の主な理由だった Debug の失敗は、その後の `main` で解消した。設定の往復は直っていないので、下の戻し方と[既知の制約](known-issues.md#全体)に書く |
+| [alpha.9 候補の監査](../qa/alpha8/README.md)の「公開は保留を推奨」 | 公開する | 保留の主な理由だった Debug の失敗は、その後の `main` で解消した。設定の往復は直っていないので、下の戻し方と[既知の制約](../known-issues.md#全体)に書く |
 
 ## 監査で残った設定の項目
 

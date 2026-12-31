@@ -416,13 +416,13 @@ set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
 # Plugin host and manager checks, and the sample plugins.
 add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
   src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
-  src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
 # Per-plugin measurement, stopping and the CPU cap, with the same test plugin.
 add_executable(PluginMetricsScenario tests/PluginMetricsScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginMetricsScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginMetricsScenario PluginTestProcess)
 add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
@@ -430,8 +430,8 @@ add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginT
 set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 # The automatic restart of a plugin that stopped, and the protections plugins are started with.
 add_executable(PluginRecoveryScenario tests/PluginRecoveryScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginRecoveryScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginRecoveryScenario PluginTestProcess)
 add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:PluginTestProcess>
@@ -439,8 +439,8 @@ add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:Plugi
 set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 # Enabled plugins that wait without a process until something needs them.
 add_executable(PluginOnDemandScenario tests/PluginOnDemandScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginOnDemandScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginOnDemandScenario PluginTestProcess)
 add_test(NAME plugin-on-demand COMMAND PluginOnDemandScenario $<TARGET_FILE:PluginTestProcess>
@@ -701,7 +701,7 @@ set_tests_properties(desk-sample-github-http PROPERTIES TIMEOUT 60)
 # Where a plugin keeps its files: what the application and LuardexPluginTool give it, and what the samples carry over.
 add_executable(PluginDataScenario tests/PluginDataScenario.cpp src/plugins/plugin_manifest.cpp
   src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
-  src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_compile_features(PluginDataScenario PRIVATE cxx_std_20)
 target_compile_definitions(PluginDataScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(PluginDataScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)

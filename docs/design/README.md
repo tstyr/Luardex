@@ -2,6 +2,8 @@
 
 現行の再設計: [画面の統一](hig-refresh.md) · [トップバーと展開パネル](topbar-redesign.md) · [ランチャーの再設計](launcher-redesign.md)（[第1段階の Lunar Glass](launcher-lunar-glass.md)）
 
+描画の仕様: [alpha.4 の描画とレイアウト](alpha4-rendering.md)
+
 ## alpha.3 デザイン原画
 
 [設計ボード](alpha3.html) · [レンダリングしたボード](alpha3-board.jpg)

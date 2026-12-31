@@ -84,12 +84,12 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         app.updateControlHover();
     }
     if(GetPropW(hwnd,ui::surfaceHoverControl)){
-        if(msg==WM_MOUSEMOVE&&app.trayHoverTarget!=hwnd){
+        if(msg==WM_MOUSEMOVE&&app.trayUi.hoverTarget!=hwnd){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
             TrackMouseEvent(&tracking);
             app.hoverTray(hwnd);
         }
-        if(msg==WM_MOUSELEAVE&&app.trayHoverTarget==hwnd)app.hoverTray(nullptr);
+        if(msg==WM_MOUSELEAVE&&app.trayUi.hoverTarget==hwnd)app.hoverTray(nullptr);
     }
     if(msg==WM_MOUSEMOVE&&app.tracksButtonHover(hwnd)&&!GetPropW(hwnd,buttonHover)){
         SetPropW(hwnd,buttonHover,reinterpret_cast<HANDLE>(1));
@@ -201,7 +201,7 @@ LRESULT CALLBACK App::sliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);RECT area{};GetClientRect(hwnd,&area);
         const auto& c=app.palette();
         const auto parent=GetParent(hwnd);
-        const bool onCard=settings||(parent&&parent==app.debugComponents); // The samples show the slider of the settings.
+        const bool onCard=settings||(parent&&parent==app.debugUi.components); // The samples show the slider of the settings.
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
             ui::fill(output,area,onCard?c.card:
                 parent==app.dropdown&&app.dropdownGlass?app.paintKey:c.base);

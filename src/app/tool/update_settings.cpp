@@ -64,9 +64,9 @@ std::wstring App::installedPreviousVersion() const {
 }
 
 bool App::startUpdater(const wchar_t* command){
-    if(updater)return false;
-    updateProblem.clear();
-    updateCheckQuiet=false;
+    if(updateUi.updater)return false;
+    updateUi.problem.clear();
+    updateUi.checkQuiet=false;
     const auto program=modulePath().parent_path()/L"LuardexUpdater.exe";
     std::wstring line=L"\""+program.wstring()+L"\"";
     if(dataProfile()==DataProfile::development){line+=L' ';line+=developmentProfileOption;}
@@ -76,11 +76,11 @@ bool App::startUpdater(const wchar_t* command){
     if(!CreateProcessW(program.c_str(),line.data(),nullptr,nullptr,FALSE,0,nullptr,program.parent_path().c_str(),
             &startup,&child)){
         log(L"Updater not started "+errorHex(HRESULT_FROM_WIN32(GetLastError())));
-        updateProblem=L"更新プログラムを起動できません。インストーラーで修復してください。";
+        updateUi.problem=L"更新プログラムを起動できません。インストーラーで修復してください。";
         return false;
     }
     CloseHandle(child.hThread);
-    updater=child.hProcess;
+    updateUi.updater=child.hProcess;
     if(!SetTimer(bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
     return true;
 }
@@ -88,22 +88,22 @@ bool App::startUpdater(const wchar_t* command){
 // Runs only while an updater is at work: reads its progress and notices its end.
 void App::pollUpdater(){
     bool ended=false;
-    if(updater&&WaitForSingleObject(updater,0)!=WAIT_TIMEOUT){
+    if(updateUi.updater&&WaitForSingleObject(updateUi.updater,0)!=WAIT_TIMEOUT){
         DWORD code=1;
-        if(!GetExitCodeProcess(updater,&code))code=1;
-        CloseHandle(updater);updater=nullptr;
+        if(!GetExitCodeProcess(updateUi.updater,&code))code=1;
+        CloseHandle(updateUi.updater);updateUi.updater=nullptr;
         ended=true;
         // 4: another updater holds the mutex. Neither it nor a crash leaves a state that says so.
-        if(code==4)updateProblem=L"別の更新処理が実行中です。終わってから再試行してください。";
+        if(code==4)updateUi.problem=L"別の更新処理が実行中です。終わってから再試行してください。";
         else if(code!=0&&update::loadStatus(dataPath()).state!=update::State::failed)
-            updateProblem=L"更新の処理が完了しませんでした。再試行してください。";
-        if(updateCheckQuiet){updateCheckQuiet=false;if(code==0)showUpdateNotice();}
+            updateUi.problem=L"更新の処理が完了しませんでした。再試行してください。";
+        if(updateUi.checkQuiet){updateUi.checkQuiet=false;if(code==0)showUpdateNotice();}
     }
-    const bool running=updater||updaterRunning();
+    const bool running=updateUi.updater||updaterRunning();
     if(!running)KillTimer(bar,updateTimer);
     if(!tool||toolType!=Tool::settings||page!=aboutPage||settingsChoicePopup.window||!settingsBody.window)return;
     const auto report=currentUpdateStatus();
-    if(ended||report.state!=updatePageState||running!=updatePageRunning){buildTool();return;}
+    if(ended||report.state!=updateUi.pageState||running!=updateUi.pageRunning){buildTool();return;}
     if(const auto label=GetDlgItem(settingsBody.window,setting+updateProgressLabel)){
         const auto text=updateProgressText(report);
         if(windowText(label)!=text){
@@ -116,7 +116,7 @@ void App::pollUpdater(){
 update::Status App::currentUpdateStatus() const {
     auto report=update::loadStatus(dataPath());
     // A state left behind by an updater that ended is not what is happening.
-    if(update::busyState(report.state)&&!updater&&!updaterRunning()){
+    if(update::busyState(report.state)&&!updateUi.updater&&!updaterRunning()){
         report.state=update::State::failed;
         report.message=L"前回の更新の処理が途中で終わりました。再試行してください。";
     }
@@ -144,7 +144,7 @@ std::wstring App::updateProgressText(const update::Status& report) const {
     case State::failed:text=L"完了できませんでした。";break;
     case State::rollingBack:text=L"元の版に戻しています…";break;
     }
-    if(!updateProblem.empty())text+=L"\n"+updateProblem;
+    if(!updateUi.problem.empty())text+=L"\n"+updateUi.problem;
     else if(!report.message.empty()&&report.state!=State::idle)text+=L"\n"+report.message;
     return text;
 }
@@ -184,7 +184,7 @@ void App::updateCommand(int id,int wasToggle){
     }
     if(toggled&&!update::savePreferences(dataPath(),preferences)){
         log(L"Update preferences not saved");
-        updateProblem=L"更新の設定を保存できません。";
+        updateUi.problem=L"更新の設定を保存できません。";
         buildTool();
         return;
     }
@@ -202,7 +202,7 @@ void App::selectUpdateChannel(int channel){
     preferences.channel=static_cast<update::Channel>(channel);
     if(!update::savePreferences(dataPath(),preferences)){
         log(L"Update preferences not saved");
-        updateProblem=L"更新の設定を保存できません。";
+        updateUi.problem=L"更新の設定を保存できません。";
     }
     buildTool();
 }
@@ -216,8 +216,8 @@ void App::scheduleUpdateCheck(){
 
 void App::checkForUpdatesQuietly(){
     // During an update the updater itself started this program; it is not interrupted.
-    if(updater||updaterRunning())return;
-    if(startUpdater(L"check"))updateCheckQuiet=true;
+    if(updateUi.updater||updaterRunning())return;
+    if(startUpdater(L"check"))updateUi.checkQuiet=true;
 }
 
 // Once for each version: a Windows notification that opens the page. Nothing is downloaded or applied here.
@@ -240,9 +240,9 @@ void App::showUpdateNotice(){
         L"クリックすると設定を開きます。";
     wcsncpy_s(icon.szInfo,text.c_str(),_TRUNCATE);
     icon.dwInfoFlags=NIIF_INFO|NIIF_RESPECT_QUIET_TIME;
-    if(updateNoticeShown)removeUpdateNotice();
+    if(updateUi.noticeShown)removeUpdateNotice();
     if(!Shell_NotifyIconW(NIM_ADD,&icon)){log(L"Update notification unavailable");return;}
-    updateNoticeShown=true;
+    updateUi.noticeShown=true;
     icon.uVersion=NOTIFYICON_VERSION_4;
     if(!Shell_NotifyIconW(NIM_SETVERSION,&icon))log(L"Update notification version unavailable");
     if(!SetTimer(bar,updateNoticeTimer,updateNoticeLife,nullptr))log(L"Update notification timer unavailable");
@@ -258,10 +258,10 @@ void App::updateNoticeEvent(UINT event){
 
 void App::removeUpdateNotice(){
     KillTimer(bar,updateNoticeTimer);
-    if(!updateNoticeShown)return;
+    if(!updateUi.noticeShown)return;
     NOTIFYICONDATAW icon{sizeof(icon)};
     icon.hWnd=bar;icon.uID=updateNoticeIcon;
     if(!Shell_NotifyIconW(NIM_DELETE,&icon))log(L"Update notification not removed");
-    updateNoticeShown=false;
+    updateUi.noticeShown=false;
 }
 }

@@ -1194,7 +1194,7 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
 ### HW-P01 待機中の負荷
 
-- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2)、[alpha.8 の計測](../alpha8-performance.md)。手順 9-1、9-2
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2)、[alpha.8 の計測](../archive/alpha8/performance.md)。手順 9-1、9-2
 - **目的**: 実機で、関連プロセスの合計がメモリ 30 MB 以下、CPU 平均 0.1% 以下、GPU ほぼゼロに収まることを確かめる。
 - **これまで**: Windows 11 では alpha.4 まで。alpha.8 は Windows Server 2025 の値。
 - **未確認**: いまの版の Windows 11 の値、ウィジェットとプラグインを出したとき、電池のとき。
@@ -1261,7 +1261,7 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
 ### HW-P04 100 回の開閉とハンドル
 
-- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149)、[alpha.8 の計測](../alpha8-performance.md)
+- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149)、[alpha.8 の計測](../archive/alpha8/performance.md)
 - **目的**: 開閉をくり返しても、GDI、USER、ハンドルが増え続けないことを確かめる。
 - **これまで**: Windows Server 2025 で GDI は 146〜149 のまま（alpha.8）。
 - **未確認**: Windows 11。動きがオンの状態。
@@ -1809,7 +1809,7 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
 ### HW-X02 alpha.7、alpha.8 と候補版の設定往復
 
-- **関連**: [PR 454](https://github.com/tstyr/Luardex/pull/454)、[#417](https://github.com/tstyr/Luardex/issues/417)、[#403](https://github.com/tstyr/Luardex/issues/403)、[alpha.8 の記録](../alpha8-release.md)
+- **関連**: [PR 454](https://github.com/tstyr/Luardex/pull/454)、[#417](https://github.com/tstyr/Luardex/issues/417)、[#403](https://github.com/tstyr/Luardex/issues/403)、[alpha.8 の記録](../release/alpha8.md)
 - **目的**: 旧版で開くだけの場合と、保存して戻る場合の差を見つける。
 - **これまで**: 公開版と現在の設定にはキーの差がある。
 - **未確認**: 実際の終了時保存、切り戻し、再移行。
@@ -1975,7 +1975,7 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
 ### HW-X10 複数プラグインの同時利用と情報の停止
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、[#220](https://github.com/tstyr/Luardex/issues/220)、[#404](https://github.com/tstyr/Luardex/issues/404)、[PR 451](https://github.com/tstyr/Luardex/pull/451)、[プラグインの検証](../plugin-validation.md)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271)、[#220](https://github.com/tstyr/Luardex/issues/220)、[#404](https://github.com/tstyr/Luardex/issues/404)、[PR 451](https://github.com/tstyr/Luardex/pull/451)、[プラグインの検証](plugin-validation.md)
 - **目的**: 検索、クイックアクション、イベント、パネルの仕事が混ざらないことを確かめる。
 - **これまで**: `src/plugins/plugin_manager.cpp` が子を管理し、`src/app/tool/plugin_search.cpp` が候補を表示する。
 - **未確認**: 実際の日本語入力、電源・接続変更と、別の子の終了が重なるとき。
@@ -2177,7 +2177,7 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 | F19 タスクバーの復旧 | alpha.2〜4、2026-12-23 の一部 | HW-A02〜A07 |
 | F20 互換性 | alpha.2〜4 | HW-B02、B05、F03、F04 |
 
-2026-12-23 に所有者が確かめた 3 点（位置情報の許可と拒否、電池、画面を開いた直後の終了）は、`66ac8e3` のビルドで、OS のビルド、倍率、Hz の記録がありません。HW-E04、E06、A08 で条件を付けて取り直します。[コントロールセンターの検証](../control-center-validation.md#windows-11-での確認結果)
+2026-12-23 に所有者が確かめた 3 点（位置情報の許可と拒否、電池、画面を開いた直後の終了）は、`66ac8e3` のビルドで、OS のビルド、倍率、Hz の記録がありません。HW-E04、E06、A08 で条件を付けて取り直します。[コントロールセンターの検証](control-center-validation.md#windows-11-での確認結果)
 
 ## 8. Issue との対応
 

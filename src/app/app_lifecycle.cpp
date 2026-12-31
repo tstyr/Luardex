@@ -5,7 +5,7 @@
 
 namespace dx {
 WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size) const {
-    if(kind==BuiltInWidget::weather)return weatherContent(size,forecast);
+    if(kind==BuiltInWidget::weather)return weatherContent(size,weatherUi.forecast);
     if(kind==BuiltInWidget::stats)return statsContent(size,metrics.cpu,metrics.ram,metrics.history);
     return {};
 }
@@ -123,7 +123,7 @@ void App::init() {
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
-        mic.open(bar,micReady);
+        liveUi.mic.open(bar,micReady);
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
@@ -163,8 +163,8 @@ void App::shutdown() {
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
     removeUpdateNotice();
-    if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
-    trayApps.stop();
+    if(updateUi.updater){CloseHandle(updateUi.updater);updateUi.updater=nullptr;} // It goes on by itself.
+    trayUi.apps.stop();
     packageWork.stop();
     galleryWork.stop();
     hoverTray(nullptr);
@@ -172,7 +172,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
-    {std::lock_guard lock(captureLook->lock);captureLook->owner=nullptr;}
+    {std::lock_guard lock(liveUi.captureLook->lock);liveUi.captureLook->owner=nullptr;}
     releaseNoticeIcons(); // exiting: also takes the window from the thread that reads them.
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
@@ -186,17 +186,17 @@ void App::shutdown() {
     auto retiring=std::move(services);
     auto retiringVideo=std::move(wallpaper);
     weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();
-    weatherArt.reset();weatherChart.reset();
+    weatherUi.art.reset();weatherUi.chart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
-    spectrum.close();
-    art.reset();artStream.Reset();
+    mediaUi.spectrum.close();
+    mediaUi.art.reset();mediaUi.artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
     outputs.close();
     wifi.close();
     bluetooth.close();
-    mic.close();
+    liveUi.mic.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -220,8 +220,8 @@ void App::shutdown() {
     if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
-    if(!mic.finish(left()))log(L"Microphone monitor did not end in time");
-    if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
+    if(!liveUi.mic.finish(left()))log(L"Microphone monitor did not end in time");
+    if(!mediaUi.spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
     // A transfer that waits for the server does not end at once; it touches only its own data and the list.
@@ -515,12 +515,12 @@ int App::run() {
                 continue;
             }
         }
-        if(debugViews&&(msg.hwnd==debugViews||IsChild(debugViews,msg.hwnd))){
-            if(viewPaneKey(debugViewPane,msg))continue;
+        if(debugUi.views&&(msg.hwnd==debugUi.views||IsChild(debugUi.views,msg.hwnd))){
+            if(viewPaneKey(debugUi.viewPane,msg))continue;
             const auto previousFocus=GetFocus();
-            if(IsDialogMessageW(debugViews,&msg)){
+            if(IsDialogMessageW(debugUi.views,&msg)){
                 const auto focused=GetFocus();
-                if(focused!=previousFocus)revealViewControl(debugViewPane,focused);
+                if(focused!=previousFocus)revealViewControl(debugUi.viewPane,focused);
                 continue;
             }
         }

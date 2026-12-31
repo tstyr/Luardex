@@ -50,7 +50,7 @@ LRESULT settingsResizeHit(HWND window,POINT point) {
 }
 void App::serviceChanged(WPARAM reason) {
     if(reason==4&&weather){
-        forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
+        weatherUi.forecast=weather->values();measureBar();updateWidgets();InvalidateRect(bar,nullptr,FALSE);
         sendPluginWeather();
         if(panel==Panel::weather)layoutDropdown();
         if(tool&&toolType==Tool::settings&&page==8&&!toolClosing)updateWeatherSettings();
@@ -84,10 +84,10 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(cancelSeek)ReleaseCapture();
     if(artChanged){
-        const auto oldTint=albumTint;
+        const auto oldTint=mediaUi.albumTint;
         loadArtwork();
         viewArtworkChanged();
-        if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
+        if(panel==Panel::media&&oldTint!=mediaUi.albumTint)syncSurface(dropdown);
     }
     if(artChanged||playbackChanged)updateAmbientAccent();
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
@@ -221,10 +221,10 @@ void App::timer(UINT_PTR id) {
         if(++counter%5==0){
             reconnect();refreshWindows();checkDockIconFiles();sendPluginApps();
             // At rest only a change of the windows leads to a look. Not every program that records has one.
-            if(privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
+            if(liveUi.privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
-            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
+            if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayUi.peek.active()&&
                 hideFailures>0&&hideFailures<4)taskbar(true);
             if(videoRetries>0&&wallpaper&&!video.empty()&&!wallpaper->active()){
                 --videoRetries;
@@ -615,7 +615,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
             const auto menu=CreatePopupMenu();
             AppendMenuW(menu,MF_STRING,1,uiText(L"設定").c_str());
             // The pill is there only while there is something to hide or to undo.
-            if(!safe)AppendMenuW(menu,MF_STRING|(privacy.active()?MF_CHECKED:0u),4,uiText(L"プライバシーシールド").c_str());
+            if(!safe)AppendMenuW(menu,MF_STRING|(liveUi.privacy.active()?MF_CHECKED:0u),4,uiText(L"プライバシーシールド").c_str());
             AppendMenuW(menu,MF_STRING,2,uiText(L"標準タスクバーを一時表示").c_str());
             AppendMenuW(menu,MF_STRING,3,uiText(L"終了").c_str());
             // An open panel owns its menu and so keeps keyboard focus. The notification popup takes no focus
@@ -855,7 +855,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(tool&&toolType==Tool::settings&&page==4)refreshGalleryIcons();
         return 0;
     case trayAppsReady:
-        if(hwnd==bar&&trayStarted){
+        if(hwnd==bar&&trayUi.started){
             if(w==1)showSystemTray();
             else updateTrayApps();
         }
@@ -981,7 +981,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             const bool restored=followTopology();
             display();
             if(restored&&initialized)settleTopology();
-            sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();
+            sendPluginDisplay();refreshWindows();if(trayUi.started)trayUi.apps.refresh();
         }else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
             launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
@@ -1005,7 +1005,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             locked=true;
             if(pluginPanel.open)setPanel(Panel::closed); // Its plugin would go on drawing unseen.
         }
-        if(w==WTS_SESSION_UNLOCK){locked=false;if(trayStarted)trayApps.refresh();}
+        if(w==WTS_SESSION_UNLOCK){locked=false;if(trayUi.started)trayUi.apps.refresh();}
         policy();return 0;
     case WM_POWERBROADCAST:
         if(w==PBT_APMSUSPEND){
@@ -1061,7 +1061,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(hwnd==bar){
             const bool wasHidden=shellHidden;
             peekAfterRestore=false;
-            trayPeek.cancel(); // Nothing is hidden again while a session end is pending.
+            trayUi.peek.cancel(); // Nothing is hidden again while a session end is pending.
             sessionEnding=true;
             if(trayRestore.takeHide())sessionRehide=true;
             querySessionEnd(shellHidden,sessionRehide,[this]{return restoreTaskbarNow();});
