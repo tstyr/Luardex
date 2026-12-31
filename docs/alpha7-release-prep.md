@@ -32,7 +32,7 @@
 | `packaging/AppxManifest.xml` | `0.1.0.7` |
 | `packaging/Build-Msix.ps1` | 既定の出力名 |
 | `packaging/Portable-Start.txt` | 1 行目 |
-| `src/plugins/plugin_manifest.h` | プラグインへ伝える `0.1.0.7`。変え忘れると CTest の `plugin-host` が失敗する |
+| `src/plugins/plugin_manifest.h` | alpha.7・8 では、プラグインへ伝える版を手で合わせた。alpha.9 からは `cmake/LuardexVersion.cmake` から生成するので、書き換えは要らない（#560） |
 | `README.md`、`README.en.md` | 公開中の版、ダウンロードするファイル名 |
 | `CONTRIBUTING.md`、`docs/handoff.md`、`docs/backlog.md` | 基準の版 |
 

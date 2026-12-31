@@ -1,5 +1,5 @@
-Luardex v0.1.0-alpha.8 (プレリリース) — Windows 11 x64
-English guide: https://github.com/tstyr/Luardex/blob/main/README.en.md
+Luardex v0.1.0-alpha.9 (プレリリース) — Windows 11 x64
+English guide: https://github.com/tstyr/Luardex/blob/v0.1.0-alpha.9/README.en.md
 
 ■ はじめる前に
 ・この ZIP は、新しい空のフォルダーに展開してください。
@@ -25,4 +25,4 @@ English guide: https://github.com/tstyr/Luardex/blob/main/README.en.md
 ・配布物に署名がないため、Windows が警告を表示することがあります。
   入手したファイルは、リリースページの SHA-256 で確かめてください。
 ・新しい版は自動では確認しません。
-・分かっている制約: https://github.com/tstyr/Luardex/blob/main/docs/known-issues.md
+・分かっている制約: https://github.com/tstyr/Luardex/blob/v0.1.0-alpha.9/docs/known-issues.md

@@ -30,7 +30,7 @@
 ![The Luardex top bar, dock and full-screen launcher](docs/assets/readme/hero.jpg)
 
 > [!NOTE]
-> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The alpha.8 interface is in Japanese.** What changes in the next version is listed under 「未リリース」 in the [changelog](CHANGELOG.md) (Japanese).
+> The current release is **v0.1.0-alpha.9**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The interface is mostly in Japanese.** Under General in the settings, the display language can be set to English for the setting categories and main controls, the top bar, search, the app list and part of the notifications; many descriptions and status messages stay in Japanese. What changed in this version is in the [changelog](CHANGELOG.md) (Japanese).
 
 [Developer documentation index (Japanese)](docs/README.md) · [Windows 11 hardware validation (Japanese)](docs/testing/実機検証項目.md)
 
@@ -99,7 +99,7 @@ Windows 11 x64. No extra runtime.
 
 ### Install
 
-1. Download `Luardex-0.1.0-alpha.8-win-x64.zip` from the [release page](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.8) and extract it to an empty folder.
+1. Download `Luardex-0.1.0-alpha.9-win-x64.zip` from the [release page](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.9) and extract it to an empty folder.
 2. Open PowerShell in that folder. First try it **with the standard taskbar still visible** and with settings kept apart from the normal ones.
 
    ```powershell
@@ -117,7 +117,7 @@ Windows 11 x64. No extra runtime.
 The files are not signed, so Windows may show a warning when you start them. To check your download, compare this value with the SHA-256 on the release page.
 
 ```powershell
-(Get-FileHash .\Luardex-0.1.0-alpha.8-win-x64.zip).Hash
+(Get-FileHash .\Luardex-0.1.0-alpha.9-win-x64.zip).Hash
 ```
 
 ### Everyday controls
@@ -161,19 +161,20 @@ int main() {
 }
 ```
 
-- There are 4 templates to start from and 18 working [official samples](samples/plugins/README.md). Seven of them were made for alpha.8; those versions are in the [alpha.8 source](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins).
+- There are 4 templates to start from and 20 working [official samples](samples/plugins/README.md). The samples on main may use features of the app still in development, so for the current release build them from the [alpha.9 source](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.9/samples/plugins).
 - Plugins talk JSON-RPC over standard input and output, so any language that can build an `.exe` will do.
 - Copying a plugin into place does not run it. You turn it on after seeing where it appears and what it receives, and you are asked again when its program changes.
 
 Separate processes keep a failure from spreading. They are not a sandbox: a plugin has the same rights as any program you run, so turn on only the ones you trust.
 
-[Writing a plugin](docs/plugin-development.md) · [Sharing it](docs/plugin-development.md#プラグインを配る) (there is no public plugin list yet) · [How it works and its limits](docs/plugins.md) · [Protocol](docs/plugin-protocol.md)
+[Writing a plugin](docs/plugin-development.md) · [Sharing it](docs/plugin-development.md#プラグインを配る) (the store lists the official samples but cannot install them directly yet) · [How it works and its limits](docs/plugins.md) · [Protocol](docs/plugin-protocol.md)
 
 ## Network and privacy
 
 - Nothing collects or sends usage data.
 - If you turn on the weather and choose a place, its name and coordinates are sent to [Open-Meteo](https://open-meteo.com/). The forecast data is CC BY 4.0, and the free API is for non-commercial use.
 - The portable version never checks for updates over the network.
+- Opening the plugin store in the settings fetches its list from GitHub, and installing from GitHub reads the releases of the repository you name.
 - Notification history is stored only if you turn it on, in a form that only the same Windows user can decrypt.
 - What you open from the launcher (path, count and time) is stored only in `launcher-usage.txt` in the settings folder. You can clear it in the launcher settings.
 - What a plugin sends is up to that plugin.
@@ -184,13 +185,13 @@ This is an alpha. Everything described above works, but it has not been tried on
 
 | Stage | What it covers |
 | --- | --- |
-| **Next version (in development)** | A rebuilt notification center; adding, placing, sizing and styling widgets; an English interface for the main screens; a choice of display for the top bar and dock; layouts for different uses; plugins that restart by themselves, and a switch for each kind of information they receive. Recovery and the saving of settings are being reviewed too |
-| **alpha.8 (current release)** | No new screens, only stability: damaged settings, adding and updating plugins, starting on a busy computer, and closing |
+| **alpha.9 (current release)** | A rebuilt notification center; adding, placing, sizing, styling and stacking widgets; an English interface for the main screens; a choice of display for the top bar and dock; layouts for different uses; an action palette; a plugin store, plugins that restart by themselves, and a switch for each kind of information they receive. Recovery and the saving of settings were reviewed too |
+| alpha.8 | No new screens, only stability: damaged settings, adding and updating plugins, starting on a busy computer, and closing |
 | alpha.7 | The full-screen launcher; rebuilt settings and panels; plugin panels, widgets and search; a review of recovery, saving of settings, and load |
 | **Before the beta** | Checks on real Windows 11 machines (several displays at different scales, real notifications and games, sleep, Explorer restarts, signing out) · a public license · signed downloads. The full list is in the [release criteria](docs/release/readiness.md#beta-の条件) (Japanese) |
 | **Candidates after that** | English for the remaining screens · releasing the installer and automatic updates · a public plugin list · a true live blur behind the material · a top bar and dock per display |
 
-Development of alpha.8 was also checked mostly on Windows Server 2025 (one display, 150%). **It has not yet been checked as a whole on a Windows 11 machine.** Measurements of this version are in the [alpha.8 release record](docs/alpha8-release.md), and what has been verified for each candidate is in the [hardware ledger](docs/testing/実機検証項目.md) (both Japanese).
+Development of alpha.9 was also checked mostly on Windows Server 2025. **It has not yet been checked as a whole on a Windows 11 machine.** Measurements of this version are in the [alpha.9 release record](docs/alpha9-release.md), and what has been verified for each candidate is in the [hardware ledger](docs/testing/実機検証項目.md) (both Japanese).
 
 ## Contributing
 
