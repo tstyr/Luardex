@@ -686,9 +686,11 @@ void checkLogRotation(const dx::fs::path& directory) {
         });
         go = true;
         for (auto& thread : threads) thread.join();
-        require(dx::fs::file_size(previous, error) >= 513 * 1024, "the full log was replaced by the new one");
+        const auto moved = dx::fs::file_size(previous, error);
+        require(!error && moved == 513 * 1024, "the full log was replaced by the new one");
         const auto lines = readFixture(log);
-        require(std::count(lines.begin(), lines.end(), '\n') == 8, "a line was lost while the log was moved");
+        require(lines.find("xx") == std::string::npos && std::count(lines.begin(), lines.end(), '\n') == 8,
+            "a line was lost while the log was moved");
     }
 }
 
