@@ -14,8 +14,15 @@ void require(bool condition, const char* message) {
 
 std::wstring launchesName(const std::wstring& pid) { return L"Local\\DesktopExtension.GuardScenario." + pid; }
 
-int standInGuard(const std::wstring& pid, const std::wstring& created) {
-    const auto name = L"Local\\DesktopExtension." + pid + L"." + created;
+std::wstring slowName(const std::wstring& pid) { return L"Local\\DesktopExtension.GuardScenario.Slow." + pid; }
+
+int standInGuard(const std::wstring& pid, const std::wstring& created, const std::wstring& launch) {
+    const auto name = L"Local\\DesktopExtension." + pid + L"." + created + L"." + launch;
+    // Taken once: only the next guard is slow. It answers after start() has given up on it.
+    HANDLE slow = OpenSemaphoreW(SYNCHRONIZE, FALSE, slowName(pid).c_str());
+    const bool late = slow && WaitForSingleObject(slow, 0) == WAIT_OBJECT_0;
+    if (slow) CloseHandle(slow);
+    if (late) Sleep(2500);
     HANDLE owner = OpenProcess(SYNCHRONIZE, FALSE, std::stoul(pid));
     HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, (name + L".ready").c_str());
     HANDLE pulse = OpenEventW(SYNCHRONIZE, FALSE, (name + L".pulse").c_str());
@@ -44,6 +51,17 @@ void checkGuardRestart() {
     recovery.heartbeat();
     recovery.stop();
     require(!recovery.healthy(), "stopped guard still reported healthy");
+
+    HANDLE slow = CreateSemaphoreW(nullptr, 1, 1, slowName(std::to_wstring(GetCurrentProcessId())).c_str());
+    require(slow != nullptr, "could not create the slow start");
+    require(!recovery.start() && !recovery.healthy(), "a guard that is not ready in time was relied on");
+    require(recovery.start() && recovery.healthy() && launched() == 1, "the guard after a slow one did not start");
+    Sleep(2000); // Past the moment at which the slow one would answer.
+    require(launched() == 0, "a guard that start() gave up on still answered");
+    require(recovery.healthy(), "the late guard disturbed the one in use");
+    recovery.heartbeat();
+    recovery.stop();
+    CloseHandle(slow);
     CloseHandle(launches);
 }
 
@@ -352,8 +370,8 @@ int wmain(int argc, wchar_t** argv) {
     std::vector<std::wstring> args(argv + 1, argv + argc);
     const auto profile = dx::takeDataProfile(args);
     try {
-        if (profile == dx::DataProfile::development && args.size() == 3 && args[0] == L"--guard")
-            return standInGuard(args[1], args[2]);
+        if (profile == dx::DataProfile::development && args.size() == 4 && args[0] == L"--guard")
+            return standInGuard(args[1], args[2], args[3]);
         if (args.size() == 1 && args[0] == L"--session-end") {
             checkRestoreRetries();
             checkDeferredHide();

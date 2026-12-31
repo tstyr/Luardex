@@ -3,6 +3,7 @@
 #include "recovery/recovery_journal.h"
 #include "core/storage.h"
 #include "recovery/taskbar_transaction.h"
+#include <atomic>
 
 namespace dx {
 namespace {
@@ -48,8 +49,10 @@ struct JournalLock {
     }
     ~JournalLock() { if (locked) ReleaseMutex(handle); if (handle) CloseHandle(handle); }
 };
-std::wstring eventName(DWORD pid, ULONGLONG created, const wchar_t* suffix) {
-    return L"Local\\DesktopExtension." + std::to_wstring(pid) + L"." + std::to_wstring(created) + suffix;
+// Each guard has events of its own: one that got ready too late must not answer or take the heartbeats of the next.
+std::wstring eventName(DWORD pid, ULONGLONG created, unsigned launch, const wchar_t* suffix) {
+    return L"Local\\DesktopExtension." + std::to_wstring(pid) + L"." + std::to_wstring(created) + L"." +
+        std::to_wstring(launch) + suffix;
 }
 bool taskbarClass(HWND window, bool secondaryOnly = false) {
     wchar_t name[64]{};
@@ -173,14 +176,16 @@ bool Recovery::start() {
     if (guard_) { if (healthy()) return true; stop(); } // Release an exited guard before launching another.
     const DWORD pid = GetCurrentProcessId();
     const auto created = createdAt(GetCurrentProcess());
-    auto readyName = eventName(pid, created, L".ready");
-    auto pulseName = eventName(pid, created, L".pulse");
+    static std::atomic<unsigned> launches{};
+    const unsigned launch = ++launches;
+    auto readyName = eventName(pid, created, launch, L".ready");
+    auto pulseName = eventName(pid, created, launch, L".pulse");
     HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, readyName.c_str());
     pulse_ = CreateEventW(nullptr, FALSE, FALSE, pulseName.c_str());
     wchar_t exe[32768]{}; GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
     std::wstring command = L"\"" + std::wstring(exe) + L"\" ";
     if (dataProfile() == DataProfile::development) command += std::wstring(developmentProfileOption) + L" ";
-    command += L"--guard " + std::to_wstring(pid) + L" " + std::to_wstring(created);
+    command += L"--guard " + std::to_wstring(pid) + L" " + std::to_wstring(created) + L" " + std::to_wstring(launch);
     STARTUPINFOW startup{sizeof(startup)}; PROCESS_INFORMATION child{};
     bool ok = ready && pulse_ && CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
         nullptr, &startup, &child);
@@ -191,7 +196,12 @@ bool Recovery::start() {
         ok = WaitForMultipleObjects(2, wait, FALSE, 1500) == WAIT_OBJECT_0 && healthy();
     }
     if (ready) CloseHandle(ready);
-    if (!ok) stop();
+    if (!ok) {
+        // Left alone, a guard that gets ready later hears no heartbeat, and after 15 seconds it would show the taskbar
+        // that a later guard keeps hidden. It has not been relied on yet, so nothing is lost with it.
+        if (healthy() && !TerminateProcess(guard_, 2)) log(L"A guard that did not answer in time could not be ended");
+        stop();
+    }
     return ok;
 }
 bool Recovery::releaseTaskbarSpace() {
@@ -265,12 +275,12 @@ void Recovery::stop() {
     if (pulse_) { CloseHandle(pulse_); pulse_ = nullptr; }
 }
 Recovery::~Recovery() { stop(); }
-int runGuard(DWORD pid, ULONGLONG created, const wchar_t* instanceMutex) {
+int runGuard(DWORD pid, ULONGLONG created, unsigned launch, const wchar_t* instanceMutex) {
     HANDLE owner = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!owner) return 2;
     if (createdAt(owner) != created) { CloseHandle(owner); return 2; }
-    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName(pid, created, L".ready").c_str());
-    HANDLE pulse = OpenEventW(SYNCHRONIZE, FALSE, eventName(pid, created, L".pulse").c_str());
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName(pid, created, launch, L".ready").c_str());
+    HANDLE pulse = OpenEventW(SYNCHRONIZE, FALSE, eventName(pid, created, launch, L".pulse").c_str());
     if (!ready || !pulse) {
         if (ready) CloseHandle(ready);
         if (pulse) CloseHandle(pulse);
