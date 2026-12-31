@@ -314,6 +314,8 @@ $packager = [IO.File]::ReadAllText((Join-Path $repo 'packaging/Build-PluginSdk.p
 $shipped = [regex]::Match($packager, 'foreach \(\$document in ([^)]+)\)').Groups[1].Value
 $documents = @([regex]::Matches($shipped, "'([^']+)'") | ForEach-Object { 'docs/' + $_.Groups[1].Value })
 Check ($documents.Count -ge 3 -and $documents -ccontains 'docs/plugin-protocol.md') 'the documents of the SDK are not found'
+Check ($paths.Count -gt 0 -and $paths[0] -ceq '**' -and $paths -ccontains '!**.md' -and $paths -ccontains '!docs/**') `
+    'the Windows build is not limited to what is more than documents'
 foreach ($path in $documents + 'samples/plugins/**', 'sdk/**') {
     Check ($paths.IndexOf($path) -gt $paths.IndexOf('!**.md') -and $paths.IndexOf($path) -gt $paths.IndexOf('!docs/**')) `
         "the Windows build does not start for $path"
