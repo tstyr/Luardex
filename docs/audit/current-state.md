@@ -8,7 +8,7 @@
 
 ## 何を根拠にしたか
 
-- [README](../../README.md)、[AGENTS.md](../../AGENTS.md)、[開発ガイド](../../CONTRIBUTING.md)、[引き継ぎ](../handoff.md)、[設計](../design.md)、[責務表](../architecture.md)、[要求台帳](../requirements.md)、[既知の制約](../known-issues.md)、[ベータ条件](../backlog.md)、[分割計画](../refactoring-plan.md)、[前回監査](../qa/alpha8/README.md) と実装・履歴を照合。前回の候補の CI 失敗は今回の HEAD の判定に転用しない。
+- [README](../../README.md)、[AGENTS.md](../../AGENTS.md)、[開発ガイド](../../CONTRIBUTING.md)、[引き継ぎ](https://github.com/tstyr/Luardex/blob/3aaeebc94264f741319f2a9313e7d6ab82596713/docs/handoff.md)、[設計](../design.md)、[責務表](../architecture.md)、[要求台帳](../requirements.md)、[既知の制約](../known-issues.md)、[ベータ条件](../backlog.md)、[分割計画](../refactoring-plan.md)、[前回監査](../qa/alpha8/README.md) と実装・履歴を照合。前回の候補の CI 失敗は今回の HEAD の判定に転用しない。
 - 859コミットの履歴から直近と関連パスを確認。リモート214枝（取得時）、うち164枝は先頭が main の祖先ではない。Squash や積み重ねがあり、この数は未実装数を表さない。例として `feature/402-plugin-recovery` に対応する再起動規則は main にある。再着手前に先頭の祖先判定と実差分の両方を見る。
 - [Open Issue](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen) 29件、[Open PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr+is%3Aopen) 16件を照合した時点の整理。表の番号は同一リポジトリ。確認した先頭は [並行 PR](open-pr-review.md) に記録した。
 

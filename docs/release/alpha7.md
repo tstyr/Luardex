@@ -34,7 +34,7 @@
 | `packaging/Portable-Start.txt` | 1 行目 |
 | `src/plugins/plugin_manifest.h` | alpha.7・8 では、プラグインへ伝える版を手で合わせた。alpha.9 からは `cmake/LuardexVersion.cmake` から生成するので、書き換えは要らない（#560） |
 | `README.md`、`README.en.md` | 公開中の版、ダウンロードするファイル名 |
-| `CONTRIBUTING.md`、`docs/handoff.md`、`docs/backlog.md` | 基準の版 |
+| `CONTRIBUTING.md`、`docs/status.md`（alpha.8 までは `docs/handoff.md`）、`docs/backlog.md` | 基準の版 |
 
 設定の「情報」に出す版はビルド時に作られるので、書き換えは要りません。`docs/plugins.md`、`docs/plugin-protocol.md`、SDK のコメントにある以前の版は、例とその版の説明です。
 
