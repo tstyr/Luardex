@@ -13,6 +13,10 @@
   - ASan CTest: `133/133` PASS（`364.80s`）
   - `Plugin-External.ps1`: PASS
   - 関連単体テスト `dock-space`・`appbar-state`: Release / Debug / ASan 全構成で PASS
+- **HW-R01 修正後再検証ビルド（[PR #602](https://github.com/tstyr/Luardex/pull/602)）**:
+  - **検証日**: `2026-12-31`
+  - **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`（`fix(recovery): --restore-windows 復旧後の Explorer 再起動で自動非表示設定を保持する (#602)`）
+  - **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
 
 ## 検証環境
 
@@ -37,7 +41,7 @@
 | HW-R03 | [#6](https://github.com/tstyr/Luardex/issues/6) | `pass` | PR [#538](https://github.com/tstyr/Luardex/pull/538) を含む対象 SHA で `HW-A03`・`HW-A04` を通じて確認。 |
 | HW-A05 | [#6](https://github.com/tstyr/Luardex/issues/6) | `partial` | 自動検証セッション保護のため実サインアウト取り消し未実施（既存 CTest・復旧ロジックのみ確認）。 |
 | HW-A06 | [#2](https://github.com/tstyr/Luardex/issues/2) · [#6](https://github.com/tstyr/Luardex/issues/6) | `partial` | 自動検証セッション保護のため実サインアウト・再サインイン未実施。 |
-| HW-R01 | [#494](https://github.com/tstyr/Luardex/issues/494) | `pending`（据え置き） | `Ctrl+Alt+Shift+F12` 経路は 3/3 合格、`--restore-windows` 経路は 10/10 で再現。別途修正 PR 進行中のため台帳未更新。 |
+| HW-R01 | [#494](https://github.com/tstyr/Luardex/issues/494) | `pass`（`c302ca2c` 再検証） | PR [#602](https://github.com/tstyr/Luardex/pull/602) 修正後の `c302ca2c` で `--restore-windows` + 0.5 秒後 Explorer 強制終了 10/10、`Ctrl+Alt+Shift+F12` 経路 3/3 合格（初期再現 `601e59f8` からの解消を確認）。 |
 
 ### HW-R02 副画面のタスクバー再表示
 
@@ -120,12 +124,18 @@
   - 自動検証ランナーのセッション保護のため、OS の実サインアウトおよび再サインイン操作は未実施。
 - **残条件**: 実サインアウト後の標準タスクバーおよび `autoHide` 復元、再サインイン直後（5 秒以内）の起動・1000 ms 以内入力応答（`Input answered`）・Dock アイコン表示、および OS 再起動直後の初回起動確認。
 
-## HW-R01 復旧直後の Explorer 再起動に関する再現記録
+## HW-R01 復旧直後に Explorer が再起動
 
-- **関連**: [#494](https://github.com/tstyr/Luardex/issues/494) · [PR #511](https://github.com/tstyr/Luardex/pull/511) · [手順](candidate-procedures.md#hw-r01-復旧直後に-explorer-が再起動)
-- **台帳上の扱い**: 修正 PR の取り込みと再検証が完了するまで、[実機検証項目](実機検証項目.md) の `HW-R01` 行は **`pending` のまま維持**する。
-- **検証結果（`601e59f83d2403fff31ac800429b0bdb238ca487`、`windows-server`）**:
+- **関連**: [#494](https://github.com/tstyr/Luardex/issues/494) · [PR #511](https://github.com/tstyr/Luardex/pull/511) · [PR #602](https://github.com/tstyr/Luardex/pull/602) · [手順](candidate-procedures.md#hw-r01-復旧直後に-explorer-が再起動)
+- **判定**: `pass`（`c302ca2ca78a0841454df173756f4495668fbb59`、`2026-12-31`、`windows-server`）
+- **初回再現（`601e59f83d2403fff31ac800429b0bdb238ca487`、`windows-server`）**:
   - `Ctrl+Alt+Shift+F12` によるアプリ内復旧の 0.5 秒後に Explorer を強制終了: **3/3 PASS**（初期状態へ正常復元）。
   - `--restore-windows` 実行の 0.5 秒後に Explorer を強制終了: **10/10 で再現**（Explorer 再起動後に `autoHide=true` が残存）。
-- **原因**: `main.cpp` が `restoreMessage` の処理前に `taskbar-space.state` を削除し、さらに `app_messages.cpp` が `explicitlyRequested=false` を渡していたため、Explorer 再起動後の再確認で明示復旧として扱われず `autoHide` の復元が欠落した。
-- **状況**: 別途修正 PR を進行中。修正取り込み後に `HW-R01` を再検証して台帳を更新する。
+  - 原因: `main.cpp` が `restoreMessage` の処理前に `taskbar-space.state` を削除し、さらに `app_messages.cpp` が `explicitlyRequested=false` を渡していたため、Explorer 再起動後の再確認で明示復旧として扱われず `autoHide` の復元が欠落した。
+- **修正**: [PR #602](https://github.com/tstyr/Luardex/pull/602)（`fix(recovery): --restore-windows 復旧後の Explorer 再起動で自動非表示設定を保持する (#602)`、`c302ca2ca78a0841454df173756f4495668fbb59`）により、`--restore-windows` が `taskbar-space.state` 削除前の自動非表示状態を `restoreMessage`（`restoreSpaceHandoff`）経由で実行中本体へ引き継ぎ、明示復旧（`explicitlyRequested=true`）として処理するよう修正した。
+- **修正後再検証（`c302ca2ca78a0841454df173756f4495668fbb59`、`2026-12-31`、`windows-server`）**:
+  - 検証バイナリ: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）。
+  - 条件: Windows Server 2025 Standard 非 RDP 対話コンソール、2 画面（`2560x1440` 59 Hz + `1920x1080` 120 Hz）、`hideTaskbar=true`、`dockAlways=true`、初期 `autoHide=false`。
+  - CLI `--restore-windows` 実行の 0.5 秒後に Explorer を強制終了: **10/10 PASS**（`rc=0`、`beforeAh=False`、`afterAh=False`、`visible=2`、`work=0,0 2560x1392 / 2560,0 1920x1032`）。
+  - `Ctrl+Alt+Shift+F12` によるアプリ内復旧の 0.5 秒後に Explorer を強制終了: **3/3 PASS**（`beforeAh=False`、`afterAh=False`、`visible=2`、両画面の作業領域 `0,0 2560x1392 / 2560,0 1920x1032` 復元）。
+  - 計測注記（初期 `autoHide=true` ベースライン試行 3/3）: 検証スクリプトが起動・Explorer 強制終了のわずか 0.5 秒前に `ABM_SETSTATE` を呼んでいたため、Explorer 再起動時に `StuckRects3` へフラッシュ済みの値（`False`）が再読込され、`True` ではなく `False` が読み戻される試験タイミング上の挙動を確認した。
