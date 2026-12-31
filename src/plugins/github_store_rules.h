@@ -166,11 +166,12 @@ inline bool storeUrlAllowed(std::wstring_view url,std::span<const std::wstring_v
     return host.size()<url.size()&&url[host.size()]==L'/'&&std::find(hosts.begin(),hosts.end(),host)!=hosts.end();
 }
 
+inline constexpr std::size_t storeAddressMost=512;
 struct GitHubPackageAddress { std::wstring owner,repository,tag,file; };
 // The rule of pluginRegistryPackageUrl, held to the same examples (tests/registry/urls.txt).
 inline std::optional<GitHubPackageAddress> storePackageAddress(std::wstring_view url) {
     constexpr std::wstring_view site=L"https://github.com/";
-    if(url.size()>512||!url.starts_with(site)||url.find(L"..")!=std::wstring_view::npos)return std::nullopt;
+    if(url.size()>storeAddressMost||!url.starts_with(site)||url.find(L"..")!=std::wstring_view::npos)return std::nullopt;
     const auto parts=store_detail::split(url.substr(site.size()),L'/');
     if(parts.size()!=6||parts[2]!=L"releases"||parts[3]!=L"download"||!store_detail::made(parts[0],L"-")||
         !store_detail::made(parts[1],L"._-")||!store_detail::made(parts[4],L"._+-")||
@@ -485,6 +486,7 @@ inline GitHubReleaseRead readRelease(const StoreJson& json,const GitHubTarget& t
     // the user is to look at that name first.
     const auto addressOf=[&](const StoreJson& asset,std::wstring_view name,bool& moved)->std::wstring {
         auto url=textOf(asset,L"browser_download_url");
+        if(url.size()>storeAddressMost*3)return {}; // Too long even if all of it were escaped.
         // GitHub escapes the "+" of a version. It answers to the plain one too, which is what the rules of an address
         // know. Any other escape stays and is refused by them.
         for(auto at=url.find(L'%');at!=std::wstring::npos;at=url.find(L'%',at+1)){

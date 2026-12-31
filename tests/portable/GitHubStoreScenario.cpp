@@ -3,6 +3,7 @@
 // Windows (tests/PluginGalleryScenario.cpp).
 #include "plugins/github_store_rules.h"
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -159,6 +160,14 @@ void checkReleases() {
             L"https://github.com/owner/repo/releases/download/v1.0.0/a-1.0.0+2.luardex-plugin"&&
             read.release->packages[0].digestUrl==read.release->packages[0].url+L".sha256","a version with a build number");
     }
+
+    // As long as an answer may be. Undoing the escapes one by one would take minutes.
+    std::string plusses;
+    for(int i=0;i<300000;++i)plusses+="%2B";
+    const auto began=std::chrono::steady_clock::now();
+    read=parseGitHubRelease(release(replaced(asset("a.luardex-plugin"),"/a.luardex-plugin\"","/"+plusses+"\"")),target);
+    check((!read.release||read.release->packages.empty())&&std::chrono::steady_clock::now()-began<std::chrono::seconds(5),
+        "an address without end is refused at once");
 
     check(problem(release(""))==Problem::noPackage,"a release without files");
     check(problem(release(asset("a.zip")+","+asset(".luardex-plugin")+","+asset("a.luardex-plugin.zip")))==
