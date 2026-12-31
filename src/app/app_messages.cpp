@@ -1049,7 +1049,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             if(DockImages::listFailures()&&!std::exchange(reported,true))log(L"Icons: the shell keeps the large icons that were read");
         }
         return 0;
-    case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
+    case restoreMessage:
+        if(hwnd==bar)receiveRestoreMessage(w,l,ticks(),restoredSpace,[this](bool explicitlyRequested){taskbar(false,explicitlyRequested);});
+        return 0;
     case openSurface:if(hwnd==bar&&w>=1&&w<=routes.size())openRoute(static_cast<unsigned>(w));return 0;
     case WM_QUERYENDSESSION:
         if(hwnd==bar){
