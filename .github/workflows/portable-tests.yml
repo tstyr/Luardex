@@ -6,22 +6,18 @@ on:
     paths:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
-      - 'samples/plugins/stopwatch/**'
-      - 'samples/plugins/workspace-bridge/**'
-      - 'samples/plugins/everything-search/**'
-      - 'samples/plugins/obs-status/**'
-      - 'samples/plugins/ai-usage/**'
+      # The published list has to agree with the manifests of the samples (github-store).
+      - 'registry/**'
+      - 'samples/plugins/**'
       - 'tests/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/portable-tests.yml'
       - 'src/**'
-      - 'samples/plugins/stopwatch/**'
-      - 'samples/plugins/workspace-bridge/**'
-      - 'samples/plugins/everything-search/**'
-      - 'samples/plugins/obs-status/**'
-      - 'samples/plugins/ai-usage/**'
+      # The published list has to agree with the manifests of the samples (github-store).
+      - 'registry/**'
+      - 'samples/plugins/**'
       - 'tests/**'
 
 permissions:
