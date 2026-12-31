@@ -1,6 +1,6 @@
 #pragma once
 // Where Luardex's own surfaces stand for each set of connected displays. Only the places of the bar, the Dock and the
-// widgets are kept; windows of other programs are never read or moved. No Windows headers here: the part that asks
+// widgets are kept; windows of other programs are never read or moved. Tests build this without Windows: the part that asks
 // Windows is in display_topology.cpp.
 #include <algorithm>
 #include <cstddef>
