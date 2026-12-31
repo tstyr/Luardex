@@ -358,6 +358,7 @@ void revokedByRefusedOffer() {
 void updatingAndBack() {
     World world("apply");
     world.publishRelease(L"0.2.0", "healthy");
+    CHECK(settledVersion(Layout{world.root}) == L"0.1.0"); // Never updated.
     CHECK(world.check().installable);
     auto status = world.download();
     CHECK(status.state == State::ready);
@@ -365,6 +366,7 @@ void updatingAndBack() {
     status = world.apply();
     CHECK(status.state == State::completed && status.current == L"0.2.0" && status.previous == L"0.1.0");
     CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
+    CHECK(settledVersion(Layout{world.root}) == L"0.2.0");
     CHECK(runningVersion() == L"0.2.0");
     // Not in the version's folder: every program opened from there would keep it from being removed.
     const auto startedIn = world.root.parent_path() / L"started-in.txt";
@@ -384,6 +386,7 @@ void updatingAndBack() {
     write(world.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"later\"}");
     status = world.rollback();
     CHECK(status.state == State::completed && world.current() == L"0.1.0" && world.previous() == L"0.2.0");
+    CHECK(settledVersion(Layout{world.root}) == L"0.1.0");
     CHECK(runningVersion() == L"0.1.0");
     CHECK(outside());
     CHECK(world.settings().find("later") != std::string::npos);
