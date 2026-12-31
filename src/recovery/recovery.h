@@ -12,7 +12,8 @@ public:
     // also from the guard. It shows the taskbar for a moment, so hideTaskbar() comes after it.
     bool releaseTaskbarSpace();
     // With auto-hide on, Explorer shows a hidden taskbar again, tucked against the screen edge. This hides
-    // the recorded trays once more. A taskbar that has slid out is in use and is left alone.
+    // the recorded trays once more, and records one that was out of sight at the moment of the hide before it hides
+    // that as well. A taskbar that has slid out is in use and is left alone.
     // The one-shot follow-up to the initial hide also accepts visible secondary trays.
     void hideTuckedTaskbar(bool afterInitialHide=false);
     void heartbeat() const;
@@ -21,6 +22,7 @@ public:
     ~Recovery();
 private:
     HANDLE guard_{}, pulse_{};
+    unsigned additionsLeft_{}; // A record that cannot be written is not tried on every tick for ever.
 };
 // lockWait is raised only by callers without UI that can afford to wait for another restore.
 // requireSpace=false: an auto-hide state that cannot be restored yet, for example before Explorer is up,
