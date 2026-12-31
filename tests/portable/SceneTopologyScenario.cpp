@@ -159,6 +159,26 @@ void stacks() {
     now={numbered(1),L"",false,false,{clock,weather,stats}};
     check(dx::applyTopologySnapshot(kept,together.key,now)&&now.widgets[0]==together.widgets[0]&&
         now.widgets[1]==together.widgets[1]&&alone(now.widgets[2]),"an added one joins no stack by its name");
+
+    // Two that were added as a stack stay one, under a name that is free.
+    auto calendar=stats;
+    calendar.id=L"calendar-1";calendar.stackOrder=0;calendar.stackActive=true;
+    now={numbered(1),L"",false,false,{clock,weather,stats,calendar}};
+    check(dx::applyTopologySnapshot(kept,together.key,now)&&now.widgets[0]==together.widgets[0]&&
+        now.widgets[1]==together.widgets[1]&&now.widgets[2].stackId==L"stack-2"&&now.widgets[3].stackId==L"stack-2"&&
+        !now.widgets[2].stackActive&&now.widgets[3].stackActive,"an added stack stays one");
+
+    // One stack that lies at two places there becomes two, and one of each is seen.
+    now={numbered(1),L"",false,false,{stacked(clock,0,true),stacked(weather,1,false),stacked(stats,2,false),stacked(calendar,3,false)}};
+    former=now;
+    former.key=numbered(3);
+    for(auto& widget:former.widgets){widget.stackId.clear();widget.stackOrder=0;widget.stackActive=true;}
+    former.widgets[2].x=former.widgets[3].x=300;
+    kept={former};
+    check(dx::applyTopologySnapshot(kept,former.key,now)&&now.widgets[0].stackId==now.widgets[1].stackId&&
+        now.widgets[2].stackId==now.widgets[3].stackId&&!now.widgets[2].stackId.empty()&&
+        now.widgets[0].stackId!=now.widgets[2].stackId&&now.widgets[0].stackActive&&!now.widgets[1].stackActive&&
+        now.widgets[2].stackActive!=now.widgets[3].stackActive,"each place shows one of its own");
 }
 
 void snapshots() {

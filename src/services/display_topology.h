@@ -105,14 +105,17 @@ inline bool applyTopologySnapshot(std::vector<TopologyProfile>& profiles,std::ws
             other.visible&&!one.automatic&&!other.automatic&&one.monitor==other.monitor&&one.x==other.x&&one.y==other.y;
     };
     for(std::size_t i=0;i<placed.size();++i){
-        const auto& former=before[i];
-        if(former.stackId.empty())continue;
-        // The name may be that of another stack among those that are kept.
-        if(std::any_of(placed.begin(),placed.end(),[&](const auto& each){return each.stackId==former.stackId;}))continue;
-        for(std::size_t other=0;other<placed.size();++other)if(together(i,other)){
-            auto& widget=current.widgets[i];
-            widget.stackId=former.stackId;widget.stackOrder=former.stackOrder;widget.stackActive=former.stackActive;
-            break;
+        if(before[i].stackId.empty()||!current.widgets[i].stackId.empty())continue;
+        std::vector<std::size_t> spot{i};
+        for(std::size_t other=i+1;other<placed.size();++other)if(together(i,other))spot.push_back(other);
+        if(spot.size()<2)continue;
+        // The name may be that of a stack that is kept, or of the other half of this one at another place.
+        auto name=before[i].stackId;
+        if(std::any_of(current.widgets.begin(),current.widgets.end(),[&](const auto& each){return each.stackId==name;}))
+            name=newStackId(current.widgets);
+        for(const auto member:spot){
+            auto& widget=current.widgets[member];
+            widget.stackId=name;widget.stackOrder=before[member].stackOrder;widget.stackActive=before[member].stackActive;
         }
     }
     normalizeStacks(current.widgets);
