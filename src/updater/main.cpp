@@ -83,6 +83,12 @@ int run(std::vector<std::wstring>& arguments) {
     else if (command == L"rollback") status = rollbackUpdate(environment, platform);
     else status = recoverUpdate(environment, platform, launch);
     log(L"Updater " + command + L": " + wide(stateName(status.state)) + L" " + status.message);
+    // After any command, so that an entry left behind by an earlier updater is corrected by the next check as well.
+    // The update itself does not fail for it.
+    if (root)
+        if (const auto installation = readInstallation(environment.layout);
+            installation && !listVersion(listedKey(development), *root, installation->current))
+            log(L"The version in the list of applications could not be changed");
     return status.state == State::failed ? 1 : 0;
 }
 }
