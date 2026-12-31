@@ -29,12 +29,12 @@ void App::videoClosed() {
         if(!wallpaper->active()){cfg.video.clear();video.clear();}
         refreshWallpaperTint();
         log(L"Wallpaper choice taken back");
-        saveWallpapers();
-        if(panel==Panel::wallpaper){wallpaperNote=reason;showWallpaper();return;}
-        // The panel tells it, wherever it was chosen. No message box: this runs inside the message of the video, and
-        // a dialog may be open already. In that case the reason waits for the next look at the panel.
-        wallpaperRefusal=reason;
-        if(!full&&!(tool&&!IsWindowEnabled(tool)))setPanel(Panel::wallpaper);
+        settingsChanged();
+        // The panel tells it, at once or when it is opened next. Nothing is opened from here: this runs inside the
+        // message of the video, and a dialog, a menu or another panel may be in use.
+        wallpaperNote=reason;
+        wallpaperNoteWaits=true;
+        showWallpaper();
         return;
     }
     if(!wallpaper->deviceLost())return;
@@ -102,8 +102,9 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
         }
     }
     if (adding||error.empty()) {
-        keepInGallery(cfg.gallery,cfg.favorites,path,adding);
-        if (error.empty()&&!videoTrial.open()) rememberWallpaper(cfg.wallpaperHistory,path);
+        const bool settled=error.empty()&&!videoTrial.open(); // policy() does it once a video plays.
+        if (adding||settled) keepInGallery(cfg.gallery,cfg.favorites,path,adding);
+        if (settled) rememberWallpaper(cfg.wallpaperHistory,path);
         settingsChanged();
         refreshWallpapers(true);
         if (tool&&toolType==Tool::settings&&page==4) {
@@ -120,6 +121,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
         }
     }
     wallpaperNote=error;
+    wallpaperNoteWaits=false;
     if (error.empty()&&!videoTrial.open()) stoppedVideo.clear();
     showWallpaper();
     if (!error.empty()) {
@@ -221,6 +223,7 @@ void App::policy() {
     if(videoTrial.open()){
         videoTrial.end();
         stoppedVideo.clear();
+        keepInGallery(cfg.gallery,cfg.favorites,cfg.video,false);
         rememberWallpaper(cfg.wallpaperHistory,cfg.video);
         settingsChanged();
         refreshWallpapers(true);

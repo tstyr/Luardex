@@ -294,6 +294,7 @@ bool App::handleGeneralSettings(int id,SettingsChange& change) {
         if(!safe)refreshWallpaperTint();
         material();
         videoTrial.end(); // What was chosen before the replacement is nothing to go back to.
+        wallpaperNote.clear();
         if(!safe||cfg.video.empty())startVideo(cfg.video);
         // Reset leaves the standard taskbar visible; only an imported file newly hides it.
         if(id==5||!cfg.hideTaskbar)taskbar(false);

@@ -163,7 +163,7 @@ void App::wallpaperWidgets() {
         thumbs->setTile({wallpaperGrid().tileWidth(),wallpaperGrid().tileHeight()});
         thumbs->retry();
     }
-    wallpaperNote=std::exchange(wallpaperRefusal,{});
+    if(!std::exchange(wallpaperNoteWaits,false))wallpaperNote.clear();
     refreshWallpapers(false);
     showWallpaper();
     watchWallpaper();
@@ -357,7 +357,7 @@ void App::hoverWallpaper(int next) {
 void App::saveWallpapers() {
     settingsChanged();
     // The settings may show the same lists.
-    if(settingsOpen()&&page==4&&IsWindowEnabled(tool))buildTool();
+    if(tool&&toolType==Tool::settings&&page==4)buildTool();
 }
 
 void App::useWallpaper(size_t at) {
@@ -402,6 +402,7 @@ void App::forgetWallpaper(size_t at) {
 
 void App::stopVideo() {
     videoTrial.end();
+    wallpaperNote.clear();
     if(!cfg.video.empty())stoppedVideo=cfg.video;
     cfg.video.clear();
     startVideo({});

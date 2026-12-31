@@ -2015,7 +2015,7 @@ private:
     std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
     VideoTrial videoTrial;      // The video chosen last, until it plays.
     std::wstring wallpaperNote; // Why the last command came to nothing.
-    std::wstring wallpaperRefusal; // The same, until the panel opens.
+    bool wallpaperNoteWaits{};  // It is still there when the panel opens.
     const std::wstring& wallpaperShown() const;
     bool wallpaperUsed(const std::wstring& path) const;
     const std::vector<std::wstring>& wallpaperList() const;
