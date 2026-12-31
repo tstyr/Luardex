@@ -5,6 +5,7 @@
 #include "services/history.h"
 #include "services/launcher_usage.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -665,6 +666,40 @@ void checkProfiles(const dx::fs::path& directory) {
         readFixture(product / "settings.json.bak") == "product backup" &&
         readFixture(product / "notification-history.dat") == "product history" &&
         readFixture(product / "diagnostics.log") == "product log", "development save altered product files");
+}
+
+// Whoever finds the log full moves it aside, and only one may: a second one would put the few lines of the new
+// log in the place of the old one.
+void checkLogRotation(const dx::fs::path& directory) {
+    // Windows finds the folder of the data below this one. Nothing is written before it is known to have moved.
+    const auto local = directory / "AppData" / "Local";
+    dx::fs::create_directories(local);
+    require(SetEnvironmentVariableW(L"USERPROFILE", directory.c_str()), "could not redirect the data folder");
+    PWSTR found{};
+    const bool known = SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &found));
+    const bool moved = known && dx::fs::path(found) == local;
+    CoTaskMemFree(found);
+    require(moved, "the log would not be in the folder of the test");
+    dx::setDataProfile(dx::DataProfile::development);
+    const auto log = dx::dataPath() / "diagnostics.log", previous = dx::dataPath() / "diagnostics.previous.log";
+    for (int round = 0; round < 40; ++round) {
+        std::error_code error;
+        dx::fs::remove(previous, error);
+        writeFixture(log, std::string(513 * 1024, 'x'));
+        std::atomic<bool> go{};
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 8; ++i) threads.emplace_back([&] {
+            while (!go) std::this_thread::yield();
+            dx::log(L"a line");
+        });
+        go = true;
+        for (auto& thread : threads) thread.join();
+        const auto moved = dx::fs::file_size(previous, error);
+        require(!error && moved == 513 * 1024, "the full log was replaced by the new one");
+        const auto lines = readFixture(log);
+        require(lines.find("xx") == std::string::npos && std::count(lines.begin(), lines.end(), '\n') == 8,
+            "a line was lost while the log was moved");
+    }
 }
 
 std::vector<dx::fs::path> filesContaining(const dx::fs::path& directory, std::wstring_view part) {
@@ -1465,13 +1500,15 @@ void checkWriteLoss(const dx::fs::path& directory) {
 
 int wmain(int argc, wchar_t** argv) {
     const bool profiles = argc == 3 && std::wstring_view(argv[2]) == L"--profiles";
-    if (argc != 2 && !profiles) {
-        std::fputs("Usage: ConfigScenario <test-output-directory> [--profiles]\n", stderr);
+    const bool rotation = argc == 3 && std::wstring_view(argv[2]) == L"--log";
+    if (argc != 2 && !profiles && !rotation) {
+        std::fputs("Usage: ConfigScenario <test-output-directory> [--profiles|--log]\n", stderr);
         return 2;
     }
     try {
         winrt::init_apartment();
         if (profiles) checkProfiles(argv[1]);
+        else if (rotation) checkLogRotation(argv[1]);
         else {
             // A regression that ignores the test paths must not reach the user's own settings or log.
             dx::setDataProfile(dx::DataProfile::development);

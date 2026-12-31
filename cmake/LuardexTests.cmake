@@ -328,7 +328,9 @@ add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Te
 
 add_test(NAME config-profile-isolation COMMAND ConfigScenario
   "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigProfiles/$<CONFIG>" --profiles)
-set_tests_properties(window-geometry config-data config-profile-isolation PROPERTIES TIMEOUT 30)
+# In a process of its own: the folder of the data is asked for once and kept.
+add_test(NAME log-rotation COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/LogRotation/$<CONFIG>" --log)
+set_tests_properties(window-geometry config-data config-profile-isolation log-rotation PROPERTIES TIMEOUT 30)
 
 add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp)
 target_compile_features(TrayAppScenario PRIVATE cxx_std_20)
