@@ -3,7 +3,7 @@
 
 #include <cstdio>
 #include <cstdlib>
-#include <cwchar>
+#include <string_view>
 
 namespace {
 using namespace dx;
@@ -37,7 +37,7 @@ int main() {
 
     options = fontOptions(L"Roboto + Noto Sans JP", recommended(), true, selected);
     require(selected == 3 && options.size() == 5, "a saved pair of faces is selected in place");
-    require(std::wcslen(ui::robotoNoto.name) < LF_FACESIZE, "the name of a pair fits the stored setting");
+    require(std::wstring_view(ui::robotoNoto.name).size() < LF_FACESIZE, "the name of a pair fits the stored setting");
 
     options = fontOptions(L"BIZ UDPGothic", recommended(), true, selected);
     require(labels(options) == std::vector<std::wstring>{L"Segoe UI", L"Yu Gothic UI", L"Meiryo UI",

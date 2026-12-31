@@ -315,7 +315,9 @@ PluginFolderSize pluginFolderSize(const fs::path& folder,size_t limit,std::stop_
     size_t seen=0;
     // Without follow_directory_symlink a link to a folder is not entered.
     for(fs::recursive_directory_iterator at(folder,error),end;!error&&at!=end;at.increment(error)){
-        if(stop.stop_requested()||++seen>limit){size.more=true;break;}
+        if(stop.stop_requested()){size.more=true;break;}
+        ++seen;
+        if(seen>limit){size.more=true;break;}
         std::error_code unread;
         if(at->is_symlink(unread)||!at->is_regular_file(unread))continue;
         const auto bytes=at->file_size(unread);

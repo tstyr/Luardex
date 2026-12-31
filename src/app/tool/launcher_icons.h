@@ -116,8 +116,12 @@ public:
             auto& held = entry->second;
             if (!held.picture) { ++entry; continue; }
             if (!held.bytes) { entry = drop(entry); continue; }
-            if (able && held.packed.empty() && !most--) return false;
-            const bool folded = (able || !held.packed.empty()) && fold(held);
+            if (able && held.packed.empty()) {
+                if (!most) return false;
+                --most;
+            }
+            bool folded = false;
+            if (able || !held.packed.empty()) folded = fold(held);
             able = able && folded;
             // Where Windows cannot pack, the first page stays as it is and the rest goes, as it did before.
             if (!folded && !stays.contains(entry->first)) entry = drop(entry);

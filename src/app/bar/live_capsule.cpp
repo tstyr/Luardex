@@ -107,12 +107,14 @@ void App::updatePrivacyShield() {
     if(safe||privacy.mode==ShieldMode::forceOn)return;
     const auto now=ticks();
     const bool soon=captureLookAt&&now-captureLookAt<captureLookGap;
-    const bool begun=!soon&&[&]{
+    bool begun=false;
+    if(!soon){
         std::lock_guard lock(captureLook->lock);
-        if(captureLook->busy)return false;
-        captureLook->busy=true;captureLook->owner=bar;captureLook->number=captureNumber;
-        return true;
-    }();
+        if(!captureLook->busy){
+            captureLook->busy=true;captureLook->owner=bar;captureLook->number=captureNumber;
+            begun=true;
+        }
+    }
     if(!begun){
         SetTimer(bar,captureTimer,static_cast<UINT>(captureLookGap),nullptr); // The last change counts as well.
         return;

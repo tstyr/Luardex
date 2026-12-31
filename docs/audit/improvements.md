@@ -4,6 +4,24 @@
 
 全編共通で P0 は該当する出荷・公開を止める条件、P1 は次の品質向上、P2 は基盤が整ってから、P3 は検証用の試作。規模は1人の設計・実装・自動試験の概算で S は1〜3日、M は4〜10日、L は2〜4週、XL は分割必須の1か月超。機材・署名・権利判断の待ち時間を含めない。依存「なし」は現在の main から開始可能。提案値は採用前に測る。
 
+## 対応状況
+
+2026-12-30 時点の `main` と PR で確かめました。監査の項目に対応する PR が見つかったものだけを載せます。C01 と C02 は [配布戦略](plugin-compatibility.md) の項目です。以降の各節は監査したときの記述です。
+
+| 項目 | 対応 | 残り |
+| --- | --- | --- |
+| A01 | [#510](https://github.com/tstyr/Luardex/pull/510)、[#511](https://github.com/tstyr/Luardex/pull/511)、[#538](https://github.com/tstyr/Luardex/pull/538)、[#558](https://github.com/tstyr/Luardex/pull/558) | 実機（HW-R01〜R03） |
+| A02 | [#561](https://github.com/tstyr/Luardex/pull/561) | 実機（HW-S03） |
+| A03 | [#560](https://github.com/tstyr/Luardex/pull/560) | なし |
+| A08 | 復旧と更新の判断の一部を Linux で試験（[#538](https://github.com/tstyr/Luardex/pull/538)、[#564](https://github.com/tstyr/Luardex/pull/564)） | プラグインの再起動の判断など |
+| A11 | [#563](https://github.com/tstyr/Luardex/pull/563) | 実機（HW-I01。更新を有効にする候補で行う） |
+| A12 | [#564](https://github.com/tstyr/Luardex/pull/564) | 同上 |
+| A13 | 終了時の設定の保存だけ [#567](https://github.com/tstyr/Luardex/pull/567) | プラグインの調査と停止、壁紙、履歴の待機に、全体の期限がない |
+| A15 | [#562](https://github.com/tstyr/Luardex/pull/562)、[#566](https://github.com/tstyr/Luardex/pull/566) | 実機（HW-I02） |
+| A16 | 裏の読み取りの例外 [#565](https://github.com/tstyr/Luardex/pull/565) | 表の他の経路 |
+| C01 | スキーマと本体の判定 [#568](https://github.com/tstyr/Luardex/pull/568) | 互換試験の残り |
+| C02 | 止めた情報の送信待ち [#569](https://github.com/tstyr/Luardex/pull/569) | 実行一式の承認 |
+
 ## A01　復旧操作の順序を固定する　P0・M・依存 #510、#511、#538 の判断
 
 **実機報告、Cloud では条件分岐のみ確認。** [#494](https://github.com/tstyr/Luardex/issues/494) では明示復旧の直後に Explorer が再起動し、自動非表示が残る。[#495](https://github.com/tstyr/Luardex/issues/495) では副画面が再表示される。再非表示と復旧の意図は逆方向で、遅れて来るタイマーが現在の操作を取り消してはならない。

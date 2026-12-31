@@ -145,7 +145,8 @@ void checkTaskbarSwitch() {
     unsigned asked{};
     for (int i = 0; i < 3; ++i) {
         for (const auto& strip : {above, edge}) {
-            require(windows.update(state, strip) == Result::placed && windows.asked == ++asked, "the strip did not follow the taskbar");
+            ++asked;
+            require(windows.update(state, strip) == Result::placed && windows.asked == asked, "the strip did not follow the taskbar");
             require(state.approved().bottom == strip.bottom && same(windows.window, strip), "the Dock got an old edge");
             require(windows.update(state, strip) == Result::placed && windows.asked == asked, "the strip was sent twice");
         }

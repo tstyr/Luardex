@@ -175,7 +175,9 @@ struct Reader {
             result.text=textField(object,L"label",wire::labelUnits,true);
             std::set<std::wstring> rows;
             for(const auto& value:arrayField(object,L"items")){
-                if(result.entries.size()>=wire::listEntries||++entries>wire::viewEntries)refuse(L"too many list rows");
+                if(result.entries.size()>=wire::listEntries)refuse(L"too many list rows");
+                ++entries;
+                if(entries>wire::viewEntries)refuse(L"too many list rows");
                 const auto row=objectValue(value);
                 ViewEntry entry{idField(row,L"id"),textField(row,L"title",wire::textUnits,true),
                     textField(row,L"detail",wire::textUnits,false),glyphField(row,false)};
@@ -204,7 +206,9 @@ struct Reader {
             result.columns=wholeField(object,L"columns",1,static_cast<int>(wire::gridColumns));
             result.value=wholeField(object,L"rowHeight",wire::gridRowLow,wire::gridRowHigh,0);
             for(const auto& value:arrayField(object,L"cells")){
-                if(result.cells.size()>=wire::gridCells||++cells>wire::viewCells)refuse(L"too many grid cells");
+                if(result.cells.size()>=wire::gridCells)refuse(L"too many grid cells");
+                ++cells;
+                if(cells>wire::viewCells)refuse(L"too many grid cells");
                 const auto cell=objectValue(value);
                 result.cells.push_back({textField(cell,L"text",wire::labelUnits,true,true),toneField(cell),
                     flagField(cell,L"strong",false)});

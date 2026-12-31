@@ -14,6 +14,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <string>
+#include <string_view>
 
 using namespace dx;
 using winrt::Windows::Data::Json::JsonObject;
@@ -24,6 +26,10 @@ void require(bool value, const std::string& message) {
     if (value) return;
     std::fprintf(stderr, "plugins: %s\n", message.c_str());
     std::exit(1);
+}
+std::wstring hostVersion(int major, int minor, int patch, int build) {
+    return std::to_wstring(major) + L'.' + std::to_wstring(minor) + L'.' +
+        std::to_wstring(patch) + L'.' + std::to_wstring(build);
 }
 void write(const fs::path& path, std::string_view bytes) {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
@@ -759,16 +765,16 @@ void checkPanels(const fs::path& testPlugin, const fs::path& root) {
         manager.closePanel();
     }
 
-    for (const auto* mode : {"panel-bad", "panel-hang", "panel-crash"}) {
-        const auto broken = L"test.panel." + std::wstring(mode, mode + std::strlen(mode));
+    for (const std::string_view mode : {"panel-bad", "panel-hang", "panel-crash"}) {
+        const auto broken = L"test.panel." + std::wstring(mode.begin(), mode.end());
         manager.setEnabled({broken, second});
         require(settled([&] { return find(broken).state == PluginState::running &&
-            find(second).state == PluginState::running; }), std::string("runs: ") + mode);
+            find(second).state == PluginState::running; }), std::string("runs: ").append(mode));
         manager.openPanel(broken, L"main");
-        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
+        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ").append(mode));
         const auto status = find(broken);
-        require(!status.panel && status.items.empty() && !status.error.empty(), std::string("says why: ") + mode);
-        require(find(second).state == PluginState::running, std::string("the others keep running: ") + mode);
+        require(!status.panel && status.items.empty() && !status.error.empty(), std::string("says why: ").append(mode));
+        require(find(second).state == PluginState::running, std::string("the others keep running: ").append(mode));
     }
     // Trying again: the request to open stays across the restart.
     const std::wstring broken = L"test.panel.panel-crash";
@@ -1457,18 +1463,18 @@ void checkWidgets(const fs::path& testPlugin, const fs::path& root) {
     manager.setEnabled({only});
     manager.setWidgets({{only, L"counter"}});
     require(settled([&] { return shown(only, L"counter") != nullptr; }), "it is drawn again");
-    for (const auto* mode : {"widgets-crash", "widgets-hang"}) {
-        const auto broken = L"test.widgets." + std::wstring(mode, mode + std::strlen(mode));
+    for (const std::string_view mode : {"widgets-crash", "widgets-hang"}) {
+        const auto broken = L"test.widgets." + std::wstring(mode.begin(), mode.end());
         manager.setEnabled({broken, only});
         manager.setWidgets({{broken, L"clock"}, {only, L"counter"}});
         require(settled([&] { return shown(broken, L"clock") != nullptr; }), "drawn before a failure");
         const std::weak_ptr<const ViewNode> clock = shown(broken, L"clock");
         manager.setWidgets({{broken, L"counter"}, {only, L"counter"}});
-        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ") + mode);
-        require(settled([&] { return clock.expired(); }), std::string("releases the previous widget: ") + mode);
-        require(find(broken).widgets.empty() && !find(broken).error.empty(), std::string("says why: ") + mode);
+        require(settled([&] { return find(broken).state == PluginState::failed; }), std::string("fails: ").append(mode));
+        require(settled([&] { return clock.expired(); }), std::string("releases the previous widget: ").append(mode));
+        require(find(broken).widgets.empty() && !find(broken).error.empty(), std::string("says why: ").append(mode));
         require(find(only).state == PluginState::running && shown(only, L"counter") != nullptr,
-            std::string("the others keep their widgets: ") + mode);
+            std::string("the others keep their widgets: ").append(mode));
     }
     // The request stays across a restart.
     write(root / "widgets-crash" / "mode.txt", "widgets");
@@ -2885,7 +2891,7 @@ void checkSearchCallbacks() {
 }
 
 void checkCrossVersionCompat(const fs::path& testPlugin, const fs::path& frozenFolder, const fs::path& folder) {
-    const auto alpha8Host = PluginHostInfo{L"0.1.0.8", {L"topbar", L"theme", L"settings", L"panel", L"native-ui",
+    const auto alpha8Host = PluginHostInfo{hostVersion(0, 1, 0, 8), {L"topbar", L"theme", L"settings", L"panel", L"native-ui",
         L"widget", L"search", L"media-events", L"window-events", L"quick-actions", L"power-events", L"display-events",
         L"network-events", L"app-events"}};
     const auto currentHost = luardexPluginHost();
@@ -3029,7 +3035,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
     require(!unknown.manifest && unknown.error.find(L"newer Luardex") != std::wstring::npos,
         "a value this build does not know says so");
 
-    const PluginHostInfo host{L"0.1.0.6", {L"topbar", L"theme"}};
+    const PluginHostInfo host{hostVersion(0, 1, 0, 6), {L"topbar", L"theme"}};
     const auto unmet = [&](const std::string& extra) {
         const auto result = parsed(extra);
         require(result.manifest.has_value(), "negotiation manifest");
@@ -3038,7 +3044,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
     for (const auto* extra : {"", ",\"minHostVersion\":\"0.1.0\"", ",\"minHostVersion\":\"0.1.0.6\"",
              ",\"minHostVersion\":\"0.0.9.9\"", ",\"requires\":[\"topbar\",\"theme\"]", ",\"requires\":[]"})
         require(unmet(extra).empty(), std::string("refused: ") + extra);
-    require(unmet(",\"minHostVersion\":\"0.1.0.7\"").find(L"0.1.0.7") != std::wstring::npos &&
+    require(unmet(",\"minHostVersion\":\"0.1.0.7\"").find(hostVersion(0, 1, 0, 7)) != std::wstring::npos &&
         !unmet(",\"minHostVersion\":\"0.2.0\"").empty() && !unmet(",\"minHostVersion\":\"0.1.0.10\"").empty(),
         "a newer host version is asked for by number");
     require(unmet(",\"requires\":[\"theme\",\"panel\",\"search\"]").find(L"panel、search") != std::wstring::npos,
@@ -3118,7 +3124,7 @@ void checkNegotiation(const fs::path& testPlugin, const fs::path& frozen, const 
         std::string request, expected;
         require(std::getline(fixture, request) && std::getline(fixture, expected), "negotiation fixture lines");
         const auto told = serve(request + "\n", answers);
-        require(told.size() == 1 && told[0].version == L"0.1.0.6" && told[0].has(L"topbar") &&
+        require(told.size() == 1 && told[0].version == hostVersion(0, 1, 0, 6) && told[0].has(L"topbar") &&
             told[0].has(L"settings") && !told[0].has(L"panel") && told[0].features.size() == 3 && answers.size() == 1,
             "the SDK passes the host to the plugin");
         const auto reply = parsePluginMessage(answers[0]), recorded = parsePluginMessage(expected);

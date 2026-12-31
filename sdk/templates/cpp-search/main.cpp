@@ -65,7 +65,9 @@ private:
         return result;
     }
     double factor() {
-        if (failed_ || ++depth_ > 32) return fail();
+        if (failed_) return fail();
+        ++depth_;
+        if (depth_ > 32) return fail();
         double result = 0;
         if (take(L'-')) result = -factor();
         else if (take(L'+')) result = factor();

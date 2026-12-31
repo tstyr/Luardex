@@ -1224,7 +1224,9 @@ void questions(const fs::path& root, const Keys& keys) {
         CHECK(!registryPluginStatus(plain, installed, host).installedNewer);
     CHECK(registryPluginStatus(plain, L"0.9.0", host).availability == RegistryAvailability::updateAvailable);
     // A version that cannot be compared: nothing is offered over it, and it is not called current.
-    for (const auto* installed : {L"unreadable", L"1.0", L"1.0.0.0"}) {
+    const std::wstring fourPart = std::wstring(L"1.0.0") + L".0";
+    for (const std::wstring_view installed : {std::wstring_view(L"unreadable"), std::wstring_view(L"1.0"),
+             std::wstring_view(fourPart)}) {
         const auto unreadable = registryPluginStatus(plain, installed, host);
         CHECK(unreadable.availability == RegistryAvailability::unknown && !unreadable.version);
     }

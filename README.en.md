@@ -30,7 +30,7 @@
 ![The Luardex top bar, dock and full-screen launcher](docs/assets/readme/hero.jpg)
 
 > [!NOTE]
-> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The alpha.8 interface is in Japanese.** See the developer documentation for the feature scope of main.
+> The current release is **v0.1.0-alpha.8**, an unsigned pre-release. Before you use it on your main desktop, [try it with the standard taskbar left in place](#getting-started). **The alpha.8 interface is in Japanese.** What changes in the next version is listed under 「未リリース」 in the [changelog](CHANGELOG.md) (Japanese).
 
 [Developer documentation index (Japanese)](docs/README.md) · [Windows 11 hardware validation (Japanese)](docs/testing/実機検証項目.md)
 
@@ -161,7 +161,7 @@ int main() {
 }
 ```
 
-- There are 4 templates to start from and 14 working [official samples](samples/plugins/README.md).
+- There are 4 templates to start from and 18 working [official samples](samples/plugins/README.md). Seven of them were made for alpha.8; those versions are in the [alpha.8 source](https://github.com/tstyr/Luardex/tree/v0.1.0-alpha.8/samples/plugins).
 - Plugins talk JSON-RPC over standard input and output, so any language that can build an `.exe` will do.
 - Copying a plugin into place does not run it. You turn it on after seeing where it appears and what it receives, and you are asked again when its program changes.
 
@@ -184,12 +184,13 @@ This is an alpha. Everything described above works, but it has not been tried on
 
 | Stage | What it covers |
 | --- | --- |
-| **alpha.8 (this version)** | No new screens, only stability: damaged settings, adding and updating plugins, starting on a busy computer, and closing |
+| **Next version (in development)** | A rebuilt notification center; adding, placing, sizing and styling widgets; an English interface for the main screens; a choice of display for the top bar and dock; layouts for different uses; plugins that restart by themselves, and a switch for each kind of information they receive. Recovery and the saving of settings are being reviewed too |
+| **alpha.8 (current release)** | No new screens, only stability: damaged settings, adding and updating plugins, starting on a busy computer, and closing |
 | alpha.7 | The full-screen launcher; rebuilt settings and panels; plugin panels, widgets and search; a review of recovery, saving of settings, and load |
-| **Before the beta** | Checks on real Windows 11 machines (several displays at different scales, real games, sleep, Explorer restarts, signing out) · late notifications · a public license · signed downloads |
-| **Candidates after that** | An English interface · an installer and automatic updates · a true live blur behind the material · settings per display |
+| **Before the beta** | Checks on real Windows 11 machines (several displays at different scales, real notifications and games, sleep, Explorer restarts, signing out) · a public license · signed downloads. The full list is in the [release criteria](docs/release/readiness.md#beta-の条件) (Japanese) |
+| **Candidates after that** | English for the remaining screens · releasing the installer and automatic updates · a public plugin list · a true live blur behind the material · a top bar and dock per display |
 
-Development of alpha.8 was also checked mostly on Windows Server 2025 (one display, 150%). **It has not yet been checked as a whole on a Windows 11 machine.** What has been verified and what has not is listed in the [requirements ledger](docs/requirements.md) (Japanese) and in the [issues](https://github.com/tstyr/Luardex/issues).
+Development of alpha.8 was also checked mostly on Windows Server 2025 (one display, 150%). **It has not yet been checked as a whole on a Windows 11 machine.** Measurements of this version are in the [alpha.8 release record](docs/alpha8-release.md), and what has been verified for each candidate is in the [hardware ledger](docs/testing/実機検証項目.md) (both Japanese).
 
 ## Contributing
 
@@ -207,7 +208,15 @@ ctest --preset win-x64-release
 
 No third-party library is bundled. Luardex uses only the Windows API and SDK.
 
-[Development guide](CONTRIBUTING.md) · [Architecture](docs/architecture.md) · [Backlog](docs/backlog.md) · [Rules for AI-assisted work](AGENTS.md) · [Reporting serious failures and vulnerabilities](SECURITY.md)
+| Folder | What is in it |
+| --- | --- |
+| [`src/`](src/) | The app: `app` for screens and input, `services` for settings and data, `recovery` for bringing back the standard taskbar, `plugins` for running plugins. The updater and the installer are here too |
+| [`sdk/`](sdk/), [`samples/plugins/`](samples/plugins/) | The plugin SDK, its schemas and templates, and the official samples |
+| [`tests/`](tests/) | CTest for Windows. `portable` also runs on Linux; `hardware` helps with checks on real machines |
+| [`packaging/`](packaging/), [`registry/`](registry/) | Building and checking the downloads, and the tools for the plugin list |
+| [`docs/`](docs/README.md) | Design, procedures and records (Japanese) |
+
+[Development guide](CONTRIBUTING.md) · [Current state](docs/status.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/backlog.md) · [Hardware validation](docs/testing/CODEX_REAL_HARDWARE_VALIDATION.md) · [Rules for AI-assisted work](AGENTS.md) · [Reporting serious failures and vulnerabilities](SECURITY.md)
 
 ## License
 

@@ -1,6 +1,20 @@
 # ソース分割の計画
 
-状態: **提案（未合意・未着手）**。2026-12-19、`main` `fa36d32` を基準に作成しました。関連 [#7](https://github.com/tstyr/DesktopExtension/issues/7)。
+状態: **R1〜R6 は実施済み、R7 と R8 が一部残っています**（2026-12-30 に `main` `cc68616` で確認）。関連 [#7](https://github.com/tstyr/DesktopExtension/issues/7)（完了）。
+
+| 段階 | 状態 |
+| --- | --- |
+| R1 フォルダへの移動 | 実施済み（[8c7c93a](https://github.com/tstyr/Luardex/commit/8c7c93a)） |
+| R2・R3 `app.h` と `.inc` の独立 | 実施済み（[c347a82](https://github.com/tstyr/Luardex/commit/c347a82)、[57563b9](https://github.com/tstyr/Luardex/commit/57563b9)）。`.inc` は残っていない |
+| R4 `App` の実装を画面と責務で分ける | 実施済み（[3951a31](https://github.com/tstyr/Luardex/commit/3951a31)） |
+| R5 サービスと保存処理を分ける | 実施済み（[30649a0](https://github.com/tstyr/Luardex/commit/30649a0)、[ddd60c9](https://github.com/tstyr/Luardex/commit/ddd60c9)） |
+| R6 `desktop.cpp` を分ける | 実施済み（[607ea16](https://github.com/tstyr/Luardex/commit/607ea16)） |
+| R7 大きな関数を分ける | `drawButton`（58行）、`run`（69行）、`buildSettings`（59行）は分割済み（[50d1978](https://github.com/tstyr/Luardex/commit/50d1978)、[74c8b80](https://github.com/tstyr/Luardex/commit/74c8b80)、[979f58f](https://github.com/tstyr/Luardex/commit/979f58f)）。`App::handle` は [3791647](https://github.com/tstyr/Luardex/commit/3791647) で分けた後に増え、476行 |
+| R8 専用の状態を `App` から切り出す | 残っている。`app.h` は1,879行 |
+
+いま行数が多いのは `settings_pane.cpp`（1,954行）、`app.h`（1,879行）、`launcher_screen.cpp`（1,460行）、`plugin_manager.cpp`（1,405行）、`app_grid.cpp`（1,232行）、`app_messages.cpp`（1,131行）です。次に分けるときの順と前提は [構成監査](development/repository-review.md#競合する境界と段階的な移行) を参照してください。
+
+**以下は計画したときの記述です**（2026-12-19、`main` `fa36d32` が基準）。
 
 `src/` 直下に平置きの63ファイルを7つのフォルダに分け、`main.cpp` に取り込まれている `.inc` 13本を独立したファイルにします（11本は `.cpp`、天気の描画部品2本は `.h`）。そのあと、残る大きな関数と共有状態を小さくします。動作、設定スキーマ、復旧処理は変えません。
 

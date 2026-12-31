@@ -12,14 +12,21 @@ HRESULT audioEnumerator(ComPtr<IMMDeviceEnumerator>& enumerator) {
 HRESULT defaultVolume(float& volume, bool& muted, const float* setVolume, const bool* setMute) {
     ComPtr<IMMDeviceEnumerator> enumerator; ComPtr<IMMDevice> device; ComPtr<IAudioEndpointVolume> endpoint;
     HRESULT hr = audioEnumerator(enumerator);
-    if (FAILED(hr) ||
-        FAILED(hr = enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) ||
-        FAILED(hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
-            reinterpret_cast<void**>(endpoint.GetAddressOf())))) return hr;
-    if (setVolume && FAILED(hr = endpoint->SetMasterVolumeLevelScalar(*setVolume, nullptr))) return hr;
-    if (setMute && FAILED(hr = endpoint->SetMute(*setMute, nullptr))) return hr;
+    if (SUCCEEDED(hr)) hr = enumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &device);
+    if (SUCCEEDED(hr)) hr = device->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_INPROC_SERVER, nullptr,
+        reinterpret_cast<void**>(endpoint.GetAddressOf()));
+    if (FAILED(hr)) return hr;
+    if (setVolume) {
+        hr = endpoint->SetMasterVolumeLevelScalar(*setVolume, nullptr);
+        if (FAILED(hr)) return hr;
+    }
+    if (setMute) {
+        hr = endpoint->SetMute(*setMute, nullptr);
+        if (FAILED(hr)) return hr;
+    }
     BOOL mute{};
-    if (SUCCEEDED(hr = endpoint->GetMasterVolumeLevelScalar(&volume))) hr = endpoint->GetMute(&mute);
+    hr = endpoint->GetMasterVolumeLevelScalar(&volume);
+    if (SUCCEEDED(hr)) hr = endpoint->GetMute(&mute);
     muted = mute != FALSE;
     return hr;
 }
