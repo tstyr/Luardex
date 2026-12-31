@@ -228,6 +228,22 @@ void checking() {
     status = world.check();
     CHECK(status.state == State::available && status.installable && world.server.requests == before + 3);
 
+    // Notes that are cut inside a character which takes two units: the character goes, what is known stays.
+    auto& releases = world.server.bodies[releasesUrl];
+    const std::string shortNotes = "\"body\":\"notes\"";
+    const auto notes = releases.find(shortNotes);
+    CHECK(notes != std::string::npos);
+    releases.replace(notes, shortNotes.size(), "\"body\":\"" + std::string(3999, 'a') + "\xF0\x9F\x8E\x89 more\"");
+    world.server.etag = L"\"long-notes\"";
+    CHECK(world.check().state == State::available);
+    CHECK(loadStatus(world.data).state == State::available && loadStatus(world.data).latest == L"0.2.0");
+    CHECK(loadStatus(world.data).notes == std::wstring(3999, L'a'));
+    // A status that cannot be written as UTF-8 is a failure, and does not replace the one before it.
+    auto broken = loadStatus(world.data);
+    broken.message = L"\xD83C";
+    CHECK(!saveStatus(world.data, broken));
+    CHECK(loadStatus(world.data).latest == L"0.2.0");
+
     // Offline: a failure, and what was known stays.
     world.server.failure = HttpFailure::offline;
     status = world.check();
