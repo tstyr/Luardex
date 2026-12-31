@@ -27,6 +27,8 @@ ctest --test-dir work/portable-tests --parallel 4 --output-on-failure --no-tests
   応答時間の集計、直近 64 件の入れ替えと高負荷の判定を検査します。`plugin-demand` は、
   有効なプラグインのどれを起動し、待たせ、終えるかの判断を検査します。実際のプロセスでの動きは
   Windows の `plugin-on-demand` が受け持ちます。この 3 件はこのプロジェクトでのみ登録しています。
+- `plugin-list-cache` は設定ページが持つプラグイン一覧の控えについて、読み直す条件と、古い読み取りや空の結果を
+  残さないことを検査します。このプロジェクトでのみ登録しています。
 - `github-store` はリポジトリの入力、Releases API の応答、`.sha256`、署名のない一覧、接続先の規則を検査します。
   公開する [catalog.json](../../registry/catalog.json) がサンプルの `plugin.json` と合うことも確かめます。
 - `widget-arrange` は Windows と共通の配置・吸着・履歴・複数画面のシナリオを実行します。

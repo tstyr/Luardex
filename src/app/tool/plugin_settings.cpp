@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/tool/plugin_list_cache.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
 #include <winsock2.h>
@@ -6,6 +7,16 @@
 #include <iphlpapi.h>
 
 namespace dx {
+namespace {
+PluginListCache<std::vector<PluginManifestResult>> pageList;
+std::vector<PluginManifestResult> readPlugins(const fs::path& folder) {
+    return folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder);
+}
+}
+PluginPageList shownPluginList() { return pageList.get(pluginFolder(),readPlugins); }
+PluginPageList readPluginList() { return pageList.reread(pluginFolder(),readPlugins); }
+void forgetPluginList() { pageList.invalidate(); }
+
 void App::syncPlugins() {
     // Nothing is run in safe mode or a review run, and no thread exists until a plugin is turned on.
     const auto folder=pluginFolder();
@@ -228,6 +239,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     }
     if(id==pluginReload||id==pluginRetry){
         if(id==pluginRetry&&plugins)plugins->retry();
+        forgetPluginList(); // Asked for: the folder is read again.
         deskPlugins.reset();
         syncDeskWidgets();
         buildTool();
@@ -236,6 +248,10 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginWidgetArrange){ startWidgetArrange(); return true; } // Also on the page of the widgets.
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
+    // A listed plugin is got by what the files say then (listedVersion), so the page made next has to show the same.
+    // Reloading the list asks for what is installed as well.
+    if((id>=galleryGet&&id<galleryGet+static_cast<int>(pluginGalleryPageSize))||
+        (id>=pluginUpdate&&id<pluginUpdate+pluginListLimit)||id==galleryReload)forgetPluginList();
     if(handlePluginGallery(id))return true;
     if(id==pluginAdd){
         addPluginPackage();
@@ -253,9 +269,11 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
         removePlugin(std::wstring(pluginRows[static_cast<size_t>(removeRow)])); // The page is rebuilt.
         return true;
     }
+    // What is saved and what is approved go by the files as they are now, never by what the page shows.
     const auto find=[&](std::wstring_view target)->std::optional<PluginManifest>{
-        for(auto& result:discoverPlugins(pluginFolder()))
-            if(result.manifest&&result.manifest->id==target)return std::move(result.manifest);
+        const auto read=readPluginList();
+        for(const auto& result:*read)
+            if(result.manifest&&result.manifest->id==target)return result.manifest;
         return std::nullopt;
     };
     if(id==pluginCloseEditor){
@@ -344,6 +362,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(editorRow>=0&&editorRow<static_cast<int>(pluginRows.size())){
         pluginEditId=pluginRows[static_cast<size_t>(editorRow)];
         pluginEditWidget.clear();
+        forgetPluginList(); // The fields are those that saving will ask for: it reads the files again.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
@@ -420,6 +439,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
     if(edit>=0){
         pluginEditId=plugin;
         pluginEditWidget=widget;
+        forgetPluginList(); // As for the settings of a plugin.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
@@ -434,7 +454,8 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
         cfg.pluginWidgets.erase(placed);
         change.changed=true;
     }else{
-        for(const auto& result:discoverPlugins(pluginFolder()))
+        const auto read=readPluginList(); // As it is declared now.
+        for(const auto& result:*read)
             if(result.manifest&&result.manifest->id==plugin)if(const auto* declared=result.manifest->widget(widget)){
                 if(cfg.pluginWidgets.size()>=pluginPlacementLimit){
                     MessageBoxW(tool,(L"デスクトップに置けるプラグインのウィジェットは "+

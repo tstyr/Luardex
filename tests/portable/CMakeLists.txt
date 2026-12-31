@@ -60,6 +60,7 @@ scenario(smart-capsule SmartCapsuleScenario.cpp "${src}/services/privacy_shield.
 # Reads the published list, the manifests of the samples and the examples of tests/registry.
 scenario(github-store GitHubStoreScenario.cpp)
 target_compile_definitions(github-store PRIVATE LUARDEX_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+scenario(plugin-list-cache PluginListCacheScenario.cpp)
 
 scenario(widget-arrange ../WidgetArrangeScenario.cpp)
 target_include_directories(widget-arrange BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")

@@ -1,6 +1,7 @@
 // Adding a plugin from a package file or from the gallery, and removing one, from the plugin page. None turns a
 // plugin on: that stays the toggle and its question. The files are handled by packageWork, away from this thread.
 #include "app/app.h"
+#include "app/tool/plugin_list_cache.h"
 #include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_reason.h"
 
@@ -183,6 +184,7 @@ bool App::packageWorkBusy() {
     return true;
 }
 void App::pluginFilesChanged() {
+    forgetPluginList();
     deskPlugins.reset();
     syncDeskWidgets();
     gallery.sized=false; // Counted again, after a count that may be under way.
@@ -195,6 +197,7 @@ void App::pluginFilesChanged() {
 void App::refreshPluginPage() {
     if(!pluginPageStale||exiting)return;
     if(!settingsOpen()||page!=pluginsPage){ // Built afresh when it is opened.
+        forgetPluginList(); // The note that the files changed goes, so what was read before goes with it.
         pluginPageStale=false;
         return;
     }
