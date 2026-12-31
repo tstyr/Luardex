@@ -52,6 +52,22 @@ void releaseTags() {
     const auto wrongType = read("128");
     CHECK(wrongType && wrongType->empty());
 }
+// Only this repository's pages and files are taken, however the address is written.
+void releaseAddresses() {
+    const auto page = [](const std::string& url) {
+        const auto read = parseReleases(R"([{"tag_name":"v1.0.0","html_url":")" + url + R"("}])");
+        CHECK(read && read->size() == 1);
+        return read && read->size() == 1 ? read->front().pageUrl : std::wstring(L"?");
+    };
+    const std::string own = "https://github.com/tstyr/Luardex/";
+    for (const auto* good : {"releases/tag/v0.1.0-alpha.9", "releases/tag/v1.0.0+build.7", "releases/download/v0.1.0-alpha.9/a_b-1.zip"})
+        CHECK(page(own + good) == test::widen(own + good));
+    for (const auto* bad : {"", "../../other/tool/releases/tag/v1", "releases/%2e%2e/%2e%2e/other", "releases/tag/v1?next=x",
+             "releases/tag/v1#x", "releases/tag/a b"})
+        CHECK(page(own + bad).empty());
+    CHECK(page("https://github.com/tstyr/Luardex.evil/releases/tag/v1").empty());
+    CHECK(page("http://github.com/tstyr/Luardex/releases/tag/v1").empty());
+}
 void paths() {
     for (const auto* good : {L"Luardex.exe", L"data/a.json", L"a/b/c/d.txt"}) CHECK(safePackagePath(good));
     for (const auto* bad : {L"", L"/a", L"a/", L"a//b", L"..", L"../a", L"a/../b", L".", L"a\\b", L"C:/a",
@@ -341,6 +357,7 @@ int wmain(int argc, wchar_t** argv) {
     winrt::init_apartment();
     versions();
     releaseTags();
+    releaseAddresses();
     paths();
     forms();
     Fixture fixture;

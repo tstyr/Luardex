@@ -58,6 +58,17 @@ private:
     std::optional<int> next_;
 };
 RadioStatus readRadioStatus();
+// Between percent and the levels of a display, which need not be a hundred. Both round, so that a percent comes back
+// as it was where there are at least as many levels, and a level does where there are fewer. least < most.
+inline DWORD brightnessLevel(int percent,DWORD least,DWORD most) {
+    return least+static_cast<DWORD>((static_cast<ULONGLONG>(most-least)*static_cast<unsigned>(std::clamp(percent,0,100))+50)/100);
+}
+inline int brightnessPercent(DWORD level,DWORD least,DWORD most) {
+    const ULONGLONG range=most-least;
+    return static_cast<int>(((std::clamp(level,least,most)-least)*100ull+range/2)/range);
+}
+// The brightness, or what was asked for once the display has taken it: with few levels the nearest one can lie at the
+// percent before, and a key would then never leave it.
 int monitorBrightness(HMONITOR monitor, int requested = -1);
 class SystemTelemetry {
 public:

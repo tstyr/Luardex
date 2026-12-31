@@ -228,6 +228,22 @@ void checking() {
     status = world.check();
     CHECK(status.state == State::available && status.installable && world.server.requests == before + 3);
 
+    // Notes that are cut inside a character which takes two units: the character goes, what is known stays.
+    auto& releases = world.server.bodies[releasesUrl];
+    const std::string shortNotes = "\"body\":\"notes\"";
+    const auto notes = releases.find(shortNotes);
+    CHECK(notes != std::string::npos);
+    releases.replace(notes, shortNotes.size(), "\"body\":\"" + std::string(3999, 'a') + "\xF0\x9F\x8E\x89 more\"");
+    world.server.etag = L"\"long-notes\"";
+    CHECK(world.check().state == State::available);
+    CHECK(loadStatus(world.data).state == State::available && loadStatus(world.data).latest == L"0.2.0");
+    CHECK(loadStatus(world.data).notes == std::wstring(3999, L'a'));
+    // A status that cannot be written as UTF-8 is a failure, and does not replace the one before it.
+    auto broken = loadStatus(world.data);
+    broken.message = L"\xD83C";
+    CHECK(!saveStatus(world.data, broken));
+    CHECK(loadStatus(world.data).latest == L"0.2.0");
+
     // Offline: a failure, and what was known stays.
     world.server.failure = HttpFailure::offline;
     status = world.check();
@@ -342,6 +358,7 @@ void revokedByRefusedOffer() {
 void updatingAndBack() {
     World world("apply");
     world.publishRelease(L"0.2.0", "healthy");
+    CHECK(settledVersion(Layout{world.root}) == L"0.1.0"); // Never updated.
     CHECK(world.check().installable);
     auto status = world.download();
     CHECK(status.state == State::ready);
@@ -349,7 +366,16 @@ void updatingAndBack() {
     status = world.apply();
     CHECK(status.state == State::completed && status.current == L"0.2.0" && status.previous == L"0.1.0");
     CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
+    CHECK(settledVersion(Layout{world.root}) == L"0.2.0");
     CHECK(runningVersion() == L"0.2.0");
+    // Not in the version's folder: every program opened from there would keep it from being removed.
+    const auto startedIn = world.root.parent_path() / L"started-in.txt";
+    const auto outside = [&] {
+        const auto folder = read(startedIn);
+        return folder.find("install dir") == std::string::npos && fs::is_directory(wide(folder));
+    };
+    CHECK(outside());
+    fs::remove(startedIn);
     CHECK(world.userDataKept());
     CHECK(!interrupted(Layout{world.root}));
     const std::vector<std::string> expected{"applying", "health-checking", "completed"};
@@ -360,7 +386,9 @@ void updatingAndBack() {
     write(world.data / L"settings.json", "{\"schemaVersion\":1,\"mark\":\"later\"}");
     status = world.rollback();
     CHECK(status.state == State::completed && world.current() == L"0.1.0" && world.previous() == L"0.2.0");
+    CHECK(settledVersion(Layout{world.root}) == L"0.1.0");
     CHECK(runningVersion() == L"0.1.0");
+    CHECK(outside());
     CHECK(world.settings().find("later") != std::string::npos);
 
     // Updating again, with a version that rewrote the settings in a form the old one cannot read.
@@ -469,6 +497,36 @@ void blockedRollbackRecord() {
         CHECK(world.settings().find("later-edit") != std::string::npos);
     }
 }
+// A record that is held or damaged may be that of an update which was cut off. It is neither taken for none nor
+// written over: what an update has to put back is only told there.
+void unreadableRecord() {
+    for (const std::string damage : {"held", "cut", "nofrom"}) {
+        World world(("record-" + damage).c_str());
+        world.publishRelease(L"0.2.0", "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        CHECK(world.apply().state == State::completed);
+        world.publishRelease(L"0.3.0", "healthy", 200);
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        const Layout layout{world.root};
+        if (damage == "nofrom") CHECK(writeRecord(layout.transactionState(), {{"to", L"0.2.0"}, {"step", L"health-checking"}}));
+        else if (damage == "cut") write(layout.transactionState(), "luardex-record 1\nfrom 0.1.0\nto 0.");
+        const auto before = read(layout.transactionState());
+        Held held;
+        if (damage == "held") held.take(layout.transactionState());
+        for (const bool back : {false, true}) {
+            const auto status = back ? world.rollback() : world.apply();
+            CHECK(status.state == State::failed && status.message.find(L"更新の記録") != std::wstring::npos);
+        }
+        CHECK(!settledVersion(layout));
+        held.release();
+        CHECK(read(layout.transactionState()) == before);
+        CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
+        CHECK(!fs::exists(layout.version(L"0.3.0")));
+        if (damage == "held") CHECK(world.apply().state == State::completed && world.current() == L"0.3.0");
+    }
+}
 void interruptions() {
     for (const char* point : {"applying", "snapshot", "placed", "switched", "healthy", "rollback"}) {
         World world(("cut-" + std::string(point)).c_str());
@@ -478,6 +536,7 @@ void interruptions() {
         bool crashed = false;
         try { world.apply(crashAt(point)); } catch (const Crash&) { crashed = true; }
         CHECK(crashed && interrupted(Layout{world.root}));
+        CHECK(!settledVersion(Layout{world.root})); // Not known yet which version stays.
         // From the switch on, the new version may have been started and may have rewritten the settings.
         const std::string_view at = point;
         if (at == "switched" || at == "healthy" || at == "rollback")
@@ -485,6 +544,7 @@ void interruptions() {
         if (std::string_view(point) != "healthy") CHECK(world.apply().state == State::failed); // Recovery first.
         world.recover();
         CHECK(world.current() == L"0.1.0" && !interrupted(Layout{world.root}));
+        CHECK(settledVersion(Layout{world.root}) == L"0.1.0");
         CHECK(!fs::exists(Layout{world.root}.version(L"0.2.0")));
         CHECK(world.settings().find("original") != std::string::npos && world.userDataKept());
         std::wstring error;
@@ -933,6 +993,7 @@ int wmain(int argc, wchar_t** argv) {
     unhealthyVersions();
     interruptions();
     blockedRollbackRecord();
+    unreadableRecord();
     checkingAgainWhenReady();
     failedDownloads();
     progressReports();

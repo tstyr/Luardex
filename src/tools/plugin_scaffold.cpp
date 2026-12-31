@@ -1,6 +1,7 @@
 #include "tools/plugin_scaffold.h"
 #include "plugins/plugin_manifest.h"
 #include "plugins/plugin_text.h"
+#include "update/package_path.h"
 #include <fstream>
 
 namespace dx::tools {
@@ -36,15 +37,22 @@ std::wstring programName(std::wstring_view id) {
         name+=upper&&c>=L'a'&&c<=L'z'?static_cast<wchar_t>(c-L'a'+L'A'):c;
         upper=false;
     }
-    // A CMake target and a C++ project may not begin with a digit everywhere.
-    return name.empty()||(name.front()>=L'0'&&name.front()<=L'9')?L"Plugin"+name:name;
+    // A CMake target and a C++ project may not begin with a digit everywhere, and no package carries a file named
+    // as a device, such as Con.exe.
+    const auto fits=[](const std::wstring& program){return update::safePackagePath(program+L".exe");};
+    const auto longer=L"Plugin"+name;
+    return name.empty()||(name.front()>=L'0'&&name.front()<=L'9')||(!fits(name)&&fits(longer))?longer:name;
 }
 
 std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring& error) {
     const auto fail=[&](std::wstring why){error=std::move(why);return std::nullopt;};
     if(!validPluginId(request.id))
         return fail(L"The id has to be two or more parts of a-z, 0-9 and inner hyphens with dots between them, such as io.github.someone.my-plugin.");
+    if(!update::safePackagePath(request.id))
+        return fail(L"The id must not begin with a name that Windows keeps for a device, such as con or nul: no package can have it.");
     Scaffold made{programName(request.id),request.name};
+    if(!update::safePackagePath(made.program+L".exe"))
+        return fail(L"The last part of the id is too long to name a program that a package can carry.");
     if(made.name.empty())made.name=request.id.substr(request.id.rfind(L'.')+1);
     if(made.name.size()>64)
         return fail(L"The name has to have 1 to 64 characters.");

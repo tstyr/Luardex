@@ -124,6 +124,63 @@ std::wstring numbered(size_t number) {
     return std::wstring(dx::topologyKeyLength-text.size(),L'0')+text;
 }
 
+// A stack belongs to the places: its members lie on one spot, and only one of them is seen.
+void stacks() {
+    const dx::TopologyWidget clock{L"clock-1",L"",10,10,0,0,true,false,1},weather{L"weather-1",L"",400,10,0,0,true,false,1};
+    const auto stacked=[](dx::TopologyWidget widget,int order,bool front){
+        widget.x=70;widget.y=80;widget.stackId=L"stack-1";widget.stackOrder=order;widget.stackActive=front;
+        return widget;
+    };
+    const auto alone=[](const dx::TopologyWidget& widget){return widget.stackId.empty()&&widget.stackActive&&!widget.stackOrder;};
+    const dx::TopologyProfile apart{numbered(1),L"",false,false,{clock,weather}};
+    const dx::TopologyProfile together{numbered(2),L"",false,false,{stacked(clock,0,true),stacked(weather,1,false)}};
+    std::vector<dx::TopologyProfile> kept;
+    dx::saveTopologySnapshot(kept,apart);
+    dx::saveTopologySnapshot(kept,together);
+    auto now=together;
+    check(dx::applyTopologySnapshot(kept,apart.key,now)&&now==apart,"those that stand apart there are all seen again");
+    check(dx::applyTopologySnapshot(kept,together.key,now)&&now==together,"and lie on each other again where they did");
+
+    // A version before kept the places without the stacks. Those on one spot stay a stack, the others are none.
+    auto former=together;
+    for(auto& widget:former.widgets){widget.stackId.clear();widget.stackOrder=0;widget.stackActive=true;}
+    former.widgets[0].x=former.widgets[1].x=90;
+    kept={former,apart};
+    now=together;
+    check(dx::applyTopologySnapshot(kept,former.key,now)&&now.widgets[0].x==90&&now.widgets[0].stackId==L"stack-1"&&
+        now.widgets[1].stackId==L"stack-1"&&now.widgets[0].stackActive&&!now.widgets[1].stackActive,"a stack without a record stays one");
+    now=together;
+    check(dx::applyTopologySnapshot(kept,apart.key,now)&&alone(now.widgets[0])&&alone(now.widgets[1]),"but not at two places");
+
+    // One that was added since stays where it is. It is of no stack that is elsewhere now, whatever its name.
+    dx::TopologyWidget stats{L"stats-1",L"",500,500,0,0,true,false,1};
+    stats.stackId=L"stack-1";stats.stackOrder=1;stats.stackActive=false;
+    kept={together,apart};
+    now={numbered(1),L"",false,false,{clock,weather,stats}};
+    check(dx::applyTopologySnapshot(kept,together.key,now)&&now.widgets[0]==together.widgets[0]&&
+        now.widgets[1]==together.widgets[1]&&alone(now.widgets[2]),"an added one joins no stack by its name");
+
+    // Two that were added as a stack stay one, under a name that is free.
+    auto calendar=stats;
+    calendar.id=L"calendar-1";calendar.stackOrder=0;calendar.stackActive=true;
+    now={numbered(1),L"",false,false,{clock,weather,stats,calendar}};
+    check(dx::applyTopologySnapshot(kept,together.key,now)&&now.widgets[0]==together.widgets[0]&&
+        now.widgets[1]==together.widgets[1]&&now.widgets[2].stackId==L"stack-2"&&now.widgets[3].stackId==L"stack-2"&&
+        !now.widgets[2].stackActive&&now.widgets[3].stackActive,"an added stack stays one");
+
+    // One stack that lies at two places there becomes two, and one of each is seen.
+    now={numbered(1),L"",false,false,{stacked(clock,0,true),stacked(weather,1,false),stacked(stats,2,false),stacked(calendar,3,false)}};
+    former=now;
+    former.key=numbered(3);
+    for(auto& widget:former.widgets){widget.stackId.clear();widget.stackOrder=0;widget.stackActive=true;}
+    former.widgets[2].x=former.widgets[3].x=300;
+    kept={former};
+    check(dx::applyTopologySnapshot(kept,former.key,now)&&now.widgets[0].stackId==now.widgets[1].stackId&&
+        now.widgets[2].stackId==now.widgets[3].stackId&&!now.widgets[2].stackId.empty()&&
+        now.widgets[0].stackId!=now.widgets[2].stackId&&now.widgets[0].stackActive&&!now.widgets[1].stackActive&&
+        now.widgets[2].stackActive!=now.widgets[3].stackActive,"each place shows one of its own");
+}
+
 void snapshots() {
     const dx::TopologyWidget clock{L"clock-1",L"desk",40,50,0,0,true,false,2};
     const dx::TopologyWidget player{dx::topologyWidgetId(L"sample.player",L"main"),L"laptop",10,20,240,120,true};
@@ -143,6 +200,8 @@ void snapshots() {
         "the places come back");
     check(now.widgets.size()==2&&now.widgets[1]==road.widgets[1],"an added widget stays and a removed one stays away");
     check(dx::applyTopologySnapshot(kept,road.key,now)&&now==road,"and on the road again");
+
+    stacks();
 
     kept.clear();
     for(size_t i=1;i<=dx::topologyProfileLimit;++i)dx::saveTopologySnapshot(kept,{numbered(i),L"",false,false,{}});

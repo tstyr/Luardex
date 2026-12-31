@@ -334,6 +334,18 @@ std::optional<Transaction> parseTransaction(const Record& values) {
         (!transaction.earlier.empty() && !versionName(transaction.earlier))) return std::nullopt;
     return transaction;
 }
+namespace {
+// Why no update may be started: the record of the last one has the last word on what is still to be put back, so
+// one that cannot be read counts as well. Empty when nothing stands in the way. As the installer's inspectUpdate().
+std::wstring updateInTheWay(const Layout& layout) {
+    const auto record = readRecord(layout.transactionState());
+    if (record.state == RecordState::missing) return {};
+    const auto transaction = record.state == RecordState::present ? parseTransaction(record.values) : std::nullopt;
+    if (!transaction)
+        return L"更新の記録を読めません。もう一度実行しても続くときは、インストーラーで修復してください";
+    return interrupted(*transaction) ? L"前の更新が終わっていません。復旧を先に実行します" : std::wstring{};
+}
+}
 bool interrupted(const Transaction& transaction) {
     return transaction.step != Step::completed && transaction.step != Step::failed;
 }
@@ -341,12 +353,17 @@ bool interrupted(const Layout& layout) {
     const auto transaction = readTransaction(layout);
     return transaction && interrupted(*transaction);
 }
+std::optional<std::wstring> settledVersion(const Layout& layout) {
+    const auto installation = readInstallation(layout);
+    if (!installation || !updateInTheWay(layout).empty()) return std::nullopt;
+    return installation->current;
+}
 Status applyUpdate(Environment& environment, Platform& platform) {
     Run run(environment, platform);
     const auto& layout = environment.layout;
     const auto installation = readInstallation(layout);
     if (!installation) return run.refuse(L"インストールの状態を読めません");
-    if (interrupted(layout)) return run.refuse(L"前の更新が終わっていません。復旧を先に実行します");
+    if (const auto why = updateInTheWay(layout); !why.empty()) return run.refuse(why);
     const auto offered = storedOffer(environment);
     if (!offered.accepted()) return run.refuse(refusalText(offered.refusal));
     const auto to = offered.manifest->version.text();
@@ -384,7 +401,7 @@ Status rollbackUpdate(Environment& environment, Platform& platform) {
     const auto& layout = environment.layout;
     const auto installation = readInstallation(layout);
     if (!installation || installation->previous.empty()) return run.refuse(L"戻せる版がありません");
-    if (interrupted(layout)) return run.refuse(L"前の更新が終わっていません。復旧を先に実行します");
+    if (const auto why = updateInTheWay(layout); !why.empty()) return run.refuse(why);
     std::wstring error;
     if (!usableVersion(layout, installation->previous, error)) return run.refuse(error);
     Transaction transaction;
