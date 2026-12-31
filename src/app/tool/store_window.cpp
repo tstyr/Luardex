@@ -233,7 +233,7 @@ void App::refreshStoreWindow() {
         return;
     }
     // Which plugins are installed is read from their folders, and one that is open cannot be moved.
-    if(!packageChanging.empty()&&packageWork.busy())return;
+    if(!pluginPage.packageChanging.empty()&&packageWork.busy())return;
     const HWND box=storeSearchEdit;
     const auto how=pluginPageRefresh(true,box!=nullptr,box&&GetFocus()==box,false,box&&composingLauncherText(box));
     if(how==PluginPageRefresh::status)showGalleryNotice(); // Still stale: the tick comes back to it.
@@ -256,8 +256,8 @@ void App::remakeStore() {
 
 void App::syncStoreTab() {
     const bool open=storeWindow&&!storeClosing;
-    gallery.shown=open&&storeTab==StoreTab::catalog;
-    gallery.direct=open&&storeTab==StoreTab::direct;
+    pluginPage.gallery.shown=open&&storeTab==StoreTab::catalog;
+    pluginPage.gallery.direct=open&&storeTab==StoreTab::direct;
 }
 
 void App::showStoreTab(StoreTab tab) {
@@ -265,8 +265,8 @@ void App::showStoreTab(StoreTab tab) {
     const int before=static_cast<int>(storeTab);
     storeTab=tab;
     syncStoreTab();
-    gallery.checkWaiting=false;
-    gallery.detail.clear();
+    pluginPage.gallery.checkWaiting=false;
+    pluginPage.gallery.detail.clear();
     storeBody.scroll=0;
     rebuildStore(before);
     keepStoreFocus(tab==StoreTab::direct?pluginViewDirect:pluginViewGallery);
@@ -349,7 +349,7 @@ void App::storeCommand(int id,int event) {
     if(event==EN_CHANGE&&storeSearchEdit&&(id==galleryQueryField||id==githubField)){
         // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
         if(!GetWindowTextLengthW(storeSearchEdit))InvalidateRect(storeSearchEdit,nullptr,FALSE);
-        if(id==githubField)gallery.repository=windowText(storeSearchEdit);
+        if(id==githubField)pluginPage.gallery.repository=windowText(storeSearchEdit);
         return;
     }
     if(!buttonPressed(event))return;

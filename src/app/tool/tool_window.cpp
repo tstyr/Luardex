@@ -17,7 +17,7 @@ std::optional<RECT> App::launcherRoom() const {
 
 RECT App::toolPlacement(Tool type,const RECT& work) const {
     // The whole screen, also under the bar and the Dock, which stay in front of it.
-    if(type==Tool::apps&&launcherFull)return screen.rcMonitor;
+    if(type==Tool::apps&&launcherUi.full)return screen.rcMonitor;
     const bool settings=type==Tool::settings;
     if(settings){
         // Like the windowed launcher, settings must fit beneath the bar even when it reserves no work area.
@@ -73,10 +73,10 @@ void App::fitLauncher() {
     if(launcherScreen()){
         // Its window is the screen; what moves is the room that the bar and the Dock leave in it.
         const auto room=launcherContent();
-        if(!EqualRect(&wanted,&toolFinal)||!EqualRect(&room,&screenContent))buildTool();
+        if(!EqualRect(&wanted,&toolFinal)||!EqualRect(&room,&launcherUi.screenContent))buildTool();
         return;
     }
-    if(!EqualRect(&wanted,appSearch?&browserBounds:&toolFinal))buildTool();
+    if(!EqualRect(&wanted,appSearch?&launcherUi.browserBounds:&toolFinal))buildTool();
 }
 
 void App::showTool(Tool type) {
@@ -89,7 +89,7 @@ void App::showTool(Tool type) {
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
         fillResults(); // Closing gave up the files and the plugins, so they are asked again.
-        if(launcherScreen()&&!backdropPicture.bitmap&&!backdropAsked)requestBackdrop(); // It came too late to be kept.
+        if(launcherScreen()&&!launcherUi.backdropPicture.bitmap&&!launcherUi.backdropAsked)requestBackdrop(); // It came too late to be kept.
         // A click elsewhere may have closed it. Without the foreground it takes no typing and no outside click.
         SetForegroundWindow(tool);
         if(find)SetFocus(find);
@@ -105,16 +105,16 @@ void App::showTool(Tool type) {
     endToolFade(); // Its image belongs to what the window showed until now.
     stopScreenMotion(false);
     toolType=type;
-    launcherFull=type==Tool::apps&&cfg.launcherStyle==launcher::styleScreen;
-    launcherOpened|=launcherFull;
+    launcherUi.full=type==Tool::apps&&cfg.launcherStyle==launcher::styleScreen;
+    launcherUi.opened|=launcherUi.full;
     if(!tool)tool=window(panelClass,L"Luardex",WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN,
         WS_EX_APPWINDOW|WS_EX_LAYERED,p(780),p(649));
     if(!tool)return;
     endSearchSources();
-    toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;gridOffset=gridScrollTarget=0;
-    appSearch=false;browserBounds={};
+    toolClosing=false;latestSearch.clear();searchSelectionExplicit=false;launcherUi.gridOffset=launcherUi.gridScrollTarget=0;
+    appSearch=false;launcherUi.browserBounds={};
     searchReveal.reset();searchRevealAmount=1.;
-    gridFilter=launcher::Filter::all;gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);gridFolders.clear();
+    launcherUi.gridFilter=launcher::Filter::all;launcherUi.gridOrder=static_cast<launcher::Order>(cfg.launcherOrder);launcherUi.gridFolders.clear();
     KillTimer(bar,searchTimer);
     SetWindowTextW(tool,uiText(type==Tool::settings?L"Luardex 設定":type==Tool::search?
         L"Luardex 検索":L"Luardex アプリ一覧").c_str());
@@ -136,28 +136,28 @@ void App::showTool(Tool type) {
     }
     if(!returning||!GetWindowRect(tool,&toolFinal))toolFinal=toolPlacement(type,work);
     const int w=width(toolFinal),h=height(toolFinal),x=toolFinal.left,y=toolFinal.top;
-    if(launcherFull){
+    if(launcherUi.full){
         SetWindowRgn(tool,nullptr,FALSE);
         toolSurface.hide();
         // A window as large as the screen would send the taskbar of Windows behind everything, as a game does.
         if(!SetPropW(tool,launcherNonRude,reinterpret_cast<HANDLE>(1)))log(L"Launcher could not be marked as not full screen");
-        screenKeep=SIZE_MAX;gridWheel.reset();
+        launcherUi.screenKeep=SIZE_MAX;launcherUi.gridWheel.reset();
         requestBackdrop();
     }else{
         RemovePropW(tool,launcherNonRude);
         releaseBackdrop();
         crop(tool,w,h,type==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius));
     }
-    launcherStarted.reset();launcherAlpha=launcherAlphaFrom=1.;
+    launcherUi.started.reset();launcherUi.alpha=launcherUi.alphaFrom=1.;
     // Windows works out what is visible again for every control added to a window on screen, which took
     // over 100 ms for the launcher. It stays hidden until its controls are in place.
     const bool launcher=fresh&&type!=Tool::settings;
     // Settings that do not fade in are there in one frame. Shown first, they were an empty window until then.
     const bool atOnce=fresh&&type==Tool::settings&&!settingsMotion();
     if(launcher){
-        toolStart=0;launcherAlpha=launcherAlphaFrom=0.;
+        toolStart=0;launcherUi.alpha=launcherUi.alphaFrom=0.;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
-        SetWindowPos(tool,HWND_TOP,x,y+(launcherFull?0:lp(launcherRise)),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+        SetWindowPos(tool,HWND_TOP,x,y+(launcherUi.full?0:lp(launcherRise)),w,h,SWP_NOACTIVATE|SWP_FRAMECHANGED);
     }else if(atOnce){
         toolStart=0;
         SetLayeredWindowAttributes(tool,0,0,LWA_ALPHA);
@@ -190,20 +190,20 @@ void App::showTool(Tool type) {
         if(find)SetFocus(find);
         const auto focused=measure?std::chrono::steady_clock::now():began;
         // Paint while still transparent so that the fade starts from a complete launcher.
-        const bool singlePassGrid=launcherScreen()&&!appSearch&&!visibleGrid.empty()&&!screenVeil&&
-            gridViewport&&IsWindowVisible(gridViewport);
+        const bool singlePassGrid=launcherScreen()&&!appSearch&&!launcherUi.visibleGrid.empty()&&!launcherUi.screenVeil&&
+            launcherUi.gridViewport&&IsWindowVisible(launcherUi.gridViewport);
         if(singlePassGrid){
-            RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+            RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
             InvalidateRect(tool,nullptr,FALSE);
             for(const auto ctrl:toolChildren){
-                if(!ctrl||ctrl==gridViewport||ctrl==gridTooltip||!IsWindowVisible(ctrl))continue;
+                if(!ctrl||ctrl==launcherUi.gridViewport||ctrl==launcherUi.gridTooltip||!IsWindowVisible(ctrl))continue;
                 InvalidateRect(ctrl,nullptr,ctrl==find||ctrl==toolList);
             }
             RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
-            InvalidateRect(gridViewport,nullptr,FALSE);
+            InvalidateRect(launcherUi.gridViewport,nullptr,FALSE);
             paintGridPage();
-            if(GetUpdateRect(gridViewport,nullptr,FALSE))
-                RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+            if(GetUpdateRect(launcherUi.gridViewport,nullptr,FALSE))
+                RedrawWindow(launcherUi.gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
         }else{
             RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
             RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
@@ -217,7 +217,7 @@ void App::showTool(Tool type) {
             size_t loading{};
             {std::lock_guard lock(index.mutex);loading=index.pending.size();}
             log(L"Launcher opened in "+ms(began,painted)+L" ms, icons to load "+std::to_wstring(loading)+
-                (backdropPicture.bitmap?L", backdrop ready":backdropAsked?L", backdrop late":L", no backdrop"));
+                (launcherUi.backdropPicture.bitmap?L", backdrop ready":launcherUi.backdropAsked?L", backdrop late":L", no backdrop"));
             log(L"Launcher stages (ms): window "+ms(began,building)+L", controls "+ms(building,built)+
                 L", focus "+ms(backdropDone,focused)+L", backdrop "+ms(built,backdropDone)+L", paint "+ms(focused,painted));
         }
@@ -304,34 +304,34 @@ bool App::settingsMotion() const {
 }
 
 void App::startLauncherMotion() {
-    launcherAlphaFrom=launcherAlpha;
-    launcherStarted.emplace().start(std::chrono::steady_clock::now());
+    launcherUi.alphaFrom=launcherUi.alpha;
+    launcherUi.started.emplace().start(std::chrono::steady_clock::now());
     scheduleFrame();
     if(!frameArmed){finishLauncherMotion();return;}
     if(launcherScreen()){
         startScreenShow();
         // Painting the picture of the page is not part of the movement: it starts when the picture is there.
-        if(launcherStarted)launcherStarted->start(std::chrono::steady_clock::now());
+        if(launcherUi.started)launcherUi.started->start(std::chrono::steady_clock::now());
     }
 }
 
 void App::animateLauncher() {
-    if(!launcherStarted)return;
-    const double age=launcherStarted->age(std::chrono::steady_clock::now());
+    if(!launcherUi.started)return;
+    const double age=launcherUi.started->age(std::chrono::steady_clock::now());
     // What covers the screen gets more time than a window (graphics/motion.h).
     const double duration=(launcherScreen()?toolClosing?ui::motion::stageOut:ui::motion::show:
         toolClosing?launcher::hideMs:launcher::showMs)*100./cfg.launcherSpeed;
     const double progress=age*motionSpeed/duration;
     if(progress>=1.){finishLauncherMotion();return;}
-    launcherAlpha=std::lerp(launcherAlphaFrom,toolClosing?0.:1.,ui::ease(progress));
+    launcherUi.alpha=std::lerp(launcherUi.alphaFrom,toolClosing?0.:1.,ui::ease(progress));
     presentLauncher();
 }
 
 void App::finishLauncherMotion() {
-    launcherStarted.reset();
+    launcherUi.started.reset();
     if(launcherScreen())stopScreenMotion(!toolClosing);
     if(toolClosing){DestroyWindow(tool);return;}
-    launcherAlpha=1.;
+    launcherUi.alpha=1.;
     presentLauncher();
 }
 
@@ -343,10 +343,10 @@ void App::presentLauncher() {
         return;
     }
     RECT bounds=toolFinal;
-    OffsetRect(&bounds,0,static_cast<int>((1-launcherAlpha)*lp(toolClosing?6:launcherRise)));
+    OffsetRect(&bounds,0,static_cast<int>((1-launcherUi.alpha)*lp(toolClosing?6:launcherRise)));
     toolSurface.present(bounds,launcherOpacity());
     const bool translucent=cfg.glass&&!opaque&&!safe&&!GetSystemMetrics(SM_REMOTESESSION);
-    const auto opacity=static_cast<BYTE>(std::lround(launcherAlpha*(translucent?248.:255.)));
+    const auto opacity=static_cast<BYTE>(std::lround(launcherUi.alpha*(translucent?248.:255.)));
     SetLayeredWindowAttributes(tool,0,opacity,LWA_ALPHA);
     SetWindowPos(tool,nullptr,bounds.left,bounds.top,0,0,SWP_NOZORDER|SWP_NOSIZE|SWP_NOACTIVATE);
 }
@@ -430,15 +430,15 @@ void App::buildTool(bool fullRebuild) {
     const auto searchList=toolType!=Tool::settings&&!toolClosing&&searchVisible()?toolList:nullptr;
     searchPress.reset();
     // The page with the first item on screen is shown again, however many items the new layout puts on a page.
-    if(launcherScreen()&&gridViewport&&!appSearch&&!visibleGrid.empty())screenKeep=gridFirst;
+    if(launcherScreen()&&launcherUi.gridViewport&&!appSearch&&!launcherUi.visibleGrid.empty())launcherUi.screenKeep=launcherUi.gridFirst;
     endScreenPress();
     for(auto ctrl:toolChildren)if(ctrl!=searchList&&IsWindow(ctrl))DestroyWindow(ctrl);
-    gridButtons.clear();gridHeadings.fill(nullptr);gridDots.clear();
+    launcherUi.gridButtons.clear();launcherUi.gridHeadings.fill(nullptr);launcherUi.gridDots.clear();
     // The fonts may be new ones: the font of the names and the pictures of the tiles are made from them again.
-    if(screenLabel.face)DeleteObject(screenLabel.face);
-    screenLabel={};
+    if(launcherUi.screenLabel.face)DeleteObject(launcherUi.screenLabel.face);
+    launcherUi.screenLabel={};
     clearScreenTiles();
-    gridViewport=gridScroll=gridTooltip=nullptr;gridBindingsDirty=true;
+    launcherUi.gridViewport=launcherUi.gridScroll=launcherUi.gridTooltip=nullptr;launcherUi.gridBindingsDirty=true;
     stopGridScroll();
     stopLauncherFades();
     toolChildren.clear();find=nullptr;toolList=searchList;gameEdit=nullptr;ruleEdit=nullptr;cityEdit=nullptr;pluginFilterEdit=nullptr;
@@ -465,7 +465,7 @@ void App::buildTool(bool fullRebuild) {
             requestBackdrop(); // Its size or the colours of the theme may be new.
         }
         else if(appSearch){
-            browserBounds=wanted; // The results take their place from it once they are listed.
+            launcherUi.browserBounds=wanted; // The results take their place from it once they are listed.
             // On the display of the window, so it goes there first when the displays have changed.
             if(MonitorFromWindow(tool,MONITOR_DEFAULTTONEAREST)!=MonitorFromRect(&wanted,MONITOR_DEFAULTTONEAREST)){
                 SetWindowPos(tool,nullptr,wanted.left,wanted.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
@@ -566,7 +566,7 @@ void App::updateLauncherFonts() {
         }
     }
     if(find)SendMessageW(find,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(editFont)),FALSE);
-    for(const auto tile:gridButtons)
+    for(const auto tile:launcherUi.gridButtons)
         SendMessageW(tile,WM_SETFONT,reinterpret_cast<WPARAM>(launcherFont(font)),FALSE);
     for(const auto face:previous)if(face)DeleteObject(face);
 }
@@ -581,12 +581,12 @@ void App::launcherDpiChanged(UINT next,RECT bounds) {
     endToolFade();
     stopGridScroll();
     updateLauncherFonts();
-    gridOffset=MulDiv(gridOffset,next,prior);
-    for(auto& level:gridFolders)level.parentOffset=MulDiv(level.parentOffset,next,prior);
+    launcherUi.gridOffset=MulDiv(launcherUi.gridOffset,next,prior);
+    for(auto& level:launcherUi.gridFolders)level.parentOffset=MulDiv(level.parentOffset,next,prior);
     if(appSearch){
-        const int wide=MulDiv(width(browserBounds),next,prior),tall=MulDiv(height(browserBounds),next,prior);
+        const int wide=MulDiv(width(launcherUi.browserBounds),next,prior),tall=MulDiv(height(launcherUi.browserBounds),next,prior);
         const int center=bounds.left+width(bounds)/2;
-        browserBounds={center-wide/2,bounds.top,center-wide/2+wide,bounds.top+tall};
+        launcherUi.browserBounds={center-wide/2,bounds.top,center-wide/2+wide,bounds.top+tall};
     }
     resizeLauncher(bounds);
     if(searchVisible()&&toolList){
@@ -607,7 +607,7 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
     const auto focused=paint.focused;
     if(toolType!=Tool::settings&&(id==gridBackId||id==gridClearId||id==gridOptionsId||id==gridModeId)){
         // The card of a folder that opens or closes is a picture above the window, with this button on it.
-        if(id==gridBackId&&launcherScreen()&&screenVeil)return true;
+        if(id==gridBackId&&launcherScreen()&&launcherUi.screenVeil)return true;
         // On the search field: the button that clears it, and on the whole screen the order as well.
         const bool inField=id==gridClearId||(launcherScreen()&&id==gridOptionsId);
         if(inField){
@@ -622,7 +622,7 @@ bool App::drawToolChromeButton(const ButtonPaint& paint) {
         const auto glyph=id==gridBackId?Glyph::back:id==gridClearId?Glyph::close:id==gridOptionsId?Glyph::controls:
             cfg.launcherList?Glyph::grid:Glyph::list;
         // The accent says that the list is narrowed or reordered.
-        const bool active=id==gridOptionsId&&(gridFilter!=launcher::Filter::all||gridOrder!=launcher::Order::name);
+        const bool active=id==gridOptionsId&&(launcherUi.gridFilter!=launcher::Filter::all||launcherUi.gridOrder!=launcher::Order::name);
         paint.centered(glyph,lp(id==gridClearId?12:inField?16:17),active?ui::readable(c.accent,c.text,under,3):
             inField&&level<=0?ui::readable(c.quiet,c.text,under):tint);return true;
     }

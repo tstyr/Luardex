@@ -338,7 +338,9 @@ add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Te
 
 add_test(NAME config-profile-isolation COMMAND ConfigScenario
   "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigProfiles/$<CONFIG>" --profiles)
-set_tests_properties(window-geometry config-data config-profile-isolation PROPERTIES TIMEOUT 30)
+# In a process of its own: the folder of the data is asked for once and kept.
+add_test(NAME log-rotation COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/LogRotation/$<CONFIG>" --log)
+set_tests_properties(window-geometry config-data config-profile-isolation log-rotation PROPERTIES TIMEOUT 30)
 
 add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp)
 target_compile_features(TrayAppScenario PRIVATE cxx_std_20)
@@ -426,13 +428,13 @@ set_tests_properties(taskbar-peek PROPERTIES TIMEOUT 30)
 # Plugin host and manager checks, and the sample plugins.
 add_executable(PluginScenario tests/PluginScenario.cpp src/plugins/plugin_manifest.cpp
   src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
-  src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_executable(PluginTestProcess tests/PluginTestProcess.cpp)
 # Per-plugin measurement, stopping and the CPU cap, with the same test plugin.
 add_executable(PluginMetricsScenario tests/PluginMetricsScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginMetricsScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginMetricsScenario PluginTestProcess)
 add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginTestProcess>
@@ -440,8 +442,8 @@ add_test(NAME plugin-metrics COMMAND PluginMetricsScenario $<TARGET_FILE:PluginT
 set_tests_properties(plugin-metrics PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 # The automatic restart of a plugin that stopped, and the protections plugins are started with.
 add_executable(PluginRecoveryScenario tests/PluginRecoveryScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginRecoveryScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginRecoveryScenario PluginTestProcess)
 add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:PluginTestProcess>
@@ -449,8 +451,8 @@ add_test(NAME plugin-recovery COMMAND PluginRecoveryScenario $<TARGET_FILE:Plugi
 set_tests_properties(plugin-recovery PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE)
 # Enabled plugins that wait without a process until something needs them.
 add_executable(PluginOnDemandScenario tests/PluginOnDemandScenario.cpp src/plugins/plugin_manifest.cpp
-  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp
-  src/plugins/plugin_manager.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_link_libraries(PluginOnDemandScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginOnDemandScenario PluginTestProcess)
 add_test(NAME plugin-on-demand COMMAND PluginOnDemandScenario $<TARGET_FILE:PluginTestProcess>
@@ -544,7 +546,8 @@ luardex_add_plugin(LuardexSearchPlugin DIRECTORY sdk/templates/cpp-search SCRIPT
 add_executable(PluginAuthoringScenario tests/PluginAuthoringScenario.cpp src/tools/plugin_run.cpp
   src/tools/plugin_script.cpp src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp
+  src/update/package_path.cpp)
 target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginAuthoringScenario LuardexTopbarPluginManifest LuardexWidgetPluginManifest
   LuardexPanelPluginManifest LuardexSearchPluginManifest PluginTestProcess)
@@ -711,7 +714,7 @@ set_tests_properties(desk-sample-github-http PROPERTIES TIMEOUT 60)
 # Where a plugin keeps its files: what the application and LuardexPluginTool give it, and what the samples carry over.
 add_executable(PluginDataScenario tests/PluginDataScenario.cpp src/plugins/plugin_manifest.cpp
   src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp src/plugins/plugin_view.cpp src/plugins/plugin_manager.cpp
-  src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_manager_requests.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
 target_compile_features(PluginDataScenario PRIVATE cxx_std_20)
 target_compile_definitions(PluginDataScenario PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 target_compile_options(PluginDataScenario PRIVATE /W4 /permissive- /utf-8 /EHsc)

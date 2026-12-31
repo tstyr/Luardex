@@ -197,6 +197,7 @@ std::vector<TopologyProfile> readTopologies(const JsonObject& json, bool& whole)
             widget.visible = flag(from, L"visible", true);
             widget.automatic = flag(from, L"automatic", false);
             widget.corner = numberOr(from, L"corner", 0, 0, 3);
+            readStack(from, widget);
             kept.widgets.push_back(std::move(widget));
         }
         result.push_back(std::move(kept));
@@ -216,6 +217,7 @@ JsonArray topologies(const std::vector<TopologyProfile>& input) {
             to.SetNamedValue(L"visible", JsonValue::CreateBooleanValue(widget.visible));
             to.SetNamedValue(L"automatic", JsonValue::CreateBooleanValue(widget.automatic));
             number(L"corner", widget.corner);
+            writeStack(to, widget);
             widgets.Append(to);
         }
         JsonObject entry;

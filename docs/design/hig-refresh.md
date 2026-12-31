@@ -137,4 +137,4 @@ Windows のアニメーション無効とアプリの「動きを減らす」で
 
 ## 検証
 
-検証の結果と残件は [ランチャー検証](../launcher-validation.md) と [要求・検証台帳](../requirements.md) に記録します。
+検証の結果と残件は [ランチャー検証](../testing/launcher-validation.md) と [要求・検証台帳](../requirements.md) に記録します。

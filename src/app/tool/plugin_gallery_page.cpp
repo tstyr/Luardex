@@ -30,7 +30,7 @@ void App::clearPackageLines() {
 // Written into the lines that are there, so that nothing moves.
 void App::showGalleryNotice() {
     if(!storeBody.window)return;
-    const auto notice=pluginGalleryNoticeWhileComposing(gallery.list,gallery.fetch.loading());
+    const auto notice=pluginGalleryNoticeWhileComposing(pluginPage.gallery.list,pluginPage.gallery.fetch.loading());
     const auto show=[&](int id,const std::wstring& value){
         const auto text=GetDlgItem(storeBody.window,setting+id);
         if(!text||windowText(text)==value)return;
@@ -43,12 +43,12 @@ void App::showGalleryNotice() {
 
 void App::requestGalleryList(PluginGalleryFetch::List wanted) {
     if(exiting||!(wanted==PluginGalleryFetch::List::server?galleryOffered():galleryAvailable()))return;
-    gallery.fetch.want(wanted);
+    pluginPage.gallery.fetch.want(wanted);
     startGalleryList();
 }
 void App::startGalleryList() {
     if(exiting)return;
-    const auto job=gallery.fetch.start();
+    const auto job=pluginPage.gallery.fetch.start();
     if(job==PluginGalleryFetch::List::none)return;
     const bool server=job==PluginGalleryFetch::List::server;
     const auto broken=[this,server]{
@@ -56,10 +56,10 @@ void App::startGalleryList() {
         RegistryLoad load;
         load.error=L"一覧を読めませんでした。";
         load.failure=RegistryFailure::storage;
-        gallery.list=std::move(load);
-        gallery.asked|=server;
-        gallery.sized=true;
-        pluginPageStale=storeStale=true; // The page can be in the middle of being built: the tick places it.
+        pluginPage.gallery.list=std::move(load);
+        pluginPage.gallery.asked|=server;
+        pluginPage.gallery.sized=true;
+        pluginPage.stale=storeStale=true; // The page can be in the middle of being built: the tick places it.
     };
     const auto work=[this,server,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
         ->PluginPackageWork::Answer{
@@ -69,19 +69,19 @@ void App::startGalleryList() {
         if(stop.stop_requested())return {};
         return [this,server,load=std::move(load),sizes=std::move(sizes)]() mutable {
             // The kept copy does not take the place of what the server was asked for.
-            if(server||!gallery.asked)gallery.list=std::move(load);
-            gallery.asked|=server;
-            gallery.sizes=std::move(sizes);
-            gallery.sized=true;
+            if(server||!pluginPage.gallery.asked)pluginPage.gallery.list=std::move(load);
+            pluginPage.gallery.asked|=server;
+            pluginPage.gallery.sizes=std::move(sizes);
+            pluginPage.gallery.sized=true;
             // Without a list only the sizes are new. They are placed as they are: a rebuild here would cut off the
             // fade of the page that has just been opened. The store shows no sizes.
-            if(!server&&!(gallery.list&&gallery.list->index)){
+            if(!server&&!(pluginPage.gallery.list&&pluginPage.gallery.list->index)){
                 showPluginSizes();
                 storeStale=true;
                 refreshStoreWindow();
                 return;
             }
-            pluginPageStale=storeStale=true;
+            pluginPage.stale=storeStale=true;
             refreshPluginPage();
             refreshStoreWindow();
         };
@@ -92,7 +92,7 @@ void App::startGalleryList() {
         refreshStoreWindow();
     };
     if(galleryWork.start(bar,pluginGalleryReady,work,failed))return;
-    gallery.fetch.listDone();
+    pluginPage.gallery.fetch.listDone();
     broken();
 }
 // From the message of the work, which the regular tick sends again if it was lost or came too early.
@@ -101,16 +101,16 @@ void App::galleryWorkAnswered() {
     if((settingsOpen()&&!IsWindowEnabled(tool))||(storeOpen()&&!IsWindowEnabled(storeWindow)))return; // Not under a question.
     // The release that waits for the list makes the page again around the box, which must not move under words being
     // composed. The list itself does not: until they are committed only its line changes (showGalleryNotice).
-    if(gallery.checkWaiting&&storeOpen()&&storeSearchEdit&&composingLauncherText(storeSearchEdit))return;
+    if(pluginPage.gallery.checkWaiting&&storeOpen()&&storeSearchEdit&&composingLauncherText(storeSearchEdit))return;
     const auto answer=galleryWork.take();
-    if(gallery.fetch.listDone()&&answer)answer();
+    if(pluginPage.gallery.fetch.listDone()&&answer)answer();
     startGalleryList();
-    if(gallery.checkWaiting&&!gallery.fetch.reading())checkGitHubRelease();
+    if(pluginPage.gallery.checkWaiting&&!pluginPage.gallery.fetch.reading())checkGitHubRelease();
 }
 // Neither the store nor the page of the installed plugins is left: the transfers are told to stop, and nobody waits
 // for them.
 void App::leaveGallery() {
-    const auto stop=gallery.leave();
+    const auto stop=pluginPage.gallery.leave();
     if(stop.list)galleryWork.stop();
     if(stop.get)stopPluginFetch();
 }
@@ -121,14 +121,14 @@ void App::leaveStore() {
         leaveGallery();
         return;
     }
-    const auto stop=gallery.leaveStore(fetchFromStore);
+    const auto stop=pluginPage.gallery.leaveStore(fetchFromStore);
     if(stop.list)galleryWork.stop();
     if(stop.get)stopPluginFetch();
     if(exiting)return;
     // The installed plugins go on with the kept list and the sizes, also where only the store had asked.
-    if((!gallery.list||!gallery.sized)&&!gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
+    if((!pluginPage.gallery.list||!pluginPage.gallery.sized)&&!pluginPage.gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
     if(stop.list||stop.get){
-        pluginPageStale=true;
+        pluginPage.stale=true;
         refreshPluginPage();
     }
 }
@@ -137,7 +137,7 @@ void App::leavePluginSettings() {
         leaveGallery();
         return;
     }
-    if(fetchFromStore||!gallery.fetch.dropGet())return; // What the store is waiting for goes on.
+    if(fetchFromStore||!pluginPage.gallery.fetch.dropGet())return; // What the store is waiting for goes on.
     stopPluginFetch();
     storeStale=true;
     refreshStoreWindow();
@@ -159,15 +159,15 @@ PluginInstalledMap App::installedPlugins() const {
     return installedPlugins(folder.empty()?std::vector<PluginManifestResult>{}:discoverPlugins(folder));
 }
 std::wstring App::pluginSizeLine(const std::wstring& id) const {
-    const auto found=gallery.sizes.find(id);
-    if(found==gallery.sizes.end())return L"容量 確認中";
+    const auto found=pluginPage.gallery.sizes.find(id);
+    if(found==pluginPage.gallery.sizes.end())return L"容量 確認中";
     return L"容量 "+pluginSizeLabel(found->second.bytes)+(found->second.more?L" 以上":L"");
 }
 void App::showPluginSizes() {
     if(!pluginSettingsOpen()||!settingsBody.window)return;
-    for(size_t row=0;row<pluginRows.size();++row)
+    for(size_t row=0;row<pluginPage.rows.size();++row)
         if(const auto text=GetDlgItem(settingsBody.window,setting+pluginSizeText+static_cast<int>(row))){
-            SetWindowTextW(text,pluginSizeLine(pluginRows[row]).c_str());
+            SetWindowTextW(text,pluginSizeLine(pluginPage.rows[row]).c_str());
             InvalidateRect(text,nullptr,FALSE);
         }
 }
@@ -181,10 +181,10 @@ void App::keepPluginFocus(int fallback) {
 }
 // The version to get for this id, from the list that is shown now. Empty when there is none.
 std::wstring App::listedVersion(const std::wstring& id) const {
-    if(!gallery.list||!gallery.list->index)return {};
+    if(!pluginPage.gallery.list||!pluginPage.gallery.list->index)return {};
     const auto installed=installedPlugins();
     const auto have=installed.find(id);
-    for(const auto& plugin:gallery.list->index->plugins){
+    for(const auto& plugin:pluginPage.gallery.list->index->plugins){
         if(plugin.id!=id)continue;
         const auto row=pluginStoreRow(pluginGalleryRow(plugin,have==installed.end()?nullptr:&have->second));
         return row.gets()?row.version->version:std::wstring{};
@@ -217,17 +217,17 @@ bool App::handlePluginGallery(int id) {
         return true;
     }
     if(id==galleryQueryApply){
-        if(const auto box=pluginSearchBox())gallery.query=windowText(box);
-        gallery.page=0;
+        if(const auto box=pluginSearchBox())pluginPage.gallery.query=windowText(box);
+        pluginPage.gallery.page=0;
         rebuildStore();
         return true;
     }
     if(const auto categories=pluginStoreCategories();id>=galleryPill&&id<=galleryPill+static_cast<int>(categories.size())){
         // Words that were typed are applied with it: the box keeps showing them.
-        if(const auto box=pluginSearchBox())gallery.query=windowText(box);
-        gallery.category=id==galleryPill?std::wstring{}:std::wstring(categories[static_cast<size_t>(id-galleryPill)-1]);
-        gallery.page=0;
-        gallery.detail.clear();
+        if(const auto box=pluginSearchBox())pluginPage.gallery.query=windowText(box);
+        pluginPage.gallery.category=id==galleryPill?std::wstring{}:std::wstring(categories[static_cast<size_t>(id-galleryPill)-1]);
+        pluginPage.gallery.page=0;
+        pluginPage.gallery.detail.clear();
         rebuildStore();
         return true;
     }
@@ -244,19 +244,19 @@ bool App::handlePluginGallery(int id) {
     if(id==galleryHomepage||id==gallerySource||id==githubReleasePage){
         std::wstring address;
         if(id==githubReleasePage){
-            if(gallery.release&&gallery.release->release)
-                address=githubRepositoryUrl(gallery.release->release->name())+L"/releases";
-        }else if(gallery.list&&gallery.list->index)
-            for(const auto& plugin:gallery.list->index->plugins)if(plugin.id==gallery.detail)
+            if(pluginPage.gallery.release&&pluginPage.gallery.release->release)
+                address=githubRepositoryUrl(pluginPage.gallery.release->release->name())+L"/releases";
+        }else if(pluginPage.gallery.list&&pluginPage.gallery.list->index)
+            for(const auto& plugin:pluginPage.gallery.list->index->plugins)if(plugin.id==pluginPage.gallery.detail)
                 address=id==galleryHomepage?plugin.homepage:githubRepositoryUrl(plugin.repository);
         // Both were read with the rules for a plain https address; asked again where it is handed to Windows.
         if(storeHomepageUrl(address))launchTarget(address);
         return true;
     }
     if(id==galleryClear){
-        gallery.query.clear();
-        gallery.category.clear();
-        gallery.page=0;
+        pluginPage.gallery.query.clear();
+        pluginPage.gallery.category.clear();
+        pluginPage.gallery.page=0;
         // The box is kept through the rebuild, so it is emptied here.
         if(const auto box=pluginSearchBox())SetWindowTextW(box,L"");
         rebuildStore();
@@ -264,9 +264,9 @@ bool App::handlePluginGallery(int id) {
         return true;
     }
     if(id==galleryPrevious||id==galleryNext){
-        if(id==galleryNext)++gallery.page;
-        else if(gallery.page)--gallery.page;
-        gallery.detail.clear();
+        if(id==galleryNext)++pluginPage.gallery.page;
+        else if(pluginPage.gallery.page)--pluginPage.gallery.page;
+        pluginPage.gallery.detail.clear();
         storeBody.scroll=0;
         rebuildStore();
         // At the first or last page the button that was pressed is gone.
@@ -277,18 +277,18 @@ bool App::handlePluginGallery(int id) {
         const int at=id-first;
         return at>=0&&at<static_cast<int>(ids.size())?ids[static_cast<size_t>(at)]:std::wstring{};
     };
-    if(const auto target=row(galleryOpen,gallery.rows);!target.empty()){
-        gallery.detail=gallery.detail==target?std::wstring{}:target;
+    if(const auto target=row(galleryOpen,pluginPage.gallery.rows);!target.empty()){
+        pluginPage.gallery.detail=pluginPage.gallery.detail==target?std::wstring{}:target;
         rebuildStore();
         return true;
     }
-    if(const auto target=row(galleryGet,gallery.rows);!target.empty()){
+    if(const auto target=row(galleryGet,pluginPage.gallery.rows);!target.empty()){
         if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version,true);
         else rebuildStore(); // It changed since the page was built.
         keepStoreFocus(galleryOpen+(id-galleryGet));
         return true;
     }
-    const auto target=row(pluginUpdate,pluginRows);
+    const auto target=row(pluginUpdate,pluginPage.rows);
     if(target.empty())return false;
     if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version,false);
     else buildTool();

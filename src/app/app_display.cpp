@@ -8,7 +8,7 @@ ui::Material App::materialFor(bool soft,bool media,float density) const {
     const auto c=palette();
     const bool light=lightTheme();
     auto tint=cfg.wallAccent&&wallpaperTint!=CLR_INVALID?wallpaperTint:ui::mix(c.base,c.accent,.25);
-    if(media&&albumTint!=CLR_INVALID)tint=albumTint;
+    if(media&&mediaUi.albumTint!=CLR_INVALID)tint=mediaUi.albumTint;
     const auto base=ui::mix(c.base,tint,media?.12:cfg.wallAccent?.045:.015);
     return {ui::mix(c.raised,tint,media?.21:.055),base,
             light?RGB(255,255,255):RGB(222,227,238),tint,light,soft||!cfg.glass,opaque,surfaceOpacity(),density,!systemLight};
@@ -48,7 +48,7 @@ void App::syncSurface(HWND target) {
 }
 
 void App::material() {
-    gridPictures.clear(); // Drawn in the colours until now.
+    launcherUi.gridPictures.clear(); // Drawn in the colours until now.
     DWORD transparency=1,size=sizeof(transparency);
     HIGHCONTRASTW high{sizeof(high)};
     SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(high),&high,0);
@@ -61,12 +61,12 @@ void App::material() {
     systemLight=appTheme!=0;
     contrast=(high.dwFlags&HCF_HIGHCONTRASTON)!=0;opaque=!transparency||contrast;
     // The colour of the album art for the theme and the contrast as they are now, at once: all is drawn again below.
-    const auto ambientBefore=ambientAccent;
+    const auto ambientBefore=mediaUi.ambientAccent;
     aimAmbientAccent(false);
     if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
     // The widgets of the desktop keep the accent they were made with, so one that ended here is taken from them.
-    if(initialized&&ambientBefore!=ambientAccent)updateWidgets();
-    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
+    if(initialized&&ambientBefore!=mediaUi.ambientAccent)updateWidgets();
+    for(const auto& widget:widgetUi.deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     paintKey=lightTheme()?RGB(242,244,247):RGB(36,39,45);
     auto set=[&](HWND surface,BYTE alpha=255) {
         if(!surface)return false;
@@ -149,7 +149,7 @@ bool App::followTopology() {
         saveTopologySnapshot(cfg.topologyProfiles,captureTopology(cfg,before));
         if(!settingsSave.unread.newer)settingsSave.changed(bar);
     }
-    if(topologyNow.empty()||widgetToolbar)return false; // Or the widgets are being arranged for these displays now.
+    if(topologyNow.empty()||widgetUi.toolbar)return false; // Or the widgets are being arranged for these displays now.
     const auto current=captureTopology(cfg,topologyNow);
     auto places=current;
     if(!applyTopologySnapshot(cfg.topologyProfiles,topologyNow,places)){
@@ -230,9 +230,9 @@ void App::display() {
     weatherTemperatureFont=make(typeStyle(5));
     mono=CreateFontW(-p(typeStyle(6).size),0,0,0,typeStyle(6).weight,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Cascadia Mono");
-    measuredMediaWidth=0;pluginSpans.fill(0);
+    mediaUi.measuredWidth=0;pluginSpans.fill(0);
     for (auto& item:barItems) if(item.button) SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-    for(const auto& item:trayButtons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+    for(const auto& item:trayUi.buttons)if(item.button)SendMessageW(item.button,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     hoverTray(nullptr);
     hoverDock(-1); // Retire thumbnails and hit areas measured with the previous scale.
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
@@ -261,7 +261,7 @@ void App::display() {
     fitSettings();
     fitStore();
     fitLauncher(); // Likewise. The work area may follow later, so the next tick looks once more.
-    launcherMoved=tool&&toolType==Tool::apps;
+    launcherUi.moved=tool&&toolType==Tool::apps;
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
     const int left=GetSystemMetrics(SM_XVIRTUALSCREEN),top=GetSystemMetrics(SM_YVIRTUALSCREEN);
     const RECT desktop{left,top,left+GetSystemMetrics(SM_CXVIRTUALSCREEN),top+GetSystemMetrics(SM_CYVIRTUALSCREEN)};
@@ -407,11 +407,11 @@ void App::retryTaskbarRestore() {
             if (dockRegistered) reserveDock();
             layoutDock();
         }
-        if (trayStarted) trayApps.refresh();
+        if (trayUi.started) trayUi.apps.refresh();
     }
     if (!trayRestore.pending&&peekAfterRestore) {
         peekAfterRestore=false;
-        trayPeek.start(ticks()); SetTimer(bar,trayPeekTimer,400,nullptr);
+        trayUi.peek.start(ticks()); SetTimer(bar,trayPeekTimer,400,nullptr);
     }
     if (trayRestore.pending&&!trayRestore.remaining) {
         peekAfterRestore=false;
@@ -453,7 +453,7 @@ void App::taskbar(bool hide,bool explicitlyRequested) {
     if (hide&&(safe||noTaskbar)&&(trayRestore.pending||sessionEnding)) return;
     peekAfterRestore=false;
     // Any other show or hide, recovery included, takes over from a temporary show.
-    trayPeek.cancel(); KillTimer(bar,trayPeekTimer);
+    trayUi.peek.cancel(); KillTimer(bar,trayPeekTimer);
     if (!hide) KillTimer(bar,trayHideCheckTimer);
     if (hide&&(trayRestore.pending||sessionEnding)) {
         // Remembered, not dropped: it runs once the restore is confirmed or the session end is cancelled.
@@ -500,14 +500,14 @@ void App::reconnect() {
     const auto current=shellSnapshot();
     const auto change=shellChange(explorer,current);
     // A plugin widget has no window, or no desktop behind it, after Explorer went away.
-    if (std::any_of(deskWidgets.begin(),deskWidgets.end(),[](const auto& widget){
+    if (std::any_of(widgetUi.deskWidgets.begin(),widgetUi.deskWidgets.end(),[](const auto& widget){
             return !widget->window||!IsWindow(GetWindow(widget->window,GW_OWNER));
         })) syncDeskWidgets();
     if (change==ShellChange::none) return;
     explorer=current;
     const bool restarted=change==ShellChange::restarted;
     log(restarted?L"Explorer restarted":L"Taskbar windows changed");
-    if(trayStarted)trayApps.refresh();
+    if(trayUi.started)trayUi.apps.refresh();
     if(restarted){
         restoredSpace.explorerRestarted(ticks());
         recheckRestoredSpace(); // The restore below follows in any case. Until it succeeds, each tick asks again.

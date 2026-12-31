@@ -31,24 +31,24 @@
 
 ## 旧版の実装と検証の記録
 
-[初期仕様](specification.md)、[alpha.2 仕様](alpha2-specification.md)、[alpha.3 仕様](alpha3-specification.md)、[alpha.4 仕様](alpha4-specification.md)、[alpha.5 統合台帳](alpha5-integration.md) の歴史的記録を参照できます。
+[初期仕様](archive/alpha1/specification.md)、[alpha.2 仕様](archive/alpha2/specification.md)、[alpha.3 仕様](archive/alpha3/specification.md)、[alpha.4 仕様](archive/alpha4/specification.md)、[alpha.5 統合台帳](archive/alpha5/integration.md) の歴史的記録を参照できます。
 
 ## 最近の追加
 
-- プラグイン・ウィジェット（Batch 3G: [#241](https://github.com/tstyr/Luardex/issues/241)・[#251](https://github.com/tstyr/Luardex/issues/251)・[#271](https://github.com/tstyr/Luardex/issues/271)・[#445](https://github.com/tstyr/Luardex/issues/445)）: 2026-12-31 に `c302ca2c`（Actions run `52880774058`）を Windows Server 2025（`windows-server`）で確認し、`--safe-mode` 起動 `0` 件、事前承認なし配置の起動ブロック（`active=0`、`visible PluginWidgets=0`、再承認ログ）、`topbar` 1 バイト改ざん拒否（`tamper logs=4`）、`--exit` 後残留 `0` 件、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）、`v0.1.0-alpha.8` 共存生存（`alpha8Alive=True`）を記録した。`601e59f8`（`c302ca2c` 反映済み）の Release 134/134・Debug 134/134・ASan 133/133 CTest（[PR #595](https://github.com/tstyr/Luardex/pull/595) の `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換テストを含む）と `Plugin-External.ps1` 100% PASS も確認済み。台帳は `HW-G08` を `pass`、残り 14 行を `partial` とし、対話 UI の手動承認クリック・実パネル手動ドラッグ・タッチ・Narrator・Windows 11 実機は未確認。 [検証記録](plugin-validation.md#batch-3g241251271445の-windows-server-2025-検証)
+- プラグイン・ウィジェット（Batch 3G: [#241](https://github.com/tstyr/Luardex/issues/241)・[#251](https://github.com/tstyr/Luardex/issues/251)・[#271](https://github.com/tstyr/Luardex/issues/271)・[#445](https://github.com/tstyr/Luardex/issues/445)）: 2026-12-31 に `c302ca2c`（Actions run `52880774058`）を Windows Server 2025（`windows-server`）で確認し、`--safe-mode` 起動 `0` 件、事前承認なし配置の起動ブロック（`active=0`、`visible PluginWidgets=0`、再承認ログ）、`topbar` 1 バイト改ざん拒否（`tamper logs=4`）、`--exit` 後残留 `0` 件、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）、`v0.1.0-alpha.8` 共存生存（`alpha8Alive=True`）を記録した。`601e59f8`（`c302ca2c` 反映済み）の Release 134/134・Debug 134/134・ASan 133/133 CTest（[PR #595](https://github.com/tstyr/Luardex/pull/595) の `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換テストを含む）と `Plugin-External.ps1` 100% PASS も確認済み。台帳は `HW-G08` を `pass`、残り 14 行を `partial` とし、対話 UI の手動承認クリック・実パネル手動ドラッグ・タッチ・Narrator・Windows 11 実機は未確認。 [検証記録](testing/plugin-validation.md#batch-3g241251271445の-windows-server-2025-検証)
 - F02/F08/F11/F14/F15/F17/F20 2026-12-31 に、下のテーマパックとシーンを含む新機能群を Windows Server 2025 の非 RDP ローカルコンソール（`windows-server`）で部分的に確認した。HW-T09、W11、G11〜G13、L04、D11、D12、F10 はすべて `partial` で、条件ごとの確認済みと未確認は [検証記録](testing/windows-server-feature-verification-2026-12-31.md) にある。実画面の確認の大半は `e2aa8687` で行った。その後の [PR 604](https://github.com/tstyr/Luardex/pull/604)（進捗ピル、シールド中の私的ウィジェットの保護、OBS 用 Lua スクリプト）は自動テストだけで、実画面と実際の OBS は未確認。[PR 605](https://github.com/tstyr/Luardex/pull/605) は一覧の公開ジョブが参照する検証ツールの場所を直し、`Test-Registry.ps1` で確認した（公開ジョブは動かしていない）。[PR 606](https://github.com/tstyr/Luardex/pull/606) はストアの一覧が届いたときの停止を直し、同じ環境で約 1.05 秒から約 0.16 秒になった。実際の通知本文の秘匿、実際の外部ツール、画面の抜き差し、Windows 11 の実機は未確認。
 - F17 外観を `.luardex-theme` ファイルで渡せるテーマパックと、再生中のアルバムアートにアクセントを合わせる「アルバムアートの色共鳴」（既定はオン）を追加した。パックに入れるのは外観のキーだけで、壁紙やピン留めなどのパス、地域、プラグイン、表示先は書き出さず、読み込みでも無視する。色は文字で 4.5:1 以上になるよう明度だけを動かし、ハイコントラストでは使わない。色が落ち着くとフレームの要求を止め、プラグインへの `theme.changed` は変化 1 回につき 1 度だけ送る。往復、個人情報が入らないこと、範囲の丸め、壊れたファイルと版違いと制御文字の拒否、適用と元に戻す、色の抽出、コントラスト、320 ms で止まることを portable テスト `theme-pack-ambient` で、設定の保存と読み込みを CTest `config-data` で確認した（Windows Server 2025）。設定画面の見た目と操作、ファイル選択、確認画面、実際の再生での色の変化、明暗・DPI・Hz、アイドル時の CPU、Windows 11 は実機検証待ち。確認画面と一覧は日本語のみ。 [形式](theme-packs.md)
 - F03/F05/F11 シーン（通常・作業・ゲーム・プレゼン・省電力・シンプル）を、手動の固定、Windows のプレゼンテーション モード、前面アプリの規則、省電力またはバッテリー駆動の順で選ぶようにし、コントロールセンターに切り替えの行を足した。ほかのアプリの画面共有は検出しない。接続中のディスプレイの組み合わせごとに、トップバーと Dock の表示先、Dock の常時表示と作業領域、ウィジェットの位置を最大 16 件保存し、同じ組み合わせに戻ると復元する。ほかのアプリのウィンドウは動かさない。CTest scene-topology、config-data、control-center で優先順、識別子、保存と復元、行の配置を確認した。Windows 11、複数のディスプレイ、バッテリー、プレゼンテーション モード、行の見た目は未検証。
 - F19/F20 alpha.8 で、異常に近い状態での動きを直した。設定に型の違う値があるとき（[PR 385](https://github.com/tstyr/Luardex/pull/385)、CTest `config-data`）、終了のときに返事を待つスレッドが残るとき（[PR 388](https://github.com/tstyr/Luardex/pull/388)、`background-threads` と `startup-release`）、プラグインが止まったときの理由の表示（[PR 390](https://github.com/tstyr/Luardex/pull/390)、`plugin-host`）、パッケージの追加・更新中の画面の停止（[PR 379](https://github.com/tstyr/Luardex/pull/379)、`plugin-package`）、保存をやめた通知の履歴の削除（[PR 380](https://github.com/tstyr/Luardex/pull/380)、`config-data`）、混んでいる PC での起動（[PR 381](https://github.com/tstyr/Luardex/pull/381)、`start-priority`）。CI では、同じ CTest を AddressSanitizer 付きでも実行する（[PR 386](https://github.com/tstyr/Luardex/pull/386)）。本体は Windows Server 2025 で、AddressSanitizer 付きのまま 29 の画面を開いて終了し、報告は 0 件だった（[PR 388](https://github.com/tstyr/Luardex/pull/388) の記録）。Windows 11 の実機は未検証。
 - F19/F20 alpha.7 の公開前の監査で見つけた、異常が起きた後の戻り方を直した（[PR 363](https://github.com/tstyr/Luardex/pull/363)）。再起動マネージャーからの終了、復旧ガードの待ち方、止まった動画の開き直し、設定の保存のやり直しを含む。Windows Server 2025 の本体で、再起動マネージャー、強制終了、復旧ガードによるタスクバーの復旧を確かめた。実際の GPU ドライバーの更新と Windows 11 の実機は未検証。
-- F04/F15/F20 ほかのアプリのウィンドウ名が変わるたびに全ウィンドウを調べ直していたのを、一覧に関わる変化だけにした（[PR 368](https://github.com/tstyr/Luardex/pull/368)）。どの変化を拾うかを CTest `window-events` で確認した。効果は [alpha.7 の性能](alpha7-performance.md#ほかのアプリが題名を書き換え続けるとき) にある。Windows 11 の実機は未検証。
+- F04/F15/F20 ほかのアプリのウィンドウ名が変わるたびに全ウィンドウを調べ直していたのを、一覧に関わる変化だけにした（[PR 368](https://github.com/tstyr/Luardex/pull/368)）。どの変化を拾うかを CTest `window-events` で確認した。効果は [alpha.7 の性能](archive/alpha7/performance.md#ほかのアプリが題名を書き換え続けるとき) にある。Windows 11 の実機は未検証。
 - F10/F20 動画の壁紙に使う GPU の準備を別のスレッドへ移し、起動してから操作に応じるまでを短くした。実際の動画の再生と、準備の途中での終了を Windows Server 2025 で確かめた。Windows 11 の実機は未検証。
-- F14/F20 アプリ一覧、検索、設定を続けて切り替えたときに作りかけの窓が見えていたのと、動きを止めているときのページ送りでアイコンが少しずつ現れていたのを直した。修正前と修正後を、本物の画面を動かす確認用プログラムと録画で比べた。Windows Server 2025（リモート接続、32 Hz）だけでの確認で、窓の切り替えを自動で確かめる CTest はない。Windows 11 の実機と 60 Hz 以上は未検証。 [検証記録](launcher-validation.md#窓の切り替えとページ送りの確認)
-- F14/F18/F20 ランチャーの検索欄と並べ替えを背景になじませ、下からせり上がる動きを付け、設定の見た目を作り直した（[Issue #346](https://github.com/tstyr/Luardex/issues/346)）。リモート接続でも動かす設定（既定はオフ）と、アプリの色で描くメニューも足した。段ごとの動きの時間と終わり方を CTest `motion`、背景から取る色の明暗比を `launcher-pages`、設定の配置と右端の一致を `settings-layout`、新しい設定の読み書きを `config-data` で確認した。合成した内容で、ランチャーの画像 28 枚と設定の全ページを明暗で見比べ、動きは録画の全コマで確かめた。いずれも Windows Server 2025（リモート接続、32 Hz）での確認で、Windows 11 の実機、60 Hz 以上、画面読み上げソフトの実際の読み上げ、本物のハイコントラストの配色は未検証。 [設計](design/hig-refresh.md) · [検証記録](launcher-validation.md#検索欄とせり上がる動きの確認)
-- F14/F20 ランチャーに全画面の表示を足し、既定にした（[Issue #340](https://github.com/tstyr/Luardex/issues/340)）。ページの割り付け、キーの行き先、ドラッグとホイールの数え方、白一色と黒一色の壁紙での文字と点の明暗比を CTest `launcher-pages` で、アイコンの縮小と持つ量、複数スレッドでの読み込みを `icon-image` で確認した。合成した内容で、9 通りの大きさと倍率、フォルダー、検索、単色の背景を明暗の画像で見比べた。本体は Windows Server 2025（リモート接続、120%、150%、195% 相当の大きさ、32 Hz）で、開閉、設定と検索への切り替え、トップバー・Dock・タスクバーとの重なり、メモリを確認した。Windows 11 の実機、60 Hz 以上、実際のタッチパッドとタッチ、IME の変換、画面読み上げ、ハイコントラスト、複数画面は未検証。 [検証記録](launcher-validation.md#全画面のページ表示の確認)
+- F14/F20 アプリ一覧、検索、設定を続けて切り替えたときに作りかけの窓が見えていたのと、動きを止めているときのページ送りでアイコンが少しずつ現れていたのを直した。修正前と修正後を、本物の画面を動かす確認用プログラムと録画で比べた。Windows Server 2025（リモート接続、32 Hz）だけでの確認で、窓の切り替えを自動で確かめる CTest はない。Windows 11 の実機と 60 Hz 以上は未検証。 [検証記録](testing/launcher-validation.md#窓の切り替えとページ送りの確認)
+- F14/F18/F20 ランチャーの検索欄と並べ替えを背景になじませ、下からせり上がる動きを付け、設定の見た目を作り直した（[Issue #346](https://github.com/tstyr/Luardex/issues/346)）。リモート接続でも動かす設定（既定はオフ）と、アプリの色で描くメニューも足した。段ごとの動きの時間と終わり方を CTest `motion`、背景から取る色の明暗比を `launcher-pages`、設定の配置と右端の一致を `settings-layout`、新しい設定の読み書きを `config-data` で確認した。合成した内容で、ランチャーの画像 28 枚と設定の全ページを明暗で見比べ、動きは録画の全コマで確かめた。いずれも Windows Server 2025（リモート接続、32 Hz）での確認で、Windows 11 の実機、60 Hz 以上、画面読み上げソフトの実際の読み上げ、本物のハイコントラストの配色は未検証。 [設計](design/hig-refresh.md) · [検証記録](testing/launcher-validation.md#検索欄とせり上がる動きの確認)
+- F14/F20 ランチャーに全画面の表示を足し、既定にした（[Issue #340](https://github.com/tstyr/Luardex/issues/340)）。ページの割り付け、キーの行き先、ドラッグとホイールの数え方、白一色と黒一色の壁紙での文字と点の明暗比を CTest `launcher-pages` で、アイコンの縮小と持つ量、複数スレッドでの読み込みを `icon-image` で確認した。合成した内容で、9 通りの大きさと倍率、フォルダー、検索、単色の背景を明暗の画像で見比べた。本体は Windows Server 2025（リモート接続、120%、150%、195% 相当の大きさ、32 Hz）で、開閉、設定と検索への切り替え、トップバー・Dock・タスクバーとの重なり、メモリを確認した。Windows 11 の実機、60 Hz 以上、実際のタッチパッドとタッチ、IME の変換、画面読み上げ、ハイコントラスト、複数画面は未検証。 [検証記録](testing/launcher-validation.md#全画面のページ表示の確認)
 - F18/F20 設定ウィンドウの配置と動きを作り直した（[Issue #341](https://github.com/tstyr/Luardex/issues/341)）。サイドバーの並びが全ページを 1 回ずつ含むこと、アイコンのタイルの明暗比、窓の大きさ、100〜200% での行の高さ、重なり、右端の一致を CTest `settings-layout` で確認した。全 17 ページを合成したデータで明暗に撮影し、最小の大きさ、1366×728 の 200%、検索、キーボードのフォーカス、ハイコントラストも主な画面を見た。部品の ID、名前、役割は変更前と一致した。いずれも Windows Server 2025 での確認で、Windows 11 の実機、画面読み上げ、実際に動いているプラグインの行は未検証。1366×728 の 175% 以上では、トップバーの項目の並べ替えの一覧に、ダークでも白い Windows 標準のスクロールバーが出る。 [設計](design/hig-refresh.md#設定)
 - F17/F20 画面の統一（[Issue #307](https://github.com/tstyr/Luardex/issues/307)）の最初の段階として、余白、角丸、文字、動きの時間の共通の値と、画像を DirectComposition で動かす部品 `MotionStage` を追加した。値は 4 DIP 刻みで、補助文字の明暗比は 4.5:1 以上。部品の重なり順、取り除き、後始末、ばねの動きを CTest `motion` で確認した（Windows Server 2025）。続けて、トップバーのパネル（メディア、監視、カレンダー、天気、通知、壁紙、音量、出力、常駐アプリ）の左右の端、見出し、戻るボタン、下端のリンク、角丸をそろえた。Windows Server 2025 で、合成した内容のパネルを明暗の 100・150・200% で見比べた（常駐アプリと通知のバナーは 150% だけ）。Windows 11 の実機、ハイコントラスト、画面読み上げは未検証。`MotionStage` を使う画面はまだなく、全画面での滑らかさ、フレーム間隔、混在 DPI、画面読み上げを含む Windows 11 実機は未検証。 [設計](design/hig-refresh.md)
-- プラグインのランチャー検索の候補（[Issue #222](https://github.com/tstyr/Luardex/issues/222)）。宣言と権限の組、再承認、件数と文字数の上限、時間超過、古い返事、選択の照合、停止の分離を CTest `plugin-host` で、四則演算などの雛形を `plugin-search-sample` で、一覧への表示、並び順、キーとマウスでの選択を Windows Server 2025 の開発プロファイルで確認した。実際の IME、画面読み上げ、Windows 11 実機は未確認。 [仕様](plugin-protocol.md#ランチャー検索) · [検証](plugin-validation.md)
+- プラグインのランチャー検索の候補（[Issue #222](https://github.com/tstyr/Luardex/issues/222)）。宣言と権限の組、再承認、件数と文字数の上限、時間超過、古い返事、選択の照合、停止の分離を CTest `plugin-host` で、四則演算などの雛形を `plugin-search-sample` で、一覧への表示、並び順、キーとマウスでの選択を Windows Server 2025 の開発プロファイルで確認した。実際の IME、画面読み上げ、Windows 11 実機は未確認。 [仕様](plugin-protocol.md#ランチャー検索) · [検証](testing/plugin-validation.md)
 
 - F16 Windows のアプリモードがダークのときにライトテーマを使うと、素材が暗い背後と混ざって灰色になり、文字が読みにくくなる問題を直した。この組み合わせだけ、トップバー、Dock、ツールチップなどの小さい面の濃さを上げる。計算は CTest `surface-plates` で確認した。トップバーの描画コードで黒い背後に合成した画像では、素材の不透明度 85%・ガラスで面の明るさが 183〜192 から 219〜231 に、副次文字のコントラストが 2.6〜2.8:1 から 3.8〜4.1:1 に上がった。Windows 11（ビルド 26300、125% DPI、200 Hz、アプリモードはダーク）の実画面では、ソフト半透明・不透明度 85% のトップバーの面が 197〜208 から 223〜235 に上がり、文字の白い縁が目立たなくなったこと、Dock も白く表示されることを確認した。ガラスでの実画面の計測、ツールチップ、Windows の明暗を実行中に切り替えたときの追従、他の DPI と Hz は実機検証待ち。ダークテーマを明るい背後に重ねる場合と、Windows がライトで壁紙だけが暗い場合は変えていない。
 
@@ -63,7 +63,7 @@
 
 - F14 ランチャーの再設計（段階ごと）。第1段階の後、ヘッダーと検索欄を作り直し、一覧を区分（お気に入り、よく使う、最近使った、すべて）に分けて、開いた記録を保存するようにした。第3段階で、ホバー、押下、フォーカス、一覧の切り替え、スクロールバーの動きを足した（右クリックのメニューの独自の動きと、折りたたみの高さの動きは未実装）。第4段階で、入力欄の検索にアプリ、設定、ファイル、プラグインの結果を種類付きで並べ、ファイルの右クリックを足した（Windows 11 の本体での Windows Search の結果は未検証、設定とプラグインの行のメニューは未実装）。表示は後の Hybrid Launcher で、同じウィンドウが小さな検索ウィンドウに変わる形にした。 [再設計](design/launcher-redesign.md)。第1段階: 実アプリを使う検索、連続スクロール、表示領域を基準にした項目の再利用、グリッドとリスト、履歴、お気に入り、専用設定を実装。 [設計](design/launcher-lunar-glass.md) · [Issue #142](https://github.com/tstyr/Luardex/issues/142)
 - F14 の残件は、仮想フォルダーとドラッグ整理、全DPI・複数画面・高Hzの実機検証。壁紙をぼかした背景と、検索・フォルダーの遷移は全画面の表示で実装した（「ウィンドウ」の表示では未実装）。
-- F14 追加の段階: 開いたままの倍率変更への追従（刷新 5/6）、格子の間隔・並び順・表示位置の設定と性能の前後比較（刷新 6/6）を実装。背景の透過の設定とカテゴリー順の並び替えは未実装。Windows 11、実際の DPI 変更、外観の目視承認は未検証。 [検証記録](launcher-validation.md)
+- F14 追加の段階: 開いたままの倍率変更への追従（刷新 5/6）、格子の間隔・並び順・表示位置の設定と性能の前後比較（刷新 6/6）を実装。背景の透過の設定とカテゴリー順の並び替えは未実装。Windows 11、実際の DPI 変更、外観の目視承認は未検証。 [検証記録](testing/launcher-validation.md)
 
 - F07/F08 通知の読み取りを UI スレッドから分離し、通常時は約1.5秒間隔で取得を試みる（[Issue #156](https://github.com/tstyr/Luardex/issues/156)）。読み取り中の重複したポーリングを省き、解析済みの通知を再利用し、履歴は画面への通知後に保存する。間隔と統計は CTest `notice-timing` で確認する。Windows 11 Build 26300 では通知一覧の取得自体に約5〜6秒かかり、通常1〜2秒の目標は未達。最新の ID の直後を ID 指定で読む経路を追加した（取得位置の計算は `notice-timing` で確認）。実通知の表示時間と CPU は実機検証待ち。実通知と CPU の計測条件は [PR #157](https://github.com/tstyr/Luardex/pull/157) に記録する。
 - 通知領域の常駐アプリ表示と設定を追加。 [操作・取得範囲・検証](tray-apps.md) · [Issue #67](https://github.com/tstyr/DesktopExtension/issues/67)
@@ -99,7 +99,7 @@
 | F19 | 保留中の非表示要求の後に表示要求を送る方式に修正。配布版で起動時の非表示、単独復旧、再起動、メイン強制終了後のガード復旧を確認。 | Explorer 再起動を伴う異常経路。 |
 | F20 | 150% DPI・120 Hz の対話環境で実測。100%・125%・200%相当の形状を純粋計算で検証。 | 追加 DPI の実画面、複数モニター、長時間試験。 |
 
-[alpha.4 実機検証](alpha4-validation.md) · [alpha.4 性能比較](alpha4-performance.md) · [コントロールセンター刷新の検証](control-center-validation.md)
+[alpha.4 実機検証](archive/alpha4/validation.md) · [alpha.4 性能比較](archive/alpha4/performance.md) · [コントロールセンター刷新の検証](testing/control-center-validation.md)
 
 ## alpha.3 の差分と実機検証
 
@@ -155,7 +155,7 @@
 
 アプリ一覧の入力から、同じウィンドウでアプリ・フォルダー・設定・ファイル・許可済みプラグインの検索へ切り替える。フォルダーの範囲、一覧の並び順と絞り込み、検索前のスクロール位置を維持する。最近使ったアプリは既存の記録から横長の行で表示する。ファイルの履歴は追加しない。
 
-載せ替える前の版は、Windows 11 のライトとダーク、150% DPI、120 Hz で、実行中の Release の画面と入力の経路を確認した。今の main に載せ替えた版は Windows Server 2025 だけで確認し、Windows 11 は実機検証待ち。実機の確認範囲、ファイル索引・IME・複数画面などの残件、待機負荷を [ランチャー検証](launcher-validation.md#hybrid-launcher) に記録する。
+載せ替える前の版は、Windows 11 のライトとダーク、150% DPI、120 Hz で、実行中の Release の画面と入力の経路を確認した。今の main に載せ替えた版は Windows Server 2025 だけで確認し、Windows 11 は実機検証待ち。実機の確認範囲、ファイル索引・IME・複数画面などの残件、待機負荷を [ランチャー検証](testing/launcher-validation.md#hybrid-launcher) に記録する。
 
 ## 仕様外の追加
 
@@ -164,7 +164,7 @@
 | UI Automation（#315） | トグル・選択・スライダー・スクロールの状態と操作、描画だけの文字を UIA と MSAA で返す。[手順と制限](ui-automation.md) | CTest `accessibility`。Windows 11 26300、2560×1440・125%・200 Hz の開発プロファイルで、UIA クライアントと Cua Driver 0.84.1 の読み取りと操作を確認。スクリーンリーダー、他の DPI、複数画面、Wi-Fi の一覧、プラグインのビューは未確認。 |
 | プラグイン基盤（#108、#120、#121） | API バージョン 0 のホスト用ライブラリ、C++ SDK、サンプル 2 つ。設定の「プラグイン」で有効にしたものだけを起動し、トップバーに項目とボタンを表示する。[仕様](plugins.md) | CTest `plugin-host` `config-data`。開発プロファイルの実画面で有効化、失敗表示、再試行、無効化、終了、強制終了、セーフモード、初期化を確認。トップバーは 4 種類の表示、実クリックでのボタン操作、プラグイン終了で消えること、8 個の上限、幅が足りないときに後ろから外れることをダークテーマで確認（いずれも Windows Server 2025 のみ）。幅が変わるときのフレーム間隔は実機検証待ち。ライトテーマ、DPI・Hz、キーボード操作、Windows 11、複数画面は未確認。デスクトップウィジェット（#221）は置く・外す・操作・個別設定を開発プロファイルで確認し、画面上の編集モード（移動、大きさ、確定・キャンセル・既定に戻す、キー操作）も同じ環境で確認した。複数画面と DPI の変更は未確認 |
 
-プラグイン基盤の P0–P1 では公開契約と互換性 fixture、個体ごとの要求待ちと再起動、独立 SDK と検証 CLI、テーマ・個別設定、開発者用 CI artifact を追加した。実機の表示・操作と性能の条件および残件は [プラグイン検証](plugin-validation.md) に記録する。
+プラグイン基盤の P0–P1 では公開契約と互換性 fixture、個体ごとの要求待ちと再起動、独立 SDK と検証 CLI、テーマ・個別設定、開発者用 CI artifact を追加した。実機の表示・操作と性能の条件および残件は [プラグイン検証](testing/plugin-validation.md) に記録する。
 
 承認は実行ファイルの内容（SHA-256）にも結び付ける（#217）。変わった場合は起動せず再承認を求める。CTest `plugin-host` と開発プロファイルの実アプリで確認し、Windows 11 実機は未確認。
 
@@ -174,39 +174,39 @@
 
 版と対応機能の交渉（#218）を追加した。CTest `plugin-host` は、旧 SDK のヘッダーを凍結して作ったプラグインが新しい本体で動くことも確認する。Windows 11 実機は未確認。
 
-公式サンプル 6 種と `sdk/cpp/luardex_refresher.h`（#261）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-*` と `plugin-sample-logic`、外部 SDK ビルドの smoke、プロトコルを直接送る確認を行った。実アプリでの表示と操作、Windows 11 実機は未確認。詳細は [プラグイン検証](plugin-validation.md#公式サンプル2612026-12-22)。電卓検索と単位換算検索のサンプルは未実装（#222 の後）。
+公式サンプル 6 種と `sdk/cpp/luardex_refresher.h`（#261）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-*` と `plugin-sample-logic`、外部 SDK ビルドの smoke、プロトコルを直接送る確認を行った。実アプリでの表示と操作、Windows 11 実機は未確認。詳細は [プラグイン検証](testing/plugin-validation.md#公式サンプル2612026-12-22)。電卓検索と単位換算検索のサンプルは未実装（#222 の後）。
 
-公式サンプルに「PC の状態」（ディスクの空き、電源、ネットワークのウィジェット）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-pc-status`・`plugin-sample-logic`・`plugin-sample-shutdown` と、本体の配置・描画の部品による画像、開発プロファイルの実アプリ（Windows Server 2025、150%、ダーク）で確認した。実際のバッテリーとネットワークの切り替え、Windows 11 実機は未確認（実機検証待ち）。詳細は [プラグイン検証](plugin-validation.md#公式サンプルpc-の状態2026-12-24)
+公式サンプルに「PC の状態」（ディスクの空き、電源、ネットワークのウィジェット）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-pc-status`・`plugin-sample-logic`・`plugin-sample-shutdown` と、本体の配置・描画の部品による画像、開発プロファイルの実アプリ（Windows Server 2025、150%、ダーク）で確認した。実際のバッテリーとネットワークの切り替え、Windows 11 実機は未確認（実機検証待ち）。詳細は [プラグイン検証](testing/plugin-validation.md#公式サンプルpc-の状態2026-12-24)
 
 トップバーのボタンのアイコン（`glyph`、機能名 `topbar-button-glyph`）と、公式サンプル「AI の使用量」を追加した（Claude、Codex、Antigravity の 3 種を 1 つの `ai-usage` に統合）。通信契約は `button` の任意キー 1 つの追加で、既存のプラグインと古い本体はそのまま動く。初期追加時は CTest `plugin-host`（読み取りと拒否、SDK との往復、機能名）を確認済み。統合後は CTest `plugin-text`、`plugin-authoring`、`plugin-author`、`plugin-sample-ai-usage`、`plugin-sample-ai-usage-script`、`plugin-sample-ai-usage-quota`（空のホームフォルダーと合成した `quota.json`）、移植テスト 27/27（`ai-usage`、`github-store` を含む。合成した記録と複数サービス `quota.json` の読み取り、5 時間と 7 日の集計、開くファイルの範囲、カタログ整合）、および `LuardexPluginTool validate` / `smoke --show` で確認した。未確認: Python のスキーマ検査（この環境に Python がない）、トップバーでのアイコン付きボタンとタブ付きパネルの見た目（明暗、DPI、ハイコントラスト、読み上げ）、実際の Claude Code・Codex の記録での値、Windows 11 実機。未実装: Claude の 7 日の上限の目安、Antigravity の使用量の自動取得（公開された取得方法がないため、利用者が書く `quota.json` だけを読む）。
 
 P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届いていなかったため 2026-12-22 に回収した。回収後の確認は Windows Server 2025 のみで、Windows 11 実機は未確認。
 
-ウィジェットの配置の編集に、元に戻す・やり直す（50 段）、ほかのウィジェットと画面へのスナップ、置いた画面の倍率での描画（#398）を加えた。CTest `widget-arrange` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%、ダーク）で確認した。倍率の違う複数画面、画面の抜き差し、実際のキーボード、Windows 11 実機は未確認（実機検証待ち、HW-W01）。[確認の記録](plugin-validation.md#配置の編集の追加3982026-12-25)
+ウィジェットの配置の編集に、元に戻す・やり直す（50 段）、ほかのウィジェットと画面へのスナップ、置いた画面の倍率での描画（#398）を加えた。CTest `widget-arrange` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%、ダーク）で確認した。倍率の違う複数画面、画面の抜き差し、実際のキーボード、Windows 11 実機は未確認（実機検証待ち、HW-W01）。[確認の記録](testing/plugin-validation.md#配置の編集の追加3982026-12-25)
 
-プラグインの画面の部品（#399。画像、入力欄、格子、折れ線、ウィジェットの大きさ）を加えた。CTest `plugin-view`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%、明暗）で、文字の届く順序と回数、入力用の窓の開閉、見え方を確認した。曲の画像、日本語入力の変換、実際のキーボード、ロック、Windows 11 実機は未確認（実機検証待ち、HW-W02）。[確認の記録](plugin-validation.md#画面の部品3992026-12-25)
+プラグインの画面の部品（#399。画像、入力欄、格子、折れ線、ウィジェットの大きさ）を加えた。CTest `plugin-view`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%、明暗）で、文字の届く順序と回数、入力用の窓の開閉、見え方を確認した。曲の画像、日本語入力の変換、実際のキーボード、ロック、Windows 11 実機は未確認（実機検証待ち、HW-W02）。[確認の記録](testing/plugin-validation.md#画面の部品3992026-12-25)
 
-落ちたプラグインの自動再開と、起動時の保護（#402）を加えた。CTest `plugin-recovery` と、開発プロファイルの実アプリ（Windows Server 2025）で、2 秒・10 秒・60 秒の再開、4 回目の停止、待ちの間の取り消し、公式サンプル 7 つの動作（メディアの操作を除く）、セーフモードを確認した。セーフモードの CTest はない。Windows 11 実機は未確認（実機検証待ち、HW-W04）。[確認の記録](plugin-validation.md#落ちたプラグインの自動再開4022026-12-25)
+落ちたプラグインの自動再開と、起動時の保護（#402）を加えた。CTest `plugin-recovery` と、開発プロファイルの実アプリ（Windows Server 2025）で、2 秒・10 秒・60 秒の再開、4 回目の停止、待ちの間の取り消し、公式サンプル 7 つの動作（メディアの操作を除く）、セーフモードを確認した。セーフモードの CTest はない。Windows 11 実機は未確認（実機検証待ち、HW-W04）。[確認の記録](testing/plugin-validation.md#落ちたプラグインの自動再開4022026-12-25)
 
-標準ウィジェットの公式サンプル（#407 の時計・CPU とメモリ・GPU・天気・カレンダー、#408 のメモ・やること・GitHub）を加え、強化した。CTest `widget-sample`・`desk-sample-*` と、開発プロファイルの実アプリ（Windows Server 2025、150%）で確認した。0 時またぎ、スリープ、通信エラーの表示、ほかの倍率、Windows 11 実機は未確認（実機検証待ち、HW-W08、HW-W09）。[確認の記録](plugin-validation.md#標準ウィジェットのサンプル4074082026-12-26)
+標準ウィジェットの公式サンプル（#407 の時計・CPU とメモリ・GPU・天気・カレンダー、#408 のメモ・やること・GitHub）を加え、強化した。CTest `widget-sample`・`desk-sample-*` と、開発プロファイルの実アプリ（Windows Server 2025、150%）で確認した。0 時またぎ、スリープ、通信エラーの表示、ほかの倍率、Windows 11 実機は未確認（実機検証待ち、HW-W08、HW-W09）。[確認の記録](testing/plugin-validation.md#標準ウィジェットのサンプル4074082026-12-26)
 
-公式サンプルの「音楽」（#405）に、ジャケット、位置、シーク、手元の歌詞を加えた。CTest `music-sample` と、偽の再生元を使った開発プロファイルの実アプリ（Windows Server 2025、150%）で確認した。**実際の音楽アプリと Windows 11 実機は未確認**（実機検証待ち、HW-W07）。曲の替わり目に曲名が遅れる点は #437 で扱う。[確認の記録](plugin-validation.md#音楽のサンプル4052026-12-26)
+公式サンプルの「音楽」（#405）に、ジャケット、位置、シーク、手元の歌詞を加えた。CTest `music-sample` と、偽の再生元を使った開発プロファイルの実アプリ（Windows Server 2025、150%）で確認した。**実際の音楽アプリと Windows 11 実機は未確認**（実機検証待ち、HW-W07）。曲の替わり目に曲名が遅れる点は #437 で扱う。[確認の記録](testing/plugin-validation.md#音楽のサンプル4052026-12-26)
 
 「音楽」のウィジェットに現在の歌詞だけを表示する設定を追加した。Linux の模擬 SDK で、合成した `.lrc` の行切り替え、巻き戻し、一時停止中の更新停止、ファイルや位置情報がない場合の案内を確認した。Windows の CTest `music-sample` に表示の検査を追加した。実際の Spotify での再生位置と、設定の保存・切り替え、小さいウィジェットの表示は実機検証待ち（HW-W07）。[設定手順](../samples/plugins/README.md#歌詞)
 
-隠れたウィジェットの停止、節約の間隔、天気の共有（#403）を加えた。CTest `window-events`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%）で、停止と復帰、端に寄せた位置、設定の切り替え、待機時の負荷を確認した。節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、Windows 11 実機は未確認（実機検証待ち、HW-W06）。[確認の記録](plugin-validation.md#隠れたウィジェットの停止4032026-12-25)
+隠れたウィジェットの停止、節約の間隔、天気の共有（#403）を加えた。CTest `window-events`・`plugin-host` と、開発プロファイルの実アプリ（Windows Server 2025、1 画面、150%）で、停止と復帰、端に寄せた位置、設定の切り替え、待機時の負荷を確認した。節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、Windows 11 実機は未確認（実機検証待ち、HW-W06）。[確認の記録](testing/plugin-validation.md#隠れたウィジェットの停止4032026-12-25)
 
-ファイル検索の公式サンプル（#406）を加えた。CTest `file-search-logic`・`file-search-backends` と、偽の Everything を使った開発プロファイルの実アプリ（Windows Server 2025）で確認した。**本物の Everything と動いている Windows Search は未確認**で、Windows 11 実機も未確認（実機検証待ち、HW-W05）。[確認の記録](plugin-validation.md#ファイル検索のサンプル4062026-12-25)
+ファイル検索の公式サンプル（#406）を加えた。CTest `file-search-logic`・`file-search-backends` と、偽の Everything を使った開発プロファイルの実アプリ（Windows Server 2025）で確認した。**本物の Everything と動いている Windows Search は未確認**で、Windows 11 実機も未確認（実機検証待ち、HW-W05）。[確認の記録](testing/plugin-validation.md#ファイル検索のサンプル4062026-12-25)
 
-プラグインに渡す情報を 1 つずつ止める許可の管理と、`plugin.json` の見本（#404 の一部）を加えた。CTest `plugin-host`・`plugin-view`・`config-data` と、試験用の設定で動かした実アプリ（Windows Server 2025、100%、2 画面）で確認した。コントラスト テーマ、読み上げ、設定ファイルが壊れていた場合の画面、Windows 11 実機は未確認（実機検証待ち、HW-W10）。[確認の記録](plugin-validation.md)。
+プラグインに渡す情報を 1 つずつ止める許可の管理と、`plugin.json` の見本（#404 の一部）を加えた。CTest `plugin-host`・`plugin-view`・`config-data` と、試験用の設定で動かした実アプリ（Windows Server 2025、100%、2 画面）で確認した。コントラスト テーマ、読み上げ、設定ファイルが壊れていた場合の画面、Windows 11 実機は未確認（実機検証待ち、HW-W10）。[確認の記録](testing/plugin-validation.md)。
 
-プラグインの一覧の検索、更新の判定、取得と、設定のギャラリー、導入済みの行（#404 の残り、#473）を加えた。CTest `plugin-registry`・`plugin-gallery` と、代役の一覧を使った実アプリ（Windows Server 2025、100%、2 画面）で確認した。本番の鍵がないため、署名した一覧は製品で使えない。**代わりに、鍵のないビルドでは署名のない一覧の「ストア」と「GitHubから導入」を使う。** 公式サンプルはパッケージが未公開で、案内だけになる。CTest `plugin-gallery`・`settings-layout`、移植用の `github-store` と、Windows Server 2025（100%、明暗）の画面で確認した。実際の配布元からの取得、125% 以上、読み上げ、Windows 11 実機は未確認（実機検証待ち。手順は PR #481 で指示書に加える）。[確認の記録](plugin-validation.md#ギャラリー止まった案内状態の行天気の都市4044454734714324422026-12-27)
+プラグインの一覧の検索、更新の判定、取得と、設定のギャラリー、導入済みの行（#404 の残り、#473）を加えた。CTest `plugin-registry`・`plugin-gallery` と、代役の一覧を使った実アプリ（Windows Server 2025、100%、2 画面）で確認した。本番の鍵がないため、署名した一覧は製品で使えない。**代わりに、鍵のないビルドでは署名のない一覧の「ストア」と「GitHubから導入」を使う。** 公式サンプルはパッケージが未公開で、案内だけになる。CTest `plugin-gallery`・`settings-layout`、移植用の `github-store` と、Windows Server 2025（100%、明暗）の画面で確認した。実際の配布元からの取得、125% 以上、読み上げ、Windows 11 実機は未確認（実機検証待ち。手順は PR #481 で指示書に加える）。[確認の記録](testing/plugin-validation.md#ギャラリー止まった案内状態の行天気の都市4044454734714324422026-12-27)
 
 プラグインの静的な一覧（#400）の形式、検査と作成のスクリプト、閲覧のページ、署名を確かめる読み取りを加えた。CTest `plugin-registry`、`registry-build`、CI の `registry-build-pwsh` で確認した。**署名した一覧は製品の画面から使えない**（公開先と鍵ができるまで、未署名の一覧を使う）。公開先と本番の鍵はなく、公開のジョブは動かしていない。Windows 11 での確認は HW-W03。[仕様](plugin-registry.md)
 
 プラグインごとの使用量の表示、「停止」、CPU の上限（#224）を追加した。実装と CTest `plugin-metrics` は確認済みで、開発プロファイルの実アプリ（Windows Server 2025）では表示、値の更新、停止、再起動、「高負荷」表示、`invalidate` の間引きを確認した。監視中のアプリ全体の CPU、Windows 11、ダーク、ほかの DPI は未確認。
 
-プラグインのローカルのパッケージ（#277）は、作成、検査、導入、更新、削除の処理と CLI の `pack`・`inspect` を実装し、CTest `plugin-package` と SDK の外部ビルドで確認した。設定画面の追加・削除と一覧の絞り込みは実装し、確認した範囲は [プラグインの検証](plugin-validation.md) に記録する。Windows 11 の実機では未確認。
+プラグインのローカルのパッケージ（#277）は、作成、検査、導入、更新、削除の処理と CLI の `pack`・`inspect` を実装し、CTest `plugin-package` と SDK の外部ビルドで確認した。設定画面の追加・削除と一覧の絞り込みは実装し、確認した範囲は [プラグインの検証](testing/plugin-validation.md) に記録する。Windows 11 の実機では未確認。
 
 メディアと前面アプリのイベント配送（#223）を追加した。CTest `plugin-host` は、権限のない個体に届かないこと、毎秒 4 回までで最後の値が届くこと、実行ファイル名だけを渡すこと、以前の承認を引き継がないことを確認する。実画面（実際の曲や切り替え）と Windows 11 は未確認。
 

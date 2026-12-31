@@ -46,7 +46,7 @@
 
 アクセントはアルバム色、壁紙色、利用者の色設定を従来どおり使う。ハイコントラストと透明効果オフでは素材を不透明にし、面はシステム色で塗り、フォーカスと選択に 1px の輪郭を足す。
 
-背景のぼかしは未実装。`DwmEnableBlurBehindWindow` は Windows 8 以降ぼかしを描かず、システム素材は任意の形に切れない（[alpha.3 描画方式](../alpha3-rendering.md)）。未公開 API や Windows Composition の利用は、別の検証と代替経路を用意してから判断する。画面の定期キャプチャはしない。
+背景のぼかしは未実装。`DwmEnableBlurBehindWindow` は Windows 8 以降ぼかしを描かず、システム素材は任意の形に切れない（[alpha.3 描画方式](../archive/alpha3/rendering.md)）。未公開 API や Windows Composition の利用は、別の検証と代替経路を用意してから判断する。画面の定期キャプチャはしない。
 
 ## アニメーション
 

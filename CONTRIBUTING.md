@@ -1,11 +1,11 @@
 # 開発ガイド
 
-初回は [引き継ぎガイド](docs/handoff.md) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.9` です。
+初回は [ドキュメント索引](docs/README.md#はじめに) と [要求・検証台帳](docs/requirements.md) を参照してください。基準の配布版は `v0.1.0-alpha.9` です。
 
 ## 環境と初回ビルド
 
 - Windows 11 x64、Git、Visual Studio 2022 または Build Tools 2022 の「C++ によるデスクトップ開発」。MSVC v143 x64/x86 と Windows 11 SDK `10.0.26100.0` を選びます。
-- CMake 4.2 以上と Ninja。Visual Studio Installer の「Windows 用 C++ CMake ツール」に Ninja が含まれます。alpha.4 の実績は CMake 4.4.4、MSVC 14.44.35207 です。 [検証環境](docs/environment.md)
+- CMake 4.2 以上と Ninja。Visual Studio Installer の「Windows 用 C++ CMake ツール」に Ninja が含まれます。alpha.4 の実績は CMake 4.4.4、MSVC 14.44.35207 です。 [検証環境](docs/archive/alpha1/environment.md)
 - C++20 と Windows SDK を使用します。FFmpeg は動画試験素材を作る場合、Python と Pillow はブランド素材を再生成する場合に使います。
 
 招待を受けて GitHub にサインインしたら、PowerShell で実行します。`cmake --version` で、その PowerShell から 4.2 以上が使えることを確認してください。Visual Studio 付属の CMake が古い場合は、別に用意した CMake 4.2 以上の `bin` を PATH で優先します。`Build.ps1` が MSVC x64 と Windows SDK の環境を読み込みます。
@@ -110,7 +110,7 @@ Codex Cloud、Codex CLI、Claude Code でこのリポジトリを開き、Issue 
 | Windows 機器・サービス | Explorer 再起動、標準タスクバーの非表示・復旧、実通知、実ゲームの全画面、壁紙合成、スリープ、DPI・HDR・複数モニターは実機で確認します。 `DataScenario` は OS の検索・通知・デバイス状態を調べる実機プローブです。 |
 | 性能 | `tests/Measure-Alpha3.ps1` で基準 EXE と候補 EXE を同条件で計測します。アイドルと動画再生を分け、CPU・PWS・GPU・入力準備時間、アニメーションのフレーム間隔・最大遅延・処理時間のうち該当する指標を記録します。 |
 
-タスクバー試験は標準タスクバーを一時的に隠し、試験用アプリを強制終了する手順を含みます。作業を保存した専用の対話セッションで実施してください。復旧は `Ctrl+Alt+Shift+F12` または `--restore-windows`。設定を読み込まない起動は `--safe-mode` を使います。 [復旧手順](docs/recovery.md) · [実機試験](docs/alpha4-validation.md) · [測定条件](docs/alpha4-performance.md)
+タスクバー試験は標準タスクバーを一時的に隠し、試験用アプリを強制終了する手順を含みます。作業を保存した専用の対話セッションで実施してください。復旧は `Ctrl+Alt+Shift+F12` または `--restore-windows`。設定を読み込まない起動は `--safe-mode` を使います。 [復旧手順](docs/recovery.md) · [実機試験](docs/archive/alpha4/validation.md) · [測定条件](docs/archive/alpha4/performance.md)
 
 共同開発者が別の Windows 11 PC で候補版を確認するときは、PR のコミットをそろえ、表示条件・試験結果・復旧結果を記録します。 [別PCでの確認手順](docs/second-pc-validation.md)
 

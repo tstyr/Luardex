@@ -1,5 +1,7 @@
 # リポジトリ構成監査と移行計画
 
+> 2026-12-31 の追記: 下の「文書の競合と整備」にある、旧記録を同じパスで保持する方針は改めました。過去の版の記録は、見出しを変えずに [archive](../archive/README.md) などへ移しています。いまの置き場所は [索引](../README.md#置き場所) を参照してください。
+
 ## 調査範囲
 
 2026-12-29 UTC。基準は [main 3fb513d](https://github.com/tstyr/Luardex/tree/3fb513dab8046872c532c9f95c2a76a8f3ed425e)。追跡対象668ファイル、77ディレクトリを Git ツリーで再帰棚卸しし、ソース・ビルド・テストの入口、サイズ上位、共有ヘッダーの参照、文書と実機記録を照合しました。公開版は [v0.1.0-alpha.8](https://github.com/tstyr/Luardex/releases/tag/v0.1.0-alpha.8)。基準 main は公開タグから111コミット進んでいます。Open Issue 29件と Open PR 20件は確認時点の値です。 [Issues](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen) · [PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr+is%3Aopen)

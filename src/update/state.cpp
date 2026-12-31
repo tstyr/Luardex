@@ -116,6 +116,7 @@ bool saveStatus(const fs::path& data, const Status& status) {
     setNumber(json, L"total", static_cast<double>(status.total));
     setFlag(json, L"installable", status.installable);
     const auto bytes = utf8(std::wstring{json.Stringify()});
+    if (bytes.empty()) return false; // Text that is no UTF-16. The status before it stays.
     // The application may hold the old file for the instant it reads it, which makes a replace fail.
     for (int attempt = 0; ; ++attempt) {
         if (atomicWrite(data / L"update-status.json", bytes)) return true;

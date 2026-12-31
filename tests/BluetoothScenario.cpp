@@ -138,6 +138,18 @@ void ends() {
         page.bluetooth.search(false);
         check(page.until([](const auto& s){return !s.searching&&s.devices.size()==5;})&&room->stops==1,"it can be stopped, and what was found stays");
     }
+    for(const bool lasting:{true,false}){
+        auto room=desk();room->holdSearch=lasting;
+        Page page(room);
+        check(page.until(ready),"the devices are read");
+        page.bluetooth.search(true);
+        check(page.until([&](const auto& s){return s.looked&&s.searching==lasting;}),"a search is on, or has had its round");
+        room->change([](bluetoothfake::Room& r){r.radio=dx::BluetoothRadio::off;});
+        check(page.until([](const auto& s){return s.state==BluetoothState::off&&!s.looked;})&&room->stops==1,"it ends with the radio");
+        room->change([](bluetoothfake::Room& r){r.radio=dx::BluetoothRadio::on;});
+        check(page.until([](const auto& s){return s.state==BluetoothState::ready&&!s.looked;})&&room->stops==1&&room->searches==1,
+            "and does not come back with it");
+    }
     {
         auto room=desk();room->openError=E_FAIL;
         Page page(room);

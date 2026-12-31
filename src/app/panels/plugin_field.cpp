@@ -47,7 +47,7 @@ LRESULT CALLBACK App::fieldSkin(HWND edit,UINT msg,WPARAM w,LPARAM l,UINT_PTR ke
             text.left+=LOWORD(SendMessageW(edit,EM_GETMARGINS,0,0));
             // Nothing is sent from here on.
             std::optional<DeskScale> scale;
-            if(edit==app.widgetField.edit)scale.emplace(app,*app.widgetField.widget);
+            if(edit==app.widgetUi.field.edit)scale.emplace(app,*app.widgetUi.field.widget);
             if(typed.empty())app.drawFieldHint(out,hint.data(),text,ink,face);
             else ui::label(out,typed,text,app.editFont,ink,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
         });
@@ -138,9 +138,9 @@ void App::fieldTyped(HWND edit) {
     RemovePropW(edit,textWaiting); // What the user typed since takes the place of it.
 }
 std::pair<const ViewNode*,bool*> App::viewField(HWND edit) {
-    if(edit==widgetField.edit&&widgetField.widget)
-        return {viewPart(widgetField.widget->view,widgetField.id),&widgetField.filling};
-    for(auto* pane:{&pluginPane,&debugViewPane}){
+    if(edit==widgetUi.field.edit&&widgetUi.field.widget)
+        return {viewPart(widgetUi.field.widget->view,widgetUi.field.id),&widgetUi.field.filling};
+    for(auto* pane:{&pluginPane,&debugUi.viewPane}){
         const auto at=std::find(pane->controls.begin(),pane->controls.end(),edit);
         if(!pane->window||at==pane->controls.end())continue;
         const auto index=static_cast<size_t>(at-pane->controls.begin());
@@ -197,24 +197,24 @@ void App::openWidgetField(DeskWidget& widget,ViewNode node) {
     const auto window=CreateWindowExW(WS_EX_TOOLWINDOW,fieldClass,node.text.c_str(),WS_POPUP|WS_CLIPCHILDREN,
         0,0,1,1,nullptr,nullptr,instance(),this);
     if(!window){log(L"Widget field window could not be created");return;}
-    widgetField={window,nullptr,&widget,node.id,previous,node.typed};
-    widgetField.edit=createField(window,node,1);
-    if(!widgetField.edit){closeWidgetField();return;}
+    widgetUi.field={window,nullptr,&widget,node.id,previous,node.typed};
+    widgetUi.field.edit=createField(window,node,1);
+    if(!widgetUi.field.edit){closeWidgetField();return;}
     placeWidgetField();
-    if(!widgetField.window)return;
+    if(!widgetUi.field.window)return;
     ShowWindow(window,SW_SHOWNORMAL);
     SetForegroundWindow(window);
-    if(widgetField.window!=window)return;
+    if(widgetUi.field.window!=window)return;
     // Without the keyboard it would stay open with nothing to close it.
     if(GetForegroundWindow()!=window){log(L"Widget field did not get the keyboard");closeWidgetField();return;}
-    SetFocus(widgetField.edit);
-    SendMessageW(widgetField.edit,EM_SETSEL,static_cast<WPARAM>(GetWindowTextLengthW(widgetField.edit)),-1);
+    SetFocus(widgetUi.field.edit);
+    SendMessageW(widgetUi.field.edit,EM_SETSEL,static_cast<WPARAM>(GetWindowTextLengthW(widgetUi.field.edit)),-1);
 }
 
-std::optional<App::WidgetFieldPlace> App::widgetFieldPlace() {
-    const auto& widget=*widgetField.widget;
+std::optional<WidgetFieldPlace> App::widgetFieldPlace() {
+    const auto& widget=*widgetUi.field.widget;
     const auto part=std::find_if(widget.layout.parts.begin(),widget.layout.parts.end(),[&](const ViewPlacement& each){
-        return each.node->type==ViewType::field&&each.node->id==widgetField.id;});
+        return each.node->type==ViewType::field&&each.node->id==widgetUi.field.id;});
     if(!widget.window||part==widget.layout.parts.end()||part->node->disabled)return std::nullopt;
     RECT client{};
     GetClientRect(widget.window,&client);
@@ -235,28 +235,28 @@ std::optional<App::WidgetFieldPlace> App::widgetFieldPlace() {
 
 // Over its field, wherever a new view or a new place of the widget has put that.
 void App::placeWidgetField() {
-    if(!widgetField.window)return;
+    if(!widgetUi.field.window)return;
     const auto place=widgetFieldPlace();
-    const auto* node=viewPart(widgetField.widget->view,widgetField.id);
+    const auto* node=viewPart(widgetUi.field.widget->view,widgetUi.field.id);
     if(!place||!node){closeWidgetField();return;}
-    showTyped(widgetField.edit,node->typed,widgetField.filling);
+    showTyped(widgetUi.field.edit,node->typed,widgetUi.field.filling);
     LOGFONTW used{};
-    if(widgetField.font)GetObjectW(widgetField.font,sizeof(used),&used);
-    const HFONT replaced=widgetField.font;
+    if(widgetUi.field.font)GetObjectW(widgetUi.field.font,sizeof(used),&used);
+    const HFONT replaced=widgetUi.field.font;
     const bool renewed=!replaced||std::memcmp(&used,&place->font,sizeof(used));
-    if(renewed)if(const HFONT made=CreateFontIndirectW(&place->font))widgetField.font=made;
-    updateField(widgetField.edit,*node,widgetField.font);
-    if(replaced&&replaced!=widgetField.font)DeleteObject(replaced);
+    if(renewed)if(const HFONT made=CreateFontIndirectW(&place->font))widgetUi.field.font=made;
+    updateField(widgetUi.field.edit,*node,widgetUi.field.font);
+    if(replaced&&replaced!=widgetUi.field.font)DeleteObject(replaced);
     const RECT &face=place->face,&line=place->line;
-    SetWindowPos(widgetField.window,nullptr,face.left,face.top,width(face),height(face),SWP_NOZORDER|SWP_NOACTIVATE);
-    crop(widgetField.window,width(face),height(face),place->radius);
-    SetWindowPos(widgetField.edit,nullptr,line.left,line.top,width(line),height(line),SWP_NOZORDER|SWP_NOACTIVATE);
-    InvalidateRect(widgetField.window,nullptr,TRUE);
+    SetWindowPos(widgetUi.field.window,nullptr,face.left,face.top,width(face),height(face),SWP_NOZORDER|SWP_NOACTIVATE);
+    crop(widgetUi.field.window,width(face),height(face),place->radius);
+    SetWindowPos(widgetUi.field.edit,nullptr,line.left,line.top,width(line),height(line),SWP_NOZORDER|SWP_NOACTIVATE);
+    InvalidateRect(widgetUi.field.window,nullptr,TRUE);
 }
 
 // What was typed stays in the field as a draft. The plugin of a live field is still told the last of it.
 void App::closeWidgetField() {
-    auto closing=std::exchange(widgetField,{}); // First: closing the window sends it messages.
+    auto closing=std::exchange(widgetUi.field,{}); // First: closing the window sends it messages.
     if(!closing.window)return;
     // The keyboard goes back to where it was, unless the user has already taken it elsewhere.
     if(GetForegroundWindow()==closing.window&&IsWindow(closing.previous))SetForegroundWindow(closing.previous);
@@ -269,15 +269,15 @@ void App::closeWidgetField() {
 }
 // Enter gives the text to the plugin; Esc puts back what the field held when it was opened.
 void App::finishWidgetField(bool enter) {
-    if(!widgetField.window)return;
-    auto& widget=*widgetField.widget;
+    if(!widgetUi.field.window)return;
+    auto& widget=*widgetUi.field.widget;
     PluginPanelInput input;
-    input.id=widgetField.id;
-    input.text=fieldText(widgetField.edit);
+    input.id=widgetUi.field.id;
+    input.text=fieldText(widgetUi.field.edit);
     input.committed=enter;
-    const auto opened=widgetField.opened;
-    const bool typed=widgetField.typed;
-    widgetField.live.drop(); // What is sent below takes its place.
+    const auto opened=widgetUi.field.opened;
+    const bool typed=widgetUi.field.typed;
+    widgetUi.field.live.drop(); // What is sent below takes its place.
     closeWidgetField();
     auto* part=const_cast<ViewNode*>(viewPart(widget.view,input.id));
     if(!part||part->type!=ViewType::field)return;
@@ -295,7 +295,7 @@ void App::finishWidgetField(bool enter) {
 }
 
 bool App::widgetFieldKey(HWND edit,UINT msg,WPARAM w,LPARAM l) {
-    if(edit!=widgetField.edit)return false;
+    if(edit!=widgetUi.field.edit)return false;
     if(msg==WM_CHAR)return w==L'\r'||w==L'\t'||w==VK_ESCAPE; // They would only beep.
     if(msg!=WM_KEYDOWN||(w!=VK_RETURN&&w!=VK_ESCAPE)||composingLauncherText(edit))return false;
     if(!(l&(1LL<<30)))finishWidgetField(w==VK_RETURN);
@@ -306,18 +306,18 @@ LRESULT CALLBACK App::widgetFieldProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     if(msg==WM_NCCREATE)
         SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW*>(l)->lpCreateParams));
     auto* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));
-    return self&&hwnd==self->widgetField.window?self->widgetFieldMessage(hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
+    return self&&hwnd==self->widgetUi.field.window?self->widgetFieldMessage(hwnd,msg,w,l):DefWindowProcW(hwnd,msg,w,l);
 }
 
 LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
-    const auto edit=widgetField.edit;
+    const auto edit=widgetUi.field.edit;
     switch(msg){
     case WM_ERASEBKGND:return 1;
     case WM_PAINT:{
         PAINTSTRUCT ps{};const auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
         bufferedPaint(dc,ps.rcPaint,[&](HDC out){
-            const DeskScale scale(*this,*widgetField.widget);
+            const DeskScale scale(*this,*widgetUi.field.widget);
             ui::fill(out,client,fieldFace(true));
             drawFieldFace(out,client,true,true);
         });
@@ -332,15 +332,15 @@ LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     case WM_CLOSE:closeWidgetField();return 0;
     case WM_COMMAND:{
-        if(HIWORD(w)!=EN_CHANGE||widgetField.filling||!edit)return 0;
-        auto& widget=*widgetField.widget;
-        auto* part=const_cast<ViewNode*>(viewPart(widget.view,widgetField.id));
+        if(HIWORD(w)!=EN_CHANGE||widgetUi.field.filling||!edit)return 0;
+        auto& widget=*widgetUi.field.widget;
+        auto* part=const_cast<ViewNode*>(viewPart(widget.view,widgetUi.field.id));
         if(!part||part->type!=ViewType::field)return 0;
         fieldTyped(edit);
         typeInField(*part,widget.drafts,fieldText(edit));
-        widgetField.typed=true;
+        widgetUi.field.typed=true;
         if(part->live){
-            widgetField.live.typed(part->id,part->typed);
+            widgetUi.field.live.typed(part->id,part->typed);
             SetTimer(hwnd,pauseTimer,fieldPause,nullptr);
         }
         return 0;
@@ -348,7 +348,7 @@ LRESULT App::widgetFieldMessage(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
     case WM_TIMER:{
         if(w!=pauseTimer||composingLauncherText(edit))return 0; // Asked again until the composition ends.
         KillTimer(hwnd,pauseTimer);
-        if(auto text=widgetField.live.take())giveDeskWidget(*widgetField.widget,std::move(*text));
+        if(auto text=widgetUi.field.live.take())giveDeskWidget(*widgetUi.field.widget,std::move(*text));
         return 0;
     }
     }

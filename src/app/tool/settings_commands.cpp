@@ -25,7 +25,7 @@ void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
     if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
-    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginFilterDraft=windowText(pluginFilterEdit);
+    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginPage.filterDraft=windowText(pluginFilterEdit);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
@@ -74,8 +74,8 @@ void App::settingsCommand(int id,int event) {
         if(id==launcherFavoritesSetting){
             showTool(Tool::apps);
             if(tool&&toolType==Tool::apps){
-                gridFilter=launcher::Filter::favorites;
-                gridOrder=launcher::Order::favorites;
+                launcherUi.gridFilter=launcher::Filter::favorites;
+                launcherUi.gridOrder=launcher::Order::favorites;
                 filterGrid();
             }
             return;
@@ -454,7 +454,7 @@ void App::selectSettingChoice(int optionIndex) {
     const auto field=popup.anchor;
     closeSettingChoices(true);
     if(!changed)return;
-    if(id>=pluginValue&&pluginEditDefinition&&id-pluginValue<static_cast<int>(pluginEditDefinition->fields.size())){
+    if(id>=pluginValue&&pluginPage.editDefinition&&id-pluginValue<static_cast<int>(pluginPage.editDefinition->fields.size())){
         // One of a plugin's own settings. It is read from here and saved with the others of the plugin.
         storeControlText(field,value.label.c_str());
         return;
@@ -474,7 +474,7 @@ void App::selectSettingChoice(int optionIndex) {
     case launcherOrderSetting:cfg.launcherOrder=value.value;break;
     case launcherPositionSetting:cfg.launcherPosition=value.value;break;
     case launcherStyleSetting:cfg.launcherStyle=std::clamp(value.value,0,1);break;
-    case appearanceAccentChoice:cfg.tint=value.value;break;
+    case appearanceAccentChoice:cfg.tint=value.value;material();break; // For the plugins and the pictures of the launcher.
     case appearanceFontChoice:cfg.face=std::move(value.label);break;
     case updateChannelChoice:selectUpdateChannel(value.value);return; // Not part of settings.json.
     default:return;

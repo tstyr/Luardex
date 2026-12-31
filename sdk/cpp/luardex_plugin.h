@@ -256,6 +256,11 @@ struct Plugin {
     std::function<void(std::uint64_t generation)> cancelSearch;
 };
 
+// Thrown by everything that writes to the host once the host has gone.
+struct OutputClosed : std::runtime_error {
+    OutputClosed() : std::runtime_error("plugin output closed") {}
+};
+
 inline void write(const JsonObject& message) {
     message.SetNamedValue(L"jsonrpc", JsonValue::CreateStringValue(L"2.0"));
     auto bytes = winrt::to_string(message.Stringify());
@@ -264,7 +269,7 @@ inline void write(const JsonObject& message) {
     static std::mutex output;
     const std::lock_guard lock(output);
     std::cout.write(bytes.data(), static_cast<std::streamsize>(bytes.size())).flush();
-    if (!std::cout) throw std::runtime_error("plugin output closed");
+    if (!std::cout) throw OutputClosed();
 }
 inline void notify(std::wstring_view method, const JsonObject& params = JsonObject{}) {
     JsonObject message;

@@ -41,14 +41,14 @@ std::optional<ui::Rgb> artworkAccent(Gdiplus::Bitmap& art) {
 }
 
 void App::loadArtwork() {
-    albumTint=CLR_INVALID;
-    albumAccent.reset();
-    art.reset();
-    artStream.Reset();
+    mediaUi.albumTint=CLR_INVALID;
+    mediaUi.albumAccent.reset();
+    mediaUi.art.reset();
+    mediaUi.artStream.Reset();
     if(snapshot.media.artwork.empty())return;
-    artStream.Attach(SHCreateMemStream(snapshot.media.artwork.data(),static_cast<UINT>(snapshot.media.artwork.size())));
-    if(artStream){
-        auto bitmap=std::make_unique<Gdiplus::Bitmap>(artStream.Get());
+    mediaUi.artStream.Attach(SHCreateMemStream(snapshot.media.artwork.data(),static_cast<UINT>(snapshot.media.artwork.size())));
+    if(mediaUi.artStream){
+        auto bitmap=std::make_unique<Gdiplus::Bitmap>(mediaUi.artStream.Get());
         if(bitmap->GetLastStatus()==Gdiplus::Ok){
             unsigned r=0,g=0,b=0,n=0;
             for(unsigned y=1;y<7;++y)for(unsigned x=1;x<7;++x){
@@ -57,15 +57,15 @@ void App::loadArtwork() {
                     r+=pixel.GetR();g+=pixel.GetG();b+=pixel.GetB();++n;
                 }
             }
-            if(n)albumTint=RGB(r/n,g/n,b/n);
-            albumAccent=artworkAccent(*bitmap);
-            art=std::move(bitmap);
+            if(n)mediaUi.albumTint=RGB(r/n,g/n,b/n);
+            mediaUi.albumAccent=artworkAccent(*bitmap);
+            mediaUi.art=std::move(bitmap);
         }
     }
 }
 
 void App::drawArtwork(HDC dc,RECT r) {
-    if(art)drawArtwork(dc,r,*art);
+    if(mediaUi.art)drawArtwork(dc,r,*mediaUi.art);
 }
 void App::drawArtwork(HDC dc,RECT r,Gdiplus::Bitmap& image) {
     if(!RectVisible(dc,&r))return;
@@ -116,8 +116,8 @@ void App::updateMediaControls() {
 }
 
 const std::wstring& App::mediaAppName(const std::wstring& appId) {
-    const auto found=mediaAppNames.find(appId);
-    return found!=mediaAppNames.end()?found->second:mediaAppNames.emplace(appId,appName(appId)).first->second;
+    const auto found=mediaUi.appNames.find(appId);
+    return found!=mediaUi.appNames.end()?found->second:mediaUi.appNames.emplace(appId,appName(appId)).first->second;
 }
 
 long long App::mediaPosition() const {
@@ -152,8 +152,8 @@ void App::updateMediaProgress(bool timelineChanged) {
         }
     }
     const auto seconds=media.length>0?position/10000000:-1;
-    if(timelineChanged||seconds!=mediaSecond){
-        mediaSecond=seconds;
+    if(timelineChanged||seconds!=mediaUi.second){
+        mediaUi.second=seconds;
         const auto timeline=dropdownContent({p(ui::panelInset-2),p(mediaTimelineTop),p(395),p(mediaTimelineTop+31)});
         InvalidateRect(dropdown,&timeline,FALSE);
     }
@@ -165,7 +165,7 @@ void App::drawMediaDetails(HDC dc,RECT area,bool focused) {
     const auto& media=snapshot.media;
     const int x=p(8),y=p(8),side=p(80);
     const auto artArea=symbolAt(x,y,side);
-    if(art)drawArtwork(dc,artArea);
+    if(mediaUi.art)drawArtwork(dc,artArea);
     else{
         ui::card(dc,artArea,std::max(p(5),side/8),c.card);
         const int iconSide=side*2/5;
@@ -202,17 +202,17 @@ void App::updateSpectrumActivity() {
     updateWaveActivity();
     const auto& media=snapshot.media;
     const bool active=media.playing&&!media.title.empty()&&IsWindowVisible(barItems[2].button)&&animationsEnabled();
-    if(active==spectrumActive)return;
-    spectrumActive=active;
-    spectrum.setEnabled(active);
+    if(active==mediaUi.spectrumActive)return;
+    mediaUi.spectrumActive=active;
+    mediaUi.spectrum.setEnabled(active);
     if(active)SetTimer(bar,spectrumTimer,33,nullptr);
     else {KillTimer(bar,spectrumTimer);refreshSpectrum();}
 }
 
 void App::refreshSpectrum() {
-    const auto current=spectrumActive?spectrum.levels():SpectrumLevels{};
-    if(current==spectrumLevels)return;
-    spectrumLevels=current;
+    const auto current=mediaUi.spectrumActive?mediaUi.spectrum.levels():SpectrumLevels{};
+    if(current==mediaUi.spectrumLevels)return;
+    mediaUi.spectrumLevels=current;
     const auto button=barItems[2].button;
     RECT bounds{};
     if(GetClientRect(button,&bounds)){
@@ -224,11 +224,11 @@ void App::refreshSpectrum() {
 void App::drawSpectrum(HDC dc,RECT bounds) {
     const auto& c=palette();
     const int middle=height(bounds)/2,start=bounds.right-p(27);
-    for(size_t i=0;i<spectrumLevels.size();++i){
+    for(size_t i=0;i<mediaUi.spectrumLevels.size();++i){
         const int column=start+p(4*static_cast<int>(i));
-        const int barHeight=p(3+static_cast<int>(spectrumLevels[i]));
+        const int barHeight=p(3+static_cast<int>(mediaUi.spectrumLevels[i]));
         ui::card(dc,{column,middle-barHeight/2,column+p(2),middle+(barHeight+1)/2},p(1),
-            spectrumLevels[i]?c.accent:c.quiet);
+            mediaUi.spectrumLevels[i]?c.accent:c.quiet);
     }
 }
 } // namespace dx
@@ -243,59 +243,59 @@ double App::ambientClock() const {
 // Where the accent is to go as things are now. False while it is, and stays, the accent of the settings.
 bool App::aimAmbientAccent(bool animate) {
     const bool follow=ambientWanted(),light=lightTheme();
-    if(!follow&&!ambientShown)return false;
+    if(!follow&&!mediaUi.ambientShown)return false;
     const auto resting=rgbOf(restingAccent(light));
     const double now=ambientClock();
-    if(!ambientShown)ambient.retarget(resting,now,false); // From the accent that is on screen.
-    ambientShown=true;
-    ambientFollows=follow;
+    if(!mediaUi.ambientShown)mediaUi.ambient.retarget(resting,now,false); // From the accent that is on screen.
+    mediaUi.ambientShown=true;
+    mediaUi.ambientFollows=follow;
     // An accent of the settings may be less than 4.5:1 from the surfaces. The way to and from it keeps what it has;
     // asking for more would make the colour jump where the change ends.
-    ambientFloor=std::min(4.5,ui::contrastRatio(resting,ambientGround(light)));
+    mediaUi.ambientFloor=std::min(4.5,ui::contrastRatio(resting,ambientGround(light)));
     // An open launcher or settings window draws a great deal in the accent, the launcher into pictures that it keeps:
     // there the colour changes once and not twenty times. Nor is there a change to watch behind a full-screen window.
-    ambient.retarget(follow?ambientFit(*albumAccent,light):resting,now,animate&&animationsEnabled()&&!tool&&!full);
+    mediaUi.ambient.retarget(follow?ambientFit(*mediaUi.albumAccent,light):resting,now,animate&&animationsEnabled()&&!tool&&!full);
     showAmbientAccent();
     return true;
 }
 
 // The colour of this moment for both themes. The one in use changes over time; the other is where it would be.
 void App::showAmbientAccent() {
-    const bool light=lightTheme(),follow=ambientFollows&&albumAccent;
-    if(!ambient.active()&&!follow){
-        ambientShown=false;
-        ambientAccent={CLR_INVALID,CLR_INVALID};
+    const bool light=lightTheme(),follow=mediaUi.ambientFollows&&mediaUi.albumAccent;
+    if(!mediaUi.ambient.active()&&!follow){
+        mediaUi.ambientShown=false;
+        mediaUi.ambientAccent={CLR_INVALID,CLR_INVALID};
         return;
     }
     // Two readable colours can have one between them that is not, so every step is brought back.
-    const auto now=ui::ensureAmbientContrast(ambient.current(),ambientGround(light),ambient.active()?ambientFloor:4.5);
-    ambientAccent[light?1:0]=colorOf(now);
-    ambientAccent[light?0:1]=follow?colorOf(ambientFit(*albumAccent,!light)):CLR_INVALID;
+    const auto now=ui::ensureAmbientContrast(mediaUi.ambient.current(),ambientGround(light),mediaUi.ambient.active()?mediaUi.ambientFloor:4.5);
+    mediaUi.ambientAccent[light?1:0]=colorOf(now);
+    mediaUi.ambientAccent[light?0:1]=follow?colorOf(ambientFit(*mediaUi.albumAccent,!light)):CLR_INVALID;
 }
 
 void App::updateAmbientAccent(bool animate) {
-    const auto before=ambientAccent;
-    const bool moving=ambient.active();
+    const auto before=mediaUi.ambientAccent;
+    const bool moving=mediaUi.ambient.active();
     if(!aimAmbientAccent(animate))return;
-    if(ambient.active()){
+    if(mediaUi.ambient.active()){
         scheduleFrame();
         if(frameArmed)return;
-        ambient.finish();
+        mediaUi.ambient.finish();
         showAmbientAccent();
     }
-    if(moving||before!=ambientAccent)ambientSettled();
+    if(moving||before!=mediaUi.ambientAccent)ambientSettled();
 }
 
 void App::animateAmbient() {
-    if(!ambient.active())return;
-    if(animationsEnabled()&&!tool&&!full)ambient.advance(ambientClock());
-    else ambient.finish();
+    if(!mediaUi.ambient.active())return;
+    if(animationsEnabled()&&!tool&&!full)mediaUi.ambient.advance(ambientClock());
+    else mediaUi.ambient.finish();
     showAmbientAccent();
-    if(!ambient.active()){ambientSettled();return;}
+    if(!mediaUi.ambient.active()){ambientSettled();return;}
     // Only what is on screen and cheap to draw again follows every step; the rest takes the colour it ends on.
     for(const HWND surface:{bar,dropdown,dock})
         if(surface&&IsWindowVisible(surface))RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
-    if(waveShown()&&!waveMoving)dropdownSurface.refreshOverlay();
+    if(waveShown()&&!mediaUi.waveMoving)dropdownSurface.refreshOverlay();
 }
 
 // Once for each change, and not for the colours on the way: plugins are told, and what was drawn ahead in the
@@ -303,9 +303,9 @@ void App::animateAmbient() {
 void App::ambientSettled() {
     if(!bar||exiting)return;
     if(plugins)plugins->setTheme({lightTheme(),contrast,settledAccent()});
-    gridPictures.clear();
+    launcherUi.gridPictures.clear();
     updateWidgets();
-    for(const auto& widget:deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
+    for(const auto& widget:widgetUi.deskWidgets)if(widget->window)InvalidateRect(widget->window,nullptr,FALSE);
     for(const HWND surface:{bar,dropdown,dock,tool,storeWindow,preview})
         if(surface&&IsWindowVisible(surface))RedrawWindow(surface,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
     if(waveShown())dropdownSurface.refreshOverlay();
@@ -314,7 +314,7 @@ void App::ambientSettled() {
 COLORREF App::settledAccent() const {
     const bool light=lightTheme();
     // A high-contrast scheme and the appearance editor have accents of their own.
-    if(contrast||!ambient.active()||appearanceEdit.palette[light?1:0])return palette().accent;
-    return ambientFollows&&albumAccent?colorOf(ambientFit(*albumAccent,light)):restingAccent(light);
+    if(contrast||!mediaUi.ambient.active()||appearanceEdit.palette[light?1:0])return palette().accent;
+    return mediaUi.ambientFollows&&mediaUi.albumAccent?colorOf(ambientFit(*mediaUi.albumAccent,light)):restingAccent(light);
 }
 } // namespace dx

@@ -74,4 +74,5 @@ target_include_directories(theme-pack-ambient BEFORE PRIVATE "${CMAKE_CURRENT_SO
 # The AI usage samples: what is taken from a log, the sums and the words, and which files are opened.
 scenario(ai-usage AiUsageScenario.cpp)
 scenario(scene-topology SceneTopologyScenario.cpp)
+target_include_directories(scene-topology BEFORE PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/geometry")
 scenario(diagnostic-report DiagnosticReportScenario.cpp)

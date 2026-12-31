@@ -89,7 +89,7 @@ Luardex stays running all day, so its limits were set first and are then measure
 
 Medians on Windows Server 2025 (build 26100), Core i7-6700, a 2560×1440 display at 100%. The two versions took turns, five runs each. Idle load is unchanged; start-up takes about 0.04 s longer. **alpha.9 has not been measured on a Windows 11 machine yet.**
 
-Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [release record](docs/alpha9-release.md#性能) (Japanese). Earlier versions: [alpha.8](docs/alpha8-performance.md), [alpha.7](docs/alpha7-performance.md), [alpha.5](docs/alpha5-performance.md), [alpha.4](docs/alpha4-performance.md).
+Playing a video wallpaper, or keeping the settings or the launcher open, goes above the idle figures. Conditions, method and raw values are in the [release record](docs/release/alpha9.md#性能) (Japanese). Earlier versions: [alpha.8](docs/archive/alpha8/performance.md), [alpha.7](docs/archive/alpha7/performance.md), [alpha.5](docs/archive/alpha5/performance.md), [alpha.4](docs/archive/alpha4/performance.md).
 
 ## Getting started
 
@@ -191,7 +191,7 @@ This is an alpha. Everything described above works, but it has not been tried on
 | **Before the beta** | Checks on real Windows 11 machines (several displays at different scales, real notifications and games, sleep, Explorer restarts, signing out) · a public license · signed downloads. The full list is in the [release criteria](docs/release/readiness.md#beta-の条件) (Japanese) |
 | **Candidates after that** | English for the remaining screens · releasing the installer and automatic updates · a public plugin list · a true live blur behind the material · a top bar and dock per display |
 
-Development of alpha.9 was also checked mostly on Windows Server 2025. **It has not yet been checked as a whole on a Windows 11 machine.** Measurements of this version are in the [alpha.9 release record](docs/alpha9-release.md), and what has been verified for each candidate is in the [hardware ledger](docs/testing/実機検証項目.md) (both Japanese).
+Development of alpha.9 was also checked mostly on Windows Server 2025. **It has not yet been checked as a whole on a Windows 11 machine.** Measurements of this version are in the [alpha.9 release record](docs/release/alpha9.md), and what has been verified for each candidate is in the [hardware ledger](docs/testing/実機検証項目.md) (both Japanese).
 
 ## Contributing
 

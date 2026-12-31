@@ -1,6 +1,6 @@
 # 実装の構成と担当分担
 
-現行の設計判断、設定スキーマ、描画仕様は [設計](design.md) と [alpha.4 の描画とレイアウト](alpha4-rendering.md) を参照してください。
+現行の設計判断、設定スキーマ、描画仕様は [設計](design.md) と [alpha.4 の描画とレイアウト](design/alpha4-rendering.md) を参照してください。
 
 ## モジュールと依存関係
 
@@ -15,7 +15,7 @@
 | 壁紙・ウィジェット | [wallpaper.cpp](../src/desktop/wallpaper.cpp)、[thumbnails.cpp](../src/graphics/thumbnails.cpp)、[widget.cpp](../src/desktop/widget.cpp)、[plugin_widgets.cpp](../src/app/panels/plugin_widgets.cpp)（プラグインのウィジェット）、[plugin_widget_edit.cpp](../src/app/panels/plugin_widget_edit.cpp)（配置の編集）、[weather.cpp](../src/services/weather.cpp)、[app_wallpaper.cpp](../src/app/app_wallpaper.cpp)、[wallpaper_panel.cpp](../src/app/panels/wallpaper_panel.cpp)（壁紙の画面）、[wallpaper_library.h](../src/services/wallpaper_library.h)（履歴とギャラリーの並び） | Explorer のデスクトップ親、Media Foundation と D3D11、シェルのサムネイル（ない場合は WIC）、監視・天気スナップショット | 動画・Windows 連携は B、ギャラリーや編集 UI は A と調整 |
 | システム監視・ディスプレイ・復旧 | [system_data.cpp](../src/services/system_data.cpp)、[metrics.cpp](../src/services/metrics.cpp)、[window_tracker.cpp](../src/desktop/window_tracker.cpp)、[app_display.cpp](../src/app/app_display.cpp)、[recovery.cpp](../src/recovery/recovery.cpp) | CPU/RAM・PDH、WinEvent、DPI とモニター情報、AppBar、Explorer の識別と子ガード | B |
 | 設定スキーマ・ビルド・配布 | [config.h](../src/services/config.h)、[config.cpp](../src/services/config.cpp)、[CMakeLists.txt](../CMakeLists.txt)、[テストの登録](../cmake/LuardexTests.cmake)、[Presets](../CMakePresets.json)、[CI](../.github/workflows/windows-release.yml)、[packaging](../packaging/) | 設定の読み書きとバックアップ、Windows SDK、CTest、ポータブル ZIP、MSIX | 共通 |
-| 性能検証 | [tests](../tests/)、[alpha.4 性能比較](alpha4-performance.md) | リリース EXE と候補の入力準備、関連プロセスの集計、フレーム計測 | B、画面・モーションを A と確認 |
+| 性能検証 | [tests](../tests/)、[alpha.4 性能比較](archive/alpha4/performance.md) | リリース EXE と候補の入力準備、関連プロセスの集計、フレーム計測 | B、画面・モーションを A と確認 |
 
 ## 共有状態とイベント
 
@@ -23,7 +23,7 @@
 - 設定の行・列、折り返し、各セルの矩形は `settings_layout.*` が計算します。App は既存の DPI・UI 倍率で換算した寸法を渡し、設定ペインや子 HWND、スクロール位置、フォーカス、`SetWindowPos` を引き続き管理します。カラムの境界、空行、入力欄の高さを [計算テスト](../tests/SettingsLayoutScenario.cpp) で確認します。
 - `App::callback` は `GWLP_USERDATA` から App を取り出して `handle` へ渡します。サービス・バックグラウンド処理は `WM_SERVICE` や専用の `WM_APP` メッセージで結果を通知します。ラジオやファイル検索の `AsyncSurface` とアプリ索引は mutex で保護され、終了時に所有 HWND が外れます。ファイル検索は世代で古い応答を判別します。
 - `WM_DISPLAYCHANGE`・`WM_DPICHANGED` で画面情報と配置を再計算します。現行の `display()` の基準は座標原点側のプライマリ画面とバーの DPI です。テーマ変更は素材を更新し、電源・セッション通知や前面ウィンドウの変化は Dock・壁紙のポリシーに伝わります。
-- `app_messages.cpp` の `WM_TIMER` は 1 秒の定期更新とガードの心拍、Dock の端検知、再配置、設定の遅延保存、検索、壁紙フレームを振り分けます。トップバーの幅と独立した詳細パネルは、ディスプレイ周期に合わせた待機可能タイマーを共有します。利用できないときはウィンドウタイマーへ切り替えます。Dock と設定には別のモーションタイマーがあります。 [計測手順](alpha5-performance.md)
+- `app_messages.cpp` の `WM_TIMER` は 1 秒の定期更新とガードの心拍、Dock の端検知、再配置、設定の遅延保存、検索、壁紙フレームを振り分けます。トップバーの幅と独立した詳細パネルは、ディスプレイ周期に合わせた待機可能タイマーを共有します。利用できないときはウィンドウタイマーへ切り替えます。Dock と設定には別のモーションタイマーがあります。 [計測手順](archive/alpha5/performance.md)
 - [storage.h](../src/core/storage.h) はプロファイル別のデータ保存先、原子的な書き込み、診断ログを提供します。復旧ジャーナルは起動プロファイルにかかわらず配布プロファイルの保存先を使います。
 - `WM_GETOBJECT` には `app_accessibility.cpp` が答えます。種類・状態・描画した文字は App の現在の状態から読み、COM オブジェクトは [accessibility.h](../src/app/accessibility.h) が持ちます。ガラスの入力窓は `WM_SURFACE_OBJECT` で本体の窓に尋ねます。 [UI Automation での検証](ui-automation.md)
 - 設定は `config.cpp` の `Config` が読み書きします。`schemaVersion` 1 と、スキーマ番号のない旧設定を扱い、既定値・範囲制限・インポートを通します。設定・通知履歴・復旧記録は [設計](design.md) で扱うローカルデータです。
