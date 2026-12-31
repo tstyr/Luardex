@@ -3,6 +3,7 @@
 #include "app/lifetime.h"
 #include <windows.h>
 #include <bcrypt.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #include <algorithm>
 
@@ -32,13 +33,26 @@ bool below(const std::wstring& program, const std::wstring& directory) {
         CompareStringOrdinal(program.c_str(), static_cast<int>(directory.size()), directory.c_str(),
             static_cast<int>(directory.size()), TRUE) == CSTR_EQUAL;
 }
+// The application passes its working folder on to what is opened from the Dock. That must not be a folder that an
+// update or the uninstaller removes, for as long as such a program runs it cannot be. As with the shell: the user's.
+fs::path workingFolder() {
+    PWSTR text{};
+    fs::path result;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &text))) result = text;
+    CoTaskMemFree(text);
+    if (!result.empty()) return result;
+    wchar_t system[MAX_PATH]{};
+    const UINT size = GetSystemDirectoryW(system, MAX_PATH);
+    return size && size < MAX_PATH ? fs::path(system) : fs::path{};
+}
 bool start(const fs::path& program, const std::vector<std::wstring>& arguments, PROCESS_INFORMATION& child) {
     std::wstring command;
     appendArgument(command, program.wstring());
     for (const auto& argument : arguments) appendArgument(command, argument);
     STARTUPINFOW startup{sizeof(startup)};
+    const auto folder = workingFolder();
     return CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
-        program.parent_path().c_str(), &startup, &child) != FALSE;
+        folder.empty() ? nullptr : folder.c_str(), &startup, &child) != FALSE;
 }
 std::wstring randomToken() {
     unsigned char bytes[16]{};
