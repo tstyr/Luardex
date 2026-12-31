@@ -947,8 +947,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
                 return 0;
             }
         }
-        if(shielded)return 0;
-        const auto* under=viewHit(widget.layout,at);
+        const auto* under=shielded?nullptr:viewHit(widget.layout,at);
         if(!under&&!widgetField.window)return 0;
         SetCapture(hwnd); // Beside the parts, too: an open field closes once it is lost.
         if(!under)return 0;

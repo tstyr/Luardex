@@ -16,13 +16,29 @@ local INTERVAL_MS = 1000
 local RETRIES = 10 -- Seconds for which a status that could not be written is tried again while nothing runs.
 
 local chosen = ""       -- The path of the settings; empty for the usual place.
+local touched = nil     -- The file this script has written to: the only one it ever removes.
 local ticking = false
 local failures = 0      -- Writes that failed one after another.
 local closing = false   -- OBS is ending: it is not asked anything any more.
 local ready = false     -- This OBS has what the script asks it for.
 
+-- OBS takes paths in UTF-8 and Lua in the code page of Windows. With plain letters the two are the same.
+local function plain(text)
+    return text:find("[\128-\255]") == nil
+end
+
+-- A path of the settings counts once it is whole: on a drive, in plain letters and ending in ".json". OBS may tell
+-- the script of every key that is typed, and nothing must be written to the beginnings of a path.
+local function whole(path)
+    return plain(path) and path:match("^%a:[\\/].+%.[Jj][Ss][Oo][Nn]$") ~= nil
+end
+
+-- Nil while there is no place to write to.
 local function status_path()
-    if chosen ~= "" then return chosen end
+    if chosen ~= "" then
+        if whole(chosen) then return chosen end
+        return nil
+    end
     local base = os.getenv("LOCALAPPDATA")
     if not base or base == "" then return nil end
     return base .. DEFAULT_FILE
@@ -75,7 +91,7 @@ end
 -- Over the old file in one step where OBS offers that. Lua alone cannot: the old one is removed first, and the
 -- plugin finds no file if it looks in between.
 local function replace(temp, path)
-    if obs.os_rename and obs.os_rename(temp, path) == 0 then return true end
+    if plain(path) and obs.os_rename and obs.os_rename(temp, path) == 0 then return true end
     if os.rename(temp, path) then return true end
     os.remove(path)
     return os.rename(temp, path) ~= nil
@@ -83,21 +99,29 @@ end
 
 -- The whole text goes into a file beside the status file, which then takes its place: the plugin never reads a
 -- half-written one. False if it could not be written; the old file, if any, is then still there or is tried again.
-local function write(text)
-    local path = status_path()
-    if not path then return false end
+local function write(path, text)
     local temp = path .. ".tmp"
     local file = io.open(temp, "wb")
-    if not file and obs.os_mkdirs then
+    if not file and plain(path) and obs.os_mkdirs then
         -- Nobody else makes the folder: the plugin only reads.
         local folder = path:match("^(.*)[\\/][^\\/]*$")
         if folder then obs.os_mkdirs(folder) end
         file = io.open(temp, "wb")
     end
     if not file then return false end
+    touched = path
     local written = file:write(text)
     file:close()
     return written ~= nil and replace(temp, path)
+end
+
+-- Takes away what this script wrote, and nothing else. The plugin then says that it does not know, which is true
+-- once nothing tells it any more.
+local function forget()
+    if not touched then return end
+    os.remove(touched .. ".tmp")
+    os.remove(touched)
+    touched = nil
 end
 
 local tick -- Defined below; publish() starts and stops it.
@@ -109,13 +133,20 @@ local function set_timer(wanted)
 end
 
 local function publish(event)
+    local path = status_path()
+    -- A file left at another place would go on saying what was true when it was left.
+    if touched and touched ~= path then forget() end
+    if not path then
+        set_timer(false)
+        return
+    end
     local state = read_state(event)
-    if write(status_text(state)) then
+    if write(path, status_text(state)) then
         failures = 0
     else
         failures = failures + 1
         if failures == 1 then
-            obs.script_log(obs.LOG_WARNING, "Luardex: the status file could not be written: " .. tostring(status_path()))
+            obs.script_log(obs.LOG_WARNING, "Luardex: the status file could not be written: " .. path)
         end
     end
     -- Only while there is time to count, or a status that the file does not have yet.
@@ -131,7 +162,8 @@ local function on_event(event)
         if closing then return end
         closing = true
         set_timer(false)
-        write(status_text(IDLE))
+        local path = status_path()
+        if path then write(path, status_text(IDLE)) end
     elseif not closing and (event == obs.OBS_FRONTEND_EVENT_STREAMING_STARTED
         or event == obs.OBS_FRONTEND_EVENT_STREAMING_STOPPED
         or event == obs.OBS_FRONTEND_EVENT_RECORDING_STARTED
@@ -159,7 +191,8 @@ end
 
 function script_properties()
     local props = obs.obs_properties_create()
-    obs.obs_properties_add_text(props, SETTING, "状態ファイル（空欄で既定の場所。半角英数字のフルパス）", obs.OBS_TEXT_DEFAULT)
+    obs.obs_properties_add_text(props, SETTING, "状態ファイル（空欄で既定の場所。変えるときは半角英数字のフルパスで、.json で終える）",
+        obs.OBS_TEXT_DEFAULT)
     return props
 end
 
@@ -181,20 +214,14 @@ function script_load(settings)
 end
 
 function script_update(settings)
-    local before = status_path()
-    if not take_settings(settings) or not ready or closing then return end
-    if before then os.remove(before) end -- It would go on saying what was true when it was left.
-    publish(nil)
+    if take_settings(settings) and ready and not closing then publish(nil) end
 end
 
 -- OBS ends, or the script is taken out or loaded again. Taken out while OBS goes on, nothing tells the plugin
--- what happens from now on, so the file goes: the plugin then says that it does not know, which is true.
+-- what happens from now on, so the file goes.
 function script_unload()
     if not ready then return end
     set_timer(false)
     obs.obs_frontend_remove_event_callback(on_event)
-    local path = status_path()
-    if closing or not path then return end
-    os.remove(path .. ".tmp")
-    os.remove(path)
+    if not closing then forget() end
 end
