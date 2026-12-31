@@ -51,6 +51,7 @@ scenario(update-rules UpdateRulesScenario.cpp "${src}/update/semver.cpp" "${src}
 scenario(update-settle UpdateSettleScenario.cpp)
 scenario(plugin-counters PluginCountersScenario.cpp)
 scenario(plugin-demand PluginDemandScenario.cpp)
+scenario(plugin-recovery-portable PluginRecoveryPortableScenario.cpp)
 scenario(stopwatch StopwatchScenario.cpp)
 scenario(bridge-plugins BridgePluginsScenario.cpp)
 # Also reads the script for OBS that goes with obs-status.
