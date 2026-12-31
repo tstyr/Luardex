@@ -44,6 +44,35 @@ void lists() {
     check(dx::dropPath(twice,L"A")&&!dx::dropPath(twice,L"A"),"taking out tells whether it was there");
 }
 
+void inUse() {
+    const std::wstring video=L"C:\\v.mp4",now=L"C:\\now.jpg",chosen=L"C:\\chosen.jpg",none;
+    check(dx::wallpaperInUse(video,now,true,chosen)==video,"a video covers the picture");
+    check(dx::wallpaperInUse(none,now,true,chosen)==now,"another program may have set the picture");
+    check(dx::wallpaperInUse(none,none,false,chosen)==chosen,"the last choice counts until Windows answers");
+    check(dx::wallpaperInUse(none,none,true,chosen).empty(),"a plain colour is no picture");
+    check(dx::wallpaperSettled(L"c:\\NOW.jpg",now,false,false)&&!dx::wallpaperSettled(chosen,now,false,false),"a picture in use");
+    check(dx::wallpaperSettled(video,video,true,true)&&!dx::wallpaperSettled(video,video,true,false),
+        "a video that does not play can be chosen again");
+}
+
+void trials() {
+    dx::VideoTrial trial;
+    check(!trial.refused(),"nothing was tried");
+    trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
+    check(trial.refused()==L"C:\\a.mp4","the one before comes back");
+    check(!trial.refused(),"once");
+    trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
+    trial.end();
+    check(!trial.refused(),"one that has played is kept when it stops later");
+    trial.begin(L"C:\\b.mp4",L"C:\\a.mp4");
+    trial.begin(L"C:\\c.mp4",L"C:\\b.mp4");
+    check(trial.refused()==L"C:\\a.mp4","not the one that was still being tried");
+    trial.begin(L"C:\\b.mp4",L"");
+    check(trial.refused()==L"","there was none before it");
+    trial.begin(L"C:\\b.mp4",L"c:\\B.mp4");
+    check(trial.refused()==L"","it is not tried again in its own place");
+}
+
 void grid() {
     const dx::TileGrid tiles{394,3,8};
     check(tiles.tileWidth()==126&&tiles.content(0)==0&&tiles.content(3)==tiles.tileHeight(),"rows of three");
@@ -157,6 +186,8 @@ int wmain(int argc,wchar_t** argv) {
     if(argc<2){std::printf("Usage: WallpaperScenario <folder>\n");return 2;}
     CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     lists();
+    inUse();
+    trials();
     grid();
     losses();
     pictures(argv[1]);

@@ -20,6 +20,20 @@ void App::refreshWallpaperTint() {
 
 void App::videoClosed() {
     KillTimer(bar,frameTimer);
+    if(wallpaper->refused()){
+        const auto before=videoTrial.refused();
+        if(!before)return; // It has played before: the file or its drive may come back.
+        const auto reason=wallpaper->status();
+        cfg.video=*before;
+        startVideo(cfg.video);
+        if(!wallpaper->active()){cfg.video.clear();video.clear();}
+        refreshWallpaperTint();
+        wallpaperNote=reason;
+        log(L"Wallpaper choice taken back");
+        saveWallpapers();
+        showWallpaper();
+        return;
+    }
     if(!wallpaper->deviceLost())return;
     // The periodic check opens it again on the device that comes back.
     if(videoLosses.reopen(ticks()))videoRetries=3;
@@ -57,7 +71,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
     std::wstring error;
     if (isVideo(path)) {
         startVideo(path);
-        if (wallpaper&&wallpaper->active()) {cfg.video=path;refreshWallpaperTint();}
+        if (wallpaper&&wallpaper->active()) {videoTrial.begin(path,cfg.video);cfg.video=path;refreshWallpaperTint();}
         else {
             error=wallpaper?status:L"動画壁紙を開始できませんでした。";
             // The one that was playing goes on: a file that has gone must not cost it.
@@ -76,6 +90,7 @@ void App::applyWallpaper(const std::wstring& chosen,HWND owner,bool adding) {
             status=error;
             if(panel==Panel::wallpaper)InvalidateRect(dropdown,nullptr,FALSE);
         } else {
+            videoTrial.end();
             cfg.image=wallpaperNow=path;cfg.video.clear();startVideo({});refreshWallpaperTint();
             if(wallpaper&&wallpaper->fading()){
                 scheduleFrame();
@@ -200,6 +215,7 @@ void App::policy() {
         syncDeskWidgets(); // A plugin draws nothing while its widget is covered or the session cannot show it.
     }
     if (!wallpaper||!wallpaper->loaded()) return;
+    videoTrial.end();
     const bool game=foregroundFull&&knownGame(active,gameRule.empty()?cfg.game:gameRule,cfg.keepPlaying);
     const bool covered=monitorFull||(IsZoomed(active)&&MonitorFromWindow(active,MONITOR_DEFAULTTONULL)==monitor);
     const bool pause=locked||screenOff||sleeping||game||layoutProfile(activeLayout).pauseVideo||(cfg.saver&&covered);

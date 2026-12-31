@@ -2012,6 +2012,7 @@ private:
     WallpaperTab wallTab{};
     std::wstring wallpaperNow;  // The still picture Windows shows, as it told last.
     std::wstring stoppedVideo;  // Can be started again until another wallpaper is chosen.
+    VideoTrial videoTrial;      // The video chosen last, until it plays.
     std::wstring wallpaperNote; // Why the last command came to nothing.
     const std::wstring& wallpaperShown() const;
     const std::vector<std::wstring>& wallpaperList() const;

@@ -2,6 +2,7 @@
 // What the wallpaper page remembers: the pictures used lately and the ones put into the gallery. Lists of paths
 // only; nothing here touches a file.
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -43,6 +44,37 @@ inline void keepInGallery(std::vector<std::wstring>& gallery,const std::vector<s
         gallery.erase(last);
     }
 }
+// The wallpaper in use. now: the picture Windows shows. told: Windows has answered, so that no picture means a plain
+// colour; before that, the one chosen here last stands in for the answer.
+inline const std::wstring& wallpaperInUse(const std::wstring& video,const std::wstring& now,bool told,const std::wstring& chosen) {
+    return !video.empty()?video:told||!now.empty()?now:chosen;
+}
+// Whether choosing it again would change nothing. A video that could not be played is worth another try.
+inline bool wallpaperSettled(const std::wstring& path,const std::wstring& shown,bool video,bool playing) {
+    return samePath(path,shown)&&(!video||playing);
+}
+// A video is accepted before its file is read, and may turn out not to be one that can be played.
+class VideoTrial {
+public:
+    // before: the video that was chosen until now, or nothing. While that one is on trial itself, the one before it
+    // is what is known to play.
+    void begin(const std::wstring& path,const std::wstring& before) {
+        if(!open_)before_=before;
+        if(samePath(path,before_))before_.clear();
+        open_=true;
+    }
+    void end() {open_=false;before_.clear();}
+    // It could not be played: what to go back to, empty for none. Nothing when it was not on trial.
+    std::optional<std::wstring> refused() {
+        if(!open_)return std::nullopt;
+        auto before=std::move(before_);
+        end();
+        return before;
+    }
+private:
+    std::wstring before_;
+    bool open_{};
+};
 // The order on screen stays while the page is open: what is gone leaves, what is new comes first.
 inline std::vector<std::wstring> settledOrder(const std::vector<std::wstring>& shown,const std::vector<std::wstring>& now) {
     std::vector<std::wstring> order;

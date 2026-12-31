@@ -39,6 +39,8 @@ public:
     bool active() const { return child_ != nullptr; }
     // The player closed because the GPU device went away, not because of the file. Until the next open().
     bool deviceLost() const { return deviceLost_; }
+    // The player closed because it can make nothing of the file. Until the next open().
+    bool refused() const { return refused_; }
     bool paused() const { return paused_; }
     bool loaded() const { return loaded_; }
     std::wstring status() const { return status_; }
@@ -48,7 +50,7 @@ public:
     bool fading() const { return fadeWindow_!=nullptr; }
 private:
     HWND owner_{}, child_{}, parent_{};
-    bool started_{}, loaded_{}, failed_{}, paused_{true}, deviceLost_{};
+    bool started_{}, loaded_{}, failed_{}, paused_{true}, deviceLost_{}, refused_{};
     ULONGLONG resumeAt_{}, frames_{};
     std::wstring status_;
     std::future<ComPtr<ID3D11Device>> prepared_;

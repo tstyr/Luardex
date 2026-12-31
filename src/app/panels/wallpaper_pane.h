@@ -14,6 +14,7 @@ struct WallpaperPane {
     std::vector<HWND> tiles;        // One for every item, by place.
     int content{},scroll{},hover{-1},barGrab{};
     bool barDragging{};
+    bool told{};                    // Windows has said what it shows since the page opened.
     std::shared_ptr<WallpaperUpdates> updates;
     std::shared_ptr<void> stopWatch; // An event: ends the thread that follows the wallpaper of Windows.
 };
