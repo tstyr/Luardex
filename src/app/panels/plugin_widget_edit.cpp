@@ -20,7 +20,7 @@ constexpr std::pair<int,const wchar_t*> arrangeButtons[]{{arrangeUndo,L"元に�
 }
 
 // The entry being arranged, taken from the settings on first use.
-App::WidgetDraft* App::draftOf(const DeskWidget& widget) {
+WidgetDraft* App::draftOf(const DeskWidget& widget) {
     const auto same=[&](const PluginWidgetPlacement& each){
         return each.plugin==widget.plugin&&each.widget==widget.widget;
     };
@@ -113,7 +113,7 @@ void App::syncBuiltInStandIns(std::vector<std::unique_ptr<DeskWidget>>& next,HWN
     }
 }
 
-App::WidgetDraft* App::draftNamed(const std::wstring& plugin,const std::wstring& widget) {
+WidgetDraft* App::draftNamed(const std::wstring& plugin,const std::wstring& widget) {
     const auto found=std::find_if(widgetDraft.begin(),widgetDraft.end(),
         [&](const WidgetDraft& each){return each.plugin==plugin&&each.widget==widget;});
     return found==widgetDraft.end()?nullptr:&*found;
@@ -223,7 +223,7 @@ void App::removeWidget() {
     if(const auto* widget=selectedWidget())showWidgetDraft(std::wstring(widget->plugin),std::wstring(widget->widget),false);
 }
 
-std::vector<App::AddableWidget> App::addableWidgets() {
+std::vector<AddableWidget> App::addableWidgets() {
     std::vector<AddableWidget> found;
     if(!plugins||arrangingOff())return found;
     if(!deskPlugins)deskPlugins=discoverPlugins(pluginFolder());
@@ -623,7 +623,7 @@ void App::dragDeskWidget(DeskWidget& widget,POINT cursor) {
 }
 
 // What the dragged widget lies on so far that it is meant to be put on it: the one it covers most.
-App::WidgetKey App::stackDropUnder(const DeskWidget& dragged) const {
+WidgetKey App::stackDropUnder(const DeskWidget& dragged) const {
     WidgetKey found;
     RECT box{},other{};
     long long most=0;
@@ -714,7 +714,7 @@ void App::showStacksArranged(const WidgetKey& select) {
     updateWidgetHistoryButtons();
 }
 
-App::WidgetKey App::nearestOther() const {
+WidgetKey App::nearestOther() const {
     WidgetKey found;
     RECT box{},other{};
     if(widgetSelected>=deskWidgets.size())return found;

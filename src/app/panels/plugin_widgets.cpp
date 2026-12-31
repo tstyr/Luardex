@@ -71,7 +71,7 @@ constexpr UINT stackMarkTime=1200;     // Milliseconds for which the marks stay 
 constexpr ULONGLONG stackCoverRetry=10000; // As long as a built-in widget waits for the desktop.
 }
 
-App::StackMembers App::stackMembers() const {
+StackMembers App::stackMembers() const {
     StackMembers members;
     const auto add=[&](const auto& placed,const std::wstring& plugin,const std::wstring& widget){
         members.push_back({plugin,widget,placed.stackId,placed.stackOrder,placed.stackActive});
@@ -300,7 +300,7 @@ LRESULT CALLBACK App::stackCoverProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
 
 // Every font the widgets are drawn with, each beside the height display() gives it, so that a member and its
 // size cannot drift apart. Faces and weights are taken from the primary display's fonts.
-std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
+std::array<App::DeskFontSlot,DeskFonts::count> App::deskFontTable() const {
     const auto table=std::to_array<DeskFontSlot>({
         {&App::font,typeStyle(1).size},{&App::bold,typeStyle(2).size},{&App::smallFont,typeStyle(0).size},
         {&App::heading,typeStyle(3).size},{&App::hero,typeStyle(4).size},{&App::plainHeading,typeStyle(3).size},
@@ -312,7 +312,7 @@ std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
 }
 
 // The faces and weights are those display() made for the primary display; only the heights differ.
-const App::DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
+const DeskFonts& App::fontsForDisplay(UINT monitorDpi) {
     const UINT scale=deskScale(monitorDpi);
     const auto table=deskFontTable();
     std::array<LOGFONTW,DeskFonts::count> from{};

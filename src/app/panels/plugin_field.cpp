@@ -211,7 +211,7 @@ void App::openWidgetField(DeskWidget& widget,ViewNode node) {
     SendMessageW(widgetField.edit,EM_SETSEL,static_cast<WPARAM>(GetWindowTextLengthW(widgetField.edit)),-1);
 }
 
-std::optional<App::WidgetFieldPlace> App::widgetFieldPlace() {
+std::optional<WidgetFieldPlace> App::widgetFieldPlace() {
     const auto& widget=*widgetField.widget;
     const auto part=std::find_if(widget.layout.parts.begin(),widget.layout.parts.end(),[&](const ViewPlacement& each){
         return each.node->type==ViewType::field&&each.node->id==widgetField.id;});
