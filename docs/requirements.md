@@ -177,7 +177,7 @@
 
 公式サンプルに「PC の状態」（ディスクの空き、電源、ネットワークのウィジェット）を追加した。本体と通信契約は変えていない。CTest `plugin-sample-pc-status`・`plugin-sample-logic`・`plugin-sample-shutdown` と、本体の配置・描画の部品による画像、開発プロファイルの実アプリ（Windows Server 2025、150%、ダーク）で確認した。実際のバッテリーとネットワークの切り替え、Windows 11 実機は未確認（実機検証待ち）。詳細は [プラグイン検証](plugin-validation.md#公式サンプルpc-の状態2026-12-24)
 
-トップバーのボタンのアイコン（`glyph`、機能名 `topbar-button-glyph`）と、公式サンプル「AI の使用量」3 種（Claude、Codex、Antigravity）を追加した。通信契約は `button` の任意キー 1 つの追加で、既存のプラグインと古い本体はそのまま動く。CTest `plugin-host`（読み取りと拒否、SDK との往復、機能名）、`plugin-authoring`（CLI の表示）、`plugin-sample-ai-usage-*`（空のホームフォルダーと合成した `quota.json`）、移植テスト `ai-usage`（合成した記録の読み取り、5 時間と 7 日の集計、開くファイルの範囲）で確認した（Windows Server 2025）。未確認: トップバーでのアイコン付きボタンの見た目（明暗、DPI、ハイコントラスト、読み上げ）、実際の Claude Code・Codex の記録での値、Windows 11 実機。未実装: Claude の 7 日の上限の目安、Antigravity の使用量の自動取得（公開された取得方法がないため、利用者が書く `quota.json` だけを読む）。
+トップバーのボタンのアイコン（`glyph`、機能名 `topbar-button-glyph`）と、公式サンプル「AI の使用量」を追加した（Claude、Codex、Antigravity の 3 種を 1 つの `ai-usage` に統合）。通信契約は `button` の任意キー 1 つの追加で、既存のプラグインと古い本体はそのまま動く。初期追加時は CTest `plugin-host`（読み取りと拒否、SDK との往復、機能名）を確認済み。統合後は CTest `plugin-text`、`plugin-authoring`、`plugin-author`、`plugin-sample-ai-usage`、`plugin-sample-ai-usage-script`、`plugin-sample-ai-usage-quota`（空のホームフォルダーと合成した `quota.json`）、移植テスト 27/27（`ai-usage`、`github-store` を含む。合成した記録と複数サービス `quota.json` の読み取り、5 時間と 7 日の集計、開くファイルの範囲、カタログ整合）、および `LuardexPluginTool validate` / `smoke --show` で確認した。未確認: Python のスキーマ検査（この環境に Python がない）、トップバーでのアイコン付きボタンとタブ付きパネルの見た目（明暗、DPI、ハイコントラスト、読み上げ）、実際の Claude Code・Codex の記録での値、Windows 11 実機。未実装: Claude の 7 日の上限の目安、Antigravity の使用量の自動取得（公開された取得方法がないため、利用者が書く `quota.json` だけを読む）。
 
 P0–P1 と開発用のデバッグ機能は、積み重ね PR が `main` に届いていなかったため 2026-12-22 に回収した。回収後の確認は Windows Server 2025 のみで、Windows 11 実機は未確認。
 

@@ -21,9 +21,7 @@
 | [workspace-bridge](workspace-bridge/main.cpp) | GlazeWM か komorebi のワークスペースの一覧（[説明](#外部ツールとの連携)） | トップバー、パネル | パネルの表示中だけ。2 秒ごと、読めない間は 10 秒ごと |
 | [everything-search](everything-search/main.cpp) | ランチャー検索に、Everything（`es.exe`）で見つけたファイルとフォルダー | ランチャー検索 | なし。入力のたびに `es.exe` を 1 回 |
 | [obs-status](obs-status/main.cpp) | OBS Studio の起動と、状態ファイルによる配信・録画の状態と経過時間 | トップバー、パネル、ウィジェット | パネルかウィジェットの表示中だけ。OBS の起動中は 1 秒ごと、ほかは 5 秒ごと |
-| [ai-usage-claude](ai-usage-claude/main.cpp) | Claude Code の使用量。直近 5 時間と 7 日の割合、トークンの内訳（[説明](#ai-の使用量ai-usage)） | トップバー、パネル | パネルを閉じていても 5 分ごと、開いている間は 30 秒ごと。増えていない記録は開かない |
-| [ai-usage-codex](ai-usage-codex/main.cpp) | Codex の 2 つの枠の割合とリセットまでの時間 | 同上 | 同上 |
-| [ai-usage-antigravity](ai-usage-antigravity/main.cpp) | Antigravity の使用量。利用者が書く `quota.json` を読む | 同上 | 同上 |
+| [ai-usage](ai-usage/main.cpp) | Claude Code・Codex・Antigravity の使用量を 1 つに統合。まとめて表示／サービス別／値があるもののみと、タブ付きパネル（[説明](#ai-の使用量ai-usage)） | トップバー、パネル | パネルを閉じていても 5 分ごと、開いている間は 30 秒ごと。増えていない記録は開かない |
 
 `hello` と `counter` は、通信層の確認に使う最小の例です。
 
@@ -103,13 +101,19 @@
 
 ## AI の使用量（ai-usage）
 
-`ai-usage-claude`、`ai-usage-codex`、`ai-usage-antigravity` は、AI ツールの使用量をトップバーのボタン（アイコンと「42%」）に出します。押すと、パネルに枠ごとの棒、リセットまでの時間、トークンの内訳を出します。割合が 75% 以上で琥珀色、90% 以上で赤になり、分からないときは「--%」です。ボタンにアイコンを描けない本体（`topbar-button-glyph` のない本体）では、「Claude 42%」のように名前を付けます。
+`ai-usage` は、Claude Code、Codex、Antigravity の 3 つの AI ツールの使用量を 1 つのプラグインでトップバーに出します。トップバーの表示方法は個別設定の「トップバーの表示」から選べます。
 
-| フォルダー | 読むもの | 割合の出し方 |
+- **まとめて表示**（既定）: 1 つのボタンに 3 サービスの中で最も高い割合（アイコンと「91%」）を出します。押すとパネルの「すべて」タブ（または前回選んだタブ）が開きます。
+- **サービス別**: Claude・Codex・Antigravity の 3 つのボタンを並べます。各ボタンを押すと、そのサービスのタブが直接開きます。
+- **値があるもののみ**: 割合が分かっているサービスだけを表示します。どのサービスも未計測なら 1 つのボタン（「--%」）を出します。
+
+パネルには「すべて」「Claude」「Codex」「Antigravity」の 4 つのタブがあり、「すべて」では 3 つのカードで一覧し、各サービスのタブでは枠ごとの棒、リセットまでの時間、トークンの内訳を表示します。割合が 75% 以上で琥珀色、90% 以上で赤になり、分からないときは「--%」です。ボタンにアイコンを描けない本体（`topbar-button-glyph` のない本体）では、「AI 91%」「Claude 42%」のように名前を付けます。
+
+| サービス | 読むもの | 割合の出し方 |
 | --- | --- | --- |
-| `ai-usage-claude` | `%USERPROFILE%\.claude\projects` の下の `*.jsonl`（`CLAUDE_CONFIG_DIR` があればその下） | 直近 5 時間と 7 日の入力・出力トークンの合計を、上限で割る。上限は設定のプラン（Pro 19K、Max 5x 88K、Max 20x 220K）か、「カスタム」で入れた値 |
-| `ai-usage-codex` | `%USERPROFILE%\.codex\sessions` の下の `*.jsonl`（`CODEX_HOME` があればその下） | Codex が記録した 2 つの枠の割合とリセットの時刻のうち、最も新しいもの。記録にないときは、設定の上限でトークンの合計を割る |
-| `ai-usage-antigravity` | 利用者が書く `quota.json` | ファイルの値。なければ「--%」と、書き方の案内 |
+| Claude | `%USERPROFILE%\.claude\projects` の下の `*.jsonl`（`CLAUDE_CONFIG_DIR` があればその下） | 直近 5 時間と 7 日の入力・出力トークンの合計を、上限で割る。上限は設定のプラン（Pro 19K、Max 5x 88K、Max 20x 220K）か、「カスタム」で入れた値 |
+| Codex | `%USERPROFILE%\.codex\sessions` の下の `*.jsonl`（`CODEX_HOME` があればその下） | Codex が記録した 2 つの枠の割合とリセットの時刻のうち、最も新しいもの。記録にないときは、設定の上限でトークンの合計を割る |
+| Antigravity | 利用者が書く `quota.json` | ファイルの値。なければ「--%」と、書き方の案内 |
 
 - Claude のプランの上限は、Anthropic が公表した値ではありません。利用者の間で使われてきた 5 時間の目安で、キャッシュを除いた入力と出力の合計と比べます。実際の制限とは一致しないことがあります。7 日の目安はないため、7 日の割合は設定で上限を入れたときだけ出します。
 - 集計は「直近 5 時間」「直近 7 日」です。ツールの側の枠の始まりとは一致しないので、「最も古い使用が外れるまで」は、実際のリセットの時刻ではありません。
@@ -120,24 +124,28 @@
 
 ### quota.json
 
-3 つとも、利用者が書いたファイルの値を表示できます。ファイルがあると、記録からの計算より優先します。置く場所は、プラグインのデータフォルダー（通常の導入では `%LOCALAPPDATA%\DesktopExtension\plugin-data\<id>\quota.json`）か、設定の「quota.json のフルパス」（128 文字まで）です。
+利用者が書いたファイルの値を表示できます。ファイルに値があるサービスでは、記録からの計算より優先します。置く場所は、プラグインのデータフォルダー（通常の導入では `%LOCALAPPDATA%\DesktopExtension\plugin-data\io.github.luardex.ai-usage\quota.json`）か、設定の「quota.json のフルパス」（128 文字まで）です。
 
 ```json
 {
-  "usedPercent": 42,
-  "resetAt": "2026-01-01T05:00:00Z",
-  "secondaryUsedPercent": 12,
-  "secondaryResetAt": "2026-01-07T00:00:00Z",
-  "usedTokens": 1200,
-  "limitTokens": 5000,
-  "sessions": 3,
-  "models": [{"name": "モデル A", "usedPercent": 30, "resetAt": "2026-01-01T05:00:00Z"}]
+  "claude": {"usedPercent": 42, "secondaryUsedPercent": 76},
+  "codex": {"usedPercent": 91, "secondaryUsedPercent": 12},
+  "antigravity": {
+    "usedPercent": 76,
+    "resetAt": "2026-01-01T05:00:00Z",
+    "secondaryUsedPercent": 24,
+    "usedTokens": 1200,
+    "limitTokens": 5000,
+    "sessions": 3,
+    "models": [{"name": "モデル A", "usedPercent": 30, "resetAt": "2026-01-01T05:00:00Z"}]
+  }
 }
 ```
 
-- どのキーも省けます。`usedPercent` がなければ、`usedTokens` を `limitTokens`（なければ設定の上限）で割ります。
+- `claude`、`codex`、`antigravity` の各オブジェクトと中のキーはどれも省けます。最上位に平らに書いた形式（`{"usedPercent": 42, ...}`）は、従来の Antigravity 用の互換形式として Antigravity だけに適用されます（Claude と Codex の自動集計を上書きしません）。
+- `usedPercent` がなければ、`usedTokens` を `limitTokens`（なければ設定の上限）で割ります。
 - 時刻は、`Z` か時差の付いた ISO 8601 の文字列か、1970 年からの秒です。リセットの時刻を過ぎると、その枠は 0% と「リセット済み」になります。
-- `sessions` と `models` は `ai-usage-antigravity` だけが使います。`models` は 4 つまで、名前は 24 文字までです。
+- `sessions` と `models` は Antigravity だけが使います。`models` は 4 つまで、名前は 24 文字までです。
 - 64 KiB を超えるファイル、`.json` でないファイル、名前に `credential`、`auth`、`token`、`secret`、`cookie`、`password`、`passwd`、`key`、`.env` を含むファイルは開きません。
 
 ## ビルドと導入
@@ -170,7 +178,7 @@ cmake --install build --config Release --prefix dist
 
 `workspace-bridge`、`everything-search`、`obs-status` の `test.json` は、外部ツールの有無で結果が変わらない操作だけを確かめます。出力の読み取りは `tests/portable` の `bridge-plugins` で確かめます。`luardex-obs-status.lua` が書く JSON の形も、同じテストで確かめます。
 
-`ai-usage-claude`、`ai-usage-codex`、`ai-usage-antigravity` の `ctest` は、存在しないホームフォルダーを環境変数で渡すので、実行した人の記録は読みません。リポジトリのビルドでは、合成した `quota.json`（[fixtures](ai-usage-common/fixtures/quota/quota.json)）を渡す確認も行います。
+`ai-usage` の `ctest` は、存在しないホームフォルダーを環境変数で渡すので、実行した人の記録は読みません。リポジトリのビルドでは、合成した `quota.json`（[fixtures](ai-usage/fixtures/quota/quota.json)）を渡す確認も行います。
 
 ## 音楽（media-control）
 
@@ -213,7 +221,7 @@ Windows がいま操作の対象とするメディア（GSMTC）を表示しま�
 
 `workspace-bridge` はウィンドウマネージャーの出力を受け取ります（ウィンドウのタイトルも含まれますが、使わず保存しません）。`everything-search` はこの PC のファイル名と場所を受け取ります。`obs-status` は OBS のウィンドウのタイトルと状態ファイルを読みます。これらの読み取りは確認画面に出ません。`everything-search` の `launcher:query`（入力した語を受け取る許可）は確認画面に出ます。
 
-`ai-usage-claude` と `ai-usage-codex` は、`permissions` が空のまま、Claude Code と Codex がこの PC に書いた使用記録（`*.jsonl`）を読みます。取り出すのは、トークンの数、時刻、枠の割合、メッセージの ID だけです（ID は、同じメッセージを 2 回数えないための照合に使い、数に変えて持ちます）。会話の本文は読み飛ばし、保存も表示もしません。`.credentials.json` や `auth.json` など `*.jsonl` でないファイルと、名前から認証情報と分かるファイルは開きません。記録も `quota.json` も読むだけで、書き込み、通信、ログへの出力はしません。`ai-usage-antigravity` は、`quota.json` と、`.gemini` の下のファイルの更新日時だけを読みます。これらの読み取りも確認画面に出ません。
+`ai-usage` は、`permissions` が空のまま、Claude Code と Codex がこの PC に書いた使用記録（`*.jsonl`）を読みます。取り出すのは、トークンの数、時刻、枠の割合、メッセージの ID だけです（ID は、同じメッセージを 2 回数えないための照合に使い、数に変えて持ちます）。会話の本文は読み飛ばし、保存も表示もしません。`.credentials.json` や `auth.json` など `*.jsonl` でないファイルと、名前から認証情報と分かるファイルは開きません。記録も `quota.json` も読むだけで、書き込み、通信、ログへの出力はしません。Antigravity については、`quota.json` と、`.gemini` の下のファイルの更新日時だけを読みます。これらの読み取りも確認画面に出ません。
 
 `notes` と `todo` は、書いた内容を `plugin-data` のフォルダーに暗号化せずに保存します。`github` は、設定したリポジトリ名を `api.github.com` に送ります。どれも `permissions` は空で、確認画面には出ません。保存先は[下の説明](#保存先notestodogithub)、消し方は各フォルダーの README にあります。
 
@@ -241,4 +249,4 @@ Windows がいま操作の対象とするメディア（GSMTC）を表示しま�
 - `system-monitor` の CPU は Windows の `GetSystemTimes` の値です。論理プロセッサが 64 を超える PC では、一部のプロセッサグループだけが対象になります。
 - `pomodoro` と `hydration` の状態は、プラグインを終了すると消えます。
 - `pc-status` が表示するのは、ドライブ文字のある固定ディスクのうち、Windows のあるドライブと、残りの割合が最も少ないほかの 1 台です。それ以外は台数だけを出します（残り 10% 未満の警告があるときは警告を優先します）。充電中かどうかは本体が通知しないため表示しません。
-- `ai-usage-claude`、`ai-usage-codex`、`ai-usage-antigravity` は、トップバーに値を出し続けるため、パネルを閉じていても 5 分ごとに記録を確かめます。
+- `ai-usage` は、トップバーに値を出し続けるため、パネルを閉じていても 5 分ごとに記録を確かめます。
