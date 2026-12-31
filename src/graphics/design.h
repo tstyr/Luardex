@@ -4,6 +4,8 @@
 #include <functional>
 #include <span>
 
+namespace dx { enum class WeatherCondition; } // services/weather.h
+
 namespace dx::ui {
 inline constexpr int capsuleHeight=38;
 inline constexpr int topInset=10;
@@ -20,7 +22,7 @@ inline constexpr int groupRadius=12;    // Of a group of settings.
 inline constexpr int rowRadius=10;      // Of a row, or a button about 32 high.
 inline constexpr int controlRadius=8;
 inline constexpr int dockRadius=22;
-inline constexpr int widgetRadius=18;
+inline constexpr int widgetRadius=22;
 // The edges of a panel below the bar: its title and texts begin here, and so do its symbols. A row may be wider
 // by `rowInset` on both sides, for the plate under the pointer.
 inline constexpr int panelInset=space::xl,rowInset=space::s;
@@ -85,6 +87,30 @@ void fill(HDC dc,RECT area,COLORREF color);
 void card(HDC dc,RECT area,int radius,COLORREF background,COLORREF stroke=CLR_INVALID);
 // A card whose colour runs from the top to the bottom.
 void shadedCard(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom);
+// What the widgets are drawn with. None of these may be used within onePass().
+// The face of a widget: a colour that runs from the top to the bottom, a stroke around it, and within that a line of
+// light that fades out downwards. In a high-contrast scheme only the top colour and the stroke.
+void widgetSurface(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom,COLORREF border,COLORREF highlight,bool highContrast);
+// The colour at the bottom of such a face for the one at its top. It goes away from the text of the theme.
+constexpr COLORREF widgetShade(COLORREF top,bool light) {
+    const auto part=[&](int channel){return static_cast<BYTE>(channel*(light?246:218)/255);};
+    return RGB(part(GetRValue(top)),part(GetGValue(top)),part(GetBValue(top)));
+}
+// A ring that is filled from the top on, clockwise. A negative fraction is not known: only the track,
+// which CLR_INVALID leaves out.
+void ringGauge(HDC dc,RECT area,double fraction,COLORREF track,COLORREF fill,float strokeWidth);
+// The weather as a filled sign. spark is the colour of the sun, the drops and the lightning; without one all is in color.
+void weatherGlyph(HDC dc,WeatherCondition condition,bool isNight,RECT area,COLORREF color,COLORREF spark=CLR_INVALID);
+// A sky for the weather, and the inks that can be read all over it.
+struct SkyColors {COLORREF top,bottom,text,quiet;};
+SkyColors weatherSkyColors(WeatherCondition condition,bool isNight,bool light);
+// A bar for the part between two fractions of the whole, at least as wide as it is high. The colours run over that part.
+void tempRangeBar(HDC dc,RECT area,double lowFrac,double highFrac,COLORREF track,COLORREF cool,COLORREF warm);
+// A line through values from 0 to 1, from the left edge to the right one, over a shade that fades out downwards. It never
+// goes beyond the values between which it runs.
+void areaSparkline(HDC dc,RECT area,std::span<const double> values,COLORREF line,float strokeWidth,bool shaded=true);
+// The colour that can be read on everything between two others.
+COLORREF readableOver(COLORREF color,COLORREF towards,COLORREF top,COLORREF bottom,double least=4.5);
 // The part of a slider or a switch that the hand moves: a white disc that lies a little above what is under it.
 void knob(HDC dc,RECT area,COLORREF under);
 // The colour that fills what is turned on. The accent of a dark theme is pale, for text and signs; as a surface

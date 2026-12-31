@@ -89,6 +89,7 @@ void App::serviceChanged(WPARAM reason) {
         viewArtworkChanged();
         if(panel==Panel::media&&oldTint!=albumTint)syncSurface(dropdown);
     }
+    if(artChanged||playbackChanged)updateAmbientAccent();
     if(artChanged||playbackChanged||titleChanged)InvalidateRect(barItems[2].button,nullptr,FALSE);
     if(playbackChanged||titleChanged)updateSpectrumActivity();
     // A notice that arrives while the previous one is still shown replaces it, and counts it when it is of the same app.
@@ -100,6 +101,8 @@ void App::serviceChanged(WPARAM reason) {
         arrival=nextBanner(shown?std::optional(banner):std::nullopt,snapshot.notices,arrived,cfg.quietNotices);
     }
     if(arrival){
+        // A recording can have begun since the last look, and the text must not be on screen even for a moment.
+        if(!safe){showPrivacyShield(lookForCapture());syncWidgetShield();}
         banner=std::move(*arrival);
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
@@ -163,6 +166,7 @@ void App::timer(UINT_PTR id) {
     case noticeTimer:if(services)services->pollNotifications(locked||full||screenOff);break;
     case spectrumTimer:refreshSpectrum();break;
     case controlTipTimer:showControlTip();break;
+    case captureTimer:updatePrivacyShield();break;
     case trayHoverTimer:KillTimer(bar,trayHoverTimer);showTrayTip();break;
     case tickTimer:{
         settingsSave.tick(bar,cfg);
@@ -208,13 +212,16 @@ void App::timer(UINT_PTR id) {
         if(panel==Panel::monitor)InvalidateRect(dropdown,nullptr,FALSE);
         policy();
         updateSpectrumActivity();
+        retryDockIcons();
         if(panel==Panel::fresh&&ticks()>=noticeUntil){
             POINT cursor{};GetCursorPos(&cursor);
             if(!overDropdown(cursor))setPanel(Panel::closed);
         }
         static unsigned counter{};
         if(++counter%5==0){
-            reconnect();refreshWindows();sendPluginApps();
+            reconnect();refreshWindows();checkDockIconFiles();sendPluginApps();
+            // At rest only a change of the windows leads to a look. Not every program that records has one.
+            if(privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
             // tray that was asked for, or a session end, is left alone.
             if(cfg.hideTaskbar&&(!shellHidden||trayRestore.hideAfter)&&!temporaryTray&&!sessionRehide&&!sessionEnding&&!trayPeek.active()&&
@@ -229,7 +236,7 @@ void App::timer(UINT_PTR id) {
         break;
     }
     case refreshTimer:
-        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();sendPluginApps();}
+        if(!dropdownVisual.motion.started){KillTimer(bar,refreshTimer);refreshDelay.done();refreshWindows();sendPluginApps();updatePrivacyShield();}
         break;
     case edgeTimer:{
         POINT mouse{};GetCursorPos(&mouse);
@@ -531,6 +538,10 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
             InvalidateRect(hwnd,&field,FALSE);
         }
     }
+    if(hwnd==bar&&id>=liveButtonBase&&id<liveButtonBase+livePills){
+        if(event==BN_CLICKED){pressLive(id-liveButtonBase);syncWidgetShield();}
+        return 0;
+    }
     if(hwnd==bar&&id==debugButtonId){
         if(event==BN_CLICKED)openDebugPage();
         return 0;
@@ -603,6 +614,8 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
         if(hwnd!=dock){
             const auto menu=CreatePopupMenu();
             AppendMenuW(menu,MF_STRING,1,uiText(L"設定").c_str());
+            // The pill is there only while there is something to hide or to undo.
+            if(!safe)AppendMenuW(menu,MF_STRING|(privacy.active()?MF_CHECKED:0u),4,uiText(L"プライバシーシールド").c_str());
             AppendMenuW(menu,MF_STRING,2,uiText(L"標準タスクバーを一時表示").c_str());
             AppendMenuW(menu,MF_STRING,3,uiText(L"終了").c_str());
             // An open panel owns its menu and so keeps keyboard focus. The notification popup takes no focus
@@ -614,6 +627,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
             if(choice==1)showTool(Tool::settings);
             if(choice==2)taskbar(false,true);
             if(choice==3)PostMessageW(bar,WM_CLOSE,0,0);
+            if(choice==4){togglePrivacyShield();syncWidgetShield();}
         }else contextDock(std::max(0,GetDlgCtrlID(reinterpret_cast<HWND>(w))-dockId));
         return 0;
     }
@@ -864,6 +878,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);
         else if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
         return 0;
+    // Either can switch the privacy shield, which the widgets on the desktop follow.
+    case micReady:if(hwnd==bar&&!exiting){micChanged();syncWidgetShield();}return 0;
+    case captureReady:if(hwnd==bar&&!exiting){captureLooked();syncWidgetShield();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
@@ -960,8 +977,12 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_DISPLAYCHANGE:case WM_DPICHANGED:
-        if(hwnd==bar&&!exiting){display();sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();}
-        else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
+        if(hwnd==bar&&!exiting){
+            const bool restored=followTopology();
+            display();
+            if(restored&&initialized)settleTopology();
+            sendPluginDisplay();refreshWindows();if(trayStarted)trayApps.refresh();
+        }else if(hwnd==tool&&toolType!=Tool::settings&&msg==WM_DPICHANGED&&l)
             launcherDpiChanged(HIWORD(w),*reinterpret_cast<const RECT*>(l));
         return 0;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
@@ -996,7 +1017,7 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         // once; a change of source or charge the second.
         if(hwnd==bar&&!exiting){
             if(w==PBT_APMRESUMEAUTOMATIC)++pluginResumes;
-            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE)sendPluginPower();
+            if(w==PBT_APMRESUMEAUTOMATIC||w==PBT_APMPOWERSTATUSCHANGE){readPowerSource();sendPluginPower();}
         }
         if(w==PBT_POWERSETTINGCHANGE&&l){
             auto data=reinterpret_cast<POWERBROADCAST_SETTING*>(l);
@@ -1016,21 +1037,25 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     case gridImagesReady:
         {
-            std::vector<std::wstring> arrived;
+            std::vector<std::wstring> arrived,fallbacks;
             {
                 std::lock_guard lock(index.mutex);
                 index.imagesPosted=false;
                 arrived=std::exchange(index.arrived,{});
+                fallbacks=std::exchange(index.fallbackUsed,{});
                 dockImages.sync(dockItems,index.images,[&](size_t slot){
                     if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
                 });
             }
+            noteDockIconArrivals(arrived,fallbacks);
             takeGridImages(arrived);
             static bool reported;
             if(DockImages::listFailures()&&!std::exchange(reported,true))log(L"Icons: the shell keeps the large icons that were read");
         }
         return 0;
-    case restoreMessage:if(hwnd==bar)taskbar(false);return 0;
+    case restoreMessage:
+        if(hwnd==bar)receiveRestoreMessage(w,l,ticks(),restoredSpace,[this](bool explicitlyRequested){taskbar(false,explicitlyRequested);});
+        return 0;
     case openSurface:if(hwnd==bar&&w>=1&&w<=routes.size())openRoute(static_cast<unsigned>(w));return 0;
     case WM_QUERYENDSESSION:
         if(hwnd==bar){

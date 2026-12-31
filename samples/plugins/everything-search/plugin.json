@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "apiVersion": 0,
+  "id": "io.github.luardex.everything-search",
+  "name": "Everything 検索",
+  "version": "1.0.0",
+  "entry": "LuardexEverythingSearchPlugin.exe",
+  "contributes": ["search"],
+  "requires": ["search", "settings"],
+  "permissions": ["launcher:query"],
+  "settings": {
+    "schemaVersion": 1,
+    "fields": [
+      {"key": "es-path", "label": "es.exe の場所（名前だけなら PATH）", "type": "string", "default": "es.exe", "maxLength": 128},
+      {"key": "limit", "label": "候補の数", "type": "integer", "default": 8, "minimum": 1, "maximum": 8}
+    ]
+  },
+  "preview": {
+    "view": {"type": "column", "children": [
+      {"type": "label", "text": "例: ランチャーで「report」と入力したときの候補"},
+      {"type": "text", "text": "report.txt", "style": "strong"},
+      {"type": "label", "text": "C:\\例\\書類"}
+    ]}
+  }
+}

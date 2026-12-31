@@ -1720,13 +1720,13 @@ HW-A06 の後は再接続が必要です。HW-P06 は 8 時間を確保し、ス
 
 ### HW-W11 導入済みの一覧とギャラリーの有無
 
-- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[PR 470](https://github.com/tstyr/Luardex/pull/470)、[PR 477](https://github.com/tstyr/Luardex/pull/477)、[ギャラリー](../plugins.md#ギャラリー)
+- **関連**: [#404](https://github.com/tstyr/Luardex/issues/404)、[PR 470](https://github.com/tstyr/Luardex/pull/470)、[PR 477](https://github.com/tstyr/Luardex/pull/477)、[ストア](../plugins.md#ストア)
 - **目的**: 鍵の有無による画面の違いと許可の表示を確かめる。
-- **これまで**: `565ba5f` で設定に追加。`src/plugins/registry_keys.h` の一覧鍵は空。
+- **これまで**: `565ba5f` で設定に追加。`src/plugins/registry_keys.h` の一覧鍵は空。その後、鍵のない版でも未署名の一覧の「ストア」を表示するようにした（Windows Server 2025、100%、明暗で目視）。
 - **未確認**: 実機での容量、権限、検索中の行更新。
 - **機材・権限**: HW-G01 のサンプルを 2 件以上。1 件は無効にする。
 - **操作**
-  1) 「プラグイン」を開く。鍵のない版は導入済みの内容だけで、ギャラリーへの切り替えが出ないことを見る。
+  1) 「プラグイン」を開く。「導入済み」「ストア」「GitHubから導入」が並ぶことを見る。鍵のない版では、「ストア」の各項目が「GitHub 一覧・未署名」と SHA-256 の有無か「配布なし」を示すことを確かめる。
   2) 名前で絞り、空欄に戻す。容量が確認中から変わり、表示先と受け取る情報が宣言に合うか調べる。
   3) W10 で情報を 1 つ止め、次に全部止める。再起動して見比べる。[PR 477](https://github.com/tstyr/Luardex/pull/477) 入りなら未宣言の情報は列挙せず、止めたものを分け、全停止時は「なし」を示す。
 - **コマンド**: `Open-LuardexRoute settings-plugins`。ビルド環境では `ctest --test-dir work/ninja -C Release -R '^plugin-gallery$' --no-tests=error --output-on-failure`。

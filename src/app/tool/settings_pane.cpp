@@ -1,4 +1,6 @@
 #include "app/app.h"
+#include "app/redraw_hold.h"
+#include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
 #include "app/tool/settings_choices.h"
@@ -18,9 +20,25 @@ constexpr int choicePadding=5;
 // The list of pages starts and ends this far inside the panel, clear of its corners.
 constexpr int settingsNavInset=3;
 // How a piece of text on a page is set: in a row, as an explanation, as the name of a group, or as
-// what a name stands at.
-enum class SettingsText {body,note,heading,value};
+// what a name stands at. In the store also as the name of what can be got, as a mark, and as its tile.
+enum class SettingsText {body,note,heading,value,title,badge,tile};
 constexpr wchar_t settingText[] = L"DesktopExtension.SettingText";
+constexpr wchar_t settingTile[] = L"DesktopExtension.SettingTile"; // On a tile: its place in storeTiles, from 1.
+constexpr wchar_t settingPrimary[] = L"DesktopExtension.SettingPrimary"; // On a button: what the card is there for.
+// The colour (of settingsTints) and the sign of each category, in the order of pluginStoreCategories().
+struct StoreTile { int tint; Glyph sign; };
+constexpr std::array<StoreTile,8> storeTiles{{{2,Glyph::list},{10,Glyph::monitor},{6,Glyph::music},{4,Glyph::search},
+    {5,Glyph::info},{1,Glyph::settings},{15,Glyph::brightness},{11,Glyph::gamepad}}};
+int storeTileOf(std::wstring_view category) {
+    const auto known=pluginStoreCategories();
+    const auto at=std::find(known.begin(),known.end(),category);
+    return at==known.end()?0:static_cast<int>(at-known.begin());
+}
+// Text on a filled surface, whatever accent the user chose.
+COLORREF inkOn(COLORREF face) {
+    constexpr COLORREF white=RGB(255,255,255),black=RGB(0,0,0);
+    return ui::contrast(white,face)>=4.5||ui::contrast(white,face)>=ui::contrast(black,face)?white:black;
+}
 constexpr int weatherStatusId=15000,weatherObservationId=15001,weatherObservationLabelId=15002,weatherHintId=15003;
 
 bool isClass(HWND control,const wchar_t* name) {
@@ -40,7 +58,7 @@ struct App::SettingsPageBuilder {
     App& app;
     const HWND body=app.settingsBody.window;
     using Kind=SettingsColumns;
-    HWND kept{}; // The search box of the gallery, when the page is made again around it.
+    HWND kept{}; // The box of the store or of the page for a repository, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
         const auto value=app.uiText(text);
@@ -93,6 +111,12 @@ struct App::SettingsPageBuilder {
         const auto text=label(name);
         add(Kind::command,{text,commandButton(caption,id)});
     }
+    HWND primaryButton(std::wstring_view caption,int id,bool ready) {
+        const auto control=commandButton(caption,id);
+        SetPropW(control,settingPrimary,reinterpret_cast<HANDLE>(1));
+        if(!ready)EnableWindow(control,FALSE);
+        return control;
+    }
 
     void choice(const wchar_t* name,std::wstring_view caption,int id) {
         const auto text=label(name);
@@ -114,7 +138,7 @@ struct App::SettingsPageBuilder {
 
     HWND edit(const std::wstring& value,int id) {
         // The kept box stays as it is: only its place in the reading order is made again.
-        if(kept&&id==galleryQueryField){
+        if(kept&&GetDlgCtrlID(kept)==setting+id){
             SetWindowPos(kept,HWND_BOTTOM,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
             return kept;
         }
@@ -215,8 +239,11 @@ struct App::SettingsPageBuilder {
         command(L"インストール済みアプリ",L"アプリ一覧",2);
         group(L"レイアウト");
         choice(L"基本のプロファイル",layoutNames[app.cfg.layoutMode],layoutFirstSetting);
+        toggle(L"シーンを自動で切り替える",autoSceneSetting,app.cfg.autoScene,
+            L"プレゼンテーション、前面のアプリ、電源に合わせます。オフのときは基本のプロファイルに固定します。");
         footnote(L"作業は Dock を自動で隠します。ゲームはバー、Dock、ウィジェットを隠し、動画と新着表示を止めます。"
             L"シンプルは時計と操作ボタンを表示します。Ctrl + Alt + Shift + L で設定を開けます。");
+        footnote(L"プレゼンはウィジェットを隠し、動画と新着表示を止めます。省電力は動画を止め、プラグインのウィジェットの更新を減らします。");
         command(L"プロファイルを共有",L"書き出す",layoutExportSetting);
         command(L"共有されたプロファイル",L"読み込む",layoutImportSetting);
         group(L"アプリ別のレイアウト");
@@ -245,6 +272,8 @@ struct App::SettingsPageBuilder {
             selected(L"ダーク",9,!app.cfg.systemTheme&&!app.cfg.light),selected(L"システム",57,app.cfg.systemTheme)});
         choice(L"アクセント",accentChoices[app.cfg.tint],appearanceAccentChoice);
         toggle(L"壁紙からアクセントを取得",58,app.cfg.wallAccent);
+        toggle(L"アルバムアートの色共鳴",ambientMediaSetting,app.cfg.ambientMedia,
+            L"再生中は、アクセントをアルバムアートの色に合わせます。ハイコントラストでは使いません。");
         group(L"文字と大きさ");
         const std::wstring_view face=app.cfg.face.empty()?std::wstring_view(fontChoices.front()):app.cfg.face;
         choice(L"表示フォント",face,appearanceFontChoice);
@@ -257,6 +286,14 @@ struct App::SettingsPageBuilder {
         toggle(L"動きを抑制",10,app.cfg.reduceMotion);
         toggle(L"リモート接続でも動かす",remoteMotionSetting,app.cfg.remoteMotion,
             L"リモート デスクトップでは、Windows が動きを止めます。接続が遅いと、動きが途切れることがあります。");
+        group(L"テーマパック");
+        std::vector<HWND> pack{label(L"この外観をファイルで共有"),action(L"書き出し",themeExportSetting),
+            action(L"読み込み",themeImportSetting)};
+        // Only while there is something to take back, so the row says by itself whether a pack is in use.
+        if(app.themeUndo)pack.push_back(action(L"元に戻す",themeUndoSetting));
+        add(Kind::named,std::move(pack));
+        footnote(L"色、フォント、形、トップバーの並びを .luardex-theme ファイルにします。壁紙、ピン留め、地域などの個人の設定は入りません。"
+            L"読み込む前に、変更する内容を確認できます。");
     }
 
     void bar() {
@@ -265,6 +302,8 @@ struct App::SettingsPageBuilder {
         const auto chosen=std::find_if(displays.begin(),displays.end(),[&](const auto& item){return item.first==app.cfg.shellDisplay;});
         choice(L"トップバーと Dock の位置",chosen==displays.end()?L"メインに表示中":chosen->second,shellDisplaySetting);
         footnote(L"選んだディスプレイが外れている間はメインに表示し、つなぎ直すと元の位置に戻します。");
+        toggle(L"ディスプレイ構成ごとに配置を戻す",autoTopologySetting,app.cfg.autoTopologyRestore,
+            L"同じディスプレイをつなぐと、トップバー、Dock、ウィジェットを前の位置に戻します。アプリのウィンドウは動かしません。");
         group(L"表示する項目");
         toggle(L"Windows の追加時計を表示",63,app.cfg.showAdditionalClocks);
         toggle(L"常駐アプリを表示",64,app.cfg.showTrayApps);
@@ -620,7 +659,8 @@ struct App::SettingsPageBuilder {
         const auto notice=pluginGalleryNotice(view.list,loading);
         card();
         fetchProgress();
-        // Both lines can be written again in place (showGalleryNotice).
+        // Both lines can be written again in place (showGalleryNotice). Without anything to say the list is asked
+        // for again from the end of the page.
         if(!notice.title.empty()){
             std::vector<HWND> lines{label(notice.title,SettingsText::body,setting+galleryStatus)};
             if(!notice.next.empty())lines.push_back(label(notice.next,SettingsText::note,setting+galleryStatusHint));
@@ -628,20 +668,24 @@ struct App::SettingsPageBuilder {
         }
         if(notice.folder)command(L"ログと設定の保存先",L"フォルダーを開く",29);
         const auto* published=view.list&&view.list->index?&*view.list->index:nullptr;
-        if(!loading&&(notice.reload||published))command(L"プラグインの一覧",L"再読み込み",galleryReload);
+        if(!loading&&notice.reload)command(L"プラグインの一覧",L"再読み込み",galleryReload);
         if(view.list&&(view.list->unavailable||view.list->failure==RegistryFailure::notPrepared))
             command(L"パッケージから追加",L"導入済みを開く",galleryToInstalled);
         if(!published||published->plugins.empty())return;
         card();
         const auto field=app.pluginFilterEdit=edit(view.query,galleryQueryField);
-        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前、作者、タグの一部"));
+        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(app.uiText(L"名前、作者、タグの一部").c_str()));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
         nameControl(field,L"公開プラグインを検索");
-        add(Kind::field,{field,action(L"検索",galleryQueryApply)});
-        const auto category=view.category.empty()?std::wstring(L"すべて"):pluginCategoryLabel(view.category);
-        choice(L"分類",category,galleryCategoryChoice);
-        const auto shown=pluginGalleryPage(*published,view.query,view.category,view.page,app.installedPlugins());
+        add(Kind::search,{field,action(L"検索",galleryQueryApply)});
+        std::vector<HWND> pills{pill(L"すべて",galleryPill,view.category.empty())};
+        for(const auto category:pluginStoreCategories())
+            pills.push_back(pill(categoryLabel(category),galleryPill+static_cast<int>(pills.size()),category==view.category));
+        add(Kind::pills,std::move(pills));
+        auto shown=pluginGalleryPage(*published,view.query,view.category,view.page,app.installedPlugins());
+        for(auto& each:shown.rows)each=pluginStoreRow(std::move(each));
         view.page=shown.page;
+        const auto tier=pluginGalleryTier();
         const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
         bool newerApp=false; // One of the rows needs a newer Luardex.
         if(!shown.total){
@@ -649,25 +693,12 @@ struct App::SettingsPageBuilder {
             text(L"一致するプラグインはありません。",L"検索の語を短くするか、分類を変えてください。");
             command(L"検索と分類",L"条件を消す",galleryClear);
         }
-        for(const auto& each:shown.rows){
-            const auto& plugin=*each.plugin;
-            const int number=static_cast<int>(view.rows.size());
-            const bool open=view.detail==plugin.id;
-            card();
-            std::vector<HWND> line{label(plugin.name+L" "+
-                (each.version?each.version->version:plugin.versions.front().version))};
-            if(free&&(each.action==PluginGalleryAction::install||each.action==PluginGalleryAction::update))
-                line.push_back(commandButton(each.action==PluginGalleryAction::update?L"更新":L"導入",
-                    galleryGet+number));
-            line.push_back(commandButton(open?L"閉じる":L"詳しく",galleryOpen+number));
-            add(Kind::named,std::move(line));
-            std::wstring under=plugin.author+L" ・ "+pluginCategoryLabel(plugin.category);
-            if(!each.state.empty())under+=L"\n"+each.state;
-            text(plugin.summary,under);
-            view.rows.push_back(plugin.id);
-            newerApp|=each.action==PluginGalleryAction::appUpdate;
-            if(open)for(const auto& [name,what]:pluginGalleryDetail(each))text(name,what);
-        }
+        for(const auto& each:shown.rows)newerApp|=each.action==PluginGalleryAction::appUpdate;
+        // The first page, when nothing narrows it, starts with one of them large. It is not listed again.
+        const size_t large=!shown.page&&view.query.empty()&&view.category.empty()&&shown.rows.size()>1?
+            pluginStoreFeatured(shown.rows):shown.rows.size();
+        if(large<shown.rows.size())storeCard(shown.rows[large],true,tier,free);
+        for(size_t at=0;at<shown.rows.size();++at)if(at!=large)storeCard(shown.rows[at],false,tier,free);
         if(shown.pages>1){
             card();
             value(L"ページ",std::to_wstring(shown.page+1)+L" / "+std::to_wstring(shown.pages));
@@ -680,9 +711,100 @@ struct App::SettingsPageBuilder {
             card();
             command(L"本体の更新",L"確認する",galleryUpdates);
         }
+        if(!loading&&!notice.reload){
+            card();
+            command(L"プラグインの一覧",L"再読み込み",galleryReload);
+        }
         for(const auto& skipped:published->skipped)
             footnote(L"読めない項目を "+std::to_wstring(skipped.count)+L" 件除いています: "+skipped.reason);
-        footnote(L"一覧に載っていることは、安全の保証ではありません。取得しただけでは導入も有効化もしません。");
+        footnote(L"この一覧: "+pluginTrustTierLabel(tier)+L"\n"+(tier==PluginTrustTier::officialSigned?L"":
+            L"一覧に署名はなく、作者と安全は確認していません。SHA-256 の有無は項目ごとに示します。\n")+
+            L"一覧に載っていることは、安全の保証ではありません。取得しただけでは導入も有効化もしません。");
+    }
+    // "情報" is also the name of a page, for which English has another word.
+    std::wstring categoryLabel(std::wstring_view category) const {
+        return app.cfg.englishInterface&&category==L"information"?L"Information":pluginCategoryLabel(category);
+    }
+    // One of several choices, of which it takes a press to see each: read out as a radio button.
+    HWND pill(std::wstring_view caption,int id,bool active) {
+        const auto control=action(caption,id);
+        SetPropW(control,settingPill,reinterpret_cast<HANDLE>(1));
+        if(active)SetPropW(control,L"DesktopExtension.SettingSelected",reinterpret_cast<HANDLE>(1));
+        return control;
+    }
+    // A plugin of the list. The large one lies on a surface in the colour of its category; what is told when it is
+    // open follows in a card below it.
+    void storeCard(const PluginGalleryRow& each,bool large,PluginTrustTier tier,bool free) {
+        auto& view=app.gallery;
+        const auto& plugin=*each.plugin;
+        const int number=static_cast<int>(view.rows.size());
+        const bool open=view.detail==plugin.id;
+        const auto shown=pluginStoreCard(each,tier,view.fetch.getting()&&view.fetching==plugin.id,free);
+        card();
+        // In the order in which they are read.
+        std::vector<HWND> controls{label(plugin.name,SettingsText::title)};
+        const auto tile=label(categoryLabel(plugin.category),SettingsText::tile);
+        SetPropW(tile,settingTile,reinterpret_cast<HANDLE>(static_cast<INT_PTR>(storeTileOf(plugin.category))+1));
+        controls.push_back(tile);
+        controls.push_back(label(shown.caption,SettingsText::note));
+        controls.push_back(label(shown.badge,SettingsText::badge));
+        controls.push_back(label(each.state.empty()?plugin.summary:plugin.summary+L"\n"+each.state));
+        if(!shown.label.empty())controls.push_back(primaryButton(shown.label,galleryGet+number,shown.ready));
+        controls.push_back(commandButton(open?L"閉じる":L"詳細",galleryOpen+number));
+        add(large?Kind::hero:Kind::store,std::move(controls),!large);
+        view.rows.push_back(plugin.id);
+        if(!open)return;
+        for(const auto& [name,what]:pluginStoreDetail(each,tier))text(name,what);
+        const auto places=pluginPlaces((each.version?*each.version:plugin.versions.front()).contributes);
+        if(!places.empty()){
+            std::vector<HWND> marks{label(L"表示先")};
+            for(const auto& place:places)marks.push_back(label(place,SettingsText::badge));
+            add(Kind::pills,std::move(marks));
+        }
+        std::vector<HWND> links;
+        if(!plugin.homepage.empty())links.push_back(action(L"ホームページを開く",galleryHomepage));
+        if(!plugin.repository.empty())links.push_back(action(L"GitHub で見る",gallerySource));
+        if(!links.empty())add(Kind::buttons,std::move(links));
+    }
+    // A repository that the user names. Nothing is asked of GitHub before a button is pressed.
+    void pluginFromGitHub() {
+        auto& view=app.gallery;
+        const bool free=!view.fetch.busy()&&!view.fetch.getting()&&!view.checkWaiting;
+        const auto tier=pluginTrustTierLabel(PluginTrustTier::githubDirect);
+        card();
+        text(L"GitHub のリポジトリ",L"公開リポジトリのリリースにある .luardex-plugin を、内容を確認してから導入します。");
+        const auto field=app.pluginFilterEdit=edit(view.repository,githubField);
+        SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"owner/repo か https://github.com/owner/repo"));
+        if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
+        nameControl(field,app.uiText(L"GitHub のリポジトリ"));
+        add(Kind::field,{field,primaryButton(L"リリースを確認",githubCheck,free)});
+        text(tier,pluginDirectWarning);
+        fetchProgress();
+        if(view.checkWaiting)text(L"一覧の読み込みが終わると、リリースを確認します。");
+        if(!view.release)return;
+        card();
+        const auto& found=*view.release;
+        if(!found.release){
+            text(L"リリースを確認できません",pluginDirectFailure(found.failure,found.error));
+            return;
+        }
+        const auto& release=*found.release;
+        text(release.title.empty()?release.name():release.title,pluginReleaseLine(release),0,0,SettingsText::title);
+        std::vector<HWND> marks{label(tier,SettingsText::badge)};
+        if(release.prerelease)marks.push_back(label(L"プレリリース",SettingsText::badge));
+        add(Kind::pills,std::move(marks));
+        text(L"リリースの説明",release.notes.empty()?std::wstring(L"なし"):release.notes);
+        if(!found.error.empty())text(L"導入できるパッケージがありません",found.error);
+        int number=0;
+        for(const auto& asset:release.packages){
+            const auto name=label(asset.name+L"\n"+pluginAssetLine(asset));
+            add(Kind::named,{name,primaryButton(L"ダウンロードして確認",githubGet+number++,free)});
+        }
+        if(release.unusable&&!release.packages.empty())
+            text(L"名前・大きさ・SHA-256 のファイルが正しくないパッケージを "+std::to_wstring(release.unusable)+L" 件除いています。",
+                {},0,0,SettingsText::note);
+        command(L"GitHub のリリースのページ",L"開く",githubReleasePage);
+        footnote(L"ダウンロードしただけでは導入も有効化もしません。内容を確認する画面を表示します。");
     }
 
     void plugins() {
@@ -698,15 +820,22 @@ struct App::SettingsPageBuilder {
             text(L"セーフモードではプラグインを起動しません。");
             return;
         }
+        text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
+            L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
         if(app.galleryAvailable()){
             // Without a list to show there is only the installed page.
-            if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,!app.gallery.shown),
-                selected(L"ギャラリー",pluginViewGallery,app.gallery.shown)});
+            if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,app.gallery.installedShown()),
+                selected(L"ストア",pluginViewGallery,app.gallery.shown),
+                selected(L"GitHubから導入",pluginViewDirect,app.gallery.direct)});
             // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
             if(const auto wanted=app.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
                 app.requestGalleryList(wanted);
             if(app.gallery.shown){
                 pluginGallery();
+                return;
+            }
+            if(app.gallery.direct){
+                pluginFromGitHub();
                 return;
             }
         }
@@ -733,7 +862,7 @@ struct App::SettingsPageBuilder {
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
             if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
             nameControl(field,L"導入済みのプラグインを絞り込む");
-            add(Kind::field,{field,action(L"絞り込む",pluginFilterApply)});
+            add(Kind::search,{field,action(L"絞り込む",pluginFilterApply)});
         }
         // Each plugin has a card of its own, with everything that concerns it.
         const auto row=[&](const std::wstring& name,const std::wstring& id,const PluginManifest* manifest=nullptr){
@@ -759,7 +888,7 @@ struct App::SettingsPageBuilder {
                     pluginStoppedPermissions(app.cfg.pluginStops,id)),{},0,0,SettingsText::note);
             }
             if(listedPlugin)if(const auto have=listed.find(id);have!=listed.end()){
-                const auto update=pluginGalleryRow(*listedPlugin,&have->second);
+                const auto update=pluginStoreRow(pluginGalleryRow(*listedPlugin,&have->second));
                 if(update.action==PluginGalleryAction::update&&free&&app.packageChanging!=id){
                     text(update.state,{},0,0,SettingsText::note);
                     const auto what=label(name); // Read out as "name, 更新".
@@ -930,13 +1059,13 @@ void App::updateWeatherSettings() {
 // The gallery made again around its search box, which is not touched: a list can arrive while words are typed or
 // composed in it, and the user may have left the box without searching.
 void App::rebuildPluginPage() {
-    const HWND box=gallery.shown&&page==pluginsPage&&settingsBody.window?
-        GetDlgItem(settingsBody.window,setting+galleryQueryField):nullptr;
+    const HWND box=pluginSearchBox();
     if(!box||toolType!=Tool::settings||toolClosing){buildTool();return;}
     closeSettingChoices(true);
     const HWND focused=GetFocus();
     const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
     settingsBuilding=IsWindowVisible(tool);
+    RedrawHold hold(settingsBody.window); // The pane stays on screen, unlike in buildTool(), where it is new.
     for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
         const HWND next=GetWindow(child,GW_HWNDNEXT);
         if(child!=box)DestroyWindow(child);
@@ -951,10 +1080,11 @@ void App::rebuildPluginPage() {
     if(pluginFilterEdit!=box)DestroyWindow(box); // The list is gone, and its box with it.
     layoutSettings();
     settingsBuilding=false;
+    hold.release();
     RedrawWindow(settingsBody.window,nullptr,nullptr,
         RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     if(!focusId||(focused==box&&pluginFilterEdit==box))return;
-    if(const auto control=GetDlgItem(settingsBody.window,focusId)){
+    if(const auto control=GetDlgItem(settingsBody.window,focusId);control&&IsWindowEnabled(control)){
         SetFocus(control);
         ensureSettingVisible(control);
     }else SetFocus(tool); // As after a rebuild of the window; the caller may choose a neighbour.
@@ -1028,8 +1158,10 @@ void App::layoutSettings() {
     const int left=column.left-sidebar-1, content=column.width;
     const auto fontOf=[this](HWND control) {
         switch(textStyle(control)){
-        case SettingsText::note:return smallFont;
+        case SettingsText::note:
+        case SettingsText::badge:return smallFont;
         case SettingsText::heading:return headline;
+        case SettingsText::title:return bold;
         default:return font;
         }
     };
@@ -1037,10 +1169,11 @@ void App::layoutSettings() {
         std::vector<int> wants;
         wants.reserve(row.controls.size());
         for(const auto control:row.controls){
-            if(isClass(control,L"STATIC"))wants.push_back(static_cast<int>(ui::textSize(windowText(control),fontOf(control),0).cx)+p(2));
+            if(isClass(control,L"STATIC"))wants.push_back(static_cast<int>(ui::textSize(windowText(control),fontOf(control),0).cx)+
+                p(textStyle(control)==SettingsText::badge?16:2));
             else if(isClass(control,L"BUTTON")){
                 wants.push_back(GetPropW(control,settingChoice)?p(settingFieldWidth):
-                    std::max(p(64),static_cast<int>(ui::textSize(windowText(control),font,0).cx)+p(24)));
+                    std::max(p(GetPropW(control,settingPill)?44:64),static_cast<int>(ui::textSize(windowText(control),font,0).cx)+p(24)));
             }else wants.push_back(p(settingFieldWidth)); // A box of a plugin's own settings.
         }
         return wants;
@@ -1072,7 +1205,7 @@ void App::layoutSettings() {
     const auto stack=ui::stackSettingsRows(stacked,grid);
     main.extent=stack.extent;
     clampScroll(main,height(mainArea));
-    main.sections.clear();main.rules.clear();
+    main.sections.clear();main.rules.clear();main.hero={};
     for(const auto& span:stack.cards)
         main.sections.push_back({left,span.from-main.scroll,left+content,span.to-main.scroll});
     for(const int rule:stack.rules)
@@ -1080,11 +1213,15 @@ void App::layoutSettings() {
     for(size_t r=0;r<settingsRows.size();++r){
         const auto& row=settingsRows[r];
         const int y=stack.tops[r]-main.scroll;
+        if(row.columns==SettingsColumns::hero){
+            main.hero={left,y,left+content,y+plans[r].height};
+            main.heroTile=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row.controls[1],settingTile)))-1;
+        }
         for(size_t i=0;i<row.controls.size();++i){
             const auto control=row.controls[i];
             const auto& cell=plans[r].cells[i];
             const RECT box{left+cell.x,y+cell.y,left+cell.x+cell.width,y+cell.y+cell.height};
-            if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsFieldPadding));
+            if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsSearchBox(control)?settingsSearchPadding:settingsFieldPadding));
             else move(control,box.left,box.top,width(box),height(box));
         }
     }
@@ -1167,12 +1304,19 @@ void App::drawSettingsPlate(HDC dc,RECT row) const {
     ui::card(dc,row,p(ui::rowRadius),highContrast()?GetSysColor(COLOR_HIGHLIGHT):ui::mix(settingsPanel(),c.accent,lightTheme()?.14:.2));
 }
 
+bool App::settingsSearchBox(HWND edit) const {
+    if(edit==find)return true;
+    const int id=GetDlgCtrlID(edit)-setting;
+    return page==pluginsPage&&edit==pluginFilterEdit&&(id==galleryQueryField||id==pluginFilterField);
+}
+
 RECT App::settingsEditFrame(HWND edit) const {
     RECT frame{};
     GetWindowRect(edit,&frame);
     MapWindowPoints(HWND_DESKTOP,GetParent(edit),reinterpret_cast<POINT*>(&frame),2);
-    const int high=p(edit==find?frame::searchHeight:frame::fieldHeight);
-    frame.left-=p(edit==find?settingsSearchPadding:settingsFieldPadding);
+    const bool search=settingsSearchBox(edit);
+    const int high=p(search?frame::searchHeight:frame::fieldHeight);
+    frame.left-=p(search?settingsSearchPadding:settingsFieldPadding);
     frame.right+=p(settingsFieldPadding);
     frame.top-=(high-height(frame))/2;
     frame.bottom=frame.top+high;
@@ -1182,11 +1326,11 @@ RECT App::settingsEditFrame(HWND edit) const {
 void App::drawSettingsEdit(HDC dc,HWND edit,const ui::Theme& c) const {
     if(!edit)return;
     const auto frame=settingsEditFrame(edit);
-    const bool search=edit==find,focused=GetFocus()==edit;
-    const auto face=settingsInset(search?settingsPanel():c.card);
+    const bool sidebar=edit==find,search=settingsSearchBox(edit),focused=GetFocus()==edit;
+    const auto face=settingsInset(sidebar?settingsPanel():c.card);
     // A field is set into its surface and has no frame. The search has the focus whenever the window opens, so
     // that its edge says so quietly; a field of a page shows the colour of the focus.
-    const auto edge=highContrast()?focused?c.focus:c.line:!focused?CLR_INVALID:search?ui::mix(face,c.text,.13):c.focus;
+    const auto edge=highContrast()?focused?c.focus:c.line:!focused?CLR_INVALID:sidebar?ui::mix(face,c.text,.13):c.focus;
     ui::card(dc,frame,search?height(frame)/2:p(ui::controlRadius),face,edge);
     if(search)ui::icon(dc,Glyph::search,symbolAt(frame.left+p(12),frame.top+(height(frame)-p(15))/2,p(15)),
         ui::readable(c.quiet,c.text,face));
@@ -1243,6 +1387,7 @@ void App::scrollSettings(SettingsPane& pane,int scroll) {
 
     for(auto& section:pane.sections)OffsetRect(&section,0,dy);
     for(auto& rule:pane.rules)OffsetRect(&rule,0,dy);
+    OffsetRect(&pane.hero,0,dy);
     if(pane.window==settingsBody.window)updateSettingsHeaderRule();
     if(pane.window==settingsBody.window)layoutSettingChoices();
     RedrawWindow(pane.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|RDW_UPDATENOW);
@@ -1564,6 +1709,7 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
             }
             for(const auto& section:pane.sections)if(RectVisible(output,&section))
                 ui::card(output,section,p(frame::cardRadius),c.card,highContrast()?c.line:CLR_INVALID);
+            if(RectVisible(output,&pane.hero))drawSettingsHero(output,pane.hero);
             const auto rule=highContrast()?c.line:ui::mix(c.card,c.line,.75);
             for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,rule);
             if(window==settingsBody.window)
@@ -1630,24 +1776,78 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
     return DefWindowProcW(window,message,w,l);
 }
 
+namespace {
+// The surface of the large card, from its top to its bottom: the card in the colour of the category.
+std::pair<COLORREF,COLORREF> heroSurface(const ui::Theme& c,int tile,bool light) {
+    const auto tint=ui::settingsTints[static_cast<size_t>(storeTiles[static_cast<size_t>(std::clamp(tile,0,
+        static_cast<int>(storeTiles.size())-1))].tint)];
+    const auto colour=RGB(tint.red,tint.green,tint.blue);
+    return {ui::mix(c.card,colour,light?.20:.46),ui::mix(c.card,colour,light?.08:.22)};
+}
+}
+void App::drawSettingsHero(HDC dc,RECT area) const {
+    const auto c=palette();
+    const int radius=p(frame::cardRadius);
+    if(highContrast()){ui::card(dc,area,radius,c.card,c.line);return;}
+    const auto [top,bottom]=heroSurface(c,settingsBody.heroTile,lightTheme());
+    ui::shadedCard(dc,area,radius,top,bottom);
+}
+COLORREF App::settingsUnder(HWND control) const {
+    const auto c=palette();
+    if(GetParent(control)!=settingsBody.window)return c.card;
+    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
+    // The top of the surface is the end that is nearer to the text in both themes.
+    if(PtInRect(&settingsBody.hero,origin))
+        return highContrast()?c.card:heroSurface(c,settingsBody.heroTile,lightTheme()).first;
+    const auto& groups=settingsBody.sections;
+    return std::any_of(groups.begin(),groups.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;})?
+        c.card:settingsGround();
+}
+void App::paintSettingsUnder(HDC dc,HWND control,const RECT& client) const {
+    ui::fill(dc,client,settingsUnder(control));
+    if(highContrast()||GetParent(control)!=settingsBody.window)return;
+    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
+    if(!PtInRect(&settingsBody.hero,origin))return;
+    auto area=settingsBody.hero;
+    OffsetRect(&area,-origin.x,-origin.y);
+    drawSettingsHero(dc,area);
+}
+
 LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     if(msg==WM_ERASEBKGND)return 1;
     if(msg==WM_GETOBJECT)
         if(const auto answer=reinterpret_cast<App*>(context)->answerAutomation(hwnd,w,l))return *answer;
     if(msg==WM_PAINT){
         auto& app=*reinterpret_cast<App*>(context);
-        auto& pane=app.settingsBody;
         const auto& c=app.palette();
         PAINTSTRUCT ps{};auto dc=BeginPaint(hwnd,&ps);
         RECT client{};GetClientRect(hwnd,&client);
-        POINT origin{};MapWindowPoints(hwnd,pane.window,&origin,1);
-        const bool grouped=std::any_of(pane.sections.begin(),pane.sections.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;});
         bufferedPaint(dc,ps.rcPaint,[&](HDC output){
-            ui::fill(output,client,grouped?c.card:app.settingsGround());
+            app.paintSettingsUnder(output,hwnd,client);
             const auto style=textStyle(hwnd);
             const auto text=windowText(hwnd);
-            const HFONT font=style==SettingsText::note?app.smallFont:style==SettingsText::heading?app.headline:app.font;
-            const auto color=style==SettingsText::note||style==SettingsText::value?c.quiet:c.text;
+            const auto under=app.settingsUnder(hwnd);
+            if(style==SettingsText::tile){
+                const auto at=static_cast<size_t>(std::clamp(static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(hwnd,settingTile)))-1,
+                    0,static_cast<int>(storeTiles.size())-1));
+                const int size=width(client);
+                app.drawSettingsTile(output,client,storeTiles[at].tint,size*2/9,size*9/16,storeTiles[at].sign);
+                return;
+            }
+            if(style==SettingsText::badge){
+                const int high=app.p(20);
+                RECT mark=client;
+                mark.top+=std::max(0,(height(mark)-high)/2);mark.bottom=std::min(client.bottom,mark.top+high);
+                const auto face=app.highContrast()?c.base:app.settingsInset(under,1.25);
+                ui::card(output,mark,height(mark)/2,face,app.highContrast()?c.line:CLR_INVALID);
+                ui::label(output,text,{mark.left+app.p(8),mark.top,mark.right-app.p(6),mark.bottom},app.smallFont,
+                    ui::readable(c.quiet,c.text,face),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+                return;
+            }
+            const HFONT font=style==SettingsText::note?app.smallFont:style==SettingsText::heading?app.headline:
+                style==SettingsText::title?app.bold:app.font;
+            const auto color=style==SettingsText::note||style==SettingsText::value?
+                under==c.card?c.quiet:ui::readable(c.quiet,c.text,under):c.text;
             const UINT align=(GetWindowLongPtrW(hwnd,GWL_STYLE)&SS_TYPEMASK)==SS_RIGHT?DT_RIGHT:DT_LEFT;
             auto area=client;
             area.top+=std::max(0,(height(area)-static_cast<int>(ui::textSize(text,font,std::max(1,width(area))).cy))/2);
@@ -1689,7 +1889,7 @@ void App::paintPluginSample(HDC dc,const RECT& client) {
     const int pad=p(widgetPadding);
     RECT face=client;
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
-    ui::card(dc,face,p(ui::widgetRadius),c.base,c.line);
+    ui::widgetSurface(dc,face,p(ui::widgetRadius),c.base,ui::widgetShade(c.base,lightTheme()),c.line,RGB(255,255,255),highContrast());
     const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),
         sampleMetrics(viewMetrics()));
     RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad},note=inner;
@@ -1836,7 +2036,7 @@ void App::drawSettingsSlider(HDC dc,const RECT& area,RECT track,double share,boo
 }
 
 // The sign of a page: white on a tile in the colour of the page, a little lighter where the light falls.
-void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph) const {
+void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph,std::optional<Glyph> other) const {
     const auto c=palette();
     const auto place=static_cast<size_t>(std::clamp(at,0,static_cast<int>(ui::settingsTints.size())-1));
     const auto tint=ui::settingsTints[place];
@@ -1844,7 +2044,7 @@ void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph) const {
     const auto sign=symbolAt(area.left+(width(area)-glyph)/2,area.top+(height(area)-glyph)/2,glyph);
     if(highContrast())ui::card(dc,area,radius,c.text);
     else ui::shadedCard(dc,area,radius,ui::mix(face,RGB(255,255,255),ui::settingsTileTop),face);
-    ui::icon(dc,pageGlyphs[place],sign,highContrast()?c.base:RGB(255,255,255));
+    ui::icon(dc,other.value_or(pageGlyphs[place]),sign,highContrast()?c.base:RGB(255,255,255));
 }
 
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
@@ -1915,8 +2115,28 @@ void App::drawSettingsBodyButton(const ButtonPaint& paint) {
             DT_SINGLELINE|DT_VCENTER|DT_RIGHT|DT_END_ELLIPSIS|DT_NOPREFIX);
         return;
     }
-    const auto rest=system?c.card:settingsInset(c.card,1.25);
-    const auto face=chosen?ui::mix(rest,c.accent,.16):isHover||pressed?system?c.hover:settingsInset(c.card,pressed?2.4:1.9):rest;
+    const auto under=settingsUnder(paint.window);
+    if(under!=c.card)paintSettingsUnder(dc,paint.window,r); // On the large card of the store.
+    const bool pill=GetPropW(paint.window,settingPill)!=nullptr;
+    if(GetPropW(paint.window,settingPrimary)||(pill&&chosen)){
+        const auto quiet=system?c.base:settingsInset(under,1.25);
+        auto fill=system?GetSysColor(COLOR_HIGHLIGHT):lightTheme()?c.accent:ui::strong(c.accent,under);
+        if(!system&&(isHover||pressed))fill=ui::mix(fill,c.text,pressed?.18:.09);
+        if(paint.disabled)fill=quiet;
+        const auto ink=paint.disabled?system?GetSysColor(COLOR_GRAYTEXT):ui::readable(c.quiet,c.text,quiet):
+            system?GetSysColor(COLOR_HIGHLIGHTTEXT):inkOn(fill);
+        ui::card(dc,r,height(r)/2,fill,system&&(paint.disabled||!focused)?c.line:CLR_INVALID);
+        if(focused){
+            // A ring in the colour of the text, inside: the button fills its window.
+            RECT ring=r;InflateRect(&ring,-p(2),-p(2));
+            ui::card(dc,ring,height(ring)/2,CLR_INVALID,ink);
+        }
+        ui::label(dc,caption,{r.left+p(8),r.top,r.right-p(8),r.bottom},font,ink,
+            DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        return;
+    }
+    const auto rest=system?c.card:settingsInset(under,1.25);
+    const auto face=chosen?ui::mix(rest,c.accent,.16):isHover||pressed?system?c.hover:settingsInset(under,pressed?2.4:1.9):rest;
     ui::card(dc,r,height(r)/2,face,focused?c.focus:system?c.line:CLR_INVALID);
     r.left+=p(8);r.right-=p(8);
     ui::label(dc,caption,r,font,chosen?c.accent:tint,DT_SINGLELINE|DT_VCENTER|DT_CENTER|DT_END_ELLIPSIS);

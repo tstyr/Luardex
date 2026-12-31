@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {"do": "wait", "redraw": true, "within": 5000},
+    {"do": "topbar", "contains": "button open \"91%\" glyph U+E99A opens usage #E05A5A"},
+    {"do": "panel", "id": "usage", "contains": ["badge \"42%\"", "badge \"91%\" danger", "badge \"76%\" warning", "ローカルの数値集計のみ表示"], "lacks": ["使用の記録が見つかりません", "quota.json がありません"]},
+    {"do": "use", "panel": "usage", "id": "tab.claude", "redraw": true},
+    {"do": "panel", "id": "usage", "contains": ["badge \"42%\"", "badge \"76%\" warning", "quota.json の値を表示しています"]},
+    {"do": "use", "panel": "usage", "id": "tab.codex", "redraw": true},
+    {"do": "panel", "id": "usage", "contains": ["badge \"91%\" danger", "badge \"12%\"", "quota.json の値を表示しています"]},
+    {"do": "use", "panel": "usage", "id": "tab.antigravity", "redraw": true},
+    {"do": "panel", "id": "usage", "contains": ["badge \"76%\" warning", "Sample model A", "badge \"30%\"", "Sample model B", "badge \"91%\" danger", "トークン: 1.2K / 5K", "セッション: 3"]},
+    {"do": "close-panel", "id": "usage"},
+    {"do": "settings", "values": {"topbar-mode": "サービス別", "quota-file": "relative.json"}},
+    {"do": "topbar", "contains": ["button claude \"42%\" glyph U+E99A opens claude", "button codex \"91%\" glyph U+E943 opens codex #E05A5A", "button antigravity \"76%\" glyph U+E945 opens antigravity #E5A93C"]},
+    {"do": "panel", "id": "antigravity", "contains": ["button tab.antigravity \"Antigravity\" disabled", "Sample model B"]},
+    {"do": "close-panel", "id": "antigravity"}
+  ]
+}

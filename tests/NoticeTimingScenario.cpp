@@ -1,5 +1,9 @@
 #include "services/notice_timing.h"
 #include <cstdio>
+#include <type_traits>
+
+// Latency statistics are written to the log, so they can hold numbers only.
+static_assert(std::is_trivially_copyable_v<dx::LatencySummary>);
 
 namespace {
 int failures{};
@@ -32,6 +36,31 @@ int main() {
         probe.found();probe.found();probe.found();probe.found();
         check(!probe.more()&&probe.reads()==IdProbe::readLimit,"a burst stops at the read limit for this poll");
         check(probe.newest()==47,"the next poll continues after the burst");
+    }
+    {
+        // The limit on reads ends a poll also between two missing IDs; the next one starts at the last find.
+        IdProbe probe(41);
+        for(int i=0;i<IdProbe::readLimit-1;++i)probe.found();
+        probe.missed();
+        check(!probe.more()&&probe.newest()==46&&probe.reads()==IdProbe::readLimit,"a miss can use up the last read");
+        check(IdProbe(probe.newest()).next()==47,"the ID that was missing is asked for again");
+    }
+    {
+        // Past two missing IDs only the list finds a notification, and reading goes on after it.
+        IdProbe probe(41);
+        probe.missed();probe.missed();
+        check(!probe.more(),"an ID past a gap of two is out of reach");
+        const auto start=probeStartAfterList(probe.newest(),44,44);
+        check(IdProbe(start).next()==45,"the list arrival past the gap moves the start");
+    }
+    {
+        // Windows hands out low IDs again while older notifications with higher ones stay listed.
+        const auto start=probeStartAfterList(90,90,3);
+        IdProbe probe(start);
+        check(start==3&&probe.next()==4,"a reused ID is followed from the new position");
+        probe.found();
+        check(probe.newest()==4,"the reads go on in the reused range");
+        check(probeStartAfterList(probe.newest(),90,0)==90,"a later list without arrivals moves the start back up");
     }
     check(probeStartAfterList(90,70,0)==90,"dismissing the newest notification does not move the start back");
     check(probeStartAfterList(90,0,0)==90,"an empty list keeps the start");

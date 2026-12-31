@@ -38,10 +38,17 @@ inline std::wstring describePluginReason(std::wstring_view reason) {
         reason==L"the plugin could not be watched"||reason==L"the plugins could not be run")return L"起動できませんでした（"+words+L"）";
     return L"プラグインに誤りがあります（"+words+L"）";
 }
+// Why a plugin that is enabled and needed waits, or empty while it does not.
+inline std::wstring describePluginWait(PluginHold hold) {
+    if(hold==PluginHold::budget)return L"同時に動かせる数に達しているため、空くまで待っています。";
+    if(hold==PluginHold::scene)return L"いまの場面が終わるまで休止しています。";
+    return {};
+}
 // The states a widget gives a plugin that is not running. Each fits the narrowest widget.
 inline constexpr std::wstring_view widgetStopped=L"停止しました",widgetRecovering=L"まもなく再開",
     widgetAct=L"設定で確認", // For a fault of the folder, which only the user can put right.
-    widgetLimited=L"再開の上限"; // Not started again any more on its own: the user can.
+    widgetLimited=L"再開の上限", // Not started again any more on its own: the user can.
+    widgetWaiting=L"待機中",widgetPaused=L"休止中"; // No failure: it starts by itself.
 // The few words for why a plugin is not running, where the whole reason does not fit. byUser: stopped with the
 // button in the settings. limited: started again as often as is allowed.
 inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool byUser,bool limited) {
@@ -51,6 +58,8 @@ inline std::wstring_view widgetShortReason(PluginError code,PluginHold hold,bool
     case PluginHold::missing:return L"見つかりません"; // The folder, or a plugin.json that can be read.
     case PluginHold::changed:return L"内容が変更";
     case PluginHold::tooMany:return L"数の超過";
+    case PluginHold::budget:return L"空き待ち";
+    case PluginHold::scene:return widgetPaused;
     case PluginHold::none:break;
     }
     if(limited)return widgetLimited;
@@ -75,7 +84,7 @@ inline std::wstring widgetStopMessage(bool recovering,PluginError code,PluginHol
     const bool approval=!recovering&&!byUser&&hold==PluginHold::approval;
     const auto brief=widgetShortReason(code,hold,byUser,limited);
     std::wstring message(recovering?widgetRecovering:over?widgetLimited:
-        approval?brief:code==PluginError::manifest?widgetAct:widgetStopped);
+        hold==PluginHold::budget?widgetWaiting:hold==PluginHold::scene?widgetPaused:approval?brief:code==PluginError::manifest?widgetAct:widgetStopped);
     message+=L'\n';
     message+=brief;
     message+=L'\n';

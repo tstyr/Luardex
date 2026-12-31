@@ -17,7 +17,7 @@ void App::createTrayButtons() {
 }
 
 void App::hoverTray(HWND control) {
-    if(control&&(!trayStarted||GetParent(control)!=bar||!GetPropW(control,ui::surfaceHoverControl)))control=nullptr;
+    if(control&&((!trayStarted&&!isLiveButton(control))||GetParent(control)!=bar||!GetPropW(control,ui::surfaceHoverControl)))control=nullptr;
     if(trayHoverTarget==control)return;
     trayHoverTarget=control;
     KillTimer(bar,trayHoverTimer);
@@ -26,16 +26,20 @@ void App::hoverTray(HWND control) {
 }
 
 void App::showTrayTip() {
-    if(!trayHoverTarget||!trayStarted||!IsWindowVisible(trayHoverTarget))return;
+    const bool live=isLiveButton(trayHoverTarget);
+    if(!trayHoverTarget||(!trayStarted&&!live)||!IsWindowVisible(trayHoverTarget))return;
     POINT cursor{};
     RECT bounds{};
     GetCursorPos(&cursor);
     if(!GetWindowRect(trayHoverTarget,&bounds)||!PtInRect(&bounds,cursor))return;
     const auto top=WindowFromPoint(cursor);
     if(!barSurface.isInputWindow(top)&&top!=trayHoverTarget)return;
-    const int slot=GetDlgCtrlID(trayHoverTarget)-trayButtonBase;
-    const auto* item=slot>=0&&slot<trayIconSlots?trayItem(traySlots[slot]):nullptr;
-    trayTip.lines[0]=item?(item->help.empty()?item->name:item->help):L"常駐アプリ";
+    if(live)trayTip.lines=liveTip(GetDlgCtrlID(trayHoverTarget)-liveButtonBase);
+    else{
+        const int slot=GetDlgCtrlID(trayHoverTarget)-trayButtonBase;
+        const auto* item=slot>=0&&slot<trayIconSlots?trayItem(traySlots[slot]):nullptr;
+        trayTip.lines={item?(item->help.empty()?item->name:item->help):L"常駐アプリ",L""};
+    }
     placeTip(trayTip,bounds.left+width(bounds)/2,bounds.bottom+p(5),p(290));
 }
 

@@ -102,11 +102,11 @@ jobs:
           if ((Get-Sha256 $rebuilt) -ne (Get-Sha256 registry/published/index.json)) {
             throw 'index.json is not what the entries build: build and sign it again.'
           }
-          & ./work/ninja/Release/LuardexPackageTool.exe verify-registry registry/published/index.json registry/published/index.json.sig
+          & ./work/ninja/src/update/Release/LuardexPackageTool.exe verify-registry registry/published/index.json registry/published/index.json.sig
           if ($LASTEXITCODE -ne 0) { throw 'The registry signature does not verify with the app public keys.' }
           New-Item -ItemType Directory -Path work/pages | Out-Null
           Copy-Item -LiteralPath registry/site/index.html, registry/site/style.css, registry/site/app.js, `
-            registry/published/index.json, registry/published/index.json.sig -Destination work/pages
+            registry/catalog.json, registry/published/index.json, registry/published/index.json.sig -Destination work/pages
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

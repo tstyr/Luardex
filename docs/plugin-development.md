@@ -225,6 +225,15 @@ CTest の `plugin-authoring` が、本体の作るイベントをこの型で読
 
 `Items` の描画制限に違反すると `std::invalid_argument` が発生します。callback 内のこの例外は SDK がエラー応答に変換し、項目単位の診断を log へ送ります。 [通信契約](plugin-protocol.md)
 
+`button` と `panelButton` には、ラベルの前に描くアイコン（`glyph`）と色（`color`）を続けて渡せます。アイコンを描くのは `features` に `topbar-button-glyph` がある本体だけです。`connected` で `host.has(L"topbar-button-glyph")` を確かめ、ない本体ではアイコンが表していた内容をラベルに入れてください。
+
+```cpp
+if (glyphs) items.panelButton(L"open", L"42%", L"usage", L'\uE99A', L"#E5A93C");
+else items.panelButton(L"open", L"Claude 42%", L"usage", 0, L"#E5A93C");
+```
+
+`LuardexPluginTool` の `--show` と `test.json` の `contains` では、アイコンのあるボタンは `button open "42%" glyph U+E99A opens usage #E5A93C` の形です。
+
 `run()` は戻るときに、自分で行った WinRT の初期化を解きます。`run()` の後で WinRT を使う場合（終了時の保存で `JsonObject` を使うなど）や、WinRT のオブジェクトを `run()` の後まで持つ場合は、`main()` の最初で `winrt::init_apartment()` を呼び、それらを片付けた後に `winrt::uninit_apartment()` を呼びます。公式サンプル `notes` の `kept::Apartment` が例です。
 
 ### 展開パネル
@@ -425,7 +434,7 @@ plugin.widgetState = [&](std::wstring_view, bool shown) {
 
 ### 公式サンプル
 
-時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub、ストップウォッチの 14 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。
+時計、CPU・メモリ、GPU、音楽、Pomodoro、水分補給、PC の状態、ファイル検索、天気、カレンダー、メモ、やること、GitHub、ストップウォッチ、ワークスペース連携、Everything 検索、OBS の状態の 17 個は、リポジトリの `samples/plugins`（SDK の zip では `sdk/samples`）にあります。ビルドと導入の手順は、そのフォルダーの README にあります。`obs-status` のフォルダーには、OBS Studio の側で状態ファイルを書き出す Lua スクリプト（`luardex-obs-status.lua`）もあります。OBS への入れ方は、同じ README の「OBS の状態」にあります。
 
 ## プラグインを配る
 

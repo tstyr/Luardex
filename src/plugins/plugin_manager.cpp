@@ -1,4 +1,5 @@
 #include "plugins/plugin_manager.h"
+#include "plugins/plugin_reason.h"
 #include "core/worker_apartment.h"
 #include "plugins/plugin_typing.h"
 #include "plugins/widget_idle.h"
@@ -250,9 +251,21 @@ bool PluginManager::wantsForeground() const {
     std::lock_guard lock(mutex_);
     return windowListeners_>0;
 }
-bool PluginManager::actionQueued(const std::wstring& plugin) const {
-    return std::any_of(actions_.begin(),actions_.end(),
-        [&](const auto& each){return each.first.first==plugin&&each.second.queued;});
+void PluginManager::setSceneSuspended(bool suspended) {
+    {
+        std::lock_guard lock(mutex_);
+        if(sceneSuspended_==suspended)return;
+        sceneSuspended_=suspended;
+    }
+    if(wake_)SetEvent(wake_);
+}
+void PluginManager::setIdleHibernateMs(uint64_t ms) {
+    {
+        std::lock_guard lock(mutex_);
+        if(idleMs_==ms)return;
+        idleMs_=ms;
+    }
+    if(wake_)SetEvent(wake_);
 }
 std::vector<PluginQuickAction> PluginManager::quickActions() const {
     std::lock_guard lock(mutex_);
@@ -280,7 +293,6 @@ void PluginManager::runQuickAction(const std::wstring& plugin,const std::wstring
         auto& run=actions_[{plugin,action}];
         if(run.state==PluginQuickActionState::running)return;
         run={PluginQuickActionState::running,{},true};
-        if(status->state==PluginState::idle)status->state=PluginState::starting;
         panelDirty_=true; // Wakes the owners.
     }
     if(wake_)SetEvent(wake_);
@@ -288,7 +300,7 @@ void PluginManager::runQuickAction(const std::wstring& plugin,const std::wstring
 void PluginManager::settingsChanged(std::wstring id) {
     {
         std::lock_guard lock(mutex_);
-        if(reloadSettings_.size()>=pluginMaxRunning||
+        if(reloadSettings_.size()>=pluginMaxStandby||
             std::find(reloadSettings_.begin(),reloadSettings_.end(),id)!=reloadSettings_.end())return;
         reloadSettings_.push_back(std::move(id));
     }
@@ -304,7 +316,7 @@ void PluginManager::retry() {
 void PluginManager::restart(std::wstring id) {
     {
         std::lock_guard lock(mutex_);
-        if(std::find(restart_.begin(),restart_.end(),id)==restart_.end()&&restart_.size()<pluginMaxRunning)
+        if(std::find(restart_.begin(),restart_.end(),id)==restart_.end()&&restart_.size()<pluginMaxStandby)
             restart_.push_back(std::move(id));
     }
     if(wake_)SetEvent(wake_);
@@ -318,6 +330,7 @@ void PluginManager::press(std::wstring id,std::wstring button,uint64_t generatio
         const auto count=std::count_if(pressed_.begin(),pressed_.end(),[&](const Press& p){return p.generation==current->generation;});
         if(count>=16)return;
         pressed_.push_back({current->generation,std::move(button)});
+        touched_[id]=current->generation;
     }
     if(wake_)SetEvent(wake_);
 }
@@ -364,6 +377,7 @@ uint64_t PluginManager::panelInput(const std::wstring& id,PluginPanelInput input
         if(inputs_.size()>=panelInputLimit)return 0;
         number=++sequence_;
         inputs_.push_back({number,std::move(input)});
+        touched_[id]=current->generation;
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
@@ -431,6 +445,7 @@ uint64_t PluginManager::widgetInput(const std::wstring& id,const std::wstring& w
             [&](const WidgetInput& waiting){return waiting.plugin==id;}))>=panelInputLimit)return 0;
         number=++sequence_;
         widgetInputs_.push_back({number,id,widget,std::move(input)});
+        touched_[id]=current->generation;
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
@@ -442,24 +457,44 @@ uint64_t PluginManager::setSearch(std::wstring query) {
     uint64_t generation=0;
     {
         std::lock_guard lock(mutex_);
-        if(query==searchQuery_)return searchGeneration_;
+        // The same text for other targets is a new question.
+        if(query==searchQuery_&&(query.empty()||(searchRoutes_.size()==1&&searchRoutes_.front()==searchTargets_)))
+            return searchGeneration_;
         searchQuery_=std::move(query);
+        searchRoutes_.assign(1,searchTargets_);
         generation=++searchGeneration_;
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
     return generation;
 }
+void PluginManager::setSearchTargets(std::vector<std::wstring> pluginIds) {
+    {
+        std::lock_guard lock(mutex_);
+        if(searchTargets_==pluginIds)return;
+        searchTargets_=std::move(pluginIds);
+        if(searchQuery_.empty()||std::find(searchRoutes_.begin(),searchRoutes_.end(),searchTargets_)!=searchRoutes_.end())
+            return; // The next text is given for them.
+        searchRoutes_.push_back(searchTargets_);
+        panelDirty_=true;
+    }
+    if(wake_)SetEvent(wake_);
+}
+bool PluginManager::searchRouted(const std::wstring& plugin) const {
+    return searchQuery_.empty()||std::all_of(searchRoutes_.begin(),searchRoutes_.end(),
+        [&](const auto& targets){return isSearchTargetAllowed(plugin,targets);});
+}
 bool PluginManager::activateSearch(const std::wstring& id,const std::wstring& result,uint64_t generation) {
     {
         std::lock_guard lock(mutex_);
-        if(generation!=searchGeneration_||chosen_.size()>=pluginMaxRunning)return false;
+        if(generation!=searchGeneration_||chosen_.size()>=pluginMaxRunning||!searchRouted(id))return false;
         const auto current=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==id;});
         if(current==status_.end()||current->state!=PluginState::running||!current->search||
             current->search->generation!=generation||
             std::none_of(current->search->results.begin(),current->search->results.end(),
                 [&](const PluginSearchResult& found){return found.id==result;}))return false;
         chosen_.push_back({id,result,generation});
+        choseAt_[id]=clock_();
         panelDirty_=true;
     }
     if(wake_)SetEvent(wake_);
@@ -468,7 +503,7 @@ bool PluginManager::activateSearch(const std::wstring& id,const std::wstring& re
 void PluginManager::stop(std::wstring id) {
     {
         std::lock_guard lock(mutex_);
-        if(std::find(stop_.begin(),stop_.end(),id)==stop_.end()&&stop_.size()<pluginMaxRunning)
+        if(std::find(stop_.begin(),stop_.end(),id)==stop_.end()&&stop_.size()<pluginMaxStandby)
             stop_.push_back(std::move(id));
     }
     if(wake_)SetEvent(wake_);
@@ -535,11 +570,6 @@ void PluginManager::publishLocked(const PluginStatus& status) {
     });
     if(at==status_.end())return; // Replaced meanwhile: nothing of it is left to say.
     auto next=status;
-    // A use that came while it was being listed as waiting starts it after all.
-    if(next.state==PluginState::idle&&actionQueued(next.id)){
-        next.state=PluginState::starting;
-        SetEvent(wake_);
-    }
     // Whatever keeps the plugin from running also ends what was waiting for it.
     if(next.state==PluginState::failed||next.state==PluginState::recovering)for(auto& [key,run]:actions_)
         if(key.first==next.id&&run.state==PluginQuickActionState::running)
@@ -579,9 +609,19 @@ void PluginManager::run() {
     std::vector<std::unique_ptr<Owner>> owners;
     owners.reserve(pluginMaxRunning);
     uint64_t generation=0;
+    // What the manifest of each enabled plugin says it can be needed for, as it was when last looked at.
+    struct Known {
+        uint64_t generation{};
+        bool topbar{},panel{},search{},onDemand{};
+        std::vector<std::wstring> widgets;
+        bool needed{};                     // In the last round.
+        std::optional<ULONGLONG> neededAt; // When it last was.
+    };
+    std::map<std::wstring,Known> known;
+    DWORD restWait=INFINITE; // Until one that runs unused is to be ended.
     while(!quit_){
-        // Without one that is waiting to be started again, only a signal wakes this.
-        DWORD wait=INFINITE;
+        // Without one that is waiting to be started again or to be ended, only a signal wakes this.
+        DWORD wait=restWait;
         {
             std::lock_guard lock(mutex_);
             for(const auto& status:status_)if(status.state==PluginState::recovering){
@@ -620,7 +660,7 @@ void PluginManager::run() {
                     if(std::any_of(next.begin(),next.end(),[&](const PluginStatus& p){return p.id==id;}))continue;
                     auto old=std::find_if(status_.begin(),status_.end(),[&](const PluginStatus& p){return p.id==id;});
                     // A new generation without a worker: the running one is told to stop.
-                    if(std::find(stopping.begin(),stopping.end(),id)!=stopping.end()&&next.size()<pluginMaxRunning){
+                    if(std::find(stopping.begin(),stopping.end(),id)!=stopping.end()&&next.size()<pluginMaxStandby){
                         std::erase_if(widgetInputs_,[&](const WidgetInput& waiting){return waiting.plugin==id;});
                         if(panel_&&panel_->plugin==id)inputs_.clear();
                         std::erase_if(leftInputs_,[&](const LeftInput& waiting){return waiting.plugin==id;});
@@ -649,7 +689,7 @@ void PluginManager::run() {
                         PluginStatus added;
                         added.id=std::move(id);
                         added.generation=++generation;
-                        if(next.size()>=pluginMaxRunning){
+                        if(next.size()>=pluginMaxStandby){
                             added.state=PluginState::failed;
                             added.error=L"too many plugins are turned on";
                             added.code=PluginError::capacity;
@@ -694,12 +734,178 @@ void PluginManager::run() {
             monitoringChanged=std::exchange(monitoringDirty_,false);
         }
         std::erase_if(owners,[](const auto& owner){return owner->done.load();});
-        const auto deadline=GetTickCount64()+limits_.stopMs;
-        for(auto& owner:owners){
-            if(std::none_of(snapshot.begin(),snapshot.end(),[&](const PluginStatus& status){
-                return status.generation==owner->generation;
-            }))owner->stop(deadline);
+        const auto stopReplaced=[&]{
+            const auto deadline=GetTickCount64()+limits_.stopMs;
+            for(auto& owner:owners){
+                if(std::none_of(snapshot.begin(),snapshot.end(),[&](const PluginStatus& status){
+                    return status.generation==owner->generation;
+                }))owner->stop(deadline);
+            }
+        };
+        stopReplaced();
+        const auto runs=[&](const PluginStatus& status){
+            return std::any_of(owners.begin(),owners.end(),[&](const auto& owner){
+                return owner->generation==status.generation&&!owner->cancel.stop_requested()&&!owner->done;
+            });
+        };
+        std::optional<std::vector<PluginManifestResult>> found; // Read at most once a round, and only when needed.
+        // The manifest of a plugin that is to be started or to wait. Null once it was published why it cannot.
+        const auto look=[&](PluginStatus& status)->const PluginManifest* {
+            if(!found)found=discoverPlugins(root_);
+            const auto entry=std::find_if(found->begin(),found->end(),[&](const PluginManifestResult& candidate){
+                return candidate.manifest&&candidate.manifest->id==status.id;
+            });
+            std::wstring unmet,problem;
+            if(entry!=found->end())unmet=pluginUnmetRequirement(*entry->manifest,host_);
+            const bool unsupported=entry!=found->end()&&(!unmet.empty()||!pluginRunnable(*entry->manifest,host_));
+            if(entry==found->end())problem=L"the plugin was not found in the plugins folder";
+            else if(!unmet.empty())problem=unmet; // Says more than the missing topbar would.
+            else if(unsupported)problem=L"this app has nowhere to show the plugin";
+            if(!problem.empty()){
+                status.state=PluginState::failed;
+                status.error=problem;
+                status.code=entry==found->end()?PluginError::manifest:PluginError::unsupported;
+                status.hold=entry==found->end()?PluginHold::missing:PluginHold::none;
+                status.phase=L"validate";
+                publish(status);
+                return nullptr;
+            }
+            const auto& manifest=*entry->manifest;
+            const auto shows=[&](std::wstring_view feature){ // What the host has no use for is no need.
+                return std::find(host_.features.begin(),host_.features.end(),feature)!=host_.features.end();
+            };
+            auto& facts=known[status.id];
+            facts.generation=status.generation;
+            facts.topbar=manifest.offers(L"topbar");
+            facts.panel=manifest.offers(L"panel");
+            facts.search=manifest.offers(L"search")&&manifest.has(L"launcher:query")&&shows(L"search");
+            facts.onDemand=manifest.onDemand();
+            facts.widgets.clear();
+            if(shows(L"widget"))for(const auto& widget:manifest.widgets)facts.widgets.push_back(widget.id);
+            return &manifest;
+        };
+        for(auto& status:snapshot){
+            if(quit_)break;
+            if(status.state!=PluginState::starting||runs(status))continue;
+            const auto facts=known.find(status.id);
+            if(facts==known.end()||facts->second.generation!=status.generation)look(status);
         }
+        // Who gets a process now. Decided in one go, so that nothing asked for meanwhile is overlooked: it wakes this
+        // once more.
+        std::vector<PluginStatus> resting; // To be listed as waiting, once their approval has been looked at.
+        std::vector<uint64_t> starting;
+        restWait=INFINITE;
+        {
+            std::lock_guard lock(mutex_);
+            const auto now=clock_();
+            const auto within=[&](uint64_t left){
+                restWait=std::min(restWait,static_cast<DWORD>(std::min<uint64_t>(left,INFINITE-1)));
+            };
+            const auto gone=[&](const auto& each){
+                return std::none_of(status_.begin(),status_.end(),[&](const PluginStatus& status){return status.id==each.first;});
+            };
+            std::erase_if(known,gone);
+            std::erase_if(touched_,gone);
+            std::erase_if(choseAt_,gone);
+            std::vector<PluginDemand> demands;
+            for(const auto& status:status_){
+                PluginDemand demand;
+                demand.id=status.id;
+                const bool failed=status.state==PluginState::failed||status.state==PluginState::recovering;
+                demand.manuallyStopped=failed&&status.phase==pluginStoppedPhase;
+                const auto at=known.find(status.id);
+                demand.failedLimited=failed||at==known.end(); // One that recovers comes back through its own wait.
+                if(!demand.failedLimited){
+                    auto& facts=at->second;
+                    demand.running=runs(status);
+                    demand.sceneSuspended=sceneSuspended_;
+                    demand.hasTopbar=facts.topbar;
+                    demand.panelOpen=facts.panel&&panel_&&panel_->plugin==status.id;
+                    demand.visibleWidget=std::any_of(widgets_.begin(),widgets_.end(),[&](const PluginWidgetRequest& request){
+                        return request.plugin==status.id&&
+                            std::find(facts.widgets.begin(),facts.widgets.end(),request.widget)!=facts.widgets.end();
+                    });
+                    if(facts.search&&!searchQuery_.empty()&&searchRouted(status.id)){
+                        const auto held=queryStopped_.find(status.id);
+                        demand.routedSearch=(held==queryStopped_.end()||searchGeneration_>held->second)&&
+                            std::find(stops_.begin(),stops_.end(),pluginStopKey(status.id,L"launcher:query"))==stops_.end();
+                    }
+                    demand.actionActive=std::any_of(actions_.begin(),actions_.end(),[&](const auto& each){
+                        return each.first.first==status.id&&each.second.state==PluginQuickActionState::running;
+                    })||std::any_of(chosen_.begin(),chosen_.end(),[&](const Chosen& each){return each.plugin==status.id;});
+                    // A choice is not answered: it is given as long as a quick action may take.
+                    if(const auto chose=choseAt_.find(status.id);demand.running&&chose!=choseAt_.end())
+                        if(const auto left=pluginIdleLeft(chose->second,now,limits_.actionMs)){
+                            demand.actionActive=true;
+                            within(left);
+                        }
+                    const auto given=touched_.find(status.id);
+                    demand.hasUnsavedInput=given!=touched_.end()&&given->second==status.generation;
+                    const bool needed=pluginDemanded(demand);
+                    if(needed||facts.needed)facts.neededAt=now;
+                    facts.needed=needed;
+                    demand.lastNeededMs=facts.neededAt;
+                }
+                demands.push_back(std::move(demand));
+            }
+            const auto decisions=evaluatePluginDemand(demands,now,{pluginMaxRunning,pluginMaxStandby,idleMs_});
+            bool changed=false,refused=false;
+            for(size_t at=0;at<status_.size();++at){
+                auto& status=status_[at];
+                const auto& demand=demands[at];
+                const auto decision=decisions[at];
+                if(decision==DemandDecision::stayStopped)continue;
+                if(decision==DemandDecision::run){
+                    if(demand.running){
+                        if(!pluginDemanded(demand)&&!demand.hasUnsavedInput&&demand.lastNeededMs)
+                            within(pluginIdleLeft(*demand.lastNeededMs,now,idleMs_));
+                        continue;
+                    }
+                    if(status.state==PluginState::idle){
+                        status.state=PluginState::starting;
+                        status.hold=PluginHold::none;
+                        status.error.clear();
+                        changed=true;
+                    }
+                    starting.push_back(status.generation);
+                    continue;
+                }
+                auto next=status;
+                next.hold=decision==DemandDecision::holdBudget?PluginHold::budget:
+                    decision==DemandDecision::suspendScene?PluginHold::scene:PluginHold::none;
+                next.error=describePluginWait(next.hold);
+                if(next.hold==PluginHold::budget)for(auto& [key,run]:actions_)
+                    if(key.first==status.id&&run.state==PluginQuickActionState::running){
+                        // Not left waiting: it would run at a time the user does not expect.
+                        run={PluginQuickActionState::failed,L"ほかのプラグインが使用中のため、実行できませんでした",false};
+                        changed=refused=true;
+                    }
+                if(demand.running){
+                    // As for a restart, a new generation: what the old process still says is of no use, and it is told
+                    // to end below.
+                    PluginStatus rested;
+                    rested.id=status.id;
+                    rested.name=status.name;
+                    rested.actions=status.actions;
+                    rested.hold=next.hold;
+                    rested.error=next.error;
+                    rested.generation=++generation;
+                    rested.state=status.state==PluginState::running?PluginState::idle:PluginState::starting;
+                    std::erase_if(leftWidgets_,[&](const LeftWidget& left){return left.generation==status.generation;});
+                    known[status.id].generation=rested.generation;
+                    next=std::move(rested);
+                }
+                if(next.state==PluginState::starting)resting.push_back(next); // Not known to be approved yet.
+                if(demand.running||next.state==PluginState::idle){
+                    changed=changed||status!=next;
+                    status=std::move(next);
+                }
+            }
+            if(changed&&changed_)changed_();
+            if(refused)SetEvent(wake_); // Nothing needs that one any more.
+            snapshot=status_;
+        }
+        stopReplaced();
         for(auto& owner:owners){
             const bool settings=std::find(reload.begin(),reload.end(),owner->id)!=reload.end();
             if(settings)owner->settingsDirty=true;
@@ -710,62 +916,46 @@ void PluginManager::run() {
                 if(!owner->cancel.stop_requested()&&owner->generation==button.generation)
                     owner->press(std::move(button.button));
         }
-        std::optional<std::vector<PluginManifestResult>> found;
+        for(auto& status:resting){
+            if(quit_)break;
+            const auto* manifest=look(status);
+            if(!manifest)continue;
+            // Nothing runs until it is needed. What is listed has to be approved already.
+            if(profile_.empty()||pluginApproved(profile_,*manifest,PluginEntryFile(manifest->entry).sha256())){
+                status.state=PluginState::idle;
+                status.name=manifest->name;
+                status.actions=declaredActions(*manifest);
+            }else{
+                status.state=PluginState::failed;
+                status.error=L"再承認が必要です。オフにしてからオンにしてください。";
+                status.hold=PluginHold::approval;
+                status.code=PluginError::manifest;
+                status.phase=L"validate";
+            }
+            publish(status);
+        }
         for(auto& status:snapshot){
-            if(quit_||owners.size()>=pluginMaxRunning)break;
+            if(quit_||owners.size()>=pluginMaxRunning)break; // The end of one of them wakes this.
+            if(std::find(starting.begin(),starting.end(),status.generation)==starting.end())continue;
             if(status.state!=PluginState::starting||std::any_of(owners.begin(),owners.end(),[&](const auto& owner){
                 return owner->id==status.id;
             }))continue;
-            if(!found)found=discoverPlugins(root_);
-            const auto entry=std::find_if(found->begin(),found->end(),[&](const PluginManifestResult& candidate){
-                return candidate.manifest&&candidate.manifest->id==status.id;
-            });
+            const auto* manifest=look(status);
+            if(!manifest)continue;
             auto owner=std::make_unique<Owner>();
-            std::wstring unmet;
-            if(entry!=found->end())unmet=pluginUnmetRequirement(*entry->manifest,host_);
-            const bool unsupported=entry!=found->end()&&(!unmet.empty()||!pluginRunnable(*entry->manifest,host_));
-            if(entry==found->end())status.error=L"the plugin was not found in the plugins folder";
-            else if(!unmet.empty())status.error=unmet; // Says more than the missing topbar would.
-            else if(unsupported)status.error=L"this app has nowhere to show the plugin";
-            else if(!owner->command||!owner->arrival)status.error=L"the plugin could not be watched";
-            if(!status.error.empty()){
+            if(!owner->command||!owner->arrival){
                 status.state=PluginState::failed;
-                status.code=entry==found->end()?PluginError::manifest:
-                    unsupported?PluginError::unsupported:PluginError::launch;
-                if(entry==found->end())status.hold=PluginHold::missing;
+                status.error=L"the plugin could not be watched";
+                status.code=PluginError::launch;
                 status.phase=L"validate";
                 publish(status);
                 continue;
-            }
-            if(entry->manifest->onDemand()){
-                bool used=false;
-                {
-                    std::lock_guard lock(mutex_);
-                    used=actionQueued(status.id);
-                }
-                if(!used){
-                    // Nothing runs until one is used. What is listed has to be approved already.
-                    const auto& manifest=*entry->manifest;
-                    if(profile_.empty()||pluginApproved(profile_,manifest,PluginEntryFile(manifest.entry).sha256())){
-                        status.state=PluginState::idle;
-                        status.name=manifest.name;
-                        status.actions=declaredActions(manifest);
-                    }else{
-                        status.state=PluginState::failed;
-                        status.error=L"再承認が必要です。オフにしてからオンにしてください。";
-                        status.hold=PluginHold::approval;
-                        status.code=PluginError::manifest;
-                        status.phase=L"validate";
-                    }
-                    publish(status);
-                    continue;
-                }
             }
             owner->id=status.id;
             owner->generation=status.generation;
             auto& slot=*owner;
             try{
-                auto execute=[this,&slot,manifest=*entry->manifest](PluginStatus status) mutable {
+                auto execute=[this,&slot,manifest=*manifest](PluginStatus status) mutable {
                     const WorkerApartment workerApartment;
                     const auto fresh=loadPluginManifest(manifest.folder);
                     const bool usable=fresh.manifest&&fresh.manifest->id==status.id&&pluginRunnable(*fresh.manifest,host_);
@@ -875,6 +1065,8 @@ void PluginManager::run() {
                             { // In one go, so that nothing newer than a stop is read with what was allowed before it.
                                 std::lock_guard lock(mutex_);
                                 stopped=pluginStoppedPermissions(stops_,manifest.id);
+                                // A text that is for others is held back in the same way, from the queue as well.
+                                if(!searchRouted(manifest.id))stopped.push_back(L"launcher:query");
                                 const auto next=pluginTold(manifest,stopped);
                                 recounted=listening&&next!=told;
                                 told=next;
@@ -930,7 +1122,6 @@ void PluginManager::run() {
                             return updated;
                         };
                         const bool started=process.start();
-                        bool idled=false; // Ended on purpose: it only has quick actions and none was used lately.
                         entry.reset();
                         if(started&&limits_.cpuPercent&&!process.cpuLimited()&&logged_){
                             std::lock_guard lock(logMutex_);
@@ -1020,7 +1211,6 @@ void PluginManager::run() {
                             const auto redrawWidgets=[&]{for(auto& widget:widgets)widget.stale=true;};
                             if(!topbar)showRunning();
                             ULONGLONG rendered=0,drained=0,panelRendered=0,sliderSent=0;
-                            ULONGLONG lastUsed=GetTickCount64();
                             uint64_t opened=0,delivered=0; // The open request and the input last passed on.
                             std::wstring openedPanel;        // Empty while closed.
                             while(!slot.cancel.stop_requested()){
@@ -1082,8 +1272,10 @@ void PluginManager::run() {
                                         actions_[{status.id,used}]={result.done?PluginQuickActionState::ready:
                                             PluginQuickActionState::failed,!result.message.empty()?result.message:
                                             result.done?L"実行しました":L"実行できませんでした",false};
-                                        lastUsed=GetTickCount64();
+                                        // One that is there only for its actions is told to save what it keeps.
+                                        if(!manifest.onDemand())touched_[status.id]=status.generation;
                                         if(changed_)changed_();
+                                        SetEvent(wake_); // It may be unused from now on.
                                     }
                                     if(!process.error().empty())break;
                                 }
@@ -1233,17 +1425,34 @@ void PluginManager::run() {
                                     }
                                 }
                                 if(searches&&!told.query){
-                                    // Stopped: a question under way is taken back, its candidates go, and what is
-                                    // typed meanwhile is not asked about later either.
+                                    // Stopped, or the text is for others: a question under way is taken back, its
+                                    // candidates go, and what is typed meanwhile is not asked about later either.
+                                    std::vector<Chosen> picked;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        // One chosen before the text went to others still counts, and says nothing of
+                                        // that text. After a stop by the user it does not.
+                                        if(pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query)
+                                            for(const auto& each:chosen_)if(each.plugin==status.id)picked.push_back(each);
+                                        std::erase_if(chosen_,[&](const Chosen& each){return each.plugin==status.id;});
+                                    }
+                                    for(const auto& chosen:picked)process.activateSearch(chosen.result,chosen.generation);
                                     if(searching){
                                         process.cancelSearch(searchAsked);
                                         process.abandonSearch();
                                         searching=false;
                                     }
                                     if(status.search){status.search.reset();publish(status);}
-                                    std::lock_guard lock(mutex_);
-                                    searchSeen=searchAsked=searchGeneration_;
-                                    std::erase_if(chosen_,[&](const Chosen& each){return each.plugin==status.id;});
+                                    bool stillWithheld=true;
+                                    {
+                                        std::lock_guard lock(mutex_);
+                                        // Re-check under the same lock: a routed search for this plugin may have
+                                        // arrived since states(), so do not swallow its generation as skipped.
+                                        const bool allowed=pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query;
+                                        stillWithheld=!allowed||!searchRouted(status.id);
+                                        if(stillWithheld)searchSeen=searchAsked=searchGeneration_;
+                                    }
+                                    if(!stillWithheld)continue;
                                 }else if(searches){
                                     std::wstring query;
                                     uint64_t wanted=0;
@@ -1255,6 +1464,7 @@ void PluginManager::run() {
                                         // the plugin was drawing or running an action.
                                         const auto held=queryStopped_.find(status.id);
                                         if(wanted!=searchAsked&&(held==queryStopped_.end()||wanted>held->second)&&
+                                            searchRouted(status.id)&&
                                             pluginTold(manifest,pluginStoppedPermissions(stops_,manifest.id)).query)
                                             query=searchQuery_;
                                         for(auto at=chosen_.begin();at!=chosen_.end();){
@@ -1314,20 +1524,6 @@ void PluginManager::run() {
                                 if(searching)timeout=std::min(timeout,timeoutAt(process.searchDeadline()));
                                 if(eventDue)timeout=std::min(timeout,timeoutAt(eventDue));
                                 if(monitored&&sampled)timeout=std::min(timeout,timeoutAt(sampled+sampleMs));
-                                if(manifest.onDemand()){
-                                    if(GetTickCount64()>=lastUsed+limits_.idleMs){
-                                        std::lock_guard lock(mutex_);
-                                        if(actionQueued(status.id))continue;
-                                        // Marked idle while the lock is held, so that a use from now on starts it again.
-                                        status.state=PluginState::idle;
-                                        status.pid=0;
-                                        for(auto& current:status_)if(current.generation==status.generation)current=status;
-                                        if(changed_)changed_();
-                                        idled=true;
-                                        break;
-                                    }
-                                    timeout=std::min(timeout,timeoutAt(lastUsed+limits_.idleMs));
-                                }
                                 HANDLE events[]{slot.command,process.processHandle(),slot.arrival};
                                 // An awaited search answer is taken as soon as it arrives.
                                 const auto result=WaitForMultipleObjects(arrived&&!searching?2:3,events,FALSE,timeout);
@@ -1342,7 +1538,7 @@ void PluginManager::run() {
                             record.messagesBefore+=process.traffic().sent+process.traffic().received;
                             record.usage.messages=record.messagesBefore;
                             record.startedAt=0;
-                            if(!slot.cancel.stop_requested()&&!idled){
+                            if(!slot.cancel.stop_requested()){
                                 if(process.errorCode()==PluginError::timeout)++record.usage.timeouts;
                                 else ++record.usage.errors;
                             }
@@ -1351,8 +1547,6 @@ void PluginManager::run() {
                             process.requestStop();
                             const auto now=GetTickCount64(),due=slot.deadline.load();
                             process.waitForExit(now<due?static_cast<DWORD>(due-now):0);
-                        }else if(idled){
-                            process.stop();
                         }else{
                             status.error=process.error();
                             status.code=process.errorCode();

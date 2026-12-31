@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"do": "topbar", "contains": "button open \"ワークスペース\" opens workspaces"},
+    {"do": "settings", "values": {"provider": "komorebi"}},
+    {"do": "panel", "id": "workspaces", "contains": "ワークスペース"},
+    {"do": "close-panel", "id": "workspaces"},
+    {"do": "settings", "values": {"provider": "glazewm"}},
+    {"do": "panel", "id": "workspaces", "contains": "ワークスペース"},
+    {"do": "close-panel", "id": "workspaces"}
+  ]
+}

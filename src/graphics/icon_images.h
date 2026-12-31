@@ -19,6 +19,7 @@ public:
     // side: the longest side to give, up to 256. More than keptSide is for a picture that is drawn that large
     // and not kept (app/tool/launcher_icons.h): 192 icons of 256 pixels would be 50 MB.
     Image load(const std::wstring& target,int side=keptSide);
+    Image loadFresh(const std::wstring& target,int side=keptSide);
     static bool draw(HDC dc,RECT area,const Image& image);
     // The same picture with `side` pixels at its longest, for whoever keeps it and draws it no larger. Without
     // pixels where the image is already that small: the caller then keeps what it has.
@@ -31,6 +32,7 @@ public:
 private:
     ComPtr<IWICImagingFactory> factory_;
     Image decode(IWICBitmapSource* source,int side);
+    Image extractFromFile(const std::wstring& target,int side);
     Image read(const std::wstring& target,int side,int& index);
 public:
     Image decode(HICON icon,int side=keptSide);

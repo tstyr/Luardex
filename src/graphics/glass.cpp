@@ -1,7 +1,10 @@
 #include "graphics/glass.h"
 #include "graphics/control_input.h"
 #include "graphics/dib_canvas.h"
+#include <array>
 #include <commctrl.h>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <utility>
 #include <windowsx.h>
@@ -191,6 +194,35 @@ void alongRow(int from, int to, int left, int right, int margin, const Value& va
     }
     for (; x < to; ++x) use(x, value(x));
 }
+struct SrwGuard {
+    SRWLOCK& lock;
+    explicit SrwGuard(SRWLOCK& l) noexcept : lock(l) { AcquireSRWLockExclusive(&lock); }
+    ~SrwGuard() noexcept { ReleaseSRWLockExclusive(&lock); }
+    SrwGuard(const SrwGuard&) = delete;
+    SrwGuard& operator=(const SrwGuard&) = delete;
+};
+struct StripKey {
+    int height{}, radius{}, fringe{};
+    Material material{};
+    bool operator==(const StripKey&) const = default;
+};
+struct StripCacheEntry {
+    StripKey key{};
+    int strip{};
+    std::vector<DWORD> left, right, middle;
+    std::uint64_t stamp{};
+};
+SRWLOCK stripCacheLock = SRWLOCK_INIT;
+std::array<StripCacheEntry, 6> stripCache{};
+std::uint64_t stripCacheClock{};
+struct RegionCacheEntry {
+    int r2{-1};
+    std::vector<int> left;
+    std::uint64_t stamp{};
+};
+SRWLOCK regionCacheLock = SRWLOCK_INIT;
+std::array<RegionCacheEntry, 8> regionCache{};
+std::uint64_t regionCacheClock{};
 }
 float bodyAlpha(const Material& m) {
     if (m.opaque) return 1.0f;
@@ -282,28 +314,91 @@ bool SurfaceShape::contains(int x, int y) const {
 }
 HRGN SurfaceShape::region() const {
     if (width <= 0 || height <= 0 || height > 16384) return nullptr;
-    const auto corner = std::clamp(radius, 0, std::min(width, height) / 2);
-    std::vector<RECT> rows;
-    rows.reserve(static_cast<size_t>(corner * 2 + 1));
-    for (int y = 0; y < height; ++y) {
-        int left = 0, right = width;
-        if (y < corner || y >= height - corner) {
-            int low = 0, high = corner;
-            while (low < high) {
-                const int at = (low + high) / 2;
-                if (contains(at, y)) high = at; else low = at + 1;
+    const int limit = std::min(width, height);
+    const int r2 = radius <= 0 ? 0 : (radius >= limit ? limit : std::min(radius * 2, limit));
+    const int corner = r2 / 2;
+    if (corner == 0) return CreateRectRgn(0, 0, width, height);
+    if (width > 4'000'000) {
+        std::vector<RECT> rows;
+        rows.reserve(static_cast<size_t>(corner) * 2 + 1);
+        for (int y = 0; y < height; ++y) {
+            int left = 0, right = width;
+            if (y < corner || y >= height - corner) {
+                int low = 0, high = corner;
+                while (low < high) {
+                    const int at = (low + high) / 2;
+                    if (contains(at, y)) high = at; else low = at + 1;
+                }
+                left = low;
+                right = width - left;
             }
-            left = low;
-            right = width - left;
+            if (!rows.empty() && rows.back().left == left && rows.back().right == right) ++rows.back().bottom;
+            else rows.push_back({left, y, right, y + 1});
         }
-        if (!rows.empty() && rows.back().left == left && rows.back().right == right) ++rows.back().bottom;
-        else rows.push_back({left, y, right, y + 1});
+        const auto bytes = static_cast<DWORD>(rows.size() * sizeof(RECT));
+        std::vector<DWORD> data((sizeof(RGNDATAHEADER) + bytes + sizeof(DWORD) - 1) / sizeof(DWORD));
+        auto* region = reinterpret_cast<RGNDATA*>(data.data());
+        region->rdh = {sizeof(RGNDATAHEADER), RDH_RECTANGLES, static_cast<DWORD>(rows.size()), bytes, {0, 0, width, height}};
+        std::memcpy(region->Buffer, rows.data(), bytes);
+        return ExtCreateRegion(nullptr, static_cast<DWORD>(sizeof(RGNDATAHEADER)) + bytes, region);
     }
-    const auto bytes = static_cast<DWORD>(rows.size() * sizeof(RECT));
-    std::vector<DWORD> data((sizeof(RGNDATAHEADER) + bytes + sizeof(DWORD) - 1) / sizeof(DWORD));
-    auto* region = reinterpret_cast<RGNDATA*>(data.data());
-    region->rdh = {sizeof(RGNDATAHEADER), RDH_RECTANGLES, static_cast<DWORD>(rows.size()), bytes, {0, 0, width, height}};
-    std::memcpy(region->Buffer, rows.data(), bytes);
+    const size_t maxRects = static_cast<size_t>(corner) * 2 + 1;
+    constexpr size_t stackRectLimit = 128;
+    alignas(RGNDATAHEADER) std::byte stackBuf[sizeof(RGNDATAHEADER) + stackRectLimit * sizeof(RECT)];
+    std::vector<DWORD> heapBuf;
+    RGNDATA* region{};
+    if (maxRects <= stackRectLimit) {
+        region = reinterpret_cast<RGNDATA*>(stackBuf);
+    } else {
+        const size_t totalBytes = sizeof(RGNDATAHEADER) + maxRects * sizeof(RECT);
+        heapBuf.resize((totalBytes + sizeof(DWORD) - 1) / sizeof(DWORD));
+        region = reinterpret_cast<RGNDATA*>(heapBuf.data());
+    }
+    DWORD bytes{};
+    {
+        SrwGuard guard(regionCacheLock);
+        RegionCacheEntry* entry{};
+        for (auto& candidate : regionCache) {
+            if (candidate.r2 == r2) { entry = &candidate; break; }
+            if (!entry || candidate.stamp < entry->stamp) entry = &candidate;
+        }
+        if (entry->r2 != r2) {
+            entry->r2 = r2;
+            entry->left.resize(static_cast<size_t>(corner));
+            const float r = r2 * 0.5f;
+            for (int y = 0; y < corner; ++y) {
+                const float b = r - (y + 0.5f);
+                int low = 0, high = corner;
+                while (low < high) {
+                    const int at = (low + high) / 2;
+                    const float a = r - (at + 0.5f);
+                    if (std::sqrt(a * a + b * b) - r <= 0.0f) high = at; else low = at + 1;
+                }
+                entry->left[static_cast<size_t>(y)] = low;
+            }
+        }
+        entry->stamp = ++regionCacheClock;
+        const auto& offsets = entry->left;
+        auto* rects = reinterpret_cast<RECT*>(region->Buffer);
+        DWORD rectCount = 0;
+        const auto pushRow = [&](int left, int right, int top, int bottom) {
+            if (rectCount && rects[rectCount - 1].left == left && rects[rectCount - 1].right == right)
+                rects[rectCount - 1].bottom = bottom;
+            else
+                rects[rectCount++] = {left, top, right, bottom};
+        };
+        for (int y = 0; y < corner; ++y) {
+            const int left = offsets[static_cast<size_t>(y)];
+            pushRow(left, width - left, y, y + 1);
+        }
+        if (corner < height - corner) pushRow(0, width, corner, height - corner);
+        for (int y = height - corner; y < height; ++y) {
+            const int left = offsets[static_cast<size_t>(height - 1 - y)];
+            pushRow(left, width - left, y, y + 1);
+        }
+        bytes = rectCount * static_cast<DWORD>(sizeof(RECT));
+        region->rdh = {sizeof(RGNDATAHEADER), RDH_RECTANGLES, rectCount, bytes, {0, 0, width, height}};
+    }
     return ExtCreateRegion(nullptr, static_cast<DWORD>(sizeof(RGNDATAHEADER)) + bytes, region);
 }
 void clipSurface(HWND window, int w, int h, int radius, bool redraw) {
@@ -355,15 +450,61 @@ bool GlassSurface::allocate(int width, int height) {
     return true;
 }
 void GlassSurface::rasterize(const SurfaceShape& s, int fringe, const Material& m) {
-    const Shader shader(s, fringe, m);
+    const int strip = fringe + s.radius + 2;
+    const bool cacheable = s.width > 0 && s.height > 0 && s.radius >= 0 && fringe >= 0 &&
+        width_ == s.width + fringe * 2 && height_ == s.height + fringe * 2 &&
+        s.width <= 16384 && s.height <= 16384 && fringe <= 512 && s.radius <= 8192 &&
+        s.width >= 2 * s.radius + 4 &&
+        static_cast<size_t>(height_) * static_cast<size_t>(strip) <= 262144;
+    if (!cacheable) {
+        const Shader shader(s, fringe, m);
+        for (int y = 0; y < height_; ++y) {
+            const auto at = shader.row(y + .5f - fringe);
+            auto* row = pixels_ + static_cast<size_t>(y) * stride_;
+            // Between the two corner strips the distance field only affects the top and bottom edges.
+            const int span = std::min(width_ / 2, strip);
+            for (int x = 0; x < span; ++x) row[x] = shader.pixel(x, at);
+            std::fill(row + span, row + width_ - span, shader.pixel(width_ / 2, at));
+            for (int x = width_ - span; x < width_; ++x) row[x] = shader.pixel(x, at);
+        }
+        return;
+    }
+    const StripKey key{s.height, s.radius, fringe, m};
+    SrwGuard guard(stripCacheLock);
+    StripCacheEntry* entry{};
+    for (auto& candidate : stripCache) {
+        if (candidate.stamp && candidate.key == key) { entry = &candidate; break; }
+        if (!entry || candidate.stamp < entry->stamp) entry = &candidate;
+    }
+    if (!entry->stamp || !(entry->key == key)) {
+        entry->key = key;
+        entry->strip = strip;
+        const size_t stripPixels = static_cast<size_t>(height_) * static_cast<size_t>(strip);
+        entry->left.resize(stripPixels);
+        entry->right.resize(stripPixels);
+        entry->middle.resize(static_cast<size_t>(height_));
+        const Shader shader(s, fringe, m);
+        for (int y = 0; y < height_; ++y) {
+            const auto at = shader.row(y + .5f - fringe);
+            const size_t offset = static_cast<size_t>(y) * static_cast<size_t>(strip);
+            auto* left = entry->left.data() + offset;
+            auto* right = entry->right.data() + offset;
+            for (int x = 0; x < strip; ++x) {
+                const DWORD px = shader.pixel(x, at);
+                left[x] = px;
+                right[strip - 1 - x] = px;
+            }
+            entry->middle[static_cast<size_t>(y)] = shader.pixel(width_ / 2, at);
+        }
+    }
+    entry->stamp = ++stripCacheClock;
+    const size_t stripBytes = static_cast<size_t>(strip) * sizeof(DWORD);
     for (int y = 0; y < height_; ++y) {
-        const auto at = shader.row(y + .5f - fringe);
         auto* row = pixels_ + static_cast<size_t>(y) * stride_;
-        // Between the two corner strips the distance field only affects the top and bottom edges.
-        const int strip=std::min(width_ / 2,fringe + s.radius + 2);
-        for (int x = 0; x < strip; ++x) row[x] = shader.pixel(x, at);
-        std::fill(row + strip, row + width_ - strip, shader.pixel(width_ / 2, at));
-        for (int x = width_ - strip; x < width_; ++x) row[x] = shader.pixel(x, at);
+        const size_t offset = static_cast<size_t>(y) * static_cast<size_t>(strip);
+        std::memcpy(row, entry->left.data() + offset, stripBytes);
+        std::fill(row + strip, row + width_ - strip, entry->middle[static_cast<size_t>(y)]);
+        std::memcpy(row + width_ - strip, entry->right.data() + offset, stripBytes);
     }
 }
 // pixels is in bitmap coordinates.
@@ -497,13 +638,15 @@ bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& ma
     }
     const bool inputAboveContent = input == SurfaceInput::aboveContent;
     if (inputAboveContent && !input_) return false;
+    const int contentW = width(contentRect), contentH = height(contentRect);
+    const bool shapeChanged = !pixels_ || width_ - fringe_ * 2 != contentW || height_ - fringe_ * 2 != contentH || radius_ != radius;
     const bool repaint = !pixels_ || width_ != w || height_ != h || radius_ != radius || fringe_ != fringe || !(material_ == material);
     const bool overlayChanged = overlay_ ? under_.empty() : !under_.empty();
     RECT partial{};
     if (repaint) {
         if (!allocate(w, h)) return false;
         under_.clear();
-        rasterize({width(contentRect), height(contentRect), radius}, fringe, material);
+        rasterize({contentW, contentH, radius}, fringe, material);
         material_ = material; radius_ = radius; fringe_ = fringe;
         composePlates({0, 0, w, h});
     } else if (!IsRectEmpty(&plateDirty_) || overlayChanged) {
@@ -518,17 +661,43 @@ bool GlassSurface::sync(HWND content, int radius, int fringe, const Material& ma
     plateDirty_ = {};
     if (!overlay_) std::vector<DWORD>().swap(under_);
     else if (repaint || !IsRectEmpty(&partial)) { copyUnder(false); paintOverlay(); }
-    if(repaint||opacity!=opacity_){
-        if(!updateLayer(contentRect,opacity)){radius_=-1;hide();return false;}
-    }else if(!IsRectEmpty(&partial)&&!updateDirty(partial)){radius_=-1;hide();return false;}
+    const bool updatedLayer = repaint || opacity != opacity_;
+    if (updatedLayer) {
+        if (!updateLayer(contentRect, opacity)) { radius_ = -1; hide(); return false; }
+    } else if (!IsRectEmpty(&partial) && !updateDirty(partial)) { radius_ = -1; hide(); return false; }
     if (input_) {
-        if (!SetWindowPos(input_, inputAboveContent ? HWND_TOPMOST : content,
-            contentRect.left, contentRect.top, width(contentRect), height(contentRect),
-            SWP_NOACTIVATE | SWP_NOOWNERZORDER | (opacity==255?SWP_SHOWWINDOW:SWP_HIDEWINDOW))) return false;
-        if (repaint || newInput) clipSurface(input_, width(contentRect), height(contentRect), radius);
+        const bool showInput = opacity == 255;
+        const bool inputVisible = IsWindowVisible(input_) != FALSE;
+        RECT inputRect{};
+        const bool sameRect = GetWindowRect(input_, &inputRect) && EqualRect(&inputRect, &contentRect);
+        const bool inputZOrderOk = inputAboveContent
+            ? (GetWindow(content, GW_HWNDPREV) == input_ && (GetWindowLongPtrW(input_, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0)
+            : (GetWindow(content, GW_HWNDNEXT) == input_);
+        if (!sameRect || !inputZOrderOk || showInput != inputVisible) {
+            UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOCOPYBITS;
+            if (sameRect) flags |= SWP_NOMOVE | SWP_NOSIZE;
+            if (inputZOrderOk) flags |= SWP_NOZORDER;
+            if (showInput && !inputVisible) flags |= SWP_SHOWWINDOW;
+            else if (!showInput && inputVisible) flags |= SWP_HIDEWINDOW;
+            if (!SetWindowPos(input_, inputAboveContent ? HWND_TOPMOST : content,
+                contentRect.left, contentRect.top, contentW, contentH, flags)) return false;
+        }
+        if (shapeChanged || newInput) clipSurface(input_, contentW, contentH, radius, newInput || sameRect);
     }
-    SetWindowPos(window_, input_ && !inputAboveContent ? input_ : content, contentRect.left - fringe, contentRect.top - fringe, w, h,
-        SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+    const HWND windowAnchor = input_ && !inputAboveContent ? input_ : content;
+    const bool windowVisible = IsWindowVisible(window_) != FALSE;
+    const bool windowZOrderOk = GetWindow(windowAnchor, GW_HWNDNEXT) == window_;
+    RECT windowRect{};
+    const RECT targetWindowRect{contentRect.left - fringe, contentRect.top - fringe,
+        contentRect.left - fringe + w, contentRect.top - fringe + h};
+    const bool windowPosOk = updatedLayer || (GetWindowRect(window_, &windowRect) && EqualRect(&windowRect, &targetWindowRect));
+    if (!windowPosOk || !windowZOrderOk || !windowVisible) {
+        UINT flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        if (windowPosOk) flags |= SWP_NOMOVE;
+        if (windowZOrderOk) flags |= SWP_NOZORDER;
+        if (!windowVisible) flags |= SWP_SHOWWINDOW;
+        SetWindowPos(window_, windowAnchor, targetWindowRect.left, targetWindowRect.top, w, h, flags);
+    }
     return true;
 }
 bool GlassSurface::updateLayer(RECT content, BYTE opacity) {
@@ -554,9 +723,11 @@ bool GlassSurface::present(RECT content, BYTE opacity) {
         if(!updateLayer(content,opacity))return false;
     }else SetWindowPos(window_,nullptr,content.left-fringe_,content.top-fringe_,0,0,
         SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
-    if(input_&&opacity==255)SetWindowPos(input_,nullptr,content.left,content.top,0,0,
-        SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_SHOWWINDOW);
-    else if(input_&&IsWindowVisible(input_))ShowWindow(input_,SW_HIDE);
+    if(input_&&opacity==255){
+        const bool visible=IsWindowVisible(input_)!=FALSE;
+        SetWindowPos(input_,nullptr,content.left,content.top,0,0,
+            SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER|(visible?0u:SWP_SHOWWINDOW));
+    }else if(input_&&IsWindowVisible(input_))ShowWindow(input_,SW_HIDE);
     return true;
 }
 HWND GlassSurface::pressedControl() const {

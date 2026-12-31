@@ -1,5 +1,6 @@
 #pragma once
 #include "core/common.h"
+#include "services/display_topology.h"
 #include "services/layout_profile.h"
 #include "services/widget_placement.h"
 
@@ -16,15 +17,27 @@ struct PluginWidgetPlacement {
     bool visible{true};
     std::wstring settings;            // This widget's own values, as a JSON object; empty is the defaults.
     std::wstring style{};             // The look that was picked of those it offers; empty is the first.
+    std::wstring stackId{};           // As those of a built-in one (WidgetPlacement).
+    int stackOrder{};
+    bool stackActive{true};
     bool operator==(const PluginWidgetPlacement&) const=default;
 };
 inline constexpr size_t quietNoticeLimit=32; // Apps in Config::quietNotices.
 inline constexpr size_t pluginPlacementLimit=8; // The widgets the plugin manager can show at once.
 inline constexpr size_t pluginStopLimit=512; // Entries of Config::pluginStops.
 
+// The ranges of the look, for a value that a file gives: settings.json and a theme pack alike.
+namespace lookLimits {
+inline constexpr int scaleLeast=80, scaleMost=130, cornerLeast=16, cornerMost=32, spacingLeast=6, spacingMost=16,
+    tintMost=3, opacityLeast=75, widgetOpacityLeast=35;
+inline constexpr size_t faceMost=31; // LF_FACESIZE without the end.
+}
+
 struct Config {
     bool notificationAccess{}, persistNotices{}, glass{true}, light{}, wallAccent{}, dockAlways{}, hideTaskbar{true}, saver{}, reserveTop{true};
     bool weatherBar{};
+    // While something plays, the accent follows the colour of its album art. Not with a high-contrast scheme.
+    bool ambientMedia{true};
     std::vector<WidgetPlacement> widgets{standardWidgets()}; // The built-in ones; at least one of each kind.
     WidgetPlacement& widget(BuiltInWidget kind) { return firstWidget(widgets,kind); }
     // Whether any of the kind is on, so that what it shows has to be kept up to date.
@@ -39,6 +52,9 @@ struct Config {
     int uiScale{100}, corner{26}, spacing{10}, tint{}, surfaceOpacity{97};
     std::wstring face{L"Segoe UI"};
     std::wstring shellDisplay; // Device interface path, empty for the primary display.
+    // Puts the bar, the Dock and the widgets back where they were with the same displays connected.
+    bool autoTopologyRestore{true};
+    std::vector<TopologyProfile> topologyProfiles; // The last used one first.
     bool showMetrics{true}, showMedia{true}, showNotifications{true}, reduceMotion{};
     // The arrival of a notification: without its text, and not at all for these apps (quietEntry()). Only for what
     // Luardex itself shows; Windows has settings of its own for its banners.
@@ -49,6 +65,9 @@ struct Config {
     bool widgetSaver{true}; // Draw the widgets of plugins less often while Windows saves battery.
     bool widgetPause{true}; // Do not draw the widgets of plugins that a maximized or full-screen window hides.
     int layoutMode{};
+    // The app in front, a presentation and the battery choose the layout, and layoutMode is what is left without
+    // them. Off: layoutMode is locked.
+    bool autoScene{true};
     std::array<std::wstring,3> layoutApps; // Exact executable names, work, game, and simple respectively.
     std::wstring game, keepPlaying, video, image, city;
     std::vector<std::wstring> pins{defaultPins()}, gallery, favorites, wallpaperHistory;

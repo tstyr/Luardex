@@ -1,4 +1,5 @@
 #include "graphics/design.h"
+#include "services/weather.h"
 #include <d2d1.h>
 #include <dwrite_2.h>
 #include <gdiplus.h>
@@ -7,7 +8,7 @@
 
 namespace dx::ui {
 namespace {
-using XY=std::pair<float,float>;
+struct XY { float first,second; };
 ComPtr<ID2D1Factory> factory;
 ComPtr<ID2D1DCRenderTarget> target;
 ComPtr<IDWriteFactory2> typography;
@@ -407,6 +408,232 @@ void shadedCard(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom) {
     const Gdiplus::LinearGradientBrush brush(Gdiplus::PointF(0,static_cast<float>(area.top)-1),
         Gdiplus::PointF(0,static_cast<float>(area.bottom)+1),color(top),color(bottom));
     graphics.FillPath(&brush,&geometry);
+}
+namespace {
+Gdiplus::Color shade(COLORREF value,BYTE alpha) {return {alpha,GetRValue(value),GetGValue(value),GetBValue(value)};}
+Gdiplus::RectF floating(const RECT& area,float inset=0) {
+    return {static_cast<float>(area.left)+inset,static_cast<float>(area.top)+inset,
+        static_cast<float>(width(area))-2*inset,static_cast<float>(height(area))-2*inset};
+}
+void smooth(Gdiplus::Graphics& graphics) {
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf); // A whole number is the edge of a pixel, not its middle.
+}
+void capsule(Gdiplus::GraphicsPath& result,Gdiplus::RectF box) {
+    const float round=std::min(box.Width,box.Height);
+    result.AddArc(box.X,box.Y,round,round,180,90);
+    result.AddArc(box.GetRight()-round,box.Y,round,round,270,90);
+    result.AddArc(box.GetRight()-round,box.GetBottom()-round,round,round,0,90);
+    result.AddArc(box.X,box.GetBottom()-round,round,round,90,90);
+    result.CloseFigure();
+}
+}
+void widgetSurface(HDC dc,RECT area,int radius,COLORREF top,COLORREF bottom,COLORREF border,COLORREF highlight,bool highContrast) {
+    if(highContrast){card(dc,area,radius,top,border);return;}
+    if(width(area)<=2||height(area)<=2)return;
+    --area.right;--area.bottom;
+    Gdiplus::Graphics graphics(dc);graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::GraphicsPath edge;path(edge,area,static_cast<float>(radius));
+    {   // As of shadedCard, but the colour of the top lasts for a little: what is there is the colour that was asked for.
+        Gdiplus::LinearGradientBrush face(Gdiplus::PointF(0,static_cast<float>(area.top)-1),
+            Gdiplus::PointF(0,static_cast<float>(area.bottom)+1),color(top),color(bottom));
+        const Gdiplus::Color colours[]{color(top),color(top),color(bottom)};
+        const Gdiplus::REAL places[]{0,.08f,1};
+        face.SetInterpolationColors(colours,places,3);
+        graphics.FillPath(&face,&edge);
+    }
+    RECT inner=area;InflateRect(&inner,-1,-1);
+    Gdiplus::GraphicsPath rim;path(rim,inner,static_cast<float>(std::max(1,radius-1)));
+    const float from=static_cast<float>(inner.top)-1,to=static_cast<float>(inner.top)+static_cast<float>(height(inner))*.55f;
+    Gdiplus::LinearGradientBrush light(Gdiplus::PointF(0,from),Gdiplus::PointF(0,to),shade(highlight,92),shade(highlight,0));
+    light.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+    const auto clipped=graphics.Save();
+    graphics.SetClip(Gdiplus::RectF(static_cast<float>(area.left),from,static_cast<float>(width(area))+1,to-from)); // The brush repeats below.
+    Gdiplus::Pen glow(&light,1.f);
+    graphics.DrawPath(&glow,&rim);
+    graphics.Restore(clipped);
+    Gdiplus::Pen stroke(color(border),1.f);
+    graphics.DrawPath(&stroke,&edge);
+}
+void ringGauge(HDC dc,RECT area,double fraction,COLORREF track,COLORREF fill,float strokeWidth) {
+    const float side=static_cast<float>(std::min(width(area),height(area)));
+    strokeWidth=std::min(strokeWidth,side/2);
+    if(strokeWidth<=0||side<=2)return;
+    Gdiplus::Graphics graphics(dc);smooth(graphics);
+    const float reach=side-strokeWidth; // Half the stroke lies outside its line.
+    const Gdiplus::RectF ring(static_cast<float>(area.left)+(static_cast<float>(width(area))-reach)/2,
+        static_cast<float>(area.top)+(static_cast<float>(height(area))-reach)/2,reach,reach);
+    Gdiplus::Pen pen(color(track),strokeWidth);
+    if(track!=CLR_INVALID)graphics.DrawEllipse(&pen,ring);
+    if(!(fraction>0))return;
+    pen.SetColor(color(fill));
+    if(fraction>=1){graphics.DrawEllipse(&pen,ring);return;}
+    pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);
+    graphics.DrawArc(&pen,ring,-90,std::max(.5f,static_cast<float>(fraction*360)));
+}
+void weatherGlyph(HDC dc,WeatherCondition condition,bool isNight,RECT area,COLORREF ink,COLORREF spark) {
+    const float side=static_cast<float>(std::min(width(area),height(area)));
+    if(side<=2)return;
+    if(spark==CLR_INVALID)spark=ink;
+    Gdiplus::Graphics graphics(dc);smooth(graphics);
+    // On a grid of 24, in the middle of the area.
+    graphics.TranslateTransform(static_cast<float>(area.left)+(static_cast<float>(width(area))-side)/2,
+        static_cast<float>(area.top)+(static_cast<float>(height(area))-side)/2);
+    graphics.ScaleTransform(side/24,side/24);
+    const Gdiplus::SolidBrush body(color(ink)),bright(color(spark));
+    const auto line=[&](COLORREF value,float thick,float x1,float y1,float x2,float y2){
+        Gdiplus::Pen pen(color(value),thick);
+        pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);
+        graphics.DrawLine(&pen,x1,y1,x2,y2);
+    };
+    const auto disc=[&](const Gdiplus::Brush& brush,float x,float y,float radius){
+        graphics.FillEllipse(&brush,x-radius,y-radius,2*radius,2*radius);
+    };
+    const auto sun=[&](float x,float y,float radius){
+        disc(bright,x,y,radius);
+        for(int ray=0;ray<8;++ray){
+            const float angle=static_cast<float>(ray)*.78539816f,from=radius*1.5f,to=radius*1.98f;
+            line(spark,radius*.36f,x+from*std::cos(angle),y+from*std::sin(angle),x+to*std::cos(angle),y+to*std::sin(angle));
+        }
+    };
+    const auto moon=[&](float x,float y,float radius){
+        // A disc without another one that lies on its upper right: both edges meet in the two tips.
+        constexpr float away=.55f,bite=.82f,turn=-45,degree=.01745329f; // Of the radius; the direction in degrees.
+        const float tip=std::acos((1+away*away-bite*bite)/(2*away)),open=std::atan2(std::sin(tip),std::cos(tip)-away)/degree;
+        const float cx=x+radius*away*std::cos(turn*degree),cy=y+radius*away*std::sin(turn*degree),reach=radius*bite;
+        Gdiplus::GraphicsPath shape;
+        shape.AddArc(x-radius,y-radius,2*radius,2*radius,turn+tip/degree,360-2*tip/degree);
+        shape.AddArc(cx-reach,cy-reach,2*reach,2*reach,turn-open,2*open-360);
+        shape.CloseFigure();
+        graphics.FillPath(&bright,&shape);
+    };
+    const auto cloud=[&](float x,float y,float size){
+        Gdiplus::GraphicsPath shape(Gdiplus::FillModeWinding);
+        const auto puff=[&](float px,float py,float radius){
+            shape.AddEllipse(x+(px-radius)*size,y+(py-radius)*size,2*radius*size,2*radius*size);
+        };
+        puff(5.1f,9.2f,3.8f);puff(10.2f,6.2f,5.2f);puff(15.4f,8.7f,4.3f);
+        shape.AddRectangle(Gdiplus::RectF(x+5.1f*size,y+7*size,10.3f*size,6*size));
+        graphics.FillPath(&body,&shape);
+    };
+    switch(condition){
+    case WeatherCondition::clear:
+        if(isNight)moon(12,12,8.4f);
+        else sun(12,12,5.3f);
+        break;
+    case WeatherCondition::partlyCloudy:
+        if(isNight)moon(16.2f,7.8f,5.4f);
+        else sun(16,8,3.4f);
+        cloud(1.6f,8.6f,.95f);
+        break;
+    case WeatherCondition::cloudy:cloud(2,5,1);break;
+    case WeatherCondition::rain:
+        cloud(2.6f,1.8f,.95f);
+        for(const float x:{7.6f,12.f,16.4f})line(spark,1.7f,x,16.6f,x-1.5f,20.8f);
+        break;
+    case WeatherCondition::snow:
+        cloud(2.6f,1.8f,.95f);
+        for(const float x:{7.f,12.f,17.f})disc(bright,x,17.6f,1.25f);
+        for(const float x:{9.5f,14.5f})disc(bright,x,21,1.25f);
+        break;
+    case WeatherCondition::storm:{
+        cloud(2.6f,1.8f,.95f);
+        const Gdiplus::PointF flash[]{{13.4f,12.4f},{8.3f,18.1f},{11.6f,18.1f},{10.2f,22.8f},{15.7f,16.4f},{12.4f,16.4f},{14.6f,12.4f}};
+        graphics.FillPolygon(&bright,flash,static_cast<int>(std::size(flash)));
+        break;
+    }
+    case WeatherCondition::fog:
+        cloud(2.6f,.6f,.95f);
+        line(ink,1.7f,4.6f,16,19.4f,16);line(ink,1.7f,6.8f,19.3f,17.2f,19.3f);line(ink,1.7f,9.2f,22.6f,14.8f,22.6f);
+        break;
+    }
+}
+COLORREF readableOver(COLORREF value,COLORREF towards,COLORREF top,COLORREF bottom,double least) {
+    // What lies between the two is asked as well: with dark ink the darkest place need not be at an end.
+    constexpr int steps=16;
+    for(int step=0;step<steps;++step){
+        const auto tried=mix(value,towards,static_cast<double>(step)/steps);
+        bool read=true;
+        for(int at=0;read&&at<=8;++at)read=contrast(tried,mix(top,bottom,at/8.))>=least;
+        if(read)return tried;
+    }
+    return towards;
+}
+SkyColors weatherSkyColors(WeatherCondition condition,bool isNight,bool light) {
+    struct Sky {COLORREF top,bottom;};
+    const auto deep=[&]()->Sky{
+        switch(condition){
+        case WeatherCondition::clear:return isNight?Sky{RGB(9,16,44),RGB(38,48,96)}:Sky{RGB(22,86,164),RGB(40,108,182)};
+        case WeatherCondition::partlyCloudy:return isNight?Sky{RGB(16,24,50),RGB(48,58,92)}:Sky{RGB(38,88,146),RGB(66,107,150)};
+        case WeatherCondition::cloudy:return isNight?Sky{RGB(24,30,42),RGB(56,64,80)}:Sky{RGB(66,82,104),RGB(88,104,124)};
+        case WeatherCondition::rain:return isNight?Sky{RGB(16,24,38),RGB(42,56,78)}:Sky{RGB(42,60,86),RGB(72,94,120)};
+        case WeatherCondition::snow:return isNight?Sky{RGB(28,38,62),RGB(66,80,110)}:Sky{RGB(62,86,122),RGB(88,108,138)};
+        case WeatherCondition::storm:return isNight?Sky{RGB(14,14,30),RGB(46,42,72)}:Sky{RGB(38,40,66),RGB(74,72,102)};
+        case WeatherCondition::fog:return isNight?Sky{RGB(30,34,40),RGB(62,68,76)}:Sky{RGB(74,84,94),RGB(92,102,112)};
+        }
+        return {night.base,widgetShade(night.base,false)};
+    }();
+    if(!light){
+        constexpr COLORREF white=RGB(255,255,255);
+        return {deep.top,deep.bottom,white,readableOver(mix(deep.bottom,white,.76),white,deep.top,deep.bottom)};
+    }
+    // The same sky through frosted glass.
+    const auto pale=[&](COLORREF value,double much){return mix(value,isNight?RGB(236,239,246):RGB(247,250,254),much);};
+    const Sky sky{pale(deep.top,.80),pale(deep.bottom,.92)};
+    return {sky.top,sky.bottom,readableOver(day.text,RGB(0,0,0),sky.top,sky.bottom),readableOver(day.quiet,RGB(0,0,0),sky.top,sky.bottom)};
+}
+void tempRangeBar(HDC dc,RECT area,double lowFrac,double highFrac,COLORREF track,COLORREF cool,COLORREF warm) {
+    if(width(area)<=0||height(area)<=0)return;
+    Gdiplus::Graphics graphics(dc);smooth(graphics);
+    const auto whole=floating(area);
+    if(track!=CLR_INVALID){
+        Gdiplus::GraphicsPath shape;capsule(shape,whole);
+        const Gdiplus::SolidBrush brush(color(track));
+        graphics.FillPath(&brush,&shape);
+    }
+    if(!(highFrac>=lowFrac))return; // Also when one is not a number.
+    const float low=static_cast<float>(std::clamp(lowFrac,0.,1.)),high=static_cast<float>(std::clamp(highFrac,0.,1.));
+    const float wide=std::min(whole.Width,std::max(whole.Height,(high-low)*whole.Width));
+    const float left=std::clamp(whole.X+(low+high)/2*whole.Width-wide/2,whole.X,whole.GetRight()-wide);
+    const Gdiplus::RectF part(left,whole.Y,wide,whole.Height);
+    Gdiplus::GraphicsPath shape;capsule(shape,part);
+    Gdiplus::LinearGradientBrush brush(Gdiplus::PointF(part.X-1,0),Gdiplus::PointF(part.GetRight()+1,0),color(cool),color(warm));
+    graphics.FillPath(&brush,&shape);
+}
+void areaSparkline(HDC dc,RECT area,std::span<const double> values,COLORREF ink,float strokeWidth,bool shaded) {
+    if(values.size()<2||static_cast<float>(width(area))<=strokeWidth||static_cast<float>(height(area))<=strokeWidth)return;
+    Gdiplus::Graphics graphics(dc);smooth(graphics);
+    const auto inside=floating(area,strokeWidth/2); // Half the line stays within at the highest and the lowest value.
+    std::vector<Gdiplus::PointF> points;
+    points.reserve(values.size());
+    for(size_t i=0;i<values.size();++i)
+        points.emplace_back(inside.X+inside.Width*static_cast<float>(i)/static_cast<float>(values.size()-1),
+            inside.Y+inside.Height*static_cast<float>(1-std::clamp(values[i],0.,1.)));
+    // Curves through all of them. Each handle is kept between the two values of its piece.
+    std::vector<Gdiplus::PointF> curve{points.front()};
+    curve.reserve(points.size()*3);
+    for(size_t i=0;i+1<points.size();++i){
+        const auto &from=points[i],&to=points[i+1],&before=points[i?i-1:0],&after=points[std::min(i+2,points.size()-1)];
+        const auto held=[&](float y){return std::clamp(y,std::min(from.Y,to.Y),std::max(from.Y,to.Y));};
+        const float third=(to.X-from.X)/3;
+        curve.emplace_back(from.X+third,held(from.Y+(to.Y-before.Y)/6));
+        curve.emplace_back(to.X-third,held(to.Y-(after.Y-from.Y)/6));
+        curve.push_back(to);
+    }
+    Gdiplus::GraphicsPath line;
+    line.AddBeziers(curve.data(),static_cast<int>(curve.size()));
+    if(shaded){
+        const auto whole=floating(area);
+        Gdiplus::GraphicsPath under;
+        under.AddBeziers(curve.data(),static_cast<int>(curve.size()));
+        under.AddLine(points.back().X,whole.GetBottom(),points.front().X,whole.GetBottom());
+        under.CloseFigure();
+        Gdiplus::LinearGradientBrush fade(Gdiplus::PointF(0,whole.Y-1),Gdiplus::PointF(0,whole.GetBottom()+1),shade(ink,112),shade(ink,10));
+        graphics.FillPath(&fade,&under);
+    }
+    Gdiplus::Pen pen(color(ink),strokeWidth);
+    pen.SetLineJoin(Gdiplus::LineJoinRound);pen.SetStartCap(Gdiplus::LineCapRound);pen.SetEndCap(Gdiplus::LineCapRound);
+    graphics.DrawPath(&pen,&line);
 }
 void knob(HDC dc,RECT area,COLORREF under) {
     const int radius=height(area)/2;

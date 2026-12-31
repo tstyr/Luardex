@@ -1,4 +1,5 @@
 #include "app/dock/dock_space.h"
+#include "app/dock/dock_pins.h"
 #include "app/display_area.h"
 #include "app/saved_apps.h"
 
@@ -288,6 +289,86 @@ void checkSlide() {
     require(dockMakeWay(1, 4, 2) == 0 && dockMakeWay(4, 4, 2) == 0 && dockMakeWay(5, 4, 2) == 0, "others stay");
     require(dockMakeWay(3, 3, 3) == 0 && dockMakeWay(2, 3, 3) == 0, "dropping in place moves nothing");
 }
+
+void checkVersionedPins() {
+    require(compareDotVersion(L"1.0.9275", L"1.0.9274") > 0, "numeric patch comparison");
+    require(compareDotVersion(L"1.10", L"1.2") > 0, "multi-digit minor comparison");
+    require(compareDotVersion(L"1.2.0", L"1.2") == 0, "trailing zero equality");
+
+    // Squirrel / Velopack app-<ver>
+    const std::wstring sqOld = L"C:\\Apps\\Sample\\app-1.0.9274\\Sample.exe";
+    const std::wstring sqNew = L"C:\\Apps\\Sample\\app-1.0.9275\\Sample.exe";
+    require(matchUpdatedPin(sqOld, sqNew) == PinMatch::newerVersion, "Squirrel newer version matches");
+    require(matchUpdatedPin(sqNew, sqOld) == PinMatch::sameFamily, "Squirrel older version is sameFamily");
+
+    {
+        std::vector<std::wstring> pins{sqOld};
+        const auto moved = reconcileVersionedPins(pins, {sqNew}, [](const std::wstring&) { return false; });
+        require(moved.size() == 1 && moved[0].from == sqOld && moved[0].to == sqNew && pins[0] == sqNew,
+            "Squirrel pin migrates when old binary is gone");
+    }
+    {
+        std::vector<std::wstring> pins{sqOld};
+        const auto moved = reconcileVersionedPins(pins, {sqNew}, [](const std::wstring&) { return true; });
+        require(moved.size() == 1 && pins[0] == sqNew,
+            "Squirrel pin migrates to newer running version even when old still exists");
+    }
+    {
+        std::vector<std::wstring> pins{sqNew};
+        const auto moved = reconcileVersionedPins(pins, {sqOld}, [](const std::wstring&) { return true; });
+        require(moved.empty() && pins[0] == sqNew,
+            "older candidate does not migrate an existing newer pin");
+    }
+
+    // MSIX / WindowsApps
+    const std::wstring msixOld = L"C:\\Program Files\\WindowsApps\\Contoso.App_1.24.0.0_x64__8wekyb3d8bbwe\\App.exe";
+    const std::wstring msixNew = L"C:\\Program Files\\WindowsApps\\Contoso.App_1.25.0.0_x64__8wekyb3d8bbwe\\App.exe";
+    const std::wstring msixNestedOld = L"C:\\Program Files\\WindowsApps\\Contoso.App_1.24.0.0_x64_split.scale-100_8wekyb3d8bbwe\\Sub\\App.exe";
+    const std::wstring msixNestedNew = L"C:\\Program Files\\WindowsApps\\Contoso.App_1.25.0.0_arm64__8wekyb3d8bbwe\\Sub\\App.exe";
+    require(matchUpdatedPin(msixOld, msixNew) == PinMatch::newerVersion, "MSIX update matches");
+    require(matchUpdatedPin(msixNestedOld, msixNestedNew) == PinMatch::newerVersion,
+        "MSIX nested path with resourceId and arch change matches");
+    require(matchUpdatedPin(msixOld,
+        L"C:\\Program Files\\WindowsApps\\Other.App_1.25.0.0_x64__8wekyb3d8bbwe\\App.exe") == PinMatch::none,
+        "different MSIX name does not match");
+    require(matchUpdatedPin(msixOld,
+        L"C:\\Program Files\\WindowsApps\\Contoso.App_1.25.0.0_x64__9otherpubid12\\App.exe") == PinMatch::none,
+        "different MSIX publisherId does not match");
+
+    // Pure dotted version directories
+    const std::wstring verOld = L"C:\\Apps\\Sample\\versions\\0.1.2\\App.exe";
+    const std::wstring verNew = L"C:\\Apps\\Sample\\versions\\0.1.10\\App.exe";
+    require(matchUpdatedPin(verOld, verNew) == PinMatch::newerVersion, "pure semver compares numerically");
+
+    // Opaque version-<tag> directories
+    const std::wstring tagOld = L"C:\\Apps\\Sample\\Versions\\version-abc\\App.exe";
+    const std::wstring tagNew = L"C:\\Apps\\Sample\\Versions\\version-def\\App.exe";
+    require(matchUpdatedPin(tagOld, tagNew) == PinMatch::sameFamily, "opaque version tag matches as sameFamily");
+    {
+        std::vector<std::wstring> pins{tagOld};
+        require(reconcileVersionedPins(pins, {tagNew}, [](const std::wstring&) { return true; }).empty(),
+            "opaque version tag waits until old binary is gone");
+        const auto moved = reconcileVersionedPins(pins, {tagNew}, [](const std::wstring&) { return false; });
+        require(moved.size() == 1 && pins[0] == tagNew,
+            "opaque version tag migrates once old binary is gone");
+    }
+
+    // Negative cases: unrelated sibling dirs, different filename, running old pin, duplicate pin
+    require(matchUpdatedPin(L"C:\\Apps\\AppA\\bin\\run.exe", L"C:\\Apps\\AppB\\bin\\run.exe") == PinMatch::none,
+        "unrelated sibling directories never match");
+    require(matchUpdatedPin(sqOld, L"C:\\Apps\\Sample\\app-1.0.9275\\Other.exe") == PinMatch::none,
+        "different executable filename never matches");
+    {
+        std::vector<std::wstring> pins{sqOld};
+        require(reconcileVersionedPins(pins, {sqOld, sqNew}, [](const std::wstring&) { return false; }).empty(),
+            "running old pin is not migrated");
+    }
+    {
+        std::vector<std::wstring> pins{sqOld, sqNew};
+        require(reconcileVersionedPins(pins, {sqNew}, [](const std::wstring&) { return false; }).empty() &&
+            pins.size() == 2, "already-pinned target is not duplicated");
+    }
+}
 }
 
 int main() {
@@ -302,5 +383,6 @@ int main() {
     checkPreviewGrid();
     checkDismissal();
     checkSlide();
+    checkVersionedPins();
     return failures ? 1 : 0;
 }

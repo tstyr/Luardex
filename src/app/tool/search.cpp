@@ -19,18 +19,52 @@ void prepareShellIcons() {
     SHFILEINFOW details{};
     SHGetFileInfoW(L"file",FILE_ATTRIBUTE_NORMAL,&details,sizeof(details),SHGFI_USEFILEATTRIBUTES|SHGFI_SYSICONINDEX);
 }
+// Non-owning icon from a running window belonging to target. Never pass the result to DestroyIcon.
+HICON liveWindowIcon(HWND hwnd,const std::wstring& target) {
+    if(!hwnd||!IsWindow(hwnd)||!equal(processPath(hwnd),target))return nullptr;
+    DWORD_PTR result{};
+    if(SendMessageTimeoutW(hwnd,WM_GETICON,ICON_BIG,0,SMTO_ABORTIFHUNG|SMTO_NORMAL,100,&result)&&result)
+        return reinterpret_cast<HICON>(result);
+    result=0;
+    if(SendMessageTimeoutW(hwnd,WM_GETICON,ICON_SMALL2,0,SMTO_ABORTIFHUNG|SMTO_NORMAL,100,&result)&&result)
+        return reinterpret_cast<HICON>(result);
+    if(const auto cls=GetClassLongPtrW(hwnd,GCLP_HICON))return reinterpret_cast<HICON>(cls);
+    if(const auto clsSmall=GetClassLongPtrW(hwnd,GCLP_HICONSM))return reinterpret_cast<HICON>(clsSmall);
+    return nullptr;
+}
 // The image loader of one thread.
 struct ShellImageLoader {
+    Index& index;
     ComApartment apartment; // First, so that it ends after what the loader holds.
     DockImages images;
     std::shared_ptr<const DockImages::Image> operator()(const std::wstring& target,std::stop_token stop) {
-        auto image=std::make_shared<DockImages::Image>(images.load(target));
+        bool fresh{};
+        HWND fallbackWindow{};
+        {
+            std::lock_guard lock(index.mutex);
+            fresh=std::erase_if(index.fresh,[&](const std::wstring& entry){return equal(entry,target);})!=0;
+            if(const auto found=std::find_if(index.fallbackWindows.begin(),index.fallbackWindows.end(),
+                [&](const auto& entry){return equal(entry.first,target);});found!=index.fallbackWindows.end())
+                fallbackWindow=found->second;
+        }
+        auto image=std::make_shared<DockImages::Image>(fresh?images.loadFresh(target):images.load(target));
         // A failure would be kept as a blank, and the same load can succeed the second time.
         if(stop.stop_requested())return image;
-        if(!image->pixels)*image=images.load(target);
+        if(!image->pixels)*image=fresh?images.loadFresh(target):images.load(target);
         if(!image->pixels&&!stop.stop_requested()){
             IconCache fallback(1);
             if(auto handle=fallback.get(target,targetIcon))*image=images.decode(handle);
+        }
+        if(!image->pixels&&fallbackWindow&&!stop.stop_requested()){
+            if(auto handle=liveWindowIcon(fallbackWindow,target)){
+                *image=images.decode(handle);
+                if(image->pixels&&!stop.stop_requested()){
+                    std::lock_guard lock(index.mutex);
+                    if(std::none_of(index.fallbackUsed.begin(),index.fallbackUsed.end(),
+                        [&](const std::wstring& entry){return equal(entry,target);}))
+                        index.fallbackUsed.push_back(target);
+                }
+            }
         }
         return image;
     }
@@ -73,7 +107,7 @@ void buildIndex(Index& index,CatalogTarget& owner,std::stop_token stop) {
     const ComApartment apartment;
     serveCatalog(index,owner,stop,{appsReady,gridImagesReady},iconLoaders,prepareShellIcons,
         [&](std::stop_token token){if(SUCCEEDED(apartment.result))listCatalog(index,owner,token);},
-        []{return ShellImageLoader{};},
+        [&index]{return ShellImageLoader{index};},
         [](const wchar_t* message){log(message);});
 }
 }
@@ -272,19 +306,29 @@ void App::drawSearchRow(const DRAWITEMSTRUCT& item) {
 
     const PluginSearchRow* provided=nullptr;
     std::wstring secondary;
-    std::wstring_view kind;
+    std::wstring kind; // The label at the end of the row.
+    const auto rowKey=entry.kind==AppKind::plugin?parsePaletteKey(entry.target):PaletteKey{};
     switch(entry.kind){
-    case AppKind::application:kind=L"アプリ";break;
-    case AppKind::file:kind=L"ファイル";secondary=fs::path(entry.target).parent_path().wstring();break;
+    case AppKind::application:kind=paletteCategoryLabel(PaletteCategory::app);break;
+    case AppKind::file:kind=paletteCategoryLabel(PaletteCategory::file);secondary=fs::path(entry.target).parent_path().wstring();break;
     case AppKind::settings:kind=L"Windows 設定";break;
     case AppKind::folder:kind=L"フォルダー";break;
-    case AppKind::plugin:kind=L"プラグイン";
+    case AppKind::plugin:
         provided=searchRow(entry.target);
         if(provided)secondary=provided->secondary;
+        // A provider is labelled with what is typed for it, and so is a candidate that was found after "@name ".
+        if(rowKey.kind==PaletteKeyKind::command)kind=paletteCategoryLabel(PaletteCategory::command);
+        else if(rowKey.kind==PaletteKeyKind::provider)kind=paletteCategoryLabel(PaletteCategory::provider,rowKey.name);
+        else if(provided&&provided->quickAction)kind=paletteCategoryLabel(PaletteCategory::quickAction);
+        else if(const auto route=searchRoute(latestSearch);route.target==PaletteTarget::plugin)
+            kind=paletteCategoryLabel(PaletteCategory::provider,route.token);
+        else kind=L"プラグイン";
         break;
     }
     const auto icon=symbolAt(row.left+lp(12),row.top+(height(row)-lp(23))/2,lp(23));
     if(entry.kind==AppKind::settings)ui::icon(dc,Glyph::settings,icon,quiet);
+    else if(rowKey.kind!=PaletteKeyKind::none)
+        ui::icon(dc,rowKey.kind==PaletteKeyKind::command?Glyph::controls:Glyph::search,icon,quiet);
     else if(provided&&provided->glyph){
         const wchar_t glyph[]{provided->glyph,0};
         ui::label(dc,glyph,icon,launcherFont(pluginIconFont),colors.accent,DT_SINGLELINE|DT_VCENTER|DT_CENTER);
@@ -338,11 +382,15 @@ void App::appendFileResults(const std::wstring& query,std::vector<AppItem>& foun
 void App::askSearchSources() {
     if(!tool||toolClosing||toolType==Tool::settings||!searchVisible()||!globalSearch()||!find||latestSearch.empty()||
         composingLauncherText(find)||windowText(find)!=latestSearch)return;
+    // After ">" nobody is asked, and after "@name " only the one named: the others are asked for nothing, which
+    // also takes back a text they were given before the sign was typed.
+    readSearchProviders(latestSearch);
+    const auto route=searchRoute(latestSearch);
     if(searchAsked!=latestSearch){
         searchAsked=latestSearch;
-        requestFiles(latestSearch);
+        requestFiles(paletteSearches(route,PaletteTarget::files)?route.query:std::wstring{});
     }
-    askSearchPlugins(latestSearch);
+    askSearchPlugins(paletteSearches(route,PaletteTarget::plugin)?route.query:std::wstring{});
     fillResults();
 }
 
@@ -353,14 +401,18 @@ void App::endSearchSources() {
     endPluginSearch();
 }
 
+// Whether the files are searched for what is typed: not for a command, nor for a text that is for someone else.
 bool App::searchWaiting() const {
-    return async&&globalSearch()&&latestSearch.size()>=2&&(searchAsked!=latestSearch||filePending);
+    if(!async||!globalSearch())return false;
+    const auto route=searchRoute(latestSearch);
+    return paletteSearches(route,PaletteTarget::files)&&route.query.size()>=2&&(searchAsked!=latestSearch||filePending);
 }
 
 // What is said below the results about the files; nullptr when there is nothing to say.
 const wchar_t* App::searchStatus() const {
-    if(!globalSearch()||latestSearch.size()<2)return nullptr;
-    return fileUnavailable?L"Windows のファイル索引を利用できません":nullptr;
+    if(!globalSearch()||!fileUnavailable)return nullptr;
+    const auto route=searchRoute(latestSearch);
+    return paletteSearches(route,PaletteTarget::files)&&route.query.size()>=2?L"Windows のファイル索引を利用できません":nullptr;
 }
 
 // The launcher becomes a small search window: the list makes way for the results, and keeps its place.
@@ -414,8 +466,8 @@ void App::endAppSearch() {
 void App::fillResults() {
     // A closing window keeps the rows it shows. An input method owns the text until its composition ends.
     if(!find||toolClosing||composingLauncherText(find))return;
-    const auto query=windowText(find);
-    if(toolType==Tool::apps&&query.empty()){
+    const auto typed=windowText(find);
+    if(toolType==Tool::apps&&typed.empty()){
         // The pages return with a short fade. A folder that the search found opens instead, and has prepared
         // its own arrival (openGridFolder).
         const bool back=appSearch&&!screenSwap.prepared&&leaveScreenContent(false);
@@ -429,33 +481,41 @@ void App::fillResults() {
     if(!toolList)return;
     if(toolType==Tool::apps&&!appSearch)beginAppSearch();
     const bool global=globalSearch();
+    // What is searched for, and where: the text itself everywhere, what follows "@name " in the one place it
+    // names, and nothing after ">", whose commands are rows of their own (pluginSearchRows).
+    if(global)readSearchProviders(typed);
+    const auto route=searchRoute(typed);
+    const auto& query=route.query;
+    const bool everywhere=route.target==PaletteTarget::all;
     const auto contains=[&](const AppItem& item){return matchesSearch(item.name,query);};
     std::vector<AppItem> found;
-    if(toolType==Tool::apps){
+    const bool apps=everywhere||(route.target==PaletteTarget::apps&&!query.empty());
+    if(apps&&toolType==Tool::apps){
         collectGridMatches(query);
         found=std::move(gridMatches);
         gridMatches.clear();
-    }else if(query.empty()&&!recentApps.empty())found=recentApps;
-    else{
+    }else if(apps&&query.empty()&&!recentApps.empty())found=recentApps;
+    else if(apps){
         std::lock_guard lock(index.mutex);
         indexReady=index.ready;
         for(const auto& item:index.apps){
             if(contains(item))found.push_back(item);
             if(query.empty()&&found.size()>=8)break;
         }
-    }
-    // A refill for the same query (late apps or files) keeps the row the user moved to, and what was scrolled to.
-    const bool refill=query==latestSearch;
+    }else indexReady=true; // No app is searched for: an empty result is not one that waits for the list of them.
+    if(!everywhere)std::erase_if(found,[](const AppItem& item){return item.kind!=AppKind::application;}); // "@app": no folders.
+    // A refill for the same text (late apps or files) keeps the row the user moved to, and what was scrolled to.
+    const bool refill=typed==latestSearch;
     const auto selected=refill?SendMessageW(toolList,LB_GETCURSEL,0,0):LB_ERR;
     const auto top=SendMessageW(toolList,LB_GETTOPINDEX,0,0);
     if(!refill){
-        latestSearch=query;
+        latestSearch=typed;
         searchSelectionExplicit=false;
     }
     if(!global)endSearchSources();
-    else if(query.empty()){if(!searchAsked.empty())endSearchSources();}
-    else if(searchAsked!=query)SetTimer(bar,searchAskTimer,125,nullptr);
-    if(global&&!query.empty()){
+    else if(typed.empty()){if(!searchAsked.empty())endSearchSources();}
+    else if(searchAsked!=typed)SetTimer(bar,searchAskTimer,125,nullptr);
+    if(global&&!query.empty()&&route.target!=PaletteTarget::plugin){
         const auto better=[&](const AppItem& a,const AppItem& b){
             const auto priority=[&](std::wstring_view name){
                 return equal(name,query)?0:equal(name.substr(0,query.size()),query)?1:2;
@@ -467,9 +527,10 @@ void App::fillResults() {
             std::ranges::stable_sort(found,better);
             if(found.size()>searchAppsMax)found.resize(searchAppsMax);
         }
-        for(auto& item:settingResults(query))found.push_back(std::move(item));
+        if(everywhere)for(auto& item:settingResults(query))found.push_back(std::move(item));
         if(toolType==Tool::search||gridOrder==launcher::Order::name)std::ranges::stable_sort(found,better);
-        if(searchAsked==query)appendFileResults(query,found,18); // Files found for an earlier text are not listed.
+        // Files found for an earlier text are not listed.
+        if(searchAsked==typed&&paletteSearches(route,PaletteTarget::files))appendFileResults(query,found,18);
     }
     // After the built-in results, so that a late answer does not change which row comes first.
     searchRows=global?pluginSearchRows():std::vector<PluginSearchRow>{};
@@ -526,6 +587,7 @@ void App::openResult() {
     const auto at=SendMessageW(toolList,LB_GETCURSEL,0,0);
     if(at<0||static_cast<size_t>(at)>=results.size())return;
     const auto item=results[at];
+    if(runPaletteRow(item))return; // A command or a provider: nothing of it is a target to launch.
     if(item.kind==AppKind::folder)openGridFolder(item);
     else launchGridApp(item);
 }

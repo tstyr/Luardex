@@ -199,29 +199,32 @@ void App::showTool(Tool type) {
     const auto building=measure?std::chrono::steady_clock::now():began;
     buildTool();
     const auto built=measure?std::chrono::steady_clock::now():began;
-    if(launcher||atOnce)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
-    SetForegroundWindow(tool);
-    if(find)SetFocus(find);
-    if(type==Tool::apps)refreshDockVisibility();
-    if(!launcher&&type!=Tool::settings)presentLauncher();
-    if(type==Tool::settings&&toolStart){
-        // Building took longer than a part of the fade, which therefore begins now, with the page painted.
-        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
-        GdiFlush();
-        toolStart=ticks();
-    }
-    if(atOnce){
-        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
-        GdiFlush();
-        SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
-        toolSurface.present(toolFinal,255);
-    }
     if(launcher){
-        const auto waiting=measure?std::chrono::steady_clock::now():began;
         awaitBackdrop();
-        const auto painting=measure?std::chrono::steady_clock::now():began;
+        const auto backdropDone=measure?std::chrono::steady_clock::now():began;
+        SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOREDRAW);
+        SetForegroundWindow(tool);
+        if(find)SetFocus(find);
+        const auto focused=measure?std::chrono::steady_clock::now():began;
         // Paint while still transparent so that the fade starts from a complete launcher.
-        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        const bool singlePassGrid=launcherScreen()&&!appSearch&&!visibleGrid.empty()&&!screenVeil&&
+            gridViewport&&IsWindowVisible(gridViewport);
+        if(singlePassGrid){
+            RedrawWindow(gridViewport,nullptr,nullptr,RDW_VALIDATE|RDW_NOERASE|RDW_ALLCHILDREN);
+            InvalidateRect(tool,nullptr,FALSE);
+            for(const auto ctrl:toolChildren){
+                if(!ctrl||ctrl==gridViewport||ctrl==gridTooltip||!IsWindowVisible(ctrl))continue;
+                InvalidateRect(ctrl,nullptr,ctrl==find||ctrl==toolList);
+            }
+            RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+            InvalidateRect(gridViewport,nullptr,FALSE);
+            paintGridPage();
+            if(GetUpdateRect(gridViewport,nullptr,FALSE))
+                RedrawWindow(gridViewport,nullptr,nullptr,RDW_INVALIDATE|RDW_NOERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        }else{
+            RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+            RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        }
         GdiFlush();
         if(measure){
             const auto painted=std::chrono::steady_clock::now();
@@ -233,10 +236,29 @@ void App::showTool(Tool type) {
             log(L"Launcher opened in "+ms(began,painted)+L" ms, icons to load "+std::to_wstring(loading)+
                 (backdropPicture.bitmap?L", backdrop ready":backdropAsked?L", backdrop late":L", no backdrop"));
             log(L"Launcher stages (ms): window "+ms(began,building)+L", controls "+ms(building,built)+
-                L", focus "+ms(built,waiting)+L", backdrop "+ms(waiting,painting)+L", paint "+ms(painting,painted));
+                L", focus "+ms(backdropDone,focused)+L", backdrop "+ms(built,backdropDone)+L", paint "+ms(focused,painted));
         }
         if(gridMotionEnabled())startLauncherMotion();
         else finishLauncherMotion();
+        if(type==Tool::apps)refreshDockVisibility();
+        return;
+    }
+    if(atOnce)SetWindowPos(tool,HWND_TOP,0,0,0,0,SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE);
+    SetForegroundWindow(tool);
+    if(find)SetFocus(find);
+    if(type==Tool::apps)refreshDockVisibility();
+    if(type!=Tool::settings)presentLauncher();
+    if(type==Tool::settings&&toolStart){
+        // Building took longer than a part of the fade, which therefore begins now, with the page painted.
+        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        toolStart=ticks();
+    }
+    if(atOnce){
+        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        GdiFlush();
+        SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
+        toolSurface.present(toolFinal,255);
     }
 }
 
@@ -502,7 +524,7 @@ void App::buildTool() {
             log(L"Could not restore the launcher search tab order");
         if(focusId&&find&&(focused!=searchList||!IsWindowVisible(searchList)))SetFocus(find);
     }
-    InvalidateRect(tool,nullptr,FALSE);
+    if(IsWindowVisible(tool))InvalidateRect(tool,nullptr,FALSE);
 }
 
 void App::drawTool(HDC dc,RECT rect) {

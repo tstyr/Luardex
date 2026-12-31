@@ -63,13 +63,14 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     const auto readStart = std::chrono::steady_clock::now();
     auto access = UserNotificationListenerAccessStatus::Unspecified;
     std::vector<Notice> list;
-    bool success = false;
+    bool success = false, answered = false;
     long long windowsMs{};
     try {
         // The listener used for the UI's permission and event calls is apartment-bound.
         // Obtain the listener on this worker before reading Windows notifications.
         const auto listener = UserNotificationListener::Current();
         access = listener.GetAccessStatus();
+        answered = true;
         if (access == UserNotificationListenerAccessStatus::Allowed) {
             const auto windowsStart = std::chrono::steady_clock::now();
             auto snapshot = co_await listener.GetNotificationsAsync(NotificationKinds::Toast);
@@ -107,7 +108,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
         if (!state->owner || !state->inbox.finishRead(generation, retry)) co_return;
         {
             const int status = success ? static_cast<int>(access) :
-                (access == UserNotificationListenerAccessStatus::Allowed ? -2 : static_cast<int>(access));
+                failedReadStatus(answered ? std::optional(static_cast<int>(access)) : std::nullopt);
             if (success) {
                 // Found by ID after this read began: the list was taken too early to hold them.
                 for(const auto& found:state->inbox.probed){
