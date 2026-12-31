@@ -76,6 +76,27 @@ void model() {
     Sleep(50);
     check(within([&]{return !mic.snapshot()->defaultMuted;})&&!desk->mute,"two presses undo each other");
 
+    // A headset takes its place for a while. The microphone is still muted when it is the default one again.
+    mic.toggleMute(L"");
+    check(within([&]{return mic.snapshot()->mutedHere;}),"it is muted again");
+    auto headset=devices->plug(L"{headset}",L"ヘッドセット",Microphone);
+    devices->choose(L"{headset}",eCapture,eConsole);
+    check(within([&]{return !mic.snapshot()->defaultMuted;})&&!mic.snapshot()->mutedHere,"another microphone is not muted");
+    devices->choose(L"{desk}",eCapture,eConsole);
+    check(within([&]{return mic.snapshot()->defaultMuted;})&&mic.snapshot()->mutedHere&&micShown(*mic.snapshot()),
+        "the muted one stays in sight when it comes back");
+    devices->choose(L"{headset}",eCapture,eConsole);
+    check(within([&]{return !mic.snapshot()->defaultMuted;}),"away once more");
+    desk->mute=false; // By another program, while nobody listens to it.
+    devices->choose(L"{desk}",eCapture,eConsole);
+    check(within([&]{return headset->listeners.count()==0&&desk->listeners.count()==1;}),"back once more");
+    check(!mic.snapshot()->defaultMuted&&!mic.snapshot()->mutedHere,"unmuted elsewhere in the meantime, it is not shown as muted");
+    desk->outside(.5f,true);
+    check(within([&]{return mic.snapshot()->defaultMuted;})&&!mic.snapshot()->mutedHere,"nor is a later muting taken for ours");
+    desk->outside(.5f,false);
+    check(within([&]{return !mic.snapshot()->defaultMuted;}),"and heard");
+    devices->unplug(L"{headset}");
+
     devices->unplug(L"{desk}");
     check(within([&]{return !mic.snapshot()->available;}),"one that is unplugged is let go");
     check(desk->listeners.count()==0&&desk->arrivals.count()==0,"with everything that listened to it");
