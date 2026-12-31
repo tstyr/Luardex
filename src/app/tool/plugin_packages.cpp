@@ -184,6 +184,7 @@ bool App::packageWorkBusy() {
     return true;
 }
 void App::pluginFilesChanged() {
+    forgetPluginList();
     deskPlugins.reset();
     syncDeskWidgets();
     gallery.sized=false; // Counted again, after a count that may be under way.

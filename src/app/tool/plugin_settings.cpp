@@ -362,6 +362,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(editorRow>=0&&editorRow<static_cast<int>(pluginRows.size())){
         pluginEditId=pluginRows[static_cast<size_t>(editorRow)];
         pluginEditWidget.clear();
+        forgetPluginList(); // The fields are those that saving will ask for: it reads the files again.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
@@ -438,6 +439,7 @@ bool App::handlePluginWidgetSettings(int id,SettingsChange& change) {
     if(edit>=0){
         pluginEditId=plugin;
         pluginEditWidget=widget;
+        forgetPluginList(); // As for the settings of a plugin.
         buildTool();
         if(const auto control=GetDlgItem(settingsBody.window,setting+pluginValue))SetFocus(control);
         return true;
