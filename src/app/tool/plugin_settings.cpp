@@ -2,6 +2,7 @@
 #include "app/tool/plugin_list_cache.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
+#include <shellscalingapi.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
@@ -57,8 +58,14 @@ void App::sendPluginPower() {
 
 void App::sendPluginDisplay() {
     if(!plugins)return;
-    plugins->setDisplay({GetSystemMetrics(SM_CMONITORS),static_cast<int>(screen.rcMonitor.right-screen.rcMonitor.left),
-        static_cast<int>(screen.rcMonitor.bottom-screen.rcMonitor.top),MulDiv(dpi,100,96)});
+    // Of the main display, which need not be the one that the bar is on.
+    const auto main=MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    UINT across{},down{};
+    const bool known=GetMonitorInfoW(main,&info)!=FALSE;
+    const RECT area=known?info.rcMonitor:screen.rcMonitor;
+    const UINT scale=known&&SUCCEEDED(GetDpiForMonitor(main,MDT_EFFECTIVE_DPI,&across,&down))&&across?across:dpi;
+    plugins->setDisplay({GetSystemMetrics(SM_CMONITORS),width(area),height(area),MulDiv(scale,100,96)});
 }
 
 void App::sendPluginWeather() {

@@ -25,6 +25,10 @@ fs::path ensureProfileDirectory(DataProfile profile) {
 // One file and its predecessor, each about 512 KiB at most.
 void appendLine(const wchar_t* name, const wchar_t* previous, std::wstring_view message) {
     if (dataPath().empty()) return;
+    // One at a time: a second one that found the log full would move the new one over the old one. Never destroyed,
+    // as threads may still log while the program ends.
+    static SRWLOCK turn = SRWLOCK_INIT;
+    struct Turn { Turn() { AcquireSRWLockExclusive(&turn); } ~Turn() { ReleaseSRWLockExclusive(&turn); } } const held;
     auto file = dataPath() / name;
     WIN32_FILE_ATTRIBUTE_DATA info{};
     if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info) &&

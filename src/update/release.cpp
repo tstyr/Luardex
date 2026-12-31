@@ -1,5 +1,6 @@
 #include "update/release.h"
 #include "update/files.h"
+#include "update/policy.h"
 #include <windows.h>
 #include <algorithm>
 #include <winrt/Windows.Data.Json.h>
@@ -11,7 +12,11 @@ namespace {
 std::wstring textOf(const JsonObject& json, const wchar_t* key, size_t most) {
     if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::String) return {};
     std::wstring value{json.GetNamedString(key)};
-    if (value.size() > most) value.resize(most);
+    if (value.size() > most) {
+        value.resize(most);
+        // Not between the two halves of a character: half of one cannot be written as UTF-8.
+        if (!value.empty() && IS_HIGH_SURROGATE(value.back())) value.pop_back();
+    }
     return value;
 }
 bool flag(const JsonObject& json, const wchar_t* key) {
@@ -19,7 +24,7 @@ bool flag(const JsonObject& json, const wchar_t* key) {
 }
 // The release page and its assets of this repository; anything else is not opened or fetched.
 std::wstring ownUrl(std::wstring url) {
-    return url.starts_with(L"https://github.com/tstyr/Luardex/") ? url : std::wstring{};
+    return allowedPackageUrl(url, {L"https://github.com/tstyr/Luardex/"}) ? url : std::wstring{};
 }
 }
 std::optional<std::vector<Release>> parseReleases(std::string_view bytes) {

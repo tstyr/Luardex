@@ -132,6 +132,13 @@ bool place(const fs::path& plugins,PluginPackage& package,std::wstring& error) {
 }
 }
 
+// The id names files and folders; a few valid ids are device names to Windows.
+static bool usableId(const std::wstring& id,std::wstring& error) {
+    if(update::safePackagePath(id))return true;
+    error=L"この ID はフォルダー名に使えません: "+id;
+    return false;
+}
+
 bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& error) {
     const auto loaded=loadPluginManifest(folder);
     if(!loaded.manifest){
@@ -142,6 +149,7 @@ bool packPlugin(const fs::path& folder,const fs::path& archive,std::wstring& err
         error=loaded.manifest->textProblem;
         return false;
     }
+    if(!usableId(loaded.manifest->id,error))return false; // No one could open it.
     std::vector<update::PackSource> sources;
     std::error_code status;
     const auto root=loaded.manifest->folder;
@@ -232,11 +240,7 @@ std::optional<PluginPackage> openPluginPackage(const fs::path& archive,const fs:
         error=L"このプラグインには、この版で表示できる場所がありません。";
         return refuse();
     }
-    // The id names files and folders; a few valid ids are device names to Windows.
-    if(!update::safePackagePath(package.manifest.id)){
-        error=L"この ID はフォルダー名に使えません: "+package.manifest.id;
-        return refuse();
-    }
+    if(!usableId(package.manifest.id,error))return refuse();
     if(!plugins.empty()&&!place(plugins,package,error)){
         because(PluginOpenFailure::storage);
         return refuse();

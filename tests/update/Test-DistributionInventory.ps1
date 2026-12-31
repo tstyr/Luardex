@@ -62,6 +62,22 @@ try {
     Test-Case 'wrong algorithm' -EditBill { $args[0].components[0].hashes[0].alg = 'SHA-1' }
     Test-Case 'array digest' -EditBill { $args[0].components[0].hashes[0].content = @() }
     Test-Case 'wrong digest' -EditBill { $args[0].components[0].hashes[0].content = '0' * 64 }
+
+    # The portable archive of a tree whose program is where the build puts it: no path of it has to be given.
+    # Run as a file, which is where Windows PowerShell leaves $PSScriptRoot empty in the defaults.
+    $tree = Join-Path $root 'tree'
+    $packaging = Join-Path $tree 'packaging'
+    $built = Join-Path $tree 'work/ninja/Release'
+    [void][IO.Directory]::CreateDirectory($packaging)
+    [void][IO.Directory]::CreateDirectory($built)
+    foreach ($name in 'Build-Portable.ps1', 'Portable-Start.txt') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../../packaging/$name") -Destination $packaging
+    }
+    [IO.File]::WriteAllText((Join-Path $built 'Luardex.exe'), 'program')
+    $archive = Join-Path $root 'portable.zip'
+    & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $packaging 'Build-Portable.ps1') `
+        -Output $archive | Out-Null
+    if ($LASTEXITCODE -or !(Test-Path -LiteralPath $archive -PathType Leaf)) { throw 'The portable archive was not made.' }
     'Distribution inventory checks passed.'
 } finally {
     $env:PSModulePath = $originalModules

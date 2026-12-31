@@ -204,9 +204,9 @@ public:
         }
         listeners.each([&](auto* l){l->OnDeviceStateChanged(id.c_str(),DEVICE_STATE_UNPLUGGED);});
     }
-    void choose(const std::wstring& id){
+    void choose(const std::wstring& id,EDataFlow flow=eRender,ERole role=eMultimedia){
         {std::lock_guard lock(mutex);usual=id;}
-        listeners.each([&](auto* l){l->OnDefaultDeviceChanged(eRender,eMultimedia,id.c_str());});
+        listeners.each([&](auto* l){l->OnDefaultDeviceChanged(flow,role,id.c_str());});
     }
     STDMETHODIMP EnumAudioEndpoints(EDataFlow,DWORD states,IMMDeviceCollection** out) override {
         auto now=Make<Devices>();

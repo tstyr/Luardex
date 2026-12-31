@@ -21,6 +21,7 @@ class Refresher {
 public:
     using Delay = std::chrono::milliseconds;
     static constexpr Delay shortest{100}; // A shorter wait from next() is raised to this.
+    static constexpr Delay afterError{1000}; // The wait when next() throws.
 
     Refresher() = default;
     Refresher(const Refresher&) = delete;
@@ -28,7 +29,8 @@ public:
 
     // next: how long to wait before the following tick. tick: what to do then; without one the host is asked
     // to draw again. immediately: tick once before the first wait. stopped: called when this schedule ends,
-    // by stop(), by another start() or by the destructor. All run on the timer's own thread.
+    // by stop(), by another start() or by the destructor. All run on the timer's own thread. An exception from one
+    // of them is logged and costs that call alone.
     void start(std::function<Delay()> next, std::function<void()> tick = {}, bool immediately = false,
         std::function<void()> stopped = {}) {
         replace(Schedule{std::move(next), std::move(tick), std::move(stopped), immediately});
@@ -75,7 +77,8 @@ private:
                 while (!stop.stop_requested() && !replaced()) {
                     lock.unlock();
                     if (due) host = once(schedule.tick);
-                    const Delay wait = schedule.next();
+                    Delay wait = afterError;
+                    if (host) host = once([&] { wait = schedule.next(); });
                     lock.lock();
                     if (!host) break;
                     wake_.wait_for(lock, stop, wait < shortest ? shortest : wait, replaced);
@@ -94,7 +97,7 @@ private:
             try {
                 if (work) work();
                 else invalidate();
-            } catch (const std::runtime_error&) {
+            } catch (const OutputClosed&) {
                 return false;
             } catch (...) {
                 log(L"A periodic update failed");

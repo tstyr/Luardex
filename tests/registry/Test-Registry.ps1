@@ -296,6 +296,31 @@ Check ($toolPaths.Count -ge 2 -and
     @($toolPaths | Where-Object { $_ -cne 'work/ninja/src/update/Release/LuardexPackageTool.exe' }).Count -eq 0) `
     'a workflow looks for LuardexPackageTool where the build does not put it'
 
+# A pull request that changes only what a check reads has to start that check. Otherwise it fails on main first.
+function Get-WorkflowPaths([string]$Workflow, [string]$Trigger) {
+    $text = [IO.File]::ReadAllText((Join-Path $repo ".github/workflows/$Workflow"), $utf8) -replace "`r`n", "`n"
+    $block = [regex]::Match($text, "(?m)^  ${Trigger}:\n((?:    .*\n)+)").Groups[1].Value
+    $list = [regex]::Match($block, '(?m)^    paths:\n((?:      .*\n)+)').Groups[1].Value
+    return @([regex]::Matches($list, "(?m)^      - '([^']+)'") | ForEach-Object { $_.Groups[1].Value })
+}
+foreach ($trigger in 'pull_request', 'push') {
+    $paths = @(Get-WorkflowPaths 'portable-tests.yml' $trigger)
+    foreach ($path in 'registry/**', 'samples/plugins/**') {
+        Check ($paths -ccontains $path) "the portable tests do not start for $path ($trigger)"
+    }
+}
+$paths = @(Get-WorkflowPaths 'windows-release.yml' 'pull_request')
+$packager = [IO.File]::ReadAllText((Join-Path $repo 'packaging/Build-PluginSdk.ps1'), $utf8)
+$shipped = [regex]::Match($packager, 'foreach \(\$document in ([^)]+)\)').Groups[1].Value
+$documents = @([regex]::Matches($shipped, "'([^']+)'") | ForEach-Object { 'docs/' + $_.Groups[1].Value })
+Check ($documents.Count -ge 3 -and $documents -ccontains 'docs/plugin-protocol.md') 'the documents of the SDK are not found'
+Check ($paths.Count -gt 0 -and $paths[0] -ceq '**' -and $paths -ccontains '!**.md' -and $paths -ccontains '!docs/**') `
+    'the Windows build is not limited to what is more than documents'
+foreach ($path in $documents + 'samples/plugins/**', 'sdk/**') {
+    Check ($paths.IndexOf($path) -gt $paths.IndexOf('!**.md') -and $paths.IndexOf($path) -gt $paths.IndexOf('!docs/**')) `
+        "the Windows build does not start for $path"
+}
+
 # The official samples become packages, and drafts that have to be completed by hand.
 if ($BuildDirectory) {
     $packager = Join-Path $repo 'packaging/Build-PluginPackages.ps1'
