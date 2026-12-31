@@ -212,13 +212,14 @@ void App::timer(UINT_PTR id) {
         if(panel==Panel::monitor)InvalidateRect(dropdown,nullptr,FALSE);
         policy();
         updateSpectrumActivity();
+        retryDockIcons();
         if(panel==Panel::fresh&&ticks()>=noticeUntil){
             POINT cursor{};GetCursorPos(&cursor);
             if(!overDropdown(cursor))setPanel(Panel::closed);
         }
         static unsigned counter{};
         if(++counter%5==0){
-            reconnect();refreshWindows();sendPluginApps();
+            reconnect();refreshWindows();checkDockIconFiles();sendPluginApps();
             // At rest only a change of the windows leads to a look. Not every program that records has one.
             if(privacy.detected||noticePane.window||panel==Panel::fresh)updatePrivacyShield();
             // A hide can fail while the guard is slow to start or a new taskbar is not visible yet. A shown
@@ -1035,15 +1036,17 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         return 0;
     case gridImagesReady:
         {
-            std::vector<std::wstring> arrived;
+            std::vector<std::wstring> arrived,fallbacks;
             {
                 std::lock_guard lock(index.mutex);
                 index.imagesPosted=false;
                 arrived=std::exchange(index.arrived,{});
+                fallbacks=std::exchange(index.fallbackUsed,{});
                 dockImages.sync(dockItems,index.images,[&](size_t slot){
                     if(slot+1<dockChildren.size())InvalidateRect(dockChildren[slot+1],nullptr,FALSE);
                 });
             }
+            noteDockIconArrivals(arrived,fallbacks);
             takeGridImages(arrived);
             static bool reported;
             if(DockImages::listFailures()&&!std::exchange(reported,true))log(L"Icons: the shell keeps the large icons that were read");
