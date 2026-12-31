@@ -7,12 +7,19 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
   pull_request:
     branches: [main, 'codex/plugin-*']
-    # Nothing in the build or the tests reads the documents. Pushes to main still build every commit,
-    # because a release candidate needs a checked SHA on main.
-    paths-ignore:
-      - '.github/ISSUE_TEMPLATE/**'
-      - 'docs/**'
-      - '**.md'
+    # The documents are left out, except those that the tests read or that go into the plugin SDK: the last
+    # pattern that matches a file decides. Pushes to main still build every commit, because a release candidate
+    # needs a checked SHA on main.
+    paths:
+      - '**'
+      - '!.github/ISSUE_TEMPLATE/**'
+      - '!docs/**'
+      - '!**.md'
+      - 'docs/plugins.md'
+      - 'docs/plugin-protocol.md'
+      - 'docs/plugin-development.md'
+      - 'samples/plugins/**'
+      - 'sdk/**'
   workflow_dispatch:
 
 permissions:

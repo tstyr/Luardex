@@ -191,6 +191,19 @@ void brightnessWrites() {
     writes.fail();
     check(!writes.waiting()&&writes.ask(70)&&writes.take()==70,"a failed writing does not block the next");
 }
+// Displays count their brightness in levels of their own.
+void brightnessLevels() {
+    for(const auto [least,most]:std::initializer_list<std::pair<DWORD,DWORD>>{{0,100},{0,255},{10,110},{0,1023},{0,63},{0,50},{0,1},{5,9}}){
+        check(dx::brightnessLevel(0,least,most)==least&&dx::brightnessLevel(100,least,most)==most,"the ends are the ends");
+        if(most-least>=100)for(int percent=0;percent<=100;++percent)
+            check(dx::brightnessPercent(dx::brightnessLevel(percent,least,most),least,most)==percent,"a percent comes back as it was");
+        else for(DWORD level=least;level<=most;++level)
+            check(dx::brightnessLevel(dx::brightnessPercent(level,least,most),least,most)==level,"a level comes back as it was");
+    }
+    check(dx::brightnessPercent(3,10,110)==0&&dx::brightnessPercent(200,10,110)==100,"a value outside its range is kept in it");
+    check(dx::brightnessLevel(-5,0,255)==0&&dx::brightnessLevel(130,0,255)==255,"and so is what is asked for");
+    check(dx::brightnessLevel(100,0,0xffffffff)==0xffffffff,"nothing overflows");
+}
 void actions() {
     dx::PluginQuickAction a;
     a.plugin=L"one";a.pluginName=L"One";a.id=L"x";a.label=L"Start";a.description=L"What it does";
@@ -254,6 +267,7 @@ int main() {
     connections();
     radioReads();
     brightnessWrites();
+    brightnessLevels();
     actions();
     if(!failures)std::puts("ok");
     return failures?1:0;

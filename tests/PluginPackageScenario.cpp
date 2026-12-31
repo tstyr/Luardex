@@ -332,7 +332,9 @@ void checkRefusals(const fs::path& work) {
 
     CHECK(!refusal(at,packed(source(at.root,"1.0.0","new","test.package.sample",
         ",\"minHostVersion\":\"99.0.0\""))).empty());
-    CHECK(!refusal(at,packed(source(at.root,"1.0.0","device","con.sample"))).empty());
+    // Not with packPlugin(), which does not make such a one.
+    const auto device=source(at.root,"1.0.0","device","con.sample");
+    CHECK(made({{L"plugin.json",device/L"plugin.json"},{L"plugin.exe",device/L"plugin.exe"}}).find(L"con.sample")!=std::wstring::npos);
     CHECK(entries(at.plugins)==0);
 }
 
@@ -360,6 +362,11 @@ void checkPacking(const fs::path& work) {
     put(folder/L"\u8aac\u660e.txt","a name a package cannot carry");
     CHECK(!packPlugin(folder,at.root/L"named.luardex-plugin",error)&&!error.empty());
     CHECK(!packPlugin(at.plugins,at.root/L"empty.luardex-plugin",error)); // No manifest.
+    // What no one could open is not packed.
+    put(at.root/L"device"/L"plugin.json",manifest("nul.sample","1.0.0"));
+    put(at.root/L"device"/L"plugin.exe","program");
+    CHECK(!packPlugin(at.root/L"device",at.root/L"device.luardex-plugin",error)&&error.find(L"nul.sample")!=std::wstring::npos);
+    CHECK(!fs::exists(at.root/L"device.luardex-plugin"));
 }
 
 // A program that stopped between moving the old folder aside and putting the new one in place.

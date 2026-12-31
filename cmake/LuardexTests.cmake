@@ -328,7 +328,9 @@ add_test(NAME config-data COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Te
 
 add_test(NAME config-profile-isolation COMMAND ConfigScenario
   "${CMAKE_CURRENT_BINARY_DIR}/Testing/ConfigProfiles/$<CONFIG>" --profiles)
-set_tests_properties(window-geometry config-data config-profile-isolation PROPERTIES TIMEOUT 30)
+# In a process of its own: the folder of the data is asked for once and kept.
+add_test(NAME log-rotation COMMAND ConfigScenario "${CMAKE_CURRENT_BINARY_DIR}/Testing/LogRotation/$<CONFIG>" --log)
+set_tests_properties(window-geometry config-data config-profile-isolation log-rotation PROPERTIES TIMEOUT 30)
 
 add_executable(TrayAppScenario tests/TrayAppScenario.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp)
 target_compile_features(TrayAppScenario PRIVATE cxx_std_20)
@@ -534,7 +536,8 @@ luardex_add_plugin(LuardexSearchPlugin DIRECTORY sdk/templates/cpp-search SCRIPT
 add_executable(PluginAuthoringScenario tests/PluginAuthoringScenario.cpp src/tools/plugin_run.cpp
   src/tools/plugin_script.cpp src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp
+  src/update/package_path.cpp)
 target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginAuthoringScenario LuardexTopbarPluginManifest LuardexWidgetPluginManifest
   LuardexPanelPluginManifest LuardexSearchPluginManifest PluginTestProcess)
