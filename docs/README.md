@@ -10,7 +10,7 @@
 | 機能の要求と実装範囲 | [要求台帳](requirements.md#現行の要求と実装範囲)。製品の設計判断は [設計](design.md)、表示は [デザインシステム](design-system.md)、外部プラグインの契約は [プロトコル](plugin-protocol.md) と [SDK スキーマ](../sdk/schemas/)。 |
 | 開発順と優先理由 | [ロードマップ](backlog.md)。個別の担当・状態・完了条件は Issue／PR。 |
 | Windows 11 実機検証の項目と判定 | [実機検証項目](testing/実機検証項目.md)。個別の操作は行の詳細にあり、測定値と証跡は候補ごとの記録を参照。 |
-| 既知の問題 | 現行の不具合と修正状況は [Open Issues](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen)。[既知の制約](known-issues.md) は alpha.8 利用時の説明。 |
+| 既知の問題 | 現行の不具合と修正状況は [Open Issues](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen)。[既知の制約](known-issues.md) は alpha.9 利用時の説明。 |
 | 性能目標・計測 | [性能目標と計測入口](performance-targets.md)。値の正本は版・環境ごとの測定記録。 |
 | Beta／正式版の判定 | [リリース判定](release/readiness.md)。出荷済みの版ごとの記録は [変更履歴](../CHANGELOG.md) と Releases。 |
 | 技術的負債 | 個別の作業は [Issues](https://github.com/tstyr/Luardex/issues)。分割順と依存は [分割計画](refactoring-plan.md)、調査と対応候補は [構成監査](development/repository-review.md)。 |
@@ -36,5 +36,6 @@
 | alpha.4 | [仕様](alpha4-specification.md)、[描画](alpha4-rendering.md)、[検証](alpha4-validation.md)、[性能](alpha4-performance.md) |
 | alpha.5 | [統合](alpha5-integration.md)、[性能](alpha5-performance.md) |
 | alpha.7／8 | [alpha.7 配布準備](alpha7-release-prep.md)、[alpha.8 リリース](alpha8-release.md)、[alpha.7 性能](alpha7-performance.md)、[alpha.8 性能](alpha8-performance.md) |
+| alpha.9 | [alpha.9 リリース](alpha9-release.md)（性能の測定を含む） |
 | 機能ごとの証跡 | [ランチャー](launcher-validation.md)、[操作センター](control-center-validation.md)、[プラグイン](plugin-validation.md)、[別 PC](second-pc-validation.md)、[UI 比較](ui-comparison.md) |
 | 設計提案・当時の判断 | [プラグイン API 案](plugin-roadmap.md)、[2026-12-23 作業記録](overnight-report-2026-12-23.md)、[alpha.8／alpha.9 候補監査](qa/alpha8/README.md) |
