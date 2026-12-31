@@ -485,6 +485,12 @@ inline GitHubReleaseRead readRelease(const StoreJson& json,const GitHubTarget& t
     // the user is to look at that name first.
     const auto addressOf=[&](const StoreJson& asset,std::wstring_view name,bool& moved)->std::wstring {
         auto url=textOf(asset,L"browser_download_url");
+        // GitHub escapes the "+" of a version. It answers to the plain one too, which is what the rules of an address
+        // know. Any other escape stays and is refused by them.
+        for(auto at=url.find(L'%');at!=std::wstring::npos;at=url.find(L'%',at+1)){
+            const auto code=std::wstring_view(url).substr(at,3);
+            if(code==L"%2B"||code==L"%2b")url.replace(at,3,L"+");
+        }
         const auto address=storePackageAddress(url);
         if(!address||address->tag!=release.tag||address->file!=name)return {};
         if(!sameRepository(address->owner+L"/"+address->repository,target.name())){moved=true;return {};}
