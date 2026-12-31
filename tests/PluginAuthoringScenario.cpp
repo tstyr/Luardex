@@ -403,7 +403,13 @@ void broken(const fs::path& program,const fs::path& work) {
             "\"widgets\":[{\"id\":\"board\",\"name\":\"n\"},{\"id\":\"other\",\"name\":\"n\",\"width\":300,\"height\":200}]}");
         const auto loaded=loadPluginManifest(folder);
         CHECK(loaded.manifest.has_value());
-        const auto outcome=play(*loaded.manifest,steps);
+        auto outcome=play(*loaded.manifest,steps);
+        // Each mode is a new copy of the program, whose first start can take seconds while it is checked for viruses.
+        // That says nothing about what is looked at here, so it is tried again.
+        for(int again=0;again<3&&outcome.phase==L"initialize"&&outcome.last==L"timeout";++again){
+            std::fprintf(stderr,"%s: the program was slow to start; trying again\n",mode);
+            outcome=play(*loaded.manifest,steps);
+        }
         // Timing out at initialization cannot verify that a hanging render is detected.
         const bool rightPhase=outcome.phase!=L"initialize"&&
             (std::string_view(mode)!="hang"||outcome.phase==L"step 1 topbar");
