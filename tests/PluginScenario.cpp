@@ -2164,15 +2164,15 @@ void checkEvents(const fs::path& testPlugin, const fs::path& root) {
             return each.first == L"test.events.power" && each.second == L"power ac -1 1";
         }), "events: and it is told the power");
     }
-    // As the application does it: it looks when it is told of a change, and at no other time.
+    // As the application does it: it looks when it is told of a change, and at no other time. At once, because the
+    // first change is told while the plugin still runs.
     require(manager.wantsNetwork(), "events: the network is still asked for");
     bool watching = true;
     told = false;
     manager.setEnabled({});
-    require(eventually([&] {
+    for (const auto until = GetTickCount64() + 10000; watching && GetTickCount64() < until; SwitchToThread())
         if (told.exchange(false)) watching = manager.wantsNetwork();
-        return !watching;
-    }), "events: the end of the last one that asks for the network is told");
+    require(!watching, "events: the end of the last one that asks for the network is told");
     require(eventually([&] { return !manager.wantsForeground() && !manager.wantsNetwork() && !manager.wantsApps(); }),
         "events: not asked for once it stops");
 
