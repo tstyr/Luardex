@@ -508,6 +508,10 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     auto& clock=config.widget(dx::BuiltInWidget::clock);
     clock.shown=true;clock.automatic=false;clock.monitor=L"desk-display";clock.x=30;clock.y=40;clock.opacity=70;
     config.pluginWidgets={{L"sample.player",L"main",L"desk-display",5,6,300,200,true,LR"({"a":1})",L"wide"}};
+    auto& behind=config.widget(dx::BuiltInWidget::weather);
+    behind=clock;behind.id=L"weather-1";behind.kind=dx::BuiltInWidget::weather;
+    config.widget(dx::BuiltInWidget::clock).stackId=behind.stackId=L"stack-1";
+    behind.stackOrder=1;behind.stackActive=false;
     dx::saveTopologySnapshot(config.topologyProfiles,dx::captureTopology(config,desk));
     dx::Config read;
     require(config.exportTo(exported) && dx::Config::importFrom(exported,read) && read.ignored.empty() &&
@@ -517,6 +521,7 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     read.shellDisplay.clear();read.dockAlways=read.dockWorkArea=false;
     auto& moved=read.widget(dx::BuiltInWidget::clock);
     moved.shown=false;moved.automatic=true;moved.monitor.clear();moved.x=moved.y=0;moved.opacity=50;
+    dx::clearStack(moved);dx::clearStack(read.widget(dx::BuiltInWidget::weather));
     read.pluginWidgets[0].monitor.clear();read.pluginWidgets[0].x=99;read.pluginWidgets[0].width=240;
     read.pluginWidgets[0].visible=false;read.pluginWidgets[0].style=L"small";
     const auto away=dx::captureTopology(read,road);
@@ -527,6 +532,9 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     const auto& back=read.widget(dx::BuiltInWidget::clock);
     require(read.shellDisplay==L"desk-display" && read.dockAlways && read.dockWorkArea && back.shown && !back.automatic &&
         back.monitor==L"desk-display" && back.x==30 && back.y==40 && back.opacity==50, "the places did not come back");
+    const auto& under=read.widget(dx::BuiltInWidget::weather);
+    require(back.stackId==L"stack-1" && back.stackActive && under.stackId==L"stack-1" && under.stackOrder==1 && !under.stackActive,
+        "the stack did not come back");
     const auto& player=read.pluginWidgets[0];
     require(player.monitor==L"desk-display" && player.x==5 && player.width==300 && player.height==200 && player.visible &&
         player.style==L"small" && player.settings==config.pluginWidgets[0].settings, "the widget of a plugin did not come back");

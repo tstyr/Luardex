@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "desktop/widget_stack_group.h"
 
 namespace dx {
 struct TopologyMonitor {
@@ -23,6 +24,9 @@ struct TopologyWidget {
     bool visible{true};
     bool automatic{}; // Only of a built-in widget: it stands in the corner instead of at x, y.
     int corner{};
+    std::wstring stackId{}; // As of the widget itself: those of a stack lie on one spot, so both belong together.
+    int stackOrder{};
+    bool stackActive{true};
     bool operator==(const TopologyWidget&) const=default;
 };
 struct TopologyProfile {
@@ -77,7 +81,8 @@ inline void saveTopologySnapshot(std::vector<TopologyProfile>& profiles,Topology
     if(profiles.size()>topologyProfileLimit)profiles.resize(topologyProfileLimit);
 }
 // Puts what is kept for the key into current. False, and current as it was, when nothing is kept. A widget that is no
-// longer there does not come back, and one that was added since then stays where it is.
+// longer there does not come back, and one that was added since then stays where it is. Stacks come back with the
+// places. One that is not kept with them, as by a version before, goes on where its widgets still lie on each other.
 inline bool applyTopologySnapshot(std::vector<TopologyProfile>& profiles,std::wstring_view key,TopologyProfile& current) {
     const auto found=std::find_if(profiles.begin(),profiles.end(),[&](const auto& each){return each.key==key;});
     if(found==profiles.end())return false;
@@ -87,10 +92,30 @@ inline bool applyTopologySnapshot(std::vector<TopologyProfile>& profiles,std::ws
     current.shellDisplay=kept.shellDisplay;
     current.dockAlways=kept.dockAlways;
     current.dockWorkArea=kept.dockWorkArea;
+    const auto before=current.widgets;
     for(auto& widget:current.widgets){
         const auto place=std::find_if(kept.widgets.begin(),kept.widgets.end(),[&](const auto& each){return each.id==widget.id;});
         if(place!=kept.widgets.end())widget=*place;
+        else clearStack(widget);
     }
+    const auto placed=current.widgets;
+    const auto together=[&](std::size_t a,std::size_t b){
+        const auto& one=placed[a];const auto& other=placed[b];
+        return a!=b&&before[a].stackId==before[b].stackId&&one.stackId.empty()&&other.stackId.empty()&&one.visible&&
+            other.visible&&!one.automatic&&!other.automatic&&one.monitor==other.monitor&&one.x==other.x&&one.y==other.y;
+    };
+    for(std::size_t i=0;i<placed.size();++i){
+        const auto& former=before[i];
+        if(former.stackId.empty())continue;
+        // The name may be that of another stack among those that are kept.
+        if(std::any_of(placed.begin(),placed.end(),[&](const auto& each){return each.stackId==former.stackId;}))continue;
+        for(std::size_t other=0;other<placed.size();++other)if(together(i,other)){
+            auto& widget=current.widgets[i];
+            widget.stackId=former.stackId;widget.stackOrder=former.stackOrder;widget.stackActive=former.stackActive;
+            break;
+        }
+    }
+    normalizeStacks(current.widgets);
     return true;
 }
 }
