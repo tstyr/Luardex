@@ -115,20 +115,20 @@ ViewMetrics sampleMetrics(ViewMetrics sizes) {
 }
 }
 int App::pluginSampleHeight(int width) {
-    if(!pluginSample)return 0;
+    if(!pluginPage.sample)return 0;
     const int pad=p(widgetPadding),wide=std::min(width,p(ui::settingsFrame::sampleWidest));
-    return ui::settingsSampleHeight(layoutPluginView(*pluginSample,std::max(0,wide-2*pad),
+    return ui::settingsSampleHeight(layoutPluginView(*pluginPage.sample,std::max(0,wide-2*pad),
         sampleMetrics(viewMetrics())).height,pad,p(ui::settingsFrame::sampleTallest));
 }
 void App::paintPluginSample(HDC dc,const RECT& client) {
     const auto c=palette();
     ui::fill(dc,client,c.card);
-    if(!pluginSample)return;
+    if(!pluginPage.sample)return;
     const int pad=p(widgetPadding);
     RECT face=client;
     face.right=std::min<LONG>(client.right,client.left+p(ui::settingsFrame::sampleWidest));
     ui::widgetSurface(dc,face,p(ui::widgetRadius),c.base,ui::widgetShade(c.base,lightTheme()),c.line,RGB(255,255,255),highContrast());
-    const auto layout=layoutPluginView(*pluginSample,std::max(0,static_cast<int>(width(face))-2*pad),
+    const auto layout=layoutPluginView(*pluginPage.sample,std::max(0,static_cast<int>(width(face))-2*pad),
         sampleMetrics(viewMetrics()));
     RECT inner={face.left+pad,face.top+pad,face.right-pad,face.bottom-pad},note=inner;
     const bool cut=ui::settingsSampleCut(layout.height,pad,p(ui::settingsFrame::sampleTallest));

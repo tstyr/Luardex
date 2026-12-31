@@ -448,9 +448,9 @@ bool App::handleInput(const MSG& msg) {
         // input method.
         if(inTool&&msg.wParam==VK_RETURN&&msg.hwnd==pluginFilterEdit&&!composingLauncherText(msg.hwnd)){
             if(!(msg.lParam&(1LL<<30))){
-                settingsCommand(gallery.shown?galleryQueryApply:gallery.direct?githubCheck:pluginFilterApply,BN_CLICKED);
+                settingsCommand(pluginPage.gallery.shown?galleryQueryApply:pluginPage.gallery.direct?githubCheck:pluginFilterApply,BN_CLICKED);
                 // The filter of the installed plugins is a new box after this: the caret goes on at its end.
-                if(gallery.installedShown()&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
+                if(pluginPage.gallery.installedShown()&&pluginFilterEdit&&GetFocus()==pluginFilterEdit){
                     const auto end=GetWindowTextLengthW(pluginFilterEdit);
                     SendMessageW(pluginFilterEdit,EM_SETSEL,end,end);
                 }

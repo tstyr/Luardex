@@ -24,8 +24,8 @@ void App::settingsCommand(int id,int event) {
     // Windows has just drawn its own pale hint into a field that became empty; the one of the app goes over it.
     if(const auto field=event!=EN_CHANGE?nullptr:id==90?find:id==pluginFilterField||id==galleryQueryField||id==githubField?pluginFilterEdit:nullptr;
         field&&!GetWindowTextLengthW(field))InvalidateRect(field,nullptr,FALSE);
-    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginFilterDraft=windowText(pluginFilterEdit);
-    if(id==githubField&&event==EN_CHANGE&&pluginFilterEdit)gallery.repository=windowText(pluginFilterEdit);
+    if(id==pluginFilterField&&event==EN_CHANGE&&pluginFilterEdit)pluginPage.filterDraft=windowText(pluginFilterEdit);
+    if(id==githubField&&event==EN_CHANGE&&pluginFilterEdit)pluginPage.gallery.repository=windowText(pluginFilterEdit);
     if(id==90&&event==EN_CHANGE){
         if(toolType==Tool::settings)SetTimer(bar,searchTimer,125,nullptr);
         // At once, but only once for keys that arrive together. The end of a composition starts it as well.
@@ -451,7 +451,7 @@ void App::selectSettingChoice(int optionIndex) {
     const auto field=popup.anchor;
     closeSettingChoices(true);
     if(!changed)return;
-    if(id>=pluginValue&&pluginEditDefinition&&id-pluginValue<static_cast<int>(pluginEditDefinition->fields.size())){
+    if(id>=pluginValue&&pluginPage.editDefinition&&id-pluginValue<static_cast<int>(pluginPage.editDefinition->fields.size())){
         // One of a plugin's own settings. It is read from here and saved with the others of the plugin.
         SetWindowTextW(field,value.label.c_str());
         InvalidateRect(field,nullptr,FALSE);

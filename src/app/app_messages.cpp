@@ -1096,9 +1096,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
             tool=nullptr;toolChildren.clear();find=nullptr;toolList=nullptr;
             releaseLauncherFonts();launcherDpi=0;
             settingsResizing=false;
-            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginEditId.clear();
+            settingsBody={};settingsNav={};settingsRows.clear();settingsLinks.clear();settingsBuiltPage=-1;pluginPage.editId.clear();
             leaveGallery(); // Nothing is fetched for a page that is gone.
-            pluginFilterDraft.reset(); // Opened again, the box shows what is applied.
+            pluginPage.filterDraft.reset(); // Opened again, the box shows what is applied.
             KillTimer(bar,settingsPlateTimer);settingsPlate={};settingsHeaderRule=false;
             launcherUi.gridButtons.clear();launcherUi.visibleGrid.clear();launcherUi.gridMatches.clear();launcherUi.gridSections.clear();launcherUi.gridFolders.clear();launcherUi.gridFolderIcons.clear();
             launcherUi.gridViewport=launcherUi.gridScroll=launcherUi.gridTooltip=nullptr;launcherUi.gridHeadings.fill(nullptr);launcherUi.gridTooltipText.clear();
