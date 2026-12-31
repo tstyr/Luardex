@@ -61,15 +61,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     windowClass.hInstance = instance;
     windowClass.lpszClassName = className.c_str();
     RegisterClassW(&windowClass);
-    // Where it was started: what the application opens later is started there too, and holds the folder.
-    std::wstring started(32768, L'\0');
-    started.resize(GetCurrentDirectoryW(static_cast<DWORD>(started.size()), started.data()));
-    if (const HANDLE file = CreateFileW((folder.parent_path().parent_path().parent_path() / L"started-in.txt").c_str(), GENERIC_WRITE, 0,
-            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); file != INVALID_HANDLE_VALUE) {
-        const auto bytes = utf8(started);
-        DWORD written{};
-        WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
-        CloseHandle(file);
+    // Where it was started: what the application opens later is started there too, and holds the folder. Only for an
+    // installed one, <root>\versions\<version>: elsewhere the file would land outside the folder of the test.
+    if (const auto versions = folder.parent_path(); versions.filename() == L"versions") {
+        std::wstring started(32768, L'\0');
+        started.resize(GetCurrentDirectoryW(static_cast<DWORD>(started.size()), started.data()));
+        if (const HANDLE file = CreateFileW((versions.parent_path().parent_path() / L"started-in.txt").c_str(), GENERIC_WRITE, 0,
+                nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr); file != INVALID_HANDLE_VALUE) {
+            const auto bytes = utf8(started);
+            DWORD written{};
+            WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+            CloseHandle(file);
+        }
     }
     // Never shown: a top-level window that FindWindow finds.
     CreateWindowExW(0, windowClass.lpszClassName, L"", WS_OVERLAPPED, 0, 0, 10, 10, nullptr, nullptr, instance, nullptr);
