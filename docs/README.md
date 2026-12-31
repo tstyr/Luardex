@@ -20,7 +20,7 @@
 
 - **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)、[テーマパック](theme-packs.md)。
 - **プラグイン**　[開発](plugin-development.md)、[ホストの振る舞い](plugins.md)、[公開契約](plugin-protocol.md)、[レジストリ](plugin-registry.md)、[公式サンプル](../samples/plugins/README.md)。
-- **開発・検証**　[環境](environment.md)、[ビルド・貢献](../CONTRIBUTING.md)、[Windows 11 の短いスモーク手順](windows11-check.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)、[Windows Server 2025 の新機能群の検証記録（2026-12-31）](testing/windows-server-feature-verification-2026-12-31.md)。
+- **開発・検証**　[環境](archive/alpha1/environment.md)、[ビルド・貢献](../CONTRIBUTING.md)、[Windows 11 の短いスモーク手順](windows11-check.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)、[Windows Server 2025 の新機能群の検証記録（2026-12-31）](testing/windows-server-feature-verification-2026-12-31.md)。
 - **復旧・配布・セキュリティ**　[復旧](recovery.md)、[配布と更新](distribution.md)、[GitHub 管理](github-maintenance.md)、[ライセンス状況](licenses.md)、[非公開報告](../SECURITY.md)。
 - **監査**　[構成監査](development/repository-review.md)、[alpha.8 配布監査](qa/alpha8/README.md)、[PR #546 技術監査（固定 SHA）](https://github.com/tstyr/Luardex/blob/36fe8f96480c8afc1a888b6c31b8ee8240c97955/docs/audit/current-state.md)。
 
@@ -30,12 +30,12 @@
 
 | 分類 | 記録 |
 | --- | --- |
-| 初期・マイルストーン | [初期仕様](specification.md)、[M0](m0.md)、[受け入れ試験](validation.md)、[初期性能](performance.md) |
-| alpha.2 | [仕様](alpha2-specification.md)、[検証](alpha2-validation.md)、[性能](alpha2-performance.md) |
-| alpha.3 | [仕様](alpha3-specification.md)、[描画](alpha3-rendering.md)、[検証](alpha3-validation.md)、[性能](alpha3-performance.md) |
-| alpha.4 | [仕様](alpha4-specification.md)、[描画](alpha4-rendering.md)、[検証](alpha4-validation.md)、[性能](alpha4-performance.md) |
-| alpha.5 | [統合](alpha5-integration.md)、[性能](alpha5-performance.md) |
-| alpha.7／8 | [alpha.7 配布準備](alpha7-release-prep.md)、[alpha.8 リリース](alpha8-release.md)、[alpha.7 性能](alpha7-performance.md)、[alpha.8 性能](alpha8-performance.md) |
-| alpha.9 | [alpha.9 リリース](alpha9-release.md)（性能の測定を含む） |
-| 機能ごとの証跡 | [ランチャー](launcher-validation.md)、[操作センター](control-center-validation.md)、[プラグイン](plugin-validation.md)、[別 PC](second-pc-validation.md)、[UI 比較](ui-comparison.md) |
-| 設計提案・当時の判断 | [プラグイン API 案](plugin-roadmap.md)、[2026-12-23 作業記録](overnight-report-2026-12-23.md)、[alpha.8／alpha.9 候補監査](qa/alpha8/README.md) |
+| 初期・マイルストーン | [初期仕様](archive/alpha1/specification.md)、[M0](archive/alpha1/m0.md)、[受け入れ試験](archive/alpha1/validation.md)、[初期性能](archive/alpha1/performance.md) |
+| alpha.2 | [仕様](archive/alpha2/specification.md)、[検証](archive/alpha2/validation.md)、[性能](archive/alpha2/performance.md) |
+| alpha.3 | [仕様](archive/alpha3/specification.md)、[描画](archive/alpha3/rendering.md)、[検証](archive/alpha3/validation.md)、[性能](archive/alpha3/performance.md) |
+| alpha.4 | [仕様](archive/alpha4/specification.md)、[描画](design/alpha4-rendering.md)、[検証](archive/alpha4/validation.md)、[性能](archive/alpha4/performance.md) |
+| alpha.5 | [統合](archive/alpha5/integration.md)、[性能](archive/alpha5/performance.md) |
+| alpha.7／8 | [alpha.7 配布準備](release/alpha7.md)、[alpha.8 リリース](release/alpha8.md)、[alpha.7 性能](archive/alpha7/performance.md)、[alpha.8 性能](archive/alpha8/performance.md) |
+| alpha.9 | [alpha.9 リリース](release/alpha9.md)（性能の測定を含む） |
+| 機能ごとの証跡 | [ランチャー](testing/launcher-validation.md)、[操作センター](testing/control-center-validation.md)、[プラグイン](testing/plugin-validation.md)、[別 PC](second-pc-validation.md)、[UI 比較](archive/alpha2/ui-comparison.md) |
+| 設計提案・当時の判断 | [プラグイン API 案](archive/plugin-roadmap.md)、[2026-12-23 作業記録](archive/alpha7/overnight-report-2026-12-23.md)、[alpha.8／alpha.9 候補監査](qa/alpha8/README.md) |

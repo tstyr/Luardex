@@ -1,6 +1,6 @@
 # alpha.5 検証候補の性能計測
 
-公開版 alpha.4 の実測は別表にあります。`main` と alpha.5 統合候補は同じ Windows 11 実機で計測しました。 [alpha.4 性能比較](alpha4-performance.md)
+公開版 alpha.4 の実測は別表にあります。`main` と alpha.5 統合候補は同じ Windows 11 実機で計測しました。 [alpha.4 性能比較](../alpha4/performance.md)
 
 ## 2026年12月17日の候補 `3dac270`
 
@@ -50,7 +50,7 @@ Windows 11 Pro Build 26300、Ryzen 5 PRO 6650H（12論理CPU）、Radeon Graphic
 1. 専用の Windows 11 セッションで OS ビルド、CPU と GPU、画面数、解像度、DPI、Hz、電源モードを記録します。基準版と候補版を同じ設定、動画、背後のウィンドウ状態で順番に実行します。実メディアや個人設定を避けられる試験ユーザーを使います。
 2. 稼働中の DesktopExtension を終了します。付属の測定スクリプトで既存の CPU・PWS・GPU・入力準備時間を比較します。次の例で `$baseline`、`$candidate`、`$video` はそれぞれ alpha.4 EXE、候補 EXE、同じ H.264 試験素材のパスです。
 3. 下の計測を終えたら、通常条件で両版の開閉、逆方向の操作、連打、動きの抑制を確認します。必要に応じて60、120、144、240 Hz の実機と、縦横リサイズ中を別条件として記録します。
-4. 比較が済んだらアプリを終了し、標準タスクバーと作業領域が戻ったことを確認します。 [復旧手順](recovery.md)
+4. 比較が済んだらアプリを終了し、標準タスクバーと作業領域が戻ったことを確認します。 [復旧手順](../../recovery.md)
 
 ```powershell
 .\tests\Measure-Alpha3.ps1 -Baseline $baseline -Candidate $candidate -Video $video -BaselineLabel alpha4 -CandidateLabel candidate -RecoveryBinary $baseline -Conditions idle,h264 -Warmup 8 -Seconds 40 -Destination .\work\alpha5-perf
@@ -102,4 +102,4 @@ Cloud の補間テストは60・120・144・240 Hz 相当の入力時刻、フ�
 | Secondary `120 Hz` dropdown settled | `16.72–16.95 ms` | `16.84–19.11 ms` | `19.11 ms` | — |
 | Secondary `120 Hz` bar settled（`13/13`） | `16.83 ms` | `36.30 ms` | `36.30 ms` | `lay95 6.46 ms` / `surf95 3.67 ms` / `pnt95 9.13 ms` |
 
-`HW-P07` の注記: `windows-server` の `59 Hz + 120 Hz` 混在構成では、Secondary `120 Hz` でも `CapsuleTrace` p50 が `~16.83 ms`（`8.33 ms` の 120 Hz 提示周期ではなく約 60 Hz タイマー周期）にとどまりました。物理 Windows 11 の 120/200 Hz での PresentMon トレースは未実施（`partial`）です。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#batch-3b-検証結果) を参照してください。
+`HW-P07` の注記: `windows-server` の `59 Hz + 120 Hz` 混在構成では、Secondary `120 Hz` でも `CapsuleTrace` p50 が `~16.83 ms`（`8.33 ms` の 120 Hz 提示周期ではなく約 60 Hz タイマー周期）にとどまりました。物理 Windows 11 の 120/200 Hz での PresentMon トレースは未実施（`partial`）です。詳細は [Windows Server 2025 実機コンソール検証記録](../../testing/windows-server-2025-validation.md#batch-3b-検証結果) を参照してください。

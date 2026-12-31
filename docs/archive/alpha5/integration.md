@@ -1,8 +1,8 @@
 # alpha.5 統合台帳
 
-> alpha.5 調査時点の統合記録です。現在の開発状況は [開発状況](status.md)、実機判定は [実機台帳](testing/実機検証項目.md) を参照してください。
+> alpha.5 調査時点の統合記録です。現在の開発状況は [開発状況](../../status.md)、実機判定は [実機台帳](../../testing/実機検証項目.md) を参照してください。
 
-> この台帳は 2026-12-17 の統合時点の記録です。その後の修正と配布版の確認範囲は [変更履歴](../CHANGELOG.md) と [既知の制約](known-issues.md) を参照してください。
+> この台帳は 2026-12-17 の統合時点の記録です。その後の修正と配布版の確認範囲は [変更履歴](../../../CHANGELOG.md) と [既知の制約](../../known-issues.md) を参照してください。
 
 2026年12月17日、PR #32 の統合コミット `f4b9e47` を基準に、`main` の `33814e5` が履歴に含まれることを確認しました。候補のバイナリは `3dac270` からビルドしています。共同開発者の天気、設定、ランチャー、コントロールセンターの実装を採用し、開発プロファイル、復旧、テスト、性能トレースを同じ候補に含めています。公開済みのプレリリースは `v0.1.0-alpha.4` です。 [統合PR](https://github.com/tstyr/DesktopExtension/pull/32) · [リリース](https://github.com/tstyr/DesktopExtension/releases)
 
@@ -53,7 +53,7 @@
 | #8 設定分離 | 設定・バックアップ・通知履歴・診断ログのディレクトリを分離。復旧は Windows セッションで共有。 | 複数ユーザー、再起動をまたぐ失敗パターン。 |
 | #1、#3、#4、#5、#6 | 既知の課題を継続。 | 別 PC、混在 DPI、スリープ・実ゲーム、通知権限の取消、Explorer 再起動。 |
 
-[Issue 一覧](https://github.com/tstyr/DesktopExtension/issues) · [性能計測](alpha5-performance.md) · [別PCでの確認手順](second-pc-validation.md) · [復旧](recovery.md)
+[Issue 一覧](https://github.com/tstyr/DesktopExtension/issues) · [性能計測](performance.md) · [別PCでの確認手順](../../second-pc-validation.md) · [復旧](../../recovery.md)
 
 ## 検証マトリクス
 
@@ -64,7 +64,7 @@
 | 自動テスト | 100/125/150/200% 相当の形状と入力領域、60/120/144/240 Hz 相当の補間、設定ファイルとプロファイルの分離。 | 実画面の混在DPI、複数モニター、および物理表示の欠落数。 |
 | GitHub Actions | Windows ホスト上で x64 Release と CTest。 | 対話デスクトップの入力や表示。 |
 
-候補版は配布版とは別の場所に展開します。稼働中の配布版を通常終了してから `DesktopExtension.exe --dev-profile --keep-taskbar` で起動できます。 [開発プロファイル](../CONTRIBUTING.md#開発プロファイル)
+候補版は配布版とは別の場所に展開します。稼働中の配布版を通常終了してから `DesktopExtension.exe --dev-profile --keep-taskbar` で起動できます。 [開発プロファイル](../../../CONTRIBUTING.md#開発プロファイル)
 
 動画壁紙の既定値は通常作業中・最大化中に再生し、全画面ゲームで停止する設定です。検証用 Win32 ウィンドウで通常・最大化中の再生、明示ルールでの全画面停止、終了後の再開を確認しました。実ゲームとスリープは対話試験待ちです。リモートセッション固有の表示・復旧も未検証です。ローカル検証で使った `--keep-taskbar` と、素材を合成できないときの不透明フォールバックは既存の経路を維持しています。 [動画の残件](https://github.com/tstyr/DesktopExtension/issues/4)
 

@@ -14,9 +14,9 @@
 
 | 証拠 | alpha.8 | main |
 | --- | --- | --- |
-| GitHub Actions の既存実行 | [51703417568](https://github.com/tstyr/Luardex/actions/runs/51703417568) の Release、Debug、sanitize 成功。[公開記録](../../alpha8-release.md)では CTest 77 件と Server 2025 での Smoke | [51912606627](https://github.com/tstyr/Luardex/actions/runs/51912606627) は Release、sanitize 成功、Debug 108/109 |
+| GitHub Actions の既存実行 | [51703417568](https://github.com/tstyr/Luardex/actions/runs/51703417568) の Release、Debug、sanitize 成功。[公開記録](../../release/alpha8.md)では CTest 77 件と Server 2025 での Smoke | [51912606627](https://github.com/tstyr/Luardex/actions/runs/51912606627) は Release、sanitize 成功、Debug 108/109 |
 | 今回の Linux 実行 | ZIP 2 本、EXE、案内文、タグの全ファイルを照合。下記の C++ 分岐試験 | 同じ分岐試験、設定・サンプルの比較、PR の統合差分の試算 |
-| Windows 11 | 今回未実施。Server 2025・RDP の中央値 15.2 MiB、CPU 0.068%、0.43 秒は[既存の測定](../../alpha8-performance.md) | 実機、全体ビルド、CTest 再実行、署名付き実更新は未実施 |
+| Windows 11 | 今回未実施。Server 2025・RDP の中央値 15.2 MiB、CPU 0.068%、0.43 秒は[既存の測定](../../archive/alpha8/performance.md) | 実機、全体ビルド、CTest 再実行、署名付き実更新は未実施 |
 
 取得した [リリース情報](https://api.github.com/repos/tstyr/Luardex/releases/tags/v0.1.0-alpha.8) は prerelease で、添付は以下の 3 点。本文・ハッシュ一覧・実ファイルを照合し、添付 3 点は API の digest とも一致した。
 

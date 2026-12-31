@@ -89,7 +89,7 @@
 
 Windows Server 2025（build 26100）、Core i7-6700、2560×1440・100% の画面での中央値です。2 つの版を交互に 5 回ずつ起動して測りました。待機時は変わらず、起動は約 0.04 秒長くなっています。**Windows 11 の実機では、alpha.9 をまだ測っていません。**
 
-動画の壁紙を再生している間と、設定やランチャーを開いている間は、待機時の値を超えます。条件、測り方、生の値は[リリース記録](docs/alpha9-release.md#性能)にあり、過去の版は [alpha.8](docs/alpha8-performance.md)、[alpha.7](docs/alpha7-performance.md)、[alpha.5](docs/alpha5-performance.md)、[alpha.4](docs/alpha4-performance.md) に残しています。
+動画の壁紙を再生している間と、設定やランチャーを開いている間は、待機時の値を超えます。条件、測り方、生の値は[リリース記録](docs/release/alpha9.md#性能)にあり、過去の版は [alpha.8](docs/archive/alpha8/performance.md)、[alpha.7](docs/archive/alpha7/performance.md)、[alpha.5](docs/archive/alpha5/performance.md)、[alpha.4](docs/archive/alpha4/performance.md) に残しています。
 
 ## はじめる
 
@@ -191,7 +191,7 @@ int main() {
 | **ベータまでに終えること** | Windows 11 実機での確認（倍率の違う複数画面、実際の通知とゲーム、スリープ、Explorer の再起動、サインアウト）· 公開ライセンスの決定 · 配布物への署名。詳しい条件は[リリース判定](docs/release/readiness.md#beta-の条件) |
 | **その後の候補** | 残りの画面の英語表示 · インストーラーと自動更新の公開 · プラグインの公開一覧 · 背景の本物のぼかし · 画面ごとのトップバーと Dock |
 
-alpha.9 の開発中の確認も、主に Windows Server 2025 で行いました。**Windows 11 の実機では、まだ全体を確認していません。** 版ごとの実測値は [alpha.9 のリリース記録](docs/alpha9-release.md)、候補ごとの検証は [実機台帳](docs/testing/実機検証項目.md) を参照してください。
+alpha.9 の開発中の確認も、主に Windows Server 2025 で行いました。**Windows 11 の実機では、まだ全体を確認していません。** 版ごとの実測値は [alpha.9 のリリース記録](docs/release/alpha9.md)、候補ごとの検証は [実機台帳](docs/testing/実機検証項目.md) を参照してください。
 
 ## 開発に参加する
 

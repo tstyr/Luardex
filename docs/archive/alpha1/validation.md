@@ -20,7 +20,7 @@
 
 ## 再現
 
-[開発ガイド](../CONTRIBUTING.md#環境と初回ビルド) のツールを用意して、PowerShell で実行します。
+[開発ガイド](../../../CONTRIBUTING.md#環境と初回ビルド) のツールを用意して、PowerShell で実行します。
 
 ```powershell
 .\Build.ps1
