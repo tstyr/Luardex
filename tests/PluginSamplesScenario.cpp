@@ -171,6 +171,24 @@ void checkRefresher() {
     require(GetTickCount64() - before < 1000 && ended == 0, "returns at once");
     require(until(2) && ended == 1, "the slow schedule ended before the next one ticked");
     refresher.stop();
+    // An error of the author's own function costs that tick, whatever its type, and not the ones after it.
+    ticks = 0;
+    refresher.every(1ms, [&] {
+        const int now = ++ticks;
+        if (now == 1) throw std::runtime_error("a file that has gone");
+        if (now == 2) throw std::logic_error("a mistake");
+    });
+    require(until(4), "an error of the author does not end the schedule");
+    refresher.stop();
+    // Nor does one from the function that tells the next wait.
+    ticks = 0;
+    std::atomic<int> asked = 0;
+    refresher.start([&]() -> std::chrono::milliseconds {
+        if (++asked == 1) throw std::runtime_error("no wait");
+        return 1ms;
+    }, [&] { ++ticks; }, true);
+    require(until(2), "an error while asking for the next wait does not end the schedule");
+    refresher.stop();
     // Destroying it waits and ends the schedule.
     ended = 0;
     {
