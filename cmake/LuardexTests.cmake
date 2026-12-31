@@ -534,7 +534,8 @@ luardex_add_plugin(LuardexSearchPlugin DIRECTORY sdk/templates/cpp-search SCRIPT
 add_executable(PluginAuthoringScenario tests/PluginAuthoringScenario.cpp src/tools/plugin_run.cpp
   src/tools/plugin_script.cpp src/tools/plugin_drawing.cpp src/tools/plugin_scaffold.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp)
+  src/plugins/plugin_view.cpp src/plugins/plugin_values.cpp src/core/storage.cpp src/core/data_profile.cpp
+  src/update/package_path.cpp)
 target_link_libraries(PluginAuthoringScenario PRIVATE shell32 ole32 uuid bcrypt)
 add_dependencies(PluginAuthoringScenario LuardexTopbarPluginManifest LuardexWidgetPluginManifest
   LuardexPanelPluginManifest LuardexSearchPluginManifest PluginTestProcess)

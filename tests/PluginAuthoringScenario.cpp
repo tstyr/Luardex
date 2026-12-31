@@ -544,6 +544,9 @@ void examples(const fs::path& topbar,const fs::path& widgets,const fs::path& pan
 void scaffolds(const fs::path& repository,const fs::path& work) {
     CHECK(tools::programName(L"io.github.someone.my-clock")==L"MyClock");
     CHECK(tools::programName(L"someone.3d-view")==L"Plugin3dView");
+    // A package cannot carry a file that is named as a device, so the program gets another name.
+    CHECK(tools::programName(L"someone.con")==L"PluginCon"&&tools::programName(L"someone.c-on")==L"PluginCOn");
+    CHECK(tools::programName(L"someone.com1")==L"PluginCom1"&&tools::programName(L"someone.console")==L"Console");
     const auto templates=repository/L"sdk/templates";
     const auto kinds=tools::pluginTemplates(templates);
     CHECK(kinds==(std::vector<std::wstring>{L"cpp-panel",L"cpp-search",L"cpp-topbar",L"cpp-widgets"}));

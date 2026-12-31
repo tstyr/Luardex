@@ -1,6 +1,7 @@
 #include "tools/plugin_scaffold.h"
 #include "plugins/plugin_manifest.h"
 #include "plugins/plugin_text.h"
+#include "update/package_path.h"
 #include <fstream>
 
 namespace dx::tools {
@@ -36,8 +37,11 @@ std::wstring programName(std::wstring_view id) {
         name+=upper&&c>=L'a'&&c<=L'z'?static_cast<wchar_t>(c-L'a'+L'A'):c;
         upper=false;
     }
-    // A CMake target and a C++ project may not begin with a digit everywhere.
-    return name.empty()||(name.front()>=L'0'&&name.front()<=L'9')?L"Plugin"+name:name;
+    // A CMake target and a C++ project may not begin with a digit everywhere, and no package carries a file named
+    // as a device, such as Con.exe.
+    const auto fits=[](const std::wstring& program){return update::safePackagePath(program+L".exe");};
+    const auto longer=L"Plugin"+name;
+    return name.empty()||(name.front()>=L'0'&&name.front()<=L'9')||(!fits(name)&&fits(longer))?longer:name;
 }
 
 std::optional<Scaffold> createPlugin(const ScaffoldRequest& request,std::wstring& error) {
