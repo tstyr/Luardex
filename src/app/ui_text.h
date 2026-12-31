@@ -186,6 +186,8 @@ inline std::wstring_view uiEnglish(std::wstring_view text) {
         {L"オフ（手動）",L"Off (manual)"}, {L"クリックで通知の本文を表示",L"Click to show notification text"},
         {L"クリックで通知の本文を隠す",L"Click to hide notification text"},
         {L"プライバシーシールドで本文を隠しています",L"Text hidden by Privacy Shield"},
+        {L"プライバシー保護中",L"Hidden by Privacy Shield"},
+        {L"画面共有中は内容を非表示にしています",L"Contents are hidden while the screen is shared"},
         {L"マイクを使用中",L"Microphone in use"}, {L"マイクはミュート中",L"Microphone muted"}, {L"アプリ",L"App"},
         {L"クリックでミュート",L"Click to mute"}, {L"クリックでミュートを解除",L"Click to unmute"},
     };

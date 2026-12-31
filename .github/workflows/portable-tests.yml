@@ -10,7 +10,7 @@ on:
       - 'samples/plugins/workspace-bridge/**'
       - 'samples/plugins/everything-search/**'
       - 'samples/plugins/obs-status/**'
-      - 'samples/plugins/ai-usage-common/**'
+      - 'samples/plugins/ai-usage/**'
       - 'tests/**'
   push:
     branches: [main]
@@ -21,7 +21,7 @@ on:
       - 'samples/plugins/workspace-bridge/**'
       - 'samples/plugins/everything-search/**'
       - 'samples/plugins/obs-status/**'
-      - 'samples/plugins/ai-usage-common/**'
+      - 'samples/plugins/ai-usage/**'
       - 'tests/**'
 
 permissions:

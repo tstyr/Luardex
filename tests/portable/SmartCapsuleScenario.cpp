@@ -1,5 +1,6 @@
 // The rules of the pills on the top bar: the privacy shield, the microphone in use and a running task.
 #include "app/bar/activity_pill.h"
+#include "services/layout_profile.h"
 #include "services/mic_monitor.h"
 #include "services/privacy_shield.h"
 #include <cstdio>
@@ -84,6 +85,52 @@ void privateThings() {
     check(isPrivateWidgetId(L"clock",true)&&isPrivateWidgetId(L"",true),"any widget can be marked");
 }
 
+// The widgets of plugins on the desktop behind the shield: which of them, and when.
+void widgetShield() {
+    using enum LayoutMode;
+    const auto scene=[](LayoutMode mode){return layoutProfile(mode).privacyShield;};
+    check(scene(presentation)&&!scene(regular)&&!scene(work)&&!scene(game)&&!scene(simple)&&!scene(battery),
+        "only the presentation scene asks for the shield");
+
+    const wchar_t notesId[]=L"io.github.luardex.notes",clockId[]=L"io.github.luardex.clock";
+    check(pluginWidgetShielded(true,notesId,L"note")&&pluginWidgetShielded(true,L"io.github.luardex.github",L"repo"),
+        "the id of the plugin makes each of its widgets private");
+    check(pluginWidgetShielded(true,L"com.example.desk",L"todo")&&pluginWidgetShielded(true,L"com.example.desk",L"calendar"),
+        "and so does the id of the widget");
+    check(pluginWidgetShielded(true,L"IO.GITHUB.NAME.TODO",L"list")&&pluginWidgetShielded(true,L"com.example.desk",L"team-notes"),
+        "in either case of the letters, and as one word of several");
+    struct Shown { const wchar_t* plugin; const wchar_t* widget; };
+    for(const auto& each:{Shown{clockId,L"clock"},Shown{L"io.github.luardex.gpu-monitor",L"gpu"},
+        Shown{L"io.github.luardex.obs-status",L"obs"},Shown{L"io.github.name.weather",L"today"},Shown{L"notes.example.desk",L"memo"},
+        Shown{L"com.example.notesmith",L"notesmith"},Shown{L"",L""}})
+        check(!pluginWidgetShielded(true,each.plugin,each.widget),"other widgets stay as they are behind the shield");
+    check(pluginWidgetShielded(true,clockId,L"clock",true),"one that was marked by hand is private");
+    check(!pluginWidgetShielded(false,notesId,L"note")&&!pluginWidgetShielded(false,L"com.example.desk",L"todo")&&
+        !pluginWidgetShielded(false,clockId,L"clock",true),"without the shield nothing is hidden");
+
+    PrivacyShield one;
+    const auto on=[&](LayoutMode mode){return widgetShieldActive(one,scene(mode));};
+    const auto hidden=[&](LayoutMode mode){return pluginWidgetShielded(on(mode),notesId,L"note");};
+    const auto others=[&](LayoutMode mode){return pluginWidgetShielded(on(mode),clockId,L"clock");};
+    check(!on(regular)&&!hidden(regular),"at rest the notes are shown");
+    // The setting that hides the text of notifications is not asked: there is no place to give it.
+    check(effectiveHideNoticeText(true,one.active())&&!on(regular),"hiding the text of notifications is not the shield");
+    one.found(true);
+    check(hidden(regular)&&hidden(work)&&!others(regular),"a recorder hides them, and not the clock");
+    one.toggle();
+    check(one.mode==ShieldMode::forceOff&&!hidden(regular),"switched off by hand, they are shown during this recording");
+    check(hidden(presentation)&&!others(presentation),"the presentation scene hides them all the same");
+    one.found(false);
+    check(one==PrivacyShield{}&&!hidden(regular),"the end of the recording leaves them shown");
+    one.toggle();
+    check(hidden(regular)&&hidden(battery)&&!others(game),"switched on by hand, they are hidden in every scene");
+    one.found(false);
+    check(hidden(regular),"whatever runs");
+    one.toggle();
+    check(!hidden(regular)&&hidden(presentation),"switched off again, only the scene hides them");
+    check(!hidden(work)&&!hidden(game)&&!hidden(simple)&&!hidden(battery),"and leaving it shows them");
+}
+
 void microphone() {
     const MicApp talk{L"40",L"Talk",L"Talk.exe",false},game{L"50",L"Game",L"Game.exe",false};
     auto mutedTalk=talk;mutedTalk.muted=true;
@@ -145,6 +192,7 @@ int main() {
     captureApps();
     shield();
     privateThings();
+    widgetShield();
     microphone();
     task();
     std::printf("%d checks, %d failed\n",checks,failures);

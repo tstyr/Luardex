@@ -83,22 +83,47 @@ int main() {
     wchar_t windows[MAX_PATH]{};
     GetWindowsDirectoryW(windows,MAX_PATH);
     std::vector<dx::DockImages::Image> loaded;
+    std::vector<std::wstring> loadedPaths;
     int failures=0;
     for(const wchar_t* name:{L"\\explorer.exe",L"\\System32\\cmd.exe",L"\\System32\\notepad.exe"}){
-        auto image=dx::DockImages{}.load(std::wstring(windows)+name);
+        const auto fullPath=std::wstring(windows)+name;
+        auto image=dx::DockImages{}.load(fullPath);
         if(!image.pixels)continue;
         const int w=dx::width(image.visible),h=dx::height(image.visible);
         std::printf("%ls: held %d x %d\n",name,w,h);
         if(w<=0||h<=0||w>128||h>128)++failures;
+        const auto fresh=dx::DockImages{}.loadFresh(fullPath);
+        if(!fresh.pixels||dx::width(fresh.visible)>128||dx::height(fresh.visible)>128)++failures;
         // On request an icon comes larger than the size that is kept, for a picture that is drawn that large:
         // never above what was asked for, and never smaller than the kept one.
         for(const int side:{144,256}){
-            const auto large=dx::DockImages{}.load(std::wstring(windows)+name,side);
+            const auto large=dx::DockImages{}.load(fullPath,side);
             const int lw=dx::width(large.visible),lh=dx::height(large.visible);
             std::printf("%ls: at %d held %d x %d\n",name,side,lw,lh);
             if(!large.pixels||lw>side||lh>side||std::max(lw,lh)<std::max(w,h))++failures;
         }
         loaded.push_back(std::move(image));
+        loadedPaths.push_back(fullPath);
+    }
+    if(dx::DockImages{}.loadFresh(std::wstring(windows)+L"\\no such file.exe").pixels)++failures;
+    if(loaded.size()>=2&&!alike(loaded[0],loaded[1])){
+        wchar_t tempDir[MAX_PATH]{};
+        if(GetTempPathW(MAX_PATH,tempDir)){
+            const auto tempExe=std::filesystem::path(tempDir)/
+                (L"luardex_icon_fresh_"+std::to_wstring(GetCurrentProcessId())+L"_"+std::to_wstring(GetTickCount64())+L".exe");
+            dx::DockImages images;
+            if(CopyFileW(loadedPaths[0].c_str(),tempExe.c_str(),FALSE)){
+                const auto first=images.loadFresh(tempExe.wstring());
+                if(CopyFileW(loadedPaths[1].c_str(),tempExe.c_str(),FALSE)){
+                    const auto second=images.loadFresh(tempExe.wstring());
+                    const bool changed=first.pixels&&second.pixels&&!alike(first,second);
+                    std::printf("loadFresh in-place replace: changed=%d\n",changed?1:0);
+                    if(!changed)++failures;
+                }else ++failures;
+                std::error_code ec;
+                std::filesystem::remove(tempExe,ec);
+            }else ++failures;
+        }
     }
     failures+=loadTogether(std::wstring(windows)+L"\\System32");
     // 192 kept icons of 128 pixels are 12.6 MB at most. A larger kept size has to be weighed against the idle target.

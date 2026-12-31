@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/redraw_hold.h"
 #include "plugins/plugin_gallery_source.h"
 #include "plugins/plugin_reason.h"
 #include "plugins/plugin_state_text.h"
@@ -1064,6 +1065,7 @@ void App::rebuildPluginPage() {
     const HWND focused=GetFocus();
     const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
     settingsBuilding=IsWindowVisible(tool);
+    RedrawHold hold(settingsBody.window); // The pane stays on screen, unlike in buildTool(), where it is new.
     for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
         const HWND next=GetWindow(child,GW_HWNDNEXT);
         if(child!=box)DestroyWindow(child);
@@ -1078,6 +1080,7 @@ void App::rebuildPluginPage() {
     if(pluginFilterEdit!=box)DestroyWindow(box); // The list is gone, and its box with it.
     layoutSettings();
     settingsBuilding=false;
+    hold.release();
     RedrawWindow(settingsBody.window,nullptr,nullptr,
         RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
     if(!focusId||(focused==box&&pluginFilterEdit==box))return;
