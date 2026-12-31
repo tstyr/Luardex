@@ -99,14 +99,6 @@ inline bool isAsciiAlpha(wchar_t c) {
     return (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z');
 }
 
-inline bool isAsciiDigit(wchar_t c) {
-    return c >= L'0' && c <= L'9';
-}
-
-inline bool isAsciiAlphaNum(wchar_t c) {
-    return isAsciiAlpha(c) || isAsciiDigit(c);
-}
-
 inline wchar_t toAsciiLower(wchar_t c) {
     return (c >= L'A' && c <= L'Z') ? static_cast<wchar_t>(c - L'A' + L'a') : c;
 }
@@ -124,16 +116,15 @@ inline bool isControlOrFormat(wchar_t c) {
         code == 0xFEFFu;
 }
 
-inline bool isPathStop(wchar_t c) {
-    return c == L' ' || isControlOrFormat(c) ||
-        c == L'"' || c == L'\'' || c == L'`' ||
-        c == L'<' || c == L'>' || c == L'|' ||
-        c == L',' || c == L';' || c == L':' ||
-        c == L')' || c == L']' || c == L'}';
+// What a path or an account name can directly follow.
+inline bool isTokenBreak(wchar_t c) {
+    return c == L' ' || c == L'"' || c == L'\'' || c == L'`' || c == L'=' || c == L',' || c == L';' ||
+        c == L'(' || c == L'[' || c == L'{' || c == L'<' || c == L'>' || c == L'|';
 }
 
-inline bool isBoundaryBefore(std::wstring_view text, std::size_t pos) {
-    return pos == 0 || !isAsciiAlphaNum(text[pos - 1]);
+inline std::size_t tokenStart(std::wstring_view text, std::size_t pos) {
+    while (pos > 0 && !isTokenBreak(text[pos - 1])) --pos;
+    return pos;
 }
 
 inline bool startsWithAsciiICase(std::wstring_view text, std::size_t pos, std::wstring_view prefix) {
@@ -144,110 +135,38 @@ inline bool startsWithAsciiICase(std::wstring_view text, std::size_t pos, std::w
     return true;
 }
 
-inline std::size_t consumePathTail(std::wstring_view text, std::size_t pos) {
-    const std::size_t start = pos;
-    while (pos < text.size() && !isPathStop(text[pos])) {
-        ++pos;
+// Whether the character at pos shows that a path, an account name or a variable for a folder is written here.
+inline bool isPathSign(std::wstring_view text, std::size_t pos) {
+    const wchar_t c = text[pos];
+    const wchar_t next = pos + 1 < text.size() ? text[pos + 1] : L' ';
+    if (c == L'\\') return true; // C:\..., \\server\..., \Device\..., COMPUTER\account.
+    if (c == L':') return next == L'/'; // C:/..., file:///...
+    if (c == L'$') return isAsciiAlpha(next) || next == L'{'; // $HOME, ${HOME}, $env:USERPROFILE.
+    if (c == L'%') { // %USERPROFILE%, not "5% of 20%".
+        std::size_t end = pos + 1;
+        while (end < text.size() && (isAsciiAlpha(text[end]) || text[end] == L'_')) ++end;
+        return end > pos + 1 && end < text.size() && text[end] == L'%';
     }
-    // Avoid swallowing a trailing sentence period right after a path.
-    if (pos > start && text[pos - 1] == L'.') {
-        if (pos == start + 1 || !isSlash(text[pos - 2])) {
-            --pos;
-        }
+    if (c != L'/' || next == L' ') return false;
+    // /home/..., //server/... and ~/... begin with it; a relative path is known by its folder of users. "n/a" is none.
+    const std::size_t start = tokenStart(text, pos);
+    if (start == pos || text[start] == L'~') return true;
+    for (const std::wstring_view folder : {L"users", L"home"}) {
+        if (pos - start >= folder.size() && startsWithAsciiICase(text, pos - folder.size(), folder)) return true;
     }
-    return pos;
+    return false;
 }
 
-inline bool isTokenEnd(std::wstring_view text, std::size_t pos) {
-    return pos >= text.size() || isSlash(text[pos]) || isPathStop(text[pos]);
-}
-
-inline std::size_t matchDriveUserPath(std::wstring_view text, std::size_t pos) {
-    if (pos + 3 > text.size()) return 0;
-    if (!isAsciiAlpha(text[pos]) || text[pos + 1] != L':' || !isSlash(text[pos + 2])) return 0;
-    const std::size_t afterRoot = pos + 3;
-    if (startsWithAsciiICase(text, afterRoot, L"users") && isTokenEnd(text, afterRoot + 5)) {
-        return consumePathTail(text, afterRoot + 5);
-    }
-    if (startsWithAsciiICase(text, afterRoot, L"documents and settings") &&
-        isTokenEnd(text, afterRoot + 22)) {
-        return consumePathTail(text, afterRoot + 22);
-    }
-    return 0;
-}
-
-// Returns the exclusive end index of a matched sensitive path, or 0 if no match.
-inline std::size_t matchSensitivePath(std::wstring_view text, std::size_t pos,
-    std::wstring_view& replacement) {
-    if (!isBoundaryBefore(text, pos)) return 0;
-
-    // Extended Windows device prefixes: \\?\C:\Users\..., \\?\UNC\server\share\...
-    if (pos + 4 <= text.size() && isSlash(text[pos]) && isSlash(text[pos + 1]) &&
-        (text[pos + 2] == L'?' || text[pos + 2] == L'.') && isSlash(text[pos + 3])) {
-        if (startsWithAsciiICase(text, pos + 4, L"unc") &&
-            pos + 8 <= text.size() && isSlash(text[pos + 7])) {
-            replacement = diagnosticUncPathMask;
-            return consumePathTail(text, pos + 8);
-        }
-        if (const std::size_t end = matchDriveUserPath(text, pos + 4)) {
-            replacement = diagnosticUserPathMask;
-            return end;
-        }
-    }
-
-    // Windows drive user profile paths: C:\Users\<name>\..., C:/Users/<name>/...
-    if (const std::size_t end = matchDriveUserPath(text, pos)) {
-        replacement = diagnosticUserPathMask;
-        return end;
-    }
-
-    // Environment-variable or tilde home paths.
-    constexpr std::wstring_view envPrefixes[] = {
-        L"%userprofile%", L"%localappdata%", L"%appdata%",
-        L"%homepath%", L"%temp%", L"%tmp%", L"$home",
-    };
-    for (const auto prefix : envPrefixes) {
-        if (startsWithAsciiICase(text, pos, prefix) && isTokenEnd(text, pos + prefix.size())) {
-            replacement = diagnosticUserPathMask;
-            return consumePathTail(text, pos + prefix.size());
-        }
-    }
-    if (text[pos] == L'~' && pos + 1 < text.size() && isSlash(text[pos + 1])) {
-        replacement = diagnosticUserPathMask;
-        return consumePathTail(text, pos + 2);
-    }
-
-    // POSIX home/user paths: /home/<name>/..., /Users/<name>/...
-    if (startsWithAsciiICase(text, pos, L"/home/") || startsWithAsciiICase(text, pos, L"/users/")) {
-        const std::size_t prefixLen = startsWithAsciiICase(text, pos, L"/home/") ? 6 : 7;
-        if (pos + prefixLen < text.size() && !isPathStop(text[pos + prefixLen])) {
-            replacement = diagnosticUserPathMask;
-            return consumePathTail(text, pos + prefixLen);
-        }
-    }
-
-    // General UNC paths: \\server\share\... (exclude \\?\ and \\.\ already handled).
-    if (pos + 2 < text.size() && text[pos] == L'\\' && text[pos + 1] == L'\\' &&
-        text[pos + 2] != L'?' && text[pos + 2] != L'.' && !isSlash(text[pos + 2]) &&
-        !isPathStop(text[pos + 2])) {
-        std::size_t cursor = pos + 2;
-        while (cursor < text.size() && !isSlash(text[cursor]) && !isPathStop(text[cursor])) {
-            ++cursor;
-        }
-        if (cursor < text.size() && isSlash(text[cursor]) && cursor + 1 < text.size() &&
-            !isPathStop(text[cursor + 1])) {
-            replacement = diagnosticUncPathMask;
-            return consumePathTail(text, cursor + 1);
-        }
-    }
-
-    return 0;
+inline bool isUncPath(std::wstring_view text) {
+    if (text.size() < 3 || !isSlash(text[0]) || !isSlash(text[1])) return false;
+    if (text[2] != L'?' && text[2] != L'.') return true;
+    return startsWithAsciiICase(text, 4, L"unc") && text.size() > 7 && isSlash(text[7]);
 }
 
 inline std::wstring truncateText(std::wstring_view text, std::size_t maxLength) {
     if (text.size() <= maxLength) return std::wstring(text);
-    if (maxLength <= 3) return std::wstring(text.substr(0, maxLength));
-    std::size_t cut = maxLength - 3;
+    const std::size_t dots = maxLength > 3 ? 3 : 0;
+    std::size_t cut = maxLength - dots;
     // Avoid splitting a UTF-16 surrogate pair when wchar_t is 16-bit (Windows).
     if constexpr (sizeof(wchar_t) == 2) {
         if (cut > 0) {
@@ -256,7 +175,7 @@ inline std::wstring truncateText(std::wstring_view text, std::size_t maxLength) 
         }
     }
     std::wstring out(text.substr(0, cut));
-    out += L"...";
+    out.append(dots, L'.');
     return out;
 }
 
@@ -309,8 +228,10 @@ inline std::wstring formatResolutions(const std::vector<DiagnosticResolution>& r
 
 } // namespace diagnostic_detail
 
-// Normalizes newlines/control characters, masks Windows/POSIX user and UNC paths,
-// collapses whitespace, and caps output length without leaking raw text.
+// Normalizes newlines/control characters, masks paths, collapses whitespace, and caps output length.
+// Where a path ends cannot be told: names of users and folders hold spaces and most signs. So everything after the
+// start of one is masked, up to the closing quotation mark when it is written in "...", which no path of Windows
+// can hold. A name that stands alone is not recognized: give codes to the report, not messages of the system.
 inline std::wstring sanitizeDiagnosticText(std::wstring_view raw,
     std::size_t maxLength = diagnosticMaxTextLength) {
     if (raw.empty() || maxLength == 0) return {};
@@ -327,28 +248,27 @@ inline std::wstring sanitizeDiagnosticText(std::wstring_view raw,
     // can never leave a partial unmasked username.
     std::wstring masked;
     masked.reserve(normalized.size());
-    bool pendingSpace = false;
-    for (std::size_t i = 0; i < normalized.size();) {
-        std::wstring_view replacement;
-        if (const std::size_t end = diagnostic_detail::matchSensitivePath(normalized, i, replacement);
-            end > i) {
-            if (pendingSpace && !masked.empty()) masked.push_back(L' ');
-            pendingSpace = false;
-            masked += replacement;
-            i = end;
-            continue;
-        }
-        const wchar_t c = normalized[i++];
-        if (c == L' ') {
-            pendingSpace = true;
-            continue;
-        }
-        if (pendingSpace && !masked.empty()) masked.push_back(L' ');
-        pendingSpace = false;
-        masked.push_back(c);
+    const std::wstring_view text = normalized;
+    for (std::size_t i = 0; i < text.size();) {
+        std::size_t sign = i;
+        while (sign < text.size() && !diagnostic_detail::isPathSign(text, sign)) ++sign;
+        // Never before i: what was masked already ends there.
+        const std::size_t start = sign < text.size() ? (std::max)(i, diagnostic_detail::tokenStart(text, sign)) : sign;
+        masked += text.substr(i, start - i);
+        if (sign == text.size()) break;
+        masked += diagnostic_detail::isUncPath(text.substr(start)) ? diagnosticUncPathMask : diagnosticUserPathMask;
+        i = start > 0 && text[start - 1] == L'"' ? (std::min)(text.find(L'"', sign), text.size()) : text.size();
     }
 
-    return diagnostic_detail::truncateText(masked, maxLength);
+    // Collapse spaces, and none at either end.
+    std::wstring collapsed;
+    collapsed.reserve(masked.size());
+    for (const wchar_t c : masked) {
+        if (c != L' ' || (!collapsed.empty() && collapsed.back() != L' ')) collapsed.push_back(c);
+    }
+    if (!collapsed.empty() && collapsed.back() == L' ') collapsed.pop_back();
+
+    return diagnostic_detail::truncateText(collapsed, maxLength);
 }
 
 // Sanitizes text for placement inside a Markdown table cell or inline code span.
@@ -362,6 +282,16 @@ inline std::wstring sanitizeDiagnosticCell(std::wstring_view raw,
     return cleaned;
 }
 
+// A code this report has no words for. In a code span GitHub makes no mention, link or picture of it.
+inline std::wstring diagnosticCode(std::wstring_view code) {
+    return L"`" + std::wstring(code) + L"`";
+}
+
+// The plugin waits for its turn and starts by itself: nothing is wrong.
+inline bool isDiagnosticQuietWait(std::wstring_view reason) {
+    return reason == L"budget" || reason == L"scene";
+}
+
 inline std::wstring formatDiagnosticPluginState(const DiagnosticPlugin& plugin) {
     const std::wstring code = sanitizeDiagnosticCell(plugin.stateCode, diagnosticMaxCodeLength);
     std::wstring label;
@@ -372,7 +302,7 @@ inline std::wstring formatDiagnosticPluginState(const DiagnosticPlugin& plugin) 
     else if (code == L"failed") label = L"異常停止";
     else if (code == L"stopped") label = L"停止中";
     else if (code == L"disabled") label = L"無効";
-    else if (!code.empty()) label = code;
+    else if (!code.empty()) label = diagnosticCode(code);
     else label = plugin.running ? L"実行中" : L"停止中";
 
     if (plugin.busy) label += L"（高負荷）";
@@ -387,7 +317,9 @@ inline std::wstring formatDiagnosticWaitReason(std::wstring_view rawReason) {
     if (code == L"changed") return L"内容変更の再確認待ち";
     if (code == L"tooMany") return L"同時実行数の上限";
     if (code == L"restart_limited") return L"再開上限に到達";
-    return code;
+    if (code == L"budget") return L"空き待ち";
+    if (code == L"scene") return L"シーンによる休止";
+    return diagnosticCode(code);
 }
 
 inline std::wstring formatDiagnosticReport(const DiagnosticSnapshot& snapshot) {
@@ -417,7 +349,7 @@ inline std::wstring formatDiagnosticReport(const DiagnosticSnapshot& snapshot) {
     const bool hasPluginIssue = std::any_of(snapshot.plugins.begin(), snapshot.plugins.end(),
         [](const DiagnosticPlugin& p) {
             return p.busy || p.errors > 0 || p.timeouts > 0 ||
-                !p.waitReason.empty() || !p.lastFailureCode.empty() ||
+                (!p.waitReason.empty() && !isDiagnosticQuietWait(p.waitReason)) || !p.lastFailureCode.empty() ||
                 p.stateCode == L"failed" || p.stateCode == L"recovering";
         });
     if (hasPluginIssue) {
@@ -463,9 +395,9 @@ inline std::wstring formatDiagnosticReport(const DiagnosticSnapshot& snapshot) {
     // Performance summary.
     const std::wstring cpuDenominator = sanitizeDiagnosticCell(
         snapshot.performance.cpuDenominator, diagnosticMaxCodeLength);
-    const std::wstring effectiveDenominator = cpuDenominator.empty()
+    const std::wstring effectiveDenominator = cpuDenominator.empty() || cpuDenominator == diagnosticDefaultCpuDenominator
         ? std::wstring(diagnosticDefaultCpuDenominator)
-        : cpuDenominator;
+        : diagnosticCode(cpuDenominator);
 
     std::wstring sampleCondition = std::wstring(diagnosticUnmeasured);
     if (snapshot.performance.idleSampleSeconds &&

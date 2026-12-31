@@ -197,6 +197,32 @@ void checkMultiplePlugins() {
         "measuring plugin row mismatch");
 }
 
+// Waiting for a turn is not a fault, and what has no words here cannot become a mention or a picture on GitHub.
+void checkPluginCodes() {
+    dx::DiagnosticSnapshot snapshot;
+    snapshot.recovery.guardConfirmed = true;
+    dx::DiagnosticPlugin waiting;
+    waiting.id = L"waiting";
+    waiting.stateCode = L"idle";
+    waiting.waitReason = L"budget";
+    snapshot.plugins.push_back(waiting);
+    waiting.waitReason = L"scene";
+    snapshot.plugins.push_back(waiting);
+    const std::wstring quiet = dx::formatDiagnosticReport(snapshot);
+    require(!contains(quiet, L"## 警告"), "a plugin that waits its turn was a warning");
+    require(contains(quiet, L"| 待機中 | 空き待ち |") && contains(quiet, L"| 待機中 | シーンによる休止 |"),
+        "waiting reasons without words");
+
+    waiting.stateCode = L"@someone";
+    waiting.waitReason = L"<img src=x>";
+    snapshot.plugins.push_back(waiting);
+    snapshot.performance.idleCpuPercent = 1.0;
+    snapshot.performance.cpuDenominator = L"@team";
+    const std::wstring unknown = dx::formatDiagnosticReport(snapshot);
+    require(contains(unknown, L"| `@someone` | `<img src=x>` |") && contains(unknown, L"1.0%（`@team`）"),
+        "an unknown code was not in a code span");
+}
+
 void checkSanitization() {
     // Windows drive paths, slash variants, non-ASCII usernames, and extended prefix.
     const std::wstring win = dx::sanitizeDiagnosticText(
@@ -212,8 +238,8 @@ void checkSanitization() {
     const std::wstring extended = dx::sanitizeDiagnosticText(
         L"err \\\\?\\C:\\Users\\bob\\private\\file.bin (code 5)");
     require(!contains(extended, L"bob") && !contains(extended, L"file.bin") &&
-        contains(extended, L"<user-path>") && contains(extended, L"(code 5)"),
-        "extended windows path not masked");
+        extended == L"err <user-path>",
+        "extended windows path not masked to the end");
 
     const std::wstring bareUser = dx::sanitizeDiagnosticText(L"dir C:\\Users\\charlie");
     require(!contains(bareUser, L"charlie") && contains(bareUser, L"<user-path>"),
@@ -236,6 +262,41 @@ void checkSanitization() {
     require(!contains(unc, L"myserver") && !contains(unc, L"secretshare") && contains(unc, L"<unc-path>"),
         "unc path not masked");
 
+    // Names with spaces and signs, other ways to write a path, and accounts: nothing of them is left.
+    for (const std::wstring_view text : {
+             L"C:\\Users\\Alice Smith\\AppData\\x.log", L"c:\\USERS\\Alice\\x", L"\\\\?\\C:\\Users\\Al Smith\\x",
+             L"C:\\Users\\Al'Smith\\x.log", L"C:\\Users\\Al,Smith\\x", L"C:\\Users\\Al;Smith\\x", L"C:\\Users\\Al) Smith]\\x",
+             L"'C:\\Users\\Al Smith\\x'", L"C:\\Documents and Settings\\Al Smith\\x", L"D:\\Profiles\\alice\\x",
+             L"\\Device\\HarddiskVolume3\\Users\\alice\\x", L"\\\\?\\Volume{1234}\\Users\\alice\\x", L"\\Users\\alice\\x",
+             L"C:\\Windows\\..\\Users\\alice\\x", L"/mnt/c/Users/alice/x", L"/c/Users/alice/x", L"/var/home/alice/x",
+             L"Users/alice/x", L"errorC:\\Users\\alice\\x", L"C:/Users/Al Smith/x", L"file:///C:/Users/Al%20Smith/x",
+             L"~alice/x", L"$env:USERPROFILE\\alice\\x", L"${HOME}/alice/x", L"%OneDrive%\\alice\\x", L"COMPUTER\\alice"}) {
+        const auto masked = dx::sanitizeDiagnosticText(L"at " + std::wstring(text));
+        require(masked == L"at <user-path>" || masked == L"at '<user-path>", "a path was not masked as a whole");
+    }
+    for (const std::wstring_view text : {L"\\\\server\\My Share\\alice\\x", L"//server/share/alice/x",
+             L"\\\\?\\UNC\\server\\My Share\\alice"})
+        require(dx::sanitizeDiagnosticText(text) == L"<unc-path>", "a network path was not masked as a whole");
+    // Quoted, the path ends where the quotation does, and one after it is masked as well.
+    require(dx::sanitizeDiagnosticText(L"copy \"C:\\Users\\Al Smith\\x\" to \"\\\\server\\My Share\\x\" failed (5)") ==
+        L"copy \"<user-path>\" to \"<unc-path>\" failed (5)", "what follows a quoted path was not kept");
+    require(dx::sanitizeDiagnosticText(L"\"C:\\Users\\Al Smith\\x") == L"\"<user-path>", "a quotation left open");
+    // What only looks a little like a path stays.
+    for (const std::wstring_view text : {L"n/a", L"1 / 2", L"5% of 20%", L"0x80070005: denied", L"$5", L"io.github.luardex.clock",
+             L"Windows 11 24H2 (26100.2894)"})
+        require(dx::sanitizeDiagnosticText(text) == text, "text without a path was changed");
+
+    // Half of a character that UTF-16 writes in two is not kept, however short the limit.
+    if constexpr (sizeof(wchar_t) == 2) {
+        const std::wstring faces = L"\U0001F600\U0001F600\U0001F600\U0001F600";
+        for (std::size_t limit = 1; limit < faces.size(); ++limit) {
+            const auto cut = dx::sanitizeDiagnosticText(faces, limit);
+            const auto kept = cut.find_last_not_of(L'.');
+            require(cut.size() <= limit && (kept == std::wstring::npos || (cut[kept] & 0xFC00) == 0xDC00),
+                "a surrogate pair was split");
+        }
+    }
+
     // Newline / control character / bidi / Markdown table injection.
     const std::wstring injected = dx::sanitizeDiagnosticText(
         L"ok\r\n## Fake Section\n\t\x1B[31mred\u202E | cell `code`");
@@ -249,7 +310,7 @@ void checkSanitization() {
         "markdown cell delimiters not escaped");
 
     // Length cap must happen after masking, so usernames never leak through truncation.
-    const std::wstring longPath = L"prefix C:\\Users\\very_long_username_value\\subfolder\\file.log " +
+    const std::wstring longPath = L"prefix \"C:\\Users\\very_long_username_value\\subfolder\\file.log\" " +
         std::wstring(300, L'x');
     const std::wstring capped = dx::sanitizeDiagnosticText(longPath, 40);
     require(capped.size() <= 40, "sanitized text exceeded max length");
@@ -268,6 +329,7 @@ void checkSanitization() {
     const std::wstring report = dx::formatDiagnosticReport(snapshot);
     require(!contains(report, L"alice") && !contains(report, L"bob") && !contains(report, L"key.pem"),
         "report leaked user path");
+    require(contains(report, L"| `<user-path>` |"), "an unknown reason is not in a code span");
     require(!contains(report, L"\n## Fake") && !contains(report, L"\n# Inject"),
         "report allowed markdown heading injection");
 }
@@ -279,6 +341,7 @@ int main() {
     checkUnmeasuredVsZero();
     checkWarningsAndSafeMode();
     checkMultiplePlugins();
+    checkPluginCodes();
     checkSanitization();
     return 0;
 }
