@@ -89,6 +89,24 @@ void appendArgument(std::wstring& command, const std::wstring& argument) {
     command.append(slashes * 2, L'\\');
     command += L'"';
 }
+std::wstring listedKey(bool development) {
+    return std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + (development ? L"Luardex Dev" : L"Luardex");
+}
+bool listVersion(const std::wstring& key, const fs::path& root, const std::wstring& version) {
+    const auto text = [&](const wchar_t* name) {
+        std::wstring value(32768, L'\0');
+        DWORD size = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+        if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr, value.data(), &size)) return std::wstring{};
+        value.resize(size / sizeof(wchar_t) - 1);
+        return value;
+    };
+    const auto location = text(L"InstallLocation");
+    if (location.empty() || root.empty() || version.empty()) return true;
+    if (CompareStringOrdinal(longForm(location).c_str(), -1, longForm(root).c_str(), -1, TRUE) != CSTR_EQUAL) return true;
+    if (text(L"DisplayVersion") == version) return true;
+    return RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), L"DisplayVersion", REG_SZ, version.c_str(),
+        static_cast<DWORD>((version.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
 std::vector<unsigned long> processesBelow(const fs::path& directory) {
     std::vector<unsigned long> result;
     const auto root = longForm(directory);
