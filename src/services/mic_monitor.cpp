@@ -254,6 +254,8 @@ private:
             if(std::none_of(inputs_.begin(),inputs_.end(),[&](const auto& input){return input->id==id;})){
                 auto input=std::make_unique<Input>();
                 input->id=id;
+                // Muted here before another microphone took its place. read() drops it if it is heard by now.
+                input->mutedHere=std::erase(mutedAway_,id)!=0;
                 listen(*input,device.Get());
                 inputs_.push_back(std::move(input));
             }
@@ -261,6 +263,10 @@ private:
         }
         std::erase_if(inputs_,[&](const auto& input){
             if(std::find(wanted.begin(),wanted.end(),input->id)!=wanted.end())return false;
+            // It may have been heard again since the last read(). One that does not answer has been unplugged.
+            BOOL muted=TRUE;
+            if(input->mutedHere&&input->volume&&FAILED(input->volume->GetMute(&muted)))muted=TRUE;
+            if(input->mutedHere&&muted)mutedAway_.push_back(input->id);
             input->end();
             return true;
         });
@@ -381,6 +387,7 @@ private:
     ComPtr<IMMDeviceEnumerator> enumerator_;
     ComPtr<DeviceEvents> events_;
     std::vector<std::unique_ptr<Input>> inputs_;
+    std::vector<std::wstring> mutedAway_; // Muted here and not the default one now. Each once.
     MicSnapshot last_; // Not ready, so the first reading is always published.
     HRESULT status_{S_OK},reported_{S_OK};
 };

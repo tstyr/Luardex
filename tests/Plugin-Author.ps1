@@ -87,6 +87,16 @@ Expand-Archive -LiteralPath (Join-Path $Work 'out/sdk.zip') -DestinationPath (Jo
 $version = Get-Content -Raw -LiteralPath (Join-Path $Work 'unpacked/sdk/VERSION.json') | ConvertFrom-Json
 Assert-That ($version.commit -eq 'unknown') "A source archive has no commit to name, not '$($version.commit)'." $run.Text
 
+# A relative output is meant from the folder that PowerShell is in, not from the one that it was started in.
+$elsewhere = Join-Path $Work 'elsewhere'
+New-Item -ItemType Directory -Force -Path $elsewhere | Out-Null
+$quote = { "'" + $args[0].Replace("'", "''") + "'" }
+$run = Invoke-Program 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
+    ("Set-Location -LiteralPath $(& $quote $elsewhere); & $(& $quote (Join-Path $source 'packaging/Build-PluginSdk.ps1'))" +
+        " -BuildDirectory $(& $quote (Split-Path -Parent $Tool)) -Output '.\relative\sdk.zip'"))
+Assert-That ($run.Code -eq 0 -and (Test-Path -LiteralPath (Join-Path $elsewhere 'relative/sdk.zip'))) `
+    'A relative output was not written below the current folder.' $run.Text
+
 # A checkout is not packaged without its commit: neither where git is not found, nor where git cannot read it.
 Set-Content -LiteralPath (Join-Path $source '.git') -Value 'gitdir: missing' -Encoding ascii
 $path = $env:PATH

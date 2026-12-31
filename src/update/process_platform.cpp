@@ -3,6 +3,7 @@
 #include "app/lifetime.h"
 #include <windows.h>
 #include <bcrypt.h>
+#include <shlobj.h>
 #include <tlhelp32.h>
 #include <algorithm>
 
@@ -32,13 +33,26 @@ bool below(const std::wstring& program, const std::wstring& directory) {
         CompareStringOrdinal(program.c_str(), static_cast<int>(directory.size()), directory.c_str(),
             static_cast<int>(directory.size()), TRUE) == CSTR_EQUAL;
 }
+// The application passes its working folder on to what is opened from the Dock, and a folder in use cannot be removed.
+// So it is not one that an update or the uninstaller takes away, but the user's own, as in a program the shell starts.
+fs::path workingFolder() {
+    PWSTR text{};
+    fs::path result;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Profile, 0, nullptr, &text))) result = text;
+    CoTaskMemFree(text);
+    if (!result.empty()) return result;
+    wchar_t system[MAX_PATH]{};
+    const UINT size = GetSystemDirectoryW(system, MAX_PATH);
+    return size && size < MAX_PATH ? fs::path(system) : fs::path{};
+}
 bool start(const fs::path& program, const std::vector<std::wstring>& arguments, PROCESS_INFORMATION& child) {
     std::wstring command;
     appendArgument(command, program.wstring());
     for (const auto& argument : arguments) appendArgument(command, argument);
     STARTUPINFOW startup{sizeof(startup)};
+    const auto folder = workingFolder();
     return CreateProcessW(program.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr,
-        program.parent_path().c_str(), &startup, &child) != FALSE;
+        folder.empty() ? nullptr : folder.c_str(), &startup, &child) != FALSE;
 }
 std::wstring randomToken() {
     unsigned char bytes[16]{};
@@ -74,6 +88,24 @@ void appendArgument(std::wstring& command, const std::wstring& argument) {
     }
     command.append(slashes * 2, L'\\');
     command += L'"';
+}
+std::wstring listedKey(bool development) {
+    return std::wstring(L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\") + (development ? L"Luardex Dev" : L"Luardex");
+}
+bool listVersion(const std::wstring& key, const fs::path& root, const std::wstring& version) {
+    const auto text = [&](const wchar_t* name) {
+        std::wstring value(32768, L'\0');
+        DWORD size = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+        if (RegGetValueW(HKEY_CURRENT_USER, key.c_str(), name, RRF_RT_REG_SZ, nullptr, value.data(), &size)) return std::wstring{};
+        value.resize(size / sizeof(wchar_t) - 1);
+        return value;
+    };
+    const auto location = text(L"InstallLocation");
+    if (location.empty() || root.empty() || version.empty()) return true;
+    if (CompareStringOrdinal(longForm(location).c_str(), -1, longForm(root).c_str(), -1, TRUE) != CSTR_EQUAL) return true;
+    if (text(L"DisplayVersion") == version) return true;
+    return RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), L"DisplayVersion", REG_SZ, version.c_str(),
+        static_cast<DWORD>((version.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
 }
 std::vector<unsigned long> processesBelow(const fs::path& directory) {
     std::vector<unsigned long> result;

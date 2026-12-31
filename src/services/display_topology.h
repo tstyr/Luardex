@@ -1,6 +1,6 @@
 #pragma once
 // Where Luardex's own surfaces stand for each set of connected displays. Only the places of the bar, the Dock and the
-// widgets are kept; windows of other programs are never read or moved. No Windows headers here: the part that asks
+// widgets are kept; windows of other programs are never read or moved. Tests build this without Windows: the part that asks
 // Windows is in display_topology.cpp.
 #include <algorithm>
 #include <cstddef>
@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "desktop/widget_stack_group.h"
 
 namespace dx {
 struct TopologyMonitor {
@@ -23,6 +24,9 @@ struct TopologyWidget {
     bool visible{true};
     bool automatic{}; // Only of a built-in widget: it stands in the corner instead of at x, y.
     int corner{};
+    std::wstring stackId{}; // As of the widget itself: those of a stack lie on one spot, so both belong together.
+    int stackOrder{};
+    bool stackActive{true};
     bool operator==(const TopologyWidget&) const=default;
 };
 struct TopologyProfile {
@@ -77,7 +81,8 @@ inline void saveTopologySnapshot(std::vector<TopologyProfile>& profiles,Topology
     if(profiles.size()>topologyProfileLimit)profiles.resize(topologyProfileLimit);
 }
 // Puts what is kept for the key into current. False, and current as it was, when nothing is kept. A widget that is no
-// longer there does not come back, and one that was added since then stays where it is.
+// longer there does not come back, and one that was added since then stays where it is. Stacks come back with the
+// places. One that is not kept with them, as by a version before, goes on where its widgets still lie on each other.
 inline bool applyTopologySnapshot(std::vector<TopologyProfile>& profiles,std::wstring_view key,TopologyProfile& current) {
     const auto found=std::find_if(profiles.begin(),profiles.end(),[&](const auto& each){return each.key==key;});
     if(found==profiles.end())return false;
@@ -87,10 +92,33 @@ inline bool applyTopologySnapshot(std::vector<TopologyProfile>& profiles,std::ws
     current.shellDisplay=kept.shellDisplay;
     current.dockAlways=kept.dockAlways;
     current.dockWorkArea=kept.dockWorkArea;
+    const auto before=current.widgets;
     for(auto& widget:current.widgets){
         const auto place=std::find_if(kept.widgets.begin(),kept.widgets.end(),[&](const auto& each){return each.id==widget.id;});
         if(place!=kept.widgets.end())widget=*place;
+        else clearStack(widget);
     }
+    const auto placed=current.widgets;
+    const auto together=[&](std::size_t a,std::size_t b){
+        const auto& one=placed[a];const auto& other=placed[b];
+        return a!=b&&before[a].stackId==before[b].stackId&&one.stackId.empty()&&other.stackId.empty()&&one.visible&&
+            other.visible&&!one.automatic&&!other.automatic&&one.monitor==other.monitor&&one.x==other.x&&one.y==other.y;
+    };
+    for(std::size_t i=0;i<placed.size();++i){
+        if(before[i].stackId.empty()||!current.widgets[i].stackId.empty())continue;
+        std::vector<std::size_t> spot{i};
+        for(std::size_t other=i+1;other<placed.size();++other)if(together(i,other))spot.push_back(other);
+        if(spot.size()<2)continue;
+        // The name may be that of a stack that is kept, or of the other half of this one at another place.
+        auto name=before[i].stackId;
+        if(std::any_of(current.widgets.begin(),current.widgets.end(),[&](const auto& each){return each.stackId==name;}))
+            name=newStackId(current.widgets);
+        for(const auto member:spot){
+            auto& widget=current.widgets[member];
+            widget.stackId=name;widget.stackOrder=before[member].stackOrder;widget.stackActive=before[member].stackActive;
+        }
+    }
+    normalizeStacks(current.widgets);
     return true;
 }
 }

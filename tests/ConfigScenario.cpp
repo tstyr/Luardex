@@ -5,6 +5,7 @@
 #include "services/history.h"
 #include "services/launcher_usage.h"
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -508,6 +509,10 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     auto& clock=config.widget(dx::BuiltInWidget::clock);
     clock.shown=true;clock.automatic=false;clock.monitor=L"desk-display";clock.x=30;clock.y=40;clock.opacity=70;
     config.pluginWidgets={{L"sample.player",L"main",L"desk-display",5,6,300,200,true,LR"({"a":1})",L"wide"}};
+    auto& behind=config.widget(dx::BuiltInWidget::weather);
+    behind=clock;behind.id=L"weather-1";behind.kind=dx::BuiltInWidget::weather;
+    config.widget(dx::BuiltInWidget::clock).stackId=behind.stackId=L"stack-1";
+    behind.stackOrder=1;behind.stackActive=false;
     dx::saveTopologySnapshot(config.topologyProfiles,dx::captureTopology(config,desk));
     dx::Config read;
     require(config.exportTo(exported) && dx::Config::importFrom(exported,read) && read.ignored.empty() &&
@@ -517,6 +522,7 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     read.shellDisplay.clear();read.dockAlways=read.dockWorkArea=false;
     auto& moved=read.widget(dx::BuiltInWidget::clock);
     moved.shown=false;moved.automatic=true;moved.monitor.clear();moved.x=moved.y=0;moved.opacity=50;
+    dx::clearStack(moved);dx::clearStack(read.widget(dx::BuiltInWidget::weather));
     read.pluginWidgets[0].monitor.clear();read.pluginWidgets[0].x=99;read.pluginWidgets[0].width=240;
     read.pluginWidgets[0].visible=false;read.pluginWidgets[0].style=L"small";
     const auto away=dx::captureTopology(read,road);
@@ -527,6 +533,9 @@ void checkTopologies(const dx::fs::path& fixture, const dx::fs::path& exported) 
     const auto& back=read.widget(dx::BuiltInWidget::clock);
     require(read.shellDisplay==L"desk-display" && read.dockAlways && read.dockWorkArea && back.shown && !back.automatic &&
         back.monitor==L"desk-display" && back.x==30 && back.y==40 && back.opacity==50, "the places did not come back");
+    const auto& under=read.widget(dx::BuiltInWidget::weather);
+    require(back.stackId==L"stack-1" && back.stackActive && under.stackId==L"stack-1" && under.stackOrder==1 && !under.stackActive,
+        "the stack did not come back");
     const auto& player=read.pluginWidgets[0];
     require(player.monitor==L"desk-display" && player.x==5 && player.width==300 && player.height==200 && player.visible &&
         player.style==L"small" && player.settings==config.pluginWidgets[0].settings, "the widget of a plugin did not come back");
@@ -657,6 +666,40 @@ void checkProfiles(const dx::fs::path& directory) {
         readFixture(product / "settings.json.bak") == "product backup" &&
         readFixture(product / "notification-history.dat") == "product history" &&
         readFixture(product / "diagnostics.log") == "product log", "development save altered product files");
+}
+
+// Whoever finds the log full moves it aside, and only one may: a second one would put the few lines of the new
+// log in the place of the old one.
+void checkLogRotation(const dx::fs::path& directory) {
+    // Windows finds the folder of the data below this one. Nothing is written before it is known to have moved.
+    const auto local = directory / "AppData" / "Local";
+    dx::fs::create_directories(local);
+    require(SetEnvironmentVariableW(L"USERPROFILE", directory.c_str()), "could not redirect the data folder");
+    PWSTR found{};
+    const bool known = SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &found));
+    const bool moved = known && dx::fs::path(found) == local;
+    CoTaskMemFree(found);
+    require(moved, "the log would not be in the folder of the test");
+    dx::setDataProfile(dx::DataProfile::development);
+    const auto log = dx::dataPath() / "diagnostics.log", previous = dx::dataPath() / "diagnostics.previous.log";
+    for (int round = 0; round < 40; ++round) {
+        std::error_code error;
+        dx::fs::remove(previous, error);
+        writeFixture(log, std::string(513 * 1024, 'x'));
+        std::atomic<bool> go{};
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 8; ++i) threads.emplace_back([&] {
+            while (!go) std::this_thread::yield();
+            dx::log(L"a line");
+        });
+        go = true;
+        for (auto& thread : threads) thread.join();
+        const auto moved = dx::fs::file_size(previous, error);
+        require(!error && moved == 513 * 1024, "the full log was replaced by the new one");
+        const auto lines = readFixture(log);
+        require(lines.find("xx") == std::string::npos && std::count(lines.begin(), lines.end(), '\n') == 8,
+            "a line was lost while the log was moved");
+    }
 }
 
 std::vector<dx::fs::path> filesContaining(const dx::fs::path& directory, std::wstring_view part) {
@@ -1303,6 +1346,40 @@ void checkHistoryLoadOverlap(const dx::fs::path& directory) {
     require(read.load(file) && merged(read), "the merged history was not saved");
 }
 
+// Settings that could not be read start with keeping turned off, and leave the file of an earlier run alone. A
+// notification that comes before it is turned on again must not take the place of that file.
+void checkHistoryTurnedOnLate(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    auto kept = recentNotice(1), arrived = recentNotice(2);
+    kept.time -= 20;
+    dx::NoticeHistory stored;
+    stored.entries = {kept};
+    require(stored.save(file), "could not create the history of an earlier run");
+
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    dx::HistoryWriter writer(mutex, history, [] {}, file);
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(false);
+        history.entries.push_back(arrived);
+        writer.changed();
+        writer.enable(true);
+    }
+    require(writer.wait(5s), "the history was not saved after it was turned on");
+    const auto both = [&](const dx::NoticeHistory& value) {
+        return value.entries.size() == 2 && value.entries[0].id == arrived.id && value.entries[1].id == kept.id;
+    };
+    {
+        std::lock_guard lock(mutex);
+        require(both(history), "the history of an earlier run was not read once keeping was turned on");
+    }
+    dx::NoticeHistory read;
+    require(read.load(file) && both(read), "the history of an earlier run was overwritten unread");
+}
+
 // Every call passes a path: the defaults point at the real profile.
 void checkHistory(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
@@ -1416,19 +1493,22 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkHistoryWait(directory / "wait");
     checkHistoryLeft(directory / "left");
     checkHistoryLoadOverlap(directory / "overlap");
+    checkHistoryTurnedOnLate(directory / "late");
 }
 
 }
 
 int wmain(int argc, wchar_t** argv) {
     const bool profiles = argc == 3 && std::wstring_view(argv[2]) == L"--profiles";
-    if (argc != 2 && !profiles) {
-        std::fputs("Usage: ConfigScenario <test-output-directory> [--profiles]\n", stderr);
+    const bool rotation = argc == 3 && std::wstring_view(argv[2]) == L"--log";
+    if (argc != 2 && !profiles && !rotation) {
+        std::fputs("Usage: ConfigScenario <test-output-directory> [--profiles|--log]\n", stderr);
         return 2;
     }
     try {
         winrt::init_apartment();
         if (profiles) checkProfiles(argv[1]);
+        else if (rotation) checkLogRotation(argv[1]);
         else {
             // A regression that ignores the test paths must not reach the user's own settings or log.
             dx::setDataProfile(dx::DataProfile::development);
