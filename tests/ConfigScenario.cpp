@@ -1303,6 +1303,40 @@ void checkHistoryLoadOverlap(const dx::fs::path& directory) {
     require(read.load(file) && merged(read), "the merged history was not saved");
 }
 
+// Settings that could not be read start with keeping turned off, and leave the file of an earlier run alone. A
+// notification that comes before it is turned on again must not take the place of that file.
+void checkHistoryTurnedOnLate(const dx::fs::path& directory) {
+    using namespace std::chrono_literals;
+    dx::fs::create_directories(directory);
+    const auto file = directory / "test.dat";
+    auto kept = recentNotice(1), arrived = recentNotice(2);
+    kept.time -= 20;
+    dx::NoticeHistory stored;
+    stored.entries = {kept};
+    require(stored.save(file), "could not create the history of an earlier run");
+
+    std::mutex mutex;
+    dx::NoticeHistory history;
+    dx::HistoryWriter writer(mutex, history, [] {}, file);
+    {
+        std::lock_guard lock(mutex);
+        writer.enable(false);
+        history.entries.push_back(arrived);
+        writer.changed();
+        writer.enable(true);
+    }
+    require(writer.wait(5s), "the history was not saved after it was turned on");
+    const auto both = [&](const dx::NoticeHistory& value) {
+        return value.entries.size() == 2 && value.entries[0].id == arrived.id && value.entries[1].id == kept.id;
+    };
+    {
+        std::lock_guard lock(mutex);
+        require(both(history), "the history of an earlier run was not read once keeping was turned on");
+    }
+    dx::NoticeHistory read;
+    require(read.load(file) && both(read), "the history of an earlier run was overwritten unread");
+}
+
 // Every call passes a path: the defaults point at the real profile.
 void checkHistory(const dx::fs::path& directory) {
     dx::fs::create_directories(directory);
@@ -1416,6 +1450,7 @@ void checkWriteLoss(const dx::fs::path& directory) {
     checkHistoryWait(directory / "wait");
     checkHistoryLeft(directory / "left");
     checkHistoryLoadOverlap(directory / "overlap");
+    checkHistoryTurnedOnLate(directory / "late");
 }
 
 }

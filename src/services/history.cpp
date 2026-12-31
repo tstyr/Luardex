@@ -186,7 +186,8 @@ void HistoryWriter::enable(bool enabled) {
     if(enabled){
         if(!thread_.joinable()){
             if(!startThread())return;
-            load_=history_.entries.empty();
+            // Also when something has come already: reading keeps both, and the file can hold an earlier run's.
+            load_=true;
         }
         // Never reload after disabling. An old file that could not be deleted is replaced instead.
         replace_=replace_||left_;
