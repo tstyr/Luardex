@@ -165,7 +165,7 @@
 
 ### HW-P01 待機中の負荷
 
-- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p01-待機中の負荷) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p01-待機中の負荷) · [alpha.5 性能計測](../archive/alpha5/performance.md#c302ca2c-の待機負荷と-capsuletrace)
 - **判定**: `pass`
 - **条件**: コンパイル処理の実行なし。ホスト背景動作により `pre-run system CPU=46%` だったが、`Measure-LuardexIdle` は Luardex プロセスツリーの CPU% を計測する。各条件 60 秒 × 3 回。
 - **結果**:
@@ -175,7 +175,7 @@
 
 ### HW-P03 動きの滑らかさ
 
-- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [#273](https://github.com/tstyr/Luardex/issues/273) · [PR #195](https://github.com/tstyr/Luardex/pull/195) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p03-動きの滑らかさ) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [#273](https://github.com/tstyr/Luardex/issues/273) · [PR #195](https://github.com/tstyr/Luardex/pull/195) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p03-動きの滑らかさ) · [alpha.5 性能計測](../archive/alpha5/performance.md#c302ca2c-の待機負荷と-capsuletrace)
 - **判定**: `pass`
 - **条件**: 計測中のみ `SPI_SETCLIENTAREAANIMATION=true`（終了後に `false` へ復元）。Primary `59 Hz` と Secondary `120 Hz` で `CapsuleTrace` を採取。
 - **結果**:
@@ -189,7 +189,7 @@
 
 ### HW-P07 高 Hz の DWM 提示と操作応答
 
-- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [手順](candidate-procedures.md#hw-p07-高-hz-の-dwm-提示と操作応答) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [手順](candidate-procedures.md#hw-p07-高-hz-の-dwm-提示と操作応答) · [alpha.5 性能計測](../archive/alpha5/performance.md#c302ca2c-の待機負荷と-capsuletrace)
 - **判定**: `partial`
 - **結果**:
   - `windows-server` の `59 Hz + 120 Hz` 混在構成で計測した。
@@ -198,7 +198,7 @@
 
 ### HW-C01 ランチャーの開閉と最初のアイコン
 
-- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#273](https://github.com/tstyr/Luardex/issues/273) · [#346](https://github.com/tstyr/Luardex/issues/346) · [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #350](https://github.com/tstyr/Luardex/pull/350) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c01-ランチャーの開閉と最初のアイコン) · [ランチャー検証](../launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#273](https://github.com/tstyr/Luardex/issues/273) · [#346](https://github.com/tstyr/Luardex/issues/346) · [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #350](https://github.com/tstyr/Luardex/pull/350) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c01-ランチャーの開閉と最初のアイコン) · [ランチャー検証](launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
 - **判定**: `pass`（`windows-server` i7-6700 上の計測）
 - **結果（各待機時間 3/3）**:
   - `delay=0s`: `226 / 226 / 253 ms`（`window 5 ms`、`controls 12–26 ms`、`focus 57–78 ms`、`backdrop 123–126 ms [timeout]`、`paint 17–24 ms`、`layout_ready 366–407 ms`、`icons_ready 1079–1207 ms`）
@@ -208,7 +208,7 @@
 
 ### HW-L03 全画面初回表示の候補比較
 
-- **関連**: [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](candidate-procedures.md#hw-l03-全画面初回表示の候補比較) · [ランチャー検証](../launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
+- **関連**: [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](candidate-procedures.md#hw-l03-全画面初回表示の候補比較) · [ランチャー検証](launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
 - **判定**: `pass`（`windows-server` i7-6700 上の計測）
 - **比較結果**:
   - PR [#581](https://github.com/tstyr/Luardex/pull/581)・[#585](https://github.com/tstyr/Luardex/pull/585) 前の同一サーバー計測（`8ba930db`、ビルド負荷下）: `543–2268 ms`
@@ -261,7 +261,7 @@
 | HW-B02 | [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) | `pass` | 全画面ランチャー展開中の動的プライマリ解像度変更 `2560x1440` → `1920x1080`（`rc=0`、`0,0 1920x1080 Dpi=96`）→ `2560x1440@59Hz` 復元（`rc=0`、`0,0 2560x1440 Dpi=96`）で正常にリサイズ・追従。 |
 | HW-L01 | [#296](https://github.com/tstyr/Luardex/issues/296) | `pass` | 全画面ランチャー展開中の動的プライマリ解像度変更・復元（`2560x1440` ⇄ `1920x1080`、`rc=0`）で表示領域が正常に追従することを確認。 |
 
-あわせて [#300](https://github.com/tstyr/Luardex/issues/300)（ウィンドウ形式ランチャーの密度・並び順・表示位置 × `dockWorkArea` および設定永続化）の動作を同一バイナリで検証した（詳細は [ランチャー密度・並び順・表示位置と設定永続化](#ランチャー密度並び順表示位置と設定永続化) および [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測) を参照）。
+あわせて [#300](https://github.com/tstyr/Luardex/issues/300)（ウィンドウ形式ランチャーの密度・並び順・表示位置 × `dockWorkArea` および設定永続化）の動作を同一バイナリで検証した（詳細は [ランチャー密度・並び順・表示位置と設定永続化](#ランチャー密度並び順表示位置と設定永続化) および [ランチャー検証](launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測) を参照）。
 
 ### HW-B01 全画面を 100・125・150・175・200% と明暗で見る
 
@@ -284,7 +284,7 @@
 
 ### HW-B02 開いたまま倍率と解像度を変える
 
-- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #297](https://github.com/tstyr/Luardex/pull/297) · [PR #526](https://github.com/tstyr/Luardex/pull/526) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b02-開いたまま倍率と解像度を変える) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **関連**: [#3](https://github.com/tstyr/Luardex/issues/3) · [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #297](https://github.com/tstyr/Luardex/pull/297) · [PR #526](https://github.com/tstyr/Luardex/pull/526) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-b02-開いたまま倍率と解像度を変える) · [ランチャー検証](launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
 - **判定**: `pass`
 - **結果**:
   - 全画面ランチャーを開いた状態でプライマリ画面の解像度を動的に変更・復元した。
@@ -294,14 +294,14 @@
 
 ### HW-L01 開いた検索の選択・スクロール維持
 
-- **関連**: [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #547](https://github.com/tstyr/Luardex/pull/547) · [手順](candidate-procedures.md#hw-l01-開いた検索の選択スクロール維持) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **関連**: [#296](https://github.com/tstyr/Luardex/issues/296) · [PR #547](https://github.com/tstyr/Luardex/pull/547) · [手順](candidate-procedures.md#hw-l01-開いた検索の選択スクロール維持) · [ランチャー検証](launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
 - **判定**: `pass`
 - **結果**:
   - 全画面ランチャー展開中の動的プライマリ解像度変更 `2560x1440` → `1920x1080`（`rc=0`、`0,0 1920x1080 Dpi=96`）および `2560x1440@59Hz` 復元（`rc=0`、`0,0 2560x1440 Dpi=96`）で正常にリサイズ・追従することを確認した。
 
 ### ランチャー密度・並び順・表示位置と設定永続化
 
-- **関連**: [#300](https://github.com/tstyr/Luardex/issues/300) · [ランチャー検証](../launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
+- **関連**: [#300](https://github.com/tstyr/Luardex/issues/300) · [ランチャー検証](launcher-validation.md#解像度変更追従とランチャー配置設定永続化の-windows-server-2025-実測)
 - **結果（表示位置 × `dockWorkArea`）**:
   - `pos/density/order=0`（上）: `dwa=True` `855,66 850x665`、`dwa=False` `855,66 850x665`（トップバーと重ならない位置に配置）。
   - `pos/density/order=1`（中央）: `dwa=True` `855,351 850x665`、`dwa=False` `855,390 850x665`。

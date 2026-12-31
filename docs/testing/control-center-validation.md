@@ -1,6 +1,6 @@
 # コントロールセンター刷新の検証
 
-メディア（#272）、音量ミキサー（#279）、Wi-Fi（#283）、壁紙（#287）、オーディオ出力（#317）、Bluetooth（#318）、最初の画面（#320）の検証をまとめる。各画面の仕様は [トップバーと詳細パネル](topbar-dropdown.md) を参照。
+メディア（#272）、音量ミキサー（#279）、Wi-Fi（#283）、壁紙（#287）、オーディオ出力（#317）、Bluetooth（#318）、最初の画面（#320）の検証をまとめる。各画面の仕様は [トップバーと詳細パネル](../topbar-dropdown.md) を参照。
 
 2026-12-23 時点で main に入っているのは #272、#279、#283、#287。残りの3件は Draft で、目視の承認を待っている。
 
@@ -134,7 +134,7 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-D05 コントロールセンターの最初の画面
 
-- **関連**: [#220](https://github.com/tstyr/Luardex/issues/220) · [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d05-コントロールセンターの最初の画面)
+- **関連**: [#220](https://github.com/tstyr/Luardex/issues/220) · [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d05-コントロールセンターの最初の画面)
 - **判定**: `pass`
 - **結果**:
   - コントロールセンター最初の画面およびミキサーの連続開閉・終了（`control+mixer 10x`）で **10/10** 正常完了（`ok=10/10`）を確認した。
@@ -143,14 +143,14 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-E01 メディアの表示と操作、波形
 
-- **関連**: [#269](https://github.com/tstyr/Luardex/issues/269) · [PR #238](https://github.com/tstyr/Luardex/pull/238) · [PR #272](https://github.com/tstyr/Luardex/pull/272) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e01-メディアの表示と操作波形)
+- **関連**: [#269](https://github.com/tstyr/Luardex/issues/269) · [PR #238](https://github.com/tstyr/Luardex/pull/238) · [PR #272](https://github.com/tstyr/Luardex/pull/272) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e01-メディアの表示と操作波形)
 - **判定**: `pass`
 - **結果**:
   - 合成 10 秒ステレオ 44.1 kHz WAV を再生した状態で `--open media` を起動し、メディアパネルが正常に表示・終了すること（`rc=0`, `wins=1`）を確認した。
 
 ### HW-E02 アプリごとの音量
 
-- **関連**: [#278](https://github.com/tstyr/Luardex/issues/278) · [PR #279](https://github.com/tstyr/Luardex/pull/279) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e02-アプリごとの音量)
+- **関連**: [#278](https://github.com/tstyr/Luardex/issues/278) · [PR #279](https://github.com/tstyr/Luardex/pull/279) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e02-アプリごとの音量)
 - **判定**: `pass`
 - **結果**:
   - ライト／ダークの両テーマにおいて、`control` + `mixer` の開閉・終了安定性を **10/10** で確認した。
@@ -158,7 +158,7 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-E03 オーディオ出力の一覧
 
-- **関連**: [#311](https://github.com/tstyr/Luardex/issues/311) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e03-オーディオ出力の一覧)
+- **関連**: [#311](https://github.com/tstyr/Luardex/issues/311) · [PR #317](https://github.com/tstyr/Luardex/pull/317) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e03-オーディオ出力の一覧)
 - **判定**: `partial`
 - **結果**:
   - 音声出力デバイス 3 件（`audioDevices=3`、ディスプレイオーディオ出力エンドポイントを含む）が認識された環境で、`control` / `mixer` の **10/10** 開閉・終了が正常に完了することを確認した。
@@ -167,7 +167,7 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-E04 Wi-Fi の一覧、接続、切断
 
-- **関連**: [#281](https://github.com/tstyr/Luardex/issues/281) · [PR #283](https://github.com/tstyr/Luardex/pull/283) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e04-wi-fi-の一覧接続切断)
+- **関連**: [#281](https://github.com/tstyr/Luardex/issues/281) · [PR #283](https://github.com/tstyr/Luardex/pull/283) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e04-wi-fi-の一覧接続切断)
 - **判定**: `partial`
 - **結果**:
   - `WlanSvc=Stopped/Manual` かつ物理 Wi-Fi NIC が存在しない環境でも、パネルがクラッシュせず **10/10** 開閉・終了できることを確認した。
@@ -177,7 +177,7 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-E05 Bluetooth の一覧とペアリング
 
-- **関連**: [#295](https://github.com/tstyr/Luardex/issues/295) · [PR #318](https://github.com/tstyr/Luardex/pull/318) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e05-bluetooth-の一覧とペアリング)
+- **関連**: [#295](https://github.com/tstyr/Luardex/issues/295) · [PR #318](https://github.com/tstyr/Luardex/pull/318) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e05-bluetooth-の一覧とペアリング)
 - **判定**: `partial`
 - **結果**:
   - `bthserv=Stopped/Manual` かつ物理 Bluetooth アダプターが存在しない環境でも、パネルがクラッシュせず **10/10** 開閉・終了できることを確認した。
@@ -186,7 +186,7 @@ Wi-Fi は、開閉してすぐ終わる一時的なテストで調べた。オ�
 
 ### HW-E06 明るさと電池
 
-- **関連**: [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-e06-明るさと電池)
+- **関連**: [#314](https://github.com/tstyr/Luardex/issues/314) · [PR #320](https://github.com/tstyr/Luardex/pull/320) · [PR #337](https://github.com/tstyr/Luardex/pull/337) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-e06-明るさと電池)
 - **判定**: `partial`
 - **結果**:
   - 主画面で実 DDC/CI 明るさプローブおよび変更・復元（`min=0, orig=27, max=100, step=26->26, set=True, restore=True, end=27`、副画面は `unsupported`）が正常に動作することを確認した。

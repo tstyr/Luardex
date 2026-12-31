@@ -23,7 +23,7 @@ Luardex のプラグインは、アプリとは別のプロセスで動くプロ
 
 [独立ビルドと検証 CLI](plugin-development.md) · [C++ トップバー雛形](../sdk/templates/cpp-topbar/README.md) · [展開パネル雛形](../sdk/templates/cpp-panel/README.md) · [ウィジェット雛形](../sdk/templates/cpp-widgets/README.md) · [ランチャー検索雛形](../sdk/templates/cpp-search/README.md)
 
-次に足す機能の案は [次期プラグイン API の設計案](plugin-roadmap.md) にまとめています（未実装）。
+API 0 を広げたときの設計案と、実装した範囲との違いは [設計案の記録](archive/plugin-roadmap.md) に、これからの順番は [ロードマップ](backlog.md) にあります。
 
 ## アプリで使う
 

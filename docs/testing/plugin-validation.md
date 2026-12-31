@@ -26,7 +26,7 @@ Expand-Archive .\outputs\Luardex-plugin-sdk-win-x64.zip .\work\plugin-sdk
 
 日本語 MSVC 環境で Ninja の既存キャッシュがヘッダー依存を記録していない例を確認した。共有ヘッダーを含む候補の実機結果は `Build.ps1 -Fresh` で作ったバイナリを用いた。
 
-実画面では [開発プロファイルの手順](../sdk/templates/cpp-topbar/README.md) を使います。明暗、100%・125%・150%・200% DPI、Hz、幅不足、キーボード、押下中の更新、設定画面の選択、OS 追従・高コントラスト・アクセントの切り替えを記録します。
+実画面では [開発プロファイルの手順](../../sdk/templates/cpp-topbar/README.md) を使います。明暗、100%・125%・150%・200% DPI、Hz、幅不足、キーボード、押下中の更新、設定画面の選択、OS 追従・高コントラスト・アクセントの切り替えを記録します。
 
 ## 統合ブランチでの再確認（2026-12-22）
 
@@ -405,7 +405,7 @@ Windows Server 2025（10.0.26100）、RDP、1 画面、2560×1600・150%、ダ�
 - 編集バーを画面の外、または半分だけ外へ置いて `WM_DISPLAYCHANGE` を送ると、作業領域の中へ戻る。直後に別の置き直しを挟んでも戻る。
 - <kbd>←</kbd> と <kbd>↑</kbd> で出た線は、キーを離すと消える。
 
-未確認（実機検証待ち、[HW-W01](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w01-ウィジェットの配置の編集)）: Windows 11、倍率の違う複数画面、画面の抜き差し、実際の解像度と倍率の変更、明るいテーマとコントラスト テーマ、実際のキーボード、50 段の上限。
+未確認（実機検証待ち、[HW-W01](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w01-ウィジェットの配置の編集)）: Windows 11、倍率の違う複数画面、画面の抜き差し、実際の解像度と倍率の変更、明るいテーマとコントラスト テーマ、実際のキーボード、50 段の上限。
 
 ## 画面の部品（#399、2026-12-25）
 
@@ -419,7 +419,7 @@ Windows Server 2025（10.0.26100）、RDP、1 画面、2560×1600・150%、開�
 - 明暗とも、標準の大きさで切れと重なりはなく、抜き取りで測った文字の明暗比は 4.5:1 以上。324×404 に縮めると、ボタンの列が下の端に接した。
 - `diagnostics.log` と `plugins.log` に、打った言葉はなかった。
 
-未確認（実機検証待ち、[HW-W02](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w02-プラグインの画面の部品)）: Windows 11、曲の画像（再生中のアプリがなかった）、日本語入力の変換、実際のキーボード、ロック、画面読み上げ、コントラスト テーマ、倍率の違う 2 画面。
+未確認（実機検証待ち、[HW-W02](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w02-プラグインの画面の部品)）: Windows 11、曲の画像（再生中のアプリがなかった）、日本語入力の変換、実際のキーボード、ロック、画面読み上げ、コントラスト テーマ、倍率の違う 2 画面。
 
 ## 落ちたプラグインの自動再開（#402、2026-12-25）
 
@@ -433,7 +433,7 @@ Windows Server 2025（10.0.26100）、RDP、1 画面、2560×1600・150%、開�
 - 明暗の文言に切れはない。`--safe-mode` では、プラグインのプロセスとウィジェットが 0。
 - Luardex 自身が UI 制限のある Job の中で動く場合と、`\\localhost` の共有のプラグインは、別の確認用プログラムで起動を確かめた。
 
-未確認（実機検証待ち、[HW-W04](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w04-落ちたプラグインの自動再開と起動時の保護)）: Windows 11、100% と 200%、サインアウト中、実際のファイル サーバー、自分の窓や子のプログラムを持つプラグイン。
+未確認（実機検証待ち、[HW-W04](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w04-落ちたプラグインの自動再開と起動時の保護)）: Windows 11、100% と 200%、サインアウト中、実際のファイル サーバー、自分の窓や子のプログラムを持つプラグイン。
 
 ## 倍率・書体・作業領域の変更（#424、2026-12-25）
 
@@ -454,7 +454,7 @@ Windows Server 2025（10.0.26100）、RDP、1 画面、2560×1600・150%、開�
 - 放置 20 秒の CPU は 0 ms。検索中に終了してもプロセスは残らない。`diagnostics.log` と `plugins.log` に、検索語とファイル名はない。
 - 「フォルダーで表示」のウィンドウが前面に出たのは 7 回中 4 回。
 
-未確認（実機検証待ち、[HW-W05](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w05-ファイル検索のウィジェット)）: 本物の Everything、動いている Windows Search、Windows 11、150% 以外、明るいテーマのパネル、50 件以上の結果。
+未確認（実機検証待ち、[HW-W05](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w05-ファイル検索のウィジェット)）: 本物の Everything、動いている Windows Search、Windows 11、150% 以外、明るいテーマのパネル、50 件以上の結果。
 
 ## 隠れたウィジェットの停止（#403、2026-12-25）
 
@@ -467,7 +467,7 @@ Windows Server 2025（10.0.26100）、RDP、1 画面、2560×1600・150%、開�
 - 30 秒の比較 4 組（`14ae60c`、本体・プラグイン 2 個・conhost の合計）では、覆った状態が 4 組とも前の版（`3dcd96a`）より減った。見える状態は、2 組だけ後の版が大きかった（5,920 と 5,161 M サイクル、前は 1,634 と 2,590）。原因は分かっていない。
 - `999375d` で測り直すと、見える状態の本体は前 942〜1,906 M、後 1,339〜1,966 M で、差は見えなかった。4 組のうち 3 組は、ほかのビルドが動いていた。
 
-未確認（実機検証待ち、[HW-W06](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w06-隠れたウィジェットの停止と節約)）: Windows 11、節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、150% 以外、ロックとスリープ。
+未確認（実機検証待ち、[HW-W06](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w06-隠れたウィジェットの停止と節約)）: Windows 11、節約機能の実際の通知、Win+D、仮想デスクトップ、複数画面、150% 以外、ロックとスリープ。
 
 ## 音楽のサンプル（#405、2026-12-26）
 
@@ -480,7 +480,7 @@ Windows Server 2025（RDP、1 画面、2560×1600、150%）の開発プロファ
 - 再生元の終了から「再生中のメディアはありません」までは、パネルが約 0.14 秒、ウィジェットが 0.76〜1.27 秒。
 - 曲が替わると画像が先に替わる。前の曲名と新しい画像が並んだ長さは、12 回で 0〜965 ms、7 回は 0.6 秒以上（分解能は約 40 ms）。
 
-未確認（実機検証待ち、[HW-W07](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w07-音楽のウィジェット)）: 実際の音楽アプリとブラウザー、Windows 11、150% 以外、複数画面、実際のマウスでの操作。
+未確認（実機検証待ち、[HW-W07](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w07-音楽のウィジェット)）: 実際の音楽アプリとブラウザー、Windows 11、150% 以外、複数画面、実際のマウスでの操作。
 
 ## 標準ウィジェットのサンプル（#407、#408、2026-12-26）
 
@@ -499,7 +499,7 @@ Windows Server 2025（RDP、1 画面、2560×1600、150%）の開発プロファ
 - `6220fb4` では、保存に失敗した内容を持ったまま終わると異常終了し、内容が失われた。`d30860b` では、終了とオフの両方で終了コード 0 になり、内容が残った。
 - GitHub の値は、公開の API の値と一致した。ない名前では「見つかりません」と出た。
 
-未確認（実機検証待ち、[HW-W08](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w08-メモやることgithub)、[HW-W09](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w09-時計cpu-とメモリgpu天気カレンダー)）: Windows 11、150% 以外、0 時またぎ、スリープ、変換中の見た目、GitHub の通信エラー、GPU のない PC。
+未確認（実機検証待ち、[HW-W08](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w08-メモやることgithub)、[HW-W09](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w09-時計cpu-とメモリgpu天気カレンダー)）: Windows 11、150% 以外、0 時またぎ、スリープ、変換中の見た目、GitHub の通信エラー、GPU のない PC。
 
 ## 許可と見本、パネルの文字、曲名の遅れ、大きさ（#404、#439、#437、#445、2026-12-27）
 
@@ -583,7 +583,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G01 プラグインの導入、承認、更新
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #230](https://github.com/tstyr/Luardex/pull/230) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g01-プラグインの導入承認更新)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #230](https://github.com/tstyr/Luardex/pull/230) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-g01-プラグインの導入承認更新)
 - **判定**: `partial`
 - **結果**:
   - 4 雛形（`topbar`・`panel`・`widgets`・`search`）と公式サンプル（`clock`・`weather`）を事前承認なしで配置したところ、安全に起動がブロックされた（`active=0`、`visible PluginWidgets=0`、ログ: `再承認が必要です。オフにしてからオンにしてください。`）。
@@ -594,7 +594,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G02 プラグインのパネル
 
-- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #233](https://github.com/tstyr/Luardex/pull/233) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g02-プラグインのパネル)
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #233](https://github.com/tstyr/Luardex/pull/233) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-g02-プラグインのパネル)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で未承認の `panel` 雛形を含む 4 雛形＋公式サンプルが起動ブロックされること（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` で `0` プロセス、`--exit` 後残留 `0` を確認した。
@@ -604,7 +604,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G03 ウィジェットとデスクトップ
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #244](https://github.com/tstyr/Luardex/pull/244) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g03-ウィジェットとデスクトップ)
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #244](https://github.com/tstyr/Luardex/pull/244) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-g03-ウィジェットとデスクトップ)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機（2 画面）で未承認の `widgets` 雛形と公式サンプル（`clock`・`weather`）が起動ブロックされ `active=0`、`visible PluginWidgets=0` となることを確認した。
@@ -614,7 +614,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G04 プラグインの異常と終了
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #276](https://github.com/tstyr/Luardex/pull/276) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g04-プラグインの異常と終了)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #276](https://github.com/tstyr/Luardex/pull/276) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-g04-プラグインの異常と終了)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で `--safe-mode`（4 雛形有効設定）時に起動プラグイン `0`、`--exit` 後に残留プラグイン `0` を確認した。
@@ -624,7 +624,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G05 表示中の環境の変化
 
-- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#251](https://github.com/tstyr/Luardex/issues/251) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-g05-表示中の環境の変化)
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#251](https://github.com/tstyr/Luardex/issues/251) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-g05-表示中の環境の変化)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機（2 画面: `2560x1440` 59 Hz + `1920x1080` 120 Hz）で未承認ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0`、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）を確認した。
@@ -633,7 +633,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G07 実機 IME と外部検索・権限撤回
 
-- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g07-実機-ime-と外部検索権限撤回)
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](candidate-procedures.md#hw-g07-実機-ime-と外部検索権限撤回)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で未承認の `search` 雛形を含む 4 雛形が起動ブロックされること（`active=0`、ログ: `再承認が必要です。オフにしてからオンにしてください。`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
@@ -642,7 +642,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G08 C++ SDK 検索文脈の互換性
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #540](https://github.com/tstyr/Luardex/pull/540) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g08-c-sdk-検索文脈の互換性)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #540](https://github.com/tstyr/Luardex/pull/540) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](candidate-procedures.md#hw-g08-c-sdk-検索文脈の互換性)
 - **判定**: `pass`
 - **結果**:
   - `601e59f8`（`c302ca2c` 反映済み）で Release CTest **134/134**（並列 133/134 + `plugin-package` 単独 PASS 5.50s）、Debug CTest **134/134**、ASan CTest **133/133** が全件合格した。`plugin-host`・`plugin-on-demand` および [PR #595](https://github.com/tstyr/Luardex/pull/595) の `v0.1.0-alpha.8` <-> pre-#466 <-> 現行ホスト双方向互換テストを含む。
@@ -651,7 +651,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-G10 0・8・32 個の導入、権限と子プロセス寿命
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-g10-0832-個の導入権限と子プロセス寿命)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](candidate-procedures.md#hw-g10-0832-個の導入権限と子プロセス寿命)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で未承認の 4 雛形＋公式サンプル（`clock`・`weather`）が起動ブロックされ（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` で `0` プロセス、`--exit` 後に残留 `0` を確認した。
@@ -661,7 +661,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-T02 プラグインの隙間配置の再現
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #537](https://github.com/tstyr/Luardex/pull/537) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-t02-プラグインの隙間配置の再現)
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [PR #537](https://github.com/tstyr/Luardex/pull/537) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](candidate-procedures.md#hw-t02-プラグインの隙間配置の再現)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機（2 画面）で未承認ウィジェット配置時の起動ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
@@ -670,7 +670,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-T03 低いウィジェットでの再承認操作
 
-- **関連**: [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #550](https://github.com/tstyr/Luardex/pull/550) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/candidate-procedures.md#hw-t03-低いウィジェットでの再承認操作)
+- **関連**: [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #550](https://github.com/tstyr/Luardex/pull/550) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](candidate-procedures.md#hw-t03-低いウィジェットでの再承認操作)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で事前承認なし配置時に起動ブロックされ、`再承認が必要です。オフにしてからオンにしてください。` のログと `active=0`、`visible PluginWidgets=0` を確認した。
@@ -680,7 +680,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-T08 プラグインが宣言した大きさと見た目
 
-- **関連**: [PR #557](https://github.com/tstyr/Luardex/pull/557) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#445](https://github.com/tstyr/Luardex/issues/445) · [手順](testing/candidate-procedures.md#hw-t08-プラグインが宣言した大きさと見た目)
+- **関連**: [PR #557](https://github.com/tstyr/Luardex/pull/557) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [#445](https://github.com/tstyr/Luardex/issues/445) · [手順](candidate-procedures.md#hw-t08-プラグインが宣言した大きさと見た目)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で `#445` `v0.1.0-alpha.8` と現行公式サンプルの共存実行がクラッシュせず生存し（`alpha8Alive=True`、`alpha8Procs=0`）、未承認ブロック・`--safe-mode` `procs=0`・`--exit` 後 `afterExit=0` を確認した。
@@ -689,7 +689,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-W01 ウィジェットの配置の編集
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#398](https://github.com/tstyr/Luardex/issues/398) · [PR #410](https://github.com/tstyr/Luardex/pull/410) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w01-ウィジェットの配置の編集)
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#398](https://github.com/tstyr/Luardex/issues/398) · [PR #410](https://github.com/tstyr/Luardex/pull/410) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w01-ウィジェットの配置の編集)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機（2 画面）で未承認ブロック（`active=0`、`visible PluginWidgets=0`）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0`、20 秒アイドル（`cpu=0.029%`、`pws=18.4 MiB`、`procs=1`）を確認した。
@@ -698,7 +698,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-W02 プラグインの画面の部品
 
-- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#399](https://github.com/tstyr/Luardex/issues/399) · [#439](https://github.com/tstyr/Luardex/issues/439) · [PR #412](https://github.com/tstyr/Luardex/pull/412) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w02-プラグインの画面の部品)
+- **関連**: [#241](https://github.com/tstyr/Luardex/issues/241) · [#251](https://github.com/tstyr/Luardex/issues/251) · [#399](https://github.com/tstyr/Luardex/issues/399) · [#439](https://github.com/tstyr/Luardex/issues/439) · [PR #412](https://github.com/tstyr/Luardex/pull/412) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w02-プラグインの画面の部品)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で未承認ブロック（`active=0`、`visible PluginWidgets=0`、再承認ログ）、`--safe-mode` `procs=0`、`--exit` 後 `afterExit=0` を確認した。
@@ -707,7 +707,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-W04 落ちたプラグインの自動再開と起動時の保護
 
-- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [#402](https://github.com/tstyr/Luardex/issues/402) · [PR #423](https://github.com/tstyr/Luardex/pull/423) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w04-落ちたプラグインの自動再開と起動時の保護)
+- **関連**: [#271](https://github.com/tstyr/Luardex/issues/271) · [#402](https://github.com/tstyr/Luardex/issues/402) · [PR #423](https://github.com/tstyr/Luardex/pull/423) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w04-落ちたプラグインの自動再開と起動時の保護)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で `--safe-mode`（4 雛形有効設定）時に `procs=0`、未承認配置時に `active=0`・`visible PluginWidgets=0`、`topbar` 1 バイト改ざん拒否で `tamper logs=4`、`--exit` 後 `afterExit=0` を確認した。
@@ -716,7 +716,7 @@ Windows Server 2025（1920×1080、100%、100 Hz と 120 Hz の 2 画面）、Re
 
 ### HW-W09 時計、CPU とメモリ、GPU、天気、カレンダー
 
-- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407) · [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #433](https://github.com/tstyr/Luardex/pull/433) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-w09-時計cpu-とメモリgpu天気カレンダー)
+- **関連**: [#407](https://github.com/tstyr/Luardex/issues/407) · [#445](https://github.com/tstyr/Luardex/issues/445) · [PR #433](https://github.com/tstyr/Luardex/pull/433) · [PR #595](https://github.com/tstyr/Luardex/pull/595) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-w09-時計cpu-とメモリgpu天気カレンダー)
 - **判定**: `partial`
 - **結果**:
   - `c302ca2c` 実機で未承認の公式サンプル（`clock`・`weather`）を含む配置が安全にブロックされ（`active=0`、`visible PluginWidgets=0`）、`#445` `v0.1.0-alpha.8` 共存実行でクラッシュなく生存した（`alpha8Alive=True`、`alpha8Procs=0`）。

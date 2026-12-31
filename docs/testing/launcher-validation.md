@@ -139,7 +139,7 @@ Dock のボタンで開き直す操作は、途中で1回、閉じてから約 0
 
 ## 実画面
 
-[変更後のライトテーマ・リスト表示](design/launcher-review-list.jpg)。開発版で実アプリを検索したときのウィンドウのみ。変更前もアプリ一覧の起動は確認したが、フォーカスが移って閉じたため、同条件の画像を確保できていない。
+[変更後のライトテーマ・リスト表示](../design/launcher-review-list.jpg)。開発版で実アプリを検索したときのウィンドウのみ。変更前もアプリ一覧の起動は確認したが、フォーカスが移って閉じたため、同条件の画像を確保できていない。
 
 ## 動きとスクロールバー
 
@@ -228,10 +228,10 @@ Dock のボタンで開き直す操作は、途中で1回、閉じてから約 0
 
 公開用の画像はウィンドウ内の必要な範囲を撮影したもの。最近の日時は試験で作った記録の値。
 
-- [変更前の検索欄](design/launcher-hybrid/before-header.webp)と[変更後の区分と検索欄](design/launcher-hybrid/dark-sections.webp)
-- [ライトの検索](design/launcher-hybrid/light-search.webp)と[ダークの検索](design/launcher-hybrid/dark-search.webp)
-- [フォルダーのグリッド](design/launcher-hybrid/folder-grid.webp)と[リスト](design/launcher-hybrid/folder-list.webp)
-- [検索リストでキーボード選択する録画](design/launcher-hybrid/palette-navigation.mp4)
+- [変更前の検索欄](../design/launcher-hybrid/before-header.webp)と[変更後の区分と検索欄](../design/launcher-hybrid/dark-sections.webp)
+- [ライトの検索](../design/launcher-hybrid/light-search.webp)と[ダークの検索](../design/launcher-hybrid/dark-search.webp)
+- [フォルダーのグリッド](../design/launcher-hybrid/folder-grid.webp)と[リスト](../design/launcher-hybrid/folder-list.webp)
+- [検索リストでキーボード選択する録画](../design/launcher-hybrid/palette-navigation.mp4)
 
 ### 同じ PC での前後比較
 
@@ -614,7 +614,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 - i7-6700 では `window`（`5–6 ms`）と `controls`（`12–32 ms`）が小さく、残りの時間は `backdrop` / `focus` / `paint` が支配的だった。
 - 同一サーバー上の PR `#581`/`#585` 前の計測（`8ba930db`、ビルド負荷下）は `543–2268 ms` だった。
-- [#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェア構成が異なるため、サーバー実測値と区別して扱う。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#hw-l03-全画面初回表示の候補比較) を参照。
+- [#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェア構成が異なるため、サーバー実測値と区別して扱う。詳細は [Windows Server 2025 実機コンソール検証記録](windows-server-2025-validation.md#hw-l03-全画面初回表示の候補比較) を参照。
 
 ## 解像度変更追従とランチャー配置・設定永続化の Windows Server 2025 実測
 
@@ -625,7 +625,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 - 全画面ランチャーを開いた状態でプライマリ解像度を動的に変更・復元した。
 - `2560x1440` → `1920x1080`: `rc=0`、ランチャーは `0,0 1920x1080 Dpi=96` へ破綻なくリサイズ。
 - `1920x1080` → `2560x1440@59Hz`（復元）: `rc=0`、ランチャーは `0,0 2560x1440 Dpi=96` へ破綻なく復帰。
-- 物理 OS 倍率の自動切替は Windows Server 上で未実施。詳細は [HW-B02](testing/windows-server-2025-validation.md#hw-b02-開いたまま倍率と解像度を変える)・[HW-L01](testing/windows-server-2025-validation.md#hw-l01-開いた検索の選択スクロール維持) を参照。
+- 物理 OS 倍率の自動切替は Windows Server 上で未実施。詳細は [HW-B02](windows-server-2025-validation.md#hw-b02-開いたまま倍率と解像度を変える)・[HW-L01](windows-server-2025-validation.md#hw-l01-開いた検索の選択スクロール維持) を参照。
 
 ### 密度・並び順・表示位置と設定永続化（#300）
 
@@ -635,7 +635,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 | `1`（中央） | `855,351 850x665` | `855,390 850x665` | 作業領域予約の有無に応じて上下位置が追従 |
 | `2`（下） | `855,636 850x665` | `855,640 850x665` | 予約オフ時も下端の Dock を回避 |
 
-- 設定永続化往復確認: `settings-launcher` を開いて終了した後も、`settings.json` の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#ランチャー密度並び順表示位置と設定永続化) を参照。
+- 設定永続化往復確認: `settings-launcher` を開いて終了した後も、`settings.json` の `launcherDensity=2`、`launcherOrder=3`、`launcherPosition=2` が保持されることを確認した。詳細は [Windows Server 2025 実機コンソール検証記録](windows-server-2025-validation.md#ランチャー密度並び順表示位置と設定永続化) を参照。
 
 ## Batch 3D（#142・#257・#265・#273・#285・#340・#346）の Windows Server 2025 検証
 
@@ -662,7 +662,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-C02 ページ、フォルダー、タッチパッド
 
-- **関連**: [#273](https://github.com/tstyr/Luardex/issues/273) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #245](https://github.com/tstyr/Luardex/pull/245) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c02-ページフォルダータッチパッド)
+- **関連**: [#273](https://github.com/tstyr/Luardex/issues/273) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #245](https://github.com/tstyr/Luardex/pull/245) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c02-ページフォルダータッチパッド)
 - **判定**: `partial`
 - **結果**:
   - `launcherMotion=true`、`launcherSmooth=true` を有効にした状態で、ランチャーが破綻なく描画されることを確認した。
@@ -670,7 +670,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-C03 お気に入り、並べ替え、絞り込み、見出し
 
-- **関連**: [#191](https://github.com/tstyr/Luardex/issues/191) · [#265](https://github.com/tstyr/Luardex/issues/265) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #266](https://github.com/tstyr/Luardex/pull/266) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c03-お気に入り並べ替え絞り込み見出し)
+- **関連**: [#191](https://github.com/tstyr/Luardex/issues/191) · [#265](https://github.com/tstyr/Luardex/issues/265) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #266](https://github.com/tstyr/Luardex/pull/266) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c03-お気に入り並べ替え絞り込み見出し)
 - **判定**: `pass`
 - **結果**:
   - 区分表示設定（`launcherPinned=true`、`launcherFrequent=true`、`launcherRecent=true`、`launcherAll=true`）でランチャーの各区分が正常に描画されること（`panel=1`）を確認した。
@@ -678,7 +678,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-C04 検索と日本語入力
 
-- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#285](https://github.com/tstyr/Luardex/issues/285) · [PR #268](https://github.com/tstyr/Luardex/pull/268) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c04-検索と日本語入力)
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#285](https://github.com/tstyr/Luardex/issues/285) · [PR #268](https://github.com/tstyr/Luardex/pull/268) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c04-検索と日本語入力)
 - **判定**: `partial`
 - **結果**:
   - Windows Server 2025 環境では `WSearch` サービスが `Stopped/Disabled` 状態であるが、検索 UI はクラッシュせず正常に起動・表示されること（`rc=0`、`wins=1`）を確認した。
@@ -687,7 +687,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-C05 ウィンドウ形式のランチャー
 
-- **関連**: [#257](https://github.com/tstyr/Luardex/issues/257) · [#300](https://github.com/tstyr/Luardex/issues/300) · [PR #258](https://github.com/tstyr/Luardex/pull/258) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-c05-ウィンドウ形式のランチャー)
+- **関連**: [#257](https://github.com/tstyr/Luardex/issues/257) · [#300](https://github.com/tstyr/Luardex/issues/300) · [PR #258](https://github.com/tstyr/Luardex/pull/258) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c05-ウィンドウ形式のランチャー)
 - **判定**: `pass`
 - **結果**:
   - ウィンドウ形式ランチャー（`launcherStyle=1`）で 20 回の連続高速開閉トグルを実施し、**20/20** すべて正常に完了した。
@@ -695,7 +695,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-D01 Windows のテーマ、コントラスト、透明効果、動き
 
-- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #235](https://github.com/tstyr/Luardex/pull/235) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d01-windows-のテーマコントラスト透明効果動き)
+- **関連**: [#251](https://github.com/tstyr/Luardex/issues/251) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #235](https://github.com/tstyr/Luardex/pull/235) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d01-windows-のテーマコントラスト透明効果動き)
 - **判定**: `pass`
 - **結果**:
   - `reduceMotion=true` を設定した状態で破綻なく描画されることを確認した。
@@ -703,14 +703,14 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-D02 設定の全ページ
 
-- **関連**: [#341](https://github.com/tstyr/Luardex/issues/341) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #147](https://github.com/tstyr/Luardex/pull/147) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d02-設定の全ページ)
+- **関連**: [#341](https://github.com/tstyr/Luardex/issues/341) · [#346](https://github.com/tstyr/Luardex/issues/346) · [PR #147](https://github.com/tstyr/Luardex/pull/147) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d02-設定の全ページ)
 - **判定**: `pass`
 - **結果**:
   - `--open settings-*` を用いて `settings-general` から `settings-launcher` までの全 **16/16** 設定ページがすべて破綻なく開くことを確認した。
 
 ### HW-D07 読み上げとキーボード
 
-- **関連**: [#340](https://github.com/tstyr/Luardex/issues/340) · [#341](https://github.com/tstyr/Luardex/issues/341) · [PR #321](https://github.com/tstyr/Luardex/pull/321) · [手順](testing/CODEX_REAL_HARDWARE_VALIDATION.md#hw-d07-読み上げとキーボード)
+- **関連**: [#340](https://github.com/tstyr/Luardex/issues/340) · [#341](https://github.com/tstyr/Luardex/issues/341) · [PR #321](https://github.com/tstyr/Luardex/pull/321) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d07-読み上げとキーボード)
 - **判定**: `partial`
 - **結果**:
   - アクセシビリティおよび UI Automation（UIA）の自動テストは合格している。
@@ -718,7 +718,7 @@ x64 Release の本体を `--dev-profile` で起動し、「動きを減らす」
 
 ### HW-L02 全画面タイル配置の失敗時の復帰
 
-- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #541](https://github.com/tstyr/Luardex/pull/541) · [手順](testing/candidate-procedures.md#hw-l02-全画面タイル配置の失敗時の復帰)
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#340](https://github.com/tstyr/Luardex/issues/340) · [PR #541](https://github.com/tstyr/Luardex/pull/541) · [手順](candidate-procedures.md#hw-l02-全画面タイル配置の失敗時の復帰)
 - **判定**: `pass`
 - **結果**:
   - `c302ca2c` 上で全画面 Launchpad（`launcherStyle=0`）が `0,0 2560x1440 Dpi=96` で破綻なく描画されることを実機確認した。
