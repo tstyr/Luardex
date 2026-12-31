@@ -47,6 +47,7 @@ long long sinceMs(std::chrono::steady_clock::time_point start) {
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 }
 // A poll that meets a running read is dropped; an event asks for one more read after it.
+void bindNotices(const std::shared_ptr<S>& state, NoticeSession::Generation generation);
 fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
     unsigned long long generation{};
     unsigned long long readOrder{};
@@ -102,10 +103,12 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
         }
     } catch (const hresult_error& e) { log(L"Notification sync error " + errorHex(e.code())); }
     const auto fetchMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - readStart).count();
-    bool retry = false;
+    bool retry = false, subscribe = false;
     {
         std::lock_guard guard(state->lock);
         if (!state->owner || !state->inbox.finishRead(generation, retry)) co_return;
+        // The permission check at the start may have failed for a moment, and only its success subscribes.
+        subscribe = success && subscribeAfterRead(state->inbox.synced, state->values.identity, state->notification.value != 0);
         {
             const int status = success ? static_cast<int>(access) :
                 failedReadStatus(answered ? std::optional(static_cast<int>(access)) : std::nullopt);
@@ -176,6 +179,7 @@ fire_and_forget syncNotices(std::shared_ptr<S> state, bool poll = false) {
             }
         }
     }
+    if (subscribe) bindNotices(state, generation);
     if (retry) syncNotices(state);
 }
 
