@@ -1,6 +1,6 @@
 #pragma once
-// What the three AI usage samples (ai-usage-claude, ai-usage-codex, ai-usage-antigravity) share: the numbers of a
-// usage log or of a quota file, the sums of the last 5 hours and 7 days, and the words that are shown for them.
+// Shared logic for the unified AI usage sample (ai-usage: Claude, Codex, Antigravity): the numbers of a usage log
+// or of a quota file, the sums of the last 5 hours and 7 days, and the words that are shown for them.
 //
 // Only numbers, times and the ids of messages are taken from a file. The reader below passes over every other text
 // without keeping or copying it, so what was asked and answered never leaves the line it stands in. Files are opened
@@ -111,6 +111,7 @@ enum class Key : std::uint8_t {
     inputTokens, outputTokens, cacheReadInputTokens, cacheCreationInputTokens, cachedInputTokens,
     lastTokenUsage, rateLimits, primary, secondary, usedPercentSnake, resetsAt, resetsInSeconds, windowMinutes,
     usedPercent, secondaryUsedPercent, usedTokens, limitTokens, resetAt, secondaryResetAt, sessions, models, name,
+    claude, codex, antigravity,
 };
 
 namespace detail {
@@ -118,7 +119,7 @@ struct KeyName {
     std::string_view text;
     Key key;
 };
-inline constexpr std::array<KeyName, 27> keyNames{{
+inline constexpr std::array<KeyName, 30> keyNames{{
     {"timestamp", Key::timestamp}, {"message", Key::message}, {"usage", Key::usage}, {"id", Key::id},
     {"requestId", Key::requestId}, {"input_tokens", Key::inputTokens}, {"output_tokens", Key::outputTokens},
     {"cache_read_input_tokens", Key::cacheReadInputTokens},
@@ -129,7 +130,7 @@ inline constexpr std::array<KeyName, 27> keyNames{{
     {"usedPercent", Key::usedPercent}, {"secondaryUsedPercent", Key::secondaryUsedPercent},
     {"usedTokens", Key::usedTokens}, {"limitTokens", Key::limitTokens}, {"resetAt", Key::resetAt},
     {"secondaryResetAt", Key::secondaryResetAt}, {"sessions", Key::sessions}, {"models", Key::models},
-    {"name", Key::name},
+    {"name", Key::name}, {"claude", Key::claude}, {"codex", Key::codex}, {"antigravity", Key::antigravity},
 }};
 inline Key keyOf(std::string_view name) {
     for (const auto& known : keyNames)
@@ -583,37 +584,108 @@ inline std::wstring shownName(std::string_view utf8, std::size_t limit = modelNa
     return name;
 }
 
+namespace detail {
+inline void takeQuotaField(Quota& quota, bool& any, const Path& path, int baseDepth, const Scalar& scalar) {
+    const Key leaf = path.leaf();
+    const auto percent = scalar.isNumber ? percentValue(scalar.number) : std::nullopt;
+    const auto count = scalar.isNumber ? tokenCount(scalar.number) : std::nullopt;
+    if (path.depth == baseDepth + 1) {
+        if (leaf == Key::usedPercent && percent) {
+            quota.primary.usedPercent = percent;
+            any = true;
+        } else if (leaf == Key::secondaryUsedPercent && percent) {
+            quota.secondary.usedPercent = percent;
+            any = true;
+        } else if (leaf == Key::usedTokens && count) {
+            quota.usedTokens = count;
+            any = true;
+        } else if (leaf == Key::limitTokens && count) {
+            quota.limitTokens = count;
+            any = true;
+        } else if (leaf == Key::sessions && count) {
+            quota.sessions = count;
+            any = true;
+        } else if (leaf == Key::resetAt) {
+            quota.primary.resetAt = timeValue(scalar);
+        } else if (leaf == Key::secondaryResetAt) {
+            quota.secondary.resetAt = timeValue(scalar);
+        }
+        return;
+    }
+    if (path.depth != baseDepth + 3 || !path.endsWith({Key::models, Key::item, leaf})) return;
+    const std::size_t place = path.place(1);
+    if (place >= quotaModels) return;
+    if (quota.models.size() <= place) quota.models.resize(place + 1);
+    auto& model = quota.models[place];
+    if (leaf == Key::name && !scalar.isNumber) {
+        model.name = shownName(scalar.text);
+    } else if (leaf == Key::usedPercent && percent) {
+        model.gauge.usedPercent = percent;
+        any = true;
+    } else if (leaf == Key::resetAt) {
+        model.gauge.resetAt = timeValue(scalar);
+    }
+}
+inline void pruneQuotaModels(Quota& quota) {
+    std::erase_if(quota.models, [](const ModelGauge& model) { return !model.gauge.usedPercent; });
+}
+}
+
 // Nothing for what is not JSON and for a file without any of the keys.
 inline std::optional<Quota> parseQuota(std::string_view json) {
     if (json.substr(0, 3) == "\xEF\xBB\xBF") json.remove_prefix(3);
     Quota quota;
     bool any = false;
     const auto visit = [&](const Path& path, const Scalar& scalar) {
-        const Key leaf = path.leaf();
-        const auto percent = scalar.isNumber ? percentValue(scalar.number) : std::nullopt;
-        const auto count = scalar.isNumber ? tokenCount(scalar.number) : std::nullopt;
-        if (path.depth == 1) {
-            if (leaf == Key::usedPercent && percent) quota.primary.usedPercent = percent, any = true;
-            else if (leaf == Key::secondaryUsedPercent && percent) quota.secondary.usedPercent = percent, any = true;
-            else if (leaf == Key::usedTokens && count) quota.usedTokens = count, any = true;
-            else if (leaf == Key::limitTokens && count) quota.limitTokens = count, any = true;
-            else if (leaf == Key::sessions && count) quota.sessions = count, any = true;
-            else if (leaf == Key::resetAt) quota.primary.resetAt = timeValue(scalar);
-            else if (leaf == Key::secondaryResetAt) quota.secondary.resetAt = timeValue(scalar);
-            return;
-        }
-        if (path.depth != 3 || !path.endsWith({Key::models, Key::item, leaf})) return;
-        const std::size_t place = path.place(1);
-        if (place >= quotaModels) return;
-        if (quota.models.size() <= place) quota.models.resize(place + 1);
-        auto& model = quota.models[place];
-        if (leaf == Key::name && !scalar.isNumber) model.name = shownName(scalar.text);
-        else if (leaf == Key::usedPercent && percent) model.gauge.usedPercent = percent, any = true;
-        else if (leaf == Key::resetAt) model.gauge.resetAt = timeValue(scalar);
+        detail::takeQuotaField(quota, any, path, 0, scalar);
     };
     if (!walk(json, visit) || !any) return std::nullopt;
-    std::erase_if(quota.models, [](const ModelGauge& model) { return !model.gauge.usedPercent; });
+    detail::pruneQuotaModels(quota);
     return quota;
+}
+
+// Per-service overrides in one quota.json: {"claude":{...},"codex":{...},"antigravity":{...}}.
+// Flat legacy keys apply to Antigravity only so Claude/Codex automatic log reading is not clobbered.
+struct QuotaBundle {
+    std::optional<Quota> claude;
+    std::optional<Quota> codex;
+    std::optional<Quota> antigravity;
+    bool operator==(const QuotaBundle&) const = default;
+};
+
+inline std::optional<QuotaBundle> parseQuotaBundle(std::string_view json) {
+    if (json.substr(0, 3) == "\xEF\xBB\xBF") json.remove_prefix(3);
+    Quota claude, codex, antigravity, flat;
+    bool hasClaude = false, hasCodex = false, hasAntigravity = false, hasFlat = false;
+    const auto visit = [&](const Path& path, const Scalar& scalar) {
+        if (path.depth >= 2 && path.keys[0] == Key::claude)
+            detail::takeQuotaField(claude, hasClaude, path, 1, scalar);
+        else if (path.depth >= 2 && path.keys[0] == Key::codex)
+            detail::takeQuotaField(codex, hasCodex, path, 1, scalar);
+        else if (path.depth >= 2 && path.keys[0] == Key::antigravity)
+            detail::takeQuotaField(antigravity, hasAntigravity, path, 1, scalar);
+        else
+            detail::takeQuotaField(flat, hasFlat, path, 0, scalar);
+    };
+    if (!walk(json, visit)) return std::nullopt;
+    QuotaBundle bundle;
+    if (hasClaude) {
+        detail::pruneQuotaModels(claude);
+        bundle.claude = std::move(claude);
+    }
+    if (hasCodex) {
+        detail::pruneQuotaModels(codex);
+        bundle.codex = std::move(codex);
+    }
+    if (hasAntigravity) {
+        detail::pruneQuotaModels(antigravity);
+        bundle.antigravity = std::move(antigravity);
+    } else if (hasFlat) {
+        detail::pruneQuotaModels(flat);
+        bundle.antigravity = std::move(flat);
+    }
+    if (!bundle.claude && !bundle.codex && !bundle.antigravity) return std::nullopt;
+    return bundle;
 }
 
 // ---- Words ----
@@ -663,15 +735,17 @@ inline std::wstring countdownText(Seconds remaining) {
 
 // 999, 1.2K, 12K, 3.4M, 5.6B: cut, not rounded up, so that a count never reads as the next unit.
 inline std::wstring compactCount(std::uint64_t count) {
-    static constexpr std::array<std::pair<std::uint64_t, wchar_t>, 3> units{{{1000000000ull, L'B'}, {1000000ull, L'M'}, {1000ull, L'K'}}};
-    for (const auto& [size, letter] : units) {
-        if (count < size) continue;
-        const std::uint64_t whole = count / size, tenth = count % size * 10 / size;
-        std::wstring text = std::to_wstring(whole);
-        if (whole < 10 && tenth) text += L"." + std::to_wstring(tenth);
-        return text + letter;
-    }
-    return std::to_wstring(count);
+    std::uint64_t size = 0;
+    wchar_t letter = L'\0';
+    if (count >= 1000000000ull) { size = 1000000000ull; letter = L'B'; }
+    else if (count >= 1000000ull) { size = 1000000ull; letter = L'M'; }
+    else if (count >= 1000ull) { size = 1000ull; letter = L'K'; }
+    else return std::to_wstring(count);
+    const std::uint64_t whole = count / size;
+    const std::uint64_t tenth = count % size * 10 / size;
+    std::wstring text = std::to_wstring(whole);
+    if (whole < 10 && tenth) text += L"." + std::to_wstring(tenth);
+    return text + letter;
 }
 inline std::wstring tokensText(const Tokens& tokens) {
     std::wstring text = L"入力 " + compactCount(tokens.input) + L"・出力 " + compactCount(tokens.output);
@@ -934,6 +1008,51 @@ inline Shown antigravityShown(const std::optional<Quota>& quota, const std::opti
     return shown;
 }
 
+// Unified multi-service display state and helpers.
+enum class Service : std::size_t { claude = 0, codex = 1, antigravity = 2 };
+enum class TopbarMode { combined, separate, activeOnly };
+struct AllShown {
+    Shown claude, codex, antigravity;
+    const Shown& of(Service service) const {
+        return service == Service::claude ? claude : service == Service::codex ? codex : antigravity;
+    }
+    bool operator==(const AllShown&) const = default;
+};
+
+inline std::optional<double> summaryPercent(const AllShown& all) {
+    std::optional<double> highest;
+    for (const auto& candidate : {all.claude.percent, all.codex.percent, all.antigravity.percent}) {
+        if (!candidate || !std::isfinite(*candidate)) continue;
+        if (!highest || *candidate > *highest) highest = *candidate;
+    }
+    return highest;
+}
+
+inline std::wstring overviewLine(const Shown& shown) {
+    if (shown.panel.meters.empty()) return {};
+    const auto& first = shown.panel.meters[0];
+    std::vector<std::wstring> parts;
+    if (!first.detail.empty()) {
+        parts.push_back(first.detail);
+    } else if (std::find(shown.panel.notes.begin(), shown.panel.notes.end(), std::wstring(noLogNote)) !=
+        shown.panel.notes.end()) {
+        parts.emplace_back(noLogNote);
+    }
+    if (shown.panel.meters.size() >= 2 && shown.panel.meters[1].percent) {
+        parts.push_back(shown.panel.meters[1].title + L" " + percentText(shown.panel.meters[1].percent));
+    }
+    std::wstring line;
+    for (const auto& part : parts) {
+        if (!line.empty()) line += L"・";
+        line += part;
+    }
+    if (line.size() > 128) {
+        line.resize(128);
+        if (!line.empty() && line.back() >= 0xD800 && line.back() <= 0xDBFF) line.pop_back();
+    }
+    return line;
+}
+
 // ---- Files ----
 
 namespace fs = std::filesystem;
@@ -1172,7 +1291,8 @@ struct QuotaFile {
     Seconds age{}; // Since it was written.
 };
 inline constexpr std::uintmax_t quotaBytes = 64 * 1024;
-inline std::optional<QuotaFile> loadQuota(const fs::path& file) {
+namespace detail {
+inline std::optional<std::pair<std::string, Seconds>> readQuotaText(const fs::path& file) {
     if (file.empty() || !file.is_absolute() || !quotaName(file)) return std::nullopt;
     std::error_code error;
     if (!fs::is_regular_file(fs::status(file, error)) || error) return std::nullopt;
@@ -1186,14 +1306,37 @@ inline std::optional<QuotaFile> loadQuota(const fs::path& file) {
     input.read(text.data(), static_cast<std::streamsize>(text.size()));
     text.resize(static_cast<std::size_t>(input.gcount()));
     if (text.size() > quotaBytes) return std::nullopt; // It grew meanwhile.
-    auto quota = parseQuota(text);
+    return std::pair<std::string, Seconds>{std::move(text), std::max<Seconds>(0, ageOf(written))};
+}
+}
+inline std::optional<QuotaFile> loadQuota(const fs::path& file) {
+    const auto raw = detail::readQuotaText(file);
+    if (!raw) return std::nullopt;
+    auto quota = parseQuota(raw->first);
     if (!quota) return std::nullopt;
-    return QuotaFile{std::move(*quota), std::max<Seconds>(0, ageOf(written))};
+    return QuotaFile{std::move(*quota), raw->second};
 }
 // The file the settings name, or quota.json in the folder the application gives the plugin.
 inline std::optional<QuotaFile> findQuota(const fs::path& named, const fs::path& dataFolder) {
     if (!named.empty()) return loadQuota(named);
     if (dataFolder.empty()) return std::nullopt;
     return loadQuota(dataFolder / "quota.json");
+}
+
+struct QuotaBundleFile {
+    QuotaBundle quotas;
+    Seconds age{}; // Since it was written.
+};
+inline std::optional<QuotaBundleFile> loadQuotaBundle(const fs::path& file) {
+    const auto raw = detail::readQuotaText(file);
+    if (!raw) return std::nullopt;
+    auto quotas = parseQuotaBundle(raw->first);
+    if (!quotas) return std::nullopt;
+    return QuotaBundleFile{std::move(*quotas), raw->second};
+}
+inline std::optional<QuotaBundleFile> findQuotaBundle(const fs::path& named, const fs::path& dataFolder) {
+    if (!named.empty()) return loadQuotaBundle(named);
+    if (dataFolder.empty()) return std::nullopt;
+    return loadQuotaBundle(dataFolder / "quota.json");
 }
 }

@@ -1,6 +1,6 @@
 // The AI usage samples: what they take from a log or a quota file, the sums of the last 5 hours and 7 days, the
 // words they show, and which files they open. Every line and every file here is made up for the test.
-#include "../../samples/plugins/ai-usage-common/ai_usage.h"
+#include "../../samples/plugins/ai-usage/ai_usage.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -237,6 +237,37 @@ void checkQuota() {
     require(shownName("plain") == L"plain" && shownName("a\x01\x7F" "b\xE2\x80\x8B" "c") == L"abc" && shownName("\xFF\xFE").empty() &&
         shownName("\xE3\x83") .empty() && shownName("\xF0\x9F\x98\x80x") == L"x" && shownName(std::string(100, 'x')).size() == modelNameUnits,
         "the name of a model is cleaned and cut");
+
+    const auto bundle = parseQuotaBundle(
+        "\xEF\xBB\xBF{\n"
+        "  \"claude\": {\"usedPercent\": 42, \"secondaryUsedPercent\": 76},\n"
+        "  \"codex\": {\"usedPercent\": 91, \"secondaryUsedPercent\": 12},\n"
+        "  \"antigravity\": {\"usedPercent\": 76, \"sessions\": 3, \"models\": [{\"name\": \"A\", \"usedPercent\": 30}]}\n"
+        "}");
+    require(bundle && bundle->claude && bundle->claude->primary.usedPercent == 42.0 &&
+        bundle->claude->secondary.usedPercent == 76.0 && bundle->codex && bundle->codex->primary.usedPercent == 91.0 &&
+        bundle->codex->secondary.usedPercent == 12.0 && bundle->antigravity &&
+        bundle->antigravity->primary.usedPercent == 76.0 && bundle->antigravity->sessions == 3u &&
+        bundle->antigravity->models.size() == 1 && bundle->antigravity->models[0].name == L"A",
+        "a multi-service quota bundle");
+
+    const auto onlyClaude = parseQuotaBundle("{\"claude\":{\"usedPercent\":15},\"codex\":{\"resetAt\":\"2026-01-01T05:00:00Z\"}}");
+    require(onlyClaude && onlyClaude->claude && onlyClaude->claude->primary.usedPercent == 15.0 &&
+        !onlyClaude->codex && !onlyClaude->antigravity, "partial bundle leaves other services unset");
+
+    const auto flatFallback = parseQuotaBundle("{\"usedPercent\":55,\"models\":[{\"usedPercent\":12}]}");
+    require(flatFallback && !flatFallback->claude && !flatFallback->codex && flatFallback->antigravity &&
+        flatFallback->antigravity->primary.usedPercent == 55.0 && flatFallback->antigravity->models.size() == 1,
+        "flat legacy quota.json falls back to antigravity only");
+
+    const auto mixed = parseQuotaBundle("{\"claude\":{\"usedPercent\":10},\"usedPercent\":60}");
+    require(mixed && mixed->claude && mixed->claude->primary.usedPercent == 10.0 && !mixed->codex &&
+        mixed->antigravity && mixed->antigravity->primary.usedPercent == 60.0,
+        "mixed keyed and flat quota.json");
+
+    for (const char* json : {"", "{}", "[]", "{\"claude\":{}}", "{\"antigravity\":{\"models\":[{\"name\":\"x\"}]}}",
+             "{\"claude\":[1,2]}", "{\"codex\":{\"usedPercent\":42"})
+        require(!parseQuotaBundle(json), json);
 }
 
 void checkShown() {
@@ -319,6 +350,24 @@ void checkShown() {
         for (const auto& fact : shown.panel.facts) require(!fact.empty() && fact.size() <= 128, "a fact fits");
         for (const auto& note : shown.panel.notes) require(!note.empty() && note.size() <= 128, "a note fits");
     }
+
+    // Unified summary percent and overview line.
+    AllShown none{empty, codexShown({}, std::nullopt, std::nullopt, {}, now), standby};
+    require(!summaryPercent(none), "summaryPercent with no known values");
+    AllShown singleZero;
+    singleZero.claude.percent = 0.0;
+    require(summaryPercent(singleZero) == 0.0, "summaryPercent preserves zero");
+    AllShown mixedAll;
+    mixedAll.claude.percent = 42.0;
+    mixedAll.codex.percent = std::nan("");
+    mixedAll.antigravity.percent = 76.0;
+    require(summaryPercent(mixedAll) == 76.0, "summaryPercent returns max finite percent");
+    require(overviewLine(empty) == noLogNote, "overviewLine shows noLogNote when no log exists");
+    require(overviewLine(filed) == L"リセットまで 2時間14分・直近 7 日 0%", "overviewLine combines reset detail and secondary percent");
+    require(overviewLine(standby) == L"quota.json がありません", "overviewLine shows missing quota.json for antigravity");
+    Shown longDetail;
+    longDetail.panel.meters.push_back({L"m", 10.0, std::wstring(200, L'あ')});
+    require(overviewLine(longDetail).size() <= 128, "overviewLine fits in textUnits");
 }
 
 void write(const fs::path& file, std::string_view text, bool append = false) {
@@ -445,6 +494,21 @@ void checkFiles() {
     write(scratch.folder / "large.json", "{\"usedPercent\": 42, \"pad\": \"" + std::string(quotaBytes, 'x') + "\"}");
     write(scratch.folder / "broken.json", "{\"usedPercent\": 42");
     require(!loadQuota(scratch.folder / "large.json") && !loadQuota(scratch.folder / "broken.json"), "too large, or not JSON");
+
+    // Bundle quota file loading.
+    const auto bundleFile = scratch.folder / "bundle.json";
+    write(bundleFile, "{\"claude\":{\"usedPercent\":42},\"codex\":{\"usedPercent\":91}}");
+    const auto loadedBundle = loadQuotaBundle(bundleFile);
+    require(loadedBundle && loadedBundle->quotas.claude && loadedBundle->quotas.claude->primary.usedPercent == 42.0 &&
+        loadedBundle->quotas.codex && loadedBundle->quotas.codex->primary.usedPercent == 91.0 &&
+        !loadedBundle->quotas.antigravity && loadedBundle->age >= 0 && loadedBundle->age < hour, "a bundle quota file is read");
+    const auto defaultBundle = findQuotaBundle({}, scratch.folder);
+    require(defaultBundle && defaultBundle->quotas.antigravity &&
+        defaultBundle->quotas.antigravity->primary.usedPercent == 42.0 && !findQuotaBundle({}, {}),
+        "findQuotaBundle falls back to quota.json in dataFolder");
+    require(!loadQuotaBundle(scratch.folder / "credentials.json") && !loadQuotaBundle(scratch.folder / "quota.txt") &&
+        !loadQuotaBundle("bundle.json") && !loadQuotaBundle(scratch.folder / "large.json"),
+        "bundle loader enforces the same file restrictions");
 
     // Activity: files are counted by when they were written, and none is opened.
     const auto activity = countActivity(scratch.folder / "home", cancel);

@@ -63,8 +63,7 @@ try {
     $names = Select-String -LiteralPath (Join-Path $samples 'CMakeLists.txt') -Pattern '^luardex_sample\(([a-z0-9-]+) ' |
         ForEach-Object { $_.Matches[0].Groups[1].Value }
     if (!$names) { throw 'No official samples are listed.' }
-    # ai-usage-common has the headers the three AI usage samples share, and no plugin of its own.
-    foreach ($part in @('CMakeLists.txt', 'README.md', 'ai-usage-common') + @($names)) {
+    foreach ($part in @('CMakeLists.txt', 'README.md') + @($names)) {
         Copy-SdkPart "samples/plugins/$part" "sdk/samples/$part"
     }
     foreach ($document in 'plugins.md', 'plugin-protocol.md', 'plugin-development.md') {

@@ -1,8 +1,0 @@
-{
-  "steps": [
-    {"do": "wait", "redraw": true, "within": 5000},
-    {"do": "topbar", "contains": "button open \"42%\" glyph U+E99A opens usage"},
-    {"do": "panel", "id": "usage", "contains": ["badge \"42%\"", "badge \"76%\" warning", "quota.json の値を表示しています", "ローカルの数値集計のみ表示"], "lacks": "使用の記録が見つかりません"},
-    {"do": "close-panel", "id": "usage"}
-  ]
-}
