@@ -240,7 +240,7 @@ void App::panelWidgets(bool refresh) {
     if(!bluetoothPage())bluetooth.close();
     KillTimer(bar,controlTipTimer);
     // What the tooltip named may be gone. One of an icon on the bar stays: the pointer is still on it.
-    if(!trayHoverTarget)hideTip(trayTip);
+    if(!trayUi.hoverTarget)hideTip(trayTip);
     const int inset=dropdownInset()?26:0;
     const auto add=[&](const wchar_t* title,int id,int x,int y,int w,int h=34) {
         auto handle=button(dropdown,title,detail+id,x,y-inset,w,h);panelChildren.push_back(handle);return handle;
@@ -272,7 +272,7 @@ void App::panelWidgets(bool refresh) {
         SendMessageW(position,TBM_SETLINESIZE,0,mediaSliderMax/100);
         SendMessageW(position,TBM_SETPAGESIZE,0,mediaSliderMax/10);
         add(L"再生元のアプリを選択",mediaSourceButton,350,111,38,38);
-        mediaSecond=-1;
+        mediaUi.second=-1;
         updateMediaControls();
         updateMediaProgress();
         break;

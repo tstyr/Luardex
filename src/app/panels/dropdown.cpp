@@ -21,7 +21,7 @@ RECT App::placeDropdown(int w,int h) const {
     if(!GetWindowRect(bar,&barBounds))return {};
     if(panel==Panel::plugin)anchor=pluginPanelAnchor();
     else if(panelModule){
-        const auto& item=panelModule==trayModule?trayButtons.back():barItems[panelModule-1];
+        const auto& item=panelModule==trayModule?trayUi.buttons.back():barItems[panelModule-1];
         if(IsWindowVisible(item.button))GetWindowRect(item.button,&anchor);
         else if(item.size){
             const auto start=barBounds.left+item.pos+(width(barBounds)-motion.targetWidth())/2;
@@ -70,11 +70,11 @@ void App::layoutDropdown() {
         break;
     }
     case Panel::wallpaper:size=wallpaperPanelSize();break;
-    case Panel::weather:size={508,forecast.current.empty()?106:weatherPanelHeight};break;
+    case Panel::weather:size={508,weatherUi.forecast.current.empty()?106:weatherPanelHeight};break;
     case Panel::fresh:size={328,94};break;
     case Panel::plugin:size=pluginPanelSize();break;
     case Panel::tray:
-        size={330,100+34*std::clamp(traySnapshot?static_cast<int>(traySnapshot->items.size()):0,1,trayRows)};
+        size={330,100+34*std::clamp(trayUi.snapshot?static_cast<int>(trayUi.snapshot->items.size()):0,1,trayRows)};
         break;
     default:return;
     }
@@ -95,7 +95,7 @@ void App::layoutDropdown() {
         dropdownVisual.restingControls.clear();
     }
     if(panel==Panel::weather){
-        weatherHourSlide.reset();
+        weatherUi.hourSlide.reset();
         const int footerTop=h-p(weatherFooterOffset);
         // Their texts end at the edges of the panel, their plates a little outside.
         const auto foot=[&](int id,bool end){
@@ -296,12 +296,12 @@ void App::changePanel(bool changingTab) {
         requestRadios();
     }
     if(panel==Panel::weather){
-        weatherHourOffset=weatherWheelRemainder=0;
+        weatherUi.hourOffset=weatherUi.wheelRemainder=0;
         SetWindowTextW(dropdown,L"Luardex 天気");
-        if(weather){weather->update(cfg.city);forecast=weather->values();}
+        if(weather){weather->update(cfg.city);weatherUi.forecast=weather->values();}
     }else if(dropdownAccessibility)describeWeather();
     if(panel==Panel::tray){
-        trayPage=0;
+        trayUi.page=0;
         SetWindowTextW(dropdown,L"Luardex 常駐アプリ");
     }
     if(panel==Panel::plugin)SetWindowTextW(dropdown,(L"Luardex "+pluginPanel.name).c_str());
@@ -353,7 +353,7 @@ void App::setPanel(Panel next,int module,ControlPage detailPage) {
     }
     if(next!=Panel::plugin)closePluginPanel(); // Also while it fades out: the plugin stops drawing now.
     if(next==requestedPanel&&!full)return;
-    if(next==Panel::tray)trayApps.refreshHidden();
+    if(next==Panel::tray)trayUi.apps.refreshHidden();
     requestedPanel=next;
     requestedControlPage=detailPage;
     updateWaveActivity();

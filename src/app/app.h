@@ -27,9 +27,7 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
-#include "services/mic_monitor.h"
 #include "services/notice_timing.h"
-#include "services/privacy_shield.h"
 #include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
@@ -38,8 +36,10 @@
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
-#include "app/bar/activity_pill.h"
-#include "app/bar/taskbar_peek.h"
+#include "app/bar/live_state.h"
+#include "app/bar/tray_state.h"
+#include "app/panels/media_state.h"
+#include "app/tool/update_state.h"
 #include "app/dock/dock_space.h"
 #include "app/dock/dock_images.h"
 #include "services/config_effects.h"
@@ -52,20 +52,15 @@
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include "graphics/design.h"
-#include "graphics/ambient_color.h"
 #include "services/theme_pack.h"
 #include "graphics/capsule_trace.h"
-#include "services/tray_apps.h"
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
 #include "graphics/motion_stage.h"
-#include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
-#include "update/state.h"
-#include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
 #include "services/launcher_usage.h"
@@ -90,8 +85,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include "app/panels/weather_art.h"
-#include "app/panels/weather_chart.h"
+#include "app/panels/weather_state.h"
 #include "app/panels/plugin_view_pane.h"
 
 // Defined by <oleacc.h>. weather_ui.cpp includes it after <initguid.h>.
@@ -291,17 +285,9 @@ private:
     void startToolFade();
     void animateToolFade();
     void endToolFade();
-    COLORREF wallpaperTint{CLR_INVALID},albumTint{CLR_INVALID};
-    // The accent while album art lends it its colour (panels/media.cpp). albumAccent: of the art that is loaded, none
-    // for a picture without colour. ambientAccent: what the dark and the light theme use in place of their accent,
-    // readable on their surfaces; CLR_INVALID while the accent is that of the settings. ambientFollows: the change
-    // under way, or the last one, goes to the colour of the art. ambientFloor: the contrast kept on the way.
-    std::optional<ui::Rgb> albumAccent;
-    ui::AmbientColorTransition ambient;
-    std::array<COLORREF,2> ambientAccent{CLR_INVALID,CLR_INVALID};
-    bool ambientShown{},ambientFollows{};
-    double ambientFloor{4.5};
-    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&albumAccent&&snapshot.media.playing; }
+    COLORREF wallpaperTint{CLR_INVALID};
+    // The accent while album art lends it its colour (panels/media.cpp, MediaUi).
+    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&mediaUi.albumAccent&&snapshot.media.playing; }
     double ambientClock() const;
     bool aimAmbientAccent(bool animate);
     void showAmbientAccent();
@@ -834,16 +820,7 @@ private:
     void updatePluginItems();
     int measurePluginButtons(int total,int maximum);
     void pressPlugin(int slot);
-    Forecast forecast;
-    HFONT weatherTemperatureFont{};
-    int weatherHourOffset{},weatherWheelRemainder{};
-    struct WeatherHourSlide {
-        double from{},position{};
-        std::chrono::steady_clock::time_point started;
-    };
-    std::optional<WeatherHourSlide> weatherHourSlide;
-    std::unique_ptr<WeatherArt> weatherArt;
-    std::unique_ptr<WeatherChart> weatherChart;
+    WeatherUi weatherUi;
     ComPtr<IAccPropServices> dropdownAccessibility;
     CatalogWorker<Index> indexWorker;
     Index& index{indexWorker.data()};
@@ -895,24 +872,7 @@ private:
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
     // What goes on now (bar/live_capsule.cpp).
-    std::array<BarItem,livePills> liveButtons;
-    ActivityPill activity;
-    MicMonitor mic; // Open while the app runs, except in safe mode.
-    std::shared_ptr<const MicSnapshot> micNow{std::make_shared<MicSnapshot>()};
-    PrivacyShield privacy;
-    // A look at every process can take long enough to be seen, so the regular ones happen on another thread.
-    struct CaptureLook {
-        std::mutex lock;
-        HWND owner{}; // None once the app ends.
-        bool busy{};
-        unsigned number{}; // captureNumber when it began.
-        std::optional<std::vector<std::wstring>> running;
-    };
-    std::shared_ptr<CaptureLook> captureLook{std::make_shared<CaptureLook>()};
-    ULONGLONG captureLookAt{};
-    unsigned captureNumber{}; // Of the looks made at once. What began before the last of them is out of date.
-    std::vector<std::wstring> captureRunning; // What the last look found.
-    bool captureUnknown{};                    // It found out nothing; logged once.
+    LiveUi liveUi;
     void createLiveButtons();
     int measureLiveButtons(int room);
     int placeLiveButtons(int total);
@@ -929,14 +889,7 @@ private:
     void showPrivacyShield(const PrivacyShield& next);
     std::wstring noticeBody(const Notice& notice,bool hide) const;
     void pressLive(int slot);
-    std::array<BarItem,trayIconSlots+1> trayButtons;
-    std::array<int,trayIconSlots> traySlots{-1,-1,-1};
-    TrayApps trayApps;
-    std::shared_ptr<const TraySnapshot> traySnapshot;
-    HWND trayHoverTarget{};
-    bool trayStarted{};
-    int trayPage{},trayPageRows{};
-    TaskbarPeek trayPeek; // The hidden taskbar shown for the notification area, hidden again afterwards.
+    TrayUi trayUi; // The apps of the notification area (bar/tray_ui.cpp).
     void updateTrayPeek();
     HWND moduleButton(int module) const;
     void syncTrayApps();
@@ -1039,16 +992,7 @@ private:
     };
     std::vector<DockIconWatch> dockIconWatches;
     RefreshDelay refreshDelay;
-    ComPtr<IStream> artStream;
-    std::unique_ptr<Gdiplus::Bitmap> art;
-    AudioSpectrum spectrum;
-    SpectrumLevels spectrumLevels{};
-    bool spectrumActive{};
-    long long mediaSecond{-1};
-    int measuredMediaWidth{};
-    std::wstring measuredMediaTitle;
-    // The shell is asked once per app; the panel repaints far more often than the players change.
-    std::unordered_map<std::wstring,std::wstring> mediaAppNames;
+    MediaUi mediaUi;
     const std::wstring& mediaAppName(const std::wstring& appId);
     void loadArtwork();
     void updateSpectrumActivity();
@@ -1062,10 +1006,6 @@ private:
     void drawMediaDetails(HDC dc,RECT area,bool focused);
     std::vector<ui::Plate> mediaPlates() const;
     // The wave behind the media panel (app/panels/media_wave.cpp).
-    ui::Wave wave;
-    bool waveListening{},waveMoving{};
-    unsigned waveFrames{};
-    long long waveFrame{};
     bool waveShown() const { return panel==Panel::media&&!highContrast(); }
     void updateWaveActivity();
     void animateWave(long long now);
@@ -1389,12 +1329,7 @@ private:
     bool history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
-    HANDLE updater{};
-    bool updateCheckQuiet{},updateNoticeShown{};
-    update::Status updateStatus;
-    update::State updatePageState{};
-    bool updatePageRunning{};
-    std::wstring updateProblem; // What the status file cannot say: the updater did not start or end.
+    UpdateUi updateUi;
     void reportHealth();
     bool updatesInstalled() const; // Whether this copy was installed and can update itself.
     std::wstring installedPreviousVersion() const; // The version a rollback would return to, if any.
@@ -1431,7 +1366,7 @@ private:
         Palette color=light?ui::day:ui::night;
         color.accent=restingAccent(light);
         // The colour of the album art, while something plays. A high-contrast scheme has its own accent below.
-        if(!highContrast&&ambientAccent[light?1:0]!=CLR_INVALID)color.accent=ambientAccent[light?1:0];
+        if(!highContrast&&mediaUi.ambientAccent[light?1:0]!=CLR_INVALID)color.accent=mediaUi.ambientAccent[light?1:0];
         if(highContrast){
             color.base=GetSysColor(COLOR_WINDOW);color.card=GetSysColor(COLOR_BTNFACE);color.text=GetSysColor(COLOR_WINDOWTEXT);
             color.quiet=color.text;color.accent=GetSysColor(COLOR_HOTLIGHT);color.sidebar=color.card;color.raised=color.card;

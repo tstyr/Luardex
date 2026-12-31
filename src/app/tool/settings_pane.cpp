@@ -481,10 +481,10 @@ struct App::SettingsPageBuilder {
     void updates() {
         using update::State;
         const auto report=app.currentUpdateStatus();
-        const bool installed=app.updatesInstalled(),running=app.updater||updaterRunning();
-        app.updatePageState=report.state;
-        app.updatePageRunning=running;
-        if(running&&!app.updater&&!SetTimer(app.bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
+        const bool installed=app.updatesInstalled(),running=app.updateUi.updater||updaterRunning();
+        app.updateUi.pageState=report.state;
+        app.updateUi.pageRunning=running;
+        if(running&&!app.updateUi.updater&&!SetTimer(app.bar,updateTimer,300,nullptr))log(L"Updater progress unavailable");
         group(L"更新");
         if(!installed){
             command(L"配布ページ",L"開く",updatePageSetting);
@@ -1043,7 +1043,7 @@ void App::buildSettings() {
 
 void App::updateWeatherSettings() {
     // Only replace the text controls. The city edit keeps its focus, caret and IME state.
-    const bool unknown=forecast.current.empty()&&!forecast.busy&&forecast.notFound;
+    const bool unknown=weatherUi.forecast.current.empty()&&!weatherUi.forecast.busy&&weatherUi.forecast.notFound;
     const auto set=[&](int id,const std::wstring& text){
         const auto label=GetDlgItem(settingsBody.window,id);
         const auto shown=uiText(text);
@@ -1052,11 +1052,11 @@ void App::updateWeatherSettings() {
             InvalidateRect(label,nullptr,FALSE);
         }
     };
-    set(weatherStatusId,forecast.current.empty()?
-        std::wstring(forecast.busy?L"取得中":unknown?L"見つかりません":L"未取得"):
-        forecast.place+L"  "+forecast.current);
-    set(weatherObservationLabelId,forecast.stale&&!forecast.updated.empty()?L"前回の取得":L"観測時刻");
-    set(weatherObservationId,forecast.updated.empty()?L"—":forecast.updated);
+    set(weatherStatusId,weatherUi.forecast.current.empty()?
+        std::wstring(weatherUi.forecast.busy?L"取得中":unknown?L"見つかりません":L"未取得"):
+        weatherUi.forecast.place+L"  "+weatherUi.forecast.current);
+    set(weatherObservationLabelId,weatherUi.forecast.stale&&!weatherUi.forecast.updated.empty()?L"前回の取得":L"観測時刻");
+    set(weatherObservationId,weatherUi.forecast.updated.empty()?L"—":weatherUi.forecast.updated);
     set(weatherHintId,unknown?weatherNotFoundHint(cfg.city):
         L"市区町村を入力すると、Open-Meteo で検索します。町は「横浜 青森県」のように都道府県を添えて選べます。");
     layoutSettings();

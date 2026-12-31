@@ -305,7 +305,7 @@ std::array<App::DeskFontSlot,App::DeskFonts::count> App::deskFontTable() const {
         {&App::font,typeStyle(1).size},{&App::bold,typeStyle(2).size},{&App::smallFont,typeStyle(0).size},
         {&App::heading,typeStyle(3).size},{&App::hero,typeStyle(4).size},{&App::plainHeading,typeStyle(3).size},
         {&App::headline,ui::type::headline.size},{&App::batteryFont,10},
-        {&App::weatherTemperatureFont,typeStyle(5).size},{&App::mono,typeStyle(6).size},
+        {&App::weatherUi.temperatureFont,typeStyle(5).size},{&App::mono,typeStyle(6).size},
         {&App::pluginIconFont,17},{&App::editFont,typeStyle(1).size}});
     static_assert(std::tuple_size_v<decltype(table)> ==DeskFonts::count,"Every slot needs a font and a size");
     return table;
@@ -507,7 +507,7 @@ void App::syncDeskWidgets() {
 }
 
 bool App::widgetShieldOn() const {
-    return widgetShieldActive(privacy,layoutProfile(activeLayout).privacyShield);
+    return widgetShieldActive(liveUi.privacy,layoutProfile(activeLayout).privacyShield);
 }
 
 bool App::deskWidgetShielded(const DeskWidget& widget) const {

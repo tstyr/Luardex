@@ -84,12 +84,12 @@ LRESULT CALLBACK App::buttonSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR k
         app.updateControlHover();
     }
     if(GetPropW(hwnd,ui::surfaceHoverControl)){
-        if(msg==WM_MOUSEMOVE&&app.trayHoverTarget!=hwnd){
+        if(msg==WM_MOUSEMOVE&&app.trayUi.hoverTarget!=hwnd){
             TRACKMOUSEEVENT tracking{sizeof(tracking),TME_LEAVE,hwnd,0};
             TrackMouseEvent(&tracking);
             app.hoverTray(hwnd);
         }
-        if(msg==WM_MOUSELEAVE&&app.trayHoverTarget==hwnd)app.hoverTray(nullptr);
+        if(msg==WM_MOUSELEAVE&&app.trayUi.hoverTarget==hwnd)app.hoverTray(nullptr);
     }
     if(msg==WM_MOUSEMOVE&&app.tracksButtonHover(hwnd)&&!GetPropW(hwnd,buttonHover)){
         SetPropW(hwnd,buttonHover,reinterpret_cast<HANDLE>(1));
