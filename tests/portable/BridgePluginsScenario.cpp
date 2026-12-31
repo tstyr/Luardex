@@ -6,6 +6,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 
 namespace {
 void require(bool ok, const char* message) {
@@ -196,6 +198,162 @@ void obsStatus() {
     require(obs::clockText(0) == u"00:00:00" && obs::clockText(3599999) == u"00:59:59" &&
         obs::clockText(360000000) == u"100:00:00" && obs::clockText(~0ull) == u"1000:00:00", "HH:MM:SS");
 }
+
+// The script for OBS that writes the status file: samples/plugins/obs-status/luardex-obs-status.lua.
+std::string obsScriptText() {
+    std::ifstream file(LUARDEX_SOURCE_DIR "/samples/plugins/obs-status/luardex-obs-status.lua", std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+}
+
+// The script without its comments and with empty texts, so that only the words of Lua are left. Nothing for a
+// script that has a long bracket or a text without an end, which this does not read.
+std::optional<std::string> luaCode(std::string_view script) {
+    std::string code;
+    for (std::size_t i = 0; i < script.size();) {
+        const char c = script[i];
+        if (script.substr(i, 2) == "[[" || script.substr(i, 2) == "[=") return std::nullopt;
+        if (script.substr(i, 2) == "--") {
+            i = std::min(script.find('\n', i), script.size());
+        } else if (c == '"' || c == '\'') {
+            for (++i; i < script.size() && script[i] != c; ++i) {
+                if (script[i] == '\n') return std::nullopt;
+                if (script[i] == '\\') ++i;
+            }
+            if (i >= script.size()) return std::nullopt;
+            ++i;
+            code += "''";
+        } else {
+            code += c;
+            ++i;
+        }
+    }
+    return code;
+}
+
+struct LuaShape {
+    int opened = 0, ended = 0;     // function, if and do; end.
+    int repeated = 0, untilled = 0;
+    bool brackets = true;          // Each kind closes what it opened, in order.
+};
+LuaShape luaShape(std::string_view code) {
+    LuaShape shape;
+    std::string open;
+    const auto closes = [&](char with) {
+        if (open.empty() || open.back() != with) shape.brackets = false;
+        else open.pop_back();
+    };
+    const auto letter = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    };
+    for (std::size_t i = 0; i < code.size();) {
+        if (letter(code[i])) {
+            std::size_t end = i;
+            while (end < code.size() && letter(code[end])) ++end;
+            const auto word = code.substr(i, end - i);
+            if (word == "function" || word == "if" || word == "do") ++shape.opened;
+            else if (word == "end") ++shape.ended;
+            else if (word == "repeat") ++shape.repeated;
+            else if (word == "until") ++shape.untilled;
+            i = end;
+            continue;
+        }
+        if (code[i] == '(' || code[i] == '{' || code[i] == '[') open += code[i];
+        else if (code[i] == ')') closes('(');
+        else if (code[i] == '}') closes('{');
+        else if (code[i] == ']') closes('[');
+        ++i;
+    }
+    if (!open.empty()) shape.brackets = false;
+    return shape;
+}
+
+// What string.format of Lua makes of the line, for the two kinds of place it has.
+std::optional<std::string> filled(std::string_view format, bool stream, std::uint64_t streamed, bool record,
+    bool paused, std::uint64_t recorded) {
+    const char* words[]{stream ? "true" : "false", record ? "true" : "false", paused ? "true" : "false"};
+    const std::uint64_t numbers[]{streamed, recorded};
+    std::size_t word = 0, number = 0;
+    std::string text;
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] != '%') {
+            text += format[i];
+            continue;
+        }
+        const char kind = ++i < format.size() ? format[i] : '\0';
+        if (kind == 's' && word < std::size(words)) text += words[word++];
+        else if (kind == 'd' && number < std::size(numbers)) text += std::to_string(numbers[number++]);
+        else return std::nullopt;
+    }
+    if (word != std::size(words) || number != std::size(numbers)) return std::nullopt;
+    return text;
+}
+
+void obsScript() {
+    using obs::State;
+    const auto script = obsScriptText();
+    require(!script.empty(), "the script for OBS is there");
+
+    // The line that the script gives to string.format.
+    const std::string_view named = "local STATUS_FORMAT = '";
+    const auto from = script.find(named);
+    require(from != std::string::npos && script.find(named, from + 1) == std::string::npos, "one line has the format");
+    const auto begin = from + named.size(), end = script.find_first_of("'\n", begin);
+    require(end != std::string::npos && script[end] == '\'', "the format is one text on one line");
+    const std::string_view format(script.data() + begin, end - begin);
+    require(format.find('\\') == std::string_view::npos, "the format is written as it is");
+
+    const auto text = [&](bool stream, std::uint64_t streamed, bool record, bool paused, std::uint64_t recorded) {
+        const auto made = filled(format, stream, streamed, record, paused, recorded);
+        require(made.has_value(), "the format has the five places that the script fills");
+        return *made;
+    };
+    require(text(true, 61000, true, false, 5000) == R"({"stream":{"outputActive":true,"outputDuration":61000},)"
+        R"("record":{"outputActive":true,"outputPaused":false,"outputDuration":5000}})",
+        "the script writes the file that the plugin describes");
+
+    const auto read = [&](bool stream, std::uint64_t streamed, bool record, bool paused, std::uint64_t recorded) {
+        const auto status = obs::parseStatus(text(stream, streamed, record, paused, recorded));
+        require(status.has_value(), "what the script writes is a status file");
+        require(status->stream.active == stream && status->record.active == record &&
+            status->record.paused == (record && paused) && status->stream.milliseconds == (stream ? streamed : 0) &&
+            status->record.milliseconds == (record ? recorded : 0), "each value arrives");
+        return obs::summarize(true, status, 0);
+    };
+    const auto live = read(true, 61000, true, false, 5000);
+    require(live.state == State::live && live.headline == u"LIVE" && live.elapsed == u"00:01:01" &&
+        live.record == u"録画中 00:00:05", "LIVE from the script");
+    const auto recording = read(false, 0, true, false, 3723000);
+    require(recording.state == State::recording && recording.headline == u"REC" && recording.elapsed == u"01:02:03" &&
+        recording.stream == u"配信は停止中", "REC from the script");
+    const auto paused = read(false, 0, true, true, 5000);
+    require(paused.state == State::paused && paused.headline == u"PAUSED" && paused.elapsed == u"00:00:05",
+        "PAUSED from the script");
+    const auto idle = read(false, 0, false, false, 0);
+    require(idle.state == State::idle && idle.headline == u"IDLE" && idle.elapsed.empty(), "IDLE from the script");
+    require(read(false, 0, false, true, 0).state == State::idle, "a pause without a recording is idle");
+    require(read(true, obs::longest, false, false, 0).elapsed == u"1000:00:00", "the longest time");
+
+    // No Lua is run here: only that its blocks and brackets are closed, and that it uses what it is there for.
+    const auto code = luaCode(script);
+    require(code.has_value(), "the script has no long bracket and no open text");
+    const auto shape = luaShape(*code);
+    require(shape.opened > 0 && shape.opened == shape.ended && shape.repeated == shape.untilled && shape.brackets,
+        "every block and bracket of the script is closed");
+    require(luaShape("function a() if b then c() end").opened == 2 && luaShape("function a() if b then c() end").ended == 1 &&
+        !luaShape("a(b]").brackets && !luaShape("a(b").brackets && luaShape("for i=1,2 do a[i]={} end").brackets &&
+        luaCode("a='--' -- b\nc=\"\\\"d\"").value_or("") == "a='' \nc=''" && !luaCode("a='b").has_value() &&
+        !luaCode("a=[[b]]").has_value(), "that check finds what is left open");
+    for (const char* used : {"obslua", "obs_frontend_add_event_callback", "obs_frontend_remove_event_callback",
+            "obs_frontend_streaming_active", "obs_frontend_recording_active", "obs_frontend_recording_paused",
+            "obs_frontend_get_streaming_output", "obs_frontend_get_recording_output", "obs_output_release",
+            "obs_output_get_total_frames", "timer_add", "timer_remove", "script_load", "script_unload",
+            "script_properties", "script_description", "os.rename", "os.remove"})
+        require(code->find(used) != std::string::npos, "the script uses what it is there for");
+    // Where main.cpp looks when the setting is empty: status.json in the folder that the application gives.
+    require(script.find(R"(local DEFAULT_FILE = "\\DesktopExtension\\plugin-data\\io.github.luardex.obs-status\\status.json")") !=
+        std::string::npos && script.find(R"(os.getenv("LOCALAPPDATA"))") != std::string::npos,
+        "the usual place is that of the plugin");
+}
 }
 
 int main() {
@@ -203,4 +361,5 @@ int main() {
     workspaceState();
     everythingSearch();
     obsStatus();
+    obsScript();
 }

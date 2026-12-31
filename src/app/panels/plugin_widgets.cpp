@@ -455,8 +455,9 @@ void App::syncDeskWidgets() {
             widget->plugin=placed.plugin;
             widget->widget=placed.widget;
             const auto& name=declared?declared->name:widget->name.empty()?placed.plugin:widget->name;
-            if(widget->window&&widget->name!=name)SetWindowTextW(widget->window,name.c_str());
+            const bool renamed=widget->name!=name;
             widget->name=name;
+            if(widget->window&&renamed)SetWindowTextW(widget->window,deskWidgetTitle(*widget).c_str());
             widget->undeclared=!declared;
             if(!full){
                 // While arranging, what is being tried out as of the last choice: a drag asks the plugin for nothing.
@@ -495,6 +496,7 @@ void App::syncDeskWidgets() {
     }
     // Once they are where they will be.
     for(const auto& widget:deskWidgets)markDeskWidget(*widget);
+    syncWidgetShield(); // For those that have just come, and after a change of the scene.
     requestDeskWidgets();
     paceDeskWidgets();
     updateDeskWidgets();
@@ -502,6 +504,51 @@ void App::syncDeskWidgets() {
     trimViewArtwork();
     // Which of a stack is in front may depend on the plugins, which have only been read here.
     if(!widgetToolbar&&stacksShown&&*stacksShown!=stackMembers())updateWidgets();
+}
+
+bool App::widgetShieldOn() const {
+    return widgetShieldActive(privacy,layoutProfile(activeLayout).privacyShield);
+}
+
+bool App::deskWidgetShielded(const DeskWidget& widget) const {
+    return !widget.builtIn()&&pluginWidgetShielded(widgetShieldOn(),widget.plugin,widget.widget);
+}
+
+// What a screen reader says of the widget. Its name is that of the manifest, and nothing of what it shows.
+std::wstring App::deskWidgetTitle(const DeskWidget& widget) const {
+    return widget.shielded?widget.name+L": "+uiText(L"プライバシー保護中"):widget.name;
+}
+
+void App::syncWidgetShield() {
+    if(exiting)return;
+    for(const auto& widget:deskWidgets){
+        const bool shielded=deskWidgetShielded(*widget);
+        if(shielded==widget->shielded)continue;
+        widget->shielded=shielded;
+        if(shielded){
+            // A field left open would go on showing what was typed, and a press would still reach the plugin.
+            if(widgetField.widget==widget.get())closeWidgetField();
+            widget->hover.clear();widget->pressed.clear();widget->wanted.clear();
+            // While arranging, the capture is that of a drag, which goes on.
+            if(!widgetToolbar&&widget->window&&GetCapture()==widget->window)ReleaseCapture();
+        }
+        if(!widget->window)continue;
+        SetWindowTextW(widget->window,deskWidgetTitle(*widget).c_str());
+        useDeskWidget(*widget);
+        InvalidateRect(widget->window,nullptr,FALSE);
+    }
+}
+
+// With nothing to use, clicks pass to the desktop icons underneath. Behind the shield only a stack is left to turn.
+void App::useDeskWidget(DeskWidget& widget) {
+    if(!widget.window||widget.builtIn())return;
+    const bool parts=!deskWidgetShielded(widget)&&widget.message.empty()&&std::any_of(widget.layout.parts.begin(),
+        widget.layout.parts.end(),
+        [](const ViewPlacement& part){return viewInteractive(part.node->type)&&!part.node->disabled;});
+    const bool usable=widgetToolbar||widget.stack.count>1||parts;
+    const auto style=GetWindowLongPtrW(widget.window,GWL_EXSTYLE);
+    const auto wanted=usable?style&~static_cast<LONG_PTR>(WS_EX_TRANSPARENT):style|WS_EX_TRANSPARENT;
+    if(wanted!=style)SetWindowLongPtrW(widget.window,GWL_EXSTYLE,wanted);
 }
 
 // Nothing is asked for one behind another. What it is asked for later is drawn from nothing and counts its inputs anew.
@@ -589,7 +636,7 @@ void App::placeDeskWidget(DeskWidget& widget,const PluginWidgetPlacement& placed
             classReady=true;
         }
         widget.window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE|WS_EX_LAYERED,deskWidgetClass,
-            widget.name.c_str(),WS_POPUP,box.left,box.top,1,1,owner,nullptr,instance(),this);
+            deskWidgetTitle(widget).c_str(),WS_POPUP,box.left,box.top,1,1,owner,nullptr,instance(),this);
         if(!widget.window){log(L"Widget window could not be created");return;}
         SetPropW(widget.window,deskWidgetProp,&widget);
         widget.shown.reset();
@@ -681,13 +728,7 @@ void App::updateDeskWidgets() {
             widget->message=L"読み込み中…";
             changed=true;
         }
-        // With nothing to use, clicks pass to the desktop icons underneath.
-        const bool usable=widgetToolbar||widget->stack.count>1||(widget->message.empty()&&std::any_of(widget->layout.parts.begin(),
-            widget->layout.parts.end(),
-            [](const ViewPlacement& part){return viewInteractive(part.node->type)&&!part.node->disabled;}));
-        const auto style=GetWindowLongPtrW(widget->window,GWL_EXSTYLE);
-        const auto wanted=usable?style&~static_cast<LONG_PTR>(WS_EX_TRANSPARENT):style|WS_EX_TRANSPARENT;
-        if(wanted!=style)SetWindowLongPtrW(widget->window,GWL_EXSTYLE,wanted);
+        useDeskWidget(*widget);
         if(changed)InvalidateRect(widget->window,nullptr,FALSE);
         if(changed&&widgetField.widget==widget.get())placeWidgetField();
     }
@@ -724,6 +765,18 @@ void App::paintDeskWidget(DeskWidget& widget,HDC dc,const RECT& client) {
         else if(widget.stack.count>1&&(widget.over||stackCycled==widget.stackId))
             paintStackDots(dc,client,widget.stack,deskScale(widget.dpi));
     };
+    if(deskWidgetShielded(widget)){
+        // In place of the view, and of a message too, which may quote the plugin.
+        const int top=client.top+pad,mark=p(16),row=p(18);
+        ui::icon(dc,Glyph::shield,symbolAt(pad,top+(row-mark)/2,mark),c.accent);
+        ui::label(dc,uiText(L"プライバシー保護中"),{pad+mark+p(6),top,client.right-pad,top+row},bold,c.text,
+            DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS|DT_NOPREFIX);
+        // Only where at least a line of it fits.
+        if(const RECT body{pad,top+p(24),client.right-pad,client.bottom-pad};height(body)>=row)
+            ui::label(dc,uiText(L"画面共有中は内容を非表示にしています"),body,font,c.quiet,DT_WORDBREAK|DT_END_ELLIPSIS|DT_NOPREFIX);
+        marks();
+        return;
+    }
     if(!widget.message.empty()){
         const int top=client.top+pad,across=std::max(0,static_cast<int>(width(client))-2*pad);
         const auto notice=widgetNotice(widget.name,widget.message,across,
@@ -842,6 +895,9 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     if(widgetToolbar&&(msg==WM_SETCURSOR||msg==WM_CAPTURECHANGED||(msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)))
         return arrangeDeskWidget(widget,hwnd,msg,w,l);
     if(widget.hidden&&msg>=WM_MOUSEFIRST&&msg<=WM_MOUSELAST)deskWidgetSeen(widget); // Before it is handled.
+    // Behind the privacy shield nothing of the view is pointed at, pressed or given to the plugin. The stack it may
+    // be in is turned as ever.
+    const bool shielded=deskWidgetShielded(widget);
     switch(msg){
     case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
     case WM_ERASEBKGND:return 1;
@@ -859,6 +915,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
             widget.over=true;
             if(widget.stack.count>1)InvalidateRect(hwnd,nullptr,FALSE); // The marks come.
         }
+        if(shielded)return 0;
         if(const auto* dragged=part(widget.pressed);dragged&&dragged->node->type==ViewType::slider){
             slide(*dragged);
             return 0;
@@ -890,6 +947,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
                 return 0;
             }
         }
+        if(shielded)return 0;
         const auto* under=viewHit(widget.layout,at);
         if(!under&&!widgetField.window)return 0;
         SetCapture(hwnd); // Beside the parts, too: an open field closes once it is lost.
@@ -902,7 +960,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
     case WM_LBUTTONUP:{
         const auto pressed=std::exchange(widget.pressed,{});
         if(GetCapture()==hwnd)ReleaseCapture(); // Asks an open field to close, before another one is asked to open.
-        const auto* under=viewHit(widget.layout,at);
+        const auto* under=shielded?nullptr:viewHit(widget.layout,at);
         if(under&&!pressed.empty()&&under->node->id==pressed){
             auto& node=const_cast<ViewNode&>(*under->node);
             if(node.type==ViewType::button)send({node.id});
@@ -929,7 +987,7 @@ LRESULT App::deskWidgetMessage(DeskWidget& widget,HWND hwnd,UINT msg,WPARAM w,LP
         return 0;
     case openWidgetFieldLater:{
         const auto* node=viewPart(widget.view,std::exchange(widget.wanted,{}));
-        if(node&&node->type==ViewType::field&&!node->disabled&&!widgetToolbar&&!full)openWidgetField(widget,*node);
+        if(node&&node->type==ViewType::field&&!node->disabled&&!widgetToolbar&&!full&&!shielded)openWidgetField(widget,*node);
         return 0;
     }
     }

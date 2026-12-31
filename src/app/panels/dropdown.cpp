@@ -334,7 +334,10 @@ void App::changePanel(bool changingTab) {
 
 void App::setPanel(Panel next,int module,ControlPage detailPage) {
     if(full&&next!=Panel::closed)return;
-    if(next==Panel::notice&&!safe)showPrivacyShield(lookForCapture()); // Before the list shows any text.
+    if(next==Panel::notice&&!safe){ // Before the list shows any text.
+        showPrivacyShield(lookForCapture());
+        syncWidgetShield();
+    }
     if(next==Panel::control&&panel==next&&requestedPanel==next&&controlPage!=detailPage)turnControlPage(detailPage);
     if(next==Panel::closed)module=0;
     else if(next==Panel::tray)module=trayModule;

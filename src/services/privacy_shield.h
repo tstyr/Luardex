@@ -43,6 +43,13 @@ constexpr bool effectiveHideNoticeText(bool cfgHide,bool shieldActive) {return c
 // Widgets with what a person wrote or what concerns only them. id: of the widget or of its plugin, such as
 // "notes" or "io.github.name.notes". markedPrivate: the widget was marked by hand.
 bool isPrivateWidgetId(std::wstring_view id,bool markedPrivate=false);
+// The shield as the widgets on the desktop see it: on by hand or by a recorder, or asked for by the scene
+// (LayoutProfile::privacyShield). The setting that hides the text of notifications is about those alone: it is the
+// user's choice for every day, and does not take the widgets away.
+inline bool widgetShieldActive(const PrivacyShield& shield,bool sceneShield) {return shield.active()||sceneShield;}
+// Whether a widget of a plugin shows that it is hidden in place of what it has, and takes no input. Either id can
+// make it private: "io.github.name.notes" with any widget, or a widget "todo" of any plugin.
+bool pluginWidgetShielded(bool shieldActive,std::wstring_view pluginId,std::wstring_view widgetId,bool markedPrivate=false);
 
 #ifdef _WIN32
 // The file names of those programs of the list that run in this session. Reads the list of processes that Windows

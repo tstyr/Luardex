@@ -102,6 +102,8 @@ void App::leaveGallery() {
     if(stop.list)galleryWork.stop();
     if(!stop.get)return;
     packageWork.stop();
+    // Nothing is waited for any more, though the transfer may take a while to notice. At exit the bar is going.
+    if(!exiting)setActivity({});
     notePackageWork(L"取得を取り消しています…");
 }
 PluginInstalledMap App::installedPlugins(const std::vector<PluginManifestResult>& found) const {

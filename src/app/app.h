@@ -472,7 +472,8 @@ private:
     PluginPackageWork packageWork;
     std::wstring packageWorkNote; // What it is doing, on the plugin page; empty when nothing.
     std::wstring packageChanging; // The plugin whose folder it is replacing or removing.
-    void startPackageWork(std::wstring note,PluginPackageWork::Work work);
+    // pill: the few words for the pill of the top bar while it runs. Empty for work that only tidies up.
+    void startPackageWork(std::wstring note,std::wstring pill,PluginPackageWork::Work work);
     void notePackageWork(std::wstring note);
     std::wstring packageNote() const;
     void packageWorkAnswered();
@@ -499,7 +500,7 @@ private:
     // A repository that the user names: what its latest release has, and one package of it. Both on packageWork.
     void checkGitHubRelease();
     void getGitHubAsset(size_t at);
-    void startPluginFetch(const std::wstring& what,std::wstring note,PluginPackageWork::Work work);
+    void startPluginFetch(const std::wstring& what,std::wstring note,std::wstring pill,PluginPackageWork::Work work);
     HWND pluginSearchBox() const; // The box of the store or of the page for a repository; null on the installed page.
     void pluginFilesChanged();
     void refreshPluginPage();
@@ -554,6 +555,7 @@ private:
         std::wstring stackId;                  // The stack it is in front of, and
         WidgetStackInfo stack;                 // which of how many it is there.
         bool over{};                           // The pointer is on it: the marks of the stack are shown.
+        bool shielded{};                       // The privacy shield hides what it shows, as syncWidgetShield() left it.
     };
     std::vector<std::unique_ptr<DeskWidget>> deskWidgets;
     // Widgets that lie on top of each other (desktop/widget_stack_group.h). Those behind have no window on screen, are not
@@ -705,6 +707,16 @@ private:
     static LRESULT CALLBACK widgetToolbarProc(HWND,UINT,WPARAM,LPARAM);
     void syncDeskWidgets();   // Which are on screen and where, after a change of settings, display or cover.
     void updateDeskWidgets(); // Their views, after the plugins changed.
+    // The privacy shield on the widgets of plugins (services/privacy_shield.h). One that shows what a person wrote
+    // says only that it is hidden and takes no input; a stack can still be turned. It is asked each time a widget is
+    // drawn or pressed. syncWidgetShield() goes after everything that may switch the shield, since
+    // showPrivacyShield() does not: it draws them again, names them for screen readers and lets go of what was
+    // open or pressed. A change of the scene comes to it through syncDeskWidgets().
+    bool widgetShieldOn() const;
+    bool deskWidgetShielded(const DeskWidget& widget) const;
+    void syncWidgetShield();
+    std::wstring deskWidgetTitle(const DeskWidget& widget) const; // Of its window: the name, and that it is hidden.
+    void useDeskWidget(DeskWidget& widget); // Whether it takes the pointer or lets it through to the desktop.
     // A widget that a maximized or full-screen window hides is not asked for. checkDeskCover() is for a change of
     // the windows: it moves and draws nothing.
     bool markDeskWidget(DeskWidget& widget); // Sets whether it is hidden; true when that changed.

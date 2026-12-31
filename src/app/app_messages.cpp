@@ -102,7 +102,7 @@ void App::serviceChanged(WPARAM reason) {
     }
     if(arrival){
         // A recording can have begun since the last look, and the text must not be on screen even for a moment.
-        if(!safe)showPrivacyShield(lookForCapture());
+        if(!safe){showPrivacyShield(lookForCapture());syncWidgetShield();}
         banner=std::move(*arrival);
         bannerArrival=snapshot.arrival;
         DWORD length=5;SystemParametersInfoW(SPI_GETMESSAGEDURATION,0,&length,0);
@@ -538,7 +538,7 @@ std::optional<LRESULT> App::handleCommand(HWND hwnd, WPARAM w, LPARAM l) {
         }
     }
     if(hwnd==bar&&id>=liveButtonBase&&id<liveButtonBase+livePills){
-        if(event==BN_CLICKED)pressLive(id-liveButtonBase);
+        if(event==BN_CLICKED){pressLive(id-liveButtonBase);syncWidgetShield();}
         return 0;
     }
     if(hwnd==bar&&id==debugButtonId){
@@ -626,7 +626,7 @@ std::optional<LRESULT> App::handleContextMenu(HWND hwnd, WPARAM w, LPARAM l) {
             if(choice==1)showTool(Tool::settings);
             if(choice==2)taskbar(false,true);
             if(choice==3)PostMessageW(bar,WM_CLOSE,0,0);
-            if(choice==4)togglePrivacyShield();
+            if(choice==4){togglePrivacyShield();syncWidgetShield();}
         }else contextDock(std::max(0,GetDlgCtrlID(reinterpret_cast<HWND>(w))-dockId));
         return 0;
     }
@@ -877,8 +877,9 @@ LRESULT App::handle(HWND hwnd,UINT msg,WPARAM w,LPARAM l) {
         if(noticePane.window)InvalidateRect(noticePane.window,nullptr,FALSE);
         else if(panel==Panel::fresh)InvalidateRect(dropdown,nullptr,FALSE);
         return 0;
-    case micReady:if(hwnd==bar&&!exiting)micChanged();return 0;
-    case captureReady:if(hwnd==bar&&!exiting)captureLooked();return 0;
+    // Either can switch the privacy shield, which the widgets on the desktop follow.
+    case micReady:if(hwnd==bar&&!exiting){micChanged();syncWidgetShield();}return 0;
+    case captureReady:if(hwnd==bar&&!exiting){captureLooked();syncWidgetShield();}return 0;
     case mixerReady:if(hwnd==bar&&!exiting)mixerChanged();return 0;
     case outputsReady:if(hwnd==bar&&!exiting)outputsChanged();return 0;
     case wifiReady:if(hwnd==bar&&!exiting){networkChanged();controlCardsChanged();}return 0;
