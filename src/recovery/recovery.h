@@ -25,13 +25,23 @@ private:
 // lockWait is raised only by callers without UI that can afford to wait for another restore.
 // requireSpace=false: an auto-hide state that cannot be restored yet, for example before Explorer is up,
 // is kept for later and does not count as a failure.
+struct TaskbarResult { bool shown{}, space{}; std::optional<UINT> previousSpace{}; };
+TaskbarResult restoreTaskbarResult(bool explicitlyRequested=false, DWORD lockWait=1500);
 bool restoreTaskbar(bool explicitlyRequested=false, DWORD lockWait=1500, bool requireSpace=true);
 // The UI does not wait for the journal lock or poll Explorer in a sleep loop.
-struct TaskbarResult { bool shown{}, space{}; std::optional<UINT> previousSpace{}; };
 TaskbarResult tryRestoreTaskbar(bool explicitlyRequested);
 // Records the recently restored value for the existing retry loop after Explorer is replaced. False when another
 // restore holds the journal or the record could not be written; RestoredSpace asks again.
 bool recheckTaskbarSpace(UINT previous);
+// restoreMessage wParam values between --restore-windows and a running Luardex bar.
+inline constexpr WPARAM restoreRequest = 0, restoreSpaceHandoff = 1;
+// Handles restoreMessage on the bar window: remembers a space state handed off by --restore-windows
+// (which already deleted taskbar-space.state) before requesting an explicit taskbar restore.
+inline void receiveRestoreMessage(WPARAM w, LPARAM l, ULONGLONG now, RestoredSpace& restoredSpace, auto&& show) {
+    if (w == restoreSpaceHandoff && (l == 0 || l == ABS_ALWAYSONTOP))
+        restoredSpace.remember(static_cast<UINT>(l), now);
+    show(true);
+}
 struct TaskbarRestore {
     enum class Status { none, visibility, space, visibilityStopped, spaceStopped };
     // The first attempt, one shortly after it, then one per tick.
