@@ -38,3 +38,12 @@ Luardex が標準タスクバーを隠すときは、タスクバーの「自動
 `--dev-profile` で起動しても、単一インスタンスの制御と `%LOCALAPPDATA%\DesktopExtension\taskbar-<セッションID>.state` は配布版と共通です。通常の `--restore-windows` はどちらのモードでも使えます。ガードの診断ログ、設定、履歴は起動時に選んだプロファイルに記録されます。 [開発プロファイル](../CONTRIBUTING.md#開発プロファイル)
 
 開発版を終了するには `Luardex.exe --dev-profile --exit` を使います。標準タスクバーの表示を先に戻したい場合は、同じ EXE の `--restore-windows` を実行します。
+
+## 検証で確認された `--restore-windows` 直後の Explorer 再起動に関する注意点
+
+コミット `601e59f8`（Windows Server 2025 非 RDP 対話コンソール、`windows-server`）での検証において、[#494](https://github.com/tstyr/Luardex/issues/494) に関して次の挙動を確認しています。
+
+- `Ctrl+Alt+Shift+F12` によるアプリ内復旧の 0.5 秒後に Explorer を再起動する条件は 3/3 で合格し、「自動的に隠す」を含めて初期状態へ復元されました。
+- `--restore-windows` の実行から 0.5 秒後に Explorer を再起動する条件は 10/10 で再現し、再起動後に「自動的に隠す」（`autoHide=true`）が残りました。`main.cpp` が `restoreMessage` の処理前に `taskbar-space.state` を削除し、`app_messages.cpp` で `explicitlyRequested=false` を渡していたためです。
+
+この挙動は別途修正 PR を進行中です。修正が取り込まれるまでは、復旧直後に Explorer が再起動して「自動的に隠す」が残った場合、Windows の「設定」→「個人用設定」→「タスク バー」→「タスク バーの動作」からオフに戻してください。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#hw-r01-復旧直後の-explorer-再起動に関する再現記録) を参照してください。
