@@ -11,7 +11,11 @@ namespace {
 std::wstring textOf(const JsonObject& json, const wchar_t* key, size_t most) {
     if (!json.HasKey(key) || json.GetNamedValue(key).ValueType() != JsonValueType::String) return {};
     std::wstring value{json.GetNamedString(key)};
-    if (value.size() > most) value.resize(most);
+    if (value.size() > most) {
+        value.resize(most);
+        // Not between the two halves of a character: half of one cannot be written as UTF-8.
+        if (!value.empty() && IS_HIGH_SURROGATE(value.back())) value.pop_back();
+    }
     return value;
 }
 bool flag(const JsonObject& json, const wchar_t* key) {
