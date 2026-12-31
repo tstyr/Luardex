@@ -75,7 +75,7 @@ Get-Process -Name Luardex -ErrorAction SilentlyContinue | Select-Object Id
 ID / OS build・機材 / 画面数・DPI・Hz / 版・SHA・配布形態 / 初期条件 / 手順差 / 期待・実際 / 成功数・試行数 / 終了値 / 証跡 / 復旧後の状態 / 判定・残件
 ```
 
-- [ ] 取り込み対象を確定し、[版の記載箇所](../../alpha7-release-prep.md) と CHANGELOG、日英 README、同梱案内、既知の制約を揃える。alpha.9 なら `0.1.0-alpha.9` と `0.1.0.9`。新規ビルドの生成ヘッダーとプラグインの host 版も比較。
+- [ ] 取り込み対象を確定し、[版の記載箇所](../../release/alpha7.md) と CHANGELOG、日英 README、同梱案内、既知の制約を揃える。alpha.9 なら `0.1.0-alpha.9` と `0.1.0.9`。新規ビルドの生成ヘッダーとプラグインの host 版も比較。
 - [ ] 同一 main SHA の Release・Debug・sanitize 成功、#393 の異なる失敗の評価、W1〜W4、同梱範囲の W5 を確認。重大障害は 1 回でも停止。実機に依存する未検証範囲は公開文面に明記し、ベータ判定は[別条件](../../backlog.md)で行う。
 - [ ] [Build-Portable.ps1](../../../packaging/Build-Portable.ps1) からの ZIP、対応ソース、3 行のハッシュ一覧を準備。スクリプト単体の `.sha256` は ZIP と EXE の 2 行なのでソースも加える。配布する EXE で再確認し、サンプルを添えるならタグに対応したものだけを選ぶ。
 - [ ] メンテナーが公開を決定した時に、対象タグの参照先、下書きの添付 digest、[オフライン照合](reproduce.md)、未署名の説明、退避と切り戻し手順、既知の制約、プレリリース指定を相互確認。公開後もダウンロードし直して照合。重大障害時は案内を停止し、該当 SHA と影響範囲を保全して前版への復旧を案内する。

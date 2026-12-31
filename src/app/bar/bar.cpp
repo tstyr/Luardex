@@ -36,11 +36,11 @@ int App::currentBarRadius() const {
 void App::measureBar() {
     constexpr int iconButtonWidth=44;
     const auto previous=barItems;
-    const auto previousTray=trayButtons;
+    const auto previousTray=trayUi.buttons;
     const auto previousIme=imeIndicator;
     const auto previousPlugins=pluginButtons;
     const auto previousDebug=debugButton;
-    const auto previousLive=liveButtons;
+    const auto previousLive=liveUi.buttons;
     const auto& media=snapshot.media;
     clock=clockText();
     auto clockCaption=clock;
@@ -49,18 +49,18 @@ void App::measureBar() {
         media.title.empty()?uiText(L"メディア"):media.title,
         L"CPU "+pct(metrics.cpu)+L"   RAM "+pct(metrics.ram),clockCaption,
         snapshot.notices.empty()?uiText(L"通知"):uiText(L"通知")+L" "+std::to_wstring(snapshot.notices.size()),
-        uiText(L"操作"),L"",forecast.current.empty()?uiText(L"天気"):forecast.current};
-    if(!measuredMediaWidth||measuredMediaTitle!=media.title){
-        measuredMediaTitle=media.title;
+        uiText(L"操作"),L"",weatherUi.forecast.current.empty()?uiText(L"天気"):weatherUi.forecast.current};
+    if(!mediaUi.measuredWidth||mediaUi.measuredTitle!=media.title){
+        mediaUi.measuredTitle=media.title;
         const int titleWidth=MulDiv(ui::textWidth(media.title,font),96,std::max(1,p(96)));
-        measuredMediaWidth=media.title.empty()?iconButtonWidth:
+        mediaUi.measuredWidth=media.title.empty()?iconButtonWidth:
             std::clamp(titleWidth+mediaTitleLeftInset+mediaTitleRightInset+2,79,207);
     }
     const int clockWidth=additionalClockCount()>1?114:86;
-    const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,measuredMediaWidth,99,clockWidth,48,iconButtonWidth,0,108};
+    const std::array<int,9> spans{iconButtonWidth,iconButtonWidth,mediaUi.measuredWidth,99,clockWidth,48,iconButtonWidth,0,108};
     const int maximum=std::max(p(160),std::min(p(960),width(screen.rcMonitor)-p(32)));
     const bool clockOnly=layoutProfile(activeLayout).clockOnly;
-    const bool reserveTray=!clockOnly&&trayStarted&&maximum>=p(clockWidth+iconButtonWidth+barSpacing()*2+38);
+    const bool reserveTray=!clockOnly&&trayUi.started&&maximum>=p(clockWidth+iconButtonWidth+barSpacing()*2+38);
     const int trayReserve = reserveTray ? p(38) : 0;
     const int imeWidth = !clockOnly && imeState.mode && maximum - trayReserve >= p(clockWidth + iconButtonWidth + barSpacing() * 2 + 32)
         ? p(32) : 0;
@@ -94,7 +94,7 @@ void App::measureBar() {
     total=placeLiveButtons(total);
     if(clockOnly){
         for(auto& button:pluginButtons)button.size=0;
-        for(auto& button:trayButtons)button.size=0;
+        for(auto& button:trayUi.buttons)button.size=0;
     }else{
         total=measurePluginButtons(total,maximum);
         total=measureTrayButtons(total,maximum-debugWidth);
@@ -106,8 +106,8 @@ void App::measureBar() {
         const auto samePlacement=[](const auto& a,const auto& b){return a.pos==b.pos&&a.size==b.size;};
         const bool moved=!std::equal(previous.begin(),previous.end(),barItems.begin(),samePlacement)||
             !samePlacement(previousIme,imeIndicator)||!samePlacement(previousDebug,debugButton)||
-            !std::equal(previousLive.begin(),previousLive.end(),liveButtons.begin(),samePlacement)||
-            !std::equal(previousTray.begin(),previousTray.end(),trayButtons.begin(),samePlacement)||
+            !std::equal(previousLive.begin(),previousLive.end(),liveUi.buttons.begin(),samePlacement)||
+            !std::equal(previousTray.begin(),previousTray.end(),trayUi.buttons.begin(),samePlacement)||
             !std::equal(previousPlugins.begin(),previousPlugins.end(),pluginButtons.begin(),samePlacement);
         if(moved)layoutBar();
         return;
@@ -172,9 +172,9 @@ void App::layoutBar(ui::CapsuleFrameSample* sample) {
     };
     for(const auto& item:barItems)place(item);
     place(imeIndicator);
-    for(const auto& item:liveButtons)place(item);
+    for(const auto& item:liveUi.buttons)place(item);
     for(const auto& item:pluginButtons)place(item);
-    for(const auto& item:trayButtons)place(item);
+    for(const auto& item:trayUi.buttons)place(item);
     place(debugButton);
     const bool partialGlassResize=motion.active()&&barGlass&&resized&&oldW>0&&oldH==h&&IsWindowVisible(bar);
     if(!EqualRect(&old,&bounds)){
@@ -285,16 +285,16 @@ void App::animate() {
         if(animationsEnabled())scrollSettings(*pane,pane->motion.advance(scrollTime));
         else settleScroll(*pane);
     }
-    if(motion.active()||dropdownVisual.motion.started||waveMoving||launcherStarted||searchReveal||dockUi.moveStarted||gridScrollMotion.active||weatherHourSlide||launcherFading()||
+    if(motion.active()||dropdownVisual.motion.started||mediaUi.waveMoving||launcherUi.started||searchReveal||dockUi.moveStarted||launcherUi.gridScrollMotion.active||weatherUi.hourSlide||launcherFading()||
         settingsNav.motion.active()||settingsBody.motion.active()||noticePane.stackMotion.started||
-        ambient.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
+        mediaUi.ambient.active()||(wallpaper&&wallpaper->fading()))scheduleFrame();
     if(!frameArmed){
-        if(ambient.active()){ambient.finish();showAmbientAccent();ambientSettled();}
+        if(mediaUi.ambient.active()){mediaUi.ambient.finish();showAmbientAccent();ambientSettled();}
         finishNoticeStack();
         if(wallpaper&&wallpaper->fading())wallpaper->cancelFade();
-        frameDue=0;weatherHourSlide.reset();
-        if(gridScrollMotion.active)scrollGrid(gridScrollTarget,false);
-        if(launcherStarted)finishLauncherMotion();
+        frameDue=0;weatherUi.hourSlide.reset();
+        if(launcherUi.gridScrollMotion.active)scrollGrid(launcherUi.gridScrollTarget,false);
+        if(launcherUi.started)finishLauncherMotion();
         if(searchReveal){
             searchReveal.reset();searchRevealAmount=1.;
             if(toolList)InvalidateRect(toolList,nullptr,FALSE);
@@ -377,7 +377,7 @@ void App::drawBarButton(const ButtonPaint& paint) {
     const RECT text{p(barTextInset),0,r.right-p(4),r.bottom};
     if(id==3&&!snapshot.media.title.empty()){
         const RECT titleArea{p(mediaTitleLeftInset),0,r.right-p(mediaTitleRightInset),r.bottom};
-        if(art){
+        if(mediaUi.art){
             drawArtwork(dc,iconBox(barIconSlotSize));
             surfaceText(dc,caption,titleArea,font,tint);
         }else ui::onePass(dc,r,[&]{

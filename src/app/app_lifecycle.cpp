@@ -5,7 +5,7 @@
 
 namespace dx {
 WidgetContent App::builtInContent(BuiltInWidget kind,WidgetSize size) const {
-    if(kind==BuiltInWidget::weather)return weatherContent(size,forecast);
+    if(kind==BuiltInWidget::weather)return weatherContent(size,weatherUi.forecast);
     if(kind==BuiltInWidget::stats)return statsContent(size,metrics.cpu,metrics.ram,metrics.history);
     return {};
 }
@@ -123,7 +123,7 @@ void App::init() {
         services->persistHistory(cfg.persistNotices);
         services->start(cfg.notificationAccess||notificationProbe);
         snapshot=services->snapshot();
-        mic.open(bar,micReady);
+        liveUi.mic.open(bar,micReady);
         weather=std::make_unique<Weather>(bar);
         if(cfg.weatherBar||cfg.shows(BuiltInWidget::weather))weather->update(cfg.city);
         restorePlugins();
@@ -163,8 +163,8 @@ void App::shutdown() {
     logCapsuleTrace(capsuleTrace.get(),L"bar",L"shutdown");
     logCapsuleTrace(dropdownTrace.get(),L"dropdown",L"shutdown");
     removeUpdateNotice();
-    if(updater){CloseHandle(updater);updater=nullptr;} // It goes on by itself.
-    trayApps.stop();
+    if(updateUi.updater){CloseHandle(updateUi.updater);updateUi.updater=nullptr;} // It goes on by itself.
+    trayUi.apps.stop();
     packageWork.stop();
     galleryWork.stop();
     hoverTray(nullptr);
@@ -172,7 +172,7 @@ void App::shutdown() {
     if(trayTip.window){DestroyWindow(trayTip.window);trayTip.window=nullptr;}
     indexWorker.stop();
     if(async){std::lock_guard lock(async->mutex);async->owner=nullptr;}
-    {std::lock_guard lock(captureLook->lock);captureLook->owner=nullptr;}
+    {std::lock_guard lock(liveUi.captureLook->lock);liveUi.captureLook->owner=nullptr;}
     releaseNoticeIcons(); // exiting: also takes the window from the thread that reads them.
     if(plugins)plugins->quit(); // They stop while the rest is taken down; waited for further below.
     KillTimer(bar,frameTimer);
@@ -186,17 +186,17 @@ void App::shutdown() {
     auto retiring=std::move(services);
     auto retiringVideo=std::move(wallpaper);
     weather.reset();thumbs.reset();widgets.clear();closeDeskWidgets();
-    weatherArt.reset();weatherChart.reset();
+    weatherUi.art.reset();weatherUi.chart.reset();
     if(weatherTemperatureFont){DeleteObject(weatherTemperatureFont);weatherTemperatureFont=nullptr;}
     if(pluginIconFont){DeleteObject(pluginIconFont);pluginIconFont=nullptr;}
-    spectrum.close();
-    art.reset();artStream.Reset();
+    mediaUi.spectrum.close();
+    mediaUi.art.reset();mediaUi.artStream.Reset();
     // These COM references must not outlive the apartment. describeWeather() first clears the annotation.
     closeMixer();
     outputs.close();
     wifi.close();
     bluetooth.close();
-    mic.close();
+    liveUi.mic.close();
     if(dropdownAccessibility){panel=Panel::closed;describeWeather();}
     imeReader.reset();
     tracker.stop();closePreview();
@@ -220,8 +220,8 @@ void App::shutdown() {
     if(!outputs.finish(left()))log(L"Audio outputs did not end in time");
     if(!wifi.finish(left()))log(L"Wi-Fi did not end in time");
     if(!bluetooth.finish(left()))log(L"Bluetooth did not end in time");
-    if(!mic.finish(left()))log(L"Microphone monitor did not end in time");
-    if(!spectrum.finish(left()))log(L"Audio spectrum did not end in time");
+    if(!liveUi.mic.finish(left()))log(L"Microphone monitor did not end in time");
+    if(!mediaUi.spectrum.finish(left()))log(L"Audio spectrum did not end in time");
     // Left behind while it replaces a folder, the next start puts the old one back, as after a power cut.
     if(!packageWork.finish(left()))log(L"Plugin package work did not end in time");
     // A transfer that waits for the server does not end at once; it touches only its own data and the list.
@@ -262,7 +262,7 @@ App::~App() {
 
 bool App::handleGridWheel(const MSG& msg) {
     if(launcherScreen()&&(msg.message==WM_MOUSEWHEEL||msg.message==WM_MOUSEHWHEEL))return turnScreenWheel(msg);
-    if(msg.message!=WM_MOUSEWHEEL||!gridViewport||toolType!=Tool::apps||appSearch||
+    if(msg.message!=WM_MOUSEWHEEL||!launcherUi.gridViewport||toolType!=Tool::apps||appSearch||
         (msg.hwnd!=tool&&!IsChild(tool,msg.hwnd)))return false;
     UINT lines=3;
     SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&lines,0);
@@ -270,22 +270,22 @@ bool App::handleGridWheel(const MSG& msg) {
     const int delta=GET_WHEEL_DELTA_WPARAM(msg.wParam);
     if(!delta)return true;
     // One row a notch, whatever the number of text lines set in Windows.
-    const int rows=lines==WHEEL_PAGESCROLL?std::max(1,gridLayout.height/gridLayout.rowHeight):1;
-    if((gridWheelRemainder>0)!=(delta>0))gridWheelRemainder=0;
-    if(gridScrollMotion.active&&(gridScrollTarget-gridOffset>0)==(delta>0)){
+    const int rows=lines==WHEEL_PAGESCROLL?std::max(1,launcherUi.gridLayout.height/launcherUi.gridLayout.rowHeight):1;
+    if((launcherUi.gridWheelRemainder>0)!=(delta>0))launcherUi.gridWheelRemainder=0;
+    if(launcherUi.gridScrollMotion.active&&(launcherUi.gridScrollTarget-launcherUi.gridOffset>0)==(delta>0)){
         // Turned back on the way: answer at once, from the place on screen.
-        gridScrollTarget=gridOffset;stopGridScroll();
+        launcherUi.gridScrollTarget=launcherUi.gridOffset;stopGridScroll();
     }
     if(delta%WHEEL_DELTA==0){
-        gridWheelRemainder=0;
-        scrollGrid(gridLayout.rowStop(gridScrollTarget,-delta/WHEEL_DELTA*rows),true);
+        launcherUi.gridWheelRemainder=0;
+        scrollGrid(launcherUi.gridLayout.rowStop(launcherUi.gridScrollTarget,-delta/WHEEL_DELTA*rows),true);
         return true;
     }
     // Touchpads and finer wheels send parts of a notch, which move the list by as much of a row.
-    gridWheelRemainder+=delta*rows*gridLayout.rowHeight;
-    const int movement=gridWheelRemainder/WHEEL_DELTA;
-    gridWheelRemainder%=WHEEL_DELTA;
-    if(movement)scrollGrid(gridScrollTarget-movement,true);
+    launcherUi.gridWheelRemainder+=delta*rows*launcherUi.gridLayout.rowHeight;
+    const int movement=launcherUi.gridWheelRemainder/WHEEL_DELTA;
+    launcherUi.gridWheelRemainder%=WHEEL_DELTA;
+    if(movement)scrollGrid(launcherUi.gridScrollTarget-movement,true);
     return true;
 }
 
@@ -320,39 +320,39 @@ bool App::handleGridKey(const MSG& msg) {
     const auto key=msg.wParam;
     if(msg.hwnd==find&&composingLauncherText(find))return false;
     if(key=='F'&&(GetKeyState(VK_CONTROL)&0x8000)){SetFocus(find);return true;}
-    const auto found=std::find(gridButtons.begin(),gridButtons.end(),msg.hwnd);
-    const auto slot=static_cast<size_t>(found-gridButtons.begin());
-    const bool tile=slot<visibleGrid.size()&&found!=gridButtons.end();
-    if(key==VK_RETURN&&(tile||msg.hwnd==find)&&!visibleGrid.empty()){
+    const auto found=std::find(launcherUi.gridButtons.begin(),launcherUi.gridButtons.end(),msg.hwnd);
+    const auto slot=static_cast<size_t>(found-launcherUi.gridButtons.begin());
+    const bool tile=slot<launcherUi.visibleGrid.size()&&found!=launcherUi.gridButtons.end();
+    if(key==VK_RETURN&&(tile||msg.hwnd==find)&&!launcherUi.visibleGrid.empty()){
         // A held key must never open the first item of the next folder.
         if(!(msg.lParam&(1LL<<30)))openGridItem(tile?slot:0);
         return true;
     }
-    if(launcherScreen())return handleScreenKey(msg,tile?gridFirst+slot:SIZE_MAX);
-    const auto headed=std::find(gridHeadings.begin(),gridHeadings.end(),msg.hwnd);
-    if(msg.hwnd&&headed!=gridHeadings.end()){
-        const auto kind=static_cast<int>(headed-gridHeadings.begin());
+    if(launcherScreen())return handleScreenKey(msg,tile?launcherUi.gridFirst+slot:SIZE_MAX);
+    const auto headed=std::find(launcherUi.gridHeadings.begin(),launcherUi.gridHeadings.end(),msg.hwnd);
+    if(msg.hwnd&&headed!=launcherUi.gridHeadings.end()){
+        const auto kind=static_cast<int>(headed-launcherUi.gridHeadings.begin());
         if(key==VK_RETURN){
             if(!(msg.lParam&(1LL<<30)))toggleGridSection(kind);
             return true;
         }
         if(key!=VK_DOWN&&key!=VK_UP)return false;
-        const auto section=std::find_if(gridSections.begin(),gridSections.end(),
+        const auto section=std::find_if(launcherUi.gridSections.begin(),launcherUi.gridSections.end(),
             [kind](const GridSection& entry){return entry.kind==kind;});
-        if(section==gridSections.end())return false;
+        if(section==launcherUi.gridSections.end())return false;
         if(key==VK_UP&&!section->first){SetFocus(find);return true;}
-        if(key==VK_DOWN&&section->first>=gridMatches.size())return true;
+        if(key==VK_DOWN&&section->first>=launcherUi.gridMatches.size())return true;
         focusGridItem(key==VK_UP?section->first-1:section->first);
         return true;
     }
-    const int count=static_cast<int>(gridMatches.size());
+    const int count=static_cast<int>(launcherUi.gridMatches.size());
     if(count==0)return false;
-    const int at=static_cast<int>(gridFirst+(tile?slot:0));
+    const int at=static_cast<int>(launcherUi.gridFirst+(tile?slot:0));
     int selected=std::min(at,count-1);
     // Up and down keep the column, across headings and rows that are not full.
     const auto vertical=[&](bool down,int rows){
         for(int row=0;row<rows;++row){
-            const auto next=gridLayout.step(static_cast<size_t>(selected),down);
+            const auto next=launcherUi.gridLayout.step(static_cast<size_t>(selected),down);
             if(!next){
                 if(rows>1)selected=down?count-1:0;
                 return row>0;
@@ -361,7 +361,7 @@ bool App::handleGridKey(const MSG& msg) {
         }
         return true;
     };
-    if(key==VK_PRIOR||key==VK_NEXT)vertical(key==VK_NEXT,std::max(1,gridLayout.height/gridLayout.rowHeight));
+    if(key==VK_PRIOR||key==VK_NEXT)vertical(key==VK_NEXT,std::max(1,launcherUi.gridLayout.height/launcherUi.gridLayout.rowHeight));
     else if(tile){
         switch(key){
         case VK_LEFT:--selected;break;
@@ -380,9 +380,9 @@ bool App::handleGridKey(const MSG& msg) {
 }
 
 void App::focusGridItem(size_t at) {
-    if(launcherScreen())scrollGrid(gridPages.pageOf(at),true);
-    else scrollGrid(gridLayout.reveal(at,gridOffset),false);
-    if(at>=gridFirst&&at-gridFirst<visibleGrid.size())SetFocus(gridButtons[at-gridFirst]);
+    if(launcherScreen())scrollGrid(launcherUi.gridPages.pageOf(at),true);
+    else scrollGrid(launcherUi.gridLayout.reveal(at,launcherUi.gridOffset),false);
+    if(at>=launcherUi.gridFirst&&at-launcherUi.gridFirst<launcherUi.visibleGrid.size())SetFocus(launcherUi.gridButtons[at-launcherUi.gridFirst]);
 }
 
 bool App::handleSearchKey(const MSG& msg) {
@@ -461,7 +461,7 @@ bool App::handleInput(const MSG& msg) {
             if(inTool&&(msg.hwnd==find||msg.hwnd==pluginFilterEdit)&&composingLauncherText(msg.hwnd))return false;
             if(pluginPane.window&&GetParent(msg.hwnd)==pluginPane.window&&composingLauncherText(msg.hwnd))return false;
             if(inTool&&toolType!=Tool::settings&&find&&!windowText(find).empty())launcherCommand(gridClearId);
-            else if(inTool&&toolType==Tool::apps&&!gridFolders.empty())leaveGridFolder();
+            else if(inTool&&toolType==Tool::apps&&!launcherUi.gridFolders.empty())leaveGridFolder();
             else if(inTool)closeTool();
             else if(panel!=Panel::closed)setPanel(Panel::closed);
             return true;
@@ -515,12 +515,12 @@ int App::run() {
                 continue;
             }
         }
-        if(debugViews&&(msg.hwnd==debugViews||IsChild(debugViews,msg.hwnd))){
-            if(viewPaneKey(debugViewPane,msg))continue;
+        if(debugUi.views&&(msg.hwnd==debugUi.views||IsChild(debugUi.views,msg.hwnd))){
+            if(viewPaneKey(debugUi.viewPane,msg))continue;
             const auto previousFocus=GetFocus();
-            if(IsDialogMessageW(debugViews,&msg)){
+            if(IsDialogMessageW(debugUi.views,&msg)){
                 const auto focused=GetFocus();
-                if(focused!=previousFocus)revealViewControl(debugViewPane,focused);
+                if(focused!=previousFocus)revealViewControl(debugUi.viewPane,focused);
                 continue;
             }
         }

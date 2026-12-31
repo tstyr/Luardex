@@ -147,17 +147,17 @@ void App::drawViewChart(HDC dc,const ViewNode& node,RECT area) const {
 
 void App::drawViewArtwork(HDC dc,RECT r) {
     const int side=static_cast<int>(width(r));
-    if(!art||side<=0||!RectVisible(dc,&r))return;
+    if(!mediaUi.art||side<=0||!RectVisible(dc,&r))return;
     auto found=std::find_if(viewArt.begin(),viewArt.end(),[&](const ViewArtwork& each){return each.side==side;});
     if(found==viewArt.end()){
         auto image=std::make_unique<Gdiplus::Bitmap>(side,side,PixelFormat32bppPARGB);
-        const int wide=static_cast<int>(art->GetWidth()),high=static_cast<int>(art->GetHeight()),square=std::min(wide,high);
+        const int wide=static_cast<int>(mediaUi.art->GetWidth()),high=static_cast<int>(mediaUi.art->GetHeight()),square=std::min(wide,high);
         Gdiplus::Graphics graphics(image.get());
         graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
         graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
         Gdiplus::ImageAttributes attributes;
         attributes.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
-        if(!square||graphics.DrawImage(art.get(),Gdiplus::Rect(0,0,side,side),(wide-square)/2,(high-square)/2,square,square,
+        if(!square||graphics.DrawImage(mediaUi.art.get(),Gdiplus::Rect(0,0,side,side),(wide-square)/2,(high-square)/2,square,square,
             Gdiplus::UnitPixel,&attributes)!=Gdiplus::Ok){drawArtwork(dc,r);return;}
         constexpr size_t kept=4;
         if(viewArt.size()>=kept)viewArt.erase(viewArt.begin());
@@ -172,7 +172,7 @@ void App::trimViewArtwork() {
         return std::any_of(layout.parts.begin(),layout.parts.end(),
             [](const ViewPlacement& part){return part.node->type==ViewType::image;});
     };
-    for(const auto* pane:{&pluginPane,&debugViewPane})if(pane->window&&shows(pane->layout))return;
+    for(const auto* pane:{&pluginPane,&debugUi.viewPane})if(pane->window&&shows(pane->layout))return;
     for(const auto& widget:widgetUi.deskWidgets)
         if(widget->window&&IsWindowVisible(widget->window)&&shows(widget->layout))return;
     viewArt.clear();
@@ -180,7 +180,7 @@ void App::trimViewArtwork() {
 
 void App::viewArtworkChanged() {
     viewArt.clear();
-    for(const auto* pane:{&pluginPane,&debugViewPane})
+    for(const auto* pane:{&pluginPane,&debugUi.viewPane})
         for(size_t i=0;pane->window&&i<pane->controls.size();++i)
             if(pane->controls[i]&&pane->layout.parts[i].node->type==ViewType::image)
                 InvalidateRect(pane->controls[i],nullptr,FALSE);
@@ -279,7 +279,7 @@ void App::drawViewPart(HDC dc,const ViewNode& node,RECT r,const ViewPartState& s
         ui::label(dc,node.text,r,smallFont,c.quiet,line);break;
     case ViewType::image: {
         const int side=static_cast<int>(width(r)),mark=side*2/5,corner=std::max(1,MulDiv(side,23,200)); // As drawArtwork().
-        if(art){
+        if(mediaUi.art){
             drawViewArtwork(dc,r);
             if(highContrast())ui::card(dc,r,corner,CLR_INVALID,c.line);
             break;

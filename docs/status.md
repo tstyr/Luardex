@@ -1,6 +1,6 @@
 # 現在の開発状況
 
-- **公開版を確認**　[Releases](https://github.com/tstyr/Luardex/releases) と、`Luardex.exe` のプロパティか設定の「情報」に出る版で、利用者が使っている版を特定します（ポータブル ZIP に `VERSION.json` は入りません）。最新の公開版は [v0.1.0-alpha.9](alpha9-release.md) です。
+- **公開版を確認**　[Releases](https://github.com/tstyr/Luardex/releases) と、`Luardex.exe` のプロパティか設定の「情報」に出る版で、利用者が使っている版を特定します（ポータブル ZIP に `VERSION.json` は入りません）。最新の公開版は [v0.1.0-alpha.9](release/alpha9.md) です。
 - **共同開発の基準を確認**　[main](https://github.com/tstyr/Luardex/tree/main) の最新 SHA を取得し、[要求台帳](requirements.md#現行の要求と実装範囲) と担当実装を照合します。過去版との差は [CHANGELOG](../CHANGELOG.md) と、対象タグからの Git 差分で確認します。
 - **着手・レビューの重複を確認**　[Open Issues](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen) と [Open PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr+is%3Aopen) をモジュール名・ファイル名・要求 ID で検索し、PR のベース、先頭、積み重ね関係を確認します。[共同開発の手順](development/workflow.md)
 - **候補の品質を確認**　その SHA の [Actions](https://github.com/tstyr/Luardex/actions)、[実機台帳](testing/実機検証項目.md)、[リリース判定条件](release/readiness.md) を照合します。公開タグ、main、PR の結果を候補ごとに区別します。

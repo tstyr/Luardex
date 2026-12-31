@@ -196,7 +196,7 @@ void App::syncDeskWidgets() {
 }
 
 bool App::widgetShieldOn() const {
-    return widgetShieldActive(privacy,layoutProfile(activeLayout).privacyShield);
+    return widgetShieldActive(liveUi.privacy,layoutProfile(activeLayout).privacyShield);
 }
 
 bool App::deskWidgetShielded(const DeskWidget& widget) const {

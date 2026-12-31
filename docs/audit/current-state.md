@@ -8,7 +8,7 @@
 
 ## 何を根拠にしたか
 
-- [README](../../README.md)、[AGENTS.md](../../AGENTS.md)、[開発ガイド](../../CONTRIBUTING.md)、[引き継ぎ](../handoff.md)、[設計](../design.md)、[責務表](../architecture.md)、[要求台帳](../requirements.md)、[既知の制約](../known-issues.md)、[ベータ条件](../backlog.md)、[分割計画](../refactoring-plan.md)、[前回監査](../qa/alpha8/README.md) と実装・履歴を照合。前回の候補の CI 失敗は今回の HEAD の判定に転用しない。
+- [README](../../README.md)、[AGENTS.md](../../AGENTS.md)、[開発ガイド](../../CONTRIBUTING.md)、[引き継ぎ](https://github.com/tstyr/Luardex/blob/3aaeebc94264f741319f2a9313e7d6ab82596713/docs/handoff.md)、[設計](../design.md)、[責務表](../architecture.md)、[要求台帳](../requirements.md)、[既知の制約](../known-issues.md)、[ベータ条件](../backlog.md)、[分割計画](../refactoring-plan.md)、[前回監査](../qa/alpha8/README.md) と実装・履歴を照合。前回の候補の CI 失敗は今回の HEAD の判定に転用しない。
 - 859コミットの履歴から直近と関連パスを確認。リモート214枝（取得時）、うち164枝は先頭が main の祖先ではない。Squash や積み重ねがあり、この数は未実装数を表さない。例として `feature/402-plugin-recovery` に対応する再起動規則は main にある。再着手前に先頭の祖先判定と実差分の両方を見る。
 - [Open Issue](https://github.com/tstyr/Luardex/issues?q=is%3Aissue+is%3Aopen) 29件、[Open PR](https://github.com/tstyr/Luardex/pulls?q=is%3Apr+is%3Aopen) 16件を照合した時点の整理。表の番号は同一リポジトリ。確認した先頭は [並行 PR](open-pr-review.md) に記録した。
 
@@ -48,6 +48,6 @@ main.cpp → App::run / init → Win32 メッセージループ → 各ウィン
 
 ## 性能をどう読むか
 
-[alpha.8 の候補測定](../alpha8-performance.md) は Server 2025 build 26100、i7-6700、GTX 1070、RDP 1画面 2560×1600・150%・32 Hz。初期設定でタスクバーを隠し、20秒後から40秒、本体＋ガード、交互5組の中央値は PWS 15.18 MiB、全論理 CPU 比 0.0680%。起動は交互各7回で表示235 ms、入力応答425 ms。対して [#491](https://github.com/tstyr/Luardex/issues/491) の155〜271 ms は `71e571f`、Windows 11 26300.10251、200/100 Hz・125/100% の2画面、空の開発プロファイルでの**初回全画面ランチャー**。測定対象も版も異なる。現 HEAD の CPU、PWS、GPU、入力遅延、フレーム間隔はすべて未測定。
+[alpha.8 の候補測定](../archive/alpha8/performance.md) は Server 2025 build 26100、i7-6700、GTX 1070、RDP 1画面 2560×1600・150%・32 Hz。初期設定でタスクバーを隠し、20秒後から40秒、本体＋ガード、交互5組の中央値は PWS 15.18 MiB、全論理 CPU 比 0.0680%。起動は交互各7回で表示235 ms、入力応答425 ms。対して [#491](https://github.com/tstyr/Luardex/issues/491) の155〜271 ms は `71e571f`、Windows 11 26300.10251、200/100 Hz・125/100% の2画面、空の開発プロファイルでの**初回全画面ランチャー**。測定対象も版も異なる。現 HEAD の CPU、PWS、GPU、入力遅延、フレーム間隔はすべて未測定。
 
 採用判断では [AGENTS.md](../../AGENTS.md) の既定構成の関連プロセス合計 PWS 30 MB 以下、CPU 平均0.1%以下、入力1秒以内、アイドル GPU は極小を維持する。高負荷構成では本体＋ガード、各 Job、全体を併記し、利用者が選んだ追加負荷を区別する。[検証計画](verification.md) に条件を固定した。

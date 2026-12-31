@@ -4,6 +4,8 @@
 #include "app/ui_text.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/shell_helpers.h"
+#include "app/shell_tables.h"
 #include "app/lifetime.h"
 #include "app/settings_save.h"
 #include "app/surface_menu.h"
@@ -15,6 +17,7 @@
 #include "app/tool/launcher_pages.h"
 #include "app/tool/launcher_backdrop.h"
 #include "app/tool/launcher_icons.h"
+#include "app/tool/launcher_state.h"
 #include "app/tool/settings_choices.h"
 #include "app/refresh_delay.h"
 #include "app/appbar_state.h"
@@ -27,9 +30,7 @@
 #include "recovery/recovery.h"
 #include "core/data_profile.h"
 #include "services/services.h"
-#include "services/mic_monitor.h"
 #include "services/notice_timing.h"
-#include "services/privacy_shield.h"
 #include "services/bluetooth.h"
 #include "services/wifi.h"
 #include "app/panels/control_center.h"
@@ -38,8 +39,10 @@
 #include "app/panels/mixer_panel.h"
 #include "app/panels/notice_banner.h"
 #include "app/panels/notice_pane.h"
-#include "app/bar/activity_pill.h"
-#include "app/bar/taskbar_peek.h"
+#include "app/bar/live_state.h"
+#include "app/bar/tray_state.h"
+#include "app/panels/media_state.h"
+#include "app/tool/update_state.h"
 #include "app/dock/dock_space.h"
 #include "app/dock/dock_images.h"
 #include "services/config_effects.h"
@@ -52,27 +55,22 @@
 #include "plugins/widget_history.h"
 #include "plugins/widget_place.h"
 #include "graphics/design.h"
-#include "graphics/ambient_color.h"
 #include "services/theme_pack.h"
 #include "graphics/capsule_trace.h"
-#include "services/tray_apps.h"
 #include "services/ime_status.h"
 #include "graphics/glass.h"
 #include "graphics/crossfade.h"
 #include "graphics/motion_stage.h"
-#include "graphics/wave.h"
 #include "graphics/icon_images.h"
 #include "graphics/icon_cache.h"
 #include "services/system_data.h"
-#include "update/state.h"
-#include "services/audio_spectrum.h"
 #include "graphics/thumbnails.h"
 #include "services/search_logic.h"
 #include "services/launcher_usage.h"
 #include "graphics/control_input.h"
 #include "app/debug/konami.h"
 #include "app/debug/frame_probe.h"
-#include "app/debug/debug_cell.h"
+#include "app/debug/debug_state.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -90,8 +88,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include "app/panels/weather_art.h"
-#include "app/panels/weather_chart.h"
+#include "app/panels/weather_state.h"
 #include "app/panels/plugin_view_pane.h"
 #include "app/panels/widget_state.h"
 
@@ -101,126 +98,6 @@ struct IAccPropServices;
 namespace dx {
 bool updaterRunning();                 // Whether any updater is at work, this program's or another.
 const wchar_t* updateChannelName(int channel);
-inline constexpr int tooltipHeight=29;
-inline constexpr int mediaTimelineTop=156;
-// Every module with text puts its icon in the same slot and starts the text at the same place.
-inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
-inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
-inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=40;
-inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
-    Panel::notice,Panel::control,Panel::closed,Panel::weather};
-inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=471,weatherFooterOffset=38;
-// New pages go at the end: the others are referred to by number.
-// The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
-inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int weatherPage=8, aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
-inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
-using ui::Glyph;
-using Palette=ui::Theme;
-inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
-    Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,17> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::dock,Glyph::wallpaper,
-    Glyph::widgets,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
-    Glyph::plus,Glyph::grid,Glyph::bug};
-static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
-inline void fill(HDC dc, RECT rect, COLORREF color) {
-    auto brush=CreateSolidBrush(color);
-    FillRect(dc,&rect,brush);
-    DeleteObject(brush);
-}
-inline void rounded(HDC dc,RECT r,int radius,COLORREF c,bool outline=false) {
-    auto brush=CreateSolidBrush(c);
-    auto pen=CreatePen(PS_SOLID,1,c);
-    auto oldBrush=SelectObject(dc,outline ? GetStockObject(NULL_BRUSH) : brush);
-    auto oldPen=SelectObject(dc,outline ? pen : GetStockObject(NULL_PEN));
-    RoundRect(dc,r.left,r.top,r.right,r.bottom,radius*2,radius*2);
-    SelectObject(dc,oldBrush); SelectObject(dc,oldPen);
-    DeleteObject(brush); DeleteObject(pen);
-}
-inline void crop(HWND window,int w,int h,int radius) { ui::clipSurface(window,w,h,radius); }
-inline std::wstring clockText(const SYSTEMTIME* local=nullptr) {
-    wchar_t time[64]{};
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,local,L"HH':'mm",time,64);
-    return time;
-}
-inline std::wstring pct(int value) { return value<0?L"—":std::to_wstring(value)+L"%"; }
-inline std::wstring filename(const std::wstring& value) { return fs::path(value).filename().wstring(); }
-inline fs::path pluginFolder() { const auto data=dataPath(); return data.empty()?fs::path{}:data/L"plugins"; }
-// extension: what a name typed without one is saved as.
-inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false,const wchar_t* extension=L"json") {
-    std::wstring value(32768,L'\0');
-    OPENFILENAMEW of{sizeof(of)};
-    of.hwndOwner=owner; of.lpstrFile=value.data(); of.nMaxFile=static_cast<DWORD>(value.size());
-    of.lpstrFilter=filter; of.lpstrDefExt=save?extension:nullptr;
-    of.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
-    if (!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of))) {
-        if (const auto error=CommDlgExtendedError()) {
-            const auto message=L"ファイル選択画面でエラーが発生しました。\n"+errorHex(static_cast<HRESULT>(error));
-            log(message);
-            MessageBoxW(owner,message.c_str(),L"ファイルの選択",MB_OK|MB_ICONWARNING);
-        }
-        return {};
-    }
-    value.resize(wcslen(value.c_str()));
-    return value;
-}
-inline bool isVideo(const std::wstring& path) {
-    auto ext=fs::path(path).extension().wstring();
-    constexpr std::wstring_view options[]{L".mp4",L".m4v",L".mov",L".webm",L".wmv",L".mkv",L".avi"};
-    return std::any_of(std::begin(options),std::end(options),[&](auto option){return equal(ext,option);});
-}
-inline void activate(HWND window) {
-    if (!IsWindow(window)) return;
-    if (IsIconic(window)) ShowWindowAsync(window,SW_RESTORE);
-    SetForegroundWindow(window);
-}
-inline void logCapsuleTrace(ui::CapsuleTrace* trace,std::wstring_view surface,std::wstring_view reason) {
-    if(trace){
-        const auto report=trace->finish(ticks(),reason,surface);
-        if(!report.empty())log(report);
-    }
-}
-// Helpers shared by App implementation files.
-template<class Paint>
-void bufferedPaint(HDC target,const RECT& dirty,Paint paint) {
-    if(IsRectEmpty(&dirty))return;
-    HDC bufferDc{};
-    const auto buffer=BeginBufferedPaint(target,&dirty,BPBF_COMPATIBLEBITMAP,nullptr,&bufferDc);
-    if(!buffer){paint(target);return;}
-    paint(bufferDc);
-    EndBufferedPaint(buffer,TRUE);
-}
-inline constexpr int mediaSliderMax=1000;
-inline int mediaSliderValue(long long position,long long length) {
-    return length>0?static_cast<int>(std::lround(mediaSliderMax*(static_cast<double>(position)/length))):0;
-}
-inline RECT symbolAt(int x,int y,int s) {return {x,y,x+s,y+s};}
-// The line of a slider inside its control, inset by pad at both ends.
-inline RECT sliderTrack(RECT area,int pad,int line) {
-    const int middle=height(area)/2;
-    return {pad,middle-line/2,area.right-pad,middle+line/2+1};
-}
-inline Glyph networkGlyph(const RadioStatus& radio) {return radio.usesEthernet()?Glyph::ethernet:Glyph::wifi;}
-bool composingLauncherText(HWND edit); // Whether an input method is still composing in it.
-// Passes the start or the end of a composition on to a field that draws its own cue, and draws the empty field
-// again: the input method shows its text in a window over the field, and the cue must not stand out beside it.
-LRESULT composeOverCue(HWND edit,UINT message,WPARAM w,LPARAM l);
-inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
-    ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-}
-static_assert(ui::settingsNavOrder.size()==std::tuple_size_v<std::remove_cvref_t<decltype(pageGlyphs)>>,
-    "every settings page has a place in the sidebar");
-inline bool containsText(std::wstring_view text,std::wstring_view needle) {
-    return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
-        static_cast<int>(text.size()),needle.data(),static_cast<int>(needle.size()),nullptr,nullptr,nullptr,0)>=0;
-}
-// The typed text itself is always searched; a well-known abbreviation such as "vscode" adds the full names.
-inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
-    if(query.empty()||containsText(text,query))return true;
-    for(const auto term:abbreviationTerms(query))if(containsText(text,term))return true;
-    return false;
-}
 class App {
 public:
     Config cfg;
@@ -292,17 +169,9 @@ private:
     void startToolFade();
     void animateToolFade();
     void endToolFade();
-    COLORREF wallpaperTint{CLR_INVALID},albumTint{CLR_INVALID};
-    // The accent while album art lends it its colour (panels/media.cpp). albumAccent: of the art that is loaded, none
-    // for a picture without colour. ambientAccent: what the dark and the light theme use in place of their accent,
-    // readable on their surfaces; CLR_INVALID while the accent is that of the settings. ambientFollows: the change
-    // under way, or the last one, goes to the colour of the art. ambientFloor: the contrast kept on the way.
-    std::optional<ui::Rgb> albumAccent;
-    ui::AmbientColorTransition ambient;
-    std::array<COLORREF,2> ambientAccent{CLR_INVALID,CLR_INVALID};
-    bool ambientShown{},ambientFollows{};
-    double ambientFloor{4.5};
-    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&albumAccent&&snapshot.media.playing; }
+    COLORREF wallpaperTint{CLR_INVALID};
+    // The accent while album art lends it its colour (panels/media.cpp, MediaUi).
+    bool ambientWanted() const { return cfg.ambientMedia&&!contrast&&mediaUi.albumAccent&&snapshot.media.playing; }
     double ambientClock() const;
     bool aimAmbientAccent(bool animate);
     void showAmbientAccent();
@@ -334,6 +203,7 @@ private:
     HFONT batteryFont{}; // The number on the battery mark of the control centre.
     HFONT plainHeading{}; // The size of heading at the normal weight, for the titles of the control centre.
     HFONT headline{}; // Over a group of settings or a section of a list.
+    HFONT weatherTemperatureFont{}; // The temperature now, in the weather panel.
     HBRUSH baseBrush{},cardBrush{},clearBrush{};
     COLORREF paintKey{ui::clearInk};
     unsigned dpi{96},taskbarCreated{};
@@ -369,11 +239,9 @@ private:
     void updateLauncherFonts();
     void releaseLauncherFonts();
     void launcherDpiChanged(UINT next,RECT bounds);
-    RECT browserBounds{}; // Where the launcher stands again after a search.
-    std::vector<AppItem> visibleGrid;
     bool searchVisible() const { return toolType==Tool::search||appSearch; }
     bool globalSearch() const {
-        return toolType==Tool::search||(gridFolders.empty()&&gridFilter==launcher::Filter::all);
+        return toolType==Tool::search||(launcherUi.gridFolders.empty()&&launcherUi.gridFilter==launcher::Filter::all);
     }
     void beginAppSearch();
     void endAppSearch();
@@ -724,16 +592,7 @@ private:
     void updatePluginItems();
     int measurePluginButtons(int total,int maximum);
     void pressPlugin(int slot);
-    Forecast forecast;
-    HFONT weatherTemperatureFont{};
-    int weatherHourOffset{},weatherWheelRemainder{};
-    struct WeatherHourSlide {
-        double from{},position{};
-        std::chrono::steady_clock::time_point started;
-    };
-    std::optional<WeatherHourSlide> weatherHourSlide;
-    std::unique_ptr<WeatherArt> weatherArt;
-    std::unique_ptr<WeatherChart> weatherChart;
+    WeatherUi weatherUi;
     ComPtr<IAccPropServices> dropdownAccessibility;
     CatalogWorker<Index> indexWorker;
     Index& index{indexWorker.data()};
@@ -785,24 +644,7 @@ private:
     std::unique_ptr<ImeStatusReader> imeReader;
     bool imeReaderFailed{};
     // What goes on now (bar/live_capsule.cpp).
-    std::array<BarItem,livePills> liveButtons;
-    ActivityPill activity;
-    MicMonitor mic; // Open while the app runs, except in safe mode.
-    std::shared_ptr<const MicSnapshot> micNow{std::make_shared<MicSnapshot>()};
-    PrivacyShield privacy;
-    // A look at every process can take long enough to be seen, so the regular ones happen on another thread.
-    struct CaptureLook {
-        std::mutex lock;
-        HWND owner{}; // None once the app ends.
-        bool busy{};
-        unsigned number{}; // captureNumber when it began.
-        std::optional<std::vector<std::wstring>> running;
-    };
-    std::shared_ptr<CaptureLook> captureLook{std::make_shared<CaptureLook>()};
-    ULONGLONG captureLookAt{};
-    unsigned captureNumber{}; // Of the looks made at once. What began before the last of them is out of date.
-    std::vector<std::wstring> captureRunning; // What the last look found.
-    bool captureUnknown{};                    // It found out nothing; logged once.
+    LiveUi liveUi;
     void createLiveButtons();
     int measureLiveButtons(int room);
     int placeLiveButtons(int total);
@@ -819,14 +661,7 @@ private:
     void showPrivacyShield(const PrivacyShield& next);
     std::wstring noticeBody(const Notice& notice,bool hide) const;
     void pressLive(int slot);
-    std::array<BarItem,trayIconSlots+1> trayButtons;
-    std::array<int,trayIconSlots> traySlots{-1,-1,-1};
-    TrayApps trayApps;
-    std::shared_ptr<const TraySnapshot> traySnapshot;
-    HWND trayHoverTarget{};
-    bool trayStarted{};
-    int trayPage{},trayPageRows{};
-    TaskbarPeek trayPeek; // The hidden taskbar shown for the notification area, hidden again afterwards.
+    TrayUi trayUi; // The apps of the notification area (bar/tray_ui.cpp).
     void updateTrayPeek();
     HWND moduleButton(int module) const;
     void syncTrayApps();
@@ -929,16 +764,7 @@ private:
     };
     std::vector<DockIconWatch> dockIconWatches;
     RefreshDelay refreshDelay;
-    ComPtr<IStream> artStream;
-    std::unique_ptr<Gdiplus::Bitmap> art;
-    AudioSpectrum spectrum;
-    SpectrumLevels spectrumLevels{};
-    bool spectrumActive{};
-    long long mediaSecond{-1};
-    int measuredMediaWidth{};
-    std::wstring measuredMediaTitle;
-    // The shell is asked once per app; the panel repaints far more often than the players change.
-    std::unordered_map<std::wstring,std::wstring> mediaAppNames;
+    MediaUi mediaUi;
     const std::wstring& mediaAppName(const std::wstring& appId);
     void loadArtwork();
     void updateSpectrumActivity();
@@ -952,10 +778,6 @@ private:
     void drawMediaDetails(HDC dc,RECT area,bool focused);
     std::vector<ui::Plate> mediaPlates() const;
     // The wave behind the media panel (app/panels/media_wave.cpp).
-    ui::Wave wave;
-    bool waveListening{},waveMoving{};
-    unsigned waveFrames{};
-    long long waveFrame{};
     bool waveShown() const { return panel==Panel::media&&!highContrast(); }
     void updateWaveActivity();
     void animateWave(long long now);
@@ -978,26 +800,8 @@ private:
     HWND fullscreenWindow{}; // The full-screen window that suppressed the bar on the primary monitor.
     void settleDesktop();
     int page{},scenarioStep{},galleryPage{};
-    struct GridFolder {
-        AppItem item;
-        int parentOffset{};
-        std::wstring parentQuery;
-    };
-    HWND gridViewport{},gridScroll{},gridTooltip{};
-    int gridThumbGrab{-1}; // Where the pointer holds the scroll thumb, while it is dragged.
-    bool gridScrollHover{};
+    LauncherUi launcherUi;
     static LRESULT CALLBACK gridScrollSkin(HWND hwnd,UINT message,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
-    std::vector<HWND> gridButtons;
-    std::vector<AppItem> gridMatches; // The items of the list, without those of folded sections.
-    // The sections of the list; empty without headings. kind is set where a heading of launcher::SectionKind
-    // starts, letter where a group of the list of all apps does.
-    struct GridSection {
-        size_t first{},count{};
-        int kind{-1};
-        std::wstring letter;
-    };
-    std::vector<GridSection> gridSections;
-    std::array<HWND,launcher::sectionKinds> gridHeadings{};
     int gridHeadingHeight(const GridSection& section) const;
     int gridGutter() const;
     int gridViewportWidth() const;
@@ -1009,69 +813,25 @@ private:
     void toggleGridSection(int kind);
     void drawGridLetters(HDC dc,const RECT& dirty);
     void focusGridItem(size_t at);
-    // How often and when apps were opened from the launcher. Nothing is read or written in safe mode.
-    std::vector<LauncherUse> launcherUses;
-    bool launcherUsesRead{};
     void forgetLauncherUses();
     std::vector<std::wstring> recentTargets() const;
-    std::vector<GridFolder> gridFolders;
-    std::unordered_map<std::wstring,std::vector<std::wstring>> gridFolderIcons;
-    launcher::Layout gridLayout;
-    launcher::Filter gridFilter{};
-    launcher::Order gridOrder{};
-    size_t gridFirst{};
-    int gridOffset{},gridScrollTarget{},gridWheelRemainder{};
-    // Runs with the frame clock of App::animate().
-    launcher::ScrollMotion gridScrollMotion;
-    std::chrono::steady_clock::time_point gridScrollFrame;
-    // Tiles cut off by the edge of the list show another strip in every frame. While it moves they are drawn
-    // once and copied from there.
-    struct GridPicture {
-        HBITMAP bitmap{};
-        UINT state{};
-        double level{};
-        GridPicture()=default;
-        GridPicture(const GridPicture&)=delete;
-        GridPicture& operator=(const GridPicture&)=delete;
-        ~GridPicture(){if(bitmap)DeleteObject(bitmap);}
-    };
-    std::unordered_map<HWND,GridPicture> gridPictures;
-    void stopGridScroll() { gridScrollMotion={};gridPictures.clear(); }
+    void stopGridScroll() { launcherUi.gridScrollMotion={};launcherUi.gridPictures.clear(); }
     void paintGridTile(const DRAWITEMSTRUCT& item);
-    // Hover and press levels, and the focus of the search field, for the controls that are away from rest.
-    struct ControlFade {
-        double level{}, target{};
-        std::chrono::steady_clock::time_point last;
-    };
-    std::unordered_map<HWND,ControlFade> launcherFades;
     double launcherLevel(HWND control,double target);
     void repaintLauncherControl(HWND control);
-    // The old content of the list fades out over the new one, in a window that lets the mouse through.
-    ui::Crossfade gridFade;
-    std::optional<std::chrono::steady_clock::time_point> gridFadeStarted; // Empty until its first frame.
-    int gridFadeOffset{};
     void beginGridFade();
     void endGridFade();
-    // The scroll bar shows while it is used and then fades away.
-    double gridBarLevel{},gridBarTarget{};
-    std::chrono::steady_clock::time_point gridBarFrame;
-    bool gridBarStays{}; // Windows or high contrast asks for scroll bars that do not hide.
     void showGridBar();
     void fadeGridBar(double target);
     bool launcherFading() const;
     void animateLauncherFades();
     void finishLauncherFades();
     void stopLauncherFades();
-    bool gridBindingsDirty{}, gridMenuOpen{};
-    // The launcher fades with the frame clock of App::animate(); nothing here means that it is at rest.
-    std::optional<ui::motion::Clock> launcherStarted;
-    double launcherAlpha{1.0},launcherAlphaFrom{1.0};
-    BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherAlpha*255)); }
+    BYTE launcherOpacity() const { return static_cast<BYTE>(std::lround(launcherUi.alpha*255)); }
     void startLauncherMotion();
     void animateLauncher();
     void finishLauncherMotion();
     void presentLauncher();
-    std::wstring gridTooltipText;
     void buildLauncher();
     void filterGrid();
     void showGridOffset(int offset);
@@ -1100,20 +860,7 @@ private:
     launcher::Chrome launcherChrome() const;
     std::wstring launcherCaption() const; // What the list is narrowed or reordered by; empty for the plain list.
     void positionGrid();
-    // The launcher that covers the screen (Config::launcherStyle 0): pages of tiles on a blurred picture of the
-    // wallpaper. gridOffset is the number of the page there, and gridFirst the first item on it.
-    bool launcherFull{}; // Decided when the launcher opens; a change of the setting applies from the next time.
-    bool launcherScreen() const { return launcherFull&&toolType==Tool::apps; }
-    launcher::Pages gridPages; // Of the root, or of the folder that is open.
-    launcher::Folder screenFolder;
-    launcher::Dots screenDots;
-    RECT screenContent{};        // What the bar and the Dock left free when it was laid out, in the window.
-    size_t screenKeep{SIZE_MAX}; // The item whose page is shown again after a new layout.
-    std::vector<HWND> gridDots;
-    launcher::WheelPager gridWheel;
-    // A press that may become a drag of the pages. from is the tile under it, or nothing on empty ground.
-    // inert: on a card, where letting go closes nothing.
-    struct ScreenPress { bool held{},dragging{},inert{}; HWND from{}; POINT start{},last{}; DWORD lastTime{}; double speed{},origin{}; } screenPress;
+    bool launcherScreen() const { return launcherUi.full&&toolType==Tool::apps; }
     RECT launcherContent() const;
     std::wstring screenCaption() const;
     RECT screenResults(int statusHeight) const;
@@ -1141,40 +888,15 @@ private:
     void closeLauncherScreen();
     ScreenPress takeScreenPress();
     void endScreenPress(bool settle=false);
-    // A press that met pictures on their way was dropped. The next press on a tile then comes as the second of
-    // a double click, and the button going up after a dropped press of the right button opens no menu.
-    bool screenPressDropped{},screenMenuDropped{};
     bool settleScreenForPress(const MSG& msg,bool onPages);
-    // The picture behind it. The large one lives only while the launcher is open.
-    launcher::Backdrop backdropLoader;
-    launcher::Backdrop::Picture backdropPicture;
-    HDC backdropDc{};
-    HGDIOBJ backdropOld{};
-    unsigned backdropAsked{};
-    launcher::BackdropTone backdropTone{};
     bool backdropWanted() const;
     void requestBackdrop();
     void showBackdrop(unsigned number,launcher::BackdropTrouble trouble);
     void awaitBackdrop();
-    std::chrono::steady_clock::time_point backdropAskedAt;
-    launcher::BackdropPatience backdropPatience;
     void dropBackdropPicture();
     void releaseBackdrop();
-    ui::Crossfade backdropFade; // A picture that comes after the launcher is shown lets the plain look through.
-    std::optional<std::chrono::steady_clock::time_point> backdropFadeStarted;
-    // Movement there: pictures on a stage above the window, which has its final look underneath and shows
-    // nothing of what the pictures stand for until they are at rest.
-    ui::MotionStage screenStage;
-    struct ScreenPicture { RECT area{}; ui::MotionStage::Paint paint; };
     std::optional<ScreenPicture> screenPicture(int page);
     bool openScreenStage();
-    struct PageSlide {
-        launcher::PageStrip strip;
-        std::vector<std::pair<int,int>> layers; // A page and the number of its picture.
-        ui::motion::Clock clock;
-        bool active{};
-    } pageSlide;
-    bool gridBlank{}; // The tiles show nothing: pictures of the pages move above them.
     bool syncPageSlide();
     bool placePageSlide();
     bool slideGridPages(int page);
@@ -1182,22 +904,6 @@ private:
     void holdGridPages();
     void dragGridPages(int moved);
     void releaseGridPages(int moved,double speed);
-    struct ScreenSwap {
-        // The launcher that opens has a picture for every row of its page, the one that closes a single one.
-        // lift: how far below its place it is; shown: how much of it can be seen. from: where it turned round.
-        struct Row { int layer; RECT area; double lift{},shown{},liftFrom{},shownFrom{}; };
-        std::vector<Row> rows;
-        int lift{}; // How far below its place the content starts, or ends when it leaves.
-        bool leaving{},turned{},whole{}; // turned: it comes back from where it was. whole: one picture.
-        bool prepared{},active{};
-        int out{-1},in{-1};
-        RECT outArea{},inArea{};
-        double outScale{1},inScale{1};
-        POINT focus{};
-        int duration{1};
-        ui::motion::Clock clock;
-    } screenSwap;
-    bool screenVeil{}; // Nothing between the field and the dots is shown: pictures of it change places.
     std::pair<size_t,size_t> screenRowItems(int row) const;
     int addScreenRow(int row,const RECT& area);
     bool addScreenRows();
@@ -1210,52 +916,20 @@ private:
     void animateScreenMotion();
     void stopScreenMotion(bool repaint);
     void startScreenShow();
-    // The icon and the name of a tile as a picture with transparency, by the target of its item. Kept only
-    // while the launcher covers the screen, and for no more than the pages around the one on screen.
-    // used: when it was last asked for, by screenTileUse.
-    // face: what a folder was painted with, which follows the picture behind the launcher.
-    struct ScreenTile { HBITMAP bitmap{}; DWORD* pixels{}; AppItem item; unsigned long long used{}; COLORREF face{CLR_INVALID}; };
-    unsigned long long screenTileUse{};
-    size_t screenTileReach{}; // The most tiles a page has had since the pictures were last thrown away.
     void trimScreenTiles(size_t keep);
-    // What the pictures were painted for. They are all painted anew when any of it changes.
-    struct ScreenTileStamp {
-        int width{},height{},icon{};
-        COLORREF text{},card{},accent{},quiet{};
-        HFONT font{};
-        bool operator==(const ScreenTileStamp&) const=default;
-    } screenTileStamp;
-    std::unordered_map<std::wstring,ScreenTile> screenTiles;
     const ScreenTile* screenTile(const AppItem& entry);
     void clearScreenTiles();
     void forgetScreenTiles(const std::vector<std::wstring>& targets);
     void drawScreenContent(HDC dc,const AppItem& entry,RECT bounds,int pressed);
     // ui::paintTransparent for whatever shows icons: both of its drawings get the same ones.
     bool paintScreenIcons(DWORD* pixels,int wide,int tall,const std::function<void(HDC,COLORREF)>& draw);
-    launcher::HeldIcons heldIcons;
     bool paintScreenTiles(DWORD* pixels,int wide,int tall,int sheet,POINT origin,bool over);
     ui::MotionStage::Paint screenPagePaint(int sheet);
-    // Icons above the size that is kept (DockImages::keptSide), loaded for the tiles that are drawn larger.
-    launcher::SharpIcons sharpIcons;
-    std::unordered_set<std::wstring> sharpAsked;
     void showSharpIcons();
     void warmScreenTiles();
-    // The icons of the launcher that covers the screen, at the size of its tiles. When it has been closed for a
-    // while, they are packed, and the icons that the app keeps at 128 pixels are let go.
-    launcher::IconShelf launcherShelf;
-    struct ShelfRest {
-        std::vector<launcher::IconShelf::Want> first; // What the first page showed last.
-        int side{};                                   // The size of its icons and the room for them.
-        size_t budget{};
-    } shelfRest;
-    // Until the launcher has all that it shows first, also where it has not been opened yet.
-    launcher::IconsAhead launcherAhead;
-    bool launcherOpened{}; // It has covered the screen since the start.
     void loadLauncherAhead();
     std::vector<launcher::IconShelf::Want> firstScreenWants();
     launcher::Pages measureRootPages(const RECT& content) const;
-    std::unordered_set<std::wstring> gridImagesAsked;     // Asked for since the page on screen was shown.
-    int launcherRestTries{};                              // Since the launcher closed, with icons still on their way.
     int shelfTileSide() const;
     int shelfSmallSide() const;
     size_t shelfBudget() const;
@@ -1263,8 +937,6 @@ private:
     void shelveLauncherIcons(const std::vector<std::wstring>& targets);
     void askGridImagesLeft();
     void restLauncherIcons();
-    // The names under the icons, 13 DIP: between the small and the normal text of the app.
-    struct ScreenLabel { HFONT face{},from{}; int size{}; } screenLabel;
     HFONT screenLabelFont();
     unsigned displayHz{60};
     HANDLE frameClock{};
@@ -1279,12 +951,7 @@ private:
     bool history{},exiting{},searchIndexStarted{};
     bool initialized{},closeRequested{},paintReady{};
     // Updates. The updater is a separate program that runs only while asked; nothing of it stays.
-    HANDLE updater{};
-    bool updateCheckQuiet{},updateNoticeShown{};
-    update::Status updateStatus;
-    update::State updatePageState{};
-    bool updatePageRunning{};
-    std::wstring updateProblem; // What the status file cannot say: the updater did not start or end.
+    UpdateUi updateUi;
     void reportHealth();
     bool updatesInstalled() const; // Whether this copy was installed and can update itself.
     std::wstring installedPreviousVersion() const; // The version a rollback would return to, if any.
@@ -1321,7 +988,7 @@ private:
         Palette color=light?ui::day:ui::night;
         color.accent=restingAccent(light);
         // The colour of the album art, while something plays. A high-contrast scheme has its own accent below.
-        if(!highContrast&&ambientAccent[light?1:0]!=CLR_INVALID)color.accent=ambientAccent[light?1:0];
+        if(!highContrast&&mediaUi.ambientAccent[light?1:0]!=CLR_INVALID)color.accent=mediaUi.ambientAccent[light?1:0];
         if(highContrast){
             color.base=GetSysColor(COLOR_WINDOW);color.card=GetSysColor(COLOR_BTNFACE);color.text=GetSysColor(COLOR_WINDOWTEXT);
             color.quiet=color.text;color.accent=GetSysColor(COLOR_HOTLIGHT);color.sidebar=color.card;color.raised=color.card;
@@ -1683,11 +1350,8 @@ private:
     void toggleDebugMenu();
     void openDebugPage();
     void drawDebugButton(const ButtonPaint& paint);
+    DebugUi debugUi; // What its windows keep.
     // The animation window of the debug menu (app/debug/animation_window.cpp).
-    HWND debugAnimation{};
-    int debugReplayKind{-1},debugReplayStep{},debugLastReplay{-1};
-    bool debugLoop{};
-    std::wstring debugReplayNote;
     void showDebugAnimation();
     void closeDebugWindows();
     static LRESULT CALLBACK debugAnimationProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
@@ -1699,10 +1363,6 @@ private:
     void stepDebugReplay();
     void stopDebugReplay();
     // The component window of the debug menu (app/debug/components_window.cpp).
-    HWND debugComponents{};
-    int debugCategory{},debugComponentsScroll{};
-    bool debugContrast{};
-    std::vector<DebugCell> debugCells;
     void showDebugComponents();
     void buildDebugComponents();
     void layoutDebugComponents();
@@ -1773,19 +1433,10 @@ private:
     static LRESULT CALLBACK viewSliderSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context);
     LRESULT viewPaneMessage(PluginViewPane& pane,HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     // The plugin part window of the debug menu (app/debug/plugin_view_window.cpp).
-    HWND debugViews{};
-    PluginViewPane debugViewPane;
-    bool debugViewContrast{};
-    double debugViewLevel{40},debugViewSeconds{15};
-    bool debugViewOn{true};
-    std::wstring debugViewChosen{L"notes"},debugViewNote,debugViewTyped;
     void showDebugViews();
     void rebuildDebugViews();
     static LRESULT CALLBACK debugViewsProc(HWND hwnd,UINT msg,WPARAM w,LPARAM l);
     // The appearance editor of the debug menu (app/debug/appearance_window.cpp).
-    HWND debugAppearance{};
-    bool debugEditLight{};
-    bool debugFontsPending{};
     void showDebugAppearance();
     void layoutDebugAppearance();
     void syncDebugAppearance();
@@ -1808,7 +1459,6 @@ private:
     RECT settingsRoom(HWND window) const;
     void fitSettings();
     std::optional<RECT> launcherRoom() const;
-    bool launcherMoved{}; // The display changed under an open launcher: the next tick places it once more.
     void buildTool();
     void buildSettings();
     bool settingsMotion() const;

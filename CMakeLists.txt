@@ -32,11 +32,24 @@ add_executable(DesktopExtension WIN32
   src/app/panels/dropdown.cpp
   src/app/panels/weather_ui.cpp
   src/app/tool/app_grid.cpp
+  src/app/tool/app_grid_draw.cpp
+  src/app/tool/app_grid_fades.cpp
+  src/app/tool/app_grid_sections.cpp
   src/app/tool/launcher_actions.cpp
   src/app/tool/launcher_backdrop.cpp
   src/app/tool/launcher_icons.cpp
   src/app/tool/launcher_screen.cpp
+  src/app/tool/launcher_screen_backdrop.cpp
+  src/app/tool/launcher_screen_draw.cpp
+  src/app/tool/launcher_screen_icons.cpp
+  src/app/tool/launcher_screen_input.cpp
+  src/app/tool/launcher_screen_motion.cpp
+  src/app/tool/launcher_trace.cpp
   src/app/tool/settings_pane.cpp
+  src/app/tool/settings_choices.cpp
+  src/app/tool/settings_drawing.cpp
+  src/app/tool/settings_pages.cpp
+  src/app/tool/settings_plugin_pages.cpp
   src/app/tool/update_settings.cpp
   src/app/tool/settings_layout.cpp src/core/data_profile.cpp src/core/storage.cpp src/recovery/recovery.cpp src/recovery/recovery_journal.cpp
   src/desktop/window_tracker.cpp src/desktop/wallpaper.cpp src/services/audio_endpoint.cpp src/services/audio_mixer.cpp
@@ -49,7 +62,7 @@ add_executable(DesktopExtension WIN32
   src/services/system_data.cpp src/services/audio_spectrum.cpp src/services/history.cpp src/app/panels/notice_view.cpp src/app/panels/notice_pane.cpp src/graphics/thumbnails.cpp src/services/config_effects.cpp src/services/tray_apps.cpp src/services/tray_icon_render.cpp src/services/tray_registry.cpp
   src/graphics/crossfade.cpp src/graphics/motion_stage.cpp src/graphics/wave.cpp src/services/media_source.cpp
   src/plugins/plugin_manifest.cpp src/plugins/plugin_protocol.cpp src/plugins/plugin_host.cpp
-  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
+  src/plugins/plugin_values.cpp src/plugins/plugin_manager.cpp src/plugins/plugin_manager_requests.cpp src/app/tool/plugin_settings.cpp src/app/tool/plugin_search.cpp src/app/bar/plugin_bar.cpp
   src/plugins/plugin_view.cpp src/app/panels/plugin_view_pane.cpp src/app/panels/plugin_field.cpp src/app/panels/plugin_widgets.cpp src/app/panels/plugin_widget_edit.cpp src/app/panels/widget_panel.cpp
   src/app/panels/widget_stacks.cpp src/app/panels/widget_view.cpp src/app/panels/widget_drafts.cpp src/app/panels/widget_drag.cpp
   src/plugins/plugin_package.cpp src/plugins/plugin_package_work.cpp src/app/tool/plugin_packages.cpp

@@ -140,7 +140,7 @@ void App::fieldTyped(HWND edit) {
 std::pair<const ViewNode*,bool*> App::viewField(HWND edit) {
     if(edit==widgetUi.field.edit&&widgetUi.field.widget)
         return {viewPart(widgetUi.field.widget->view,widgetUi.field.id),&widgetUi.field.filling};
-    for(auto* pane:{&pluginPane,&debugViewPane}){
+    for(auto* pane:{&pluginPane,&debugUi.viewPane}){
         const auto at=std::find(pane->controls.begin(),pane->controls.end(),edit);
         if(!pane->window||at==pane->controls.end())continue;
         const auto index=static_cast<size_t>(at-pane->controls.begin());

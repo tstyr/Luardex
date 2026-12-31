@@ -609,7 +609,7 @@ void checkSinglePassBinding() {
     DestroyWindow(host);
 }
 
-// Mirrors the deferred tile-tooltip registration state machine in launcher_screen.cpp.
+// Mirrors the deferred tile-tooltip registration state machine in launcher_screen_shared.h.
 void checkDeferredTooltipState() {
     struct Tracker {
         UINT_PTR tooltip{},viewport{};

@@ -2,7 +2,7 @@
 
 [優先度と規模](improvements.md) ｜ [互換性・配布](plugin-compatibility.md) ｜ [利用例](feature-proposals.md) ｜ [開発順](roadmap.md)
 
-**設計判断。** 現行の子 EXE、UTF-8 JSON-RPC、ホスト描画を維持する。重い処理を選ぶ自由と、選んでいない人の常駐負荷を切り離す。以降の新しい状態名、メソッド、権限、数値例は設計案。現在の正本は [公開契約](../plugin-protocol.md)、[運用](../plugins.md)、[実装済みの差分](../plugin-roadmap.md)。
+**設計判断。** 現行の子 EXE、UTF-8 JSON-RPC、ホスト描画を維持する。重い処理を選ぶ自由と、選んでいない人の常駐負荷を切り離す。以降の新しい状態名、メソッド、権限、数値例は設計案。現在の正本は [公開契約](../plugin-protocol.md)、[運用](../plugins.md)、[実装済みの差分](../archive/plugin-roadmap.md)。
 
 ## 現在のコストが発生する場所
 

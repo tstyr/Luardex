@@ -29,4 +29,4 @@ cmake --build work/alpha2-build --config Release --parallel
 .\tests\Measure-Alpha2.ps1
 ```
 
-Video の素材生成コマンドは [alpha.1 の試験記録](validation.md) と同じ。タスクバー試験は進行中に標準タスクバーを一時的に隠す。
+Video の素材生成コマンドは [alpha.1 の試験記録](../alpha1/validation.md) と同じ。タスクバー試験は進行中に標準タスクバーを一時的に隠す。
