@@ -88,9 +88,12 @@ void model() {
     devices->choose(L"{headset}",eCapture,eConsole);
     check(within([&]{return !mic.snapshot()->defaultMuted;}),"away once more");
     desk->mute=false; // By another program, while nobody listens to it.
+    auto proof=desk->play(L"",own,L"proof",L"proof|1"); // Tells a snapshot of this microphone from one of the headset.
     devices->choose(L"{desk}",eCapture,eConsole);
-    check(within([&]{return headset->listeners.count()==0&&desk->listeners.count()==1;}),"back once more");
+    check(within([&]{return micInUse(*mic.snapshot());}),"back once more");
     check(!mic.snapshot()->defaultMuted&&!mic.snapshot()->mutedHere,"unmuted elsewhere in the meantime, it is not shown as muted");
+    proof->end();
+    check(within([&]{return !micInUse(*mic.snapshot());}),"and nothing uses it");
     desk->outside(.5f,true);
     check(within([&]{return mic.snapshot()->defaultMuted;})&&!mic.snapshot()->mutedHere,"nor is a later muting taken for ours");
     desk->outside(.5f,false);

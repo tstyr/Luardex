@@ -263,7 +263,10 @@ private:
         }
         std::erase_if(inputs_,[&](const auto& input){
             if(std::find(wanted.begin(),wanted.end(),input->id)!=wanted.end())return false;
-            if(input->mutedHere)mutedAway_.push_back(input->id);
+            // It may have been heard again since the last read(). One that does not answer has been unplugged.
+            BOOL muted=TRUE;
+            if(input->mutedHere&&input->volume&&FAILED(input->volume->GetMute(&muted)))muted=TRUE;
+            if(input->mutedHere&&muted)mutedAway_.push_back(input->id);
             input->end();
             return true;
         });
