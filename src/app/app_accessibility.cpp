@@ -17,15 +17,17 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
     const int id=GetDlgCtrlID(control);
     if(parent==settingsNav.window&&parent)
         return {{},ROLE_SYSTEM_PAGETAB,STATE_SYSTEM_SELECTABLE|(id==nav+page?STATE_SYSTEM_SELECTED:0)};
-    if(parent==settingsBody.window&&parent){
+    const bool inStore=parent&&parent==storeBody.window; // Its page is made of the same rows.
+    if(parent&&(parent==settingsBody.window||inStore)){
+        const auto& rows=inStore?storeRows:settingsRows;
         // The rows of the built-in widgets are alike, so each control says which widget it is for.
         std::wstring name;
-        if(const int look=id-setting-widgetLookFirst;page==5&&look>=0&&look<widgetLookCount*widgetLookStride){
+        if(const int look=id-setting-widgetLookFirst;!inStore&&page==5&&look>=0&&look<widgetLookCount*widgetLookStride){
             constexpr const wchar_t* widgetNames[widgetLookCount]{L"日付・時計",L"天気",L"システム情報"};
             const int what=look%widgetLookStride;
             name=uiText(widgetNames[look/widgetLookStride])+L"、";
             if(what==widgetLookFainter||what==widgetLookStronger)
-                for(const auto& row:settingsRows)
+                for(const auto& row:rows)
                     if(row.controls.size()==3&&(row.controls[1]==control||row.controls[2]==control))
                         name+=windowText(row.controls[0])+L"、";
             name+=withoutState(windowText(control));
@@ -33,17 +35,17 @@ AccessibleTraits App::accessibleTraits(HWND control) const {
         if(GetPropW(control,L"DesktopExtension.SettingToggle"))
             return {name.empty()?withoutState(windowText(control)):name,ROLE_SYSTEM_CHECKBUTTON,
                 GetPropW(control,L"DesktopExtension.SettingOn")?STATE_SYSTEM_CHECKED:0};
-        const bool material=page==1&&(id==setting+6||id==setting+7);
+        const bool material=!inStore&&page==1&&(id==setting+6||id==setting+7);
         if(material||GetPropW(control,segmentRow)||GetPropW(control,settingPill))
             return {name,ROLE_SYSTEM_RADIOBUTTON,GetPropW(control,L"DesktopExtension.SettingSelected")?STATE_SYSTEM_CHECKED:0};
         const auto tile=std::find(galleryButtons.begin(),galleryButtons.end(),control);
         if(tile!=galleryButtons.end())
             return {{},ROLE_SYSTEM_RADIOBUTTON,tile-galleryButtons.begin()==galleryChoice?STATE_SYSTEM_CHECKED:0};
         // "開く" and "100%" say little without the text in front of them.
-        for(const auto& row:settingsRows){
+        for(const auto& row:rows){
             // Among the plugins, one name may stand in front of two buttons.
             const bool behindName=row.controls.size()==2?row.controls[1]==control
-                :page==pluginsPage&&(row.columns==SettingsColumns::named||row.columns==SettingsColumns::store||
+                :(inStore||page==pluginsPage)&&(row.columns==SettingsColumns::named||row.columns==SettingsColumns::store||
                     row.columns==SettingsColumns::hero)&&row.controls.size()>2&&
                     std::find(row.controls.begin()+1,row.controls.end(),control)!=row.controls.end();
             if(behindName&&(GetPropW(control,L"DesktopExtension.SettingCommand")||GetPropW(control,settingChoice)))
@@ -92,6 +94,7 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
     else if(window==mixerPane.window)paintMixer(memory);
     else if(window==noticePane.window)paintNotices(memory);
     else if(window==pluginSampleWindow)paintPluginSample(memory,area);
+    else if(window==storeWindow)drawStoreWindow(memory,area);
     else drawTool(memory,area);
     DeleteDC(memory);
     std::vector<AccessibleText> texts;
@@ -104,15 +107,15 @@ std::vector<AccessibleText> App::paintedTexts(HWND window) {
 
 std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
     if(exiting)return std::nullopt;
-    if(window==settingsBody.window||window==settingsNav.window)
+    if(window&&(window==settingsBody.window||window==settingsNav.window||window==storeBody.window))
         return answerScroll(window,w,l,{
             [this](HWND hwnd)->AccessibleScroll{
-                const auto& pane=hwnd==settingsNav.window?settingsNav:settingsBody;
+                const auto& pane=hwnd==settingsNav.window?settingsNav:hwnd==storeBody.window?storeBody:settingsBody;
                 RECT area{};GetClientRect(hwnd,&area);
                 return {pane.scroll,height(area),pane.extent,p(78)};
             },
             [this](HWND hwnd,int position){
-                auto& pane=hwnd==settingsNav.window?settingsNav:settingsBody;
+                auto& pane=hwnd==settingsNav.window?settingsNav:hwnd==storeBody.window?storeBody:settingsBody;
                 pane.motion={};
                 scrollSettings(pane,position);
             }});
@@ -157,7 +160,7 @@ std::optional<LRESULT> App::answerAutomation(HWND window,WPARAM w,LPARAM l) {
             [this](HWND,int position){scrollNotices(position);}});
     if(const auto* item=mixerItemOf(window);item&&item->slider==window)return answerSlider(window,w,l);
     AccessibleReaders readers{[this](HWND hwnd){return accessibleTraits(hwnd);},nullptr};
-    if(window==dropdown||window==tool||window==listPane.window||window==mixerPane.window||window==noticePane.window||
+    if(window==dropdown||window==tool||(window&&window==storeWindow)||window==listPane.window||window==mixerPane.window||window==noticePane.window||
         (window&&window==pluginSampleWindow))readers.texts=[this](HWND hwnd){return paintedTexts(hwnd);};
     return answerAccessible(window,w,l,readers);
 }

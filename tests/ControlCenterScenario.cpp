@@ -12,10 +12,30 @@ void check(bool ok,const char* what) {
 bool apart(const dx::ControlBox& a,const dx::ControlBox& b) {
     return a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y;
 }
+// The header: the settings button, the store button left of it where there is a store, and the battery left of those.
+void header(const dx::ControlLayout& rows,bool store) {
+    check(rows.showStore==store,"the store button only where there is a store");
+    if(store)check(rows.store.x+rows.store.w<rows.settings.x&&rows.settings.x-rows.store.x-rows.store.w<=8&&
+        rows.store.y==rows.settings.y&&rows.store.w==rows.settings.w&&rows.store.h==rows.settings.h,
+        "the store button stands left of the settings button");
+    const auto& next=store?rows.store:rows.settings;
+    if(rows.showBattery){
+        check(rows.battery.x+rows.battery.w<next.x&&next.x-rows.battery.x-rows.battery.w<=8&&
+            2*rows.battery.y+rows.battery.h==2*next.y+next.h&&rows.battery.w>dx::batteryBody,
+            "the battery stands beside the first button of the header, at its middle");
+        if(rows.all)check(apart(rows.battery,rows.pluginAll),"the battery keeps clear of the button for every action");
+    }
+    if(store&&rows.all)check(apart(rows.store,rows.pluginAll),"the store button keeps clear of the button for every action");
+}
 void layout() {
+    for(const bool store:{false,true})
     for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,9}){
-        const auto rows=dx::controlLayout(brightness,battery,plugins);
+        const auto rows=dx::controlLayout(brightness,battery,plugins,INT_MAX,false,store);
+        if(store)check(rows==dx::controlLayout(brightness,battery,plugins),"the store button is there by default");
+        check(rows.height==dx::controlLayout(brightness,battery,plugins).height,"the store button makes the panel no higher");
+        header(rows,store);
         std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(store)shown.push_back(rows.store);
         if(brightness)shown.push_back(rows.brightness);
         if(battery)shown.push_back(rows.battery);
         if(plugins)shown.push_back(rows.pluginTitle);
@@ -39,9 +59,6 @@ void layout() {
             rows.mute.x>rows.volume.x+rows.volume.w,"the round mute button stands beside the volume");
         if(brightness)check(rows.brightness.x==rows.volume.x&&rows.brightness.h==rows.volume.h&&
             rows.brightness.y>=rows.volume.y+rows.volume.h,"the brightness is a capsule below the volume");
-        if(battery)check(rows.battery.x+rows.battery.w<rows.settings.x&&rows.settings.x-rows.battery.x-rows.battery.w<=8&&
-            2*rows.battery.y+rows.battery.h==2*rows.settings.y+rows.settings.h&&rows.battery.w>dx::batteryBody,
-            "the battery stands beside the settings button, at its middle");
         if(plugins)check(rows.plugins[0].w==rows.network.w&&rows.plugins[0].h==rows.network.h&&
             rows.plugins[0].x==rows.network.x&&rows.plugins[1].x==rows.bluetooth.x,"plugin actions are cards in the columns of the connections");
     }
@@ -59,10 +76,18 @@ void layout() {
 // action without a card can still be reached.
 void rooms() {
     constexpr int enough=INT_MAX;
+    for(const bool store:{false,true})
     for(const int room:{336,366,398,429,475,506,554,enough})
     for(const bool brightness:{false,true})for(const bool battery:{false,true})for(const size_t plugins:{0,1,2,3,4,5,9}){
-        const auto rows=dx::controlLayout(brightness,battery,plugins,room);
+        const auto rows=dx::controlLayout(brightness,battery,plugins,room,false,store);
+        const auto usual=dx::controlLayout(brightness,battery,plugins,room);
+        check(rows.height==usual.height&&rows.cards==usual.cards&&rows.all==usual.all&&rows.allOnTop==usual.allOnTop,
+            "low: nothing gives way to the store button");
+        header(rows,store);
+        auto same=usual;same.showStore=store;if(!store)same.battery.x=287;
+        check(rows==same,"low: the store button moves only the battery");
         std::vector<dx::ControlBox> shown{rows.settings,rows.network,rows.bluetooth,rows.quick,rows.volume,rows.mute};
+        if(store)shown.push_back(rows.store);
         if(brightness)shown.push_back(rows.brightness);
         if(rows.showBattery)shown.push_back(rows.battery);
         if(plugins&&!rows.allOnTop)shown.push_back(rows.pluginTitle);
@@ -93,8 +118,11 @@ void rooms() {
 }
 // The row of scenes stands between the quick actions and the volume, and takes only room that is left over.
 void scenes() {
+    for(const bool store:{false,true})
     for(const int room:{336,398,475,506,554,INT_MAX})for(const bool brightness:{false,true})for(const size_t plugins:{0,1,4,9}){
-        const auto without=dx::controlLayout(brightness,true,plugins,room),rows=dx::controlLayout(brightness,true,plugins,room,true);
+        const auto without=dx::controlLayout(brightness,true,plugins,room,false,store),
+            rows=dx::controlLayout(brightness,true,plugins,room,true,store);
+        header(rows,store);
         check(!without.showScenes,"only where it is asked for");
         check(rows.height<=room&&rows.cards==without.cards&&rows.all==without.all&&rows.allOnTop==without.allOnTop,"scenes: nothing gives way to them");
         if(!rows.showScenes){check(rows==without,"scenes: without the row nothing moves");continue;}
@@ -102,6 +130,7 @@ void scenes() {
         check(step>=rows.sceneRow.h&&rows.volume.y==without.volume.y+step&&rows.mute.y==rows.volume.y&&
             rows.brightness.y==without.brightness.y+step,"scenes: what is below moves down by the row");
         std::vector<dx::ControlBox> shown{rows.settings,rows.battery,rows.network,rows.bluetooth,rows.quick,rows.sceneRow,rows.volume,rows.mute};
+        if(store)shown.push_back(rows.store);
         if(brightness)shown.push_back(rows.brightness);
         if(plugins)shown.push_back(rows.pluginTitle);
         if(rows.all)shown.push_back(rows.pluginAll);

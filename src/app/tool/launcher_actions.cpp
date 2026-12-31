@@ -119,10 +119,7 @@ bool App::runPaletteRow(const AppItem& item) {
         break;
     }
     case PaletteCommandId::pluginStore:
-        // The installed plugins, from where the gallery is one press away: the list of the gallery is only
-        // fetched when the user turns to it there.
-        page=pluginsPage;
-        showTool(Tool::settings);
+        showPluginStore(); // The launcher goes at once, as for the settings. Where there is no store, they open instead.
         break;
     case PaletteCommandId::widgetArrange:startWidgetArrange();break; // It closes the launcher where it can begin.
     case PaletteCommandId::settings:showTool(Tool::settings);break;

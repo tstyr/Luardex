@@ -162,7 +162,7 @@ void App::applyAppearanceEdit(bool fonts) {
     material();
     measureBar();
     layoutDropdown();
-    for(const auto window:{bar,dropdown,dock,tool,debugAnimation,debugComponents,debugAppearance})
+    for(const auto window:{bar,dropdown,dock,tool,storeWindow,debugAnimation,debugComponents,debugAppearance})
         if(window)RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_FRAME);
     if(debugComponents)layoutDebugComponents(); // The type ramp changes the height of its sections.
     syncDebugAppearance();

@@ -119,6 +119,10 @@ public:
     // The page is left: nothing waits any more, and what runs is to be told to stop.
     struct Stop { bool list{},get{}; };
     Stop leave();
+    // Only one of the two, where the store and the installed plugins are on screen together. True: it is to be told
+    // to stop. dropServer() leaves a count of the sizes alone.
+    bool dropServer();
+    bool dropGet();
     bool busy() const;    // A list is being read or will be.
     bool reading() const { return wanted_!=List::none||running_!=List::none; } // Also one that nobody waits for any more.
     bool loading() const; // The server is being asked, or will be.
@@ -133,7 +137,9 @@ private:
 std::wstring pluginBusyText(const PluginGalleryFetch& fetch);
 // The two lines over the gallery while a listed plugin is fetched; both empty when none is. note says what is
 // being done.
-std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note);
+// store: it was started from the store, whose closing ends it.
+std::pair<std::wstring,std::wstring> pluginGalleryProgress(const PluginGalleryFetch& fetch,std::wstring_view note,
+    bool store=false);
 
 // How the shown page takes a change that comes by itself: a new list, a fetched package or changed files.
 enum class PluginPageRefresh {
@@ -145,10 +151,10 @@ enum class PluginPageRefresh {
 // box: the page has a box that is typed into. typed: it holds words that are not applied yet.
 PluginPageRefresh pluginPageRefresh(bool gallery,bool box,bool focused,bool typed,bool composing);
 
-// What the plugin page remembers while it is open.
+// What the store and the page of the installed plugins remember while one of them is open.
 struct PluginGalleryState {
-    bool shown{};                     // The gallery, not the installed plugins.
-    bool direct{};                    // The page for a repository that the user names. Never together with shown.
+    bool shown{};                     // The store is open on its list.
+    bool direct{};                    // It is open on a repository that the user names. Never together with shown.
     bool installedShown() const { return !shown&&!direct; }
     std::wstring query,category,detail;
     size_t page{};
@@ -161,12 +167,15 @@ struct PluginGalleryState {
     // The listed plugin that is being fetched, while fetch.getting(); kept when the page is left, so that its row
     // can say why it has to wait for the cancelled fetch.
     std::wstring fetching;
-    std::wstring repository;          // What is typed on the page for a repository.
+    std::wstring repository;          // What is typed there for a repository.
     std::optional<GitHubInspection> release; // What was found there.
     bool checkWaiting{};              // The release is asked for once the list that is being read has come.
     // What the page has to ask for, as it is shown now: none when it has it or it is on the way.
     PluginGalleryFetch::List wanted() const;
     // Leaves what is running to end by itself; the caller stops it.
     PluginGalleryFetch::Stop leave();
+    // The store closes while the installed plugins stay on screen: what was looked at in it is forgotten, and the
+    // list and the sizes stay. get: what is being fetched was asked for in the store, and is given up with it.
+    PluginGalleryFetch::Stop leaveStore(bool get);
 };
 }

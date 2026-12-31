@@ -5,6 +5,7 @@
 #include "plugins/plugin_state_text.h"
 #include "app/tool/plugin_list_cache.h"
 #include "app/tool/settings_choices.h"
+#include "app/tool/settings_paint.h"
 #include "luardex_version.h"
 
 namespace dx {
@@ -51,15 +52,42 @@ SettingsText textStyle(HWND control) {
     return stored?static_cast<SettingsText>(stored-1):SettingsText::body;
 }
 
+LRESULT CALLBACK moduleOrderList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if(msg==WM_ERASEBKGND){eraseBelowRows(hwnd,reinterpret_cast<HDC>(w));return 1;}
+    if(msg==WM_MOUSEWHEEL){
+        // With every row in sight the wheel is for the page behind the list.
+        RECT client{};GetClientRect(hwnd,&client);
+        if(SendMessageW(hwnd,LB_GETCOUNT,0,0)*SendMessageW(hwnd,LB_GETITEMHEIGHT,0,0)<=client.bottom)
+            return SendMessageW(GetParent(hwnd),msg,w,l);
+        // Use one row per detent. Keep partial deltas without basing travel on input timing.
+        const int delta=static_cast<int>(static_cast<INT_PTR>(context))+GET_WHEEL_DELTA_WPARAM(w);
+        if(SetWindowSubclass(hwnd,moduleOrderList,key,static_cast<DWORD_PTR>(static_cast<INT_PTR>(delta%WHEEL_DELTA)))){
+            const int steps=delta/WHEEL_DELTA;
+            SCROLLINFO scroll{sizeof(scroll),SIF_RANGE|SIF_PAGE|SIF_POS};
+            if(steps&&GetScrollInfo(hwnd,SB_VERT,&scroll)){
+                const int last=std::max(scroll.nMin,scroll.nMax-std::max(0,static_cast<int>(scroll.nPage)-1));
+                SendMessageW(hwnd,LB_SETTOPINDEX,std::clamp(scroll.nPos-steps,scroll.nMin,last),0);
+            }
+            return 0;
+        }
+    }
+    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,moduleOrderList,key);
+    return DefSubclassProc(hwnd,msg,w,l);
+}
+
 static_assert(frame::fieldHeight==ui::controlHeight&&frame::navRow>=ui::hitTarget,
     "the settings window uses the shared sizes");
 }
 
+// The rows of a page, in the pane of the settings or in that of the store.
 struct App::SettingsPageBuilder {
     App& app;
-    const HWND body=app.settingsBody.window;
+    SettingsPane& pane;
+    std::vector<SettingsRow>& rows;
+    HWND& filterEdit; // Where the box that searches or filters the plugins is kept.
+    HWND kept{};      // The box of the store, when its page is made again around it.
+    const HWND body=pane.window;
     using Kind=SettingsColumns;
-    HWND kept{}; // The box of the store or of the page for a repository, when the page is made again around it.
 
     HWND label(std::wstring_view text,SettingsText style=SettingsText::body,int id=0) {
         const auto value=app.uiText(text);
@@ -79,7 +107,7 @@ struct App::SettingsPageBuilder {
 
     // height: the least height in DIPs, 0 for the usual one.
     void add(Kind columns,std::vector<HWND> controls,bool grouped=true,int height=0) {
-        app.settingsRows.push_back({std::move(controls),height,columns,grouped});
+        rows.push_back({std::move(controls),height,columns,grouped});
     }
 
     void group(const wchar_t* name) {
@@ -87,7 +115,7 @@ struct App::SettingsPageBuilder {
     }
     // Ends the card, so that the next row of the same group starts its own.
     void card() {
-        if(!app.settingsRows.empty()&&app.settingsRows.back().grouped)add(Kind::gap,{},false);
+        if(!rows.empty()&&rows.back().grouped)add(Kind::gap,{},false);
     }
     void footnote(std::wstring_view value,int id=0) {
         add(Kind::footnote,{label(value,SettingsText::note,id)},false);
@@ -315,7 +343,7 @@ struct App::SettingsPageBuilder {
             WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|LBS_OWNERDRAWFIXED|LBS_HASSTRINGS);
         for(auto id:app.cfg.modules)SendMessageW(app.toolList,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(modules[id-1]));
         app.themeSettingsList(app.toolList);
-        add(Kind::single,{app.toolList},true,180); // layoutSettings() makes it as tall as the page has room for.
+        add(Kind::single,{app.toolList},true,180); // layoutPaneRows() makes it as tall as the page has room for.
         add(Kind::buttons,{action(L"上へ",12),action(L"下へ",13),action(L"非表示",14),action(L"追加",15)});
     }
 
@@ -647,7 +675,7 @@ struct App::SettingsPageBuilder {
     // While a listed plugin is fetched; nothing otherwise. Its own ids: what notePackageWork says later is not
     // written here.
     void fetchProgress() {
-        const auto [doing,hint]=pluginGalleryProgress(app.gallery.fetch,app.packageNote());
+        const auto [doing,hint]=pluginGalleryProgress(app.gallery.fetch,app.packageNote(),app.fetchFromStore);
         if(doing.empty())return;
         const auto first=label(doing,SettingsText::body,setting+galleryProgress);
         add(Kind::text,{first,label(hint,SettingsText::note,setting+galleryProgressHint)});
@@ -674,7 +702,7 @@ struct App::SettingsPageBuilder {
             command(L"パッケージから追加",L"導入済みを開く",galleryToInstalled);
         if(!published||published->plugins.empty())return;
         card();
-        const auto field=app.pluginFilterEdit=edit(view.query,galleryQueryField);
+        const auto field=filterEdit=edit(view.query,galleryQueryField);
         SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(app.uiText(L"名前、作者、タグの一部").c_str()));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
         nameControl(field,L"公開プラグインを検索");
@@ -688,7 +716,7 @@ struct App::SettingsPageBuilder {
         for(auto& each:shown.rows)each=pluginStoreRow(std::move(each));
         view.page=shown.page;
         const auto tier=pluginGalleryTier();
-        const bool free=!view.fetch.busy()&&!view.fetch.getting(); // Nothing can be got while something is.
+        const bool free=!view.fetch.busy()&&!view.fetch.getting()&&app.packageChanging.empty(); // Nothing can be got while something is.
         bool newerApp=false; // One of the rows needs a newer Luardex.
         if(!shown.total){
             card();
@@ -754,6 +782,8 @@ struct App::SettingsPageBuilder {
         if(!shown.label.empty())controls.push_back(primaryButton(shown.label,galleryGet+number,shown.ready));
         controls.push_back(commandButton(open?L"閉じる":L"詳細",galleryOpen+number));
         add(large?Kind::hero:Kind::store,std::move(controls),!large);
+        if(app.packageChanging==plugin.id)
+            add(Kind::text,{label(app.packageNote(),SettingsText::note,setting+pluginChangingNote)});
         view.rows.push_back(plugin.id);
         if(!open)return;
         for(const auto& [name,what]:pluginStoreDetail(each,tier))text(name,what);
@@ -775,7 +805,7 @@ struct App::SettingsPageBuilder {
         const auto tier=pluginTrustTierLabel(PluginTrustTier::githubDirect);
         card();
         text(L"GitHub のリポジトリ",L"公開リポジトリのリリースにある .luardex-plugin を、内容を確認してから導入します。");
-        const auto field=app.pluginFilterEdit=edit(view.repository,githubField);
+        const auto field=filterEdit=edit(view.repository,githubField);
         SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"owner/repo か https://github.com/owner/repo"));
         if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
         nameControl(field,app.uiText(L"GitHub のリポジトリ"));
@@ -809,38 +839,38 @@ struct App::SettingsPageBuilder {
         footnote(L"ダウンロードしただけでは導入も有効化もしません。内容を確認する画面を表示します。");
     }
 
+    // The page of the store: its two views in one track, and under it the one that is chosen.
+    void store() {
+        auto& view=app.gallery;
+        view.rows.clear();
+        const bool direct=app.storeTab==StoreTab::direct;
+        segments(L"表示",{selected(L"ストア",pluginViewGallery,!direct),selected(L"GitHubから導入",pluginViewDirect,direct)});
+        // Away from this thread. Nothing is asked for a repository before a button is pressed.
+        if(const auto wanted=view.wanted();wanted!=PluginGalleryFetch::List::none)app.requestGalleryList(wanted);
+        if(direct)pluginFromGitHub();
+        else pluginGallery();
+    }
+
     void plugins() {
         group(L"プラグイン");
+        if(app.galleryOffered()){
+            command(L"プラグインストア",L"ストアを開く",openPluginStoreSetting);
+            footnote(L"公開プラグインの検索や GitHub リポジトリからの導入は、専用のストアウィンドウで行えます。");
+        }
         text(L"プラグインは、あなたの権限で動く別のプログラムです。信頼できるものだけを有効にしてください。",{},0,0,
             SettingsText::note);
         app.pluginRows.clear();
         app.pluginRowListed.clear();
         app.pluginPermissionRows.clear();
         app.pluginWidgetRows.clear();
-        app.gallery.rows.clear();
         if(app.safe){
             text(L"セーフモードではプラグインを起動しません。");
             return;
         }
         text(std::to_wstring(pluginMaxStandby)+L" 個まで有効にできます。同時に動くのは "+std::to_wstring(pluginMaxRunning)+
             L" 個までで、残りは必要になるまで CPU を使わずに待機します。",{},0,0,SettingsText::note);
-        if(app.galleryAvailable()){
-            // Without a list to show there is only the installed page.
-            if(app.galleryOffered())segments(L"表示",{selected(L"導入済み",pluginViewInstalled,app.gallery.installedShown()),
-                selected(L"ストア",pluginViewGallery,app.gallery.shown),
-                selected(L"GitHubから導入",pluginViewDirect,app.gallery.direct)});
-            // Away from this thread: the sizes and the kept list for the installed page, a new list for the gallery.
-            if(const auto wanted=app.gallery.wanted();wanted!=PluginGalleryFetch::List::none)
-                app.requestGalleryList(wanted);
-            if(app.gallery.shown){
-                pluginGallery();
-                return;
-            }
-            if(app.gallery.direct){
-                pluginFromGitHub();
-                return;
-            }
-        }
+        // Away from this thread: the sizes and the kept list. Not wanted(), which is for what the store shows.
+        if(!app.gallery.sized&&!app.gallery.fetch.busy())app.requestGalleryList(PluginGalleryFetch::List::disk);
         const auto* published=app.gallery.list&&app.gallery.list->index?&*app.gallery.list->index:nullptr;
         const auto publishedPlugin=[&](const std::wstring& id)->const RegistryPlugin* {
             if(published)for(const auto& plugin:published->plugins)if(plugin.id==id)return &plugin;
@@ -860,7 +890,7 @@ struct App::SettingsPageBuilder {
             return app.pluginFilter.empty()||matchesSearch(name,app.pluginFilter)||matchesSearch(id,app.pluginFilter);
         };
         if(!found.empty()||!app.pluginFilter.empty()){
-            const auto field=app.pluginFilterEdit=
+            const auto field=filterEdit=
                 edit(app.pluginFilterDraft.value_or(app.pluginFilter),pluginFilterField);
             SendMessageW(field,EM_SETCUEBANNER,TRUE,reinterpret_cast<LPARAM>(L"名前か ID の一部"));
             if(field)SetWindowSubclass(field,settingsCueSkin,0,reinterpret_cast<DWORD_PTR>(&app));
@@ -978,10 +1008,12 @@ struct App::SettingsPageBuilder {
     }
 };
 
+// The search box, the list of pages and the page. Both panes are shown once everything in them has its place: until
+// then a control would draw itself in the corner where it is made.
 void App::buildSettings() {
     const auto makePane=[&](const wchar_t* title) {
         return CreateWindowExW(WS_EX_CONTROLPARENT,settingsPaneClass,title,
-            WS_CHILD|WS_VISIBLE|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
+            WS_CHILD|WS_CLIPSIBLINGS|WS_CLIPCHILDREN,0,0,1,1,tool,nullptr,instance(),this);
     };
     // The search field is above the list of pages, so it also comes first for the keyboard.
     find=child(tool,L"EDIT",L"",setting+90,0,0,1,1,WS_TABSTOP|ES_AUTOHSCROLL);
@@ -995,6 +1027,18 @@ void App::buildSettings() {
     settingsNav.window=makePane(uiText(L"カテゴリー").c_str());
     settingsBody.window=makePane(uiText(L"設定ページ").c_str());
     if(!settingsBody.window||!settingsNav.window)return;
+    settingsLinks.clear();
+    for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
+        settingsLinks.push_back(button(settingsNav.window,uiText(pages[static_cast<size_t>(place.page)]).c_str(),nav+place.page,0,0,1));
+    fillSettingsPage();
+    for(const auto pane:{settingsNav.window,settingsBody.window})
+        SetWindowPos(pane,nullptr,0,0,0,0,
+            SWP_SHOWWINDOW|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOREDRAW);
+}
+
+// Makes the controls of the page, in place of those that are there. Nothing may be drawn meanwhile: the caller hides
+// or holds the pane and paints it afterwards. kept: the search box of the plugin page, which stays as it is.
+void App::fillSettingsPage(HWND kept) {
     if(page!=settingsBuiltPage)settingsBody.scroll=0;
     // Leaving the page drops an open plugin editor: the page is not refreshed while one is open.
     if(page!=pluginsPage){
@@ -1002,7 +1046,7 @@ void App::buildSettings() {
         pluginDetailId.clear();
         pluginFilter.clear();
         pluginFilterDraft.reset();
-        leaveGallery();
+        leavePluginSettings();
     }
     if(pluginEditId.empty())pluginEditWidget.clear();
     // The plugins folder is read again when the page is opened or its files may have changed; what was read is
@@ -1010,14 +1054,18 @@ void App::buildSettings() {
     if(page!=pluginsPage||page!=settingsBuiltPage||pluginPageStale)forgetPluginList();
     pluginPageStale=false;
     settingsBuiltPage=page;
-    settingsRows.clear();settingsLinks.clear();pluginFilterEdit=nullptr;
+    // Nothing may point to the controls once they go.
+    settingsRows.clear();galleryButtons.clear();
+    toolList=gameEdit=ruleEdit=cityEdit=pluginFilterEdit=nullptr;
     pluginSampleWindow=nullptr;pluginSample.reset();
-    // A page left when the debug menu was hidden in another way falls back to the first.
-    if(page>=settingsPageCount())page=0;
-    for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),0,1,0))
-        settingsLinks.push_back(button(settingsNav.window,uiText(pages[static_cast<size_t>(place.page)]).c_str(),nav+place.page,0,0,1));
+    settingsBody.motion={};
+    for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
+        const HWND next=GetWindow(child,GW_HWNDNEXT);
+        if(child!=kept)DestroyWindow(child);
+        child=next;
+    }
 
-    SettingsPageBuilder builder{*this};
+    SettingsPageBuilder builder{*this,settingsBody,settingsRows,pluginFilterEdit,kept};
     switch(page){
     case 0:builder.general();break;
     case 1:builder.appearance();break;
@@ -1037,6 +1085,8 @@ void App::buildSettings() {
     case launcherPage:builder.launcherSettings();break;
     case debugPage:builder.debug();break;
     }
+    if(kept&&pluginFilterEdit!=kept)DestroyWindow(kept); // The list is gone, and its box with it.
+    if(toolList&&!SetWindowSubclass(toolList,moduleOrderList,0,0))log(L"Could not set the module list handler");
     if(page==8)updateWeatherSettings();
     else layoutSettings();
 }
@@ -1062,88 +1112,115 @@ void App::updateWeatherSettings() {
     layoutSettings();
 }
 
-// The gallery made again around its search box, which is not touched: a list can arrive while words are typed or
-// composed in it, and the user may have left the box without searching.
-void App::rebuildPluginPage() {
-    const HWND box=pluginSearchBox();
-    if(!box||toolType!=Tool::settings||toolClosing){buildTool();return;}
+// The page made again, or another one in its place. Its pane, the search box and the list of pages stay on screen, with
+// what is typed, the focus and how far the list is scrolled.
+void App::replaceSettingsPage(HWND kept) {
     closeSettingChoices(true);
     const HWND focused=GetFocus();
     const int focusId=IsChild(settingsBody.window,focused)?GetDlgCtrlID(focused):0;
-    settingsBuilding=IsWindowVisible(tool);
-    RedrawHold hold(settingsBody.window); // The pane stays on screen, unlike in buildTool(), where it is new.
-    for(HWND child=GetWindow(settingsBody.window,GW_CHILD);child;){
-        const HWND next=GetWindow(child,GW_HWNDNEXT);
-        if(child!=box)DestroyWindow(child);
-        child=next;
+    const bool turned=page!=settingsBuiltPage;
+    settingsBuilding=IsWindowVisible(tool)!=FALSE;
+    if(turned){
+        KillTimer(bar,searchTimer); // The words in the search box asked for another page than this.
+        if(GetCapture()==settingsBody.window)ReleaseCapture(); // The scroll bar of the page that goes.
+        if(settingsMotion())beginToolFade(ui::motion::change,settingsPageArea());
     }
-    settingsBody.motion={};
-    settingsRows.clear();pluginFilterEdit=nullptr;
-    if(pluginPageStale)forgetPluginList(); // As in buildSettings().
-    pluginPageStale=false;
-    SettingsPageBuilder builder{*this};
-    builder.kept=box;
-    builder.plugins();
-    if(pluginFilterEdit!=box)DestroyWindow(box); // The list is gone, and its box with it.
-    layoutSettings();
+    RedrawHold hold(settingsBody.window); // The pane stays on screen, unlike in buildSettings(), where it is new.
+    fillSettingsPage(kept);
     settingsBuilding=false;
     hold.release();
-    RedrawWindow(settingsBody.window,nullptr,nullptr,
-        RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
-    if(!focusId||(focused==box&&pluginFilterEdit==box))return;
+    if(turned){
+        auto header=settingsPageArea();
+        header.bottom=p(frame::header);
+        RedrawWindow(tool,&header,nullptr,RDW_INVALIDATE|RDW_NOERASE);
+        if(const auto link=GetDlgItem(settingsNav.window,nav+page))
+            NotifyWinEvent(EVENT_OBJECT_SELECTION,link,OBJID_CLIENT,CHILDID_SELF); // It was not made again.
+    }
+    paintSettings(settingsBody.window,false);
+    RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+    startSettingsPlate();
+    if(!focusId||(focused==kept&&pluginFilterEdit==kept))return;
     if(const auto control=GetDlgItem(settingsBody.window,focusId);control&&IsWindowEnabled(control)){
         SetFocus(control);
         ensureSettingVisible(control);
-    }else SetFocus(tool); // As after a rebuild of the window; the caller may choose a neighbour.
+    }else SetFocus(tool); // The caller may choose a neighbour.
 }
 
-void App::layoutSettings() {
-    if(!tool||!settingsBody.window||!settingsNav.window||settingsLayout)return;
-    settingsLayout=true;
-    RECT toolArea{};GetClientRect(tool,&toolArea);
-    const auto scale=[this](int value){return p(value);};
-    const auto grid=ui::settingsGrid(scale);
-    // Leave the window's native resize grips outside both clipped viewports.
-    const int sidebar=p(frame::sidebar), header=p(frame::header), grip=p(7), foot=p(10);
-    const int navLeft=p(frame::panelInset+settingsNavInset), navRight=p(frame::panelInset+frame::panelWidth-settingsNavInset);
-    // While buildTool() replaces the page nothing may paint early: a list would draw its frame at once.
-    const UINT redraw=settingsBuilding?SWP_NOREDRAW:0;
-    auto move=[redraw](HWND control,int x,int y,int w,int h) {
-        if(!control)return;
-        const RECT next{x,y,x+std::max(1,w),y+std::max(1,h)};
-        RECT previous{};GetWindowRect(control,&previous);
-        MapWindowPoints(HWND_DESKTOP,GetParent(control),reinterpret_cast<POINT*>(&previous),2);
-        // Copying old pixels while siblings move one by one picks up another control's image.
-        if(!EqualRect(&previous,&next))SetWindowPos(control,nullptr,x,y,width(next),height(next),
-            SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS|redraw);
-    };
-    move(GetDlgItem(tool,setting+98),toolArea.right-p(40),p(12),p(frame::close),p(frame::close));
-    // Keep the native EDIT one line tall and draw its padded frame in the parent.
+RECT App::settingsPageArea() const {
+    RECT area{};
+    GetClientRect(tool,&area);
+    area.left=p(frame::sidebar)+1;
+    return area;
+}
+
+// The store has a pane and a box of its own; the rows are the same.
+void App::buildStorePage() {
+    storeShownPlugins=cfg.plugins;
+    const HWND box=std::exchange(storeSearchEdit,nullptr);
+    SettingsPageBuilder builder{*this,storeBody,storeRows,storeSearchEdit,box};
+    builder.store();
+    if(box&&storeSearchEdit!=box)DestroyWindow(box); // The list or the view is gone, and its box with it.
+}
+
+namespace {
+void clampSettingsScroll(int& scroll,ui::SettingsScrollMotion& motion,int extent,int viewport) {
+    const int limit=std::max(0,extent-viewport);
+    scroll=std::clamp(scroll,0,limit);
+    if(motion.target>limit)motion={};
+}
+}
+
+// The native EDIT stays one line tall; its padded frame is drawn in the parent.
+void App::placeSettingsEdit(ControlMoves& moves,HWND control,const RECT& face,int leftPadding) const {
+    if(!control)return;
     int lineHeight=p(20);
-    if(const auto dc=GetDC(tool)){
+    if(const auto dc=GetDC(control)){
         const auto previous=SelectObject(dc,editFont);
         TEXTMETRICW text{};
         if(GetTextMetricsW(dc,&text)&&text.tmHeight)lineHeight=text.tmHeight;
         SelectObject(dc,previous);
-        ReleaseDC(tool,dc);
+        ReleaseDC(control,dc);
     }
-    const auto placeEdit=[&](HWND control,const RECT& face,int leftPadding) {
-        move(control,face.left+leftPadding,face.top+(height(face)-lineHeight)/2,
-            width(face)-leftPadding-p(settingsFieldPadding),lineHeight);
-    };
-    placeEdit(find,{p(frame::navEdge),p(frame::searchTop),p(frame::navEdge)+settingsNavWidth(),
+    moves.add(control,face.left+leftPadding,face.top+(height(face)-lineHeight)/2,
+        width(face)-leftPadding-p(settingsFieldPadding),lineHeight);
+}
+
+const SettingsPane* App::pagePane(HWND window) const {
+    if(!window)return nullptr;
+    return window==settingsBody.window?&settingsBody:window==storeBody.window?&storeBody:nullptr;
+}
+
+// Paints the window or one of its panes with everything in it. Each control covers its own area, so nothing is erased
+// first, which could be seen. Only a list leaves what lies below its rows to WM_ERASEBKGND.
+// RDW_FRAME: the controls were moved without redrawing, the scroll bar of a list included.
+void App::paintSettings(HWND window,bool now) {
+    if(!window)return;
+    RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_NOERASE|RDW_ALLCHILDREN);
+    for(const auto rows:{toolList,settingsChoicePopup.list})
+        if(rows&&IsChild(window,rows))InvalidateRect(rows,nullptr,TRUE);
+    // Now: queued mouse input would otherwise delay WM_PAINT, as while the thumb is dragged.
+    if(now)RedrawWindow(window,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+}
+
+// resized: the window has a new size, so all of it is painted.
+void App::layoutSettings(bool resized) {
+    if(!tool||!settingsBody.window||!settingsNav.window||settingsLayout)return;
+    settingsLayout=true;
+    RECT toolArea{};GetClientRect(tool,&toolArea);
+    // Leave the window's native resize grips outside both clipped viewports.
+    const int sidebar=p(frame::sidebar), header=p(frame::header), grip=p(7), foot=p(10);
+    const int navLeft=p(frame::panelInset+settingsNavInset), navRight=p(frame::panelInset+frame::panelWidth-settingsNavInset);
+    // Nothing is drawn until everything has its place.
+    ControlMoves frameMoves(tool),navMoves(settingsNav.window);
+    frameMoves.add(GetDlgItem(tool,setting+98),toolArea.right-p(40),p(12),p(frame::close),p(frame::close));
+    placeSettingsEdit(frameMoves,find,{p(frame::navEdge),p(frame::searchTop),p(frame::navEdge)+settingsNavWidth(),
         p(frame::searchTop+frame::searchHeight)},p(settingsSearchPadding));
-    move(settingsNav.window,navLeft,p(frame::navTop),navRight-navLeft,toolArea.bottom-p(frame::navTop)-p(frame::panelInset)-foot);
-    move(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-foot);
+    frameMoves.add(settingsNav.window,navLeft,p(frame::navTop),navRight-navLeft,toolArea.bottom-p(frame::navTop)-p(frame::panelInset)-foot);
+    frameMoves.add(settingsBody.window,sidebar+1,header,toolArea.right-sidebar-grip-1,toolArea.bottom-header-foot);
+    const bool frameMoved=frameMoves.apply(); // First: the rest is measured in the panes.
     RECT navArea{},mainArea{};
     GetClientRect(settingsNav.window,&navArea);GetClientRect(settingsBody.window,&mainArea);
     auto& navigation=settingsNav;
-    auto& main=settingsBody;
-    const auto clampScroll=[](SettingsPane& pane,int viewport) {
-        const int limit=std::max(0,pane.extent-viewport);
-        pane.scroll=std::clamp(pane.scroll,0,limit);
-        if(pane.motion.target>limit)pane.motion={};
-    };
     const auto places=ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap));
     navigation.extent=places.empty()?0:places.back().top+p(frame::navRow)+p(4);
     int selectedTop=-1;
@@ -1154,15 +1231,33 @@ void App::layoutSettings() {
         navigation.scroll=std::min(navigation.scroll,selectedTop-p(2));
         navigation.scroll=std::max(navigation.scroll,selectedTop+p(frame::navRow)+p(4)-height(navArea));
     }
-    clampScroll(navigation,height(navArea));
+    clampSettingsScroll(navigation.scroll,navigation.motion,navigation.extent,height(navArea));
     // The rows give the scroll bar its room only when there is one.
     const int navWidth=settingsNavWidth()-(navigation.extent>height(navArea)?p(6):0);
     for(size_t i=0;i<places.size()&&i<settingsLinks.size();++i)
-        move(settingsLinks[i],p(frame::navEdge)-navLeft,places[i].top-navigation.scroll,navWidth,p(frame::navRow));
+        navMoves.add(settingsLinks[i],p(frame::navEdge)-navLeft,places[i].top-navigation.scroll,navWidth,p(frame::navRow));
+    const bool navMoved=navMoves.apply();
     moveSettingsPlate(selectedTop);
 
     const auto column=ui::settingsColumn(sidebar,toolArea.right,p(frame::margin),p(frame::contentWidest));
-    const int left=column.left-sidebar-1, content=column.width;
+    layoutPaneRows(settingsBody,settingsRows,column.left-sidebar-1,column.width,mainArea);
+    settingsLayout=false;
+    layoutSettingChoices();
+    updateSettingsHeaderRule();
+    if(settingsBuilding){
+        // The page is painted once it is complete. The list of pages can be on screen already.
+        if(navMoved)paintSettings(settingsNav.window,false);
+        return;
+    }
+    if(resized||frameMoved){paintSettings(tool);return;}
+    if(navMoved)paintSettings(settingsNav.window);
+    paintSettings(settingsBody.window);
+    paintSettings(settingsChoicePopup.window); // A sibling of the page, over its rows.
+}
+
+// The rows of a page, measured, put one under another and placed in their pane.
+void App::layoutPaneRows(SettingsPane& pane,std::vector<SettingsRow>& rows,int left,int content,const RECT& mainArea) {
+    const auto grid=ui::settingsGrid([this](int value){return p(value);});
     const auto fontOf=[this](HWND control) {
         switch(textStyle(control)){
         case SettingsText::note:
@@ -1187,16 +1282,16 @@ void App::layoutSettings() {
     };
     std::vector<ui::SettingsRowPlan> plans;
     std::vector<ui::SettingsStackRow> stacked;
-    plans.reserve(settingsRows.size());stacked.reserve(settingsRows.size());
-    for(const auto& row:settingsRows){
+    plans.reserve(rows.size());stacked.reserve(rows.size());
+    for(const auto& row:rows){
         int tall=p(row.height);
         // The module list shows every module where the page has the room, also one that is added back without
         // rebuilding, so that it needs no scroll bar. On a low screen it shows fewer whole rows, to stay in sight
         // together with its buttons.
         if(toolList&&!row.controls.empty()&&row.controls.front()==toolList){
             const int item=p(listItemHeight(setting+92));
-            const int rows=std::clamp((height(mainArea)-2*grid.padY-p(64))/item,4,static_cast<int>(modules.size())-1);
-            tall=rows*item+2*grid.padY;
+            const int lines=std::clamp((height(mainArea)-2*grid.padY-p(64))/item,4,static_cast<int>(modules.size())-1);
+            tall=lines*item+2*grid.padY;
         }
         plans.push_back(ui::planSettingsRow({row.columns,tall,wantsOf(row)},content,grid,
             [&](size_t at,int room) {
@@ -1210,39 +1305,31 @@ void App::layoutSettings() {
         stacked.push_back({row.columns,row.grouped,plans.back().height});
     }
     const auto stack=ui::stackSettingsRows(stacked,grid);
-    main.extent=stack.extent;
-    clampScroll(main,height(mainArea));
-    main.sections.clear();main.rules.clear();main.hero={};
+    pane.extent=stack.extent;
+    clampSettingsScroll(pane.scroll,pane.motion,pane.extent,height(mainArea));
+    pane.sections.clear();pane.rules.clear();pane.hero={};
     for(const auto& span:stack.cards)
-        main.sections.push_back({left,span.from-main.scroll,left+content,span.to-main.scroll});
+        pane.sections.push_back({left,span.from-pane.scroll,left+content,span.to-pane.scroll});
     for(const int rule:stack.rules)
-        main.rules.push_back({left+grid.padX,rule-main.scroll,left+content-grid.padX,rule-main.scroll+1});
-    for(size_t r=0;r<settingsRows.size();++r){
-        const auto& row=settingsRows[r];
-        const int y=stack.tops[r]-main.scroll;
+        pane.rules.push_back({left+grid.padX,rule-pane.scroll,left+content-grid.padX,rule-pane.scroll+1});
+    ControlMoves pageMoves(pane.window);
+    for(size_t r=0;r<rows.size();++r){
+        const auto& row=rows[r];
+        const int y=stack.tops[r]-pane.scroll;
         if(row.columns==SettingsColumns::hero){
-            main.hero={left,y,left+content,y+plans[r].height};
-            main.heroTile=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row.controls[1],settingTile)))-1;
+            pane.hero={left,y,left+content,y+plans[r].height};
+            pane.heroTile=static_cast<int>(reinterpret_cast<INT_PTR>(GetPropW(row.controls[1],settingTile)))-1;
         }
         for(size_t i=0;i<row.controls.size();++i){
             const auto control=row.controls[i];
             const auto& cell=plans[r].cells[i];
             const RECT box{left+cell.x,y+cell.y,left+cell.x+cell.width,y+cell.y+cell.height};
-            if(isClass(control,L"EDIT"))placeEdit(control,box,p(settingsSearchBox(control)?settingsSearchPadding:settingsFieldPadding));
-            else move(control,box.left,box.top,width(box),height(box));
+            if(isClass(control,L"EDIT"))placeSettingsEdit(pageMoves,control,box,
+                p(settingsSearchBox(control)?settingsSearchPadding:settingsFieldPadding));
+            else pageMoves.add(control,box.left,box.top,width(box),height(box));
         }
     }
-    settingsLayout=false;
-    layoutSettingChoices();
-    updateSettingsHeaderRule();
-    // Invalidating only a WS_CLIPCHILDREN pane would leave its controls unpainted.
-    // Paint now: queued mouse input would otherwise delay WM_PAINT while the thumb is dragged.
-    // While buildTool() replaces the page, it paints the whole window afterwards instead.
-    for(const auto pane:{settingsBody.window,settingsNav.window})
-        RedrawWindow(pane,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|(settingsBuilding?0:RDW_UPDATENOW));
-    // The list is a sibling of the viewport. Repaint its frame and list after the rows move.
-    if(settingsChoicePopup.window)
-        RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    pageMoves.apply();
 }
 
 // The width of a row of the sidebar, which has the same room on both sides within its panel.
@@ -1278,11 +1365,15 @@ double App::settingsPlateTop() const {
 void App::moveSettingsPlate(int top) {
     auto& plate=settingsPlate;
     if(plate.page==page&&plate.to==top)return;
-    const bool turned=plate.page>=0&&plate.page!=page;
+    const bool turned=plate.page>=0&&plate.page!=page,slides=turned&&animationsEnabled();
     // A slide under way turns from where it is; a new size of the list moves the plate at once.
-    const double from=turned?settingsPlateTop():top;
-    plate={page,from,top,0};
-    if(!turned||!animationsEnabled())return;
+    const auto before=plate;
+    plate={page,turned?before.drawn:top,top,0};
+    plate.drawn=slides?plate.from:top;
+    // The row that was chosen loses its colours, also where the plate has not reached it.
+    redrawSettingsPlate(std::min<double>({static_cast<double>(before.to),before.drawn,plate.from,static_cast<double>(top)}),
+        std::max<double>({static_cast<double>(before.to),before.drawn,plate.from,static_cast<double>(top)}));
+    if(!slides)return;
     // Building the page takes much of the time of the slide, so the way begins when the page can be seen.
     plate.waiting=true;
     if(!settingsBuilding)startSettingsPlate();
@@ -1294,14 +1385,24 @@ void App::startSettingsPlate() {
     plate.waiting=false;
     if(SetTimer(bar,settingsPlateTimer,std::max(8u,1000u/std::max(60u,displayHz)),nullptr))
         plate.start=ticks();
-    else if(settingsNav.window)
-        RedrawWindow(settingsNav.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
+    else redrawSettingsPlate(std::exchange(plate.drawn,plate.to),plate.to);
+}
+
+void App::redrawSettingsPlate(double from,double to) {
+    if(!settingsNav.window)return;
+    RECT client{};
+    GetClientRect(settingsNav.window,&client);
+    const auto strip=plateStrip(from,to,p(frame::navRow),settingsNav.scroll,p(2),client);
+    if(!IsRectEmpty(&strip))
+        RedrawWindow(settingsNav.window,&strip,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
 }
 
 void App::animateSettingsPlate() {
     if(!settingsPlate.start||!settingsNav.window){KillTimer(bar,settingsPlateTimer);settingsPlate.start=0;return;}
     if(motionSince(settingsPlate.start)>=ui::motion::change){KillTimer(bar,settingsPlateTimer);settingsPlate.start=0;}
-    RedrawWindow(settingsNav.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
+    // The rows and the pane draw it where it is now, however late each of them is painted.
+    const double from=std::exchange(settingsPlate.drawn,settingsPlateTop());
+    redrawSettingsPlate(from,settingsPlate.drawn);
 }
 
 // The part of the plate in a row of the list, or between two rows. row is in the coordinates of dc.
@@ -1314,7 +1415,8 @@ void App::drawSettingsPlate(HDC dc,RECT row) const {
 bool App::settingsSearchBox(HWND edit) const {
     if(edit==find)return true;
     const int id=GetDlgCtrlID(edit)-setting;
-    return page==pluginsPage&&edit==pluginFilterEdit&&(id==galleryQueryField||id==pluginFilterField);
+    return (page==pluginsPage&&edit==pluginFilterEdit&&id==pluginFilterField)||
+        (edit==storeSearchEdit&&id==galleryQueryField);
 }
 
 RECT App::settingsEditFrame(HWND edit) const {
@@ -1390,16 +1492,20 @@ void App::scrollSettings(SettingsPane& pane,int scroll) {
     }
     const bool moved=batch&&EndDeferWindowPos(batch)&&complete;
     settingsLayout=false;
-    if(!moved){layoutSettings();return;}
+    if(!moved){
+        if(pane.window==storeBody.window)layoutStoreWindow();
+        else layoutSettings();
+        return;
+    }
 
     for(auto& section:pane.sections)OffsetRect(&section,0,dy);
     for(auto& rule:pane.rules)OffsetRect(&rule,0,dy);
     OffsetRect(&pane.hero,0,dy);
     if(pane.window==settingsBody.window)updateSettingsHeaderRule();
+    if(pane.window==storeBody.window)updateStoreHeaderRule();
     if(pane.window==settingsBody.window)layoutSettingChoices();
-    RedrawWindow(pane.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE|RDW_UPDATENOW);
-    if(pane.window==settingsBody.window&&settingsChoicePopup.window)
-        RedrawWindow(settingsChoicePopup.window,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+    paintSettings(pane.window);
+    if(pane.window==settingsBody.window)paintSettings(settingsChoicePopup.window);
 }
 
 // The scroll bar of a list is that of Windows, which is white unless it is asked to be dark.
@@ -1610,24 +1716,26 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
     case WM_DRAWITEM:{
         const auto& item=*reinterpret_cast<const DRAWITEMSTRUCT*>(l);
         if(item.hwndItem!=popup.list||item.itemID>=popup.options.size())break;
-        const int index=static_cast<int>(item.itemID);
-        const bool checked=index==popup.selected;
-        const bool active=(item.itemState&ODS_SELECTED)!=0;
-        auto row=item.rcItem;
-        ui::fill(item.hDC,row,face);
-        InflateRect(&row,0,-app.p(1));
-        if(checked||active||index==popup.hovered){
-            const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
-            ui::card(item.hDC,row,app.p(ui::innerRadius(ui::groupRadius,choicePadding)),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
-        }
-        const int size=app.p(13);
-        // The load row is an action, so it reads like one instead of like a face.
-        const bool action=popup.options[index].value==loadFontsOption&&
-            GetDlgCtrlID(popup.anchor)-setting==appearanceFontChoice;
-        if(checked||action)ui::icon(item.hDC,action?Glyph::chevron:Glyph::check,
-            symbolAt(row.right-app.p(20),row.top+(height(row)-size)/2,size),action?c.quiet:c.accent);
-        surfaceText(item.hDC,popup.options[index].label,
-            {row.left+app.p(7),row.top,row.right-app.p(23),row.bottom},app.smallFont,action?c.accent:c.text);
+        bufferedPaint(item.hDC,item.rcItem,[&](HDC out){
+            const int index=static_cast<int>(item.itemID);
+            const bool checked=index==popup.selected;
+            const bool active=(item.itemState&ODS_SELECTED)!=0;
+            auto row=item.rcItem;
+            ui::fill(out,row,face);
+            InflateRect(&row,0,-app.p(1));
+            if(checked||active||index==popup.hovered){
+                const auto fill=checked?ui::mix(c.hover,c.accent,.14):c.hover;
+                ui::card(out,row,app.p(ui::innerRadius(ui::groupRadius,choicePadding)),fill,active&&(item.itemState&ODS_FOCUS)?c.focus:CLR_INVALID);
+            }
+            const int size=app.p(13);
+            // The load row is an action, so it reads like one instead of like a face.
+            const bool action=popup.options[index].value==loadFontsOption&&
+                GetDlgCtrlID(popup.anchor)-setting==appearanceFontChoice;
+            if(checked||action)ui::icon(out,action?Glyph::chevron:Glyph::check,
+                symbolAt(row.right-app.p(20),row.top+(height(row)-size)/2,size),action?c.quiet:c.accent);
+            surfaceText(out,popup.options[index].label,
+                {row.left+app.p(7),row.top,row.right-app.p(23),row.bottom},app.smallFont,action?c.accent:c.text);
+        });
         return TRUE;
     }
     case WM_NCDESTROY:
@@ -1641,6 +1749,7 @@ LRESULT CALLBACK App::settingsChoiceFrame(HWND hwnd,UINT msg,WPARAM w,LPARAM l,U
 LRESULT CALLBACK App::settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
     auto& app=*reinterpret_cast<App*>(context);
     auto& popup=app.settingsChoicePopup;
+    if(msg==WM_ERASEBKGND){eraseBelowRows(hwnd,reinterpret_cast<HDC>(w));return 1;}
     if(msg==WM_MOUSEMOVE||msg==WM_MOUSELEAVE){
         const auto item=msg==WM_MOUSEMOVE?SendMessageW(hwnd,LB_ITEMFROMPOINT,0,l):MAKELRESULT(0,1);
         const int hovered=HIWORD(item)?-1:LOWORD(item);
@@ -1671,8 +1780,9 @@ LRESULT CALLBACK App::settingsChoiceList(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UI
 void App::ensureSettingVisible(HWND control) {
     if(settingsLayout||!control)return;
     const auto parent=GetParent(control);
-    auto* pane=parent==settingsNav.window?&settingsNav:parent==settingsBody.window?&settingsBody:nullptr;
-    if(!pane||!pane->window)return;
+    auto* pane=!parent?nullptr:parent==settingsNav.window?&settingsNav:parent==settingsBody.window?&settingsBody:
+        parent==storeBody.window?&storeBody:nullptr;
+    if(!pane)return;
     pane->motion={};
     RECT bounds{}, client{};
     GetWindowRect(control,&bounds);GetClientRect(parent,&client);
@@ -1709,17 +1819,17 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
             const auto navTrack=settingsScrollTrack(pane);
             ui::fill(output,client,background);
             if(window==settingsNav.window&&settingsPlate.page>=0){
-                const int top=static_cast<int>(std::lround(settingsPlateTop()))-pane.scroll;
+                const int top=static_cast<int>(std::lround(settingsPlate.drawn))-pane.scroll;
                 const int left=p(frame::navEdge)-p(frame::panelInset+settingsNavInset);
                 const int wide=settingsNavWidth()-(IsRectEmpty(&navTrack)?0:p(6));
                 drawSettingsPlate(output,{left,top,left+wide,top+p(frame::navRow)});
             }
             for(const auto& section:pane.sections)if(RectVisible(output,&section))
                 ui::card(output,section,p(frame::cardRadius),c.card,highContrast()?c.line:CLR_INVALID);
-            if(RectVisible(output,&pane.hero))drawSettingsHero(output,pane.hero);
+            if(RectVisible(output,&pane.hero))drawSettingsHero(output,pane.hero,pane.heroTile);
             const auto rule=highContrast()?c.line:ui::mix(c.card,c.line,.75);
             for(const auto& line:pane.rules)if(RectVisible(output,&line))ui::fill(output,line,rule);
-            if(window==settingsBody.window)
+            if(window!=settingsNav.window)
                 for(auto edit=GetWindow(window,GW_CHILD);edit;edit=GetWindow(edit,GW_HWNDNEXT))
                     if(isClass(edit,L"EDIT"))drawSettingsEdit(output,edit,c);
             auto track=settingsScrollTrack(pane);
@@ -1736,11 +1846,11 @@ LRESULT App::settingsPaneMessage(SettingsPane& pane,UINT message,WPARAM w,LPARAM
         return 0;
     }
     if(message==WM_COMMAND||message==WM_NOTIFY||message==WM_HSCROLL||message==WM_DRAWITEM||message==WM_MEASUREITEM) {
-        if(message==WM_COMMAND&&(HIWORD(w)==BN_SETFOCUS||HIWORD(w)==EN_SETFOCUS))
+        if(message==WM_COMMAND&&(HIWORD(w)==BN_SETFOCUS||HIWORD(w)==EN_SETFOCUS)&&!storeBuilding)
             ensureSettingVisible(reinterpret_cast<HWND>(l));
-        return SendMessageW(tool,message,w,l);
+        return SendMessageW(GetParent(window),message,w,l); // The settings or the store.
     }
-    if(message==WM_CTLCOLOREDIT)return SendMessageW(tool,message,w,l);
+    if(message==WM_CTLCOLOREDIT)return SendMessageW(GetParent(window),message,w,l);
     if(message==WM_CTLCOLORSTATIC||message==WM_CTLCOLORLISTBOX||
         message==WM_CTLCOLORBTN) {
         SetTextColor(reinterpret_cast<HDC>(w),c.text);SetBkColor(reinterpret_cast<HDC>(w),c.card);
@@ -1792,32 +1902,34 @@ std::pair<COLORREF,COLORREF> heroSurface(const ui::Theme& c,int tile,bool light)
     return {ui::mix(c.card,colour,light?.20:.46),ui::mix(c.card,colour,light?.08:.22)};
 }
 }
-void App::drawSettingsHero(HDC dc,RECT area) const {
+void App::drawSettingsHero(HDC dc,RECT area,int tile) const {
     const auto c=palette();
     const int radius=p(frame::cardRadius);
     if(highContrast()){ui::card(dc,area,radius,c.card,c.line);return;}
-    const auto [top,bottom]=heroSurface(c,settingsBody.heroTile,lightTheme());
+    const auto [top,bottom]=heroSurface(c,tile,lightTheme());
     ui::shadedCard(dc,area,radius,top,bottom);
 }
 COLORREF App::settingsUnder(HWND control) const {
     const auto c=palette();
-    if(GetParent(control)!=settingsBody.window)return c.card;
-    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
+    const auto* pane=pagePane(GetParent(control));
+    if(!pane)return c.card;
+    POINT origin{};MapWindowPoints(control,pane->window,&origin,1);
     // The top of the surface is the end that is nearer to the text in both themes.
-    if(PtInRect(&settingsBody.hero,origin))
-        return highContrast()?c.card:heroSurface(c,settingsBody.heroTile,lightTheme()).first;
-    const auto& groups=settingsBody.sections;
+    if(PtInRect(&pane->hero,origin))
+        return highContrast()?c.card:heroSurface(c,pane->heroTile,lightTheme()).first;
+    const auto& groups=pane->sections;
     return std::any_of(groups.begin(),groups.end(),[&](const RECT& group){return PtInRect(&group,origin)!=FALSE;})?
         c.card:settingsGround();
 }
 void App::paintSettingsUnder(HDC dc,HWND control,const RECT& client) const {
     ui::fill(dc,client,settingsUnder(control));
-    if(highContrast()||GetParent(control)!=settingsBody.window)return;
-    POINT origin{};MapWindowPoints(control,settingsBody.window,&origin,1);
-    if(!PtInRect(&settingsBody.hero,origin))return;
-    auto area=settingsBody.hero;
+    const auto* pane=pagePane(GetParent(control));
+    if(highContrast()||!pane)return;
+    POINT origin{};MapWindowPoints(control,pane->window,&origin,1);
+    if(!PtInRect(&pane->hero,origin))return;
+    auto area=pane->hero;
     OffsetRect(&area,-origin.x,-origin.y);
-    drawSettingsHero(dc,area);
+    drawSettingsHero(dc,area,pane->heroTile);
 }
 
 LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
@@ -1863,14 +1975,7 @@ LRESULT CALLBACK App::settingLabelSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
         EndPaint(hwnd,&ps);
         return 0;
     }
-    if(msg==WM_SETTEXT&&IsWindowVisible(hwnd)){
-        // The native STATIC normally repaints outside WM_PAINT after setting text.
-        SendMessageW(hwnd,WM_SETREDRAW,FALSE,0);
-        const auto result=DefSubclassProc(hwnd,msg,w,l);
-        SendMessageW(hwnd,WM_SETREDRAW,TRUE,0);
-        InvalidateRect(hwnd,nullptr,FALSE);
-        return result;
-    }
+    if(msg==WM_SETTEXT)return storeControlText(hwnd,reinterpret_cast<const wchar_t*>(l));
     if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,settingLabelSkin,key);
     return DefSubclassProc(hwnd,msg,w,l);
 }
@@ -1932,6 +2037,7 @@ LRESULT CALLBACK App::pluginSampleSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT
 
 // The native cue of an empty field is too faint on a dark one.
 LRESULT CALLBACK App::settingsCueSkin(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
+    if(msg==WM_ERASEBKGND&&GetWindowTextLengthW(hwnd)==0)return 1; // The cue covers the whole field.
     if((msg==WM_PAINT||msg==WM_PRINTCLIENT)&&GetWindowTextLengthW(hwnd)==0){
         const auto& app=*reinterpret_cast<App*>(context);
         const auto c=app.palette();
@@ -2054,6 +2160,16 @@ void App::drawSettingsTile(HDC dc,RECT area,int at,int radius,int glyph,std::opt
     ui::icon(dc,other.value_or(pageGlyphs[place]),sign,highContrast()?c.base:RGB(255,255,255));
 }
 
+// The sign of the page beside its title: in the colour of the text, on a plain badge.
+void App::drawSettingsHeaderIcon(HDC dc,RECT area,Glyph glyph) const {
+    const auto c=palette();
+    const auto ground=settingsGround();
+    ui::card(dc,area,p(12),highContrast()?c.base:settingsInset(ground,1.0),
+        highContrast()?c.line:ui::mix(ground,c.text,.08));
+    const int size=std::max(1,MulDiv(width(area),frame::titleGlyph,frame::titleTile));
+    ui::icon(dc,glyph,symbolAt(area.left+(width(area)-size)/2,area.top+(height(area)-size)/2,size),c.text);
+}
+
 void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     const auto& c=paint.colors;
     const auto& r=paint.rect;
@@ -2065,7 +2181,7 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
     int plate=height(r);
     for(const auto& place:ui::settingsNavPlaces(settingsPageCount(),p(2),p(frame::navRow),p(frame::navGroupGap)))
         if(place.page==at&&GetParent(paint.window)==settingsNav.window)
-            plate=static_cast<int>(std::lround(settingsPlateTop()))-place.top;
+            plate=static_cast<int>(std::lround(settingsPlate.drawn))-place.top;
     if(GetParent(paint.window)!=settingsNav.window&&selected)plate=0; // The sample of the components window.
     if(!selected&&(paint.hover||paint.pressed))
         ui::card(dc,r,radius,system?c.hover:settingsInset(settingsPanel(),paint.pressed?1.3:.8));
@@ -2074,20 +2190,20 @@ void App::drawSettingsNavButton(const ButtonPaint& paint, bool selected) {
         if(GetParent(paint.window)==settingsNav.window)drawSettingsPlate(dc,shown);
         else ui::card(dc,shown,radius,ui::mix(settingsPanel(),c.accent,lightTheme()?.14:.2));
     }
-    const bool inverted=system&&selected;
+    const bool inverted=system&&std::abs(plate)<height(r)/2;
     if(paint.focused){
         // On the highlight of the system the ring has the colour of its text, inside the plate.
         RECT ring=r;
         if(inverted)InflateRect(&ring,-p(2),-p(2));
         ui::card(dc,ring,inverted?ui::innerRadius(radius,p(2)):radius,CLR_INVALID,inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.focus);
     }
-    const int size=p(frame::navTile),glyph=p(frame::navGlyph),x=p(7),y=(height(r)-size)/2;
-    if(system){
-        ui::card(dc,symbolAt(x,y,size),p(7),inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text);
-        ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(size-glyph)/2,y+(size-glyph)/2,glyph),
-            inverted?GetSysColor(COLOR_HIGHLIGHT):c.sidebar);
-    }else drawSettingsTile(dc,symbolAt(x,y,size),at,p(7),glyph);
-    surfaceText(dc,paint.caption,{x+size+p(10),0,r.right-p(6),r.bottom},font,
+    // A bare sign in one colour, in the middle of its place before the name. It is quieter on a row at rest.
+    const int slot=p(frame::navTile),glyph=p(frame::navGlyph),x=p(7),y=(height(r)-glyph)/2;
+    const COLORREF ink=system?inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):c.text:
+        paint.disabled?c.quiet:selected||paint.hover||paint.pressed?c.text:
+        ui::readable(c.quiet,c.text,settingsPanel(),3.0);
+    ui::icon(dc,pageGlyphs[static_cast<size_t>(at)],symbolAt(x+(slot-glyph)/2,y,glyph),ink);
+    surfaceText(dc,paint.caption,{x+slot+p(10),0,r.right-p(6),r.bottom},font,
         inverted?GetSysColor(COLOR_HIGHLIGHTTEXT):paint.tint);
 }
 

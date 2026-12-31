@@ -3,27 +3,6 @@
 namespace dx {
 namespace {
 constexpr int launcherRise=10; // How far below its place the launcher starts.
-LRESULT CALLBACK moduleOrderWheel(HWND hwnd,UINT msg,WPARAM w,LPARAM l,UINT_PTR key,DWORD_PTR context) {
-    if(msg==WM_MOUSEWHEEL){
-        // With every row in sight the wheel is for the page behind the list.
-        RECT client{};GetClientRect(hwnd,&client);
-        if(SendMessageW(hwnd,LB_GETCOUNT,0,0)*SendMessageW(hwnd,LB_GETITEMHEIGHT,0,0)<=client.bottom)
-            return SendMessageW(GetParent(hwnd),msg,w,l);
-        // Use one row per detent. Keep partial deltas without basing travel on input timing.
-        const int delta=static_cast<int>(static_cast<INT_PTR>(context))+GET_WHEEL_DELTA_WPARAM(w);
-        if(SetWindowSubclass(hwnd,moduleOrderWheel,key,static_cast<DWORD_PTR>(static_cast<INT_PTR>(delta%WHEEL_DELTA)))){
-            const int steps=delta/WHEEL_DELTA;
-            SCROLLINFO scroll{sizeof(scroll),SIF_RANGE|SIF_PAGE|SIF_POS};
-            if(steps&&GetScrollInfo(hwnd,SB_VERT,&scroll)){
-                const int last=std::max(scroll.nMin,scroll.nMax-std::max(0,static_cast<int>(scroll.nPage)-1));
-                SendMessageW(hwnd,LB_SETTOPINDEX,std::clamp(scroll.nPos-steps,scroll.nMin,last),0);
-            }
-            return 0;
-        }
-    }
-    if(msg==WM_NCDESTROY)RemoveWindowSubclass(hwnd,moduleOrderWheel,key);
-    return DefSubclassProc(hwnd,msg,w,l);
-}
 }
 
 // The part of the primary work area that the bar and the Dock leave free: they lie over it unless they reserve
@@ -103,6 +82,10 @@ void App::fitLauncher() {
 void App::showTool(Tool type) {
     const auto began=std::chrono::steady_clock::now();
     if(requestedPanel!=Panel::closed)setPanel(Panel::closed);
+    if(type==Tool::settings&&tool&&toolType==Tool::settings&&!IsWindowEnabled(tool)&&IsWindow(pluginAskOwner)){
+        SetForegroundWindow(GetLastActivePopup(pluginAskOwner));
+        return;
+    }
     if(tool&&toolType==Tool::apps&&type==Tool::apps&&toolClosing&&gridMotionEnabled()){
         toolClosing=false;startLauncherMotion();
         fillResults(); // Closing gave up the files and the plugins, so they are asked again.
@@ -255,7 +238,7 @@ void App::showTool(Tool type) {
         toolStart=ticks();
     }
     if(atOnce){
-        RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
+        paintSettings(tool);
         GdiFlush();
         SetLayeredWindowAttributes(tool,0,255,LWA_ALPHA);
         toolSurface.present(toolFinal,255);
@@ -280,7 +263,7 @@ void App::closeTool() {
     endGridFade();
     if(toolType==Tool::settings){
         closeSettingChoices();
-        leaveGallery(); // Now, not once the window has faded out.
+        leavePluginSettings(); // Now, not once the window has faded out.
         if(!IsWindowVisible(tool)||!settingsMotion()||exiting){DestroyWindow(tool);return;}
         toolAlphaFrom=toolAlpha(); // A window that is still arriving leaves from where it is.
         toolClosing=true;toolStart=ticks();
@@ -370,12 +353,17 @@ void App::presentLauncher() {
 
 // Keeps the current look of the settings window above it while it changes underneath. A duration of
 // 0 removes the image as soon as the new look is painted, so it appears in one frame, not in parts.
-void App::beginToolFade(int duration) {
+// Only `area` is covered: the rest is drawn as it changes and is never seen under its old picture.
+void App::beginToolFade(int duration,const RECT& area) {
     if(!tool||toolType!=Tool::settings||!IsWindowVisible(tool)||toolStart||toolClosing||exiting)return;
     if(!animationsEnabled())duration=0;
-    toolFadeArea={}; // Whoever changes only a part says so afterwards.
     if(toolFadePending){toolFadeLength=std::max(toolFadeLength,duration);return;}
-    if(!toolFade.capture(tool,p(ui::panelRadius))||!toolFade.show(1)){
+    const auto cover=[&]{
+        if(!toolFade.capture(tool,p(ui::panelRadius)))return false;
+        if(!IsRectEmpty(&area))toolFade.limit(area);
+        return toolFade.show(1);
+    };
+    if(!cover()){
         static bool reported;
         if(!std::exchange(reported,true))log(L"Settings transition image unavailable; drawing directly");
         endToolFade();
@@ -394,8 +382,6 @@ void App::startToolFade() {
     RedrawWindow(tool,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
     GdiFlush();
     if(toolFadeLength<=0){endToolFade();return;}
-    // Only what changes fades. The sidebar is already right, and the plate in it is on its way.
-    if(!IsRectEmpty(&toolFadeArea)){toolFade.limit(toolFadeArea);toolFade.show(1);}
     toolFadeStart=ticks();
     if(!SetTimer(bar,toolFadeTimer,10,nullptr))endToolFade();
 }
@@ -409,27 +395,29 @@ void App::animateToolFade() {
 
 void App::endToolFade() {
     KillTimer(bar,toolFadeTimer);
-    toolFadeStart=0;toolFadeLength=0;toolFadePending=false;toolFadeArea={};
+    toolFadeStart=0;toolFadeLength=0;toolFadePending=false;
     toolFade.reset();
 }
 
-void App::buildTool() {
+void App::buildTool(bool fullRebuild) {
     if(!tool||(toolClosing&&toolType==Tool::settings))return; // The settings leave with what they show.
+    if(toolType==Tool::settings){
+        // A page left when the debug menu was hidden in another way falls back to the first.
+        if(page>=settingsPageCount())page=0;
+        if(!fullRebuild&&find&&settingsNav.window&&settingsBody.window&&
+            settingsLinks.size()==static_cast<size_t>(settingsPageCount())){
+            replaceSettingsPage();
+            return;
+        }
+    }
     closeSettingChoices(true);
     const auto focused=GetFocus();
     const int focusId=IsChild(tool,focused)?GetDlgCtrlID(focused):0;
     // WM_SETREDRAW would clear WS_VISIBLE, and DWM would then show no window for a frame. Nothing
     // paints until the message loop runs, so the controls are replaced and then painted at once.
     const bool settings=toolType==Tool::settings&&IsWindowVisible(tool);
-    if(settings){
-        // A new page crossfades; the same page built again appears in one frame.
-        const bool turning=settingsBuiltPage>=0&&page!=settingsBuiltPage&&settingsMotion();
-        beginToolFade(turning?ui::motion::change:0);
-        if(turning&&toolFadePending){
-            GetClientRect(tool,&toolFadeArea);
-            toolFadeArea.left=p(ui::settingsFrame::sidebar)+1;
-        }
-    }
+    if(settings&&settingsBuiltPage>=0&&page!=settingsBuiltPage&&settingsMotion())
+        beginToolFade(ui::motion::change,settingsPageArea()); // A new page crossfades.
     settingsBuilding=settings;
     for(auto* pane:{&settingsBody,&settingsNav}){
         if(pane->window)DestroyWindow(pane->window);
@@ -495,13 +483,8 @@ void App::buildTool() {
     if(toolType==Tool::settings)toolChildren.push_back(button(tool,L"閉じる",setting+98,0,0,1,1));
     if(toolType==Tool::settings) {
         buildSettings();
-        if(settingsBody.window){
-            const auto order=GetDlgItem(settingsBody.window,setting+92);
-            if(order&&!SetWindowSubclass(order,moduleOrderWheel,0,0))log(L"Could not set the module list scroll handler");
-        }
         settingsBuilding=false;
-        // RDW_FRAME and RDW_ERASE: the controls were moved without redrawing, list frames included.
-        if(settings)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+        if(settings)paintSettings(tool);
         startSettingsPlate();
         if(focusId){
             auto replacement=GetDlgItem(tool,focusId);
@@ -524,7 +507,7 @@ void App::buildTool() {
             log(L"Could not restore the launcher search tab order");
         if(focusId&&find&&(focused!=searchList||!IsWindowVisible(searchList)))SetFocus(find);
     }
-    if(IsWindowVisible(tool))InvalidateRect(tool,nullptr,FALSE);
+    if(toolType!=Tool::settings&&IsWindowVisible(tool))InvalidateRect(tool,nullptr,FALSE);
 }
 
 void App::drawTool(HDC dc,RECT rect) {
@@ -541,7 +524,7 @@ void App::drawTool(HDC dc,RECT rect) {
     // The title and its sign stand in the column of the cards below them.
     const auto column=ui::settingsColumn(sidebar,rect.right,p(frame::margin),p(frame::contentWidest));
     const int tile=p(frame::titleTile),right=column.left+column.width;
-    drawSettingsTile(dc,symbolAt(column.left,p(24),tile),page,p(12),p(frame::titleGlyph));
+    drawSettingsHeaderIcon(dc,symbolAt(column.left,p(24),tile),pageGlyphs[static_cast<size_t>(page)]);
     const int left=column.left+tile+p(ui::space::m);
     surfaceText(dc,uiText(pages[page]),{left,p(19),std::min(right,static_cast<int>(rect.right)-p(48)),p(53)},hero,c.text);
     constexpr std::array<const wchar_t*,std::tuple_size_v<decltype(pageGlyphs)>> descriptions{

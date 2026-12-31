@@ -1,37 +1,41 @@
-// The gallery of the plugin page and what the installed list learns from the list of published plugins. The list
-// and the sizes are read on galleryWork, away from this thread; a listed plugin is fetched on packageWork
-// (plugin_packages.cpp). Nothing runs while the plugin page is not open.
+// What the plugin store does and what the installed list learns from the list of published plugins. The list and the
+// sizes are read on galleryWork, away from this thread; a listed plugin is fetched on packageWork
+// (plugin_packages.cpp). Nothing runs while neither the store nor the plugin page is open.
 #include "app/app.h"
+#include "app/tool/plugin_list_cache.h"
 #include "plugins/plugin_gallery_source.h"
 
 namespace dx {
 bool App::galleryAvailable() const { return !safe&&!exercise&&reviewAssets.empty()&&!pluginFolder().empty(); }
 // Apart from galleryAvailable(): the sizes of the installed plugins are counted without a list as well.
 bool App::galleryOffered() const { return galleryAvailable()&&pluginGalleryUsable(); }
-// The rows about a fetch, or about files being replaced or removed, are taken out of the page: nothing stays on
+// The rows about a fetch, or about files being replaced or removed, are taken out of both pages: nothing stays on
 // after the work, also where a rebuild has to wait, and no empty band is left.
 void App::clearPackageLines() {
-    if(!settingsOpen()||page!=pluginsPage||!settingsBody.window)return;
-    bool removed=false;
-    for(auto row=settingsRows.begin();row!=settingsRows.end();){
-        const int id=row->controls.empty()?0:GetDlgCtrlID(row->controls.front())-setting;
-        if(id!=galleryProgress&&id!=pluginChangingNote){++row;continue;}
-        for(const HWND control:row->controls)DestroyWindow(control);
-        row=settingsRows.erase(row);
-        removed=true;
-    }
-    if(removed)layoutSettings();
+    const auto clear=[](std::vector<SettingsRow>& rows){
+        bool removed=false;
+        for(auto row=rows.begin();row!=rows.end();){
+            const int id=row->controls.empty()?0:GetDlgCtrlID(row->controls.front())-setting;
+            if(id!=galleryProgress&&id!=pluginChangingNote){++row;continue;}
+            for(const HWND control:row->controls)DestroyWindow(control);
+            row=rows.erase(row);
+            removed=true;
+        }
+        return removed;
+    };
+    if(pluginSettingsOpen()&&settingsBody.window&&clear(settingsRows))layoutSettings();
+    if(storeOpen()&&storeBody.window&&clear(storeRows))layoutStoreWindow();
 }
 
 // Written into the lines that are there, so that nothing moves.
 void App::showGalleryNotice() {
-    if(!settingsBody.window)return;
+    if(!storeBody.window)return;
     const auto notice=pluginGalleryNoticeWhileComposing(gallery.list,gallery.fetch.loading());
     const auto show=[&](int id,const std::wstring& value){
-        const auto text=GetDlgItem(settingsBody.window,setting+id);
+        const auto text=GetDlgItem(storeBody.window,setting+id);
         if(!text||windowText(text)==value)return;
         SetWindowTextW(text,value.c_str());
-        InvalidateRect(text,nullptr,TRUE);
+        InvalidateRect(text,nullptr,FALSE);
     };
     show(galleryStatus,notice.title);
     show(galleryStatusHint,notice.next);
@@ -55,7 +59,7 @@ void App::startGalleryList() {
         gallery.list=std::move(load);
         gallery.asked|=server;
         gallery.sized=true;
-        pluginPageStale=true; // The page can be in the middle of being built: the tick places it.
+        pluginPageStale=storeStale=true; // The page can be in the middle of being built: the tick places it.
     };
     const auto work=[this,server,profile=dataPath(),folder=pluginFolder()](std::stop_token stop)
         ->PluginPackageWork::Answer{
@@ -70,18 +74,22 @@ void App::startGalleryList() {
             gallery.sizes=std::move(sizes);
             gallery.sized=true;
             // Without a list only the sizes are new. They are placed as they are: a rebuild here would cut off the
-            // fade of the page that has just been opened.
+            // fade of the page that has just been opened. The store shows no sizes.
             if(!server&&!(gallery.list&&gallery.list->index)){
                 showPluginSizes();
+                storeStale=true;
+                refreshStoreWindow();
                 return;
             }
-            pluginPageStale=true;
+            pluginPageStale=storeStale=true;
             refreshPluginPage();
+            refreshStoreWindow();
         };
     };
     const auto failed=[this,broken]{
         broken();
         refreshPluginPage();
+        refreshStoreWindow();
     };
     if(galleryWork.start(bar,pluginGalleryReady,work,failed))return;
     gallery.fetch.listDone();
@@ -90,17 +98,51 @@ void App::startGalleryList() {
 // From the message of the work, which the regular tick sends again if it was lost or came too early.
 void App::galleryWorkAnswered() {
     if(exiting||!galleryWork.answered())return;
-    if(settingsOpen()&&!IsWindowEnabled(tool))return; // Not under a question.
+    if((settingsOpen()&&!IsWindowEnabled(tool))||(storeOpen()&&!IsWindowEnabled(storeWindow)))return; // Not under a question.
+    // The release that waits for the list makes the page again around the box, which must not move under words being
+    // composed. The list itself does not: until they are committed only its line changes (showGalleryNotice).
+    if(gallery.checkWaiting&&storeOpen()&&storeSearchEdit&&composingLauncherText(storeSearchEdit))return;
     const auto answer=galleryWork.take();
     if(gallery.fetch.listDone()&&answer)answer();
     startGalleryList();
     if(gallery.checkWaiting&&!gallery.fetch.reading())checkGitHubRelease();
 }
-// The settings close, or another page is shown: the transfers are told to stop, and nobody waits for them.
+// Neither the store nor the page of the installed plugins is left: the transfers are told to stop, and nobody waits
+// for them.
 void App::leaveGallery() {
     const auto stop=gallery.leave();
     if(stop.list)galleryWork.stop();
-    if(!stop.get)return;
+    if(stop.get)stopPluginFetch();
+}
+void App::leaveStore() {
+    storeTab=StoreTab::catalog;
+    storeStale=false;
+    if(!pluginSettingsOpen()){
+        leaveGallery();
+        return;
+    }
+    const auto stop=gallery.leaveStore(fetchFromStore);
+    if(stop.list)galleryWork.stop();
+    if(stop.get)stopPluginFetch();
+    if(exiting)return;
+    // The installed plugins go on with the kept list and the sizes, also where only the store had asked.
+    if((!gallery.list||!gallery.sized)&&!gallery.fetch.busy())requestGalleryList(PluginGalleryFetch::List::disk);
+    if(stop.list||stop.get){
+        pluginPageStale=true;
+        refreshPluginPage();
+    }
+}
+void App::leavePluginSettings() {
+    if(!storeOpen()){
+        leaveGallery();
+        return;
+    }
+    if(fetchFromStore||!gallery.fetch.dropGet())return; // What the store is waiting for goes on.
+    stopPluginFetch();
+    storeStale=true;
+    refreshStoreWindow();
+}
+void App::stopPluginFetch() {
     packageWork.stop();
     // Nothing is waited for any more, though the transfer may take a while to notice. At exit the bar is going.
     if(!exiting)setActivity({});
@@ -122,11 +164,11 @@ std::wstring App::pluginSizeLine(const std::wstring& id) const {
     return L"容量 "+pluginSizeLabel(found->second.bytes)+(found->second.more?L" 以上":L"");
 }
 void App::showPluginSizes() {
-    if(!settingsOpen()||page!=pluginsPage||!gallery.installedShown()||!settingsBody.window)return;
+    if(!pluginSettingsOpen()||!settingsBody.window)return;
     for(size_t row=0;row<pluginRows.size();++row)
         if(const auto text=GetDlgItem(settingsBody.window,setting+pluginSizeText+static_cast<int>(row))){
             SetWindowTextW(text,pluginSizeLine(pluginRows[row]).c_str());
-            InvalidateRect(text,nullptr,TRUE);
+            InvalidateRect(text,nullptr,FALSE);
         }
 }
 // A rebuild can take away the button that was pressed: the keyboard then goes on from a neighbour.
@@ -149,36 +191,35 @@ std::wstring App::listedVersion(const std::wstring& id) const {
     }
     return {};
 }
-HWND App::pluginSearchBox() const {
-    return page==pluginsPage&&settingsBody.window&&!gallery.installedShown()?
-        GetDlgItem(settingsBody.window,setting+(gallery.shown?galleryQueryField:githubField)):nullptr;
-}
+HWND App::pluginSearchBox() const { return storeOpen()?storeSearchEdit:nullptr; }
+// What the buttons of the store do, and the update of an installed plugin on the page of the settings.
 bool App::handlePluginGallery(int id) {
-    if(id==pluginViewInstalled||id==pluginViewGallery||id==pluginViewDirect||id==galleryToInstalled){
-        const bool shown=id==pluginViewGallery&&galleryOffered(),direct=id==pluginViewDirect&&galleryOffered();
-        if(gallery.shown==shown&&gallery.direct==direct)return true;
-        gallery.shown=shown;
-        gallery.direct=direct;
-        gallery.checkWaiting=false;
-        gallery.detail.clear();
-        pluginEditId.clear();
-        pluginEditWidget.clear();
-        settingsBody.scroll=0;
-        buildTool();
-        keepPluginFocus(shown?pluginViewGallery:direct?pluginViewDirect:pluginViewInstalled);
+    // A listed plugin is got by what the files say then (listedVersion), so the page made next has to show the same.
+    // Reloading the list asks for what is installed as well.
+    if((id>=galleryGet&&id<galleryGet+static_cast<int>(pluginGalleryPageSize))||
+        (id>=pluginUpdate&&id<pluginUpdate+pluginListLimit)||id==galleryReload)forgetPluginList();
+    if(id==pluginViewGallery||id==pluginViewDirect){
+        showStoreTab(id==pluginViewDirect?StoreTab::direct:StoreTab::catalog);
+        return true;
+    }
+    if(id==galleryToInstalled){
+        openSettingsPage(pluginsPage);
+        return true;
+    }
+    if(id==galleryUpdates){
+        openSettingsPage(aboutPage);
         return true;
     }
     if(id==galleryReload){
         requestGalleryList(PluginGalleryFetch::List::server);
-        rebuildPluginPage();
-        keepPluginFocus(pluginViewGallery);
+        rebuildStore();
+        keepStoreFocus(pluginViewGallery);
         return true;
     }
     if(id==galleryQueryApply){
-        if(const auto control=GetDlgItem(settingsBody.window,setting+galleryQueryField))
-            gallery.query=windowText(control);
+        if(const auto box=pluginSearchBox())gallery.query=windowText(box);
         gallery.page=0;
-        rebuildPluginPage();
+        rebuildStore();
         return true;
     }
     if(const auto categories=pluginStoreCategories();id>=galleryPill&&id<=galleryPill+static_cast<int>(categories.size())){
@@ -187,17 +228,17 @@ bool App::handlePluginGallery(int id) {
         gallery.category=id==galleryPill?std::wstring{}:std::wstring(categories[static_cast<size_t>(id-galleryPill)-1]);
         gallery.page=0;
         gallery.detail.clear();
-        rebuildPluginPage();
+        rebuildStore();
         return true;
     }
     if(id==githubCheck){
         checkGitHubRelease();
-        keepPluginFocus(githubField);
+        keepStoreFocus(githubField);
         return true;
     }
     if(id>=githubGet&&id<githubGet+static_cast<int>(storeAssetLimit)){
         getGitHubAsset(static_cast<size_t>(id-githubGet));
-        keepPluginFocus(githubField);
+        keepStoreFocus(githubField);
         return true;
     }
     if(id==galleryHomepage||id==gallerySource||id==githubReleasePage){
@@ -217,24 +258,19 @@ bool App::handlePluginGallery(int id) {
         gallery.category.clear();
         gallery.page=0;
         // The box is kept through the rebuild, so it is emptied here.
-        if(const auto control=GetDlgItem(settingsBody.window,setting+galleryQueryField))SetWindowTextW(control,L"");
-        rebuildPluginPage();
-        keepPluginFocus(galleryQueryField);
+        if(const auto box=pluginSearchBox())SetWindowTextW(box,L"");
+        rebuildStore();
+        keepStoreFocus(galleryQueryField);
         return true;
     }
     if(id==galleryPrevious||id==galleryNext){
         if(id==galleryNext)++gallery.page;
         else if(gallery.page)--gallery.page;
         gallery.detail.clear();
-        settingsBody.scroll=0;
-        rebuildPluginPage();
+        storeBody.scroll=0;
+        rebuildStore();
         // At the first or last page the button that was pressed is gone.
-        keepPluginFocus(id==galleryNext?galleryPrevious:galleryNext);
-        return true;
-    }
-    if(id==galleryUpdates){
-        page=aboutPage;
-        buildTool();
+        keepStoreFocus(id==galleryNext?galleryPrevious:galleryNext);
         return true;
     }
     const auto row=[&](int first,const std::vector<std::wstring>& ids)->std::wstring {
@@ -243,17 +279,22 @@ bool App::handlePluginGallery(int id) {
     };
     if(const auto target=row(galleryOpen,gallery.rows);!target.empty()){
         gallery.detail=gallery.detail==target?std::wstring{}:target;
-        rebuildPluginPage();
+        rebuildStore();
         return true;
     }
-    auto target=row(galleryGet,gallery.rows);
-    if(target.empty())target=row(pluginUpdate,pluginRows);
+    if(const auto target=row(galleryGet,gallery.rows);!target.empty()){
+        if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version,true);
+        else rebuildStore(); // It changed since the page was built.
+        keepStoreFocus(galleryOpen+(id-galleryGet));
+        return true;
+    }
+    const auto target=row(pluginUpdate,pluginRows);
     if(target.empty())return false;
-    if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version);
-    else rebuildPluginPage(); // It changed since the page was built.
-    keepPluginFocus(id>=pluginUpdate?pluginToggle+(id-pluginUpdate):galleryOpen+(id-galleryGet));
-    // On the installed page the lines stand where the pressed button was; all of them are brought into view.
-    if(!gallery.shown&&settingsBody.window)
+    if(const auto version=listedVersion(target);!version.empty())getListedPlugin(target,version,false);
+    else buildTool();
+    keepPluginFocus(pluginToggle+(id-pluginUpdate));
+    // The lines stand where the pressed button was; all of them are brought into view.
+    if(settingsBody.window)
         if(const HWND line=GetDlgItem(settingsBody.window,setting+galleryProgressHint))ensureSettingVisible(line);
     return true;
 }

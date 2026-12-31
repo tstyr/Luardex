@@ -165,9 +165,13 @@ void App::pluginsChanged() {
     refreshPluginSearch();
     quickActionsSeen=pluginQuickActions();
     quickActionsChanged();
-    // The gallery shows no state of a running plugin. The installed page is made again as after other changes that
-    // come by themselves: not under words that are typed or composed in its filter.
-    if(states&&gallery.installedShown()&&tool&&toolType==Tool::settings&&page==pluginsPage){
+    // Made again as after other changes that come by themselves: not under words that are typed or composed in the
+    // filter. The store shows which plugins are turned on, and no more of a running one.
+    if(states&&storeOpen()&&cfg.plugins!=storeShownPlugins){
+        storeStale=true;
+        refreshStoreWindow();
+    }
+    if(states&&tool&&toolType==Tool::settings&&page==pluginsPage){
         // The lines of the rows at once: the page can have to wait. Not before the window is seen, which would
         // end the measuring that the page has just asked for.
         if(IsWindowVisible(tool)&&!toolClosing)updatePluginUsage();
@@ -179,8 +183,7 @@ void App::pluginsChanged() {
 }
 
 void App::updatePluginUsage() {
-    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing&&
-        gallery.installedShown();
+    const bool shown=tool&&toolType==Tool::settings&&page==pluginsPage&&IsWindowVisible(tool)&&!toolClosing;
     if(!shown||!plugins||!settingsBody.window){
         KillTimer(bar,pluginUsageTimer);
         if(plugins)plugins->setMonitoring(false);
@@ -194,12 +197,12 @@ void App::updatePluginUsage() {
         if(before==value)return; // Unchanged figures are not drawn again.
         RECT area{};
         GetClientRect(text,&area);
-        const auto tall=[&](const std::wstring& words){ // As layoutSettings() measures it.
+        const auto tall=[&](const std::wstring& words){ // As layoutPaneRows() measures it.
             return ui::textSize(words.empty()?L" ":words,smallFont,std::max(1,static_cast<int>(area.right))).cy;
         };
         resized|=tall(before)!=tall(value);
         SetWindowTextW(text,value.c_str());
-        InvalidateRect(text,nullptr,TRUE);
+        InvalidateRect(text,nullptr,FALSE);
     };
     // The line under each switch as well: the page can be waiting to be made again, as under words being
     // composed, and it must not go on saying that a plugin runs while the figures under it say that it does not.
@@ -248,10 +251,10 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     if(id==pluginWidgetArrange){ startWidgetArrange(); return true; } // Also on the page of the widgets.
     if(page!=pluginsPage)return false;
     if(handlePluginWidgetSettings(id,change))return true;
-    // A listed plugin is got by what the files say then (listedVersion), so the page made next has to show the same.
-    // Reloading the list asks for what is installed as well.
-    if((id>=galleryGet&&id<galleryGet+static_cast<int>(pluginGalleryPageSize))||
-        (id>=pluginUpdate&&id<pluginUpdate+pluginListLimit)||id==galleryReload)forgetPluginList();
+    if(id==openPluginStoreSetting){
+        showPluginStore();
+        return true;
+    }
     if(handlePluginGallery(id))return true;
     if(id==pluginAdd){
         addPluginPackage();
@@ -383,7 +386,7 @@ bool App::handlePluginSettings(int id,SettingsChange& change) {
     const auto target=pluginRows[static_cast<size_t>(row)]; // The page can be rebuilt while asking.
     if(!std::erase(cfg.plugins,target)){
         // Its files are on their way: what is approved now might not be what stays.
-        if(target==packageChanging&&packageWorkBusy())return true;
+        if(target==packageChanging&&packageWorkBusy(tool))return true;
         if(cfg.plugins.size()>=pluginMaxStandby){
             MessageBoxW(tool,(L"有効にできるプラグインは "+std::to_wstring(pluginMaxStandby)+L" 個までです。").c_str(),
                 L"プラグイン",MB_OK|MB_ICONINFORMATION);

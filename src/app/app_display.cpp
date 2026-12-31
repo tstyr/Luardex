@@ -43,6 +43,8 @@ void App::syncSurface(HWND target) {
         toolSurface.sync(tool,toolType==Tool::settings?p(ui::panelRadius):lp(ui::panelRadius),toolType==Tool::settings?p(13):lp(13),
             materialFor(true),ui::SurfaceInput::none,toolType!=Tool::settings?launcherOpacity():toolAlpha());
     }
+    else if(target==storeWindow && storeWindow && !storeClosing) // Likewise with its step.
+        storeSurface.sync(storeWindow,p(ui::panelRadius),p(13),materialFor(true),ui::SurfaceInput::none,storeAlpha());
 }
 
 void App::material() {
@@ -93,6 +95,7 @@ void App::material() {
     syncSurface(bar); syncSurface(dropdown); syncSurface(dock);
     if(tool&&toolType!=Tool::settings&&!toolStart)presentLauncher();
     else syncSurface(tool);
+    syncSurface(storeWindow);
     // The view pane takes its scroll bar theme and metrics when it is made.
     if(panel==Panel::plugin&&pluginPane.window){panelWidgets();layoutDropdown();}
     log(barGlass?L"Glass PBGRA surface; keyed Win32 content":L"Glass surface unavailable; opaque content fallback");
@@ -104,7 +107,9 @@ void App::material() {
     syncTip(dockTip);syncTip(trayTip);
     if(preview)InvalidateRect(preview,nullptr,FALSE);
     if(launcherScreen()){stopScreenMotion(false);requestBackdrop();} // In the colours of the theme as it is now.
-    if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
+    if(tool&&toolType==Tool::settings)paintSettings(tool,false);
+    else if(tool)RedrawWindow(tool,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_ERASE);
+    if(storeWindow)paintSettings(storeWindow,false);
     if(initialized)updateWidgets(); // A high-contrast scheme has colours of its own.
 }
 
@@ -233,7 +238,9 @@ void App::display() {
     for (HWND ctrl:dockChildren) SendMessageW(ctrl,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
     // The settings on their way out would keep the fonts that are deleted below.
     if (tool&&toolClosing&&toolType==Tool::settings) DestroyWindow(tool);
-    else if (tool) buildTool();
+    else if (tool) buildTool(true); // Every control gets the new fonts.
+    if (storeWindow&&storeClosing) DestroyWindow(storeWindow);
+    else remakeStore();
     if (panel!=Panel::closed) panelWidgets(true);
     refreshDebugFonts();
     layoutDeskWidgets();
@@ -252,6 +259,7 @@ void App::display() {
     if(initialized)updateDockHover();
     fitControlCenter(); // The panel was built before the bar and the work area had their places.
     fitSettings();
+    fitStore();
     fitLauncher(); // Likewise. The work area may follow later, so the next tick looks once more.
     launcherMoved=tool&&toolType==Tool::apps;
     RedrawWindow(bar,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN|RDW_NOERASE);
@@ -437,7 +445,7 @@ bool App::rebuildSettingsPage() {
     std::wstring typed(static_cast<size_t>(length)+1,L'\0');
     if (find) GetWindowTextW(find,typed.data(),length+1);
     buildTool();
-    if (find&&length>0) SetWindowTextW(find,typed.c_str());
+    if (find&&length>0&&windowText(find)!=typed.c_str()) SetWindowTextW(find,typed.c_str());
     return true;
 }
 
