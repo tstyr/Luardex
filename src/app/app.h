@@ -4,6 +4,8 @@
 #include "app/ui_text.h"
 #include "core/storage.h"
 #include "app/app_types.h"
+#include "app/shell_helpers.h"
+#include "app/shell_tables.h"
 #include "app/lifetime.h"
 #include "app/settings_save.h"
 #include "app/surface_menu.h"
@@ -94,126 +96,6 @@ struct IAccPropServices;
 namespace dx {
 bool updaterRunning();                 // Whether any updater is at work, this program's or another.
 const wchar_t* updateChannelName(int channel);
-inline constexpr int tooltipHeight=29;
-inline constexpr int mediaTimelineTop=156;
-// Every module with text puts its icon in the same slot and starts the text at the same place.
-inline constexpr int barIconSlot=7,barIconSlotSize=20,barGlyph=18,barTextInset=33;
-inline constexpr int mediaTitleLeftInset=barTextInset,mediaTitleRightInset=32;
-inline constexpr int galleryPageSize=6;
-inline constexpr int gridMaxItems=40;
-inline constexpr std::array modulePanels{Panel::closed,Panel::closed,Panel::media,Panel::closed,Panel::calendar,
-    Panel::notice,Panel::control,Panel::closed,Panel::weather};
-inline constexpr int weatherPanelInset=ui::panelInset,weatherPanelHeight=471,weatherFooterOffset=38;
-// New pages go at the end: the others are referred to by number.
-// The debug page stays last: it is listed only while the debug menu is unlocked (App::settingsPageCount).
-inline const std::array<const wchar_t*,17> pages{L"一般", L"外観", L"トップバー", L"Dock", L"壁紙", L"ウィジェット", L"メディア",L"通知",L"天気",L"監視",L"ショートカット",L"パフォーマンス",L"互換性・復旧",L"情報",L"プラグイン",L"ランチャー",L"デバッグ"};
-inline constexpr int weatherPage=8, aboutPage=13, pluginsPage=14, launcherPage=15, debugPage=16;
-inline const std::array<const wchar_t*,9> modules{L"検索",L"タスクビュー",L"メディア",L"CPU / RAM",L"時計",L"通知",L"操作",L"",L"天気"};
-using ui::Glyph;
-using Palette=ui::Theme;
-inline constexpr std::array<Glyph,9> moduleGlyphs{Glyph::search,Glyph::workspaces,Glyph::music,Glyph::chart,Glyph::clock,
-    Glyph::bell,Glyph::controls,Glyph::wallpaper,Glyph::cloud};
-inline constexpr std::array<Glyph,17> pageGlyphs{Glyph::settings,Glyph::palette,Glyph::controls,Glyph::dock,Glyph::wallpaper,
-    Glyph::widgets,Glyph::music,Glyph::bell,Glyph::cloud,Glyph::chart,Glyph::keyboard,Glyph::brightness,Glyph::shield,Glyph::info,
-    Glyph::plus,Glyph::grid,Glyph::bug};
-static_assert(std::tuple_size_v<decltype(pages)> ==std::tuple_size_v<decltype(pageGlyphs)>);
-inline void fill(HDC dc, RECT rect, COLORREF color) {
-    auto brush=CreateSolidBrush(color);
-    FillRect(dc,&rect,brush);
-    DeleteObject(brush);
-}
-inline void rounded(HDC dc,RECT r,int radius,COLORREF c,bool outline=false) {
-    auto brush=CreateSolidBrush(c);
-    auto pen=CreatePen(PS_SOLID,1,c);
-    auto oldBrush=SelectObject(dc,outline ? GetStockObject(NULL_BRUSH) : brush);
-    auto oldPen=SelectObject(dc,outline ? pen : GetStockObject(NULL_PEN));
-    RoundRect(dc,r.left,r.top,r.right,r.bottom,radius*2,radius*2);
-    SelectObject(dc,oldBrush); SelectObject(dc,oldPen);
-    DeleteObject(brush); DeleteObject(pen);
-}
-inline void crop(HWND window,int w,int h,int radius) { ui::clipSurface(window,w,h,radius); }
-inline std::wstring clockText(const SYSTEMTIME* local=nullptr) {
-    wchar_t time[64]{};
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT,0,local,L"HH':'mm",time,64);
-    return time;
-}
-inline std::wstring pct(int value) { return value<0?L"—":std::to_wstring(value)+L"%"; }
-inline std::wstring filename(const std::wstring& value) { return fs::path(value).filename().wstring(); }
-inline fs::path pluginFolder() { const auto data=dataPath(); return data.empty()?fs::path{}:data/L"plugins"; }
-// extension: what a name typed without one is saved as.
-inline std::wstring selectFile(HWND owner,const wchar_t* filter,bool save=false,const wchar_t* extension=L"json") {
-    std::wstring value(32768,L'\0');
-    OPENFILENAMEW of{sizeof(of)};
-    of.hwndOwner=owner; of.lpstrFile=value.data(); of.nMaxFile=static_cast<DWORD>(value.size());
-    of.lpstrFilter=filter; of.lpstrDefExt=save?extension:nullptr;
-    of.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
-    if (!(save?GetSaveFileNameW(&of):GetOpenFileNameW(&of))) {
-        if (const auto error=CommDlgExtendedError()) {
-            const auto message=L"ファイル選択画面でエラーが発生しました。\n"+errorHex(static_cast<HRESULT>(error));
-            log(message);
-            MessageBoxW(owner,message.c_str(),L"ファイルの選択",MB_OK|MB_ICONWARNING);
-        }
-        return {};
-    }
-    value.resize(wcslen(value.c_str()));
-    return value;
-}
-inline bool isVideo(const std::wstring& path) {
-    auto ext=fs::path(path).extension().wstring();
-    constexpr std::wstring_view options[]{L".mp4",L".m4v",L".mov",L".webm",L".wmv",L".mkv",L".avi"};
-    return std::any_of(std::begin(options),std::end(options),[&](auto option){return equal(ext,option);});
-}
-inline void activate(HWND window) {
-    if (!IsWindow(window)) return;
-    if (IsIconic(window)) ShowWindowAsync(window,SW_RESTORE);
-    SetForegroundWindow(window);
-}
-inline void logCapsuleTrace(ui::CapsuleTrace* trace,std::wstring_view surface,std::wstring_view reason) {
-    if(trace){
-        const auto report=trace->finish(ticks(),reason,surface);
-        if(!report.empty())log(report);
-    }
-}
-// Helpers shared by App implementation files.
-template<class Paint>
-void bufferedPaint(HDC target,const RECT& dirty,Paint paint) {
-    if(IsRectEmpty(&dirty))return;
-    HDC bufferDc{};
-    const auto buffer=BeginBufferedPaint(target,&dirty,BPBF_COMPATIBLEBITMAP,nullptr,&bufferDc);
-    if(!buffer){paint(target);return;}
-    paint(bufferDc);
-    EndBufferedPaint(buffer,TRUE);
-}
-inline constexpr int mediaSliderMax=1000;
-inline int mediaSliderValue(long long position,long long length) {
-    return length>0?static_cast<int>(std::lround(mediaSliderMax*(static_cast<double>(position)/length))):0;
-}
-inline RECT symbolAt(int x,int y,int s) {return {x,y,x+s,y+s};}
-// The line of a slider inside its control, inset by pad at both ends.
-inline RECT sliderTrack(RECT area,int pad,int line) {
-    const int middle=height(area)/2;
-    return {pad,middle-line/2,area.right-pad,middle+line/2+1};
-}
-inline Glyph networkGlyph(const RadioStatus& radio) {return radio.usesEthernet()?Glyph::ethernet:Glyph::wifi;}
-bool composingLauncherText(HWND edit); // Whether an input method is still composing in it.
-// Passes the start or the end of a composition on to a field that draws its own cue, and draws the empty field
-// again: the input method shows its text in a window over the field, and the cue must not stand out beside it.
-LRESULT composeOverCue(HWND edit,UINT message,WPARAM w,LPARAM l);
-inline void surfaceText(HDC dc,std::wstring_view text,RECT area,HFONT font,COLORREF color) {
-    ui::label(dc,text,area,font,color,DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-}
-static_assert(ui::settingsNavOrder.size()==std::tuple_size_v<std::remove_cvref_t<decltype(pageGlyphs)>>,
-    "every settings page has a place in the sidebar");
-inline bool containsText(std::wstring_view text,std::wstring_view needle) {
-    return FindNLSStringEx(LOCALE_NAME_USER_DEFAULT,FIND_FROMSTART|NORM_IGNORECASE,text.data(),
-        static_cast<int>(text.size()),needle.data(),static_cast<int>(needle.size()),nullptr,nullptr,nullptr,0)>=0;
-}
-// The typed text itself is always searched; a well-known abbreviation such as "vscode" adds the full names.
-inline bool matchesSearch(std::wstring_view text,const std::wstring& query) {
-    if(query.empty()||containsText(text,query))return true;
-    for(const auto term:abbreviationTerms(query))if(containsText(text,term))return true;
-    return false;
-}
 class App {
 public:
     Config cfg;
