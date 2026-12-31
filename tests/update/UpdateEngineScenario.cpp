@@ -494,6 +494,35 @@ void blockedRollbackRecord() {
         CHECK(world.settings().find("later-edit") != std::string::npos);
     }
 }
+// A record that is held or damaged may be that of an update which was cut off. It is neither taken for none nor
+// written over: what an update has to put back is only told there.
+void unreadableRecord() {
+    for (const std::string damage : {"held", "cut", "nofrom"}) {
+        World world(("record-" + damage).c_str());
+        world.publishRelease(L"0.2.0", "healthy");
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        CHECK(world.apply().state == State::completed);
+        world.publishRelease(L"0.3.0", "healthy", 200);
+        CHECK(world.check().installable);
+        CHECK(world.download().state == State::ready);
+        const Layout layout{world.root};
+        if (damage == "nofrom") CHECK(writeRecord(layout.transactionState(), {{"to", L"0.2.0"}, {"step", L"health-checking"}}));
+        else if (damage == "cut") write(layout.transactionState(), "luardex-record 1\nfrom 0.1.0\nto 0.");
+        const auto before = read(layout.transactionState());
+        Held held;
+        if (damage == "held") held.take(layout.transactionState());
+        for (const bool back : {false, true}) {
+            const auto status = back ? world.rollback() : world.apply();
+            CHECK(status.state == State::failed && status.message.find(L"更新の記録") != std::wstring::npos);
+        }
+        held.release();
+        CHECK(read(layout.transactionState()) == before);
+        CHECK(world.current() == L"0.2.0" && world.previous() == L"0.1.0");
+        CHECK(!fs::exists(layout.version(L"0.3.0")));
+        if (damage == "held") CHECK(world.apply().state == State::completed && world.current() == L"0.3.0");
+    }
+}
 void interruptions() {
     for (const char* point : {"applying", "snapshot", "placed", "switched", "healthy", "rollback"}) {
         World world(("cut-" + std::string(point)).c_str());
@@ -958,6 +987,7 @@ int wmain(int argc, wchar_t** argv) {
     unhealthyVersions();
     interruptions();
     blockedRollbackRecord();
+    unreadableRecord();
     checkingAgainWhenReady();
     failedDownloads();
     progressReports();
