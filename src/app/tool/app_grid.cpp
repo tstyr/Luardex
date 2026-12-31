@@ -171,7 +171,7 @@ void App::repaintLauncherControl(HWND control) {
 // Keeps the list as it looks now on top of it, to fade out once the new one is painted. A second change
 // while it fades keeps what is on screen, so nothing jumps back.
 void App::beginGridFade() {
-    // On the whole screen the content changes with pictures on the stage (launcher_screen.cpp).
+    // On the whole screen the content changes with pictures on the stage (launcher_screen_motion.cpp).
     if(launcherScreen()){endGridFade();return;}
     if(!launcherUi.gridViewport||toolClosing||launcherUi.started||!IsWindowVisible(launcherUi.gridViewport)||!gridMotionEnabled()){
         endGridFade();return;
