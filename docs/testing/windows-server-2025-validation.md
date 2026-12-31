@@ -139,3 +139,108 @@
   - CLI `--restore-windows` 実行の 0.5 秒後に Explorer を強制終了: **10/10 PASS**（`rc=0`、`beforeAh=False`、`afterAh=False`、`visible=2`、`work=0,0 2560x1392 / 2560,0 1920x1032`）。
   - `Ctrl+Alt+Shift+F12` によるアプリ内復旧の 0.5 秒後に Explorer を強制終了: **3/3 PASS**（`beforeAh=False`、`afterAh=False`、`visible=2`、両画面の作業領域 `0,0 2560x1392 / 2560,0 1920x1032` 復元）。
   - 計測注記（初期 `autoHide=true` ベースライン試行 3/3）: 検証スクリプトが起動・Explorer 強制終了のわずか 0.5 秒前に `ABM_SETSTATE` を呼んでいたため、Explorer 再起動時に `StuckRects3` へフラッシュ済みの値（`False`）が再読込され、`True` ではなく `False` が読み戻される試験タイミング上の挙動を確認した。
+
+## Batch 3B 検証結果
+
+- **検証日**: `2026-12-31`
+- **対象コミット SHA**: `c302ca2ca78a0841454df173756f4495668fbb59`（[PR #581](https://github.com/tstyr/Luardex/pull/581)・[PR #585](https://github.com/tstyr/Luardex/pull/585)・[PR #602](https://github.com/tstyr/Luardex/pull/602) を含む）
+- **検証バイナリ**: GitHub Actions run `52880774058` 成果物 `Luardex.exe`（FileVersion `0.1.0-alpha.8`、SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）
+- **環境・計測条件**:
+  - 実施環境区分: `windows-server`（Windows Server 2025 Standard 24H2、Build `26100.33438`、非 RDP のローカル対話コンソール）
+  - ハードウェア: Intel Core i7-6700、47.9 GiB RAM、NVIDIA GeForce GTX 1070
+  - ディスプレイ（2 画面）: Primary `2560x1440` 100% `59 Hz`、Secondary `1920x1080` 100% `120 Hz`
+  - アニメーション設定: 計測中のみ `SPI_SETCLIENTAREAANIMATION=true` に一時変更し、終了後に `false` へ復元
+  - 負荷条件: コンパイル処理の実行なし（ホスト背景動作により `pre-run system CPU=46%`。`Measure-LuardexIdle` は Luardex プロセスツリーの CPU% を計測）
+
+| ID | 関連 Issue | 判定 | 要約 |
+| --- | --- | --- | --- |
+| HW-P01 | [#2](https://github.com/tstyr/Luardex/issues/2) | `pass` | 通常起動（ガード込み 2 プロセス）`0.016–0.026%`（`16.8–16.9 MiB`）、`--keep-taskbar`（1 プロセス）`0.010–0.038%`（`15.0 MiB`）。全試行で目標 `<= 0.1%` を大きく下回る。 |
+| HW-P03 | [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [#273](https://github.com/tstyr/Luardex/issues/273) | `pass` | Primary `59 Hz` / Secondary `120 Hz` の双方で `CapsuleTrace`（dropdown・bar `13/13`）を採取し、破綻や極端な遅延がないことを確認。 |
+| HW-P07 | [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) | `partial` | `59 Hz + 120 Hz` 混在環境で計測。`CapsuleTrace` p50 は `~16.83 ms`（約 60 Hz タイマー周期）であり、物理 Windows 11 120/200 Hz での PresentMon トレースは未実施。 |
+| HW-C01 | [#142](https://github.com/tstyr/Luardex/issues/142) · [#273](https://github.com/tstyr/Luardex/issues/273) · [#346](https://github.com/tstyr/Luardex/issues/346) · [#491](https://github.com/tstyr/Luardex/issues/491) | `pass` | `delay=0s` `226/226/253 ms`、`10s` `251/245/247 ms`、`30s` `195/238/247 ms`（各 3/3、i7-6700）。`window`・`controls` は軽量で残りは `backdrop`/`focus`/`paint` が支配的。 |
+| HW-L03 | [#491](https://github.com/tstyr/Luardex/issues/491) | `pass` | 同一サーバーでの PR `#581`/`#585` 前（`8ba930db`、ビルド負荷下 `543–2268 ms`）に対し、`c302ca2c` では `195–253 ms` を記録。元報告の Win11 実機（`155–271 ms`）とは機材差あり。 |
+| HW-P04 | [#149](https://github.com/tstyr/Luardex/issues/149) | `pass` | パネル開閉 108 回で cycle 54〜108 の GDI/USER/handles/threads/privMiB に増加なし（`130/133/786/28/29.2–29.3 MiB`）。 |
+| HW-D04 | [#149](https://github.com/tstyr/Luardex/issues/149) · [#307](https://github.com/tstyr/Luardex/issues/307) | `pass` | `Smoke.ps1 -Case Topbar`・`Dropdown`（`-DevelopmentProfile`）ともに PASS（`rc=0`）、108 回連続開閉も確認。 |
+| HW-D08 | [#307](https://github.com/tstyr/Luardex/issues/307) · [#346](https://github.com/tstyr/Luardex/issues/346) | `partial` | 自動のコントラスト・描画テストは存在。目視用スクリプトのモード切替が JSON 出力前に PowerShell `ConvertTo-Json` エラーとなり、物理 Windows 11 での目視 WCAG 確認は未完了。 |
+
+### HW-P01 待機中の負荷
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p01-待機中の負荷) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **判定**: `pass`
+- **条件**: コンパイル処理の実行なし。ホスト背景動作により `pre-run system CPU=46%` だったが、`Measure-LuardexIdle` は Luardex プロセスツリーの CPU% を計測する。各条件 60 秒 × 3 回。
+- **結果**:
+  - 通常起動（復旧ガード込み、2 プロセス）: `0.023%`（`16.8 MiB` PWS）、`0.026%`（`16.9 MiB`）、`0.016%`（`16.8 MiB`）
+  - `--keep-taskbar`（1 プロセス）: `0.010%`（`15.0 MiB`）、`0.029%`（`15.0 MiB`）、`0.038%`（`15.0 MiB`）
+  - 全試行で目標 `<= 0.1%` を大きく下回ることを確認。
+
+### HW-P03 動きの滑らかさ
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [#273](https://github.com/tstyr/Luardex/issues/273) · [PR #195](https://github.com/tstyr/Luardex/pull/195) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p03-動きの滑らかさ) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **判定**: `pass`
+- **条件**: 計測中のみ `SPI_SETCLIENTAREAANIMATION=true`（終了後に `false` へ復元）。Primary `59 Hz` と Secondary `120 Hz` で `CapsuleTrace` を採取。
+- **結果**:
+  - Primary `59 Hz`:
+    - dropdown settled: p50 `16.83–16.93 ms`、p95 `16.99–18.87 ms`、max `18.87 ms`
+    - dropdown retargeted: p50 `13.93 ms`、max `17.04 ms`
+    - bar settled（`13/13` サンプル）: p50 `16.88 ms`、p95/max `34.69 ms`、`lay95 7.07 ms`、`surf95 2.68 ms`、`pnt95 7.14 ms`
+  - Secondary `120 Hz`:
+    - dropdown settled: p50 `16.72–16.95 ms`、p95 `16.84–19.11 ms`、max `19.11 ms`
+    - bar settled（`13/13` サンプル）: p50 `16.83 ms`、p95/max `36.30 ms`、`lay95 6.46 ms`、`surf95 3.67 ms`、`pnt95 9.13 ms`
+
+### HW-P07 高 Hz の DWM 提示と操作応答
+
+- **関連**: [#2](https://github.com/tstyr/Luardex/issues/2) · [#149](https://github.com/tstyr/Luardex/issues/149) · [PR #546](https://github.com/tstyr/Luardex/pull/546) · [手順](candidate-procedures.md#hw-p07-高-hz-の-dwm-提示と操作応答) · [alpha.5 性能計測](../alpha5-performance.md#c302ca2c-の待機負荷と-capsuletrace)
+- **判定**: `partial`
+- **結果**:
+  - `windows-server` の `59 Hz + 120 Hz` 混在構成で計測した。
+  - Secondary `120 Hz` でも `CapsuleTrace` p50 は `~16.83 ms`（`8.33 ms` の 120 Hz 提示周期ではなく約 60 Hz タイマー周期）にとどまった。
+- **残条件**: 物理 Windows 11 120/200 Hz 環境での PresentMon による DWM 提示トレース。
+
+### HW-C01 ランチャーの開閉と最初のアイコン
+
+- **関連**: [#142](https://github.com/tstyr/Luardex/issues/142) · [#273](https://github.com/tstyr/Luardex/issues/273) · [#346](https://github.com/tstyr/Luardex/issues/346) · [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #350](https://github.com/tstyr/Luardex/pull/350) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-c01-ランチャーの開閉と最初のアイコン) · [ランチャー検証](../launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
+- **判定**: `pass`（`windows-server` i7-6700 上の計測）
+- **結果（各待機時間 3/3）**:
+  - `delay=0s`: `226 / 226 / 253 ms`（`window 5 ms`、`controls 12–26 ms`、`focus 57–78 ms`、`backdrop 123–126 ms [timeout]`、`paint 17–24 ms`、`layout_ready 366–407 ms`、`icons_ready 1079–1207 ms`）
+  - `delay=10s`: `251 / 245 / 247 ms`（`window 6 ms`、`controls 29–32 ms`、`focus 68–86 ms`、`backdrop 31–35 ms [ready]`、`paint 93–111 ms`、`first_paint 101–137 ms`、`settled 756–770 ms`）
+  - `delay=30s`: `195 / 238 / 247 ms`（`window 5–6 ms`、`controls 29–32 ms`、`focus 14–80 ms`、`backdrop 32–33 ms [ready]`、`paint 94–110 ms`、`first_paint 82–131 ms`、`settled 713–769 ms`）
+- **注記**: i7-6700 では `window`（`5–6 ms`）と `controls`（`12–32 ms`）が小さく、残りの時間は `backdrop` / `focus` / `paint` が支配的である。[#491](https://github.com/tstyr/Luardex/issues/491) の元報告である Windows 11 実機値（`155–271 ms`）とはハードウェアが異なるため、サーバー実測値として明示的に区別する。
+
+### HW-L03 全画面初回表示の候補比較
+
+- **関連**: [#491](https://github.com/tstyr/Luardex/issues/491) · [PR #536](https://github.com/tstyr/Luardex/pull/536) · [PR #545](https://github.com/tstyr/Luardex/pull/545) · [PR #581](https://github.com/tstyr/Luardex/pull/581) · [PR #585](https://github.com/tstyr/Luardex/pull/585) · [手順](candidate-procedures.md#hw-l03-全画面初回表示の候補比較) · [ランチャー検証](../launcher-validation.md#全画面初回表示の-windows-server-2025-実測)
+- **判定**: `pass`（`windows-server` i7-6700 上の計測）
+- **比較結果**:
+  - PR [#581](https://github.com/tstyr/Luardex/pull/581)・[#585](https://github.com/tstyr/Luardex/pull/585) 前の同一サーバー計測（`8ba930db`、ビルド負荷下）: `543–2268 ms`
+  - 今回の `c302ca2c`（コンパイル処理なし、各 3/3）: `delay=0s` `226 / 226 / 253 ms`、`delay=10s` `251 / 245 / 247 ms`、`delay=30s` `195 / 238 / 247 ms`
+  - 内訳のとおり `window`（`5–6 ms`）と `controls`（`12–32 ms`）は小さく、残時間は `backdrop` / `focus` / `paint` が支配的。
+- **機材注記**: [#491](https://github.com/tstyr/Luardex/issues/491) の元報告（Windows 11、`155–271 ms`）とはハードウェアが異なるため、比較対象と機材差を区別して記録する。
+
+### HW-P04 100 回の開閉とハンドル
+
+- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-p04-100-回の開閉とハンドル)
+- **判定**: `pass`
+- **結果（パネル開閉 108 回）**:
+  - cycle 27: `gdi=130`、`user=138`、`handles=806`、`threads=35`、`privMiB=29.5`
+  - cycle 54: `gdi=130`、`user=133`、`handles=786`、`threads=28`、`privMiB=29.2`
+  - cycle 81: `gdi=130`、`user=133`、`handles=786`、`threads=28`、`privMiB=29.3`
+  - cycle 108: `gdi=130`、`user=133`、`handles=786`、`threads=28`、`privMiB=29.3`
+  - cycle 54 から cycle 108 までハンドル数・メモリの増加なし。
+
+### HW-D04 トップバーとパネルの切り替え
+
+- **関連**: [#149](https://github.com/tstyr/Luardex/issues/149) · [#307](https://github.com/tstyr/Luardex/issues/307) · [PR #45](https://github.com/tstyr/Luardex/pull/45) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d04-トップバーとパネルの切り替え)
+- **判定**: `pass`
+- **結果**:
+  - `Smoke.ps1 -Case Topbar -DevelopmentProfile`: PASS（`rc=0`）
+  - `Smoke.ps1 -Case Dropdown -DevelopmentProfile`: PASS（`rc=0`）
+  - パネル 108 回連続開閉での安定動作を確認（詳細は [HW-P04](#hw-p04-100-回の開閉とハンドル)）。
+
+### HW-D08 文字の明暗比
+
+- **関連**: [#307](https://github.com/tstyr/Luardex/issues/307) · [#346](https://github.com/tstyr/Luardex/issues/346) · [手順](CODEX_REAL_HARDWARE_VALIDATION.md#hw-d08-文字の明暗比)
+- **判定**: `partial`
+- **結果**:
+  - コントラストおよび描画の自動テストは存在する。
+  - スクリプトによる目視用モード切替スイープは、JSON 成果物の書き出し前に PowerShell の `ConvertTo-Json` エラーで中断した。
+- **残条件**: 物理 Windows 11 上での目視による WCAG 明暗比の全面検査。

@@ -84,3 +84,22 @@ CSV の `Surface` は `bar` がトップバー、`dropdown` が詳細パネル�
 | 中 | 定期更新と Windows 通知が同じ UI スレッドを使う。毎回の単一行描画でブラシを作成し、DirectWrite のレイアウトはキャッシュから取得する。 | Windows のイベントトレースで更新の直前に走った処理を確認する。CPU 計測は詳細トレースなしで行う。 |
 
 Cloud の補間テストは60・120・144・240 Hz 相当の入力時刻、フレーム欠落、反転、終了を確認します。画面・リソースの処理時間は Windows 実機で評価します。
+
+## c302ca2c の待機負荷と CapsuleTrace
+
+2026-12-31、[Issue #2](https://github.com/tstyr/Luardex/issues/2) の待機負荷（`HW-P01`）と `CapsuleTrace`（`HW-P03`・`HW-P07`）を、`c302ca2ca78a0841454df173756f4495668fbb59`（GitHub Actions run `52880774058`、`Luardex.exe` `0.1.0-alpha.8`、SHA-256 `945eedd1dd6844f20dc5b04a17658ceb850ce13e89c0770d4be403058f41f5c0`）で計測しました。環境は `windows-server`（Windows Server 2025 Standard 24H2 `26100.33438`、非 RDP ローカル対話コンソール、Intel Core i7-6700、47.9 GiB RAM、NVIDIA GeForce GTX 1070、`2560x1440` 100% `59 Hz` + `1920x1080` 100% `120 Hz`）。計測中のみ `SPI_SETCLIENTAREAANIMATION=true` に一時変更し、終了後に `false` へ復元しました。コンパイル処理の実行はありません（背景動作により `pre-run system CPU=46%`、`Measure-LuardexIdle` は Luardex プロセスツリーの CPU% を計測）。
+
+| 待機条件（60 秒 × 3） | 試行 1 | 試行 2 | 試行 3 | 目標 |
+| --- | ---: | ---: | ---: | --- |
+| 通常起動（ガード込み 2 プロセス） | `0.023%`（`16.8 MiB`） | `0.026%`（`16.9 MiB`） | `0.016%`（`16.8 MiB`） | `<= 0.1%`（全件達成） |
+| `--keep-taskbar`（1 プロセス） | `0.010%`（`15.0 MiB`） | `0.029%`（`15.0 MiB`） | `0.038%`（`15.0 MiB`） | `<= 0.1%`（全件達成） |
+
+| CapsuleTrace 対象 | p50 | p95 | max | 補足 |
+| --- | ---: | ---: | ---: | --- |
+| Primary `59 Hz` dropdown settled | `16.83–16.93 ms` | `16.99–18.87 ms` | `18.87 ms` | — |
+| Primary `59 Hz` dropdown retargeted | `13.93 ms` | — | `17.04 ms` | — |
+| Primary `59 Hz` bar settled（`13/13`） | `16.88 ms` | `34.69 ms` | `34.69 ms` | `lay95 7.07 ms` / `surf95 2.68 ms` / `pnt95 7.14 ms` |
+| Secondary `120 Hz` dropdown settled | `16.72–16.95 ms` | `16.84–19.11 ms` | `19.11 ms` | — |
+| Secondary `120 Hz` bar settled（`13/13`） | `16.83 ms` | `36.30 ms` | `36.30 ms` | `lay95 6.46 ms` / `surf95 3.67 ms` / `pnt95 9.13 ms` |
+
+`HW-P07` の注記: `windows-server` の `59 Hz + 120 Hz` 混在構成では、Secondary `120 Hz` でも `CapsuleTrace` p50 が `~16.83 ms`（`8.33 ms` の 120 Hz 提示周期ではなく約 60 Hz タイマー周期）にとどまりました。物理 Windows 11 の 120/200 Hz での PresentMon トレースは未実施（`partial`）です。詳細は [Windows Server 2025 実機コンソール検証記録](testing/windows-server-2025-validation.md#batch-3b-検証結果) を参照してください。
