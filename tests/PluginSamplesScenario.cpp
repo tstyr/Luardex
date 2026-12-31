@@ -189,6 +189,16 @@ void checkRefresher() {
     }, [&] { ++ticks; }, true);
     require(until(2), "an error while asking for the next wait does not end the schedule");
     refresher.stop();
+    // The host that has gone does end it, and the thread with it.
+    ended = 0;
+    {
+        luardex::Refresher orphan;
+        ticks = 0;
+        orphan.every(1ms, [&] { ++ticks; throw luardex::OutputClosed(); }, true, [&] { ++ended; });
+        require(ends(1), "the schedule ends once the host has gone");
+        Sleep(300);
+        require(ticks == 1, "and does not tick again");
+    }
     // Destroying it waits and ends the schedule.
     ended = 0;
     {
