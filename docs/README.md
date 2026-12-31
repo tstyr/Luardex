@@ -20,7 +20,7 @@
 
 - **設計・UI**　[実装と所有権](architecture.md)、[設計資料](design/README.md)、[トップバーの展開](topbar-dropdown.md)、[通知領域](tray-apps.md)、[UI Automation](ui-automation.md)、[テーマパック](theme-packs.md)。
 - **プラグイン**　[開発](plugin-development.md)、[ホストの振る舞い](plugins.md)、[公開契約](plugin-protocol.md)、[レジストリ](plugin-registry.md)、[公式サンプル](../samples/plugins/README.md)。
-- **開発・検証**　[環境](environment.md)、[ビルド・貢献](../CONTRIBUTING.md)、[Windows 11 の短いスモーク手順](windows11-check.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)。
+- **開発・検証**　[環境](environment.md)、[ビルド・貢献](../CONTRIBUTING.md)、[Windows 11 の短いスモーク手順](windows11-check.md)、[設定画面の寿命の測定](testing/settings-lifetime.md)、[Windows Server 2025 の新機能群の検証記録（2026-12-31）](testing/windows-server-feature-verification-2026-12-31.md)。
 - **復旧・配布・セキュリティ**　[復旧](recovery.md)、[配布と更新](distribution.md)、[GitHub 管理](github-maintenance.md)、[ライセンス状況](licenses.md)、[非公開報告](../SECURITY.md)。
 - **監査**　[構成監査](development/repository-review.md)、[alpha.8 配布監査](qa/alpha8/README.md)、[PR #546 技術監査（固定 SHA）](https://github.com/tstyr/Luardex/blob/36fe8f96480c8afc1a888b6c31b8ee8240c97955/docs/audit/current-state.md)。
 
